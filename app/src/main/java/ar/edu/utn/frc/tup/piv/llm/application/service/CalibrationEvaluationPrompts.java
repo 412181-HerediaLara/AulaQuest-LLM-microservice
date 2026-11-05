@@ -21,6 +21,12 @@ final class CalibrationEvaluationPrompts {
   /** Encabezado del prompt de evaluación con rúbrica personalizada. */
   private static final String MODULAR_INTRO =
       "Actuás como evaluador pedagógico. Evaluá la conversación con esta rúbrica personalizada:\n";
+  /** Formato de la corrida de curso, sin pedir el hash: el servidor ya lo
+   * conoce y los modelos chicos lo copiaban truncado. */
+  private static final String COURSE_RESPONSE_FORMAT =
+      "Respondé exclusivamente JSON, sin Markdown, con schemaVersion=\"1.0\""
+          + " y scores como array de objetos {unitId,score}. Cada score es"
+          + " entero de 0 a 100, con unitId igual a la clave de dimensión.";
   /** Structured parser used by standard and modular evaluation callers. */
   private final CalibrationScoreResponseParser scoreParser;
 
@@ -30,32 +36,29 @@ final class CalibrationEvaluationPrompts {
 
   /** @param rubric rúbrica estándar aplicable
    * @param item caso a evaluar
-   * @param profileHash hash del perfil activo que el modelo debe devolver
    * @return prompt para el proveedor */
-  String prompt(String rubric, CalibrationCase item, String profileHash) {
+  String prompt(String rubric, CalibrationCase item) {
     return ("Actuás como evaluador pedagógico. Evaluá la conversación y el contexto con esta"
             + " rúbrica:\n%s\nConversación: %s\nContexto: %s\n"
-            + "Respondé JSON con schemaVersion=\"1.0\", \"profileHash\":\"%s\", y scores como"
+            + "Respondé JSON con schemaVersion=\"1.0\" y scores como"
             + " array {unitId,score}; cada unitId debe ser exactamente uno de [%s] (en minúsculas,"
             + " uno por dimensión, sin repetir) y score ser entero entre 0 y 100. Sin otras"
             + " claves ni Markdown.")
         .formatted(
-            rubric, item.transcript(), item.challengeContext(), profileHash, STANDARD_UNIT_IDS);
+            rubric, item.transcript(), item.challengeContext(), STANDARD_UNIT_IDS);
   }
 
   /** @param rubric rúbrica aplicable
    * @param item caso a evaluar
    * @param skills habilidades activas
    * @param userPrompt instrucciones docentes
-   * @param profileHash hash del perfil activo que el modelo debe devolver
    * @return prompt de evaluación con rúbrica, instrucciones y habilidades */
   String promptModular(
       String rubric,
       CalibrationCase item,
       List<CalibrationEvaluatorSkill> skills,
-      String userPrompt,
-      String profileHash) {
-    return promptModular(rubric, item, skills, userPrompt, profileHash, null);
+      String userPrompt) {
+    return promptModular(rubric, item, skills, userPrompt, null);
   }
 
   String promptModular(
@@ -63,7 +66,6 @@ final class CalibrationEvaluationPrompts {
       CalibrationCase item,
       List<CalibrationEvaluatorSkill> skills,
       String userPrompt,
-      String profileHash,
       String effectiveProfile) {
     StringBuilder sb = new StringBuilder(MODULAR_PROMPT_INITIAL_CAPACITY);
     sb.append(MODULAR_INTRO)
@@ -88,21 +90,20 @@ final class CalibrationEvaluationPrompts {
         .append("\nContexto: ")
         .append(item.challengeContext())
         .append('\n')
-        .append(modularResponseFormat(profileHash));
+        .append(COURSE_RESPONSE_FORMAT);
     return sb.toString();
   }
 
-  /** Instrucciones de sistema de la evaluación modular, sin la conversación,
-   * que viaja aparte como dato no confiable.
+  /** Instrucciones de sistema con el formato de la corrida de curso, que no
+   * pide el hash: el servidor lo conoce y valida contra el suyo.
    * @param rubric rúbrica aplicable
-   * @param profileHash hash del perfil que el modelo debe devolver
    * @param userPrompt instrucciones docentes
    * @return instrucciones con la rúbrica y el formato de respuesta */
-  String modularInstructions(String rubric, String profileHash, String userPrompt) {
+  String courseInstructions(String rubric, String userPrompt) {
     StringBuilder sb = new StringBuilder(MODULAR_PROMPT_INITIAL_CAPACITY);
     sb.append(MODULAR_INTRO).append(rubric).append('\n');
     appendTeacherInstructions(sb, userPrompt);
-    return sb.append('\n').append(modularResponseFormat(profileHash)).toString();
+    return sb.append('\n').append(COURSE_RESPONSE_FORMAT).toString();
   }
 
   private static void appendTeacherInstructions(StringBuilder sb, String userPrompt) {
@@ -110,13 +111,6 @@ final class CalibrationEvaluationPrompts {
       sb.append("\nINSTRUCCIONES DOCENTE:\n").append(userPrompt).append('\n');
     }
   }
-
-  private static String modularResponseFormat(String profileHash) {
-    return "Respondé exclusivamente JSON, sin Markdown, con schemaVersion=\"1.0\","
-        + " \"profileHash\":\"" + profileHash + "\" y scores como array de objetos {unitId,score}."
-        + " Cada score es entero de 0 a 100, con unitId igual a la clave de dimensión.";
-  }
-
 
   /** @param value raw evaluator response
    * @return score per institutional dimension */
@@ -129,6 +123,13 @@ final class CalibrationEvaluationPrompts {
   }
 
   /** @param value raw evaluator response
+   * @param serverProfileHash profile hash computed by the server
+   * @return score per institutional dimension (model hash ignored) */
+  Map<Dimension, Integer> parseScoresWithServerHash(String value, String serverProfileHash) {
+    return scoreParser.parseScoresWithServerHash(value, serverProfileHash);
+  }
+
+  /** @param value raw evaluator response
    * @param dimensionKeys expected dimension keys
    * @return score per rubric dimension */
   Map<String, Integer> parseScoresModular(String value, List<String> dimensionKeys) {
@@ -138,5 +139,14 @@ final class CalibrationEvaluationPrompts {
   Map<String, Integer> parseScoresModular(
       String value, List<String> dimensionKeys, String expectedProfileHash) {
     return scoreParser.parseScoresModular(value, dimensionKeys, expectedProfileHash);
+  }
+
+  /** @param value raw evaluator response
+   * @param dimensionKeys expected dimension keys
+   * @param serverProfileHash profile hash computed by the server
+   * @return score per rubric dimension (model hash ignored) */
+  Map<String, Integer> parseScoresModularWithServerHash(
+      String value, List<String> dimensionKeys, String serverProfileHash) {
+    return scoreParser.parseScoresModularWithServerHash(value, dimensionKeys, serverProfileHash);
   }
 }

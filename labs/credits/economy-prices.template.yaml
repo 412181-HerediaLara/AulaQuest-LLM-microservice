@@ -1,0 +1,16 @@
+# TEMPLATE ONLY. Intentionally invalid until all approved evidence is supplied.
+# Not imported by the repository or any default Compose stack.
+# No API key, endpoint configuration, production price, or user identifier belongs here.
+llm:
+  gateway:
+    economy:
+      individual:
+        prices:
+          - deployment-id: "<approved-deployment-uuid>"
+            credential-id: "<effective-credential-uuid-not-the-secret>"
+            configuration-sha256: "<canonical-64-lowercase-hex-from-G03>"
+            price-source: "ai_model_price:<effective-approved-row-uuid>"
+            limits:
+              max-input-tokens: "<certified-input-bound>"
+              max-output-tokens: "<actual-explicit-output-bound>"
+              token-bound: BYTE_BPE

@@ -36,7 +36,8 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
       String sourceRef,
       String sourcePath,
       String license,
-      String resolvedRevision) {
+      String resolvedRevision,
+      UUID uploadedBy) {
 
     /** @param contentIdArg identidad del material
      * @param sourceTypeArg tipo de origen
@@ -53,9 +54,8 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
         Correlation correlationArg) {
       this(
           contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
-          null, null, null, null, null, null, null, null, null, null, null, null);
+          null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
-
 
     /** @param revision revisión resuelta del repositorio, o {@code null}
      * @return una copia con {@code sourceRef} fijado a la revisión resuelta */
@@ -63,7 +63,7 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
       return new Source(
           contentId, sourceType, url, transcriptUrl, version, correlation, objectRef, contentHash,
           mediaType, fileName, sizeBytes, unit, topic, language,
-          sourceRef, sourcePath, license, revision);
+          sourceRef, sourcePath, license, revision, uploadedBy);
     }
   }
 
@@ -182,5 +182,10 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
   /** @return instante de la última transición, o {@code null} si no se leyó */
   public OffsetDateTime updatedAt() {
     return progress.updatedAt();
+  }
+
+  /** @return usuario que subió el material, o {@code null} */
+  public UUID uploadedBy() {
+    return source.uploadedBy();
   }
 }

@@ -231,13 +231,12 @@ public class CalibrationDraftService {
     return consumed;
   }
 
-  /** Starts one run from a complete draft using current Gateway metadata.
+  /** Starts a stability group of three runs from a complete draft.
    * @param courseId course scope
    * @param draftId private draft identifier
    * @param idempotencyKey mutation key
    * @param actor trusted caller
-   * @return queued run
-   */
+   * @return queued run */
   @Transactional
   public CalibrationDraftRun startRun(
       UUID courseId, UUID draftId, UUID idempotencyKey, CallerIdentity actor) {
@@ -268,19 +267,28 @@ public class CalibrationDraftService {
         new RunTarget(
             selection.rubricVersionId(), selection.goldenSetVersionId(), deployment.id()),
         idempotencyKey, actor.delegatedUserId());
-    if (skillProfileSnapshots != null) {
-      UUID profileSnapshotId = skillProfileSnapshots.capture(
-          new ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
-              .CaptureCommand(run.id(), courseId, draft.challengeId(), deployment.id(),
-                  selection.rubricVersionId(), selection.goldenSetVersionId(),
-                  selection.skillVersionIds(), actor.requestId(), actor.traceparent()));
-      runDispatcher.bindEffectiveProfile(run.id(), profileSnapshotId);
+    // Un grupo de estabilidad: cada corrida lleva su perfil y su snapshot.
+    List<UUID> runIds = runDispatcher.runIds(courseId, draftId);
+    for (UUID runId : runIds.isEmpty() ? List.of(run.id()) : runIds) {
+      prepare(runId, courseId, draft, deployment.id(), selection, actor);
     }
     var consumed = drafts.consume(draftId, draft.revision());
     appendMutation(consumed, actor, "DRAFT_CONSUMED", "RUN_QUEUED");
-    runDispatcher.snapshot(run.id());
     runDispatcher.recordQueued(run.id(), courseId, draftId, actor);
     return run;
+  }
+
+  private void prepare(UUID runId, UUID courseId, CalibrationDraft draft, UUID deploymentId,
+      ResourceSelection selection, CallerIdentity actor) {
+    if (skillProfileSnapshots != null) {
+      UUID profileSnapshotId = skillProfileSnapshots.capture(
+          new ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
+              .CaptureCommand(runId, courseId, draft.challengeId(), deploymentId,
+                  selection.rubricVersionId(), selection.goldenSetVersionId(),
+                  selection.skillVersionIds(), actor.requestId(), actor.traceparent()));
+      runDispatcher.bindEffectiveProfile(runId, profileSnapshotId);
+    }
+    runDispatcher.snapshot(runId);
   }
 
   /** Abandons an editable private draft.

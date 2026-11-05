@@ -234,14 +234,17 @@ El campo es TIMESTAMPTZ y no hay columna de expiración. Una tarifa futura no oc
 La consulta no certifica la tarifa vigente a la fecha de cada llamada histórica. Las consultas del
 script pueden ejecutarse separadas del INSERT para auditar sin cargar datos. No es una migración Flyway.
 
-`AiCallCostCalculator` distingue operativamente estos tres casos sin cambiar la fórmula legacy:
+`AiCallCostCalculator` distingue operativamente estos casos sin cambiar la fórmula legacy:
 
 | Tarifa utilizada | Señal | Interpretación |
 |---|---|---|
 | Modelo con tarifa vigente | Sin aviso de fallback | Tasas separadas de entrada y salida del catálogo |
 | Falta tarifa del modelo; existe configuración por proveedor | WARN `event=ai_model_price_missing`, `pricing_source=PROVIDER_FALLBACK` | Estimación informativa, incluso si el fallback fue configurado en cero |
 | Sin tarifa del modelo ni fallback | WARN con `pricing_source=MISSING` | El cero legacy histórico no acredita gratuidad ni costo conocido |
+| Modelo local que el adaptador instalado certifica como no facturable | Sin aviso; costo `0` sin consultar el catálogo | Cómputo en proceso (`onnx-local`); no requiere fila en `ai_model_price` |
 
+La certificación del modelo local la da el adaptador (`ProviderAvailabilityPort.isNonBillableLocalModel`), no el
+precio: un modelo local mal configurado, que el adaptador no certifica, sigue en las filas anteriores con su WARN.
 El WARN identifica solo proveedor/modelo (sin caracteres de control), una vez por par y por instancia
 del calculador; no incluye credenciales, prompts ni respuestas. Ambos avisos llevan
 `legacy_cost_only=true`. La ausencia de WARN no certifica la factura del proveedor.

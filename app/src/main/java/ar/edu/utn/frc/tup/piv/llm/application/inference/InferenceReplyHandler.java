@@ -13,6 +13,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
@@ -20,12 +21,15 @@ import java.util.regex.Pattern;
 /** Cierra una operación despachada (o reconciliada) con la respuesta del
  * proveedor: salida cortada o inválida falla con su motivo y la salida
  * original. Solo se quita la envoltura de un único bloque markdown con JSON
- * válido; nada más se repara ni se regenera. El gasto se liquida siempre. */
+ * válido o una clave $schema copiada cuando solo sin ella cumple el esquema.
+ * El gasto se liquida siempre. */
 class InferenceReplyHandler {
   /** Bloque markdown que ocupa toda la salida, con o sin lenguaje; que sea uno
    * solo lo asegura la lectura estricta de su contenido. */
   private static final Pattern CODE_FENCE = Pattern.compile("```(?:json)?\\s*(.*?)\\s*```",
       Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+  /** Clave de metadatos de JSON Schema que los modelos copian a la salida. */
+  private static final String META_SCHEMA = "$schema";
   /** Violación de una salida que no es JSON. */
   private static final List<SchemaViolation> NOT_JSON =
       List.of(new SchemaViolation("", "output is not valid JSON"));
@@ -55,10 +59,17 @@ class InferenceReplyHandler {
       return operation.failed(failure(FailureReason.OUTPUT_TRUNCATED, reply, List.of()), cost);
     }
     var fenced = fencedContent(reply.text());
-    List<SchemaViolation> violations = fenced.map(content -> parse(fencedReader, content))
-        .orElseGet(() -> parse(mapper.reader(), reply.text()))
-        .map(output -> violations(schema, output))
-        .orElse(NOT_JSON);
+    Optional<JsonNode> parsed = fenced.map(content -> parse(fencedReader, content))
+        .orElseGet(() -> parse(mapper.reader(), reply.text()));
+    List<SchemaViolation> violations = parsed.map(node -> violations(schema, node)).orElse(NOT_JSON);
+    if (!violations.isEmpty() && parsed.isPresent() && parsed.get().isObject()
+        && parsed.get().has(META_SCHEMA)) {
+      ObjectNode clean = parsed.get().deepCopy();
+      clean.remove(META_SCHEMA);
+      if (violations(schema, clean).isEmpty()) {
+        return operation.completed(clean.toString(), cost, reply.run());
+      }
+    }
     if (!violations.isEmpty()) {
       return operation.failed(failure(FailureReason.SCHEMA_INVALID, reply, violations), cost);
     }

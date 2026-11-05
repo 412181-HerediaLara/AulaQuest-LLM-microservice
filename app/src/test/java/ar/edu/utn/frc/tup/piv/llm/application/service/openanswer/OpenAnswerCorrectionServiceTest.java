@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -70,7 +71,7 @@ class OpenAnswerCorrectionServiceTest {
   @BeforeEach
   void freshKeyAndMaterial() {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
-    when(references.referenceFor(eq(COURSE), any(), any())).thenReturn(
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of(FRAGMENT)));
     when(refiner.refine(any(), any())).thenReturn(AiCorrectionRefiner.AiRefinement.notApplied());
   }
@@ -102,14 +103,52 @@ class OpenAnswerCorrectionServiceTest {
 
     verify(references).referenceFor(
         COURSE, Optional.of(new AnswerOrigin(origin.generationRequestId(), 3)),
-        "Explicá qué garantiza el aislamiento.");
+        "Explicá qué garantiza el aislamiento.", true);
+  }
+
+  @Test
+  void aQuestionWithAiOffIsCorrectedWithoutAiAndStored() {
+    var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        GOOD_ANSWER, null, null, null, RUBRIC, null, null, false);
+
+    var result = service.correct(command, KEY, CALLER);
+
+    assertThat(result.path()).isEqualTo(CorrectionPath.NO_AI);
+    assertThat(result.aiOutcome()).isEqualTo(AiOutcome.NOT_APPLIED);
+    assertThat(result.evaluation()).isNull();
+    assertThat(result.verdict().correct()).isTrue();
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+    verify(refiner, org.mockito.Mockito.never()).refine(any(), any());
+    verify(references).referenceFor(eq(COURSE), any(), any(), eq(false));
+    verify(idempotency).complete(eq(OpenAnswerCorrectionService.OPERATION), any(), eq(KEY), eq(null), any());
+  }
+
+  @Test
+  void aQuestionWithAiOnOrUnsetGoesThroughTheAiPath() {
+    for (Boolean aiCorrection : java.util.Arrays.asList(true, null)) {
+      service.correct(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", GOOD_ANSWER, null, null, null,
+          RUBRIC, null, null, aiCorrection), UUID.randomUUID(), CALLER);
+    }
+
+    verify(refiner, org.mockito.Mockito.times(2)).refine(any(), any());
+    verify(references, org.mockito.Mockito.times(2)).referenceFor(eq(COURSE), any(), any(), eq(true));
+  }
+
+  @Test
+  void anUnsetAiCorrectionKeepsTheFingerprintOfOlderRequests() throws Exception {
+    var unset = mapper.writeValueAsString(command(GOOD_ANSWER, null, null));
+    var off = mapper.writeValueAsString(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", GOOD_ANSWER,
+        null, null, null, RUBRIC, null, null, false));
+
+    assertThat(unset).doesNotContain("aiCorrection");
+    assertThat(off).contains("\"aiCorrection\":false");
   }
 
   @Test
   void aReferenceAnswerWithoutMaterialStillContributesTerms() {
-    when(references.referenceFor(eq(COURSE), any(), any())).thenReturn(ReferenceMaterial.none());
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(ReferenceMaterial.none());
     var command = new OpenAnswerCorrectionCommand(
-        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null);
+        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -126,7 +165,7 @@ class OpenAnswerCorrectionServiceTest {
     var replayed = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
 
     assertThat(replayed).isEqualTo(first);
-    verify(references, org.mockito.Mockito.times(1)).referenceFor(any(), any(), any());
+    verify(references, org.mockito.Mockito.times(1)).referenceFor(any(), any(), any(), anyBoolean());
   }
 
   @Test
@@ -205,7 +244,7 @@ class OpenAnswerCorrectionServiceTest {
 
   @Test
   void aFailureWhileCorrectingReleasesTheKey() {
-    when(references.referenceFor(eq(COURSE), any(), any())).thenThrow(new IllegalStateException("caído"));
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenThrow(new IllegalStateException("caído"));
 
     assertThatIllegalStateException()
         .isThrownBy(() -> service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER));
@@ -338,7 +377,7 @@ class OpenAnswerCorrectionServiceTest {
     var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
     when(refiner.refine(any(), any())).thenReturn(AiCorrectionRefiner.AiRefinement.applied(verdict, evaluation));
     var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria);
+        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -444,6 +483,6 @@ class OpenAnswerCorrectionServiceTest {
       OpenAnswerCorrectionCommand.Origin origin,
       OpenAnswerCorrectionCommand.Tolerance tolerance) {
     return new OpenAnswerCorrectionCommand(
-        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null);
+        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null, null);
   }
 }

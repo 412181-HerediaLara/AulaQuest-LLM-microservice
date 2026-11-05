@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -66,6 +67,9 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
    * {@code {"score":80}}, o un JSON que no cumple o un texto largo según la marca
    * {@code MODO:INVALIDO} o {@code MODO:LARGO} del prompt. */
   public static final String PRACTICAL_GRADER_MODEL_ID = "fake-practical-grader";
+  /** Marca de modo que hace fallar al evaluador de prácticos con ese status HTTP. */
+  private static final Pattern HTTP_FAILURE_MODE =
+      Pattern.compile("MODO:HTTP_(\\d{3})");
 
   /** Demora deliberada del modelo lento. */
   private static final Duration SLOW_DELAY = Duration.ofMillis(250);
@@ -292,8 +296,14 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   }
 
   /** @param prompt prompt recibido, con la marca de modo si la trae
-   * @return la respuesta fija del evaluador de prácticos */
+   * @return la respuesta fija del evaluador de prácticos; con
+   *     {@code MODO:HTTP_<status>} falla como un proveedor que responde ese status */
   private static String practicalReply(String prompt) {
+    var failure = HTTP_FAILURE_MODE.matcher(prompt);
+    if (failure.find()) {
+      throw new ProviderException("FAKE_HTTP_FAILURE", "Falla fake del proveedor", null,
+          ProviderFailure.http(Integer.parseInt(failure.group(1))));
+    }
     if (prompt.contains("MODO:INVALIDO")) {
       return "{\"score\":\"alto\"}";
     }

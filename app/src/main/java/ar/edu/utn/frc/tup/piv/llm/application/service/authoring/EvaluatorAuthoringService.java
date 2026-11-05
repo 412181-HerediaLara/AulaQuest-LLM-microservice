@@ -48,7 +48,7 @@ public class EvaluatorAuthoringService {
    * @return el trabajo encolado
    * @throws IdempotencyKeyReusedException si la clave ya se usó con otra entrada */
   public AuthoringJob submit(Submission request, CallerIdentity actor) {
-    guard.requireAi(request.courseCohortId(), AiCallDomain.GENERATOR);
+    guard.requireCalibration(request.courseCohortId(), AiCallDomain.GENERATOR);
     String input = write(request.input());
     UUID key = request.idempotencyKey() == null ? UUID.randomUUID() : request.idempotencyKey();
     var owner = new AuthoringJob.Owner(request.courseCohortId(), actor.delegatedUserId());

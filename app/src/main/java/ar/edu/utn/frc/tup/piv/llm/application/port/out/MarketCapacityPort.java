@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import java.math.BigDecimal;
 import java.util.Objects;
 import java.util.UUID;
@@ -15,6 +16,29 @@ public interface MarketCapacityPort {
   /** @param command authorized teacher command
    * @return durable cap identity */
   UUID configureCap(Cap command);
+
+  /** Internal G03 command only; never exposed to the commercial caller.
+   * @param binding authorized immutable package definition
+   * @return durable audit command */
+  UUID bindPackage(PackageBinding binding);
+
+  /** @param context authorized G03 human and evidence
+   * @param cap existing pool
+   * @param offerReference immutable offer identity
+   * @param packageCredits exactly one package per new direct-purchase order
+   * @param expectedVersion current pool version for the first binding */
+  record PackageBinding(FundingRequestPort.Context context, UUID cap, String offerReference,
+      long packageCredits, long expectedVersion) {
+    /** Uses the existing exact conversion and monetary bounds. */
+    public PackageBinding {
+      Objects.requireNonNull(context, "context");
+      Objects.requireNonNull(cap, "cap");
+      CreditPresentationPolicy.usdForWholeCredits(Long.toString(packageCredits));
+      if (offerReference == null || offerReference.isBlank() || offerReference.length() > MAX_REFERENCE || expectedVersion <= 0) {
+        throw new IllegalArgumentException("Invalid package binding");
+      }
+    }
+  }
 
   /** @param order verified technical identity and immutable order
    * @return durable financial order identity */

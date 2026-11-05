@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PageClassificationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQualityService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
@@ -116,20 +117,31 @@ public class RagIngestionJobWorkerConfig {
     return new RagIngestionJobWorker.Extractors.Repository(repository, repositoryLimits);
   }
 
+  /** @param metrics métricas de observabilidad RAG
+   * @param activation activación atómica de versiones
+   * @return ciclo de vida del material */
+  @Bean
+  public RagIngestionJobWorker.Lifecycle ragIngestionLifecycle(
+      RagMetrics metrics,
+      RagVersionActivationService activation) {
+    return new RagIngestionJobWorker.Lifecycle(metrics, activation);
+  }
+
   /** @param jobs cola interna de trabajos
    * @param ingestion servicio de indexado
-   * @param extractors extractores por tipo de material
-   * @param failures descarte transaccional con su evento de aviso
-   * @param metrics métricas de observabilidad RAG
-   * @return colaboradores de extracción, indexado y reporte agrupados */
+   * @param extractors extractores por tipo
+   * @param failures descarte transaccional
+   * @param lifecycle ciclo de vida del material
+   * @return dependencias del worker */
   @Bean
   public RagIngestionJobWorker.Dependencies ragIngestionJobDependencies(
       RagIngestionWorkerQueuePort jobs,
       RagMaterialIndexer ingestion,
       RagIngestionJobWorker.Extractors extractors,
       RagIngestionFailureReporter failures,
-      RagMetrics metrics) {
-    return new RagIngestionJobWorker.Dependencies(jobs, ingestion, extractors, failures, metrics);
+      RagIngestionJobWorker.Lifecycle lifecycle) {
+    return new RagIngestionJobWorker.Dependencies(
+        jobs, ingestion, extractors, failures, lifecycle);
   }
 
   /** @param videoEnabled extracción de video habilitada

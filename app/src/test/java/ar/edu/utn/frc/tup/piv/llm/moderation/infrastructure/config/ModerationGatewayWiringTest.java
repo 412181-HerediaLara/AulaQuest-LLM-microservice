@@ -66,7 +66,7 @@ class ModerationGatewayWiringTest {
       }
     };
     GatewayUsageLog usageLog = new GatewayUsageLog(
-        null, new AiCallCostCalculator(new GatewayProperties(), null), AiCallLogWriter.synchronous(port), null);
+        null, new AiCallCostCalculator(new GatewayProperties(), null, null), AiCallLogWriter.synchronous(port), null);
     return new GatewayExecutor(
         new GatewayPolicy(1, Duration.ZERO, 2, 50f, Duration.ofSeconds(30)), new GatewayBudget(), usageLog);
   }

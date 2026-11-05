@@ -124,6 +124,28 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     verifyNoInteractions(judge);
   }
 
+  // 4.48.0: en un curso con IA, la pregunta con la IA apagada sale sin IA, se guarda y no paga el reintento.
+  @Test
+  void aQuestionWithAiOffInACourseWithAiNeverCallsTheModel() throws Exception {
+    var node = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(
+        body(PARAPHRASE, approvedOrigin(), RUBRIC));
+    node.put("ai_correction", false);
+    String aiOff = json.writeValueAsString(node);
+    UUID key = UUID.randomUUID();
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+      mvc.perform(correction(aiOff, key))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"))
+          .andExpect(jsonPath("$.needs_review").value(true))
+          .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+          .andExpect(jsonPath("$.ai_outcome").value("NOT_APPLIED"))
+          .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"))
+          .andExpect(jsonPath("$.score").doesNotExist());
+    }
+    verifyNoInteractions(judge);
+  }
+
   // Una respuesta con instrucciones al modelo no pasa a IA.
   @Test
   void aSuspectAnswerNeverReachesTheModel() throws Exception {

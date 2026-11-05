@@ -1,0 +1,236 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "B8 Mercado ↔ LLM credit market (CANDIDATO)",
+    "description": "PROPUESTO — NO APROBADO — DESHABILITADO. Contrato técnico candidato b8-candidate-2; ningún equipo lo ratificó. Fuente narrativa: mercado-b8-creditos-ia-contrato-candidato.md. Las rutas solo existen con llm.credits.market.enabled=true y aun así deniegan toda llamada hasta que Identity/Gateway apruebe la identidad técnica de Mercado y los nombres de las capacidades compra y cupos. Solo servicios técnicos: usuarios humanos y delegados siempre reciben 403. Cantidades en créditos enteros CREDITS_V1 (100000 por USD); el precio en monedas nunca viaja a LLM. Este documento existe para que ContractCoherenceTest compare los DTOs con el contrato candidato; no publica ni aprueba la API. Revisión 2: una orden compra exactamente un paquete autorizado e inmutable por G03; link comprueba sin escribir. course_id de Mercado representa la cohorte (UUID exigido); order_id en LLM es siempre order_ref UUID.",
+    "version": "b8-candidate-2",
+    "x-contract-status": "candidate-not-approved"
+  },
+  "paths": {
+    "/api/llm/internal/v1/credit-market/pools/link": {
+      "post": {
+        "operationId": "credit_market_link_pool",
+        "description": "Consulta inocua del cupo ya aprovisionado y del paquete ya definido por G03. credits_quantity solo comprueba igualdad con package_credits; nunca establece ni cambia el tamaño. Sin definición: 409 package_not_configured; distinto: 409 package_mismatch. Capacidad cupos.",
+        "security": [{"gatewayService": []}],
+        "parameters": [{"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/Traceparent"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LinkPoolRequest"}}}},
+        "responses": {
+          "200": {"description": "Cupo vinculado y paquetes enteros disponibles.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PoolResponse"}}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/llm/internal/v1/credit-market/pools/{capacity_pool_id}": {
+      "get": {
+        "operationId": "credit_market_pool",
+        "description": "Estado y montos del cupo dentro de la cohorte. Capacidad cupos.",
+        "security": [{"gatewayService": []}],
+        "parameters": [
+          {"$ref": "#/components/parameters/PoolId"},
+          {"$ref": "#/components/parameters/Cohort"},
+          {"$ref": "#/components/parameters/RequestId"},
+          {"$ref": "#/components/parameters/Traceparent"}
+        ],
+        "responses": {
+          "200": {"description": "Estado del cupo.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PoolResponse"}}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/llm/internal/v1/credit-market/pools/{capacity_pool_id}/closure-requests": {
+      "post": {
+        "operationId": "credit_market_request_pool_closure",
+        "description": "Detiene ventas (OPEN → CLOSING) y libera solo capacidad libre con respaldo activo; CLOSED cuando no quedan compromisos. Repetible y monótono. Capacidad cupos.",
+        "security": [{"gatewayService": []}],
+        "parameters": [{"$ref": "#/components/parameters/PoolId"}, {"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/Traceparent"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PoolClosureRequest"}}}},
+        "responses": {
+          "200": {"description": "Cierre solicitado o efectivo.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PoolResponse"}}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/llm/internal/v1/credit-market/orders/{order_id}/reservation": {
+      "put": {
+        "operationId": "credit_market_reserve",
+        "description": "Reserva atómica y durable para una orden estable. Capacidad insuficiente es 200 REJECTED. Capacidad compra. Una orden = un paquete: credits_quantity debe ser exactamente package_credits; un múltiplo mayor tampoco es válido. Cupo histórico sin paquete: 409 package_not_configured. Tamaño diferente: 409 package_mismatch. Órdenes preexistentes conservan sus cantidades originales.",
+        "security": [{"gatewayService": []}],
+        "parameters": [{"$ref": "#/components/parameters/OrderId"}, {"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/Traceparent"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReserveRequest"}}}},
+        "responses": {
+          "200": {"description": "Orden RESERVED o REJECTED.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderResponse"}}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/llm/internal/v1/credit-market/orders/{order_id}": {
+      "get": {
+        "operationId": "credit_market_order",
+        "description": "Recuperación por orden, aun sin reservation_id. Capacidad compra.",
+        "security": [{"gatewayService": []}],
+        "parameters": [
+          {"$ref": "#/components/parameters/OrderId"},
+          {"$ref": "#/components/parameters/Cohort"},
+          {"$ref": "#/components/parameters/RequestId"},
+          {"$ref": "#/components/parameters/Traceparent"}
+        ],
+        "responses": {
+          "200": {"description": "Orden durable y su entrega.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderResponse"}}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/llm/internal/v1/credit-market/orders/{order_id}/delivery": {
+      "post": {
+        "operationId": "credit_market_deliver",
+        "description": "Acredita una sola vez, solo si la autoridad monetaria confirma COMMITTED para la misma organización, alumno, orden, oferta, cantidad de créditos y hold. Capacidad compra.",
+        "security": [{"gatewayService": []}],
+        "parameters": [{"$ref": "#/components/parameters/OrderId"}, {"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/Traceparent"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettlementRequest"}}}},
+        "responses": {
+          "200": {"description": "Orden DELIVERED.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderResponse"}}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    },
+    "/api/llm/internal/v1/credit-market/orders/{order_id}/cancellation": {
+      "post": {
+        "operationId": "credit_market_cancel",
+        "description": "Libera la reserva una sola vez, solo tras un estado terminal sin débito (RELEASED) verificado. Capacidad compra.",
+        "security": [{"gatewayService": []}],
+        "parameters": [{"$ref": "#/components/parameters/OrderId"}, {"$ref": "#/components/parameters/RequestId"}, {"$ref": "#/components/parameters/Traceparent"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SettlementRequest"}}}},
+        "responses": {
+          "200": {"description": "Orden CANCELLED o estado terminal sin cambios.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrderResponse"}}}},
+          "default": {"$ref": "#/components/responses/Problem"}
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "gatewayService": {"type": "apiKey", "in": "header", "name": "X-Service-Id", "description": "Identidad técnica inyectada por el API Gateway (X-Principal-Type=service, X-Service-Scopes, X-Organization-Id firmado). Lista de servicios y nombres de autoridad pendientes de Identity/Gateway; vacíos por defecto = 403."}
+    },
+    "parameters": {
+      "RequestId": {"in": "header", "name": "X-Request-Id", "required": true, "schema": {"type": "string"}},
+      "Traceparent": {"in": "header", "name": "traceparent", "required": true, "schema": {"type": "string"}},
+      "Cohort": {"in": "query", "name": "cohort_id", "required": true, "schema": {"type": "string", "format": "uuid"}},
+      "PoolId": {"in": "path", "name": "capacity_pool_id", "required": true, "schema": {"type": "string", "format": "uuid"}},
+      "OrderId": {"in": "path", "name": "order_id", "required": true, "schema": {"type": "string", "format": "uuid"}}
+    },
+    "responses": {
+      "Problem": {"description": "RFC 7807 con code estable y retryable.", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
+    },
+    "schemas": {
+      "LinkPoolRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organization_id", "cohort_id", "offer_id", "credits_quantity"],
+        "properties": {
+          "organization_id": {"type": "string", "format": "uuid", "description": "Igual a la organización firmada; ausente 400, distinta 403 context_mismatch."},
+          "cohort_id": {"type": "string", "format": "uuid"},
+          "offer_id": {"type":"string","maxLength":19,"pattern":"^[1-9][0-9]{0,18}$","description":"Long positivo canónico en decimal, como string; máximo 9223372036854775807. Nueva oferta = nueva identidad, sin transferencia de cupo."},
+          "credits_quantity": {"type":"integer","format":"int64","minimum":10,"description":"Comprueba el paquete G03 almacenado; no lo define.","maximum":9999999999990,"multipleOf":10}
+        }
+      },
+      "ReserveRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organization_id", "cohort_id", "offer_id", "capacity_pool_id", "student_id", "credits_quantity"],
+        "properties": {
+          "organization_id": {"type": "string", "format": "uuid"},
+          "cohort_id": {"type": "string", "format": "uuid"},
+          "offer_id": {"type":"string","maxLength":19,"pattern":"^[1-9][0-9]{0,18}$","description":"Long positivo canónico en decimal, como string; máximo 9223372036854775807. Nueva oferta = nueva identidad, sin transferencia de cupo."},
+          "capacity_pool_id": {"type": "string", "format": "uuid"},
+          "student_id": {"type": "string", "format": "uuid"},
+          "credits_quantity": {"type":"integer","format":"int64","minimum":10,"description":"Exactamente un paquete G03 para una orden nueva; inmutable para la orden.","maximum":9999999999990,"multipleOf":10}
+        }
+      },
+      "SettlementRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organization_id", "cohort_id"],
+        "properties": {
+          "organization_id": {"type": "string", "format": "uuid"},
+          "cohort_id": {"type": "string", "format": "uuid"},
+          "reservation_id": {"type": "string", "format": "uuid", "description": "Opcional; si se perdió se recupera por orden."},
+          "hold_id": {"type": "string", "maxLength": 120, "description": "Puntero de Accounting, nunca una prueba. Obligatorio para acreditar, opcional para cancelar."}
+        }
+      },
+      "PoolClosureRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["organization_id", "cohort_id"],
+        "properties": {
+          "organization_id": {"type": "string", "format": "uuid"},
+          "cohort_id": {"type": "string", "format": "uuid"}
+        }
+      },
+      "PoolResponse": {
+        "type": "object",
+        "required": ["contract_version", "capacity_pool_id", "state", "version", "credits_policy", "allocated_credits",
+          "available_credits", "reserved_credits", "restricted_credits", "delivered_credits"],
+        "properties": {
+          "contract_version": {"type": "string", "enum": ["b8-candidate-2"]},
+          "capacity_pool_id": {"type": "string", "format": "uuid"},
+          "state": {"type": "string", "enum": ["OPEN", "CLOSING", "CLOSED"]},
+          "version": {"type": "integer", "format": "int64"},
+          "credits_policy": {"type": "string", "enum": ["CREDITS_V1"]},
+          "allocated_credits": {"type": "integer", "format": "int64"},
+          "available_credits": {"type": "integer", "format": "int64"},
+          "reserved_credits": {"type": "integer", "format": "int64"},
+          "restricted_credits": {"type": "integer", "format": "int64"},
+          "delivered_credits": {"type": "integer", "format": "int64"},
+          "package_credits": {"type": "integer", "format": "int64", "description": "Valor duradero autorizado por G03, solo en respuesta de vinculación; nunca eco no validado del caller."},
+          "packages_available": {"type": "integer", "format": "int64", "description": "Solo en la respuesta de vincular."},
+          "released_credits": {"type": "integer", "format": "int64", "description": "Solo en la respuesta de cierre."},
+          "commitments_pending": {"type": "boolean", "description": "Solo en la respuesta de cierre."}
+        }
+      },
+      "OrderResponse": {
+        "type": "object",
+        "required": ["contract_version", "order_id", "reservation_id", "capacity_pool_id", "organization_id", "cohort_id",
+          "student_id", "credits_quantity", "reservation_status", "delivery_status", "version"],
+        "properties": {
+          "contract_version": {"type": "string", "enum": ["b8-candidate-2"]},
+          "order_id": {"type": "string", "format": "uuid"},
+          "reservation_id": {"type": "string", "format": "uuid"},
+          "capacity_pool_id": {"type": "string", "format": "uuid"},
+          "organization_id": {"type": "string", "format": "uuid"},
+          "cohort_id": {"type": "string", "format": "uuid"},
+          "student_id": {"type": "string", "format": "uuid"},
+          "credits_quantity": {"type": "integer", "format": "int64"},
+          "reservation_status": {"type": "string", "enum": ["RESERVED", "REJECTED", "CANCELLED", "DELIVERED", "RECONCILIATION_REQUIRED"]},
+          "delivery_status": {"type": "string", "enum": ["DELIVERED", "NOT_DELIVERED"]},
+          "rejection_code": {"type": "string", "enum": ["INSUFFICIENT_CAPACITY"]},
+          "version": {"type": "integer", "format": "int64"},
+          "delivery": {"$ref": "#/components/schemas/Delivery"}
+        }
+      },
+      "Delivery": {
+        "type": "object",
+        "description": "Posición actual de lo entregado, recalculada en cada lectura.",
+        "required": ["credits_delivered", "credits_applied", "credits_in_use", "credits_remaining", "backing_restricted"],
+        "properties": {
+          "credits_delivered": {"type": "integer", "format": "int64"},
+          "credits_applied": {"type": "integer", "format": "int64"},
+          "credits_in_use": {"type": "integer", "format": "int64"},
+          "credits_remaining": {"type": "integer", "format": "int64"},
+          "backing_restricted": {"type": "boolean"}
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {"type": "string"},
+          "title": {"type": "string"},
+          "status": {"type": "integer"},
+          "detail": {"type": "string"},
+          "instance": {"type": "string"},
+          "code": {"type": "string"},
+          "retryable": {"type": "boolean"}
+        }
+      }
+    }
+  }
+}

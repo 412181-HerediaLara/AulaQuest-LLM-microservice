@@ -13,12 +13,14 @@ public record CourseGoldenSetView(
     UUID basedOnVersionId,
     List<GoldenSetCaseSummary> cases,
     OffsetDateTime createdAt,
-    UUID createdByUserId) {
+    UUID createdByUserId,
+    UUID preparedForRubricVersionId,
+    List<String> preparedDimensionKeys) {
 
-  /** Compatibilidad: callers que no conocen la fecha/autor de creación de la versión. */
+  /** Compatibilidad: callers sin fecha, autor ni pack preparado. */
   public CourseGoldenSetView(UUID idParam, UUID familyIdParam, String nameParam, int versionParam,
       String stateParam, UUID basedOnVersionIdParam, List<GoldenSetCaseSummary> casesParam) {
     this(idParam, familyIdParam, nameParam, versionParam, stateParam, basedOnVersionIdParam,
-        casesParam, null, null);
+        casesParam, null, null, null, null);
   }
 }

@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderRejectedException;
-import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
@@ -16,28 +15,20 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
-import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.math.BigDecimal;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,8 +37,9 @@ import org.springframework.stereotype.Component;
 /**
  * Modelo de la función PRACTICAL_GRADER por el AI Gateway ({@link
  * GatewayExecutor}: presupuesto diario, breaker, timeout y uso), sin
- * reintentos: un reenvío ciego podría cobrar dos veces. Lo que no salió se
- * rechaza sin cobro; un timeout queda incierto. El breaker es propio de la
+ * reintentos: un reenvío ciego podría cobrar dos veces. Lo que no salió espera o
+ * se rechaza sin cobro ({@link InferenceProviderFailures}); un timeout queda
+ * incierto. El breaker es propio de la
  * función: lo abren solo las fallas de evaluar prácticos.
  */
 @Component
@@ -132,7 +124,16 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     var personal = AiCallScope.with(attribution, () -> {
       try {
         return personalKeys.attempt(PersonalKeyUse.PRACTICAL_GRADER,
-            candidate -> call(candidate.deployment(), candidate.credentialId(), payload, attribution));
+            candidate -> {
+              try {
+                return call(candidate.deployment(), candidate.credentialId(), payload, attribution);
+              } catch (ModelTimeoutException e) {
+                throw new InferenceOutcomeUnknownException("provider timeout", e);
+              } catch (RuntimeException e) {
+                throw InferenceProviderFailures.classify(key,
+                    provider(candidate.deployment()) + "/" + candidate.deployment().modelId(), e);
+              }
+            });
       } catch (ModelTimeoutException e) {
         throw new InferenceOutcomeUnknownException("provider timeout", e);
       }
@@ -147,7 +148,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     } catch (ModelTimeoutException e) {
       throw new InferenceOutcomeUnknownException("provider timeout", e);
     } catch (RuntimeException e) {
-      throw rejection(e);
+      throw InferenceProviderFailures.classify(key, provider(deployment) + "/" + deployment.modelId(), e);
     }
   }
 
@@ -178,29 +179,6 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
         attribution);
     ModelInvocationResult result = AiCallScope.with(attribution, () -> executor.run(spec));
     return reply(result, deployment, estimatedIn, outputCap, credentialId != null);
-  }
-
-  // Sin generar y reintentable (breaker propio, 429 sin cuota agotada, tope
-  // diario): espera. El resto es un rechazo terminal sin cobro.
-  private static RuntimeException rejection(RuntimeException failure) {
-    if (failure instanceof BudgetExceededException) {
-      return new InferenceProviderUnavailableException(WaitReason.BUDGET_EXHAUSTED, failure);
-    }
-    if (failure instanceof ProviderUnavailableException || rateLimited(failure)) {
-      return new InferenceProviderUnavailableException(WaitReason.MODEL_UNAVAILABLE, failure);
-    }
-    return new InferenceProviderRejectedException("provider call failed", failure);
-  }
-
-  private static boolean rateLimited(Throwable failure) {
-    Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
-      if (cause instanceof ProviderException provider && provider.metadata() != null
-          && provider.metadata().category() == ProviderFailureCategory.CAPACITY_LIMITED) {
-        return !provider.metadata().economicExhausted();
-      }
-    }
-    return false;
   }
 
   private static GatewayExecutor.Target target(ModelDeploymentSummary deployment) {

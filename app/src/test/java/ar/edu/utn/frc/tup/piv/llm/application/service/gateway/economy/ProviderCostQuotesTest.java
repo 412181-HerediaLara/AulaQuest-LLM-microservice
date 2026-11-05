@@ -143,11 +143,26 @@ class ProviderCostQuotesTest {
 
   @Test
   void actualPayloadMustFitTheCertifiedBounds() {
+    assertEquals(new BigDecimal("0.00000203"),
+        quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1000, 512, hash)));
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, null));
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1001, 1, hash)));
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1, 513, hash)));
+    assertThrows(EconomicFailure.class,
+        () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(Long.MAX_VALUE, 512, hash)));
     when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.empty());
     assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.TUTOR)));
+  }
+
+  @Test
+  void invalidLimitsAndPricesCannotBecomeAnEconomicConfiguration() {
+    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(0, 512, "BYTE_BPE"));
+    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(1000, -1, "BYTE_BPE"));
+    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(1000, 512, "cl100k_base"));
+    assertThrows(IllegalArgumentException.class,
+        () -> new PriceSnapshot(new BigDecimal("-0.000001"), BigDecimal.ZERO, source, Instant.EPOCH));
+    assertThrows(IllegalArgumentException.class,
+        () -> new PriceSnapshot(new BigDecimal("0.0000001"), BigDecimal.ZERO, source, Instant.EPOCH));
   }
 
   @Test

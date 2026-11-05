@@ -18,6 +18,8 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcCreditEconomyQueries;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
@@ -1323,6 +1325,74 @@ class EconomicLedgerIT {
     var courseHistory = courseCreditQueries().history(courseCreditQuery(null, null, CreditHistoryQuery.View.MOVEMENTS, 100));
     assertEquals("tutor", courseHistory.items().stream().filter(row -> "CONSUMPTION".equals(row.movement().kind()))
         .findFirst().orElseThrow().domain());
+  }
+
+  @Test
+  void studentCreditHistoriesProjectPersistedDomainOncePerFactWithoutInventingOne() {
+    var fixed = first.reserve(domainOperation(account, AiCallDomain.EVALUATOR, new BigDecimal("0.2")), Duration.ofMinutes(1));
+    var target = attempt(1, "synthetic", price());
+    first.authorize(fixed.claim(), target);
+    first.record(target.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(3, 4, TokenUsage.Quality.REPORTED)));
+    first.confirm(fixed.claim(), target.id());
+    var admitted = first.begin(costRequest(UUID.randomUUID(), new BigDecimal("0.5")));
+    var cost = costAttempt(UUID.randomUUID(), 1);
+    first.authorize(admitted.claim(), cost, new BigDecimal("0.5"));
+    first.record(cost.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(10, 10, TokenUsage.Quality.ESTIMATED)));
+    first.finish(admitted.claim());
+    second.record(cost.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(1, 1, TokenUsage.Quality.REPORTED)));
+    var other = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, UUID.randomUUID());
+    jdbc.update("insert into llm.student_ai_allocation(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by)"
+        + " values (?,?,1,'ADMIN_POOL',?,?)", course, other.studentId(), UUID.randomUUID(), TEACHER);
+    first.open(new AccountOpening(other, Instant.EPOCH, BigDecimal.ZERO, "fixture-domain"));
+    var foreign = first.reserve(domainOperation(other, AiCallDomain.RAG, new BigDecimal("0.1")), Duration.ofMinutes(1));
+    var foreignTarget = attempt(1, "synthetic", price());
+    first.authorize(foreign.claim(), foreignTarget);
+    first.record(foreignTarget.id(), evidence(PhysicalEvidence.Outcome.VALID, new TokenUsage(2, 2, TokenUsage.Quality.REPORTED)));
+    first.confirm(foreign.claim(), foreignTarget.id());
+
+    var movements = creditQueries().history(creditHistory(CreditHistoryQuery.View.MOVEMENTS, null, 100)).items();
+    assertEquals(movements.size(), movements.stream().map(CreditReadModel.Movement::id).distinct().count());
+    assertEquals(1, movements.stream().filter(row -> row.id().startsWith("fixed:")).count());
+    assertEquals(List.of("evaluator"), domainsOf(movements, "fixed:"));
+    assertEquals(List.of("tutor"), domainsOf(movements, "entry:"));
+    assertTrue(movements.stream().anyMatch(row -> "ADJUSTMENT".equals(row.kind()) && "tutor".equals(row.domain())));
+    assertTrue(movements.stream().filter(row -> row.id().startsWith("allocation:")).allMatch(row -> row.domain() == null));
+    assertTrue(movements.stream().noneMatch(row -> "rag".equals(row.domain())));
+    var reservations = creditQueries().history(creditHistory(CreditHistoryQuery.View.RESERVATIONS, null, 100)).items();
+    assertEquals(List.of("tutor"), domainsOf(reservations, "request:"));
+    assertEquals(List.of("tutor"), domainsOf(reservations, "retention:"));
+    assertEquals(List.of("evaluator"), domainsOf(reservations, "fixed-reserve:"));
+    var events = creditQueries().history(creditHistory(CreditHistoryQuery.View.EVENTS, null, 100)).items();
+    assertFalse(events.isEmpty());
+    assertTrue(events.stream().allMatch(row -> List.of("evaluator", "tutor").contains(row.domain())));
+
+    var professor = courseCreditQueries().history(courseCreditQuery(student, null, CreditHistoryQuery.View.MOVEMENTS, 100)).items();
+    assertEquals(movements.size(), professor.size());
+    professor.forEach(row -> assertEquals(row.domain(), row.movement().domain(), row.movement().id()));
+
+    var economy = new JdbcCreditEconomyQueries(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()));
+    var postings = economy.history(new CreditProvenancePort.Scope(organization, course), student);
+    assertEquals(jdbc.queryForObject("select count(*) from llm.credit_postings p join llm.credit_lots l on l.id=p.lot_id"
+        + " where p.course_cohort_id=? and l.student_id=?", Long.class, course, student), Long.valueOf(postings.size()));
+    assertTrue(postings.stream().anyMatch(row -> "evaluator".equals(row.domain())));
+    assertTrue(postings.stream().anyMatch(row -> "tutor".equals(row.domain())));
+    assertTrue(postings.stream().noneMatch(row -> "rag".equals(row.domain())));
+    assertTrue(postings.stream().filter(row -> row.domain() != null)
+        .allMatch(row -> List.of("evaluator", "tutor").contains(row.domain())));
+    assertTrue(postings.stream().filter(row -> "ALLOCATION".equals(row.dimension()) || "FUNDING".equals(row.dimension()))
+        .allMatch(row -> row.domain() == null));
+    assertTrue(postings.stream().filter(row -> "CONSUMPTION".equals(row.dimension()) || "RESERVATION".equals(row.dimension()))
+        .allMatch(row -> row.domain() != null));
+  }
+
+  private static List<String> domainsOf(List<CreditReadModel.Movement> rows, String prefix) {
+    return rows.stream().filter(row -> row.id().startsWith(prefix)).map(CreditReadModel.Movement::domain).distinct().toList();
+  }
+
+  private LogicalOperation domainOperation(EconomicAccount payer, AiCallDomain domain, BigDecimal amount) {
+    return new LogicalOperation(new LogicalOperation.Key("synthetic-service", "domain-op", UUID.randomUUID(), "a".repeat(64)),
+        payer, new LogicalOperation.Terms(ModelFunction.TUTOR, "synthetic-v1", amount),
+        new LogicalOperation.Trace("request", "synthetic-trace"), new AiCallAttribution(domain, course, payer.studentId()));
   }
 
   @Test

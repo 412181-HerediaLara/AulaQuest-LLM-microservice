@@ -29,7 +29,7 @@ sin Maven concurrente ni cambios de reglas, supresiones, exclusiones o umbrales.
 | `.\mvnw.cmd -B -pl app jacoco:check@check` | All coverage checks have been met, 3,484 s | credits-final5-coverage.log |
 
 Logs locales de esta sesión:
-`C:/Users/frant/AppData/Local/Temp/g03-credits-c41c515290184201baf31c886d3b9a65/`.
+`<directorio-temporal-de-evidencia>/`.
 Los resultados siguientes proceden de 1.209 XML Surefire/Failsafe del gate definitivo,
 no de sumar ejecuciones focalizadas superpuestas.
 
@@ -1729,7 +1729,7 @@ outOfOrder. El riesgo F5 de lease de Calibración queda explícito para su respo
 Publicación exclusivamente humana, después de revisar evidencia y coordinaciones:
 
 ```powershell
-Set-Location 'C:\Users\frant\.codex\worktrees\s03-g03-cierre\tpi-llm'
+Set-Location '<raiz-del-repositorio>'
 git status --short
 git push -u origin feature/s03/llm-s03-h9843-cierre-ai-gateway
 ```

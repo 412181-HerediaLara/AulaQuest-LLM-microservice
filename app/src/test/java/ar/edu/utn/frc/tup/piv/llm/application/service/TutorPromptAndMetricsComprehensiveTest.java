@@ -36,6 +36,25 @@ import org.junit.jupiter.params.provider.EnumSource;
 @DisplayName("Observabilidad, Prompts e Intención — Tutor Inteligente (A11 / Métricas)")
 class TutorPromptAndMetricsComprehensiveTest {
 
+  @Test
+  void promptsRequireGroundingAndRecognizeMaterialQuestions() throws Exception {
+    try (var system = getClass().getResourceAsStream("/prompts/tutor/system-v1.txt");
+         var grounded = getClass().getResourceAsStream("/prompts/tutor/system-v2.txt");
+         var classifier = getClass().getResourceAsStream("/prompts/tutor/intent-classifier-v2.txt")) {
+      assertThat(new String(system.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+          .contains("no recibiste material del curso", "Nunca afirmes ni insinúes",
+              "aunque el historial lo nombre");
+      assertThat(new String(grounded.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+          .contains("Solo conoces los fragmentos de <material_curso>",
+              "Nunca afirmes ni insinúes qué dice otro archivo, unidad o diapositiva",
+              "aunque el alumno o el historial lo nombre");
+      assertThat(new String(classifier.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+          .contains("archivos mostrados en la bienvenida no es off_topic",
+              "aunque su tema no sea programación; todavía puede ser manipulation, offensive o asks_solution")
+          .doesNotContain("salvo que corresponda una categoría de mayor prioridad");
+    }
+  }
+
   private SimpleMeterRegistry meterRegistry;
   private TutorMetrics tutorMetrics;
 

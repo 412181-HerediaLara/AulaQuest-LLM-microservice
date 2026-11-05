@@ -485,7 +485,7 @@ class EmbeddingInvocationServiceTest {
         new GatewayBudget(),
         new GatewayUsageLog(
             null,
-            new AiCallCostCalculator(new GatewayProperties(), null),
+            new AiCallCostCalculator(new GatewayProperties(), null, null),
             AiCallLogWriter.synchronous(log),
             null));
     return new EmbeddingInvocationService(configs, deployments, adapter, executor);

@@ -106,6 +106,16 @@ public class RubricAssistService {
 
   /** @param courseId curso
    * @param kind validación previa o propuesta
+   * @param key clave del pedido, o {@code null}
+   * @param actor docente
+   * @return si esa clave ya dejó un trabajo de este docente */
+  @Transactional(readOnly = true)
+  public boolean isReplay(UUID courseId, AuthoringJobKind kind, UUID key, CallerIdentity actor) {
+    return key != null && store.existsByKey(new AuthoringJob.Owner(courseId, actor.delegatedUserId()), kind, key);
+  }
+
+  /** @param courseId curso
+   * @param kind validación previa o propuesta
    * @param id trabajo
    * @param actor docente
    * @return el trabajo, solo si es de esa persona */

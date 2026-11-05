@@ -137,6 +137,17 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
         .stream().findFirst();
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public boolean prepareDraft(UUID versionId, UUID rubricVersionId, List<String> dimensionKeys) {
+    return jdbc.update(
+        "update llm.golden_set_versions v set prepared_for_rubric_version_id = ?,"
+            + " prepared_dimension_keys = cast(? as text[]), prepared_at = now()"
+            + " from llm.golden_set_families f where f.id = v.family_id and v.id = ?"
+            + " and v.state = 'DRAFT' and" + PLATFORM_FAMILY,
+        rubricVersionId, dimensionKeys.toArray(new String[0]), versionId) == 1;
+  }
+
   /** @param versionId borrador institucional
    * @param input caso a agregar
    * @return el caso agregado, o vacío si la versión no es un borrador institucional */
@@ -261,6 +272,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
         rs.getObject(COL_BASED_ON, UUID.class),
         shared.cases(id),
         rs.getObject("created_at", OffsetDateTime.class),
-        rs.getObject("created_by_user_id", UUID.class));
+        rs.getObject("created_by_user_id", UUID.class),
+        rs.getObject("prepared_for_rubric_version_id", UUID.class),
+        CourseGoldenSetRepository.preparedDimensionKeys(rs));
   }
 }

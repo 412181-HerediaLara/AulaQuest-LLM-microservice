@@ -256,6 +256,13 @@ services:
       # youtube.com/youtu.be desde el contenedor.
       LLM_RAG_SOURCES_LINK_ENABLED: "${LLM_RAG_SOURCES_LINK_ENABLED:-true}"
       LLM_RAG_SOURCES_VIDEO_ENABLED: "${LLM_RAG_SOURCES_VIDEO_ENABLED:-true}"
+      # Origen REPOSITORY (contrato 1.6.0, repos públicos de GitHub): requiere egress a
+      # api.github.com. El token es opcional (PAT sin scopes) y solo amplía el rate limit de 60 a
+      # 5000 req/h; se carga en el .env del servidor, nunca en el repo.
+      LLM_RAG_SOURCES_REPOSITORY_ENABLED: "${LLM_RAG_SOURCES_REPOSITORY_ENABLED:-false}"
+      LLM_RAG_REPOSITORY_TOKEN: "${LLM_RAG_REPOSITORY_TOKEN:-}"
+      LLM_RAG_REPOSITORY_INDEX_SOURCE_CODE: "${LLM_RAG_REPOSITORY_INDEX_SOURCE_CODE:-false}"
+      LLM_RAG_REPOSITORY_MAX_FILES: "${LLM_RAG_REPOSITORY_MAX_FILES:-200}"
       # Cliente innertube (HU 4477): la transcripción se obtiene de los captions del player con el
       # cliente ANDROID. La version es configurable por si YouTube la rota; la key queda vacía salvo
       # que se fije a mano (el cliente la relee de la página watch).

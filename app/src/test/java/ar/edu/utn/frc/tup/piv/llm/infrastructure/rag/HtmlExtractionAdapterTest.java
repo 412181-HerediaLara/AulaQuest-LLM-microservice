@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.http.Fault;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -133,6 +134,24 @@ class HtmlExtractionAdapterTest {
   }
 
   @Test
+  void aServerFailureIsTransient() {
+    wireMock.stubFor(get(urlEqualTo("/failure")).willReturn(aResponse().withStatus(500)));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/failure"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 500);
+  }
+
+  @Test
+  void aNetworkFailureIsTransient() {
+    wireMock.stubFor(get(urlEqualTo("/reset")).willReturn(aResponse().withFault(Fault.EMPTY_RESPONSE)));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/reset"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 0);
+  }
+
+  @Test
   void rejectsNonHttpSchemes() {
     assertThatThrownBy(() -> adapter.extractMainText("file:///etc/passwd"))
         .isInstanceOf(HtmlExtractionException.class)
@@ -215,6 +234,74 @@ class HtmlExtractionAdapterTest {
                     .withBody("<html><body><nav>Solo menus</nav></body></html>")));
 
     assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/vacia"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 200);
+  }
+
+  @Test
+  void anEmptySpaPageIsRejectedWithSpaRequiresJavascript() {
+    wireMock.stubFor(
+        get(urlEqualTo("/spa"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody("<html><body><div id=\"root\"></div><script src=\"app.js\"></script></body></html>")));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/spa"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasRootCauseMessage("SPA_REQUIRES_JAVASCRIPT: El enlace requiere ejecucion de JavaScript para mostrar contenido.");
+  }
+
+  @Test
+  void aServerThatDripsBytesIsCutAtTheTotalDeadlineAsATransientFailure() {
+    HtmlExtractionAdapter impatient =
+        new HtmlExtractionAdapter(
+            200, 10 * 1024 * 1024, OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(
+        get(urlEqualTo("/gotea"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html")
+                    .withBody("<html><body><p>" + "lento ".repeat(200) + "</p></body></html>")
+                    .withChunkedDribbleDelay(50, 5000)));
+
+    long started = System.nanoTime();
+    assertThatThrownBy(() -> impatient.extractMainText(wireMock.baseUrl() + "/gotea"))
+        .isInstanceOf(HtmlExtractionException.class)
+        .hasFieldOrPropertyWithValue("status", 0);
+
+    assertThat(java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started))
+        .isLessThan(3000);
+  }
+
+  @Test
+  void aBodyAboveTheLimitIsTruncatedButStillExtracted() {
+    HtmlExtractionAdapter tiny =
+        new HtmlExtractionAdapter(5000, 400, OutboundUrlGuard.DestinationPolicy.ANY);
+    wireMock.stubFor(
+        get(urlEqualTo("/grande"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "text/html; charset=UTF-8")
+                    .withBody("<html><body><article><p>" + "texto ".repeat(500) + "</p></article></body></html>")));
+
+    assertThat(tiny.extractMainText(wireMock.baseUrl() + "/grande")).contains("texto");
+  }
+
+  @Test
+  void aNonHtmlContentTypeIsAPermanentFailure() {
+    wireMock.stubFor(
+        get(urlEqualTo("/archivo"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/octet-stream")
+                    .withBody("%PDF-1.4")));
+
+    assertThatThrownBy(() -> adapter.extractMainText(wireMock.baseUrl() + "/archivo"))
         .isInstanceOf(HtmlExtractionException.class)
         .hasFieldOrPropertyWithValue("status", 200);
   }

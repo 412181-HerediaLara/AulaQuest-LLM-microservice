@@ -109,6 +109,23 @@ class VideoCaptionParserTest {
   }
 
   @Test
+  void bracketedSoundMarksAreRemovedFromTheTranscript() {
+    String json3 =
+        "{\"events\":[{\"segs\":[{\"utf8\":\"[Música] Hola \"},{\"utf8\":\"[Aplausos] mundo\"}]}]}";
+
+    assertThat(parser.decodeCaptionTrack(json3, VIDEO_URL)).isEqualTo("Hola mundo");
+  }
+
+  @Test
+  void preservesBracketedCodeAndMathWhileRemovingSoundMarks() {
+    String json3 = "{\"events\":[{\"segs\":[{\"utf8\":\"[Music] array[0] [x + 1] "
+        + "word[Music] [Applause] [♪ Música ♫]\"}]}]}";
+
+    assertThat(parser.decodeCaptionTrack(json3, VIDEO_URL))
+        .isEqualTo("array[0] [x + 1] word[Music]");
+  }
+
+  @Test
   void malformedTrackBodyIsPermanent() {
     assertThatThrownBy(() -> parser.decodeCaptionTrack("no es json", VIDEO_URL))
         .isInstanceOf(TranscriptNotFoundException.class);

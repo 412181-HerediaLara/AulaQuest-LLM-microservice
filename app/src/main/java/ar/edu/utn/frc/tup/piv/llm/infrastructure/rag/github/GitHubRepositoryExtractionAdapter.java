@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryFile;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryLimits;
@@ -18,7 +19,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import org.springframework.stereotype.Component;
 
 /** Lee un repositorio de GitHub por la API REST y lo convierte en páginas de
@@ -38,6 +38,9 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
 
   /** Si se indexa código fuente. */
   private final boolean indexSourceCode;
+
+  /** Máximo de caracteres por línea antes de descartar por minificado. */
+  private static final int MAX_UNMINIFIED_LINE_LENGTH = 2000;
 
   /** @param properties configuración del origen
    * @param markdownParam extractor de Markdown
@@ -84,15 +87,13 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
             candidate.mediaType(), candidate.sizeBytes(), "FILE_TOO_LARGE"));
         continue;
       }
-      Optional<List<ExtractedPage>> decoded =
-          decodeIfReadable(candidate, bytes, commit, pages.size());
-      if (decoded.isEmpty()) {
-        // Un archivo ilegible se excluye; no tumba el resto del repositorio.
+      DecodedFile decoded = decodeFile(candidate, bytes, commit, pages.size());
+      if (decoded.errorReason() != null) {
         manifest.add(new RepositoryFile(candidate.path(), candidate.blobSha(),
-            candidate.mediaType(), candidate.sizeBytes(), "UNREADABLE_FILE"));
+            candidate.mediaType(), candidate.sizeBytes(), decoded.errorReason()));
         continue;
       }
-      List<ExtractedPage> filePages = decoded.get();
+      List<ExtractedPage> filePages = decoded.pages();
       pages.addAll(filePages);
       for (ExtractedPage page : filePages) {
         textBytes += page.text().getBytes(StandardCharsets.UTF_8).length;
@@ -104,20 +105,28 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
         commit, RepositoryUrl.canonical(resolved), license, pages, manifest);
   }
 
+  /** Resultado de decodificar un archivo del repositorio.
+   * @param pages páginas extraídas, o {@code null} si falló
+   * @param errorReason motivo de exclusión, o {@code null} si fue exitoso */
+  private record DecodedFile(List<ExtractedPage> pages, String errorReason) { }
+
   /** @param candidate archivo seleccionado
    * @param bytes contenido
    * @param commit revisión
    * @param offset páginas ya acumuladas
-   * @return las páginas del archivo, o vacío si no se puede leer */
-  private Optional<List<ExtractedPage>> decodeIfReadable(
+   * @return el resultado de decodificar el archivo */
+  private DecodedFile decodeFile(
       RepositoryFileSelector.Candidate candidate, byte[] bytes, String commit, int offset) {
     try {
-      return Optional.of(decode(candidate, bytes, commit, offset));
+      return new DecodedFile(decode(candidate, bytes, commit, offset), null);
+    } catch (MaterialRejectionException rejected) {
+      String reason = rejected.subReason() != null ? rejected.subReason() : rejected.code();
+      return new DecodedFile(null, reason != null ? reason : "UNREADABLE_FILE");
     } catch (IOException | InvalidDocumentSourceException unreadable) {
       // El extractor de producción rechaza un archivo cifrado, de un tipo no
       // permitido o que supera su límite con InvalidDocumentSourceException, no
       // con IOException. En ambos casos se excluye el archivo, no el snapshot.
-      return Optional.empty();
+      return new DecodedFile(null, "UNREADABLE_FILE");
     }
   }
 
@@ -138,10 +147,31 @@ public final class GitHubRepositoryExtractionAdapter implements RepositoryExtrac
     if (SupportedMediaTypes.isText(candidate.mediaType())
         || RepositoryFileSelector.isCode(candidate.mediaType())) {
       String text = new String(bytes, StandardCharsets.UTF_8);
+      if (hasMinifiedLine(text, MAX_UNMINIFIED_LINE_LENGTH)) {
+        throw new MaterialRejectionException(
+            "CODE_FILE_MINIFIED",
+            "El archivo contiene lineas superiores a 2000 caracteres sin saltos de linea.");
+      }
       return List.of(ExtractedPage.deRepositorio(
           offset + 1, text, candidate.path(), commit));
     }
     return extractBinary(bytes, candidate.path(), commit, offset);
+  }
+
+  private static boolean hasMinifiedLine(String text, int maxLineLength) {
+    int lineLength = 0;
+    for (int i = 0; i < text.length(); i++) {
+      char c = text.charAt(i);
+      if (c == '\n' || c == '\r') {
+        lineLength = 0;
+      } else {
+        lineLength++;
+        if (lineLength > maxLineLength) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   /** @param bytes contenido binario

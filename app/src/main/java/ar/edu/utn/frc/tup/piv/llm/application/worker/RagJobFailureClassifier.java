@@ -4,12 +4,15 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidEmbeddingException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentPasswordProtectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFailureDiagnostic;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagErrorClassifier;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptBlockedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
@@ -18,15 +21,6 @@ import org.springframework.dao.DataAccessException;
 /** Clasifica los fallos de un trabajo de ingesta: si conviene reintentar y qué
  * código estable se reporta. Se extrajo del worker para mantenerlo cohesivo. */
 final class RagJobFailureClassifier {
-
-  /** Primer status de la familia 4xx (fallo del cliente). */
-  private static final int HTTP_CLIENT_ERROR_MIN = 400;
-  /** Límite superior de la familia 4xx. */
-  private static final int HTTP_CLIENT_ERROR_MAX = 500;
-  /** Objeto inexistente en el almacenamiento (404 / NoSuchKey). */
-  private static final int HTTP_NOT_FOUND = 404;
-  /** Cuerpo descargado por encima del tope. */
-  private static final int HTTP_PAYLOAD_TOO_LARGE = 413;
 
   /** Clasificador de fallos del dominio. */
   private final RagErrorClassifier classifier;
@@ -108,7 +102,7 @@ final class RagJobFailureClassifier {
   static String exhaustedDetails(RuntimeException failure) {
     for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
       if (cause instanceof ObjectDownloadException download
-          && download.httpStatus() == HTTP_NOT_FOUND) {
+          && download.httpStatus() == HttpExtractionErrorResolver.HTTP_NOT_FOUND) {
         return RagIngestionJobWorker.OBJECT_NOT_FOUND;
       }
       if (cause instanceof TranscriptBlockedException) {
@@ -157,57 +151,72 @@ final class RagJobFailureClassifier {
    * @return el código estable, o {@code null} si el tipo no lo determina */
   private static String codeFor(Throwable failure) {
     return switch (failure) {
-      case InvalidDocumentSourceException invalid -> RagIngestionJobWorker.INVALID_SOURCE;
-      case MaterialRejectionException rejection -> rejection.code();
+      case DocumentPasswordProtectedException pwd -> MaterialFailureDiagnosticResolver.SUB_PASSWORD_PROTECTED;
+      case InvalidDocumentSourceException invalid ->
+          (invalid.getMessage() != null
+              && invalid.getMessage().toLowerCase(java.util.Locale.ROOT).contains("protegido con contrasena"))
+              ? MaterialFailureDiagnosticResolver.SUB_PASSWORD_PROTECTED
+              : RagIngestionJobWorker.INVALID_SOURCE;
+      case MaterialRejectionException rejection ->
+          rejection.subReason() != null ? rejection.subReason() : rejection.code();
       case TranscriptNotFoundException missing -> RagIngestionJobWorker.TRANSCRIPT_UNAVAILABLE;
       case TranscriptBlockedException blocked -> RagIngestionJobWorker.TRANSCRIPT_BLOCKED;
       case HtmlExtractionException html ->
-          isClientError(html.httpStatus())
+          HttpExtractionErrorResolver.isClientError(html.httpStatus())
               ? RagIngestionJobWorker.SOURCE_REJECTED
               : RagIngestionJobWorker.SOURCE_UNREACHABLE;
       case CourseContentException content ->
-          isClientError(content.httpStatus())
+          HttpExtractionErrorResolver.isClientError(content.httpStatus())
               ? RagIngestionJobWorker.GATEWAY_REJECTED
               : RagIngestionJobWorker.GATEWAY_UNREACHABLE;
-      case ObjectDownloadException download -> downloadCode(download.httpStatus());
-      case RepositoryExtractionException repository -> repositoryCode(repository.httpStatus());
+      case ObjectDownloadException download -> HttpExtractionErrorResolver.downloadCode(download.httpStatus());
+      case RepositoryExtractionException repository ->
+          HttpExtractionErrorResolver.repositoryCode(repository.httpStatus());
       default -> null;
     };
   }
 
-  /** @param httpStatus status observado al leer GitHub, o {@code 0} sin respuesta
-   * @return el código estable del fallo */
-  private static String repositoryCode(int httpStatus) {
-    if (httpStatus == HTTP_NOT_FOUND) {
-      return RagIngestionJobWorker.OBJECT_NOT_FOUND;
-    }
-    if (httpStatus > 0 && httpStatus < HTTP_CLIENT_ERROR_MAX) {
-      return RagIngestionJobWorker.SOURCE_REJECTED;
-    }
-    return RagIngestionJobWorker.SOURCE_UNREACHABLE;
+  /** @param failure fallo capturado durante la ingesta
+   * @return diagnóstico granular con reason contractual, subReason y humanHint */
+  static MaterialFailureDiagnostic diagnosticFor(RuntimeException failure) {
+    return MaterialFailureDiagnosticResolver.diagnosticFor(failure);
   }
 
-  /** Códigos del contrato de ingesta por referencia para la descarga (#7607).
-   * @param httpStatus status observado, o {@code 0} sin respuesta
-   * @return el código estable del fallo */
-  private static String downloadCode(int httpStatus) {
-    if (httpStatus == HTTP_NOT_FOUND) {
-      return RagIngestionJobWorker.OBJECT_NOT_FOUND;
+  /** @param details código estable de detalles
+   * @param message mensaje de error o causa legible
+   * @return diagnóstico con reason contractual, subReason y humanHint */
+  static MaterialFailureDiagnostic diagnosticFromDetails(String details, String message) {
+    return MaterialFailureDiagnosticResolver.diagnosticFromDetails(details, message);
+  }
+  static void reportQualityFailure(
+      RagIngestionFailureReporter reporter, RagIngestionJob job, int attempts,
+      String errorCode, RuntimeException failure) {
+    MaterialFailureDiagnostic diagnostic = diagnosticFor(failure);
+    String details = RagIngestionJobWorker.QUALITY_BELOW_THRESHOLD;
+    if (isTabularDiagnostic(diagnostic)) {
+      reporter.reportFailed(job, attempts, errorCode, details, diagnostic);
+    } else {
+      reporter.reportFailed(job, attempts, errorCode, details);
     }
-    if (httpStatus == HTTP_PAYLOAD_TOO_LARGE) {
-      return RagIngestionJobWorker.SIZE_LIMIT_EXCEEDED;
-    }
-    // Vencida, firma inválida, destino fuera de la allowlist o redirect: el
-    // objeto no es accesible con esta URL y Cursos debe republicar otra.
-    if (httpStatus > 0 && httpStatus < HTTP_CLIENT_ERROR_MAX) {
-      return RagIngestionJobWorker.OBJECT_ACCESS_DENIED;
-    }
-    return RagIngestionJobWorker.SOURCE_UNREACHABLE;
   }
 
-  /** @param httpStatus status HTTP observado
-   * @return {@code true} si es de la familia 4xx */
-  private static boolean isClientError(int httpStatus) {
-    return httpStatus >= HTTP_CLIENT_ERROR_MIN && httpStatus < HTTP_CLIENT_ERROR_MAX;
+  static void reportTerminalFailure(
+      RagIngestionFailureReporter reporter, RagIngestionJob job, int attempts,
+      String errorCode, String details, RuntimeException failure) {
+    MaterialFailureDiagnostic diagnostic = diagnosticFor(failure);
+    if (isSpaDiagnostic(diagnostic)) {
+      reporter.discardAndReport(job, attempts, errorCode, details, diagnostic);
+    } else {
+      reporter.discardAndReport(job, attempts, errorCode, details);
+    }
   }
+
+  private static boolean isTabularDiagnostic(MaterialFailureDiagnostic diagnostic) {
+    return "TABULAR_DATA_NO_TEXT".equals(diagnostic.subReason());
+  }
+
+  private static boolean isSpaDiagnostic(MaterialFailureDiagnostic diagnostic) {
+    return "SPA_REQUIRES_JAVASCRIPT".equals(diagnostic.subReason());
+  }
+
 }
