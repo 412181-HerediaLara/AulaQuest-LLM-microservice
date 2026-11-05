@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -106,6 +107,9 @@ class PgVectorStoreAdapterTest {
 
     DocumentChunkPage page = adapter.getChunks(documentId, 1, 10);
 
+    verify(jdbc).query(
+        argThat(sql -> sql.contains("order by c.chunk_index asc, c.id asc limit ? offset ?")),
+        any(RowMapper.class), eq(documentId), eq(10), eq(10));
     assertThat(page.content()).containsExactly(chunk);
     assertThat(page.page()).isEqualTo(1);
     assertThat(page.size()).isEqualTo(10);

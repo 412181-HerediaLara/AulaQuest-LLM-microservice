@@ -275,7 +275,7 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
             + " c.source_path, c.source_revision from"
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id"
-            + " where c.document_id = ? order by c.chunk_index asc limit ? offset ?",
+            + " where c.document_id = ? order by c.chunk_index asc, c.id asc limit ? offset ?",
         (rs, row) -> mapChunk(rs),
         documentId, size, offset);
     return DocumentChunkPage.of(chunks, page, size, totalElements);
