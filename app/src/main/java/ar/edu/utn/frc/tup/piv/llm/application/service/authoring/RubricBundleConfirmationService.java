@@ -87,7 +87,7 @@ public class RubricBundleConfirmationService {
     aiGuard.requireCalibration(request.courseId(), AiCallDomain.PLATFORM);
     UUID courseId = request.courseId();
     RubricBundle bundle = checked.bundle();
-    var saved = BundlePacks.save(packs, courseId,
+    var saved = BundlePacks.save(new BundlePacks.Stores(packs, goldenSets), courseId,
         new BundlePacks.Content(checked.name(), request.target().baseRubricVersionId(), bundle), actor);
     var pack = saved.pack();
     var goldenSet = goldenSets.createPreparedDraft(courseId, saved.goldenSetName(),
