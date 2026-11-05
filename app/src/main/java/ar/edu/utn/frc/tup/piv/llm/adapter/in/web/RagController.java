@@ -8,7 +8,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEA
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DiagramDecodeResponse;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DocumentChunkResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.DocumentChunkPageResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.ImageDetectionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.QualityReportResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rag.RagChatResponse;
@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionJobService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagReindexService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -74,6 +75,18 @@ public class RagController {
    * Nombre de cable del parámetro {@code course_cohort_id}.
    */
   private static final String COURSE_COHORT_ID_PARAM = "course_cohort_id";
+  /**
+   * Tamaño de página por defecto al listar fragmentos de un documento.
+   */
+  private static final int DEFAULT_CHUNK_PAGE_SIZE = 50;
+  /**
+   * Tope máximo defensivo de fragmentos retornados en una sola página.
+   */
+  private static final int MAX_CHUNK_PAGE_SIZE = 200;
+  /**
+   * Tamaño mínimo permitido para una página de fragmentos.
+   */
+  private static final int MIN_CHUNK_PAGE_SIZE = 1;
 
   /**
    * Orquesta la ingesta, indexado y consulta de documentos RAG.
@@ -295,18 +308,26 @@ public class RagController {
     return ResponseEntity.ok(RagDocumentViewResponse.from(activated, pending));
   }
 
-  /** Lista los fragmentos de texto indexados de un documento.
+  /** Lista los fragmentos de texto indexados de un documento, de forma paginada.
    * @param id documento a consultar.
-   * @return los fragmentos del documento. */
+   * @param page número de página (base 0, default 0).
+   * @param size tamaño de página (default 50, máx 200).
+   * @return fragmentos paginados del documento. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_RAG_READ,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/documents/{id}/chunks")
-  public List<DocumentChunkResponse> chunks(@PathVariable UUID id) {
+  public DocumentChunkPageResponse chunks(
+      @PathVariable UUID id,
+      @RequestParam(name = "page", defaultValue = "0") int page,
+      @RequestParam(name = "size", defaultValue = "50") int size) {
     CallerIdentity actor = authorization.requirePermittedMaterialManager();
     authorizeDocument(id, actor);
-    return ingestion.getChunks(id).stream().map(DocumentChunkResponse::from).toList();
+    int boundedSize = Math.max(MIN_CHUNK_PAGE_SIZE, Math.min(size, MAX_CHUNK_PAGE_SIZE));
+    int boundedPage = Math.max(0, page);
+    DocumentChunkPage chunkPage = ingestion.getChunks(id, boundedPage, boundedSize);
+    return DocumentChunkPageResponse.from(chunkPage);
   }
 
   /** Detecta las imágenes candidatas a diagrama dentro del PDF de un documento.
