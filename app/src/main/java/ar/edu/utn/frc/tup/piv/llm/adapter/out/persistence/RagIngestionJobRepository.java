@@ -401,12 +401,12 @@ public class RagIngestionJobRepository
         "update llm.rag_ingestion_jobs set state = 'QUEUED', attempts = 0,"
             + " next_attempt_at = greatest(next_attempt_at + interval '1 microsecond', clock_timestamp()), updated_at = now()"
             + " where course_cohort_id = ? and state = 'DEFERRED_NO_AI'"
-            + " and created_at >= now() - make_interval(hours => ?)",
+            + " and (inline_content is not null or created_at >= now() - make_interval(hours => ?))",
         cohortId,
         maxAgeHours);
   }
 
-  /** Marca {@code DEAD_LETTER} los diferidos fuera de la ventana de staging y
+  /** Marca {@code DEAD_LETTER} los diferidos sin contenido inline fuera de la ventana de staging y
    * deja la traza en {@code event_dead_letter}, sin evento nuevo. Es atómica: si
    * falla la traza, no queda un trabajo cerrado sin registro.
    * @param cohortId cohorte cuyos trabajos se expiran
@@ -418,7 +418,7 @@ public class RagIngestionJobRepository
     List<UUID> candidates = jdbc.queryForList(
         "select id from llm.rag_ingestion_jobs"
             + " where course_cohort_id = ? and state = 'DEFERRED_NO_AI'"
-            + " and created_at < now() - make_interval(hours => ?)",
+            + " and inline_content is null and created_at < now() - make_interval(hours => ?)",
         UUID.class,
         cohortId,
         maxAgeHours);
@@ -437,7 +437,7 @@ public class RagIngestionJobRepository
         "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?,"
             + " url = null, updated_at = now()"
             + " where id = ? and state = 'DEFERRED_NO_AI'"
-            + " and created_at < now() - make_interval(hours => ?)",
+            + " and inline_content is null and created_at < now() - make_interval(hours => ?)",
         STAGING_EXPIRED,
         id,
         maxAgeHours)

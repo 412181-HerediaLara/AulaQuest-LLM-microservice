@@ -859,6 +859,23 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void oldDeferredSectionDoesNotExpireAndCanResume() {
+    RagIngestionJob job = enqueuedSection();
+    forceState(job.id(), RagJobState.RUNNING, 2, OffsetDateTime.now());
+    jdbc.update("update llm.rag_ingestion_jobs set created_at = now() - interval '48 hours' where id = ?",
+        job.id());
+    assertThat(repository.deferNoAi(job.id())).isTrue();
+
+    assertThat(repository.expireDeferred(cohort, 24)).isZero();
+    assertThat(stateOf(job.id())).isEqualTo(RagJobState.DEFERRED_NO_AI);
+    assertThat(repository.resumeDeferred(cohort, 24)).isEqualTo(1);
+    RagIngestionJob resumed = repository.findById(job.id()).orElseThrow();
+    assertThat(resumed.state()).isEqualTo(RagJobState.QUEUED);
+    assertThat(resumed.attempts()).isZero();
+    assertThat(resumed.inlineContent()).isEqualTo("<p>Contenido</p>");
+  }
+
+  @Test
   void enqueuingAndClaimingSectionPreservesInlineContentAndFormat() {
     String contentId = "sec-" + UUID.randomUUID();
     String inlineContent = "<h2>Título</h2><p>Contenido teórico</p>";
