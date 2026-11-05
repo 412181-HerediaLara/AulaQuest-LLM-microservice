@@ -406,11 +406,9 @@ public class RagIngestionJobRepository
         maxAgeHours);
   }
 
-  /** Marca {@code DEAD_LETTER} los diferidos sin contenido inline fuera de la ventana de staging y
-   * deja la traza en {@code event_dead_letter}, sin evento nuevo. Es atómica: si
-   * falla la traza, no queda un trabajo cerrado sin registro.
+  /** Expira trabajos sin contenido inline y registra la traza atomicamente.
    * @param cohortId cohorte cuyos trabajos se expiran
-   * @param maxAgeHours ventana de staging en horas, desde la creación
+   * @param maxAgeHours ventana de staging en horas, desde la creacion
    * @return cantidad de trabajos expirados */
   @Override
   @Transactional
