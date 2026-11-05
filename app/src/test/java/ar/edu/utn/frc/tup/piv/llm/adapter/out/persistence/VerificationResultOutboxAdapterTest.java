@@ -84,6 +84,10 @@ class VerificationResultOutboxAdapterTest {
     assertThat(sql.getValue())
         .contains("on conflict (event_id) do nothing")
         .contains("'VERIFICATION_RESULT'")
+        .contains("'verification_result_id'", "'course_cohort_id'", "'deployment_id'",
+            "'reason_code'", "'incident_id'")
+        .doesNotContain("verificationResultId", "courseCohortId", "deploymentId",
+            "reasonCode", "incidentId")
         .doesNotContainIgnoringCase("prompt", "transcript", "score", "secret");
 
     Object[] values = argument.getValue();

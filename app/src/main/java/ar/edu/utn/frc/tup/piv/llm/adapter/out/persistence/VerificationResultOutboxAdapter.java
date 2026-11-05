@@ -44,8 +44,8 @@ public class VerificationResultOutboxAdapter implements VerificationResultPort {
           (event_id, topic, message_key, event_type, producer, occurred_at, payload, request_id, traceparent,
            organization_id)
         values (?, ?, ?, 'VERIFICATION_RESULT', 'llm-service', now(),
-          jsonb_build_object('verificationResultId', ?::text, 'courseCohortId', ?::text,
-            'deploymentId', ?::text, 'reasonCode', ?::text, 'incidentId', ?::text), ?, ?,
+          jsonb_build_object('verification_result_id', ?::text, 'course_cohort_id', ?::text,
+            'deployment_id', ?::text, 'reason_code', ?::text, 'incident_id', ?::text), ?, ?,
           %s)
         on conflict (event_id) do nothing
         """.formatted(EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL),
