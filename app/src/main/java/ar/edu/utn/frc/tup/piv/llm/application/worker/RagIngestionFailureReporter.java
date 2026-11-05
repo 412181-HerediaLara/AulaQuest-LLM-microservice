@@ -23,6 +23,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -133,6 +134,15 @@ public class RagIngestionFailureReporter {
         context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
     RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER));
     publish(job, details);
+  }
+
+  /** @param job trabajo reclamado
+   * @param activate activaci?n a ejecutar bajo el candado del claim
+   * @return documento activado, o vac?o si se perdi? el claim */
+  @Transactional
+  public java.util.Optional<RagDocument> activateOwned(
+      RagIngestionJob job, Supplier<RagDocument> activate) {
+    return owns(job) ? java.util.Optional.of(activate.get()) : java.util.Optional.empty();
   }
 
   /** Cierra el trabajo como SUCCEEDED y publica {@code MATERIAL_INDEXED}

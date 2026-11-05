@@ -491,7 +491,13 @@ public class RagIngestionJobWorker {
               });
       RagDocument document = indexed.document();
       if (!document.active() && activation != null) {
-        document = activation.activate(document.id(), job.courseCohortId());
+        UUID documentId = document.id();
+        Optional<RagDocument> activated = failures.activateOwned(
+            job, () -> activation.activate(documentId, job.courseCohortId()));
+        if (activated.isEmpty()) {
+          return;
+        }
+        document = activated.orElseThrow();
       }
       if (!failures.completeAndReport(job, document, indexed.reportedVersion())) {
         // Retirado mientras se indexaba: el listener ya cerró el trabajo.
