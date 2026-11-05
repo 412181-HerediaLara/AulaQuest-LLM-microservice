@@ -12,7 +12,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService.Conver
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -126,11 +125,11 @@ public class ConversationController {
   public List<MessageResponse> messages(
       @PathVariable UUID id,
       @RequestParam(name = LEARNER_ID_PARAM, required = false) UUID learnerId) {
+    // El acceso docente lo confirma Cursos para la cohorte de la conversación;
+    // X-Teacher-Course-Ids lo manda el cliente y no autoriza nada (LLM-003).
     boolean isTeacher = authorization.isTeacher();
-    Set<String> teacherCourseIds = authorization.teacherCourseIds();
     if (isTeacher && learnerId == null) {
-      authorization.require();
-      return MessageResponse.from(service.messages(id, null, teacherCourseIds, true));
+      return MessageResponse.from(service.messages(id, null, authorization.require()));
     }
     var actor = authorization.requireLearner(learnerId);
     UUID effectiveLearnerId =
@@ -139,7 +138,7 @@ public class ConversationController {
       throw learnerIdRequired();
     }
     if (isTeacher) {
-      return MessageResponse.from(service.messages(id, effectiveLearnerId, teacherCourseIds, true));
+      return MessageResponse.from(service.messages(id, effectiveLearnerId, actor));
     }
     return MessageResponse.from(
         service.messages(id, effectiveLearnerId).stream().map(Message::paraAlumno).toList());

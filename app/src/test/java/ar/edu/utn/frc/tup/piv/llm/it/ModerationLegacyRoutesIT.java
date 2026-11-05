@@ -31,7 +31,7 @@ class ModerationLegacyRoutesIT extends AbstractIntegrationIT {
         .header(IdentityHeaders.PRINCIPAL_TYPE, "user")
         .header(IdentityHeaders.USER_ID, "doc-1")
         .header(IdentityHeaders.USER_ROLES, "TEACHER")
-        .header(IdentityHeaders.TEACHER_COURSE_IDS, "c1");
+        .header("X-Teacher-Course-Ids", "c1");
   }
 
   private static String decisionBody() {

@@ -321,28 +321,26 @@ public class ConversationService {
    * @param requestingLearnerId alumno solicitante
    * @return mensajes de la conversación */
   public List<Message> messages(UUID conversationId, UUID requestingLearnerId) {
-    return messages(conversationId, requestingLearnerId, java.util.Set.of(), false);
+    return messages(conversationId, requestingLearnerId, null);
   }
 
-  /** Obtiene mensajes validando permisos de alumno o docente.
+  /** Obtiene mensajes validando permisos de alumno o docente. El acceso
+   * docente lo confirma Cursos para la cohorte de la conversación (LLM-003).
    * @param conversationId id de la conversación
    * @param requesterId usuario que consulta
-   * @param teacherCourseIds cursos asignados al docente
-   * @param isTeacher bandera si el usuario tiene rol docente
+   * @param teacher docente que consulta, o {@code null} si no es docente
    * @return mensajes de la conversación */
   public List<Message> messages(
       UUID conversationId,
       UUID requesterId,
-      java.util.Set<String> teacherCourseIds,
-      boolean isTeacher) {
+      CallerIdentity teacher) {
     Conversation conversation =
         conversations
             .findById(conversationId)
             .orElseThrow(
                 () ->
                     new ResourceNotFoundException("Conversación no encontrada: " + conversationId));
-    accessPolicy.assertCanAccess(
-        conversation, conversationId, requesterId, teacherCourseIds, isTeacher);
+    accessPolicy.assertCanAccess(conversation, conversationId, requesterId, teacher);
     return messageRepository.findByConversationId(conversationId);
   }
 

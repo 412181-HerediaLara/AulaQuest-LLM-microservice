@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 class DeadLetterPublisherTest {
 
-  private static final String TOPIC = "evaluation-events";
+  private static final String TOPIC = "llm.events";
   private static final String KEY = "cohort-key";
   private static final String RAW_VALUE = "{\"eventId\":\"2f1c\",\"eventType\":\"INCIDENT\"}";
   private static final String REASON = "INCIDENT_PAYLOAD_INVALID";

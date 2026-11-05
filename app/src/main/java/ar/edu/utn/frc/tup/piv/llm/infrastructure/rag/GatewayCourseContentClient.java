@@ -17,9 +17,10 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
-/** Descarga el contenido de un material desde Cursos a través del API Gateway,
- * autenticándose con el token M2M de servicio (HU 4477). El binario nunca se
- * lee de MinIO ni de puertos internos: siempre por el Gateway. */
+/** Descarga un material legado desde Cursos por el API Gateway, con el
+ * token M2M de servicio (HU 4477). Solo rutas relativas bajo
+ * {@code /api/courses/}: el token nunca viaja a otro host. Las URLs
+ * prefirmadas de Cursos van por {@link PresignedObjectDownloadAdapter}. */
 @Component
 public class GatewayCourseContentClient implements CourseContentPort {
   /** Status usado para señalar que el cuerpo superó el tope permitido. */

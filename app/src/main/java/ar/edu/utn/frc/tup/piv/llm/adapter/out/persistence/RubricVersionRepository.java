@@ -230,12 +230,7 @@ where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DR
     }
     var current = source.get();
     UUID versionId = UUID.randomUUID();
-    int version =
-        jdbc.queryForObject(
-            "select coalesce(max(version_no), 0) + 1 from llm.rubric_version_v2 where family_id ="
-                + " ?",
-            Integer.class,
-            current.familyId());
+    int version = reserveNextVersion(current.familyId());
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, name, based_on_version_id,"
             + " created_by_user_id) values (?, ?, ?, ?, ?, ?)",
@@ -254,6 +249,24 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
         publishedVersionId);
     return Optional.of(
         versionRow(versionId, current.familyId(), version, current.name(), STATE_DRAFT, 1, null));
+  }
+
+  /** Reserves the next free version number of a rubric family. It reconciles
+   * the counter with the versions that already exist, because a draft may have
+   * been numbered without advancing it, and locks the family row so two
+   * concurrent requests cannot reserve the same number.
+   * @param familyId rubric family.
+   * @return the reserved version number. */
+  public int reserveNextVersion(UUID familyId) {
+    Integer version = jdbc.queryForObject(
+        "update llm.rubric_families f set next_version = greatest(f.next_version,"
+            + " coalesce((select max(v.version_no) from llm.rubric_version_v2 v where v.family_id = f.id), 0)"
+            + " + 1) + 1 where f.id = ? returning next_version - 1",
+        Integer.class, familyId);
+    if (version == null) {
+      throw new IllegalStateException("The rubric family no longer exists");
+    }
+    return version;
   }
 
   /** Busca una versión de rúbrica del curso por id.
