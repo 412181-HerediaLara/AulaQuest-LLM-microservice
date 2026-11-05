@@ -62,9 +62,9 @@ public class ScoreModifierAppliedListener {
    * contrato ratificado. Un JSON o envelope inválido va a dead-letter ciego.
    * @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
    * @param key clave del mensaje Kafka, si viene informada */
-  @KafkaListener(topics = KafkaTopics.EVALUATION_EVENTS, groupId = CONSUMER_GROUP,
+  @KafkaListener(topics = KafkaTopics.LLM_EVENTS, groupId = CONSUMER_GROUP,
       containerFactory = "f5NotificationKafkaListenerContainerFactory",
-      autoStartup = ENABLED_PROPERTY)
+      autoStartup = ENABLED_PROPERTY, properties = "auto.offset.reset=latest")
   public void onMessage(
       @Payload String rawValue,
       @Header(value = "kafka_receivedMessageKey", required = false) String key) {
@@ -79,17 +79,15 @@ public class ScoreModifierAppliedListener {
       deadLetter(key, EVENT_JSON_INVALID, rawValue);
       return;
     }
+    String eventType = envelope.path("event_type").asText(null);
+    if (!SCORE_MODIFIER_APPLIED.equals(eventType)) {
+      LOG.debug("Evento ignorado por el consumer de modificador aplicado [eventType={}]", eventType);
+      return;
+    }
+
     UUID eventId = uuid(envelope.get("event_id"));
     if (eventId == null) {
       deadLetter(key, EVENT_ID_INVALID, rawValue);
-      return;
-    }
-    String eventType = envelope.path("event_type").asText(null);
-    if (!SCORE_MODIFIER_APPLIED.equals(eventType)) {
-      LOG.debug(
-          "Evento ignorado por el consumer de modificador aplicado [eventId={}, eventType={}]",
-          eventId,
-          eventType);
       return;
     }
     LOG.info(
@@ -103,7 +101,7 @@ public class ScoreModifierAppliedListener {
    * @param rawValue cuerpo crudo del mensaje consumido; permite
    *     reprocesar el descarte */
   private void deadLetter(String key, String reason, String rawValue) {
-    deadLetterPublisher.deadLetter(KafkaTopics.EVALUATION_EVENTS, key, reason, rawValue);
+    deadLetterPublisher.deadLetter(KafkaTopics.LLM_EVENTS, key, reason, rawValue);
   }
 
   /** @param node nodo con un UUID textual, puede faltar o venir nulo

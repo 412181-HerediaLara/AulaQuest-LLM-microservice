@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.MDC;
 
-@DisplayName("RagIngestionFailureReporter — Modo sin IA y no_ai_result_reported")
+@DisplayName("RagIngestionFailureReporter â€” Modo sin IA y no_ai_result_reported")
 class RagIngestionFailureReporterNoAiTest {
 
   private static final String TRACEPARENT =
@@ -76,6 +76,18 @@ class RagIngestionFailureReporterNoAiTest {
   @AfterEach
   void clearMdc() {
     MDC.clear();
+  }
+
+  @Test
+  void activationIsSkippedWhenClaimIsLost() {
+    when(queuePort.lockClaim(any())).thenReturn(false);
+    java.util.concurrent.atomic.AtomicBoolean invoked = new java.util.concurrent.atomic.AtomicBoolean();
+
+    assertThat(reporter.activateOwned(aReferenceJob(), () -> {
+      invoked.set(true);
+      return null;
+    })).isEmpty();
+    assertThat(invoked).isFalse();
   }
 
   @Test

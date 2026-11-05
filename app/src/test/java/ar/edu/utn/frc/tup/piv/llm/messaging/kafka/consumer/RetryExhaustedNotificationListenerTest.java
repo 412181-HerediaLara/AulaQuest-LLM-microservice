@@ -102,7 +102,7 @@ class RetryExhaustedNotificationListenerTest {
 
     listener.onMessage(forged, foreignCohort.toString(), REQUEST_ID, TRACEPARENT);
 
-    verify(deadLetter).deadLetter(eq(KafkaTopics.EVALUATION_EVENTS),
+    verify(deadLetter).deadLetter(eq(KafkaTopics.LLM_EVENTS),
         eq(foreignCohort.toString()),
         eq(RetryExhaustedNotificationListener.RETRY_EXHAUSTED_PAYLOAD_INVALID),
         eq(forged));
@@ -130,7 +130,7 @@ class RetryExhaustedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq("RECIPIENT_DIRECTORY_FORBIDDEN"),
             eq(exhausted()));
@@ -147,7 +147,7 @@ class RetryExhaustedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(NotificationRequest.RECIPIENT_INVALID),
             eq(exhausted()));
@@ -159,7 +159,7 @@ class RetryExhaustedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(RetryExhaustedNotificationListener.EVENT_JSON_INVALID),
             eq("{ roto"));
@@ -174,7 +174,7 @@ class RetryExhaustedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(RetryExhaustedNotificationListener.EVENT_ID_INVALID),
             eq(raw));
@@ -191,7 +191,7 @@ class RetryExhaustedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(RetryExhaustedNotificationListener.RETRY_EXHAUSTED_PAYLOAD_INVALID),
             eq(raw));
@@ -208,7 +208,7 @@ class RetryExhaustedNotificationListenerTest {
     var publisher = ArgumentCaptor.forClass(String.class);
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq(foreignCohort.toString()),
             eq(RetryExhaustedNotificationListener.RETRY_EXHAUSTED_PAYLOAD_INVALID),
             publisher.capture());
@@ -218,7 +218,7 @@ class RetryExhaustedNotificationListenerTest {
   @Test
   void anotherEventTypeOnTheSameTopicIsIgnored() {
     listener.onMessage(
-        "{\"event_id\":\"" + eventId + "\",\"event_type\":\"SCORE_DEFERRED\",\"payload\":{}}",
+        "{\"event_id\":\"invalid\",\"event_type\":\"SCORE_DEFERRED\",\"payload\":{}}",
         "key",
         REQUEST_ID,
         TRACEPARENT);
@@ -275,7 +275,7 @@ class RetryExhaustedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq(foreignCohort.toString()),
             eq(RetryExhaustedNotificationListener.RETRY_EXHAUSTED_PAYLOAD_INVALID),
             eq(withoutDeclaredCourse));

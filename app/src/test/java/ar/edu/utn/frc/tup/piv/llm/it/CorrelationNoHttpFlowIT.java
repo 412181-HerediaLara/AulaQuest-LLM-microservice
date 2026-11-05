@@ -59,7 +59,7 @@ import org.springframework.transaction.support.TransactionTemplate;
     "llm.kafka.outbox-poll-ms=3600000",
     "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}"
 })
-@EmbeddedKafka(partitions = 1, topics = {"evaluation-events", "practice-events", "moderation-events"})
+@EmbeddedKafka(partitions = 1, topics = {"llm.events", "practice-events", "moderation-events"})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
 
@@ -79,6 +79,23 @@ class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
 
   /** Gestor de transacciones, para replicar la transacción de negocio del hecho. */
   @Autowired private PlatformTransactionManager transactionManager;
+
+  /** Registro de listeners: los de notificaciones leen {@code llm.events} desde
+   * {@code latest} (LLM-004), así que hay que esperar su asignación antes de producir. */
+  @org.springframework.beans.factory.annotation.Autowired
+  private org.springframework.kafka.config.KafkaListenerEndpointRegistry listenerRegistry;
+
+  @org.junit.jupiter.api.BeforeEach
+  void waitForTheLlmEventsListenersToBeAssigned() {
+    for (org.springframework.kafka.listener.MessageListenerContainer container
+        : listenerRegistry.getListenerContainers()) {
+      String[] topics = container.getContainerProperties().getTopics();
+      if (container.isRunning() && topics != null
+          && java.util.Arrays.asList(topics).contains(KafkaTopics.LLM_EVENTS)) {
+        org.springframework.kafka.test.utils.ContainerTestUtils.waitForAssignment(container, 1);
+      }
+    }
+  }
 
   @Test
   void aNoHttpEventKeepsItsTraceIdUntilTheDurableNotification() throws Exception {
@@ -120,7 +137,7 @@ class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
         .execute(
             status ->
                 producer.enqueue(
-                    KafkaTopics.EVALUATION_EVENTS,
+                    KafkaTopics.LLM_EVENTS,
                     cohortId.toString(),
                     KafkaTopics.SCORE_DEFERRED_RETRY_EXHAUSTED,
                     Map.of(

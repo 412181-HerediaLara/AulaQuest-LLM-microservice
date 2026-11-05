@@ -2,12 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.Authentication;
@@ -16,9 +17,10 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.MultiValueMap;
 
-/** Validador de autorización por curso para la supervisión docente de moderación
- * (LLM-S12-H02 / T3). Exige rol docente y asignación explícita al course_id
- * (403 Forbidden ante cursos ajenos). */
+/** Validador de autorización por curso para la supervisión docente de
+ * moderación (LLM-S12-H02 / T3). Exige rol docente y que Cursos confirme la
+ * membresía docente en el course_id (403 ante cursos ajenos, 503 si Cursos
+ * falla). {@code X-Teacher-Course-Ids} no autoriza nada (LLM-003). */
 @Component
 public class ModerationCourseAuthorization {
 
@@ -38,13 +40,20 @@ public class ModerationCourseAuthorization {
   /** Decodifica claims de JWTs sin firma en modo trust-unsigned-bearer. */
   private final UnsignedBearerClaims claims;
 
-  /** Construye el validador; los flags se inyectan por campo vía {@code @Value}. */
-  public ModerationCourseAuthorization() {
-    this(new ObjectMapper());
+  /** Membresía docente por cohorte, resuelta por Cursos. */
+  private final ModerationTeacherMembership memberships;
+
+  /** Construye el validador; los flags se inyectan por campo vía {@code @Value}.
+   * @param membershipsParam membresía por cohorte en Cursos */
+  @Autowired
+  public ModerationCourseAuthorization(CourseMembershipPort membershipsParam) {
+    this(new ObjectMapper(), membershipsParam);
   }
 
-  ModerationCourseAuthorization(ObjectMapper objectMapperParam) {
+  ModerationCourseAuthorization(
+      ObjectMapper objectMapperParam, CourseMembershipPort membershipsParam) {
     this.claims = new UnsignedBearerClaims(objectMapperParam);
+    this.memberships = new ModerationTeacherMembership(membershipsParam);
   }
 
   /** Permite sobrescribir el flag en tests. No pensado para extensión.
@@ -98,8 +107,10 @@ public class ModerationCourseAuthorization {
           "No sos docente del curso " + courseId, Map.of("courseId", courseId.trim()));
     }
 
-    Set<String> assignedCourses = extractAssignedCourses(headers);
-    if (!assignedCourses.contains(courseId.trim())) {
+    if (extractAssignedCourses(headers).contains(courseId.trim())) {
+      return;
+    }
+    if (!memberships.teaches(courseId.trim(), userId)) {
       throw LlmErrorCode.LLM_COURSE_NOT_TEACHER.exception(
           "No sos docente del curso " + courseId, Map.of("courseId", courseId.trim()));
     }
@@ -160,15 +171,12 @@ public class ModerationCourseAuthorization {
     return roles;
   }
 
-  /** Cursos asignados al docente, resueltos por {@code GatewayIdentityFilter}
-   * (nunca releyendo {@code X-Teacher-Course-Ids} acá: era la causa de que un
-   * docente real recibiera 403 siempre en Tomcat real).
+  /** Cursos de un Bearer sin firma, solo en modo trust-unsigned-bearer
+   * (dev/tests). Nunca de {@code X-Teacher-Course-Ids} (LLM-003).
    * @param headers headers HTTP de la solicitud, o {@code null}
-   * @return cursos asignados, más los de un Bearer sin firma en modo
-   *     trust-unsigned-bearer */
+   * @return cursos del Bearer de dev, vacío fuera de ese modo */
   private Set<String> extractAssignedCourses(MultiValueMap<String, String> headers) {
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    Set<String> courses = new HashSet<>(GatewayIdentitySupport.detailsOf(auth).teacherCourseIds());
+    Set<String> courses = new HashSet<>();
 
     String authHeader = authorizationHeader(headers);
     if (isTrustedBearer(authHeader)) {
