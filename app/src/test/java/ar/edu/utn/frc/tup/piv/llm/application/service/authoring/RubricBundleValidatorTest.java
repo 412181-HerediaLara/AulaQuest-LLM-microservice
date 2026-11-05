@@ -214,8 +214,11 @@ class RubricBundleValidatorTest {
     assertThat(paths(r -> ((ObjectNode) goldenCase(r, 0).withArray("transcript").get(1)).put("role", "BOT")))
         .containsExactly("golden_cases[0].transcript[1].role:INVALID_VALUE");
     assertThat(paths(r -> ((ObjectNode) goldenCase(r, 0).withArray("transcript").get(1))
-        .put("content", "x".repeat(2001))))
+        .put("content", "x".repeat(301))))
         .containsExactly("golden_cases[0].transcript[1].content:TOO_LONG");
+    assertThat(paths(r -> ((ObjectNode) goldenCase(r, 0).withArray("transcript").get(1))
+        .put("content", "x".repeat(300))))
+        .isEmpty();
     assertThat(paths(r -> ((ObjectNode) goldenCase(r, 0).withArray("transcript").get(1)).remove("role")))
         .containsExactly("golden_cases[0].transcript[1].role:REQUIRED");
   }
