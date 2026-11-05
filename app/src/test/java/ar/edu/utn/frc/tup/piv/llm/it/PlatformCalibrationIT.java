@@ -380,6 +380,17 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
         body(
             mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/runs")))
                 .andExpect(status().isOk()));
+    var pagedList =
+        body(
+            mvc.perform(
+                    asHumanAdmin(
+                        get("/api/llm/admin/institutional-calibration/runs?limit=1&offset=0")))
+                .andExpect(status().isOk()));
+    assertThat(pagedList.path("items")).hasSize(1);
+    assertThat(pagedList.path("limit").asInt()).isEqualTo(1);
+    assertThat(pagedList.path("total").asLong()).isEqualTo(runsList.path("items").size());
+    mvc.perform(asHumanAdmin(get("/api/llm/admin/institutional-calibration/runs?limit=0")))
+        .andExpect(status().isBadRequest());
     // La lista institucional es global y CalibrationPersistenceIT deja su propia corrida PLATFORM
     // en
     // la BD compartida: se verifica que la corrida recién creada esté en el listado y sea la más

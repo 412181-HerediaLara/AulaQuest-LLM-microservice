@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.46.0
+  version: 4.47.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.47.0 (aditivo)
+
+    `GET /admin/institutional-calibration/runs` acepta `limit` (1..100) y `offset` (>= 0) opcionales y responde `InstitutionalCalibrationPage`: `items` más `total` (todas las corridas institucionales), `limit` y `offset` (null si no se pidieron). Sin ninguno de los dos devuelve todas las corridas, como antes. Un valor fuera de rango responde `400` con `error: validation_error`. `CalibrationPage` no cambia.
 
     ## Cambios de la 4.46.0 (aditivo)
 
@@ -1918,9 +1922,13 @@ paths:
   /admin/institutional-calibration/runs:
     get:
       summary: List institutional calibration runs
+      description: 'Paginación opcional por `limit` y `offset`. Sin ninguno de los dos devuelve todas las corridas. `total` cuenta todas las corridas institucionales, sin importar la página.'
       operationId: listInstitutionalCalibrationRuns
       security: [{gatewayUser: []}]
-      responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
+      responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Start an institutional calibration with the server-selected target
       operationId: createInstitutionalCalibrationRun
@@ -7582,6 +7590,14 @@ components:
     GoldenSetUpdateProposal: {type: object, required: [id, course_id, base_version_id, base_version, base_case_count, detected_at], properties: {id: {type: string, format: uuid}, course_id: {type: string, format: uuid}, course_family_id: {type: string, format: uuid}, base_version_id: {type: string, format: uuid}, base_version: {type: integer}, base_case_count: {type: integer}, detected_at: {type: string, format: date-time}}}
     EligibleInteractionPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/EligibleInteraction'}}}}
     CalibrationPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}}}
+    InstitutionalCalibrationPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}
+        total: {type: integer, minimum: 0}
+        limit: {type: [integer, 'null'], description: Límite pedido; null si no se pidió}
+        offset: {type: [integer, 'null'], description: Desplazamiento pedido; null si no se pidió}
     AssignmentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ChallengeCalibrationAssignment'}}}}
     ModelAdapterPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelAdapter'}}}}
     PendingEvaluationPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PendingEvaluation'}}}}

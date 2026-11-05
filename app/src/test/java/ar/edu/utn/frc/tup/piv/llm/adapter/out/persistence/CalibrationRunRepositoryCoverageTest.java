@@ -580,6 +580,26 @@ class CalibrationRunRepositoryCoverageTest {
   }
 
   @Test
+  void listsAPageOfPlatformRuns() throws SQLException {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json);
+    CalibrationRunRepository.Run expected = run();
+    when(jdbc.query(contains("limit ? offset ?"), any(RowMapper.class), eq(5), eq(10L)))
+        .thenAnswer(runRows(expected, 1));
+    assertThat(repository.listPlatform(5, 10L)).containsExactly(expected);
+  }
+
+  @Test
+  void countsPlatformRuns() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json);
+    when(jdbc.queryForObject(contains("stage='PLATFORM'"), eq(Long.class))).thenReturn(7L);
+    assertThat(repository.countPlatform()).isEqualTo(7L);
+    when(jdbc.queryForObject(contains("stage='PLATFORM'"), eq(Long.class))).thenReturn(null);
+    assertThat(repository.countPlatform()).isZero();
+  }
+
+  @Test
   void stabilityGroupsMapsGroupsAndTheirNestedRuns() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new CalibrationRunRepository(jdbc, json);
