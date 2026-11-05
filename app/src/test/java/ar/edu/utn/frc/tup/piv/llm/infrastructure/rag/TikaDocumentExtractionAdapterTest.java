@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.zip.ZipEntry;
@@ -14,6 +15,7 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 import org.apache.poi.xslf.usermodel.XMLSlideShow;
+import org.apache.poi.xslf.usermodel.XSLFSlide;
 import org.junit.jupiter.api.Test;
 
 class TikaDocumentExtractionAdapterTest {
@@ -72,16 +74,20 @@ class TikaDocumentExtractionAdapterTest {
   @Test
   void extractsALegacyPowerPointFromTheMaterialContract() throws Exception {
     byte[] ppt;
+    String text = "Matrices y determinantes en PowerPoint noventa y siete para la catedra de algebra y geometria analitica. "
+        + "Esta leccion cubre sistemas de ecuaciones lineales, matrices inversas, rango y operaciones elementales por filas. "
+        + "Los alumnos deben resolver los ejercicios practicos del cuadernillo antes de la evaluacion parcial obligatoria. "
+        + "La resolucion detallada de cada problema se discutira en la clase magistral del proximo jueves.";
     try (var slides = new org.apache.poi.hslf.usermodel.HSLFSlideShow();
         var out = new ByteArrayOutputStream()) {
-      slides.createSlide().addTitle().setText("Matrices en PowerPoint 97");
+      slides.createSlide().addTitle().setText(text);
       slides.write(out);
       ppt = out.toByteArray();
     }
 
     var extracted = adapter.extractTextWithPages(ppt);
 
-    assertThat(extracted.fullText()).contains("Matrices en PowerPoint 97");
+    assertThat(extracted.fullText()).contains("Matrices y determinantes");
   }
 
   @Test
@@ -193,13 +199,27 @@ class TikaDocumentExtractionAdapterTest {
 
   @Test
   void extractsTheTextOfAPptx() throws Exception {
-    byte[] pptx = minimalPptx("Contenido de prueba PPTX");
+    String text50Words = "Contenido de prueba de la presentacion PPTX para validar que cuando una "
+        + "presentacion contiene texto educativo suficiente supera el umbral de cincuenta tokens "
+        + "definido por la heuristica defensiva de ingesta y se extrae correctamente en su totalidad "
+        + "sin emitir rechazo por bajo contenido textual en las diapositivas de la materia dictada "
+        + "durante el presente semestre escolar de la universidad tecnologica nacional.";
+    byte[] pptx = minimalPptx(text50Words);
 
     var extracted = adapter.extractTextWithPages(pptx);
 
     assertThat(extracted.pages()).hasSize(1);
     assertThat(extracted.pages().get(0).pageNumber()).isEqualTo(1);
-    assertThat(extracted.fullText()).contains("Contenido de prueba PPTX");
+    assertThat(extracted.fullText()).contains("Contenido de prueba");
+  }
+
+  @Test
+  void aPptxWithVeryLowTextIsRejectedWithPptSlidesLowText() throws Exception {
+    byte[] pptx = minimalPptx("Slide con poco texto");
+
+    assertThatThrownBy(() -> adapter.extractTextWithPages(pptx))
+        .isInstanceOf(MaterialRejectionException.class)
+        .hasFieldOrPropertyWithValue("failureCode", "PPT_SLIDES_LOW_TEXT");
   }
 
   @Test
@@ -217,15 +237,34 @@ class TikaDocumentExtractionAdapterTest {
 
   @Test
   void aThreeSlidePptxYieldsExactlyThreeNumberedBlocks() throws Exception {
-    byte[] pptx =
-        minimalPptx("Slide uno", "Slide dos", "Slide tres");
+    String s1 = "Diapositiva uno de la presentacion con suficientes palabras para superar el umbral minimo "
+        + "establecido por la arquitectura y el disenio defensivo de la plataforma de aprendizaje.";
+    String s2 = "Diapositiva dos de la presentacion que explica conceptos fundamentales sobre el modelo RAG "
+        + "y como se construyen los fragmentos de conocimiento para el tutor inteligente.";
+    String s3 = "Diapositiva tres con las conclusiones de la leccion y recomendaciones practicas para "
+        + "los estudiantes que cursan la materia en esta cohorte especifica del sistema.";
+    byte[] pptx = minimalPptx(s1, s2, s3);
 
     var extracted = adapter.extractTextWithPages(pptx);
 
     assertThat(extracted.totalPages()).isEqualTo(3);
     assertThat(extracted.pages()).hasSize(3);
     assertThat(extracted.pages()).extracting(p -> p.pageNumber()).containsExactly(1, 2, 3);
-    assertThat(extracted.pages().get(2).text()).contains("Slide tres");
+    assertThat(extracted.pages().get(2).text()).contains("Diapositiva tres");
+  }
+
+  @Test
+  void aPptxIgnoresSpeakerNotes() throws Exception {
+    String slideText = "Diapositiva visible proyectada a los alumnos en clase con suficiente texto explicativo "
+        + "para superar holgadamente el umbral minimo de cincuenta palabras exigido por la plataforma "
+        + "en materiales de diapositivas y presentaciones educativas para el curso de sistemas distribuidos "
+        + "y microservicios dictado por los profesores de la catedra universitaria de la facultad regional.";
+    byte[] pptx = pptxWithNotes(slideText, "Solucion secreta del ejercicio 1: la respuesta es 42 y no debe filtrarse.");
+
+    var extracted = adapter.extractTextWithPages(pptx);
+
+    assertThat(extracted.fullText()).contains("Diapositiva visible");
+    assertThat(extracted.fullText()).doesNotContain("Solucion secreta");
   }
 
   @Test
@@ -247,6 +286,17 @@ class TikaDocumentExtractionAdapterTest {
       for (String text : texts) {
         ppt.createSlide().createTextBox().setText(text);
       }
+      ByteArrayOutputStream out = new ByteArrayOutputStream();
+      ppt.write(out);
+      return out.toByteArray();
+    }
+  }
+
+  private byte[] pptxWithNotes(String slideText, String notesText) throws IOException {
+    try (XMLSlideShow ppt = new XMLSlideShow()) {
+      XSLFSlide slide = ppt.createSlide();
+      slide.createTextBox().setText(slideText);
+      ppt.getNotesSlide(slide).createTextBox().setText(notesText);
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       ppt.write(out);
       return out.toByteArray();

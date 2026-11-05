@@ -92,9 +92,14 @@ final class FileMaterialExtractor {
     validator.validateContentHash(job.source().contentHash(), downloaded.sha256());
     validator.validateDocumentSignature(downloaded.bytes(), mediaType);
     if (SupportedMediaTypes.isMarkdown(mediaType)) {
-      return new Extraction(
-          markdown.extract(new String(downloaded.bytes(), StandardCharsets.UTF_8), null, null),
-          downloaded.bytes());
+      List<ExtractedPage> pages =
+          markdown.extract(new String(downloaded.bytes(), StandardCharsets.UTF_8), null, null);
+      if (pages.isEmpty() || pages.stream().allMatch(p -> p.text().isBlank())) {
+        throw new MaterialRejectionException(
+            "SECTION_EMPTY_OR_DRAFT",
+            "La sección editorial está vacía o en borrador.");
+      }
+      return new Extraction(pages, downloaded.bytes());
     }
     if (SupportedMediaTypes.isHtml(mediaType)) {
       return extractHtml(downloaded.bytes());

@@ -31,9 +31,9 @@ final class TextSplitter {
       if (block.isBlank()) {
         continue;
       }
-      boolean table = isTableBlock(block);
+      boolean table = TableSplitter.isTable(block);
       if (groupIsTable != null && groupIsTable != table) {
-        pieces.addAll(splitIntoPieces(group.toString(), targetSize, overlap));
+        pieces.addAll(splitGroup(group.toString(), groupIsTable, targetSize, overlap));
         group.setLength(0);
       }
       if (!group.isEmpty()) {
@@ -43,24 +43,17 @@ final class TextSplitter {
       groupIsTable = table;
     }
     if (!group.isEmpty()) {
-      pieces.addAll(splitIntoPieces(group.toString(), targetSize, overlap));
+      pieces.addAll(splitGroup(group.toString(), groupIsTable != null && groupIsTable, targetSize, overlap));
     }
     return pieces;
   }
 
-  private static boolean isTableBlock(String block) {
-    int significant = 0;
-    int table = 0;
-    for (int i = 0; i < block.length(); i++) {
-      char c = block.charAt(i);
-      if (Character.isLetterOrDigit(c)) {
-        significant++;
-      } else if (!Character.isWhitespace(c)) {
-        table++;
-      }
+  private static List<String> splitGroup(
+      String text, boolean isTable, int targetSize, int overlap) {
+    if (isTable) {
+      return TableSplitter.splitTableGroup(text, targetSize);
     }
-    int total = significant + table;
-    return total > 0 && (double) table / total >= ChunkSanitizer.TABLE_RATIO;
+    return splitIntoPieces(text, targetSize, overlap);
   }
 
   private static List<String> splitIntoPieces(String text, int targetSize, int overlap) {
