@@ -232,7 +232,7 @@ public class RagDocumentRepository
 
   /** @param courseCohortId cohorte propietaria
    * @param contentId identidad del material propietario
-   * @return versi?n activa propia del material */
+   * @return version activa propia del material */
   @Override
   public Optional<Integer> ownedActiveVersion(UUID courseCohortId, String contentId) {
     return jdbc.query(
