@@ -21,6 +21,11 @@ public interface RagMaterialDocumentPort {
    * @return active version when present */
   Optional<Integer> activeVersion(UUID courseCohortId, String contentId);
 
+  /** @param courseCohortId owner cohort
+   * @param contentId owner material
+   * @return active version owned by the material */
+  Optional<Integer> ownedActiveVersion(UUID courseCohortId, String contentId);
+
   /** @param courseCohortId owning cohort
    * @param contentId material identifier
    * @return active versions for the material */

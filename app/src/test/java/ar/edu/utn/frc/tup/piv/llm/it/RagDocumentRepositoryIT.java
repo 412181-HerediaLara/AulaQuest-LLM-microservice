@@ -175,6 +175,18 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
 
   /** El índice de V157 impide dos documentos activos con la misma huella en la cohorte. */
   @Test
+  void ownedVersionDoesNotUseAnotherMaterialsSharedDocument() {
+    UUID cohort = UUID.randomUUID();
+    RagDocument shared = document(cohort, "shared.pdf", true);
+    repository.saveMaterial(shared, source("owner"), "hash-owned-version");
+    repository.linkMaterial(cohort, "borrower", shared.id(), true);
+
+    assertThat(repository.activeVersion(cohort, "borrower")).isPresent();
+    assertThat(repository.ownedActiveVersion(cohort, "borrower")).isEmpty();
+    assertThat(repository.ownedActiveVersion(cohort, "owner")).isPresent();
+  }
+
+  @Test
   void aSecondActiveDocumentWithTheSameHashIsRejected() {
     UUID cohort = UUID.randomUUID();
     repository.saveMaterial(document(cohort, "a.pdf", true), source("cnt-a"), "hash-dup");
@@ -365,7 +377,7 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
             2048L,
             null,
             null,
-            null, null, null, null, null);
+            null, null, null, null, null, null);
     repository.saveMaterial(doc, source, "a".repeat(64));
 
     Map<String, Object> row =
@@ -396,7 +408,7 @@ class RagDocumentRepositoryIT extends AbstractIntegrationIT {
             2048L,
             "Unidad 1",
             "Vectores",
-            "es", null, null, null, null);
+            "es", null, null, null, null, null);
     repository.saveMaterial(document, source, "a".repeat(64));
     vectorStore.indexChunks(
         document.id(),

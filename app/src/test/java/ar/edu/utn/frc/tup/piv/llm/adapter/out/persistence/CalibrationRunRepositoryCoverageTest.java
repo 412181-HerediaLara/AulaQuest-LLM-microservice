@@ -25,6 +25,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -376,6 +380,129 @@ class CalibrationRunRepositoryCoverageTest {
                     UUID.randomUUID(),
                     List.of(1L, 2L, 3L)))
         .isInstanceOf(IllegalStateException.class);
+  }
+
+  @Test
+  void createDraftRunWhenRunAlreadyExistsReturnsIt() throws SQLException {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json);
+    UUID course = UUID.randomUUID();
+    UUID draftId = UUID.randomUUID();
+    CalibrationRunRepository.Run expected = run();
+    when(jdbc.query(
+            contains("r.calibration_draft_id=?"),
+            any(RowMapper.class),
+            eq(course),
+            eq(draftId)))
+        .thenAnswer(runRows(expected, 1));
+
+    var target = new CalibrationRunRepository.CalibrationTarget(
+        expected.rubricVersionId(), expected.goldenSetVersionId(), expected.modelDeploymentId());
+    var result = repository.createDraftRun(course, draftId, target, UUID.randomUUID(), UUID.randomUUID());
+
+    assertThat(result).isEqualTo(expected);
+    verify(jdbc, never()).update(contains("insert into llm.calibration_stability_groups"), any(), any(), any());
+  }
+
+  @Test
+  void createDraftRunWhenGroupInsertConflictsReturnsExistingRun() throws SQLException {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json);
+    UUID course = UUID.randomUUID();
+    UUID draftId = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    CalibrationRunRepository.Run expected = run();
+
+    when(jdbc.query(
+            contains("r.calibration_draft_id=?"),
+            any(RowMapper.class),
+            eq(course),
+            eq(draftId)))
+        .thenReturn(List.of())
+        .thenAnswer(runRows(expected, 1));
+
+    when(jdbc.query(
+            contains("select id from llm.calibration_stability_groups"),
+            any(RowMapper.class),
+            eq(course),
+            eq(key)))
+        .thenReturn(List.of());
+
+    when(jdbc.update(
+            contains("insert into llm.calibration_stability_groups"),
+            any(UUID.class),
+            eq(course),
+            eq(key)))
+        .thenReturn(0);
+
+    var target = new CalibrationRunRepository.CalibrationTarget(
+        expected.rubricVersionId(), expected.goldenSetVersionId(), expected.modelDeploymentId());
+    var result = repository.createDraftRun(course, draftId, target, key, UUID.randomUUID());
+
+    assertThat(result).isEqualTo(expected);
+  }
+
+  @Test
+  void createDraftRunConcurrentSubmitsBothReturnRunWithoutThrowing() throws Exception {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new CalibrationRunRepository(jdbc, json);
+    UUID course = UUID.randomUUID();
+    UUID draftId = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    CalibrationRunRepository.Run expected = run();
+
+    when(jdbc.query(
+            contains("r.calibration_draft_id=?"),
+            any(RowMapper.class),
+            eq(course),
+            eq(draftId)))
+        .thenReturn(List.of())
+        .thenAnswer(runRows(expected, 1));
+
+    when(jdbc.query(
+            contains("select id from llm.calibration_stability_groups"),
+            any(RowMapper.class),
+            eq(course),
+            eq(key)))
+        .thenReturn(List.of());
+
+    AtomicInteger groupInserts = new AtomicInteger();
+    when(jdbc.update(
+            contains("insert into llm.calibration_stability_groups"),
+            any(UUID.class),
+            eq(course),
+            eq(key)))
+        .thenAnswer(inv -> groupInserts.getAndIncrement() == 0 ? 1 : 0);
+
+    when(jdbc.update(
+            contains("llm.calibration_runs"),
+            any(), any(), any(), any(), any(), any(), any(), any(),
+            any(), any(), any(), any(), any(), any(), any()))
+        .thenReturn(1);
+
+    when(jdbc.query(contains("where r.id=?"), any(RowMapper.class), any(UUID.class)))
+        .thenAnswer(runRows(expected, 1));
+
+    var target = new CalibrationRunRepository.CalibrationTarget(
+        expected.rubricVersionId(), expected.goldenSetVersionId(), expected.modelDeploymentId());
+
+    var executor = Executors.newFixedThreadPool(2);
+    var barrier = new CyclicBarrier(2);
+    var f1 = executor.submit(() -> {
+      barrier.await();
+      return repository.createDraftRun(course, draftId, target, key, UUID.randomUUID());
+    });
+    var f2 = executor.submit(() -> {
+      barrier.await();
+      return repository.createDraftRun(course, draftId, target, key, UUID.randomUUID());
+    });
+
+    var r1 = f1.get(5, TimeUnit.SECONDS);
+    var r2 = f2.get(5, TimeUnit.SECONDS);
+
+    assertThat(r1).isEqualTo(expected);
+    assertThat(r2).isEqualTo(expected);
+    executor.shutdown();
   }
 
   @Test

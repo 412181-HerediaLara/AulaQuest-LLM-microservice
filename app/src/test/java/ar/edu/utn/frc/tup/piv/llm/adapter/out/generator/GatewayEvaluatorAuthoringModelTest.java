@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.generator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -13,7 +14,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -69,5 +76,102 @@ class GatewayEvaluatorAuthoringModelTest {
         ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation.class);
     org.mockito.Mockito.verify(port).invoke(invocation.capture());
     assertThat(invocation.getValue().maxOutputTokens()).isEqualTo(300);
+  }
+
+  @Test
+  void aRateLimitWaitsAndRepeatsTheSameCall() {
+    var reply = new ModelInvocationResult("ok", "groq", "openai/gpt-oss-120b", 10, 5);
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenThrow(unavailable(ProviderFailure.http(429))).thenReturn(reply);
+    var pauses = new ArrayList<Long>();
+
+    assertThat(model(executor, pauses::add).ask("s", "u")).isSameAs(reply);
+    assertThat(pauses).containsExactly(15_000L);
+  }
+
+  @Test
+  void aCapacityLimitWithoutStatusAlsoWaits() {
+    var reply = new ModelInvocationResult("ok", "groq", "openai/gpt-oss-120b", 10, 5);
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any()))
+        .thenThrow(unavailable(ProviderFailure.of(ProviderFailureCategory.CAPACITY_LIMITED)))
+        .thenReturn(reply);
+    var pauses = new ArrayList<Long>();
+
+    assertThat(model(executor, pauses::add).ask("s", "u", 300)).isSameAs(reply);
+    assertThat(pauses).containsExactly(15_000L);
+  }
+
+  @Test
+  void aPersistentRateLimitGivesUpAfterThreeWaits() {
+    var executor = mock(GatewayExecutor.class);
+    var failure = unavailable(ProviderFailure.http(429));
+    when(executor.run(any())).thenThrow(failure);
+    var pauses = new ArrayList<Long>();
+
+    assertThatThrownBy(() -> model(executor, pauses::add).ask("s", "u")).isSameAs(failure);
+    assertThat(pauses).containsExactly(15_000L, 30_000L, 60_000L);
+  }
+
+  @Test
+  void anotherProviderFailureGoesUpWithoutWaiting() {
+    var executor = mock(GatewayExecutor.class);
+    var failure = unavailable(ProviderFailure.http(500));
+    when(executor.run(any())).thenThrow(failure);
+    var pauses = new ArrayList<Long>();
+
+    assertThatThrownBy(() -> model(executor, pauses::add).ask("s", "u")).isSameAs(failure);
+    assertThat(pauses).isEmpty();
+  }
+
+  @Test
+  void aFailureWithoutProviderCauseGoesUpWithoutWaiting() {
+    var executor = mock(GatewayExecutor.class);
+    var failure = new ModelUnavailableException("Fallo", new IllegalStateException("breaker abierto"));
+    when(executor.run(any())).thenThrow(failure);
+    var pauses = new ArrayList<Long>();
+
+    assertThatThrownBy(() -> model(executor, pauses::add).ask("s", "u")).isSameAs(failure);
+    assertThat(pauses).isEmpty();
+  }
+
+  @Test
+  void aStoppedWaitGivesUpWithTheRateLimit() {
+    var executor = mock(GatewayExecutor.class);
+    var failure = unavailable(ProviderFailure.http(429));
+    when(executor.run(any())).thenThrow(failure);
+
+    try {
+      assertThatThrownBy(() -> model(executor, millis -> {
+        throw new InterruptedException();
+      }).ask("s", "u")).isSameAs(failure);
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  @Test
+  void theWaitDoublesUpToOneMinute() {
+    assertThat(List.of(0, 1, 2, 3, 10).stream().map(GatewayEvaluatorAuthoringModel::waitFor))
+        .containsExactly(Duration.ofSeconds(15), Duration.ofSeconds(30), Duration.ofSeconds(60),
+            Duration.ofSeconds(60), Duration.ofSeconds(60));
+  }
+
+  private static GatewayEvaluatorAuthoringModel model(GatewayExecutor executor,
+      GatewayEvaluatorAuthoringModel.Pause pause) {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(DEPLOYMENT_ID)).thenReturn(Optional.of(DEPLOYMENT));
+    return new GatewayEvaluatorAuthoringModel(configs, deployments, mock(ModelInvocationPort.class), executor, pause);
+  }
+
+  // Como la arma el gateway: la falla del proveedor queda envuelta como causa.
+  private static ModelUnavailableException unavailable(ProviderFailure metadata) {
+    var provider = new ProviderException("PROVIDER_HTTP_" + metadata.httpStatus(), "Proveedor", null, metadata);
+    return new ModelUnavailableException("Fallo al invocar el modelo del asistente del evaluador",
+        new RuntimeException("Proveedor", provider));
   }
 }

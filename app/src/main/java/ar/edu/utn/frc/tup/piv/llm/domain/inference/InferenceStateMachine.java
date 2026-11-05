@@ -5,7 +5,8 @@ import java.util.Set;
 
 /** Transiciones válidas de una operación de inferencia. Solo se cancela lo no
  * despachado y lo incierto se resuelve reconciliando, nunca volviendo a enviar.
- * Lo despachado que el proveedor no atendió sin generar vuelve a esperar. */
+ * Lo despachado que el proveedor no atendió sin generar vuelve a esperar, y
+ * lo que esperó al proveedor más que el plazo de reintento falla. */
 public final class InferenceStateMachine {
 
   private InferenceStateMachine() {
@@ -29,8 +30,10 @@ public final class InferenceStateMachine {
 
   private static Set<InferenceStatus> allowed(InferenceStatus current) {
     return switch (current) {
-      case ACCEPTED -> EnumSet.of(InferenceStatus.WAITING, InferenceStatus.DISPATCHED, InferenceStatus.CANCELLED);
-      case WAITING -> EnumSet.of(InferenceStatus.WAITING, InferenceStatus.DISPATCHED, InferenceStatus.CANCELLED);
+      case ACCEPTED -> EnumSet.of(InferenceStatus.WAITING, InferenceStatus.DISPATCHED, InferenceStatus.CANCELLED,
+          InferenceStatus.FAILED);
+      case WAITING -> EnumSet.of(InferenceStatus.WAITING, InferenceStatus.DISPATCHED, InferenceStatus.CANCELLED,
+          InferenceStatus.FAILED);
       case DISPATCHED -> EnumSet.of(InferenceStatus.WAITING, InferenceStatus.COMPLETED, InferenceStatus.FAILED,
           InferenceStatus.OUTCOME_UNKNOWN);
       case OUTCOME_UNKNOWN -> EnumSet.of(InferenceStatus.COMPLETED, InferenceStatus.FAILED);

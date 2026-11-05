@@ -19,6 +19,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIndexer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
@@ -28,6 +30,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.CourseContentPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
@@ -36,7 +39,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MarkdownExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialStagingPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.DownloadedObject;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ObjectDownloadPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OcrPort;
@@ -65,6 +67,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -201,6 +204,82 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void lostClaimSkipsActivationAndCompletion() {
+    var activation = mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService.class);
+    var deps = dependencies();
+    worker = new RagIngestionJobWorker(
+        new RagIngestionJobWorker.Dependencies(
+            jobs, ingestion, deps.extractors(), failures,
+            new RagIngestionJobWorker.Lifecycle(metrics, activation)),
+        options(true, BACKOFF), Duration.ofMinutes(15), 4);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("text");
+    RagDocument inactive = new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("f", 1, 1, 1, "p"), new RagDocument.Lifecycle(false));
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(inactive, 1));
+    when(failures.activateOwned(eq(job), any())).thenReturn(Optional.empty());
+
+    worker.processNext();
+
+    verify(activation, never()).activate(any(), any());
+    verify(failures, never()).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void tabularQualityFailureReachesThePublishedDiagnostic() {
+    var producer = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer.class);
+    failures = new RagIngestionFailureReporter(jobs, producer, metrics);
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs(
+            List.of(), List.of()));
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(jobs.markFailed(any(), anyInt(), any())).thenReturn(true);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("text");
+    var report = new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
+        null, cohort, "c1", 1, 1, 0, 0, 1, 10, false, null);
+    when(ingestion.ingestText(any(), anyList(), any())).thenThrow(
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
+            report, List.of("TABULAR_DATA_NO_TEXT")));
+
+    worker.processNext();
+
+    var payload = ArgumentCaptor.forClass(
+        ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload.class);
+    verify(producer).enqueueResultForCourse(any(), any(), any(), payload.capture(), any());
+    assertThat(payload.getValue().subReason()).isEqualTo("TABULAR_DATA_NO_TEXT");
+    assertThat(payload.getValue().humanHint()).isNotBlank();
+  }
+
+  @Test
+  void spaFailureReachesThePublishedDiagnostic() {
+    var producer = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer.class);
+    failures = new RagIngestionFailureReporter(jobs, producer, metrics);
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs(
+            List.of(), List.of()));
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(jobs.markDeadLetter(any(), anyInt(), any())).thenReturn(true);
+    when(urlExtraction.extractMainText("https://x")).thenThrow(
+        new HtmlExtractionException("https://x", 200,
+            new IllegalStateException("SPA_REQUIRES_JAVASCRIPT: no static content")));
+
+    worker.processNext();
+
+    var payload = ArgumentCaptor.forClass(
+        ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload.class);
+    verify(producer).enqueueResultForCourse(any(), any(), any(), payload.capture(), any());
+    assertThat(payload.getValue().subReason()).isEqualTo("SPA_REQUIRES_JAVASCRIPT");
+    assertThat(payload.getValue().humanHint()).isNotBlank();
+  }
+
+  @Test
   void aWorkerWithNoBackoffConfiguredRefusesToStart() {
     // Sin la guarda del constructor, backoffFor() indexaría una lista vacía en el
     // primer reintento: revienta con el job ya RUNNING y la ingesta a medias.
@@ -235,7 +314,7 @@ class RagIngestionJobWorkerTest {
             "c1", SourceType.FILE, url, null, version,
             new RagIngestionJob.Correlation("tp", "req"),
             "course-materials/cohorts/x/f.pdf", DECLARED_HASH, "application/pdf", "f.pdf",
-            1024L, null, null, null, null, null, null, null),
+            1024L, null, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, attempts, null, null));
   }
 
@@ -247,7 +326,7 @@ class RagIngestionJobWorkerTest {
             "c1", SourceType.FILE, url, null, 1,
             new RagIngestionJob.Correlation("tp", "req"),
             "course-materials/cohorts/x/" + fileName, DECLARED_HASH, mediaType, fileName,
-            1024L, null, null, null, null, null, null, null),
+            1024L, null, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }
 
@@ -285,7 +364,7 @@ class RagIngestionJobWorkerTest {
             "c1", SourceType.REPOSITORY, "https://github.com/utn-frc/apuntes", null, 1,
             new RagIngestionJob.Correlation("tp", "req"),
             null, null, null, "apuntes", null, null, null, null,
-            "main", "docs/02-arquitectura", "CC-BY-4.0", null),
+            "main", "docs/02-arquitectura", "CC-BY-4.0", null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
     onlyOneJob(job);
     ExtractedPage page = ExtractedPage.deRepositorio(
@@ -307,6 +386,36 @@ class RagIngestionJobWorkerTest {
 
     verify(ingestion).ingestText(job, List.of(page), null);
     verify(failures).completeAndReport(job, indexed, 1);
+  }
+
+  @Test
+  void uploaderIsNotChargedAsTheCallUser() {
+    UUID userId = UUID.randomUUID();
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            "c1", SourceType.LINK, "https://x", null, 1,
+            new RagIngestionJob.Correlation("tp", "req"),
+            null, null, null, null, null, null, null, null, null, null, null, null, userId);
+    RagIngestionJob job =
+        new RagIngestionJob(
+            new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+            source,
+            new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("texto principal");
+    AtomicReference<AiCallAttribution> seenScope = new AtomicReference<>();
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenAnswer(inv -> {
+          seenScope.set(AiCallScope.current());
+          return new RagMaterialIndexer.Indexed(document(), 1);
+        });
+
+    worker.processNext();
+
+    assertThat(seenScope.get()).isNotNull();
+    assertThat(seenScope.get().domain()).isEqualTo(AiCallDomain.RAG);
+    assertThat(seenScope.get().courseCohortId()).isEqualTo(cohort);
+    assertThat(seenScope.get().userId()).isNull();
   }
 
   @Test
@@ -629,7 +738,7 @@ class RagIngestionJobWorkerTest {
             source.contentId(), source.sourceType(), source.url(), source.transcriptUrl(),
             source.version(), source.correlation(), source.objectRef(), sha256,
             source.mediaType(), source.fileName(), source.sizeBytes(), source.unit(),
-            source.topic(), source.language(), null, null, null, null),
+            source.topic(), source.language(), null, null, null, null, null),
         job.progress());
   }
 
@@ -957,7 +1066,7 @@ class RagIngestionJobWorkerTest {
                 "c1", SourceType.FILE, "https://storage/obj?sig=1", null, 1,
                 new RagIngestionJob.Correlation("tp", "req"),
                 "course-materials/cohorts/x/f.pdf", "a".repeat(64), "application/pdf", "f.pdf",
-                30L * 1024 * 1024, null, null, null, null, null, null, null),
+                30L * 1024 * 1024, null, null, null, null, null, null, null, null),
             base.progress());
     onlyOneJob(tooBig);
 

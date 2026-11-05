@@ -231,7 +231,11 @@ public class RealCalibrationExecutor {
     publisher.failAndPublish(runId, execution == null ? null : execution.courseId(),
         diagnostic.code(), diagnostic.detail());
     runs.refreshStability(runId);
-    if (execution != null && STAGE_PLATFORM.equals(execution.run().identity().stage())) {
+    // Solo una respuesta mal formada saca al modelo del destino: un límite, una
+    // credencial o una dependencia caída no dicen nada de él y dejarían a los
+    // cursos sin modelo para calibrar.
+    if (execution != null && STAGE_PLATFORM.equals(execution.run().identity().stage())
+        && diagnostic.blamesModel()) {
       usage.excludeFromCalibrationTarget(execution.run().deployment().id());
     }
   }
@@ -269,7 +273,7 @@ public class RealCalibrationExecutor {
     String profileHash = profileHash(execution);
     for (var item : execution.content().cases()) {
       var reply = invokeCase(execution, credential,
-          prompt(execution.content().rubric(), item, profileHash), settings);
+          prompt(execution.content().rubric(), item), settings);
       tokens += (long) reply.inputTokens() + reply.outputTokens();
       Map<Dimension, Integer> model;
       try {
@@ -344,7 +348,7 @@ public class RealCalibrationExecutor {
     List<Map<String, Integer>> allModel = new ArrayList<>();
     for (var item : execution.content().cases()) {
       String prompt =
-          promptModular(execution.content().rubric(), item, activeSkills, execution.content().userPrompt(), profileHash,
+          promptModular(execution.content().rubric(), item, activeSkills, execution.content().userPrompt(),
               effectiveProfile);
       var reply = invokeCase(execution, credential, prompt, settings);
       tokens += (long) reply.inputTokens() + reply.outputTokens();
@@ -469,32 +473,30 @@ public class RealCalibrationExecutor {
     return ProfileHash.sha256(execution.content().rubric() + "\n" + execution.run().deployment().modelId());
   }
 
-  private String prompt(String rubric, CalibrationCase item, String profileHash) {
-    return prompts.prompt(rubric, item, profileHash);
+  private String prompt(String rubric, CalibrationCase item) {
+    return prompts.prompt(rubric, item);
   }
 
   /** @param rubric rúbrica aplicable
    * @param item caso a evaluar
    * @param skills habilidades activas
    * @param userPrompt instrucciones docentes
-   * @param profileHash hash del perfil activo que el modelo debe devolver
    * @return prompt de evaluación con rúbrica, instrucciones y habilidades */
   String promptModular(
       String rubric,
       CalibrationCase item,
       List<CalibrationEvaluatorSkill> skills,
-      String userPrompt,
-      String profileHash) {
-    return prompts.promptModular(rubric, item, skills, userPrompt, profileHash);
+      String userPrompt) {
+    return prompts.promptModular(rubric, item, skills, userPrompt);
   }
 
   private String promptModular(String rubric, CalibrationCase item,
-      List<CalibrationEvaluatorSkill> skills, String userPrompt, String profileHash, String effectiveProfile) {
-    return prompts.promptModular(rubric, item, skills, userPrompt, profileHash, effectiveProfile);
+      List<CalibrationEvaluatorSkill> skills, String userPrompt, String effectiveProfile) {
+    return prompts.promptModular(rubric, item, skills, userPrompt, effectiveProfile);
   }
 
   private Map<Dimension, Integer> parseScores(String value, String profileHash) {
-    return prompts.parseScores(value, profileHash);
+    return prompts.parseScoresWithServerHash(value, profileHash);
   }
 
   /** @param value respuesta cruda del evaluador (puede venir con fences de
@@ -508,14 +510,14 @@ public class RealCalibrationExecutor {
 
   /** @param value respuesta cruda del evaluador
    * @param dimensionKeys claves de dimensión esperadas
-   * @param profileHash hash del perfil activo que la respuesta debe repetir
+   * @param profileHash hash del perfil activo, calculado por el servidor
    * @return puntaje entero por dimensión
    * @throws IllegalArgumentException si la respuesta no cumple el formato requerido */
   Map<String, Integer> parseScoresModular(
       String value, List<String> dimensionKeys, String profileHash) {
     return profileHash == null
         ? prompts.parseScoresModular(value, dimensionKeys)
-        : prompts.parseScoresModular(value, dimensionKeys, profileHash);
+        : prompts.parseScoresModularWithServerHash(value, dimensionKeys, profileHash);
   }
 
   /** Resultado de corrida para conciliar uso reportado por el proveedor.

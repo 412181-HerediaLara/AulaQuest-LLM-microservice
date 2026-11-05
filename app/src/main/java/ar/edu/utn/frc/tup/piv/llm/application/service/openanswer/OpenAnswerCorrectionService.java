@@ -132,7 +132,7 @@ public class OpenAnswerCorrectionService {
     }
     boolean completed = false;
     try {
-      OpenAnswerCorrectionResult result = evaluate(command.courseCohortId(), valid);
+      OpenAnswerCorrectionResult result = evaluate(command.courseCohortId(), valid, command.aiRequested());
       // D7: una falla de la IA no queda fijada; el finally libera la clave y
       // un reintento con la misma vuelve a intentar con IA.
       if (result.aiOutcome() != AiOutcome.UNAVAILABLE) {
@@ -148,9 +148,12 @@ public class OpenAnswerCorrectionService {
     }
   }
 
-  private OpenAnswerCorrectionResult evaluate(UUID courseCohortId, ValidCorrection valid) {
+  // aiRequested en false: el docente apagó la IA en la pregunta, así que ni
+  // se consulta el modo del curso; queda la sugerencia sin IA (2026-11-03).
+  private OpenAnswerCorrectionResult evaluate(UUID courseCohortId, ValidCorrection valid,
+      boolean aiRequested) {
     ReferenceMaterial reference = references.referenceFor(
-        courseCohortId, valid.origin(), valid.questionStatement());
+        courseCohortId, valid.origin(), valid.questionStatement(), aiRequested);
     List<String> keyTerms = statementTermsFirst
         ? KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
             valid.questionStatement(), properties.maxFragmentTerms())
@@ -160,11 +163,13 @@ public class OpenAnswerCorrectionService {
         CoverageCorrector.correct(valid.studentAnswer(), keyTerms, valid.tolerance());
     boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent()
         || TEXT_SCREEN.hasInstructionEvasion(valid.studentAnswer());
-    AiCorrectionRefiner.AiRefinement withAi = refiner.refine(
-        new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
-            valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect,
-            valid.criteria()),
-        verdict);
+    AiCorrectionRefiner.AiRefinement withAi = aiRequested
+        ? refiner.refine(
+            new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
+                valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect,
+                valid.criteria()),
+            verdict)
+        : AiCorrectionRefiner.AiRefinement.notApplied();
     if (withAi.outcome() == AiOutcome.APPLIED) {
       String version = withAi.evaluation().criteria().isEmpty()
           ? AI_CORRECTOR_VERSION : AI_CRITERIA_CORRECTOR_VERSION;

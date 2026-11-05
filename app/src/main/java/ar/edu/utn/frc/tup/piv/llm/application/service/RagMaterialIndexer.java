@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.RagActiveVersionCollision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityEvaluator;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialAlreadyIndexedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
@@ -15,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RepositoryMetadata;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFileName;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
@@ -22,12 +24,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -53,6 +52,8 @@ public class RagMaterialIndexer {
   private static final Logger LOG = LoggerFactory.getLogger(RagMaterialIndexer.class);
   /** Longitud del extracto de preview guardado con el documento. */
   private static final int PREVIEW_LENGTH = 250;
+  /** Regla incumplida cuando el material no produce ningún fragmento. */
+  private static final String NO_INDEXABLE_CHUNKS = "NO_INDEXABLE_CHUNKS";
 
   /** Almacén de indexación configurable (vectores y/o léxico). */
   private final MaterialIndexPort materialIndex;
@@ -186,8 +187,10 @@ public class RagMaterialIndexer {
     }
 
     UUID documentId = UUID.randomUUID();
+    TextChunker.ChunkingResult chunkingResult =
+        chunker.createChunksDetailed(courseCohortId, documentId, fileName, pages);
     List<DocumentChunk> chunks =
-        new ArrayList<>(chunker.createChunks(courseCohortId, documentId, fileName, pages));
+        new ArrayList<>(chunkingResult.chunks());
     // Un material de imagen se cita como figura (contrato v1.3.0): el indexador
     // visual guarda la imagen y marca sus chunks como FIGURE.
     visualIndexer.classifyImageChunks(
@@ -203,6 +206,7 @@ public class RagMaterialIndexer {
     List<RagPage> classified = pageClassification.classify(classifiedPages);
     boolean ocrTruncated =
         appendOcrChunks(courseCohortId, documentId, fileName, pdf, classified, chunks);
+    requireChunks(job, pages, chunks, chunkingResult.discardedTableWithoutProse());
     String text =
         classifiedPages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
     String preview =
@@ -266,6 +270,27 @@ public class RagMaterialIndexer {
           return toWrite;
         });
     return writeOrYield(job, write, document, metadata);
+  }
+
+  /** Un material que no produjo ningún fragmento no sirve al RAG: se rechaza
+   * como fallo de calidad en lugar de darlo por indexado.
+   * @param job trabajo de ingesta
+   * @param pages páginas extraídas
+   * @param chunks fragmentos generados
+   * @param discardedTables fragmentos descartados por tabla sin texto */
+  private static void requireChunks(
+      RagIngestionJob job, List<ExtractedPage> pages, List<DocumentChunk> chunks, int discardedTables) {
+    if (!chunks.isEmpty()) {
+      return;
+    }
+    QualityReport empty =
+        new QualityReport(
+            null, job.courseCohortId(), job.contentId(), job.version(), pages.size(), 0.0, 0.0,
+            pages.size(), 0, false, null);
+    List<String> violations = discardedTables > 0
+        ? List.of("TABULAR_DATA_NO_TEXT")
+        : List.of(NO_INDEXABLE_CHUNKS);
+    throw new IngestionQualityBelowThresholdException(empty, violations);
   }
 
   /** Escribe la versión o la rehace si otra entró activa (V75).
@@ -433,24 +458,7 @@ public class RagMaterialIndexer {
    * @return el SHA-256 hexadecimal del contenido, o {@code null} si no hay
    *     contenido que hashear */
   private static String contentHash(byte[] bytes, List<ExtractedPage> pages) {
-    byte[] payload;
-    if (bytes != null && bytes.length > 0) {
-      payload = bytes;
-    } else {
-      String text =
-          pages == null
-              ? ""
-              : pages.stream().map(ExtractedPage::text).collect(Collectors.joining("\n\n"));
-      payload = text.getBytes(StandardCharsets.UTF_8);
-    }
-    if (payload.length == 0) {
-      return null;
-    }
-    try {
-      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(payload));
-    } catch (NoSuchAlgorithmException exception) {
-      throw new IllegalStateException(exception);
-    }
+    return RagContentHasher.hash(bytes, pages);
   }
 
   /** El material fue dado de baja mientras se procesaba su trabajo. Desenrolla

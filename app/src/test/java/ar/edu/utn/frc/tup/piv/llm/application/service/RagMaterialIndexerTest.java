@@ -175,7 +175,7 @@ class RagMaterialIndexerTest {
             null,
             unit,
             topic,
-            null, null, null, null, null),
+            null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -324,7 +324,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-img", SourceType.FILE, "http://example.com/f.png", null, 1, null,
-            null, null, "image/png", "f.png", 4L, null, null, null, null, null, null, null),
+            null, null, "image/png", "f.png", 4L, null, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -366,7 +366,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, "https://storage/obj?sig=1", null, 1, null,
             "course-materials/cohorts/x/" + fileName, "a".repeat(64), mediaType, fileName, 10L,
-            null, null, null, null, null, null, null),
+            null, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 
@@ -408,9 +408,26 @@ class RagMaterialIndexerTest {
     List<ExtractedPage> pages = List.of(new ExtractedPage(1, ""));
     stubFullIngestion(job, false);
 
-    indexer.ingestText(job, pages);
+    assertThatThrownBy(() -> indexer.ingestText(job, pages))
+        .isInstanceOf(
+            ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException.class);
 
     verify(documents, never()).findNotRetiredByCourseAndHash(any(), any());
+  }
+
+  @Test
+  void aMaterialThatProducesNoChunksIsRejectedAsAQualityFailureBeforeWriting() {
+    RagIngestionJob job = job(SourceType.LINK, "http://example.com/material", 1);
+    List<ExtractedPage> pages = List.of(new ExtractedPage(1, ""));
+    stubFullIngestion(job, false);
+
+    assertThatThrownBy(() -> indexer.ingestText(job, pages))
+        .isInstanceOf(
+            ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException.class)
+        .hasMessageContaining("NO_INDEXABLE_CHUNKS");
+
+    verify(documents, never()).saveMaterial(any(), any(), any());
+    verify(embeddings, never()).embedBatch(anyList(), any());
   }
 
   /** Descriptor de referencia (FILE) con fileName visible y URL prefirmada. */
@@ -419,7 +436,7 @@ class RagMaterialIndexerTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID()),
         new RagIngestionJob.Source(
             "cnt-1", SourceType.FILE, url, null, 1, null, "course-materials/cohorts/x/f.pdf",
-            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null, null, null, null, null),
+            "a".repeat(64), "application/pdf", fileName, 2048L, null, null, null, null, null, null, null, null),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 1, null, null));
   }
 

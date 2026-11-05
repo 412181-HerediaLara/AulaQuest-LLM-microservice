@@ -73,7 +73,7 @@ class ToxicityOnnxGatewayTest {
       }
     };
     GatewayUsageLog usageLog = new GatewayUsageLog(
-        null, new AiCallCostCalculator(properties, null), AiCallLogWriter.synchronous(port), null);
+        null, new AiCallCostCalculator(properties, null, null), AiCallLogWriter.synchronous(port), null);
     executor = new GatewayExecutor(
         new GatewayPolicy(1, Duration.ZERO, 2, 50f, Duration.ofSeconds(30)), new GatewayBudget(), usageLog);
     ToxicityOnnxAdapter adapter = new ToxicityOnnxAdapter(

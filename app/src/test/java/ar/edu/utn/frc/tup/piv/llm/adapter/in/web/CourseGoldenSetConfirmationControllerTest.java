@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenSetConfirmationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -79,6 +80,26 @@ class CourseGoldenSetConfirmationControllerTest {
     assertThat(actor.getValue().traceparent()).isEqualTo("00-abc-01");
     verify(courses).requireCourseMutation(COURSE, ACTOR);
     verify(permissions).requireRubricAndGoldenSetWrite();
+  }
+
+  @Test
+  void confirmsWithEmptyJustificationsAndReturns201() {
+    UUID run = UUID.randomUUID();
+    UUID golden = UUID.randomUUID();
+    var cases = bundle(3).get("golden_cases");
+    for (int i = 0; i < cases.size(); i++) {
+      var justifications = (ObjectNode) cases.get(i).get("score_justifications");
+      justifications.put("autonomia", "");
+      justifications.putNull("claridad");
+    }
+    var bodyWithEmptyJustifications = new GoldenSetConfirmationRequest("MANUAL", "Casos", cases);
+    when(confirmation.confirm(any(), any())).thenReturn(new GoldenSetConfirmationService.Confirmed(golden, run,
+        "QUEUED"));
+
+    var response = controller.confirm(COURSE, PACK, headers(KEY.toString()), bodyWithEmptyJustifications);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    assertThat(response.getBody().goldenSetVersionId()).isEqualTo(golden);
   }
 
   @Test

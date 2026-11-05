@@ -202,7 +202,7 @@ where v.id = ? and v.state = 'DRAFT' and f.id = v.family_id and f.course_id = ? 
     return jdbc.query(
         """
 select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name,
-  v.created_at, v.created_by_user_id
+  v.created_at, v.created_by_user_id, v.prepared_for_rubric_version_id, v.prepared_dimension_keys
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null order by f.name, v.version_no desc
 """,
@@ -216,7 +216,9 @@ where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.dele
                 rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
                 cases(rs.getObject("id", UUID.class)),
                 rs.getObject("created_at", OffsetDateTime.class),
-                rs.getObject("created_by_user_id", UUID.class)),
+                rs.getObject("created_by_user_id", UUID.class),
+                rs.getObject(COL_PREPARED_FOR, UUID.class),
+                preparedDimensionKeys(rs)),
         courseId);
   }
 
@@ -295,7 +297,7 @@ where f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.dele
         .query(
             """
 select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id, f.name,
-  v.created_at, v.created_by_user_id
+  v.created_at, v.created_by_user_id, v.prepared_for_rubric_version_id, v.prepared_dimension_keys
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is null and v.deleted_at is null
 """,
@@ -309,7 +311,9 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
                     rs.getObject(COL_BASED_ON_VERSION_ID, UUID.class),
                     cases(rs.getObject("id", UUID.class)),
                     rs.getObject("created_at", OffsetDateTime.class),
-                    rs.getObject("created_by_user_id", UUID.class)),
+                    rs.getObject("created_by_user_id", UUID.class),
+                    rs.getObject(COL_PREPARED_FOR, UUID.class),
+                    preparedDimensionKeys(rs)),
             versionId,
             courseId)
         .stream()

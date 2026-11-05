@@ -118,7 +118,7 @@ public final class RubricAuthoringDtos {
       @JsonProperty("base_rubric_version_id") UUID baseRubricVersionId) { }
 
   /** Cuerpo de los casos de prueba nuevos de un pack.
-   * @param origin por ahora solo MANUAL
+   * @param origin MANUAL, AI_ASSISTED o EXTERNAL_AI
    * @param name nombre de los casos de prueba
    * @param goldenCases casos, con la forma de los del bundle */
   public record GoldenSetConfirmationRequest(String origin, String name,

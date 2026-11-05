@@ -36,5 +36,6 @@ class QwenCatalogPriceIT extends AbstractIntegrationIT {
     assertThat(prices.findSnapshot(provider, "qwen3.8-27b", at)).isEmpty();
     assertThat(prices.findSnapshot("groq", model, at)).isEmpty();
     assertThat(prices.findSnapshot(provider, model, Instant.parse("2026-10-02T00:00:00Z"))).isEmpty();
+    assertThat(prices.findSnapshot("onnx-local", "multilingual-e5-base", at)).isEmpty();
   }
 }

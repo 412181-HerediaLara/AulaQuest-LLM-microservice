@@ -1,6 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiModelPrice;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
@@ -51,6 +56,43 @@ class AiCallCostCalculatorTest {
   }
 
   // Un modelo sin precio cuesta 0: se avisa una sola vez por modelo, no por llamada.
+  @Test
+  void certifiedLocalModelNeedsNoCatalogPriceOrWarning() {
+    var providers = mock(ProviderAvailabilityPort.class);
+    var prices = mock(AiModelPricePort.class);
+    when(providers.isNonBillableLocalModel("onnx-local", "multilingual-e5-base")).thenReturn(true);
+    var calculator = new AiCallCostCalculator(propsWith("onnx-local", 1.0), prices, providers);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(calculator.cost("onnx-local", "multilingual-e5-base", 100, 50)).isZero();
+      verifyNoInteractions(prices);
+    } finally {
+      logger.detachAppender(appender);
+    }
+    assertThat(appender.list).isEmpty();
+  }
+
+  @Test
+  void unverifiedLocalModelStillWarnsWithAZeroFallback() {
+    var providers = mock(ProviderAvailabilityPort.class);
+    var calculator = new AiCallCostCalculator(propsWith("onnx-local", 0.0), null, providers);
+    var logger = (Logger) LoggerFactory.getLogger(AiCallCostCalculator.class);
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThat(calculator.cost("onnx-local", "misconfigured", 100, 50)).isZero();
+    } finally {
+      logger.detachAppender(appender);
+    }
+    assertThat(appender.list).extracting(ILoggingEvent::getFormattedMessage)
+        .containsExactly("event=ai_model_price_missing provider=onnx-local model=misconfigured"
+            + " pricing_source=PROVIDER_FALLBACK legacy_cost_only=true");
+  }
+
   @Test
   void aModelWithoutAnyPriceIsWarnedAboutOnlyOnce() {
     var calculator = new AiCallCostCalculator(propsWith("priced", 0.0006), null);

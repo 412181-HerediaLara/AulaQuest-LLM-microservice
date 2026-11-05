@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionWorkerQueuePo
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialMetricContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialFailureDiagnostic;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialIndexingFailureReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob;
@@ -22,6 +23,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -122,6 +124,19 @@ public class RagIngestionFailureReporter {
   @Transactional
   public void discardAndReport(
       RagIngestionJob job, int attempts, String reason, String details) {
+    discardAndReport(job, attempts, reason, details,
+        RagJobFailureClassifier.diagnosticFromDetails(details, null));
+  }
+
+  /** @param job trabajo reclamado
+   * @param attempts intentos consumidos
+   * @param reason codigo de error
+   * @param details codigo para metricas
+   * @param diagnostic diagnostico para el evento */
+  @Transactional
+  public void discardAndReport(
+      RagIngestionJob job, int attempts, String reason, String details,
+      MaterialFailureDiagnostic diagnostic) {
     if (!owns(job) || !jobs.markDeadLetter(job.id(), attempts, reason)) {
       // Ya no estaba RUNNING: el material se retiró mientras se procesaba y un
       // retiro no tiene resultado (#7610). Publicar acá le daría dos a Tema 02.
@@ -131,7 +146,16 @@ public class RagIngestionFailureReporter {
     RagCommittedObservation.record(() -> metrics.recordIngestionFailure(
         context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
     RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.DEAD_LETTER));
-    publish(job, details);
+    publish(job, diagnostic);
+  }
+
+  /** @param job trabajo reclamado
+   * @param activate activacion a ejecutar bajo el candado del claim
+   * @return documento activado, o vacio si se perdio el claim */
+  @Transactional
+  public java.util.Optional<RagDocument> activateOwned(
+      RagIngestionJob job, Supplier<RagDocument> activate) {
+    return owns(job) ? java.util.Optional.of(activate.get()) : java.util.Optional.empty();
   }
 
   /** Cierra el trabajo como SUCCEEDED y publica {@code MATERIAL_INDEXED}
@@ -194,6 +218,19 @@ public class RagIngestionFailureReporter {
   @Transactional
   public void reportFailed(
       RagIngestionJob job, int attempts, String reason, String details) {
+    reportFailed(job, attempts, reason, details,
+        RagJobFailureClassifier.diagnosticFromDetails(details, null));
+  }
+
+  /** @param job trabajo reclamado
+   * @param attempts intentos consumidos
+   * @param reason codigo de error
+   * @param details codigo para metricas
+   * @param diagnostic diagnostico para el evento */
+  @Transactional
+  public void reportFailed(
+      RagIngestionJob job, int attempts, String reason, String details,
+      MaterialFailureDiagnostic diagnostic) {
     if (!owns(job) || !jobs.markFailed(job.id(), attempts, reason)) {
       return;
     }
@@ -201,7 +238,7 @@ public class RagIngestionFailureReporter {
     RagCommittedObservation.record(() -> metrics.recordIngestionFailure(
         context, job.sourceType().name(), RagFailureReason.fromDetails(details)));
     RagCommittedObservation.record(() -> metrics.recordJobStateTransition(context, RagJobState.FAILED));
-    publish(job, details);
+    publish(job, diagnostic);
   }
 
   /** Recupera los RUNNING huérfanos y notifica los que agotaron sus intentos.
@@ -244,8 +281,15 @@ public class RagIngestionFailureReporter {
     // Key materialId, igual que MATERIAL_INDEXED (contrato con Tema 02): los
     // dos
     // resultados de un material quedan en la misma partición.
+    publish(job, RagJobFailureClassifier.diagnosticFromDetails(details, null));
+  }
+
+  private void publish(RagIngestionJob job, MaterialFailureDiagnostic diagnostic) {
+    if (!reportsResultToCourses(job) || isNoAiResultReported(job.id())) {
+      return;
+    }
     MaterialIndexingFailureReason failureReason =
-        MaterialIndexingFailureReason.fromDetails(details);
+        MaterialIndexingFailureReason.fromDetails(diagnostic.reason());
     boolean queued =
         withJobCorrelation(
             job,
@@ -258,7 +302,9 @@ public class RagIngestionFailureReporter {
                         job.contentId(),
                         job.version(),
                         job.courseCohortId(),
-                        failureReason),
+                        failureReason,
+                        diagnostic.subReason(),
+                        diagnostic.humanHint()),
                     job.courseCohortId()));
     if (queued) {
       RagCommittedObservation.record(() -> metrics.recordMaterialResult("failed", failureReason.name()));

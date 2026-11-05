@@ -106,12 +106,15 @@ class CourseGoldenSetRepositoryCoverageTest {
   }
 
   @Test
-  void listMapsViewsWithTheirCases() {
+  void listMapsViewsWithTheirCases() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new CourseGoldenSetRepository(jdbc);
     UUID id = UUID.randomUUID();
     UUID family = UUID.randomUUID();
     UUID base = UUID.randomUUID();
+    UUID pack = UUID.randomUUID();
+    java.sql.Array keys = mock(java.sql.Array.class);
+    when(keys.getArray()).thenReturn(new String[] {"autonomia", "claridad"});
     when(jdbc.query(
             contains("order by f.name, v.version_no desc"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(
@@ -123,6 +126,8 @@ class CourseGoldenSetRepositoryCoverageTest {
                   when(r.getInt("version_no")).thenReturn(3);
                   when(r.getString("state")).thenReturn("DRAFT");
                   when(r.getObject("based_on_version_id", UUID.class)).thenReturn(base);
+                  when(r.getObject("prepared_for_rubric_version_id", UUID.class)).thenReturn(pack);
+                  when(r.getArray("prepared_dimension_keys")).thenReturn(keys);
                 }));
     when(jdbc.query(contains("from llm.golden_set_cases"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(
@@ -142,6 +147,8 @@ class CourseGoldenSetRepositoryCoverageTest {
     assertThat(result.get(0).basedOnVersionId()).isEqualTo(base);
     assertThat(result.get(0).cases()).hasSize(1);
     assertThat(result.get(0).cases().get(0).author()).isEqualTo("alumno");
+    assertThat(result.get(0).preparedForRubricVersionId()).isEqualTo(pack);
+    assertThat(result.get(0).preparedDimensionKeys()).containsExactly("autonomia", "claridad");
   }
 
   @Test
@@ -184,6 +191,8 @@ class CourseGoldenSetRepositoryCoverageTest {
     assertThat(result).isPresent();
     assertThat(result.get().id()).isEqualTo(id);
     assertThat(result.get().cases()).isEmpty();
+    assertThat(result.get().preparedForRubricVersionId()).isNull();
+    assertThat(result.get().preparedDimensionKeys()).isEmpty();
   }
 
   @Test

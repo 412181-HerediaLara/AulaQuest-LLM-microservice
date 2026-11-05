@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialVersionGuard;
 import ar.edu.utn.frc.tup.piv.llm.configuration.CourseMaterialKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -119,6 +120,8 @@ public class CourseMaterialListener {
 
   /** Sección de Cursos de cada material (V180). */
   private final MaterialSectionRecorder sections;
+  /** Guardián de versión monotónica para orden causal (WU-3). */
+  private final RagMaterialVersionGuard versionGuard;
 
   /** @param materialIngestionParam servicio de encolado de ingesta
    * @param retirementParam retiro del material dado de baja
@@ -137,8 +140,7 @@ public class CourseMaterialListener {
         mapperParam, sourcesParam, null);
   }
 
-  // Constructor de Spring: el de seis parámetros más dónde se guarda la
-  // sección de cada material (V180).
+  // Constructor de Spring con soporte opcional de MaterialSectionPort (V180).
   @Autowired
   CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
@@ -147,7 +149,7 @@ public class CourseMaterialListener {
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
       RagSourceProperties sourcesParam,
-      MaterialSectionPort sectionsParam) {
+      @Autowired(required = false) MaterialSectionPort sectionsParam) {
     this.materialIngestion = materialIngestionParam;
     this.retirement = retirementParam;
     this.consumedEvents = gateParam.consumedEvents();
@@ -157,6 +159,10 @@ public class CourseMaterialListener {
     this.ownership = gateParam.ownership();
     this.organizationScope = gateParam.organizationScope();
     this.sections = new MaterialSectionRecorder(sectionsParam);
+    this.versionGuard =
+        (retirementParam != null && retirementParam.versionGuard() != null)
+            ? retirementParam.versionGuard()
+            : new RagMaterialVersionGuard(null);
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
@@ -336,8 +342,17 @@ public class CourseMaterialListener {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
+    UUID cohortUuid = isUuid(courseCohortId) ? UUID.fromString(courseCohortId) : null;
+    if (cohortUuid != null && versionGuard.isPublicationOutdated(cohortUuid, materialId, version)) {
+      LOG.info(
+          "Publicación descartada por orden monotónico (versión obsoleta) [materialId={}, version={}]",
+          materialId,
+          version);
+      return;
+    }
     sections.record(payload, courseCohortId, materialId);
 
+    UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,
@@ -358,7 +373,9 @@ public class CourseMaterialListener {
             language,
             null,
             null,
-            null, null);
+            null,
+            null,
+            uploader);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -425,6 +442,14 @@ public class CourseMaterialListener {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
+    UUID cohortUuid = isUuid(courseCohortId) ? UUID.fromString(courseCohortId) : null;
+    if (cohortUuid != null && versionGuard.isPublicationOutdated(cohortUuid, materialId, version)) {
+      LOG.info(
+          "Publicación descartada por orden monotónico (versión obsoleta) [materialId={}, version={}]",
+          materialId,
+          version);
+      return;
+    }
     sections.record(payload, courseCohortId, materialId);
     String canonicalUrl = url;
     String sourceRef = null;
@@ -440,6 +465,8 @@ public class CourseMaterialListener {
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
+    String uploadedBy = text(ownershipNode, "uploaded_by");
+    UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,
@@ -460,7 +487,9 @@ public class CourseMaterialListener {
             text(payload, "language"),
             sourceRef,
             sourcePath,
-            sourceLicense, null);
+            sourceLicense,
+            null,
+            uploader);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -713,8 +742,16 @@ public class CourseMaterialListener {
           "invalid_retired");
       return;
     }
+    UUID cohortUuid = UUID.fromString(courseCohortId);
+    if (versionGuard.isRetirementOutdated(cohortUuid, materialId, version)) {
+      LOG.info(
+          "Retiro descartado por orden monotónico (versión previa a la activa) [materialId={}, version={}]",
+          materialId,
+          version);
+      return;
+    }
     retirement.retireMaterial(
-        UUID.fromString(courseCohortId),
+        cohortUuid,
         materialId,
         version,
         new RagVersionAuditPort.Actor(

@@ -54,8 +54,6 @@ abstract class AbstractOpenAnswerBudgetIT extends AbstractGenerationIT {
   // Las reglas sin IA la dejan en PARTIAL_COVERAGE: en un curso con IA y saldo pasa a IA.
   protected static final String PARAPHRASE =
       "La pila guarda elementos y el ultimo en entrar sale primero.";
-  private static final String CORRECTIONS =
-      "/api/llm/v1/courses/" + COHORT + "/open-answer-corrections";
   private static final String SERVICE = "theoretical-challenge-service";
   private static final String SCOPE = "llm.open-answer.grade";
   private static final int STACK_FRAGMENT = 2;
@@ -117,12 +115,23 @@ abstract class AbstractOpenAnswerBudgetIT extends AbstractGenerationIT {
   }
 
   protected MockHttpServletRequestBuilder correction(String answer) throws Exception {
+    return correctionIn(COHORT, answer);
+  }
+
+  /**
+   * El origen siempre es de COHORT: pedido en otra cohorte, la pregunta queda sin material.
+   *
+   * @param cohort cohorte de la ruta del pedido
+   * @param answer respuesta del alumno
+   */
+  protected MockHttpServletRequestBuilder correctionIn(UUID cohort, String answer)
+      throws Exception {
     var node = json.createObjectNode()
         .put("question_statement", STATEMENT)
         .put("student_answer", answer);
     node.putObject("origin").put("generation_request_id", approvedOrigin()).put("position", 1);
     return GatewayHeaders.serviceAs(SERVICE, SCOPE)
-        .apply(post(CORRECTIONS))
+        .apply(post("/api/llm/v1/courses/" + cohort + "/open-answer-corrections"))
         .header("X-Request-Id", "req-open-answer-budget-it")
         .header("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01")
         .header("Idempotency-Key", UUID.randomUUID().toString())

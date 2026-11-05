@@ -72,7 +72,7 @@ class GatewayModerationClassifierTest {
       }
     };
     GatewayUsageLog usageLog = new GatewayUsageLog(
-        null, new AiCallCostCalculator(properties, null), AiCallLogWriter.synchronous(port), null);
+        null, new AiCallCostCalculator(properties, null, null), AiCallLogWriter.synchronous(port), null);
     GatewayPolicy policy =
         new GatewayPolicy(1, Duration.ZERO, breakerMinCalls, 50f, Duration.ofSeconds(30));
     return new GatewayExecutor(policy, budget, usageLog);

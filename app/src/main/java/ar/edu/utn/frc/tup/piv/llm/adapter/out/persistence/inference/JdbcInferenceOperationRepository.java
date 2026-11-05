@@ -113,7 +113,7 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     boolean dispatched = next.status() == InferenceStatus.DISPATCHED;
     var key = current.key();
     return jdbc.update(TRANSITION, next.status().name(), name(detail.waitReason()), name(detail.failureReason()),
-        detail.failureReason() == null ? null : detail.failureReason().detail(), rows.payloadJson(next.payload()), detail.output(),
+        detail.failureMessage(), rows.payloadJson(next.payload()), detail.output(),
         detail.output() == null ? null : next.status() == InferenceStatus.COMPLETED,
         rows.violationsJson(detail.violations()), run == null ? null : name(run.finish()), next.cost().state().name(),
         next.cost().estimatedUsd(), name(next.cost().measurement()),

@@ -128,10 +128,11 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
         ex -> {
           String request = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
           String responseContent = content;
-          // Discriminador de fixture: el prompt de calibración exige devolver el `profileHash` del
-          // perfil activo; el del intento (que usa el evaluador real) no lo lleva. Si el prompt del
-          // intento empezara a incluirlo, este test serviría el fixture de calibración por error.
-          if (status == 200 && !request.contains("profileHash")) {
+          // Discriminador de fixture: el prompt de calibración pide el envelope WP10-B
+          // (`schemaVersion`); el del intento (que usa el evaluador real) no. El `profileHash` solo
+          // aparece en el prompt institucional: en el de curso lo pone el servidor. Si el prompt del
+          // intento empezara a pedir `schemaVersion`, este test serviría el fixture de calibración.
+          if (status == 200 && !request.contains("schemaVersion")) {
             responseContent = ATTEMPT_REPLY;
           } else if (status == 200) {
             var flat = flatScoresOf(content);

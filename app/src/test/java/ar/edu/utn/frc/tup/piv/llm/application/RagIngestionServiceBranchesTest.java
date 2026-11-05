@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDecodeResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DiagramDetectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ImageDetection;
@@ -152,6 +153,15 @@ class RagIngestionServiceBranchesTest {
     var chunk = DocumentChunk.nuevo(java.util.UUID.randomUUID(), id, "a.pdf", 1, 0, "texto");
     when(vectorStore.getChunks(id)).thenReturn(List.of(chunk));
     assertThat(service.getChunks(id)).containsExactly(chunk);
+  }
+
+  @Test
+  void getChunksWithPaginationDelegatesToTheVectorStore() {
+    UUID id = UUID.randomUUID();
+    var chunk = DocumentChunk.nuevo(java.util.UUID.randomUUID(), id, "a.pdf", 1, 0, "texto");
+    var page = DocumentChunkPage.of(List.of(chunk), 0, 10, 1L);
+    when(vectorStore.getChunks(id, 0, 10)).thenReturn(page);
+    assertThat(service.getChunks(id, 0, 10)).isSameAs(page);
   }
 
   @Test
