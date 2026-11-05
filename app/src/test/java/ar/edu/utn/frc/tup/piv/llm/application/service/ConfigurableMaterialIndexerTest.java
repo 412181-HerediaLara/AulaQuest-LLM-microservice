@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIndexMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -121,5 +122,15 @@ class ConfigurableMaterialIndexerTest {
 
     assertThat(indexer.getChunks(documentId)).isSameAs(chunks);
     assertThat(indexer.mode()).isEqualTo(RagIndexMode.BOTH);
+  }
+
+  @Test
+  void getChunksWithPaginationDelegatesToTheVectorStore() {
+    UUID documentId = UUID.randomUUID();
+    DocumentChunkPage page = DocumentChunkPage.of(List.of(chunk(documentId)), 0, 10, 1L);
+    when(vectorStore.getChunks(documentId, 0, 10)).thenReturn(page);
+    ConfigurableMaterialIndexer indexer = indexer(RagIndexMode.BOTH);
+
+    assertThat(indexer.getChunks(documentId, 0, 10)).isSameAs(page);
   }
 }

@@ -2,8 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunkPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
 import com.pgvector.PGvector;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -251,6 +254,33 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     return results;
   }
 
+  /** Lista los fragmentos de un documento de forma paginada.
+   * @param documentId documento a consultar.
+   * @param page número de página (base 0).
+   * @param size tamaño de página.
+   * @return fragmentos paginados del documento. */
+  @Override
+  public DocumentChunkPage getChunks(UUID documentId, int page, int size) {
+    Long total = jdbc.queryForObject(
+        "select count(*) from llm.rag_chunks where document_id = ?",
+        Long.class,
+        documentId);
+    long totalElements = total != null ? total : 0L;
+    if (totalElements == 0 || size <= 0 || page < 0 || (long) page * size >= totalElements) {
+      return DocumentChunkPage.of(List.of(), page, size, totalElements);
+    }
+    int offset = page * size;
+    List<DocumentChunk> chunks = jdbc.query(
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
+            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
+            + " c.source_path, c.source_revision from"
+            + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id"
+            + " where c.document_id = ? order by c.chunk_index asc, c.id asc limit ? offset ?",
+        (rs, row) -> mapChunk(rs),
+        documentId, size, offset);
+    return DocumentChunkPage.of(chunks, page, size, totalElements);
+  }
+
   /** Lista los fragmentos de un documento, en orden.
    * @param documentId documento a consultar.
    * @return los fragmentos del documento. */
@@ -261,23 +291,28 @@ public class PgVectorStoreAdapter implements VectorStorePort {
             + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
             + " c.source_path, c.source_revision from"
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id where c.document_id = ? order by c.chunk_index asc",
-        (rs, row) ->
-            DocumentChunk.of(
-                new DocumentChunk.Identity(
-                    rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class), rs.getObject("document_id", UUID.class)),
-                new DocumentChunk.Location(
-                    rs.getString("document_name"),
-                    rs.getInt("page_number"),
-                    rs.getInt("chunk_index"),
-                    rs.getString("section_title"),
-                    rs.getString("source_path"),
-                    rs.getString("source_revision")),
-                new DocumentChunk.Content(
-                    rs.getString("content"),
-                    0.0,
-                    rs.getString("page_type"),
-                    rs.getString("image_ref"))),
+        (rs, row) -> mapChunk(rs),
         documentId);
+  }
+
+  private static DocumentChunk mapChunk(ResultSet rs) throws SQLException {
+    return DocumentChunk.of(
+        new DocumentChunk.Identity(
+            rs.getObject("id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class),
+            rs.getObject("document_id", UUID.class)),
+        new DocumentChunk.Location(
+            rs.getString("document_name"),
+            rs.getInt("page_number"),
+            rs.getInt("chunk_index"),
+            rs.getString("section_title"),
+            rs.getString("source_path"),
+            rs.getString("source_revision")),
+        new DocumentChunk.Content(
+            rs.getString("content"),
+            0.0,
+            rs.getString("page_type"),
+            rs.getString("image_ref")));
   }
 
   /** Elimina todos los fragmentos indexados de un documento.

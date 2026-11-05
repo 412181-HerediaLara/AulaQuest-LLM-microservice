@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.tokenizer.JtokkitContextBudgetEstimator;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
@@ -215,6 +216,30 @@ class VersionedSkillsControllerEndpointsTest {
         .andExpect(jsonPath("$.exact_tokenizer").value(false))
         .andExpect(jsonPath("$.within_limit").value(true));
     verify(budget).estimate(eq("gpt-x"), any());
+  }
+
+  @Test
+  void gptOssReturnsAnAdvisoryEstimateWithoutRejectingLongValidContent() throws Exception {
+    var estimator = new SkillContextBudgetService(new JtokkitContextBudgetEstimator(), 8192);
+    String model = "openai/gpt-oss-120b";
+    when(budget.estimate(eq(model), any())).thenAnswer(call -> estimator.estimate(model, call.getArgument(1)));
+
+    mvc.perform(post("/api/llm/evaluator-skill-context/estimate").param("model", model)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"skills\":\"" + "hello world ".repeat(1000) + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.estimated_tokens").value(2001))
+        .andExpect(jsonPath("$.limit_tokens").value(8192))
+        .andExpect(jsonPath("$.components.skills").value(2001))
+        .andExpect(jsonPath("$.exact_tokenizer").value(false))
+        .andExpect(jsonPath("$.within_limit").value(true));
+    mvc.perform(post("/api/llm/evaluator-skill-context/estimate").param("model", model)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"skills\":\"" + "😀".repeat(9000) + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.estimated_tokens").value(9000))
+        .andExpect(jsonPath("$.exact_tokenizer").value(false))
+        .andExpect(jsonPath("$.within_limit").value(false));
   }
 
   @Test

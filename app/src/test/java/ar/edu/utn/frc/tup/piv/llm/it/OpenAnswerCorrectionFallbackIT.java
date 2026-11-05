@@ -6,6 +6,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.SampleCourseMaterial;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.AiCorrectionRefiner;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
@@ -58,6 +59,49 @@ class OpenAnswerCorrectionFallbackIT extends AbstractOpenAnswerBudgetIT {
 
     assertThat(graderCalls()).isZero();
     assertThat(consumed()).isEqualByComparingTo(before);
+  }
+
+  // Teóricos guarda el resultado sin IA como respaldo cuando la IA falla: tiene que venir el
+  // veredicto léxico completo, sin nada del camino con IA.
+  @Test
+  void anUnavailableAnswerCarriesTheFullLexicalVerdict() throws Exception {
+    fixTotal("0.0100");
+    spend("0.0100");
+
+    mvc.perform(correction(PARAPHRASE))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ai_outcome").value("UNAVAILABLE"))
+        .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.reference_kind").value("GENERATOR_SOURCE"))
+        .andExpect(jsonPath("$.correct").value(false))
+        .andExpect(jsonPath("$.needs_review").value(true))
+        .andExpect(jsonPath("$.review_reason").value("PARTIAL_COVERAGE"))
+        .andExpect(jsonPath("$.coverage").isNumber())
+        .andExpect(jsonPath("$.matched_terms").isNotEmpty())
+        .andExpect(jsonPath("$.missing_terms").isNotEmpty())
+        .andExpect(jsonPath("$.suspect_answer").value(false))
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"))
+        .andExpect(jsonPath("$.score").doesNotExist())
+        .andExpect(jsonPath("$.justification").doesNotExist())
+        .andExpect(jsonPath("$.criteria_scores").doesNotExist());
+  }
+
+  // Sin material y sin dato de modo del curso: el respaldo es NO_SUPPORT, sin coverage y sin
+  // términos encontrados.
+  @Test
+  void anUnavailableAnswerWithoutMaterialHasNoCoverage() throws Exception {
+    when(modes.modeOf(SampleCourseMaterial.OTHER_COHORT)).thenReturn(CourseAiMode.UNKNOWN);
+
+    mvc.perform(correctionIn(SampleCourseMaterial.OTHER_COHORT, PARAPHRASE))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.ai_outcome").value("UNAVAILABLE"))
+        .andExpect(jsonPath("$.correction_path").value("NO_AI"))
+        .andExpect(jsonPath("$.reference_kind").value("NONE"))
+        .andExpect(jsonPath("$.correct").value(false))
+        .andExpect(jsonPath("$.needs_review").value(true))
+        .andExpect(jsonPath("$.review_reason").value("NO_SUPPORT"))
+        .andExpect(jsonPath("$.coverage").doesNotExist())
+        .andExpect(jsonPath("$.matched_terms").isEmpty());
   }
 
   // El corte depende del interruptor del corrector: apagado, la bolsa gastada no lo frena.

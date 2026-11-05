@@ -162,13 +162,13 @@ class TutorRagIT extends AbstractIntegrationIT {
                     .andExpect(status().isOk()))
                 .size())
         .isEqualTo(1);
-    assertThat(
-            body(mvc.perform(
-                        cohortTeacher(
-                            practice(get("/api/llm/rag/documents/" + docId + "/chunks")), cohort))
-                    .andExpect(status().isOk()))
-                .size())
-        .isGreaterThan(10);
+    var chunksResponse =
+        body(mvc.perform(
+                    cohortTeacher(
+                        practice(get("/api/llm/rag/documents/" + docId + "/chunks")), cohort))
+                .andExpect(status().isOk()));
+    assertThat(chunksResponse.path("content").size()).isGreaterThan(10);
+    assertThat(chunksResponse.path("total_elements").asLong()).isGreaterThan(10);
     mvc.perform(cohortTeacher(practice(get("/api/llm/rag/documents/" + docId + "/images")), cohort))
         .andExpect(status().isOk());
     var decoded =

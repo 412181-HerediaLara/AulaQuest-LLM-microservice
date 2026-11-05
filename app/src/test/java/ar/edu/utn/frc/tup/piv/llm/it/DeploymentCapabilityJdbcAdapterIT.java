@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcDeploymentCapabilityAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcProviderCapabilityAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.tokenizer.JtokkitContextBudgetEstimator;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeploymentCapabilityPort.DeploymentRef;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextBudgetService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +50,31 @@ class DeploymentCapabilityJdbcAdapterIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject(
         "select model_version from llm.model_deployments where id=?", String.class, deploymentId))
         .isEqualTo("provider-managed");
+  }
+
+  @Test
+  void readingLegacyTokenizersAndEstimatingDoesNotRewriteOrInvalidateSnapshots() {
+    for (String tokenizer : List.of("jtokkit:cl100k_base", "utf8-bytes/conservative")) {
+      UUID id = deployment(credential("ACTIVE"), "chat", "{}", "provider-managed", null);
+      var legacy = new java.util.HashMap<>(snapshot(131_072L));
+      legacy.put("tokenizer_id", tokenizer);
+      adapter.mergeSnapshot(id, legacy);
+      String before = jdbc.queryForObject(
+          "select capabilities::text from llm.model_deployments where id=?", String.class, id);
+
+      var capability = reader.findByDeployment(id).orElseThrow();
+      var budget = new SkillContextBudgetService(new JtokkitContextBudgetEstimator(), 8192)
+          .estimate("openai/gpt-oss-120b", Map.of("skills", "hello world ".repeat(1000)));
+
+      assertThat(capability.tokenizerId()).isEqualTo(tokenizer);
+      assertThat(budget.withinLimit()).isTrue();
+      assertThat(budget.exactTokenizer()).isFalse();
+      assertThat(adapter.findUncertified(SCAN_LIMIT, Set.of(), NEVER_STALE))
+          .extracting(DeploymentRef::id).doesNotContain(id);
+      assertThat(jdbc.queryForObject(
+          "select capabilities::text from llm.model_deployments where id=?", String.class, id))
+          .isEqualTo(before);
+    }
   }
 
   @Test
