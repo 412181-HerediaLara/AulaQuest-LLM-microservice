@@ -316,7 +316,7 @@ public class RagDocumentRepository
             SELECT
                 + COLUMNS
                 + " from llm.rag_documents where course_cohort_id = ? and content_hash = ?"
-                + " and retired_at is null order by uploaded_at asc, id asc limit 1",
+                + " and retired_at is null and chunk_count > 0 order by uploaded_at asc, id asc limit 1",
             (rs, rowNum) -> mapRow(rs),
             courseCohortId,
             contentHash)
@@ -602,8 +602,11 @@ public class RagDocumentRepository
             .orElse(null);
     if (newVersion != null && newVersion >= RETENTION_VERSIONS_COUNT) {
       jdbc.update(
-          "delete from llm.rag_chunks c using llm.rag_documents d where c.document_id = d.id"
-              + " and d.course_cohort_id = ? and d.content_id = ? and d.version <= ?",
+          "with pruned as (update llm.rag_documents d set chunk_count = 0"
+              + " where d.course_cohort_id = ? and d.content_id = ? and d.version <= ?"
+              + " and not d.active and not exists (select 1 from llm.rag_material_documents l"
+              + " where l.document_id = d.id and l.active) returning d.id)"
+              + " delete from llm.rag_chunks c using pruned p where c.document_id = p.id",
           courseCohortId,
           contentId,
           newVersion - RETENTION_VERSIONS_COUNT);

@@ -244,8 +244,29 @@ class RagShadowIndexingFlowIT extends AbstractIntegrationIT {
         "select count(*) from llm.rag_chunks where document_id = ?", Integer.class, v3.id());
 
     assertThat(v1Chunks).as("los fragmentos de v1 (<= N-2) deben purgarse por política GC N-1").isZero();
+    assertThat(documents.findById(v1.id()).orElseThrow().chunkCount()).isZero();
+    String hash = jdbc.queryForObject(
+        "select content_hash from llm.rag_documents where id = ?", String.class, v1.id());
+    assertThat(documents.findNotRetiredByCourseAndHash(cohort, hash)).isEmpty();
     assertThat(v2Chunks).as("los fragmentos de v2 (N-1) deben conservarse").isGreaterThan(0);
     assertThat(v3Chunks).as("los fragmentos de v3 (activa) deben existir").isGreaterThan(0);
+  }
+
+  @Test
+  void garbageCollectionPreservesChunksWithAnActiveMaterialLink() {
+    RagDocument v1 = ingestVersion(1, V1_TEXT);
+    activation.activate(v1.id(), cohort);
+    RagDocument v2 = ingestVersion(2, V2_TEXT);
+    activation.activate(v2.id(), cohort);
+    documents.linkMaterial(cohort, "other-material", v1.id(), true);
+
+    RagDocument v3 = ingestVersion(3, V1_TEXT + " modified version three");
+    activation.activate(v3.id(), cohort);
+
+    Integer chunks = jdbc.queryForObject(
+        "select count(*) from llm.rag_chunks where document_id = ?", Integer.class, v1.id());
+    assertThat(chunks).isGreaterThan(0);
+    assertThat(documents.findById(v1.id()).orElseThrow().chunkCount()).isGreaterThan(0);
   }
 
   @Test
