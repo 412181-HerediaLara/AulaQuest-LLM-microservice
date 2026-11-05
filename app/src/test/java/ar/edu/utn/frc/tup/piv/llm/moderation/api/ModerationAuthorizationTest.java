@@ -3,13 +3,21 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.api;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -23,11 +31,21 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 
 class ModerationAuthorizationTest {
 
+  private static final UUID TEACHER = UUID.randomUUID();
+  private static final UUID COURSE = UUID.randomUUID();
+
   private ModerationCourseAuthorization authorization;
+  private CourseMembershipPort memberships;
 
   @BeforeEach
   void setUp() {
-    authorization = new ModerationCourseAuthorization();
+    memberships = mock(CourseMembershipPort.class);
+    authorization = new ModerationCourseAuthorization(memberships);
+  }
+
+  private void coursesConfirms(UUID user, UUID course, String role) {
+    when(memberships.membership(eq(course), eq(user), any()))
+        .thenReturn(new Membership(role, "ACTIVE"));
   }
 
   @AfterEach
@@ -62,11 +80,47 @@ class ModerationAuthorizationTest {
   }
 
   @Test
-  void allowsTeacherWithAssignedCourseViaSecurityContext() {
-    authenticateAsUser("prof-10", "TEACHER", "curso-42", "curso-100");
+  void allowsATeacherWhoseMembershipCoursesConfirms() {
+    authenticateAsUser(TEACHER.toString(), "TEACHER");
+    coursesConfirms(TEACHER, COURSE, "PROFESSOR");
 
-    authorization.requireTeacherCourse("curso-42", new HttpHeaders());
-    assertThat(authorization.resolveUserId(new HttpHeaders())).isEqualTo("prof-10");
+    authorization.requireTeacherCourse(COURSE.toString(), new HttpHeaders());
+    assertThat(authorization.resolveUserId(new HttpHeaders())).isEqualTo(TEACHER.toString());
+  }
+
+  @Test
+  void aSpoofedTeacherCourseHeaderDoesNotAuthorizeAForeignCohort() {
+    // LLM-003: X-Teacher-Course-Ids lo manda el cliente; aunque llegue a los
+    // detalles, sin membresía real en Cursos la cohorte ajena da 403.
+    authenticateAsUser(TEACHER.toString(), "PROFESSOR", COURSE.toString());
+    when(memberships.membership(eq(COURSE), eq(TEACHER), any()))
+        .thenThrow(new CodedException(CatalogCodes.FORBIDDEN, "El actor no pertenece a la cohorte"));
+
+    assertThatThrownBy(() -> authorization.requireTeacherCourse(COURSE.toString(), new HttpHeaders()))
+        .isInstanceOfSatisfying(CodedException.class, rse -> {
+          assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.FORBIDDEN);
+          assertThat(rse.code()).isEqualTo("LLM_COURSE_NOT_TEACHER");
+        });
+  }
+
+  @Test
+  void aStudentMembershipIsNotATeacherOfTheCohort() {
+    authenticateAsUser(TEACHER.toString(), "TEACHER");
+    coursesConfirms(TEACHER, COURSE, "STUDENT");
+
+    assertThat(statusOf(() -> authorization.requireTeacherCourse(COURSE.toString(), new HttpHeaders())))
+        .isEqualTo(HttpStatus.FORBIDDEN);
+  }
+
+  @Test
+  void coursesDownIsA503AndNeverGrantsAccess() {
+    authenticateAsUser(TEACHER.toString(), "TEACHER", COURSE.toString());
+    when(memberships.membership(eq(COURSE), eq(TEACHER), any()))
+        .thenThrow(CatalogCodes.unavailable("Courses no está disponible", "courses",
+            new IllegalStateException("caído")));
+
+    assertThat(statusOf(() -> authorization.requireTeacherCourse(COURSE.toString(), new HttpHeaders())))
+        .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
   }
 
   @Test
@@ -157,10 +211,11 @@ class ModerationAuthorizationTest {
 
   @Test
   void usesSpringSecurityIdentityAndAuthorities() {
-    authenticateAsUser("prof-30", "DOCENTE", "curso-42");
+    authenticateAsUser(TEACHER.toString(), "DOCENTE");
+    coursesConfirms(TEACHER, COURSE, "DOCENTE");
 
-    authorization.requireTeacherCourse("curso-42", new HttpHeaders());
-    assertThat(authorization.resolveUserId(new HttpHeaders())).isEqualTo("prof-30");
+    authorization.requireTeacherCourse(COURSE.toString(), new HttpHeaders());
+    assertThat(authorization.resolveUserId(new HttpHeaders())).isEqualTo(TEACHER.toString());
   }
 
   @Test
@@ -173,13 +228,14 @@ class ModerationAuthorizationTest {
 
   @Test
   void acceptsATeacherRoleAmongSeveralRolesAndCourses() {
-    var token = UsernamePasswordAuthenticationToken.authenticated("prof-40", null,
+    var token = UsernamePasswordAuthenticationToken.authenticated(TEACHER.toString(), null,
         List.<GrantedAuthority>of(new SimpleGrantedAuthority("ROLE_STUDENT"), new SimpleGrantedAuthority("ROLE_PROFESSOR")));
     token.setDetails(new GatewayCallerDetails(
-        null, null, null, Set.of("curso-7", "curso-42"), Set.of("STUDENT", "PROFESSOR")));
+        null, null, null, Set.of(), Set.of("STUDENT", "PROFESSOR")));
     SecurityContextHolder.getContext().setAuthentication(token);
+    coursesConfirms(TEACHER, COURSE, "PROFESSOR");
 
-    authorization.requireTeacherCourse("curso-42", new HttpHeaders());
+    authorization.requireTeacherCourse(COURSE.toString(), new HttpHeaders());
   }
 
   @Test

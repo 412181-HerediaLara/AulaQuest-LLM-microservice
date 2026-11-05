@@ -92,6 +92,64 @@ class CourseMaterialIngestionAsyncApiContractTest {
         .doesNotContain("eventId", "eventType", "eventVersion");
   }
 
+  @Test
+  void primaryAsyncApiDescribesWhatTheCodeConsumesAndPublishesToday() throws IOException {
+    // LLM-008: el contrato tiene que nombrar los eventos reales de Cursos y de llm.
+    Map<?, ?> document = readContract(PRIMARY_CONTRACT);
+    Map<?, ?> operations = map(document.get("operations"));
+
+    assertThat(operationStatus(operations, "consumeCourseCohortArchived")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "consumeCourseArchived")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "publishMaterialIndexed")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "publishMaterialIndexingFailed")).isEqualTo("implemented");
+    assertThat(operationStatus(operations, "consumeEvaluationNotifications")).isEqualTo("implemented");
+    assertThat(propertyNames(payloadProperties(document, "CourseCohortArchivedEvent")))
+        .containsExactlyInAnyOrder(
+            "course_cohort_id", "course_base_id", "actor_id", "user_ids", "archived_at")
+        .doesNotContain("final_state", "archived_by");
+    assertThat(propertyNames(payloadProperties(document, "MaterialIndexedEvent")))
+        .containsExactlyInAnyOrder("material_id", "version", "course_cohort_id", "chunk_count");
+    Map<?, ?> schemas = map(map(document.get("components")).get("schemas"));
+    assertThat(propertyNames(schemas))
+        .doesNotContain("CourseMaterialEvent", "CourseMaterialRemovedEvent",
+            "MaterialIngestionFailedEvent");
+  }
+
+  @Test
+  void verificationResultIsPublishedWithTheOutboxPayload() throws IOException {
+    Map<?, ?> document = readContract(PRIMARY_CONTRACT);
+    Map<?, ?> channels = map(document.get("channels"));
+    Map<?, ?> messages = map(map(channels.get("llm.events")).get("messages"));
+    assertThat(map(messages.get("verificationResult")).get("$ref"))
+        .isEqualTo("#/components/messages/VerificationResult");
+    Map<?, ?> operation = map(map(document.get("operations")).get("publishVerificationResult"));
+    assertThat(operation.get("action")).isEqualTo("send");
+    assertThat(map(operation.get("channel")).get("$ref")).isEqualTo("#/channels/llm.events");
+    assertThat(((List<?>) operation.get("messages")).stream().map(CourseMaterialIngestionAsyncApiContractTest::map)
+        .map(message -> String.valueOf(message.get("$ref"))).toList())
+        .containsExactly("#/channels/llm.events/messages/verificationResult");
+    Map<?, ?> components = map(document.get("components"));
+    Map<?, ?> message = map(map(components.get("messages")).get("VerificationResult"));
+    assertThat(map(message.get("headers")).get("$ref")).isEqualTo("#/components/schemas/MessageHeaders");
+    assertThat(map(message.get("payload")).get("$ref"))
+        .isEqualTo("#/components/schemas/VerificationResultEvent");
+    Map<?, ?> schema = schema(document, "VerificationResultEvent");
+    Map<?, ?> body = map(((List<?>) schema.get("allOf")).get(1));
+    Map<?, ?> properties = map(body.get("properties"));
+    assertThat(map(properties.get("event_type")).get("const")).isEqualTo("VERIFICATION_RESULT");
+    Map<?, ?> payload = map(properties.get("payload"));
+    assertThat(propertyNames(map(payload.get("properties")))).containsExactlyInAnyOrder(
+        "verification_result_id", "course_cohort_id", "deployment_id", "reason_code", "incident_id");
+    Map<?, ?> fields = map(payload.get("properties"));
+    for (String name : List.of("verification_result_id", "course_cohort_id", "deployment_id", "incident_id")) {
+      assertThat(map(fields.get(name)).get("format")).isEqualTo("uuid");
+    }
+    assertThat(map(fields.get("incident_id")).get("type")).isEqualTo(List.of("string", "null"));
+    assertThat(((List<?>) payload.get("required")).stream().map(String::valueOf).toList())
+        .containsExactlyInAnyOrder(
+        "verification_result_id", "course_cohort_id", "deployment_id", "reason_code", "incident_id");
+  }
+
   private static Path findContract() {
     for (Path directory = Path.of("").toAbsolutePath(); directory != null; directory = directory.getParent()) {
       Path candidate =

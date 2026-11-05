@@ -323,7 +323,9 @@ class GatewayPhysicalAccountingIT {
       return new ProviderReply("late", 11, 4, null);
     });
     try {
-      assertThrows(RuntimeException.class, () -> run(Duration.ofMillis(600), result -> { }));
+      // El proveedor bloquea hasta release: el timeout vence igual. El margen cubre que prepare compara
+      // el deadline de la JVM con clock_timestamp() de Postgres, que puede ir ~2 s adelantado (Docker en WSL2).
+      assertThrows(RuntimeException.class, () -> run(Duration.ofSeconds(4), result -> { }));
       assertTrue(entered.await(5, TimeUnit.SECONDS));
       UUID id = (UUID) row().get("id");
       assertEquals("TIMEOUT", row().get("outcome"));

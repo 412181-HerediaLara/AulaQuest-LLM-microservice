@@ -10,7 +10,11 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationAccessPolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
@@ -32,7 +36,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,6 +64,7 @@ class TutorConversationAuditBddTest {
   private ModelInvocationService models;
   private TutorInteractionService tutorService;
   private ConversationService conversationService;
+  private CourseMembershipPort memberships;
   private CallerIdentity actor;
 
   @BeforeEach
@@ -78,8 +82,11 @@ class TutorConversationAuditBddTest {
         new TutorInteractionService.ConversationStore(conversationRepo, messageRepo);
 
     tutorService = new TutorInteractionService(models, bookkeeping, store, 5000L);
+    // El acceso docente lo confirma Cursos (LLM-003), no un header del cliente.
+    memberships = mock(CourseMembershipPort.class);
     conversationService =
-        new ConversationService(conversationRepo, messageRepo, idempotency, audit, mapper);
+        new ConversationService(conversationRepo, messageRepo, idempotency, audit, mapper,
+            new ConversationAccessPolicy(memberships));
 
     actor = new CallerIdentity("practice-service", UUID.randomUUID(), "req-trace-123", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
   }
@@ -277,10 +284,12 @@ class TutorConversationAuditBddTest {
                 null)));
 
     UUID docenteId = UUID.randomUUID();
-    Set<String> docenteCursos = Set.of(courseCohortId.toString());
+    when(memberships.membership(eq(courseCohortId), eq(docenteId), any()))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE"));
 
     List<Message> historialDocente =
-        conversationService.messages(conv.id(), docenteId, docenteCursos, true);
+        conversationService.messages(
+            conv.id(), docenteId, CallerIdentity.ofUser(docenteId, "req-5", null));
 
     assertThat(historialDocente).hasSize(2);
     assertThat(historialDocente.get(1).origen()).isEqualTo(Message.ORIGEN_MODELO);
@@ -307,12 +316,14 @@ class TutorConversationAuditBddTest {
 
     // Docente de otro curso -> 404
     UUID docenteOtroCurso = UUID.randomUUID();
-    Set<String> cursosOtroDocente = Set.of(UUID.randomUUID().toString());
+    when(memberships.membership(eq(courseCohortId), eq(docenteOtroCurso), any()))
+        .thenThrow(new CodedException(CatalogCodes.FORBIDDEN, "El actor no pertenece a la cohorte"));
 
     assertThatThrownBy(
             () ->
                 conversationService.messages(
-                    conv.id(), docenteOtroCurso, cursosOtroDocente, true))
+                    conv.id(), docenteOtroCurso,
+                    CallerIdentity.ofUser(docenteOtroCurso, "req-6", null)))
         .isInstanceOf(ConversationOwnershipException.class)
         .hasMessage("Conversación no encontrada: " + conv.id());
   }
