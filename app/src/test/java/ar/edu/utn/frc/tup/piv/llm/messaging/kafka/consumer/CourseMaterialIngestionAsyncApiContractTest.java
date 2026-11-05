@@ -128,6 +128,11 @@ class CourseMaterialIngestionAsyncApiContractTest {
     assertThat(((List<?>) operation.get("messages")).stream().map(CourseMaterialIngestionAsyncApiContractTest::map)
         .map(message -> String.valueOf(message.get("$ref"))).toList())
         .containsExactly("#/channels/llm.events/messages/verificationResult");
+    Map<?, ?> components = map(document.get("components"));
+    Map<?, ?> message = map(map(components.get("messages")).get("VerificationResult"));
+    assertThat(map(message.get("headers")).get("$ref")).isEqualTo("#/components/schemas/MessageHeaders");
+    assertThat(map(message.get("payload")).get("$ref"))
+        .isEqualTo("#/components/schemas/VerificationResultEvent");
     Map<?, ?> schema = schema(document, "VerificationResultEvent");
     Map<?, ?> body = map(((List<?>) schema.get("allOf")).get(1));
     Map<?, ?> properties = map(body.get("properties"));
@@ -135,6 +140,11 @@ class CourseMaterialIngestionAsyncApiContractTest {
     Map<?, ?> payload = map(properties.get("payload"));
     assertThat(propertyNames(map(payload.get("properties")))).containsExactlyInAnyOrder(
         "verification_result_id", "course_cohort_id", "deployment_id", "reason_code", "incident_id");
+    Map<?, ?> fields = map(payload.get("properties"));
+    for (String name : List.of("verification_result_id", "course_cohort_id", "deployment_id", "incident_id")) {
+      assertThat(map(fields.get(name)).get("format")).isEqualTo("uuid");
+    }
+    assertThat(map(fields.get("incident_id")).get("type")).isEqualTo(List.of("string", "null"));
     assertThat(((List<?>) payload.get("required")).stream().map(String::valueOf).toList())
         .containsExactlyInAnyOrder(
         "verification_result_id", "course_cohort_id", "deployment_id", "reason_code", "incident_id");
