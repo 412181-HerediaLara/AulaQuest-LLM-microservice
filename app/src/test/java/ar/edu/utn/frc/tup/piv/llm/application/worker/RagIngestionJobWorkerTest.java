@@ -204,6 +204,82 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void lostClaimSkipsActivationAndCompletion() {
+    var activation = mock(ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService.class);
+    var deps = dependencies();
+    worker = new RagIngestionJobWorker(
+        new RagIngestionJobWorker.Dependencies(
+            jobs, ingestion, deps.extractors(), failures,
+            new RagIngestionJobWorker.Lifecycle(metrics, activation)),
+        options(true, BACKOFF), Duration.ofMinutes(15), 4);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("text");
+    RagDocument inactive = new RagDocument(
+        new RagDocument.Identity(UUID.randomUUID(), cohort, OffsetDateTime.now()),
+        new RagDocument.Metadata("f", 1, 1, 1, "p"), new RagDocument.Lifecycle(false));
+    when(ingestion.ingestText(eq(job), anyList(), any()))
+        .thenReturn(new RagMaterialIndexer.Indexed(inactive, 1));
+    when(failures.activateOwned(eq(job), any())).thenReturn(Optional.empty());
+
+    worker.processNext();
+
+    verify(activation, never()).activate(any(), any());
+    verify(failures, never()).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void tabularQualityFailureReachesThePublishedDiagnostic() {
+    var producer = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer.class);
+    failures = new RagIngestionFailureReporter(jobs, producer, metrics);
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs(
+            List.of(), List.of()));
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(jobs.markFailed(any(), anyInt(), any())).thenReturn(true);
+    when(urlExtraction.extractMainText("https://x")).thenReturn("text");
+    var report = new ar.edu.utn.frc.tup.piv.llm.domain.rag.QualityReport(
+        null, cohort, "c1", 1, 1, 0, 0, 1, 10, false, null);
+    when(ingestion.ingestText(any(), anyList(), any())).thenThrow(
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.IngestionQualityBelowThresholdException(
+            report, List.of("TABULAR_DATA_NO_TEXT")));
+
+    worker.processNext();
+
+    var payload = ArgumentCaptor.forClass(
+        ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload.class);
+    verify(producer).enqueueResultForCourse(any(), any(), any(), payload.capture(), any());
+    assertThat(payload.getValue().subReason()).isEqualTo("TABULAR_DATA_NO_TEXT");
+    assertThat(payload.getValue().humanHint()).isNotBlank();
+  }
+
+  @Test
+  void spaFailureReachesThePublishedDiagnostic() {
+    var producer = mock(ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer.class);
+    failures = new RagIngestionFailureReporter(jobs, producer, metrics);
+    when(jobs.recoverStaleRunning(any(), anyInt(), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.RagIngestionFailurePort.RecoveredJobs(
+            List.of(), List.of()));
+    worker = newWorker(true);
+    RagIngestionJob job = job(SourceType.LINK, "https://x", null, 1);
+    onlyOneJob(job);
+    when(jobs.markDeadLetter(any(), anyInt(), any())).thenReturn(true);
+    when(urlExtraction.extractMainText("https://x")).thenThrow(
+        new HtmlExtractionException("https://x", 200,
+            new IllegalStateException("SPA_REQUIRES_JAVASCRIPT: no static content")));
+
+    worker.processNext();
+
+    var payload = ArgumentCaptor.forClass(
+        ar.edu.utn.frc.tup.piv.llm.messaging.kafka.MaterialIndexingFailedPayload.class);
+    verify(producer).enqueueResultForCourse(any(), any(), any(), payload.capture(), any());
+    assertThat(payload.getValue().subReason()).isEqualTo("SPA_REQUIRES_JAVASCRIPT");
+    assertThat(payload.getValue().humanHint()).isNotBlank();
+  }
+
+  @Test
   void aWorkerWithNoBackoffConfiguredRefusesToStart() {
     // Sin la guarda del constructor, backoffFor() indexaría una lista vacía en el
     // primer reintento: revienta con el job ya RUNNING y la ingesta a medias.
