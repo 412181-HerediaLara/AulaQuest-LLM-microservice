@@ -391,6 +391,148 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     PROVIDER.verify(2, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/embeddings")));
   }
 
+  /** Laboratory tariff and identities exist only in this ephemeral test database. */
+  @Test
+  void administrativeCreditsThenReservedTutorConsumptionSettleAndReplayWithoutAnotherGrant() throws Exception {
+    UUID student = UUID.randomUUID();
+    String budget = "/api/llm/courses/" + COURSE + "/ai-budget";
+    var total = mvc.perform(asHumanAdmin(put("/api/llm/admin/courses/" + COURSE + "/ai-budget"))
+        .content("{\"total_usd\":\"12\",\"reason\":\"isolated laboratory capacity\"}"))
+        .andReturn().getResponse();
+    assertThat(total.getStatus()).as(total.getContentAsString()).isEqualTo(200);
+    String allocation = budget + "/students/" + student + "/credit-allocation";
+    var assigned = mvc.perform(asHumanTeacher(put(allocation), COURSE)
+        .header("Idempotency-Key", UUID.randomUUID())
+        .content("{\"credits\":\"100000\",\"reason\":\"isolated laboratory assignment\"}"))
+        .andReturn().getResponse();
+    assertThat(assigned.getStatus()).as(assigned.getContentAsString()).isEqualTo(200);
+    UUID rechargeKey = UUID.randomUUID();
+    String recharge = budget + "/students/" + student + "/top-ups/credits";
+    String rechargeBody = "{\"credits\":\"1000\",\"reason\":\"isolated laboratory recharge\"}";
+    for (int replay = 0; replay < 2; replay++) {
+      var topped = mvc.perform(asHumanTeacher(post(recharge), COURSE).header("Idempotency-Key", rechargeKey)
+          .content(rechargeBody)).andReturn().getResponse();
+      assertThat(topped.getStatus()).as(topped.getContentAsString()).isEqualTo(200);
+    }
+    var before = creditSummary(student);
+    assertThat(before.path("balance").path("allocated").path("exact_credits").asText()).isEqualTo("101000.000");
+    assertThat(before.path("availability").path("initialization_status").asText()).isEqualTo("UNINITIALIZED");
+    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_accounts where student_id=?",
+        Long.class, student)).isZero();
+    PROVIDER.stubFor(WireMock.post(WireMock.urlEqualTo("/v1/chat/completions")).atPriority(0)
+        .withRequestBody(WireMock.containing("asks_solution"))
+        .willReturn(WireMock.okJson(reply("{\"intent\":\"legitimate\"}")).withFixedDelay(2000)));
+    String body = input(student);
+    UUID key = UUID.randomUUID();
+    var request = economicAs(student, post("/api/llm/tutor/interactions"))
+        .header("Idempotency-Key", key).content(body);
+    try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+      var running = executor.submit(() -> mvc.perform(request).andReturn().getResponse());
+      BigDecimal reserved = awaitReservation(student, running);
+      assertThat(reserved).isPositive();
+      var during = creditSummary(student);
+      assertThat(new BigDecimal(during.path("balance").path("reserved").path("exact_credits").asText())).isPositive();
+      var first = running.get(30, java.util.concurrent.TimeUnit.SECONDS);
+      assertThat(first.getStatus()).as(first.getContentAsString()).isEqualTo(200);
+      assertThat(json.readTree(first.getContentAsString()).path("state").asText()).isEqualTo("completed");
+      var replay = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+          .header("Idempotency-Key", key).content(body)).andReturn().getResponse();
+      assertThat(json.readTree(replay.getContentAsString())).isEqualTo(json.readTree(first.getContentAsString()));
+    }
+    assertThat(settled(student)).isEqualByComparingTo("0.00050000");
+    assertThat(attemptCount(student)).isEqualTo(3);
+    var after = creditSummary(student);
+    assertThat(after.path("balance").path("allocated").path("exact_credits").asText()).isEqualTo("101000.000");
+    assertThat(after.path("balance").path("consumed").path("exact_credits").asText()).isEqualTo("50.000");
+    assertThat(after.path("balance").path("reserved").path("exact_credits").asText()).isEqualTo("0.000");
+    assertThat(after.path("balance").path("available").path("exact_credits").asText()).isEqualTo("100950.000");
+    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_initializations i"
+        + " join llm.gateway_economic_accounts a on a.id=i.account_id where a.student_id=?", Long.class, student)).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.student_ai_allocation where student_id=?"
+        + " and source='AUTO_INITIAL'", Long.class, student)).isZero();
+    var movements = mvc.perform(economicAs(student, get("/api/llm/me/ai-consumption/history"))
+        .param("course_cohort_id", COURSE.toString()).param("view", "MOVEMENTS")).andReturn().getResponse();
+    assertThat(movements.getStatus()).as(movements.getContentAsString()).isEqualTo(200);
+    assertThat(movements.getContentAsString()).contains("ALLOCATION", "TOP_UP", "CONSUMPTION");
+    assertThat(PROVIDER.getAllServeEvents()).hasSize(3);
+    assertThat(PROVIDER.getAllServeEvents()).allSatisfy(event ->
+        assertThat(event.getRequest().getUrl()).isIn("/v1/chat/completions", "/v1/embeddings"));
+  }
+
+  private com.fasterxml.jackson.databind.JsonNode creditSummary(UUID student) throws Exception {
+    var response = mvc.perform(economicAs(student, get("/api/llm/me/ai-consumption"))
+        .param("course_cohort_id", COURSE.toString())).andReturn().getResponse();
+    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+    return json.readTree(response.getContentAsString());
+  }
+
+  private BigDecimal awaitReservation(UUID student, java.util.concurrent.Future<?> running) throws InterruptedException {
+    long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10);
+    BigDecimal reserved = BigDecimal.ZERO;
+    while (!running.isDone() && System.nanoTime() < deadline) {
+      reserved = jdbc.queryForObject("select coalesce(sum(u.reserved_usd),0) from llm.gateway_economic_account_usage u"
+          + " join llm.gateway_economic_accounts a on a.id=u.account_id where a.student_id=?", BigDecimal.class, student);
+      if (reserved.signum() > 0) {
+        return reserved;
+      }
+      Thread.sleep(20);
+    }
+    return reserved;
+  }
+
+  /** Missing, stale or future prices fail before any financial initialization. */
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(ints = {0, 1, 2})
+  void invalidTutorPriceDoesNotOpenAnAccountOrGrantBeforeRejecting(int invalidPrice) throws Exception {
+    invalidateTutorPrice(invalidPrice);
+    UUID student = UUID.randomUUID();
+    try {
+      var response = mvc.perform(economicAs(student, post("/api/llm/tutor/interactions"))
+          .header("Idempotency-Key", UUID.randomUUID()).content(input(student))).andReturn().getResponse();
+      assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(503);
+      assertThat(json.readTree(response.getContentAsString()).path("error").asText()).isEqualTo("ai_pricing_unavailable");
+      for (String table : List.of("gateway_economic_accounts", "student_ai_allocation")) {
+        assertThat(jdbc.queryForObject("select count(*) from llm." + table + " where student_id=?", Long.class, student)).isZero();
+      }
+      assertThat(PROVIDER.getAllServeEvents()).isEmpty();
+    } finally {
+      jdbc.update("delete from llm.ai_model_price where provider='openai-compatible' and model='gpt-4o-mini'");
+    }
+  }
+
+
+  /** Multidomain admission must reject before auto-initializing a real SQL account. */
+  @ParameterizedTest
+  @org.junit.jupiter.params.provider.ValueSource(ints = {0, 1, 2})
+  void invalidMultidomainPriceDoesNotOpenAnAccountOrGrantBeforeRejecting(int invalidPrice) throws Exception {
+    invalidateTutorPrice(invalidPrice);
+    UUID student = UUID.randomUUID();
+    UUID document = documents.findActiveByCourse(COURSE).getFirst().id();
+    try {
+      var response = mvc.perform(ragAs(student, post("/api/llm/rag/chat"))
+          .header("Idempotency-Key", UUID.randomUUID()).content(ragInput(student, document))).andReturn().getResponse();
+      assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(503);
+      assertThat(json.readTree(response.getContentAsString()).path("error").asText()).isEqualTo("ai_pricing_unavailable");
+      for (String table : List.of("gateway_economic_accounts", "student_ai_allocation")) {
+        assertThat(jdbc.queryForObject("select count(*) from llm." + table + " where student_id=?", Long.class, student)).isZero();
+      }
+      assertThat(attemptCount(student)).isZero();
+      assertThat(PROVIDER.getAllServeEvents()).isEmpty();
+    } finally {
+      jdbc.update("delete from llm.ai_model_price where provider='openai-compatible' and model='gpt-4o-mini'");
+    }
+  }
+
+  private void invalidateTutorPrice(int invalidPrice) {
+    if (invalidPrice == 2) {
+      jdbc.update("update llm.ai_model_price set effective_from='3000-01-01T00:00:00Z' where id=?", PRICE);
+    } else if (invalidPrice == 1) {
+      jdbc.update("update llm.ai_model_price set id=? where id=?", UUID.randomUUID(), PRICE);
+    } else {
+      jdbc.update("delete from llm.ai_model_price where id=?", PRICE);
+    }
+  }
+
   @ParameterizedTest
   @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
   void personalTutorWithUnknownPriceDoesNotRequireTheSystemAnswerPriceOrDebitItsCost(boolean personalFails) throws Exception {

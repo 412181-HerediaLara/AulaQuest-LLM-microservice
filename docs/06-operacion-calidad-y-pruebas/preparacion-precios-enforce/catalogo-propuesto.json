@@ -1,0 +1,24 @@
+[
+  {
+    "id": "42006824-ee2a-4ffe-a8d8-4d3fb47260b8",
+    "provider": "openai-compatible",
+    "model": "openai/gpt-oss-120b",
+    "usd_per_1k_input": "0.00015000",
+    "usd_per_1k_output": "0.00060000",
+    "effective_from": null,
+    "approval": "PENDING_ACCOUNT_TIER_CACHING_AND_EFFECTIVE_TIME",
+    "observed_at": "2026-11-03",
+    "source": "https://console.groq.com/docs/model/openai/gpt-oss-120b"
+  },
+  {
+    "id": "6e1ae4fa-c987-4b3d-bed1-91ff3b261f53",
+    "provider": "openai-compatible",
+    "model": "openai/gpt-oss-20b",
+    "usd_per_1k_input": "0.00007500",
+    "usd_per_1k_output": "0.00030000",
+    "effective_from": null,
+    "approval": "PENDING_ACCOUNT_TIER_CACHING_AND_EFFECTIVE_TIME",
+    "observed_at": "2026-11-03",
+    "source": "https://console.groq.com/docs/model/openai/gpt-oss-20b"
+  }
+]
