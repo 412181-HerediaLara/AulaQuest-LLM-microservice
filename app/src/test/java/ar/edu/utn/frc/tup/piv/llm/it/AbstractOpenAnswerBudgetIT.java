@@ -118,9 +118,12 @@ abstract class AbstractOpenAnswerBudgetIT extends AbstractGenerationIT {
     return correctionIn(COHORT, answer);
   }
 
-  /** El origen siempre es de COHORT: pedido en otra cohorte, la pregunta queda sin material.
+  /**
+   * El origen siempre es de COHORT: pedido en otra cohorte, la pregunta queda sin material.
+   *
    * @param cohort cohorte de la ruta del pedido
-   * @param answer respuesta del alumno */
+   * @param answer respuesta del alumno
+   */
   protected MockHttpServletRequestBuilder correctionIn(UUID cohort, String answer)
       throws Exception {
     var node = json.createObjectNode()
