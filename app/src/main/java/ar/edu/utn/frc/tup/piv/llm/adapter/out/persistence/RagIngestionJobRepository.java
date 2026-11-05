@@ -337,7 +337,7 @@ public class RagIngestionJobRepository
   }
 
   /** Reencola un FAILED reintentable o un DEAD_LETTER por WORKER_INTERRUPTED.
-   * Exige URL vigente: sin ella el worker no puede descargar y Cursos debe
+   * Exige una URL vigente o contenido inline: sin ninguno de ellos Cursos debe
    * republicar. El vínculo a un documento previo se limpia solo al reanudar un
    * DEAD_LETTER; un FAILED conserva el documento ya asociado.
    * @param id trabajo a reintentar
@@ -349,7 +349,7 @@ public class RagIngestionJobRepository
                 + " next_attempt_at = greatest(next_attempt_at + interval '1 microsecond', clock_timestamp()), last_error = null,"
                 + " document_id = case when state = 'DEAD_LETTER' then null else document_id end,"
                 + " updated_at = now()"
-                + " where id = ? and url is not null"
+                + " where id = ? and (url is not null or inline_content is not null)"
                 + " and (state = 'FAILED' or (state = 'DEAD_LETTER' and last_error = ?))",
             id,
             WORKER_INTERRUPTED)

@@ -837,6 +837,27 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     assertThat(repository.isRunning(job.id())).isFalse();
   }
 
+  private RagIngestionJob enqueuedSection() {
+    var source = new RagIngestionJob.Source(
+        "sec-" + UUID.randomUUID(), SourceType.SECTION, null, null, 1,
+        new RagIngestionJob.Correlation("tp-sec", "req-sec"));
+    return repository.enqueue(cohort, source,
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent.of("<p>Contenido</p>", "HTML"))
+        .orElseThrow();
+  }
+
+  @Test
+  void failedSectionWithInlineContentCanBeRetried() {
+    RagIngestionJob job = enqueuedSection();
+    forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now());
+    repository.markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+
+    assertThat(repository.retryFailed(job.id())).isTrue();
+    RagIngestionJob retried = repository.findById(job.id()).orElseThrow();
+    assertThat(retried.state()).isEqualTo(RagJobState.QUEUED);
+    assertThat(retried.inlineContent()).isEqualTo("<p>Contenido</p>");
+  }
+
   @Test
   void enqueuingAndClaimingSectionPreservesInlineContentAndFormat() {
     String contentId = "sec-" + UUID.randomUUID();
