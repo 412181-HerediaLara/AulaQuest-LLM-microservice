@@ -83,20 +83,13 @@ public class ScoreResolvedNotificationListener {
 
     String eventType = envelope.path("event_type").asText(null);
     if (!SCORE_CALCULATED.equals(eventType)) {
+      LOG.debug("Evento ignorado por el consumidor de score resuelto [eventType={}]", eventType);
       return;
     }
 
     UUID eventId = uuid(envelope.get("event_id"));
     if (eventId == null) {
       deadLetter(key, EVENT_ID_INVALID, rawValue);
-      return;
-    }
-
-    if (!SCORE_CALCULATED.equals(eventType)) {
-      LOG.debug(
-          "Evento ignorado por el consumidor de score resuelto [eventId={}, eventType={}]",
-          eventId,
-          eventType);
       return;
     }
 
