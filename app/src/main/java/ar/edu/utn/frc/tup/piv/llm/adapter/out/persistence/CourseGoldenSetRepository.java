@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
@@ -146,12 +148,27 @@ order by f.name, v.version_no desc
                 rs.getInt("case_count")));
   }
 
+  /** Rechaza un nombre que otro golden set activo del curso ya usa, sin
+   * distinguir mayúsculas, acentos ni espacios repetidos.
+   * @param courseId curso propietario
+   * @param name nombre pedido */
+  private void requireFreeName(UUID courseId, String name) {
+    List<String> names = jdbc.query(
+        "select name from llm.golden_set_families where scope = 'COURSE' and course_id = ? and deleted_at is null",
+        (rs, row) -> rs.getString(COL_NAME), courseId);
+    if (NameKey.anyMatches(names, name)) {
+      throw new CodedException(CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN,
+          "Ya existe otro recurso del curso con ese nombre", java.util.Map.<String, Object>of("name", name));
+    }
+  }
+
   /** Crea un borrador de golden set vacío para el curso.
    * @param courseId curso propietario del golden set.
    * @param name nombre del golden set.
    * @param actorId usuario que crea el borrador.
    * @return el borrador creado. */
   public CourseGoldenSetVersion createDraft(UUID courseId, String name, UUID actorId) {
+    requireFreeName(courseId, name);
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     UniqueNameInsert.run(() -> jdbc.update(

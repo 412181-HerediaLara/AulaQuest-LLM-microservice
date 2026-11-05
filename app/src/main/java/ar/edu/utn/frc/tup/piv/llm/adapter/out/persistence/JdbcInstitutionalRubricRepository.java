@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,9 +32,9 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
   @Override
   public boolean nameTaken(String name) {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, "institutional-rubric:" + name);
-    return Boolean.TRUE.equals(jdbc.queryForObject(
-        "select exists(select 1 from llm.rubric_families f where" + PLATFORM_FAMILY + " and f.name = ?)",
-        Boolean.class, name));
+    List<String> names = jdbc.query("select f.name from llm.rubric_families f where" + PLATFORM_FAMILY,
+        (rs, row) -> rs.getString("name"));
+    return NameKey.anyMatches(names, name);
   }
 
   /** {@inheritDoc} */
