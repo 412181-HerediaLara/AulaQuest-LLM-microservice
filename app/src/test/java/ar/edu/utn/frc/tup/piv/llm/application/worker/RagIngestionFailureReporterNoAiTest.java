@@ -1,4 +1,4 @@
-﻿package ar.edu.utn.frc.tup.piv.llm.application.worker;
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
