@@ -91,6 +91,7 @@ channels:
       jailbreakIncidentDetected: { $ref: '#/components/messages/JailbreakIncident' }
       moderationDecisionResolved: { $ref: '#/components/messages/ModerationDecisionResolved' }
       moderationDecisionExpired: { $ref: '#/components/messages/ModerationDecisionExpired' }
+      verificationResult: { $ref: '#/components/messages/VerificationResult' }
       materialIndexed: { $ref: '#/components/messages/MaterialIndexed' }
       materialIndexingFailed: { $ref: '#/components/messages/MaterialIndexingFailed' }
       agentMentionResolved: { $ref: '#/components/messages/AgentMentionResolved' }
@@ -356,6 +357,14 @@ operations:
     action: send
     channel: { $ref: '#/channels/llm.events' }
     x-implementation-status: implemented
+  publishVerificationResult:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    messages:
+      - { $ref: '#/channels/llm.events/messages/verificationResult' }
+    x-implementation-status: implemented
+    x-message-key: course_cohort_id
+    description: Encola el resultado reportado por F7 al invocar VerificationResultPort; actualmente no hay llamador de producci?n.
   publishMaterialIndexed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -480,6 +489,9 @@ components:
     CourseMaterialRetired:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialRetiredEvent' }
+    VerificationResult:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/VerificationResultEvent' }
     MaterialIndexed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/MaterialIndexedEvent' }
@@ -1524,6 +1536,25 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 retired_by: { type: string, format: uuid }
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
+    VerificationResultEvent:
+      description: >
+        Resultado aditivo de una verificaci?n peri?dica reportada por F7, encolado al invocar
+        VerificationResultPort. No define estados de calibraci?n; reason_code es un c?digo opaco de F7.
+        La key es course_cohort_id y event_id es determinista. No existe llamador de producci?n actualmente.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: VERIFICATION_RESULT }
+            payload:
+              type: object
+              required: [verification_result_id, course_cohort_id, deployment_id, reason_code, incident_id]
+              properties:
+                verification_result_id: { type: string, format: uuid }
+                course_cohort_id: { type: string, format: uuid }
+                deployment_id: { type: string, format: uuid }
+                reason_code: { type: string, minLength: 1 }
+                incident_id: { type: [string, 'null'], format: uuid }
     MaterialIndexedEvent:
       description: >
         Emitido por llm-service (RagIngestionFailureReporter) cuando termina de indexar un material del contrato
@@ -1590,7 +1621,8 @@ components:
 #   `consumeCourseCohortArchived`); `COURSE_ARCHIVED` queda como legado. `llm.events` declara `MATERIAL_INDEXED`
 #   (`MaterialIndexedEvent`, `publishMaterialIndexed`), que ya se publicaba, y los cinco consumidores de avisos que
 #   pasan de `evaluation-events` (tópico inexistente) a `llm.events` con `auto.offset.reset=latest`
-#   (`consumeEvaluationNotifications`). Aditivo para quien publica o consume.
+#   (`consumeEvaluationNotifications`). Declara tambi?n `VERIFICATION_RESULT` con payload snake_case.
+#   Aditivo para quien publica o consume.
 # - **v9.21.0 (2026-10-31):** se documenta el consumo de `COURSE_COHORT_AI_TOGGLED` en `courses.events`
 #   (Key `course_cohort_id`), propuesto a Tema 02. llm-service borra la entrada de la cohorte en su caché
 #   en memoria y no lee `ai_enabled` del evento (Cursos sigue siendo la fuente de verdad). Consumo implementado

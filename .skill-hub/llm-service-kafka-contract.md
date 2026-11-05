@@ -35,6 +35,7 @@ of `contratos-kafka` v8 remains to be confirmed with Tema 11; do not infer it fr
 |---|---|---|---|
 | `llm.events` | `ATTEMPT_CLOSED` (practice-service → llm-service), `SCORE_CALCULATED`, `SCORE_DEFERRED`, `MESSAGE_UNBLOCKED` (llm-service → consumers) | aggregate id: `attemptId` for attempts and scores, `messageId` for `MESSAGE_UNBLOCKED` | **available**: created by the notifications team on the shared broker, together with `llm.events.DLT` |
 | `courses.events` | `COURSE_MATERIAL_PUBLISHED`, `COURSE_MATERIAL_RETIRED`, `COURSE_COHORT_ARCHIVED` (courses-service → llm-service; `COURSE_ARCHIVED` still accepted as legacy) | `course_cohort_id` | available |
+| `llm.events` | `VERIFICATION_RESULT` (llm-service; no consumer in this repository) | `course_cohort_id` | available |
 | `llm.events` | `MATERIAL_INDEXED`, `MATERIAL_INDEXING_FAILED` (llm-service → courses-service) | `material_id` | available |
 | `administration.events` | `MODEL_CHANGED` (proposed consumption) | producer-defined | available |
 

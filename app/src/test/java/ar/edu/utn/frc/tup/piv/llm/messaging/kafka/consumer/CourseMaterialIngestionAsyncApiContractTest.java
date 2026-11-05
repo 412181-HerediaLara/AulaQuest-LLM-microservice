@@ -115,6 +115,29 @@ class CourseMaterialIngestionAsyncApiContractTest {
             "MaterialIngestionFailedEvent");
   }
 
+  @Test
+  void verificationResultIsPublishedWithTheOutboxPayload() throws IOException {
+    Map<?, ?> document = readContract(PRIMARY_CONTRACT);
+    Map<?, ?> channels = map(document.get("channels"));
+    Map<?, ?> messages = map(map(channels.get("llm.events")).get("messages"));
+    assertThat(map(messages.get("verificationResult")).get("$ref"))
+        .isEqualTo("#/components/messages/VerificationResult");
+    Map<?, ?> operation = map(map(document.get("operations")).get("publishVerificationResult"));
+    assertThat(operation.get("action")).isEqualTo("send");
+    assertThat(map(operation.get("channel")).get("$ref")).isEqualTo("#/channels/llm.events");
+    assertThat((List<?>) operation.get("messages"))
+        .containsExactly(Map.of("$ref", "#/channels/llm.events/messages/verificationResult"));
+    Map<?, ?> schema = schema(document, "VerificationResultEvent");
+    Map<?, ?> body = map(((List<?>) schema.get("allOf")).get(1));
+    Map<?, ?> properties = map(body.get("properties"));
+    assertThat(map(properties.get("event_type")).get("const")).isEqualTo("VERIFICATION_RESULT");
+    Map<?, ?> payload = map(properties.get("payload"));
+    assertThat(propertyNames(map(payload.get("properties")))).containsExactlyInAnyOrder(
+        "verification_result_id", "course_cohort_id", "deployment_id", "reason_code", "incident_id");
+    assertThat((List<?>) payload.get("required")).containsExactlyInAnyOrder(
+        "verification_result_id", "course_cohort_id", "deployment_id", "reason_code", "incident_id");
+  }
+
   private static Path findContract() {
     for (Path directory = Path.of("").toAbsolutePath(); directory != null; directory = directory.getParent()) {
       Path candidate =
