@@ -31,7 +31,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -223,7 +225,7 @@ class RubricBundleConfirmationServiceTest {
   }
 
   @Test
-  void withABaseItSavesTheNextVersionOfThatFamilyEvenUnchanged() {
+  void withABaseItSavesTheNextVersionOfThatFamilyWhenTheCasesChange() {
     stubHappyPath();
     UUID base = UUID.randomUUID();
     UUID next = UUID.randomUUID();
@@ -266,6 +268,68 @@ class RubricBundleConfirmationServiceTest {
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.errors()).singleElement().satisfies(err -> assertThat(err)
                 .containsEntry("field", "rubric_name")));
+  }
+
+  @Test
+  void withABaseIdenticalInCriteriaLevelsAndCasesItIsRejectedBeforeCreatingAnything() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    UUID base = UUID.randomUUID();
+    when(packs.get(COURSE, base)).thenReturn(pack(base, "Rúbrica 1", "PUBLISHED", 1, savedDims("No lo logra")));
+    stubBaseGoldenSet(base, 30);
+
+    assertThatThrownBy(() -> service.confirm(manual(null, base, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_RUBRIC_VERSION_UNCHANGED));
+    verify(packs, never()).nextVersion(any(), any(), any());
+    verify(goldenSets, never()).createPreparedDraft(any(), any(), any(), any());
+  }
+
+  @Test
+  void withABaseOnlyTheCaseScoresDifferingIsEnoughToSaveTheVersion() {
+    stubHappyPath();
+    UUID base = UUID.randomUUID();
+    UUID next = UUID.randomUUID();
+    when(packs.get(COURSE, base)).thenReturn(pack(base, "Rúbrica 1", "PUBLISHED", 1, savedDims("No lo logra")));
+    stubBaseGoldenSet(base, 35);
+    when(packs.nextVersion(COURSE, base, ACTOR)).thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(packs.update(eq(COURSE), eq(next), eq(1L), any(), eq(ACTOR)))
+        .thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("Rúbrica 1 · v2"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    assertThat(service.confirm(manual(null, base, null), ACTOR).rubricVersionId()).isEqualTo(next);
+  }
+
+  @Test
+  void withABaseWhoseLevelsChangedTheVersionIsSavedEvenWithTheSameCases() {
+    stubHappyPath();
+    UUID base = UUID.randomUUID();
+    UUID next = UUID.randomUUID();
+    when(packs.get(COURSE, base)).thenReturn(pack(base, "Rúbrica 1", "PUBLISHED", 1, savedDims("Otro nivel bajo")));
+    stubBaseGoldenSet(base, 30);
+    when(packs.nextVersion(COURSE, base, ACTOR)).thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(packs.update(eq(COURSE), eq(next), eq(1L), any(), eq(ACTOR)))
+        .thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("Rúbrica 1 · v2"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    assertThat(service.confirm(manual(null, base, null), ACTOR).rubricVersionId()).isEqualTo(next);
+  }
+
+  /** El golden set publicado de la base, con tres casos como los de {@code bundle(3)}. */
+  private void stubBaseGoldenSet(UUID base, int autonomiaScore) {
+    UUID goldenId = UUID.randomUUID();
+    when(goldenSets.list(COURSE)).thenReturn(List.of(new CourseGoldenSetView(goldenId, UUID.randomUUID(), "g", 1,
+        "PUBLISHED", null, List.of(), null, null, base, List.of("autonomia", "claridad"))));
+    var cases = new java.util.ArrayList<GoldenSetDetail.CaseItem>();
+    for (int i = 0; i < 3; i++) {
+      var item = BundleFixtures.goldenCase(i);
+      item.with("reference_scores").put("autonomia", autonomiaScore);
+      cases.add(new GoldenSetDetail.CaseItem(UUID.randomUUID(), i, item.get("transcript"),
+          item.get("reference_scores"), null, null, "TEACHER", "APPROVED", item.get("score_justifications")));
+    }
+    when(goldenSets.get(COURSE, goldenId)).thenReturn(new GoldenSetDetail(goldenId, UUID.randomUUID(), "g", 1,
+        "PUBLISHED", null, cases));
   }
 
   @Test
