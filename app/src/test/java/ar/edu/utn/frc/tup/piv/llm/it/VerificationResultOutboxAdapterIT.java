@@ -37,7 +37,7 @@ class VerificationResultOutboxAdapterIT extends AbstractIntegrationIT {
 
     Map<String, Object> row =
         jdbc.queryForMap(
-            "select event_type, message_key, request_id, traceparent, payload->>'reasonCode'"
+            "select event_type, message_key, request_id, traceparent, payload->>'reason_code'"
                 + " as reason from llm.event_outbox where event_id = ?",
             result.verificationResultId());
     assertThat(row.get("event_type")).isEqualTo("VERIFICATION_RESULT");

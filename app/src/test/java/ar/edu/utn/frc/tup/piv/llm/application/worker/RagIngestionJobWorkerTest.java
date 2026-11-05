@@ -789,6 +789,54 @@ class RagIngestionJobWorkerTest {
   }
 
   @Test
+  void aLegacyFileJobWithAPresignedUrlDownloadsThroughStorageAndNeverThroughTheGateway()
+      throws Exception {
+    // LLM-006: Cursos publica en object.uri una URL prefirmada absoluta. Por el
+    // Gateway la rechaza GatewayRelativePath (400 permanente) y el token M2M no
+    // debe viajar a otro host: va por la descarga prefirmada y su allowlist.
+    String presigned = "https://storage/course-materials/cohorts/x/apunte.pdf?X-Amz-Signature=1";
+    RagIngestionJob job = job(SourceType.FILE, presigned, null, 1);
+    onlyOneJob(job);
+    byte[] pdf = "%PDF-1.7 legado prefirmado".getBytes();
+    when(objectDownload.download(presigned, "tp", "req"))
+        .thenReturn(new DownloadedObject(pdf, "c".repeat(64)));
+    when(documentExtraction.extractTextWithPages(pdf))
+        .thenReturn(new ExtractedDocument(1, List.of(new ExtractedPage(1, "pagina")), "pagina"));
+    when(ingestion.ingestText(any(), anyList(), any())).thenReturn(new RagMaterialIndexer.Indexed(document(), 1));
+
+    worker.processNext();
+
+    verify(objectDownload).download(presigned, "tp", "req");
+    verify(courseContent, never()).downloadDocument(any(), any(), any(), any());
+    verify(failures).completeAndReport(any(), any(), anyInt());
+  }
+
+  @Test
+  void aLegacyPresignedFileWhoseTypeCannotBeDeterminedIsRejectedBeforeDownloading() {
+    RagIngestionJob job = job(SourceType.FILE, "https://storage/cohorts/x/objeto?sig=1", null, 1);
+    onlyOneJob(job);
+
+    worker.processNext();
+
+    verify(objectDownload, never()).download(any(), any(), any());
+    verify(courseContent, never()).downloadDocument(any(), any(), any(), any());
+    verify(failures).discardAndReport(eq(job), eq(1), any(), eq("UNSUPPORTED_MEDIA_TYPE"));
+  }
+
+  @Test
+  void aLegacyPresignedFileWhoseContentIsNotTheExtensionTypeIsAnInvalidFile() {
+    String presigned = "https://storage/cohorts/x/apunte.pdf?sig=1";
+    RagIngestionJob job = job(SourceType.FILE, presigned, null, 1);
+    onlyOneJob(job);
+    when(objectDownload.download(presigned, "tp", "req"))
+        .thenReturn(new DownloadedObject("no soy un pdf".getBytes(), "c".repeat(64)));
+
+    worker.processNext();
+
+    verify(failures).discardAndReport(eq(job), eq(1), any(), eq("INVALID_FILE"));
+  }
+
+  @Test
   void aFileWithAMediaTypeOutsideTheContractIsRejectedBeforeDownloading() {
     RagIngestionJob gif = fileJob("https://storage/obj?sig=1", "image/gif", "f.gif");
     onlyOneJob(gif);

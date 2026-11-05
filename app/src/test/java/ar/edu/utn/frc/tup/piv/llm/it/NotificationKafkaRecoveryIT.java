@@ -56,7 +56,7 @@ import org.springframework.web.server.ResponseStatusException;
     "llm.kafka.outbox-poll-ms=3600000",
     "spring.kafka.bootstrap-servers=${spring.embedded.kafka.brokers}"
 })
-@EmbeddedKafka(partitions = 1, topics = {"evaluation-events", "practice-events", "moderation-events"})
+@EmbeddedKafka(partitions = 1, topics = {"llm.events", "practice-events", "moderation-events"})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
 
@@ -69,6 +69,23 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
 
   @org.springframework.beans.factory.annotation.Autowired
   private EmbeddedKafkaBroker broker;
+
+  /** Registro de listeners: los de notificaciones leen {@code llm.events} desde
+   * {@code latest} (LLM-004), así que hay que esperar su asignación antes de producir. */
+  @org.springframework.beans.factory.annotation.Autowired
+  private org.springframework.kafka.config.KafkaListenerEndpointRegistry listenerRegistry;
+
+  @org.junit.jupiter.api.BeforeEach
+  void waitForTheLlmEventsListenersToBeAssigned() {
+    for (org.springframework.kafka.listener.MessageListenerContainer container
+        : listenerRegistry.getListenerContainers()) {
+      String[] topics = container.getContainerProperties().getTopics();
+      if (container.isRunning() && topics != null
+          && java.util.Arrays.asList(topics).contains(KafkaTopics.LLM_EVENTS)) {
+        org.springframework.kafka.test.utils.ContainerTestUtils.waitForAssignment(container, 1);
+      }
+    }
+  }
 
   @Test
   void transientDirectoryFailuresRemainRetryableUntilOutboxCommit() throws Exception {
@@ -147,12 +164,12 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject(
         "select count(*) from llm.event_dead_letter"
             + " where source_topic = ? and message_key = ? and reason = ?",
-        Integer.class, KafkaTopics.EVALUATION_EVENTS, cohortId.toString(),
+        Integer.class, KafkaTopics.LLM_EVENTS, cohortId.toString(),
         "INCIDENT_PAYLOAD_INVALID")).isEqualTo(1);
     assertThat(jdbc.queryForObject(
         "select raw_value from llm.event_dead_letter"
             + " where source_topic = ? and message_key = ? and reason = ?",
-        String.class, KafkaTopics.EVALUATION_EVENTS, cohortId.toString(),
+        String.class, KafkaTopics.LLM_EVENTS, cohortId.toString(),
         "INCIDENT_PAYLOAD_INVALID")).isEqualTo(invalid);
   }
 
@@ -211,7 +228,7 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("""
         select raw_value from llm.event_dead_letter
         where source_topic = ? and message_key = ? and reason = ?
-        """, String.class, KafkaTopics.EVALUATION_EVENTS,
+        """, String.class, KafkaTopics.LLM_EVENTS,
         foreignCohort.toString(), "INCIDENT_PAYLOAD_INVALID")).isEqualTo(raw);
   }
 
@@ -271,7 +288,7 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
 
   private void sendRaw(UUID cohortId, String raw) throws Exception {
     ProducerRecord<String, String> record =
-        new ProducerRecord<>(KafkaTopics.EVALUATION_EVENTS, cohortId.toString(), raw);
+        new ProducerRecord<>(KafkaTopics.LLM_EVENTS, cohortId.toString(), raw);
     record.headers().add("X-Request-Id", "req-recovery-it".getBytes(StandardCharsets.UTF_8));
     record.headers().add("traceparent",
         "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"
@@ -299,7 +316,7 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
       count = jdbc.queryForObject("""
           select count(*) from llm.event_dead_letter
           where source_topic = ? and message_key = ? and reason = ?
-          """, Integer.class, KafkaTopics.EVALUATION_EVENTS,
+          """, Integer.class, KafkaTopics.LLM_EVENTS,
           cohortId.toString(), "INCIDENT_PAYLOAD_INVALID");
       if (count != null && count > 0) {
         return;
