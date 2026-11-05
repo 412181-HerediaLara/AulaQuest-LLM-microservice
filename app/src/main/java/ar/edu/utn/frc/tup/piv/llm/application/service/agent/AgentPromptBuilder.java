@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -34,7 +35,9 @@ final class AgentPromptBuilder {
           + " Empezá tu respuesta con exactamente una de estas etiquetas y seguí con el texto para"
           + " el alumno. " + AgentReply.MATERIAL_TAG + " si lo respondés con lo que dice el"
           + " material dentro de <material_no_confiable>: explicalo con tus palabras, sin copiarlo"
-          + " ni nombrar archivos ni páginas. " + AgentReply.COURSE_TOPIC_TAG + " si es un tema de"
+          + " ni nombrar archivos ni páginas, salvo que pregunte qué material tiene el curso: ahí"
+          + " contale qué documentos y temas aparecen en el material. " + AgentReply.COURSE_TOPIC_TAG
+          + " si es un tema de"
           + " la materia, o relacionado con los temas del material (en un curso de programación,"
           + " una duda de programación), que el material no cubre: respondé igual con lo que"
           + " sabés, de forma correcta y concreta; el aviso de que no está en el material lo"
@@ -66,6 +69,10 @@ final class AgentPromptBuilder {
   private static final int MAX_MESSAGES = AgentMentionLimits.MAX_MESSAGES;
   /** Capacidad inicial del prompt. */
   private static final int INITIAL_CAPACITY = 1024;
+  /** Fragmentos del material que lee el agente conversacional. */
+  private static final int MATERIAL_MAX_SOURCES = 5;
+  /** Tope de caracteres de cada fragmento que lee el agente conversacional. */
+  private static final int MATERIAL_MAX_CHARS = 1500;
 
   private AgentPromptBuilder() { }
 
@@ -87,20 +94,34 @@ final class AgentPromptBuilder {
     return "<respuesta_larga>\n" + untrusted(reply).strip() + "\n</respuesta_larga>";
   }
 
-  // Prompt del agente conversacional: el material va igual que en userPrompt,
-  // con una línea que dice si alcanza como fuente.
+  // Prompt del agente conversacional: a diferencia de userPrompt, el modelo
+  // lee el texto de cada fragmento (no el extracto de la cita, que es corto
+  // para responder), con una línea que dice cuánto lo respalda el material.
+  // Lo que no llegó al umbral se ofrece igual: si responde la pregunta, el
+  // modelo lo usa como material y la respuesta lleva sus citas.
   /** @param material fragmentos recuperados, en orden de similitud
    * @param supported si el material respalda la mención
    * @param background lo que rodea a la mención
    * @param question texto de la mención
    * @return el prompt de usuario */
-  static String conversationalUserPrompt(List<AgentMentionService.Citation> material,
+  static String conversationalUserPrompt(List<DocumentChunk> material,
       boolean supported, MentionContext.Background background, String question) {
-    String state = supported
-        ? "Estado del material: alcanza como fuente para responder."
-        : "Estado del material: no alcanza como fuente; son solo los fragmentos más parecidos y"
-            + " sirven para saber de qué trata el curso.";
-    return state + "\n\n" + userPrompt(material, background, question);
+    String state;
+    if (supported) {
+      state = "Estado del material: alcanza como fuente para responder.";
+    } else if (material.isEmpty()) {
+      state = "Estado del material: no se encontró material del curso parecido a la pregunta.";
+    } else {
+      state = "Estado del material: son los fragmentos del material del curso más parecidos a la"
+          + " pregunta. Si responden lo que pregunta, usalos y empezá con "
+          + AgentReply.MATERIAL_TAG + "; si no alcanzan, respondé con lo que sabés.";
+    }
+    StringBuilder prompt = new StringBuilder(INITIAL_CAPACITY).append(state).append("\n\n");
+    for (DocumentChunk chunk : material.subList(0, Math.min(material.size(), MATERIAL_MAX_SOURCES))) {
+      appendSource(prompt, chunk.documentName(), chunk.pageNumber(),
+          cut(chunk.contentText(), MATERIAL_MAX_CHARS));
+    }
+    return appendConversation(prompt, background, question);
   }
 
   /** @param citations fuentes recuperadas, en orden de similitud
@@ -111,11 +132,20 @@ final class AgentPromptBuilder {
       List<AgentMentionService.Citation> citations, MentionContext.Background background, String question) {
     StringBuilder prompt = new StringBuilder(INITIAL_CAPACITY);
     for (AgentMentionService.Citation citation : citations) {
-      prompt.append(String.format("<material_no_confiable>%n[Fuente: \"%s\" | Página %d]%n%s%n"
-              + "</material_no_confiable>%n%n",
-          untrusted(citation.documentName()).replace("\"", "'"), citation.pageNumber(),
-          untrusted(citation.excerpt())));
+      appendSource(prompt, citation.documentName(), citation.pageNumber(), citation.excerpt());
     }
+    return appendConversation(prompt, background, question);
+  }
+
+  private static void appendSource(StringBuilder prompt, String documentName, int page, String text) {
+    String name = documentName != null ? documentName : "Documento de la cátedra";
+    prompt.append(String.format("<material_no_confiable>%n[Fuente: \"%s\" | Página %d]%n%s%n"
+            + "</material_no_confiable>%n%n",
+        untrusted(name).replace("\"", "'"), page, untrusted(text)));
+  }
+
+  private static String appendConversation(
+      StringBuilder prompt, MentionContext.Background background, String question) {
     if (!background.isEmpty()) {
       prompt.append("<contexto_no_confiable>\n");
       appendLine(prompt, "Título del hilo", background.threadTitle());

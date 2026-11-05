@@ -500,6 +500,10 @@ llm:
     # sin modelo (0 tokens) cuando el material no respalda la mención.
     conversational:
       enabled: ${LLM_AGENT_CONVERSATIONAL_ENABLED:true}
+    # Plazo de cada llamada al modelo del agente, propio y no el del tutor: la mención llega por
+    # evento y nadie la espera en una conexión abierta, y un modelo que razona antes de responder
+    # (gemini-3.5-flash-lite tarda 12-13 s hasta con un saludo) no entra en los 6 s del tutor.
+    invocation-timeout-ms: ${LLM_AGENT_INVOCATION_TIMEOUT_MS:30000}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:
