@@ -364,7 +364,7 @@ operations:
       - { $ref: '#/channels/llm.events/messages/verificationResult' }
     x-implementation-status: implemented
     x-message-key: course_cohort_id
-    description: Encola el resultado reportado por F7 al invocar VerificationResultPort; actualmente no hay llamador de producci?n.
+    description: Encola el resultado reportado por F7 al invocar VerificationResultPort; actualmente no hay llamador de producción.
   publishMaterialIndexed:
     action: send
     channel: { $ref: '#/channels/llm.events' }
@@ -1538,9 +1538,9 @@ components:
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
     VerificationResultEvent:
       description: >
-        Resultado aditivo de una verificaci?n peri?dica reportada por F7, encolado al invocar
-        VerificationResultPort. No define estados de calibraci?n; reason_code es un c?digo opaco de F7.
-        La key es course_cohort_id y event_id es determinista. No existe llamador de producci?n actualmente.
+        Resultado aditivo de una verificación periódica reportada por F7, encolado al invocar
+        VerificationResultPort. No define estados de calibración; reason_code es un código opaco de F7.
+        La key es course_cohort_id y event_id es determinista. No existe llamador de producción actualmente.
       allOf:
         - $ref: '#/components/schemas/Envelope'
         - type: object
@@ -1621,7 +1621,7 @@ components:
 #   `consumeCourseCohortArchived`); `COURSE_ARCHIVED` queda como legado. `llm.events` declara `MATERIAL_INDEXED`
 #   (`MaterialIndexedEvent`, `publishMaterialIndexed`), que ya se publicaba, y los cinco consumidores de avisos que
 #   pasan de `evaluation-events` (tópico inexistente) a `llm.events` con `auto.offset.reset=latest`
-#   (`consumeEvaluationNotifications`). Declara tambi?n `VERIFICATION_RESULT` con payload snake_case.
+#   (`consumeEvaluationNotifications`). Declara también `VERIFICATION_RESULT` con payload snake_case.
 #   Aditivo para quien publica o consume.
 # - **v9.21.0 (2026-10-31):** se documenta el consumo de `COURSE_COHORT_AI_TOGGLED` en `courses.events`
 #   (Key `course_cohort_id`), propuesto a Tema 02. llm-service borra la entrada de la cohorte en su caché
