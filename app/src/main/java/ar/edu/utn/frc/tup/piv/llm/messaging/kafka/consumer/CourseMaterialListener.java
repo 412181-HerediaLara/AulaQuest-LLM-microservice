@@ -23,6 +23,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -549,12 +551,21 @@ public class CourseMaterialListener {
     String ownerService = text(ownershipNode, "owner_service");
     String publishedAt = text(payload, "published_at");
     String language = text(payload, FIELD_LANGUAGE);
+    // Los campos de referencia de FILE son exclusivos de ese origen: en SECTION no
+    // deben venir. Su presencia invalida el evento y se dead-lettera.
+    String url = text(payload, "url");
+    String contentHash = text(payload, "content_hash");
+    String sizeBytes = text(payload, "size_bytes");
+    String mediaType = text(payload, "media_type");
+    String fileName = text(payload, "file_name");
+    boolean hasObject = payload.hasNonNull("object");
 
     String rejection =
         rejectSection(
             new SectionPublished(
                 courseCohortId, materialId, version, format, sectionText, uploadedBy,
-                ownerService, publishedAt, language));
+                ownerService, publishedAt, language, url, contentHash, sizeBytes, mediaType,
+                fileName, hasObject));
     if (rejection != null) {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
@@ -617,12 +628,23 @@ public class CourseMaterialListener {
       String uploadedBy,
       String ownerService,
       String publishedAt,
-      String language) { }
+      String language,
+      // Campos exclusivos de FILE: en SECTION no deben venir.
+      String url,
+      String contentHash,
+      String sizeBytes,
+      String mediaType,
+      String fileName,
+      boolean hasObject) { }
 
   /** Valida un descriptor de sección teórica (SDD 10).
    * @param section campos de la sección ya parseados
    * @return el motivo de rechazo, o {@code null} si es válido */
   private static String rejectSection(SectionPublished section) {
+    String exclusive = rejectExclusiveFileFields(section);
+    if (exclusive != null) {
+      return exclusive;
+    }
     if (!isUuid(section.courseCohortId()) || !isUuid(section.materialId())) {
       return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
     }
@@ -649,6 +671,34 @@ public class CourseMaterialListener {
       return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
     }
     return null;
+  }
+
+  /** Rechaza los campos de referencia de {@code FILE} cuando viajan en un
+   * {@code SECTION}: el contrato v1.9.0 no los permite en este origen.
+   * @param section descriptor de sección ya parseado
+   * @return el motivo de rechazo, o {@code null} si no trae campos exclusivos */
+  private static String rejectExclusiveFileFields(SectionPublished section) {
+    List<String> presentes = new ArrayList<>();
+    if (!isBlank(section.url())) {
+      presentes.add("url");
+    }
+    if (!isBlank(section.contentHash())) {
+      presentes.add("content_hash");
+    }
+    if (!isBlank(section.sizeBytes())) {
+      presentes.add("size_bytes");
+    }
+    if (!isBlank(section.mediaType())) {
+      presentes.add("media_type");
+    }
+    if (!isBlank(section.fileName())) {
+      presentes.add("file_name");
+    }
+    if (presentes.isEmpty() && !section.hasObject()) {
+      return null;
+    }
+    return "COURSE_MATERIAL_PUBLISHED con campos de referencia de FILE no permitidos en SECTION"
+        + (presentes.isEmpty() ? "" : ": " + String.join(", ", presentes));
   }
 
   /** Valida un descriptor LINK, VIDEO o REPOSITORY.

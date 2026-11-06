@@ -17,21 +17,29 @@ public record SectionContent(Format format, String text) {
     if (format == null) {
       throw new IllegalArgumentException("El formato de sección no puede ser nulo");
     }
+    if (text == null || text.isBlank()) {
+      throw new IllegalArgumentException("El texto de sección no puede ser nulo ni vacío");
+    }
   }
 
   /**
    * Construye una instancia a partir del texto y la cadena de formato.
-   *
    * @param text contenido textual, o {@code null}
    * @param format formato ("HTML" o "MARKDOWN"), o {@code null}
-   * @return instancia de SectionContent, o {@code null} si falta alguno
+   * @return instancia de SectionContent, o {@code null} si falta alguno o el formato es inválido
    */
   public static SectionContent of(String text, String format) {
-    if (text == null || format == null) {
+    if (text == null || text.isBlank() || format == null || format.isBlank()) {
       return null;
     }
-    Format parsedFormat = Format.fromString(format);
-    return new SectionContent(parsedFormat, text);
+    try {
+      Format parsedFormat = Format.fromString(format);
+      return new SectionContent(parsedFormat, text);
+    } catch (IllegalArgumentException ex) {
+      // Formato desconocido: se devuelve null para no romper lecturas persistentes
+      // con datos inesperados (p. ej. un ajuste manual en la columna inline_format).
+      return null;
+    }
   }
 
   /**

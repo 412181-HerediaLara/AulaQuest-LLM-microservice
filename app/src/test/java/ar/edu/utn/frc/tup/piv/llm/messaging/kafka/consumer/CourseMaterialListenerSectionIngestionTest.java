@@ -138,7 +138,7 @@ class CourseMaterialListenerSectionIngestionTest {
             eq(
                 "COURSE_MATERIAL_PUBLISHED con section_content.format no reconocido"
                     + " (se espera HTML o MARKDOWN)"));
-    verify(ingestion, never()).enqueue(any(), any());
+    verify(ingestion, never()).enqueue(any(), any(), any());
   }
 
   @Test
@@ -155,7 +155,7 @@ class CourseMaterialListenerSectionIngestionTest {
             eq(cohort.toString()),
             any(),
             eq("COURSE_MATERIAL_PUBLISHED con section_content.text vacío"));
-    verify(ingestion, never()).enqueue(any(), any());
+    verify(ingestion, never()).enqueue(any(), any(), any());
   }
 
   @Test
@@ -173,6 +173,6 @@ class CourseMaterialListenerSectionIngestionTest {
             eq(cohort.toString()),
             any(),
             eq("COURSE_MATERIAL_PUBLISHED con section_content.text supera el límite de caracteres"));
-    verify(ingestion, never()).enqueue(any(), any());
+    verify(ingestion, never()).enqueue(any(), any(), any());
   }
 }
