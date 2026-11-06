@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
@@ -11,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementP
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.GoldenSetRules;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.SecureRandom;
 import java.util.List;
@@ -21,9 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
 /** Encola, activa y consulta corridas de calibración de curso. */
 @Service
 public class CalibrationRunService {
-  /** Cantidad mínima de casos que debe tener el golden set para encolar una
-   * calibración. */
-  private static final int MIN_GOLDEN_SET_CASES = 3;
   /** Repositorio de corridas de calibración. */
   private final CalibrationRunManagementPort runs;
   /** Repositorio de artefactos de reproducibilidad (snapshot de settings por
@@ -97,8 +97,11 @@ public class CalibrationRunService {
     UUID modelDeploymentId = request.modelDeploymentId();
     UUID idempotencyKey = request.idempotencyKey();
     CallerIdentity actor = request.actor();
-    if (goldenSets != null && goldenSets.countCases(goldenSetVersionId) < MIN_GOLDEN_SET_CASES) {
-      throw new IncompleteGoldenSetException("El Golden Set debe tener al menos tres casos");
+    if (goldenSets != null && goldenSets.countCases(goldenSetVersionId) < GoldenSetRules.MIN_GOLDEN_SET_CASES) {
+      throw new CodedException(
+          CatalogCodes.LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL,
+          "El golden set debe tener al menos "
+              + GoldenSetRules.MIN_GOLDEN_SET_CASES + " casos.");
     }
     if (goldenSets != null && rubrics != null) {
       var keys = rubrics.effectiveDimensions(rubricVersionId).stream()

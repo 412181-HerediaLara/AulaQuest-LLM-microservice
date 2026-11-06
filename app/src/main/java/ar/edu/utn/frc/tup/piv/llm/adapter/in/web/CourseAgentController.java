@@ -75,8 +75,9 @@ public class CourseAgentController {
   }
 
   /** Si el agente se puede mencionar en el curso, para que el chat y los foros
-   * lo ofrezcan solo cuando responde. Lo lee cualquier persona: es un dato del
-   * curso que no dice quién lo cambió ni cuándo.
+   * lo ofrezcan solo cuando responde: con las menciones apagadas
+   * ({@code llm.agent.mentions.enabled}) es siempre falso. Lo lee cualquier
+   * persona: es un dato del curso que no dice quién lo cambió ni cuándo.
    * @param courseId curso
    * @return si el agente responde en el curso */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -84,7 +85,7 @@ public class CourseAgentController {
   @GetMapping("/availability")
   public Availability availability(@PathVariable UUID courseId) {
     GatewayUserSupport.requireHumanAccount();
-    return new Availability(enablement.isEnabled(courseId) && guard.allows(courseId));
+    return new Availability(enablement.mentionsEnabled(courseId) && guard.allows(courseId));
   }
 
   static Setting view(AgentEnablementPort.Setting setting, UUID courseId, CourseAiGuard guard) {

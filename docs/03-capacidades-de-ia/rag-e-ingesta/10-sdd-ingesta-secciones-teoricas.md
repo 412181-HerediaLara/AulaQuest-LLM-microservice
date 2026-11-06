@@ -74,7 +74,7 @@
 | Gate | Descripción | Responsable | Estado |
 |---|---|---|---|
 | **G0.1** | Confirmación del contrato de eventos (`source_type: "SECTION"`, `section_content`) | Equipo Cursos (Tema 02) | En propuesta |
-| **G0.2** | Autorización explícita para la migración Flyway `V212` en `llm-service` | Usuario / Tech Lead | Aprobado |
+| **G0.2** | Autorización explícita para la migración Flyway `V213` en `llm-service` | Usuario / Tech Lead | Aprobado |
 
 ---
 
@@ -209,7 +209,7 @@ public record Source(
 > [!WARNING]
 > La siguiente migración no se creará en el repositorio hasta obtener la confirmación del usuario para el Gate G0.2.
 
-**Archivo propuesto:** `V212__rag_source_type_section.sql`
+**Archivo propuesto:** `V213__rag_source_type_section.sql`
 ```sql
 -- Soporte para ingesta de secciones teóricas (source_type = 'SECTION').
 -- 1. Ampliar CHECK constraints en rag_documents y rag_ingestion_jobs:
@@ -304,7 +304,7 @@ El pipeline posterior invoca a [`RagMaterialIndexer`](file:///home/lara/orca/wor
   - Crear `SectionContent` en `domain/rag`.
   - Actualizar `RagIngestionJob.Source` y constructores de compatibilidad.
 - **U02 — Persistencia y Repositorio de Jobs:**
-  - Preparar migración Flyway `V212__rag_source_type_section.sql` (Gate G0.2).
+  - Preparar migración Flyway `V213__rag_source_type_section.sql` (Gate G0.2).
   - Actualizar `RagIngestionJobRepository`: soporte para guardar y leer `inline_content` e `inline_format`.
 - **U03 — Adaptador de Entrada (Consumer Kafka):**
   - Actualizar `CourseMaterialListener` para reconocer y validar `source_type == SECTION`.
@@ -326,7 +326,7 @@ El pipeline posterior invoca a [`RagMaterialIndexer`](file:///home/lara/orca/wor
 ```mermaid
 flowchart TD
     G0["Gate G0 (Aprobaciones)"] --> U01["U01: Dominio SourceType"]
-    G0 --> U02["U02: Flyway V212 + Repository"]
+    G0 --> U02["U02: Flyway V213 + Repository"]
     U01 --> U03["U03: Kafka Listener (CourseMaterialListener)"]
     U02 --> U03
     U01 --> U04["U04: Worker Ingesta (RagIngestionJobWorker)"]
