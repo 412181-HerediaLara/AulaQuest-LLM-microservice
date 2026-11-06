@@ -44,7 +44,7 @@ public class RubricController {
   /** Authorization rule for these endpoints. */
   private static final String AUTHZ_PERMISSION_LLM_RUBRIC_WRITE = "llm.rubric.write";
   /** Longitud máxima aceptada para el nombre de una rúbrica. */
-  private static final int MAX_NAME_LENGTH = 30;
+  private static final int MAX_NAME_LENGTH = 160;
 
   /** Espacio de nombres de las claves de idempotencia de "Versión siguiente". */
   private static final String NEXT_VERSION_OPERATION = "course-rubric-next-version";

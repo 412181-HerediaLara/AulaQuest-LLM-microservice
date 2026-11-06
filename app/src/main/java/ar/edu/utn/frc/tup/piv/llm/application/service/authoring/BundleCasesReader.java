@@ -27,8 +27,6 @@ final class BundleCasesReader {
   private static final int MAX_TURNS = 12;
   /** Largo máximo de un turno o una justificación. */
   private static final int MAX_TEXT = 2000;
-  /** Largo máximo del texto de un turno de la conversación. */
-  private static final int MAX_TURN_TEXT = 300;
   /** Claves distintas de las de la rúbrica. */
   static final String KEYS_MISMATCH = "KEYS_MISMATCH";
   /** Conversación sin alumno o sin tutor. */
@@ -106,7 +104,7 @@ final class BundleCasesReader {
       return null;
     }
     String role = reader.requiredText(item.get("role"), path + ".role", MAX_TEXT);
-    String content = reader.requiredText(item.get("content"), path + ".content", MAX_TURN_TEXT);
+    String content = reader.requiredText(item.get("content"), path + ".content", MAX_TEXT);
     if (role != null && !ROLES.contains(role)) {
       reader.add(path + ".role", BundleReader.INVALID_VALUE, "Tiene que ser STUDENT o TUTOR");
       return null;

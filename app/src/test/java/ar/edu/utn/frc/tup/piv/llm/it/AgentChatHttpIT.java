@@ -1,0 +1,145 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.agent.AgentChatController;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.ActiveStudentAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseAgentSettingsRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+/** Chat 1 a 1 del agente de punta a punta con Postgres real (V212) y el modelo
+ * fake: responde y guarda el turno, un reintento
+ * con la misma clave devuelve lo mismo, y los cortes salen como problemas
+ * RFC 7807 (400, 403, 409 y 429). Cursos no está levantado: el alumno queda
+ * sin material y el agente contesta igual. */
+@DisplayName("Chat 1 a 1 del agente del curso")
+class AgentChatHttpIT extends AbstractIntegrationIT {
+  @Autowired AgentChatService chat;
+  @Autowired CourseAgentSettingsRepository settings;
+  @Autowired CourseAiGuard guard;
+  @Autowired QuotaRegistry quota;
+
+  private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
+  private final UUID course = UUID.randomUUID();
+  private final UUID student = UUID.randomUUID();
+  private MockMvc mvc;
+
+  @BeforeEach
+  void controller() {
+    ownCourse(course);
+    when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
+    mvc = MockMvcBuilders.standaloneSetup(new AgentChatController(
+            chat, courses, new AgentEnablementService(settings, "all"), guard, true))
+        .setControllerAdvice(new ApiExceptionHandler())
+        .addPlaceholderValue("app.api.private-path", "/api/llm")
+        .build();
+    var token = UsernamePasswordAuthenticationToken.authenticated(student.toString(), null, List.of());
+    token.setDetails(new GatewayCallerDetails(student.toString(), "req-it", null, Set.of(), Set.of("STUDENT")));
+    SecurityContextHolder.getContext().setAuthentication(token);
+  }
+
+  @AfterEach
+  void signOut() {
+    SecurityContextHolder.clearContext();
+  }
+
+  private ResultActions ask(String text, UUID key) throws Exception {
+    var request = post("/api/llm/courses/" + course + "/agent/chat/messages")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(Map.of("text", text)));
+    if (key != null) {
+      request.header("Idempotency-Key", key.toString());
+    }
+    return mvc.perform(request);
+  }
+
+  @Test
+  void theStudentAsksAndTheTurnIsSavedOnceInTheirHistory() throws Exception {
+    UUID key = UUID.randomUUID();
+    String first = ask("¿Qué es una pila?", key)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.question.role").value("student"))
+        .andExpect(jsonPath("$.question.text").value("¿Qué es una pila?"))
+        .andExpect(jsonPath("$.reply.role").value("agent"))
+        .andExpect(jsonPath("$.reply.created_at").exists())
+        .andReturn().getResponse().getContentAsString();
+
+    String retried = ask("¿Qué es una pila?", key).andExpect(status().isOk())
+        .andReturn().getResponse().getContentAsString();
+
+    assertThat(json.readTree(retried).at("/reply/id")).isEqualTo(json.readTree(first).at("/reply/id"));
+    mvc.perform(get("/api/llm/courses/" + course + "/agent/chat"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.available").value(true))
+        // 30 de llm.agent.chat.daily-quota, menos la pregunta (el reintento no gasta).
+        .andExpect(jsonPath("$.remaining_questions").value(29))
+        .andExpect(jsonPath("$.messages.length()").value(2))
+        .andExpect(jsonPath("$.messages[0].role").value("student"))
+        .andExpect(jsonPath("$.messages[1].role").value("agent"));
+  }
+
+  @Test
+  void aBlankOrTooLongQuestionIsA400() throws Exception {
+    ask("   ", null).andExpect(status().isBadRequest());
+    ask("x".repeat(2001), null).andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void someoneWhoIsNotAnActiveStudentGetsA403() throws Exception {
+    when(courses.require(eq(course), any()))
+        .thenThrow(LlmErrorCode.LLM_STUDENT_NOT_ACTIVE.exception("no es alumno"));
+
+    ask("hola", null).andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("LLM_STUDENT_NOT_ACTIVE"));
+  }
+
+  @Test
+  void aCourseWithTheAgentOffOrWithoutAiGetsA409() throws Exception {
+    settings.save(course, false, "docente");
+    ask("hola", null).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_AGENT_CHAT_UNAVAILABLE"));
+
+    settings.save(course, true, "docente");
+    when(modes.modeOf(course)).thenReturn(CourseAiMode.NO_AI);
+    ask("hola", null).andExpect(status().isConflict());
+  }
+
+  @Test
+  void aStudentWithoutQuestionsLeftTodayGetsA429WithRetryAfter() throws Exception {
+    quota.exhaustQuota(QuotaRegistry.FUNCTION_AGENT_CHAT, student.toString());
+
+    ask("hola", null).andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("LLM_QUOTA_EXCEEDED"))
+        .andExpect(jsonPath("$.function").value(QuotaRegistry.FUNCTION_AGENT_CHAT));
+  }
+}

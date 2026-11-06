@@ -19,8 +19,6 @@ public record ProposedGoldenCase(String targetLevel, List<Turn> transcript, Map<
   private static final int MAX_TURNS = 12;
   /** Largo máximo de un turno o una justificación. */
   private static final int MAX_TEXT = 2000;
-  /** Largo máximo del texto de un turno. */
-  private static final int MAX_TURN_TEXT = 300;
   /** Nota máxima. */
   private static final int MAX_SCORE = 100;
 
@@ -64,8 +62,8 @@ public record ProposedGoldenCase(String targetLevel, List<Turn> transcript, Map<
       if (!"STUDENT".equals(role) && !"TUTOR".equals(role)) {
         throw new InvalidAuthoringOutputException("turn role must be STUDENT or TUTOR");
       }
-      if (content == null || content.isBlank() || content.length() > MAX_TURN_TEXT) {
-        throw new InvalidAuthoringOutputException("turn content must have 1 to 300 characters");
+      if (content == null || content.isBlank() || content.length() > MAX_TEXT) {
+        throw new InvalidAuthoringOutputException("turn content must have 1 to 2000 characters");
       }
     }
   }

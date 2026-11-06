@@ -123,9 +123,9 @@ class RubricBundleConfirmationServiceTest {
   }
 
   @Test
-  void aNewNameOfExactlyThirtyCharactersIsAccepted() {
+  void aNewNameOfExactly160CharactersIsAccepted() {
     stubHappyPath();
-    String name = "n".repeat(30);
+    String name = "n".repeat(160);
     when(goldenSets.createPreparedDraft(eq(COURSE), eq(name), any(), eq(ACTOR)))
         .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
 
@@ -133,10 +133,10 @@ class RubricBundleConfirmationServiceTest {
   }
 
   @Test
-  void aNewNameOfThirtyOneCharactersIsRejectedBeforeCreatingAnything() {
+  void aNewNameOf161CharactersIsRejectedBeforeCreatingAnything() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.confirm(manual("n".repeat(31), null, null), ACTOR))
+    assertThatThrownBy(() -> service.confirm(manual("n".repeat(161), null, null), ACTOR))
         .isInstanceOf(CodedException.class);
     verify(packs, never()).create(any(), any(), any());
     verifyNoInteractions(goldenSets, calibrations);
@@ -517,7 +517,7 @@ class RubricBundleConfirmationServiceTest {
         new RubricBundleConfirmationService.Confirmation(COURSE, null, target("n"), "p", bundle(3), KEY),
         new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target(" "), "p", bundle(3), KEY),
         new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target(null), "p", bundle(3), KEY),
-        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target("x".repeat(31)), "p", bundle(3), KEY),
+        new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target("x".repeat(161)), "p", bundle(3), KEY),
         new RubricBundleConfirmationService.Confirmation(COURSE, "EXTERNAL_AI", target("n"), " ", bundle(3), KEY))) {
       assertThatThrownBy(() -> service.confirm(bad, ACTOR)).isInstanceOf(CodedException.class);
     }

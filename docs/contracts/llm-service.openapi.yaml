@@ -1,14 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.51.0
+  version: 4.53.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
+    ## Cambios de la 4.53.0 (aditivo)
+
+    Elección del modelo con el que se lanza la calibración (docente): nuevo `GET /courses/{courseId}/calibration-models` (candidatos no archivados y `default_deployment_id`: evaluador del curso, si no el objetivo global de calibración, si no `null`). `POST /courses/{courseId}/rubric-authoring/confirmations` y `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations` aceptan `deployment_id` (uuid, optativo): si viene y no es uno de esos candidatos responde 422 `VALIDATION_INVALID_VALUE` en el campo `deployment_id` y no crea nada; si no viene, rige lo de siempre. Casos de prueba nuevos con IA para una plantilla institucional (admin): `POST /admin/rubric-templates/{versionId}/golden-set-authoring/prompt-previews`, `/external-templates`, `/external-validations` y `/proposals` (202 + `GET /proposals/{proposalId}`), con los mismos cuerpos y respuestas que los del curso. `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` acepta ahora `origin` `AI_ASSISTED` y `EXTERNAL_AI` además de `MANUAL`. Sin cambios de eventos. Los topes del contrato no cambian: `rubric_name` 160 y turnos de `RubricBundleCase.content` 2000; los de 30 y 300 caracteres son solo de la pantalla. El nombre de rúbrica o de golden set repetido (sin distinguir mayúsculas, tildes ni espacios) se rechaza con 409 al guardar, pero la base solo garantiza el nombre literal: dos pedidos simultáneos con variantes del mismo nombre pueden guardarse ambos.
+
+    ## Cambios de la 4.52.0 (aditivo)
+
+    `GET /admin/institutional-calibration/runs` acepta `limit` (1..100) y `offset` (>= 0) opcionales y responde `InstitutionalCalibrationPage`: `items` más `total` (todas las corridas institucionales), `limit` y `offset` (null si no se pidieron). Sin ninguno de los dos devuelve todas las corridas, como antes. Un valor fuera de rango responde `400` con `error: validation_error`. `CalibrationPage` no cambia.
+
     ## Cambios de la 4.51.0 (aditivo)
 
-    Elección del modelo con el que se lanza la calibración (docente): nuevo `GET /courses/{courseId}/calibration-models` (candidatos no archivados y `default_deployment_id`: evaluador del curso, si no el objetivo global de calibración, si no `null`). `POST /courses/{courseId}/rubric-authoring/confirmations` y `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations` aceptan `deployment_id` (uuid, optativo): si viene y no es uno de esos candidatos responde 422 `VALIDATION_INVALID_VALUE` en el campo `deployment_id` y no crea nada; si no viene, rige lo de siempre. Casos de prueba nuevos con IA para una plantilla institucional (admin): `POST /admin/rubric-templates/{versionId}/golden-set-authoring/prompt-previews`, `/external-templates`, `/external-validations` y `/proposals` (202 + `GET /proposals/{proposalId}`), con los mismos cuerpos y respuestas que los del curso. `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` acepta ahora `origin` `AI_ASSISTED` y `EXTERNAL_AI` además de `MANUAL`. Sin cambios de eventos.
+    Chat 1 a 1 del agente del curso con cada alumno, para el widget de la vista del curso: `GET /courses/{courseId}/agent/chat` devuelve si responde, las preguntas que le quedan hoy al alumno y sus últimos mensajes; `POST /courses/{courseId}/agent/chat/messages` responde una pregunta solo con el material que el alumno tiene disponible para ver (unidades visibles, con sus fechas y grupos), con la key del sistema. Lo usa solo el alumno activo del curso, por sí mismo. El corte por cuota diaria es 429 `LLM_QUOTA_EXCEEDED` (`function: agent_chat`) y el de créditos 429 `LLM_AI_BALANCE_EXHAUSTED`; el chat apagado en el curso es 409 `LLM_AGENT_CHAT_UNAVAILABLE`. `GET /courses/{courseId}/agent/availability` responde false mientras las menciones al @agente estén apagadas (`llm.agent.mentions.enabled`, apagado por defecto): el agente deja el canal y los foros.
 
     ## Cambios de la 4.50.0 (aditivo)
 
@@ -809,7 +817,7 @@ paths:
       operationId: createRubricDraft
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [template_version_id, name], properties: {template_version_id: {type: string, format: uuid}, name: {type: string, minLength: 1, maxLength: 30}}}}}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [template_version_id, name], properties: {template_version_id: {type: string, format: uuid}, name: {type: string, minLength: 1, maxLength: 160}}}}}}
       responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubrics/{rubricVersionId}:
     get:
@@ -1616,6 +1624,23 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Whether the agent answers, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentAvailability'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/chat:
+    get:
+      summary: 'The 1:1 chat of the student with the course agent'
+      description: 'Only the active student of the course, for themselves. Whether the agent answers in the course (the teacher did not turn it off, the course has AI and the chat is on), how many questions the student has left today and the last 50 messages, oldest first. Each course has its own chat.'
+      operationId: getAgentChat
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The chat of the student in the course, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChat'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/chat/messages:
+    post:
+      summary: 'Ask the course agent in the 1:1 chat'
+      description: 'Only the active student of the course, for themselves. The agent answers only with the course material the student has available to see (visible units whose dates and groups let them in; a unit that needs another one completed stays out), with the system key. The answer says where it comes from in kind and carries citations when it comes from the material. Idempotency-Key is optional: a retry with the same key returns the same turn without asking the model again, so a client cut by the Gateway can retry. 429 LLM_QUOTA_EXCEEDED when the student used the questions of the day (Retry-After) and 429 LLM_AI_BALANCE_EXHAUSTED when the course charges credits and the student has none left; 409 LLM_AGENT_CHAT_UNAVAILABLE when the agent does not answer in the course; 400 LLM_AGENT_GUARDRAIL_BLOCKED for a manipulation attempt.'
+      operationId: askAgentChat
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatQuestion'}}}}
+      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -2000,9 +2025,13 @@ paths:
   /admin/institutional-calibration/runs:
     get:
       summary: List institutional calibration runs
+      description: 'Paginación opcional por `limit` y `offset`. Sin ninguno de los dos devuelve todas las corridas. `total` cuenta todas las corridas institucionales, sin importar la página.'
       operationId: listInstitutionalCalibrationRuns
       security: [{gatewayUser: []}]
-      responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
+      responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Start an institutional calibration with the server-selected target
       operationId: createInstitutionalCalibrationRun
@@ -7170,6 +7199,7 @@ components:
         - LLM_DELEGATED_IDENTITY_INVALID
         - LLM_AGENT_GUARDRAIL_BLOCKED
         - LLM_AGENT_MENTION_IN_PROGRESS
+        - LLM_AGENT_CHAT_UNAVAILABLE
         - UNKNOWN_SKILL_KEY
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
@@ -7718,11 +7748,11 @@ components:
     RubricBundle: {type: object, required: [schema_version, dimensions, golden_cases], description: 'Sin ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricBundleDimension'}}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
     RubricBundleDimension: {type: object, required: [key, name, weight, description, levels], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number}, description: {type: string, maxLength: 1000}, levels: {type: object, required: [low, medium, high], description: 'low < medium < high en reference_score', properties: {low: {$ref: '#/components/schemas/RubricBundleLevel'}, medium: {$ref: '#/components/schemas/RubricBundleLevel'}, high: {$ref: '#/components/schemas/RubricBundleLevel'}}}}}
     RubricBundleLevel: {type: object, required: [behavior, example, reference_score], properties: {behavior: {type: string, maxLength: 1000}, example: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}}}
-    RubricBundleCase: {type: object, required: [transcript, reference_scores], properties: {level_hint: {type: string, enum: [LOW, MEDIUM, HIGH]}, transcript: {type: array, minItems: 2, maxItems: 12, items: {type: object, required: [role, content], properties: {role: {type: string, enum: [STUDENT, TUTOR]}, content: {type: string, minLength: 1, maxLength: 300}}}}, reference_scores: {type: object, description: 'Exactamente las claves de las dimensiones', additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: [object, 'null'], description: 'Opcional; las justificaciones ausentes, nulas o vacías se guardan como "Puntaje asignado por el docente sin justificación adicional."', additionalProperties: {type: [string, 'null'], maxLength: 2000}}}}
+    RubricBundleCase: {type: object, required: [transcript, reference_scores], properties: {level_hint: {type: string, enum: [LOW, MEDIUM, HIGH]}, transcript: {type: array, minItems: 2, maxItems: 12, items: {type: object, required: [role, content], properties: {role: {type: string, enum: [STUDENT, TUTOR]}, content: {type: string, minLength: 1}}}}, reference_scores: {type: object, description: 'Exactamente las claves de las dimensiones', additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: [object, 'null'], description: 'Opcional; las justificaciones ausentes, nulas o vacías se guardan como "Puntaje asignado por el docente sin justificación adicional."', additionalProperties: {type: [string, 'null'], maxLength: 2000}}}}
     RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}}}
     RubricAssistJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: en la validación previa {sufficient, missing[{dimension_key, reason}]}; en la propuesta, un RubricBundle', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {type: object, additionalProperties: true}}}
     RubricAuthoringLock: {type: object, required: [blocked, attempts_used], properties: {blocked: {type: boolean}, blocked_until: {type: string, format: date-time}, attempts_used: {type: integer}}}
-    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 30, description: 'Hasta 30 caracteres en una rúbrica nueva. Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia (que puede tener más de 30 si se guardó antes de este límite)'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración. Solo en la confirmación del curso; la institucional lo ignora'}}}
+    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración. Solo en la confirmación del curso; la institucional lo ignora'}}}
     GoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una plantilla institucional publicada. AI_ASSISTED y EXTERNAL_AI llevan los casos de admin/rubric-templates/{versionId}/golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}}}
     GoldenSetConfirmation: {type: object, required: [golden_set_version_id, calibration_run_id, state, links], properties: {golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     CourseGoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una rúbrica publicada del curso. AI_ASSISTED y EXTERNAL_AI llevan los casos de golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración'}}}
@@ -7750,6 +7780,14 @@ components:
     GoldenSetUpdateProposal: {type: object, required: [id, course_id, base_version_id, base_version, base_case_count, detected_at], properties: {id: {type: string, format: uuid}, course_id: {type: string, format: uuid}, course_family_id: {type: string, format: uuid}, base_version_id: {type: string, format: uuid}, base_version: {type: integer}, base_case_count: {type: integer}, detected_at: {type: string, format: date-time}}}
     EligibleInteractionPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/EligibleInteraction'}}}}
     CalibrationPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}}}
+    InstitutionalCalibrationPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}
+        total: {type: integer, minimum: 0}
+        limit: {type: [integer, 'null'], description: Límite pedido; null si no se pidió}
+        offset: {type: [integer, 'null'], description: Desplazamiento pedido; null si no se pidió}
     AssignmentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ChallengeCalibrationAssignment'}}}}
     ModelAdapterPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelAdapter'}}}}
     PendingEvaluationPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PendingEvaluation'}}}}
@@ -9145,6 +9183,42 @@ components:
       required: [enabled]
       properties:
         enabled: {type: boolean}
+    AgentChat:
+      type: object
+      required: [available, remaining_questions, messages]
+      properties:
+        available: {type: boolean, description: 'Whether the agent answers in the course'}
+        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
+        messages: {type: array, description: 'Last messages, oldest first', items: {$ref: '#/components/schemas/AgentChatMessage'}}
+    AgentChatQuestion:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 2000}
+    AgentChatTurn:
+      type: object
+      required: [question, reply]
+      properties:
+        question: {$ref: '#/components/schemas/AgentChatMessage'}
+        reply: {$ref: '#/components/schemas/AgentChatMessage'}
+    AgentChatMessage:
+      type: object
+      required: [id, role, text, citations, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        role: {type: string, enum: [student, agent]}
+        text: {type: string}
+        kind: {type: string, nullable: true, enum: [material, course_topic, small_talk, off_topic], description: 'Where the answer comes from: the material (with citations), a course topic the material does not cover (with the notice), small talk or something outside the course. Absent in a question'}
+        citations: {type: array, items: {$ref: '#/components/schemas/AgentChatCitation'}}
+        created_at: {type: string, format: date-time}
+    AgentChatCitation:
+      type: object
+      required: [document_id, document_name, page_number]
+      properties:
+        document_id: {type: string, format: uuid}
+        document_name: {type: string}
+        page_number: {type: integer}
+        excerpt: {type: string, nullable: true}
     CourseAgentAvailability:
       type: object
       required: [available]

@@ -28,7 +28,7 @@ public class RubricBundleConfirmationService {
   /** Línea de base mínima del borrador de calibración: la selección va aparte. */
   static final String BASELINE = "{\"source\":\"rubric-authoring\"}";
   /** Largo máximo del nombre, el del pack. */
-  private static final int MAX_NAME = 30;
+  private static final int MAX_NAME = 160;
 
   /** Packs de rúbrica del curso. */
   private final CourseRubricPackService packs;
@@ -147,9 +147,8 @@ public class RubricBundleConfirmationService {
     if (name.isEmpty() && target != null && target.baseRubricVersionId() != null) {
       return null;
     }
-    boolean isNewFamily = target == null || target.baseRubricVersionId() == null;
-    if (name.isEmpty() || isNewFamily && name.length() > MAX_NAME) {
-      throw new IllegalArgumentException("rubric_name must have 1 to 30 characters");
+    if (name.isEmpty() || name.length() > MAX_NAME) {
+      throw new IllegalArgumentException("rubric_name must have 1 to 160 characters");
     }
     return name;
   }

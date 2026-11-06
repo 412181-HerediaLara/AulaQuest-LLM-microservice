@@ -29,6 +29,14 @@ public interface MaterialSectionPort {
    * @return ids de los documentos citables */
   Set<UUID> publicDocuments(UUID courseCohortId, Set<UUID> openSections);
 
+  // Material de Cursos con sección conocida, de la cohorte (sin sección) o de
+  // una de las secciones dadas. Lo subido directo a llm, que el alumno no ve
+  // en el curso, y el material sin sección conocida quedan afuera.
+  /** @param courseCohortId cohorte
+   * @param availableSections secciones disponibles para el alumno
+   * @return ids de los documentos activos que el alumno puede consultar */
+  Set<UUID> studentDocuments(UUID courseCohortId, Set<UUID> availableSections);
+
   /** Documentos activos sin enlaces y sin sección conocida fuera de las dadas, o
    * con un enlace activo a un material sin sección o con su sección entre ellas.
    * @param courseCohortId cohorte

@@ -4,7 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentMentionLogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
 import ar.edu.utn.frc.tup.piv.llm.infrastructure.agent.AgentSelfMentionSanitizer;
+import java.time.Clock;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -63,6 +65,19 @@ public class AgentMentionServiceConfig {
   public TrackingResources agentTrackingResources(@Autowired(required = false) AuditLoggingPort auditRepository,
       AgentMentionMetrics metrics, AgentMentionLogPort mentionLog, ProtectedMentionExecutor finance) {
     return new TrackingResources(auditRepository, metrics, mentionLog, finance);
+  }
+
+  /** @param tracking cuota diaria y métricas del agente
+   * @param budget cobro de créditos del alumno
+   * @param ragQueryGuardrail validación de la pregunta
+   * @param selection model selection
+   * @param clock reloj del servicio
+   * @return límites del chat 1 a 1 del agente */
+  @Bean
+  public AgentChatService.Limits agentChatLimits(AgentMentionService.UsageTracking tracking,
+      MultidomainBudgetGate budget, RagQueryGuardrail ragQueryGuardrail, Clock clock, AgentModelSelection selection) {
+    return new AgentChatService.Limits(tracking.quotaRegistry(), budget, ragQueryGuardrail, tracking.metrics(),
+        clock, selection);
   }
 
   /** @param quotaRegistry control de cuotas diarias por alumno y función
