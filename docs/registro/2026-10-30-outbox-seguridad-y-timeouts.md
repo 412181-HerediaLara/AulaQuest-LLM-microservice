@@ -65,7 +65,7 @@ reintentos HTTP automáticos.
 No se modifican tablas, migraciones, dependencias ni esquemas OpenAPI/AsyncAPI.
 El techo económico, la activación por bolsa, la política de reintentos F5 y
 Docker quedan sujetos a sus decisiones funcionales o de despliegue separadas.
-Se conservan las referencias de `.skill-hub` de `develop`.
+Se incluyen las referencias de SkillHub de la PR original. Los esquemas vigentes siguen en `docs/contracts`.
 
 ## Validación previa a la actualización de la rama
 
