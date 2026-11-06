@@ -64,6 +64,13 @@ public class QuotaRegistry {
     this(clockParam, tutorDailyQuota, new ParameterCache(), DEFAULT_AGENT_CHAT_DAILY_LIMIT);
   }
 
+  /** @param clockParam clock
+   * @param tutorDailyQuota tutor quota
+   * @param parametersParam published parameters */
+  public QuotaRegistry(Clock clockParam, int tutorDailyQuota, ParameterCache parametersParam) {
+    this(clockParam, tutorDailyQuota, parametersParam, DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+  }
+
   /** Registra funciones conocidas con cuota diaria configurable.
    * @param clockParam reloj para día UTC y Retry-After
    * @param tutorDailyQuota cuota diaria configurable del tutor
@@ -117,7 +124,7 @@ public class QuotaRegistry {
    * @param function función que consume cuota
    * @param studentId id del alumno
    * @throws QuotaExceededException si el alumno ya alcanzó su límite diario */
-  public synchronized void consume(String function, String studentId) {
+  public synchronized LocalDate consume(String function, String studentId) {
     checkDayRollover();
     String fn = function.toLowerCase(java.util.Locale.ROOT);
     int limit = resolveLimit(fn, studentId);
@@ -129,6 +136,19 @@ public class QuotaRegistry {
     }
 
     usageCounters.put(key, current + 1);
+    return lastResetDate;
+  }
+
+  /** Returns a charge only to the day on which it was made.
+   * @param function quota function
+   * @param studentId student
+   * @param chargedDay day of the charge */
+  public synchronized void release(String function, String studentId, LocalDate chargedDay) {
+    checkDayRollover();
+    if (lastResetDate.equals(chargedDay)) {
+      String key = buildKey(function.toLowerCase(java.util.Locale.ROOT), studentId);
+      usageCounters.computeIfPresent(key, (ignored, used) -> used > 1 ? used - 1 : null);
+    }
   }
 
   /** @param function función a consultar

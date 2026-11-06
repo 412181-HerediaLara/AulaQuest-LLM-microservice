@@ -175,7 +175,18 @@ public class AgentChatService {
         nearby = context.nearby();
       }
     }
-    limits.quota().consume(QuotaRegistry.FUNCTION_AGENT_CHAT, student.delegatedUserId().toString());
+    String learnerId = student.delegatedUserId().toString();
+    var chargedDay = limits.quota().consume(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId);
+    try {
+      return generateReply(courseCohortId, student, text, scope, evidence, nearby);
+    } catch (RuntimeException | Error failure) {
+      limits.quota().release(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId, chargedDay);
+      throw failure;
+    }
+  }
+
+  private Reply generateReply(UUID courseCohortId, CallerIdentity student, String text,
+      StudentMaterialScope.Scope scope, List<DocumentChunk> evidence, List<DocumentChunk> nearby) {
     boolean supported = !evidence.isEmpty();
     List<DocumentChunk> material = supported ? evidence : nearby.stream().limit(NEARBY_MAX).toList();
     var background = new MentionContext.Background(null, null, priorMessages(courseCohortId, student));

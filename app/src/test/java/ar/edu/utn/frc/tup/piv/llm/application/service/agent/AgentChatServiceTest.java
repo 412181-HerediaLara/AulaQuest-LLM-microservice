@@ -191,6 +191,16 @@ class AgentChatServiceTest {
   }
 
   @Test
+  void modelFailureRefundsTheQuestion() {
+    scope(Set.of());
+    when(models.invokeWithSystemKey(any(), anyString(), anyString(), any(), any()))
+        .thenThrow(new IllegalStateException("model unavailable"));
+    assertThatThrownBy(() -> service.ask(COURSE, ACTOR, "hola", null))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+  }
+
+  @Test
   void anExhaustedQuotaStopsBeforeTheMaterialAndTheModel() {
     quota.exhaustQuota(QuotaRegistry.FUNCTION_AGENT_CHAT, STUDENT.toString());
 
