@@ -48,7 +48,7 @@ class AgentMentionEventServiceTest {
   @BeforeEach
   void openEverything() {
     when(guard.allows(COURSE)).thenReturn(true);
-    when(enablement.isEnabled(COURSE)).thenReturn(true);
+    when(enablement.mentionsEnabled(COURSE)).thenReturn(true);
     when(breaker.evaluateMention("channel-1")).thenReturn(new MentionLoopCircuitBreaker.EvaluationResult(true, false, false, 1, "channel-1"));
     when(agent.storedResult(any(), any())).thenReturn(Optional.empty());
   }
@@ -95,7 +95,7 @@ class AgentMentionEventServiceTest {
     assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.DISCARDED);
 
     when(guard.allows(COURSE)).thenReturn(true);
-    when(enablement.isEnabled(COURSE)).thenReturn(false);
+    when(enablement.mentionsEnabled(COURSE)).thenReturn(false);
     assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.DISCARDED);
     verify(agent, never()).processMention(any(), any());
   }
@@ -177,7 +177,7 @@ class AgentMentionEventServiceTest {
 
   @Test
   void aFailureWhileAdmittingTheMentionIsClosedAsFailed() {
-    when(enablement.isEnabled(COURSE)).thenThrow(new IllegalStateException("sin base"));
+    when(enablement.mentionsEnabled(COURSE)).thenThrow(new IllegalStateException("sin base"));
 
     assertThat(service.resolve(request("student"), ACTOR).status()).isEqualTo(Status.FAILED);
   }

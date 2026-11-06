@@ -299,13 +299,23 @@ public class ModelInvocationService {
    * parámetros de Checkstyle.
    * @param expectedScoreKeys claves de rúbrica esperadas, o {@code null}
    * @param outputCapOverride tope de tokens de salida, o {@code null}
-   * @param decision pregunta de decisión tipada, o {@code null} */
+   * @param decision pregunta de decisión tipada, o {@code null}
+   * @param systemKeyOnly si va siempre con la key del sistema */
   private record InvocationExtras(
       List<String> expectedScoreKeys,
       Integer outputCapOverride,
-      DecisionQuestion decision) {
+      DecisionQuestion decision,
+      boolean systemKeyOnly) {
     /** Instancia vacía por defecto. */
     static final InvocationExtras NONE = new InvocationExtras(null, null, null);
+
+    /** Con la key personal cuando el uso la admite.
+     * @param keysParam claves de rúbrica esperadas, o {@code null}
+     * @param capParam tope de tokens de salida, o {@code null}
+     * @param decisionParam pregunta de decisión tipada, o {@code null} */
+    InvocationExtras(List<String> keysParam, Integer capParam, DecisionQuestion decisionParam) {
+      this(keysParam, capParam, decisionParam, false);
+    }
   }
 
   /** @param function función solicitada
@@ -321,6 +331,24 @@ public class ModelInvocationService {
       Duration timeout,
       CallerIdentity actor) {
     return invokeInternal(function, systemPrompt, userPrompt, timeout, InvocationExtras.NONE, actor);
+  }
+
+  // El chat del agente con cada alumno sale por ahora con la key del sistema:
+  // no prueba la key personal del docente aunque el curso la tenga activa.
+  /** @param function función solicitada
+   * @param systemPrompt instrucciones del sistema
+   * @param userPrompt contenido del usuario
+   * @param timeout plazo de la invocación
+   * @param actor identidad y correlación existentes
+   * @return resultado validado */
+  public ModelInvocationResult invokeWithSystemKey(
+      ModelFunction function,
+      String systemPrompt,
+      String userPrompt,
+      Duration timeout,
+      CallerIdentity actor) {
+    return invokeInternal(function, systemPrompt, userPrompt, timeout,
+        new InvocationExtras(null, null, null, true), actor);
   }
 
   /** @param systemPrompt instrucciones del sistema
@@ -371,15 +399,16 @@ public class ModelInvocationService {
       Duration timeout,
       InvocationExtras extras,
       CallerIdentity actor) {
-    var personal = personalUse(function).flatMap(use -> personalFunction.attempt(use,
-        candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout,
-            extras)));
+    var personal = extras.systemKeyOnly() ? Optional.<ModelInvocationResult>empty()
+        : personalUse(function).flatMap(use -> personalFunction.attempt(use,
+            candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout,
+                extras)));
     if (personal.isPresent()) {
       return personal.get();
     }
     if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
-      return invokeTutor(systemPrompt, userPrompt, timeout, extras.expectedScoreKeys(),
-          extras.outputCapOverride(), actor);
+      return invokeTutor(new TutorRequest(systemPrompt, userPrompt, timeout, extras.expectedScoreKeys(),
+          extras.outputCapOverride()), extras.systemKeyOnly(), actor);
     }
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
@@ -522,9 +551,9 @@ public class ModelInvocationService {
   }
 
   private ModelInvocationResult invokeTutor(
-      String systemPrompt, String userPrompt, Duration timeout, List<String> expectedScoreKeys,
-      Integer outputCapOverride, CallerIdentity actor) {
+      TutorRequest request, boolean systemKeyOnly, CallerIdentity actor) {
     keys.prefetchTutorKey();
+    Duration timeout = request.timeout();
     TutorOperation operation = executor.startTutorOperation(timeout);
     var trail = new RoutingAuditTrail();
     try {
@@ -535,10 +564,11 @@ public class ModelInvocationService {
       if (!chain.enabled()) {
         throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
       }
-      var request = new TutorRequest(
-          systemPrompt, userPrompt, timeout, expectedScoreKeys, outputCapOverride);
       PersonalTutorAttempt.Call call = (candidate, observation) ->
           invokeTutorCandidate(candidate, request, operation, observation);
+      if (systemKeyOnly) {
+        return invokeTutorChain(chain, routing, operation, trail, call, timeout);
+      }
       // La key personal no guarda reserva: si no responde a tiempo, el resultado
       // es incierto y no se pasa a la cadena del sistema (PersonalTutorAttempt).
       return personalTutor.attempt(routing.eligibility(), operation, trail, call)

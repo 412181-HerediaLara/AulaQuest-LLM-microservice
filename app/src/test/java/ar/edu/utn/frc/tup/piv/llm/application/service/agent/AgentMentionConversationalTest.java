@@ -99,7 +99,54 @@ class AgentMentionConversationalTest {
     verify(models).invokeWithActor(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), any());
     assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.CONVERSATIONAL_SYSTEM_PROMPT);
     assertThat(user.getValue()).contains("<material_no_confiable>").contains("Pilas y colas")
-        .contains("no alcanza como fuente");
+        .contains("más parecidos a la pregunta");
+  }
+
+  @Test
+  void aNearbyChunkTheModelUsesIsPublishedAsMaterialWithItsCitation() {
+    withoutSupport("@agente ¿qué es un microservicio?",
+        List.of(chunk(5, "Un microservicio es un servicio chico y desplegable por separado.")));
+    modelSays("[MATERIAL] Es un servicio chico que se despliega solo, sin arrastrar al resto.");
+
+    var response = service.processMention(mention("@agente ¿qué es un microservicio?"), ACTOR)
+        .orElseThrow();
+
+    assertThat(response.replyText()).startsWith("Es un servicio chico")
+        .doesNotContain(AgentReply.OUTSIDE_MATERIAL_NOTICE);
+    assertThat(response.citations()).singleElement()
+        .satisfies(citation -> assertThat(citation.pageNumber()).isEqualTo(5));
+  }
+
+  @Test
+  void withoutAnyMaterialAMaterialTagIsPublishedWithTheNotice() {
+    withoutSupport("@agente ¿qué es un patrón?", List.of());
+    modelSays("[MATERIAL] Un patrón es una solución probada a un problema que se repite.");
+
+    var response = service.processMention(mention("@agente ¿qué es un patrón?"), ACTOR).orElseThrow();
+
+    assertThat(response.replyText()).endsWith(AgentReply.OUTSIDE_MATERIAL_NOTICE);
+    assertThat(response.citations()).isEmpty();
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithActor(any(), anyString(), user.capture(), any(), any());
+    assertThat(user.getValue()).contains("no se encontró material del curso")
+        .doesNotContain("<material_no_confiable>");
+  }
+
+  @Test
+  void theModelReadsTheWholeChunkUpToItsCapAndNotJustTheCitationExcerpt() {
+    String text = "Introducción. " + "x".repeat(400) + " DENTRO-DEL-TOPE " + "y".repeat(1200)
+        + " FUERA-DEL-TOPE";
+    supported("@agente ¿qué dice el apunte?", chunk(7, text));
+    modelSays("[MATERIAL] Dice varias cosas.");
+
+    var response = service.processMention(mention("@agente ¿qué dice el apunte?"), ACTOR).orElseThrow();
+
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithActor(any(), anyString(), user.capture(), any(), any());
+    assertThat(user.getValue()).contains("DENTRO-DEL-TOPE").doesNotContain("FUERA-DEL-TOPE");
+    assertThat(response.citations()).singleElement()
+        .satisfies(citation -> assertThat(citation.excerpt())
+            .hasSizeLessThanOrEqualTo(AgentMentionLimits.EXCERPT_MAX_CHARS));
   }
 
   @Test

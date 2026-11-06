@@ -26,6 +26,11 @@ public final class AgentMentionLimits {
    * respuesta larga además repite palabras comunes hasta parecer spam a la
    * moderación (más de 8 veces la misma palabra). */
   public static final int ANSWER_MAX_CHARS = 600;
+  /** Tope de caracteres de una respuesta del chat 1 a 1 con un alumno: es
+   * privado, así que puede explicar más que en el canal. */
+  public static final int CHAT_ANSWER_MAX_CHARS = 1200;
+  /** Tope de caracteres de una pregunta del chat 1 a 1. */
+  public static final int CHAT_QUESTION_MAX_CHARS = 2000;
 
   private AgentMentionLimits() { }
 }

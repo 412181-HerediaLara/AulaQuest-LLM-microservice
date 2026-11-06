@@ -44,6 +44,16 @@ class AgentReplyTest {
   }
 
   @Test
+  void aMaterialTagCountsWithNearbyMaterialButAnUntaggedReplyNeedsSupport() {
+    assertThat(AgentReply.parse("[MATERIAL] Un microservicio es chico.", false, true))
+        .isEqualTo(new Parsed(Kind.MATERIAL, "Un microservicio es chico."));
+    assertThat(AgentReply.parse("Un microservicio es chico.", false, true))
+        .isEqualTo(new Parsed(Kind.COURSE_TOPIC, "Un microservicio es chico."));
+    assertThat(AgentReply.parse("[MATERIAL] Un microservicio es chico.", false, false))
+        .isEqualTo(new Parsed(Kind.COURSE_TOPIC, "Un microservicio es chico."));
+  }
+
+  @Test
   void onlyACourseTopicCarriesTheNoticeAndLeavesRoomForIt() {
     assertThat(AgentReply.publishable(Kind.MATERIAL, "Es así.")).isEqualTo("Es así.");
     assertThat(AgentReply.publishable(Kind.SMALL_TALK, "Hola.")).isEqualTo("Hola.");

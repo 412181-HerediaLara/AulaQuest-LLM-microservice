@@ -230,7 +230,7 @@ public class AgentMentionService {
       ModerationDecisionUseCase moderationDecisionUseCaseParam,
       UsageTracking usageTracking,
       Guardrails guardrails,
-      @Value("${llm.tutor.invocation-timeout-ms:8000}") long modelTimeoutMs) {
+      @Value("${llm.agent.invocation-timeout-ms:30000}") long modelTimeoutMs) {
     this.retrieval = retrievalParam;
     this.modelInvocationService = modelInvocationServiceParam;
     this.moderationDecisionUseCase = moderationDecisionUseCaseParam;
@@ -687,15 +687,6 @@ public class AgentMentionService {
      * @param excerptParam extracto */
     public Citation(String documentNameParam, int page, String excerptParam) {
       this(null, documentNameParam, page, null, excerptParam, null, null);
-    }
-
-    /** @param chunk fragmento recuperado
-     * @return su cita, con un nombre genérico si el documento no tiene */
-    static Citation of(DocumentChunk chunk) {
-      String docName =
-          chunk.documentName() != null ? chunk.documentName() : "Documento de la cátedra";
-      return new Citation(chunk.documentId(), docName, chunk.pageNumber(), chunk.chunkIndex(),
-          chunk.contentText());
     }
   }
 }
