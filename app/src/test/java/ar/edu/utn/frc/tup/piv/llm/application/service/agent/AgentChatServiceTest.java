@@ -178,6 +178,19 @@ class AgentChatServiceTest {
   }
 
   @Test
+  void aReusedKeyRejectsDifferentNormalizedText() {
+    UUID key = UUID.randomUUID();
+    var stored = saved(new AgentChatPort.NewTurn(key, "hola", OffsetDateTime.now(CLOCK),
+        new AgentChatPort.Answer("Hola", "small_talk", List.of(), OffsetDateTime.now(CLOCK)), "req", null));
+    when(chats.turn(COURSE, STUDENT, key)).thenReturn(Optional.of(stored));
+    assertThat(service.ask(COURSE, ACTOR, "  hola  ", key)).isSameAs(stored);
+    assertThatThrownBy(() -> service.ask(COURSE, ACTOR, "chau", key))
+        .isInstanceOfSatisfying(CodedException.class,
+            error -> assertThat(error.code()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED"));
+    verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
+  }
+
+  @Test
   void anExhaustedQuotaStopsBeforeTheMaterialAndTheModel() {
     quota.exhaustQuota(QuotaRegistry.FUNCTION_AGENT_CHAT, STUDENT.toString());
 

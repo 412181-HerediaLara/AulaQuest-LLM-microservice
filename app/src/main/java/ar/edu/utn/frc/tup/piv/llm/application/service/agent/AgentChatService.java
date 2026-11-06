@@ -133,11 +133,14 @@ public class AgentChatService {
   public AgentChatPort.Turn ask(UUID courseCohortId, CallerIdentity student, String question, UUID requestKey) {
     UUID learner = student.delegatedUserId();
     UUID key = requestKey != null ? requestKey : UUID.randomUUID();
+    String text = question.strip();
     var stored = chats.turn(courseCohortId, learner, key);
     if (stored.isPresent()) {
+      if (!stored.get().question().content().equals(text)) {
+        throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, "Clave de idempotencia reutilizada");
+      }
       return stored.get();
     }
-    String text = question.strip();
     OffsetDateTime askedAt = OffsetDateTime.now(clock);
     guard(text, learner);
     limits.quota().ensureAvailable(QuotaRegistry.FUNCTION_AGENT_CHAT, learner.toString());
