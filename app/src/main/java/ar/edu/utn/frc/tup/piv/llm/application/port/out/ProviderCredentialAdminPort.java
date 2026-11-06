@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Operaciones administrativas de credenciales de proveedor (ADR-027):
@@ -74,8 +75,9 @@ public interface ProviderCredentialAdminPort {
   /** Sets or clears the explicit request size limit of a deployment.
    * @param deploymentId deployment to change
    * @param maxRequestTokens new limit in tokens, or {@code null} for none
-   * @return the previous limit, or {@code null} when there was none */
-  Integer replaceMaxRequestTokens(UUID deploymentId, Integer maxRequestTokens);
+   * @return the state before the change, whose limit is {@code null} when the
+   *     deployment had none, or empty when the deployment does not exist */
+  Optional<PreviousRequestLimit> replaceMaxRequestTokens(UUID deploymentId, Integer maxRequestTokens);
 
   /** @param function función
    * @param role {@code principal}, {@code respaldo N} o {@code candidato}
@@ -88,4 +90,8 @@ public interface ProviderCredentialAdminPort {
    * @param modelId modelo del proveedor
    * @param kind {@code chat} o {@code embedding} */
   record Model(UUID id, String modelId, String kind) { }
+
+  /** Request limit a deployment had before it was replaced.
+   * @param tokens previous limit in tokens, or {@code null} when it had none */
+  record PreviousRequestLimit(Integer tokens) { }
 }

@@ -43,6 +43,8 @@ public class ProviderCredentialAdminService {
   private static final int HTTP_UNPROCESSABLE = 422;
   /** Tipo de los modelos de embeddings. */
   private static final String EMBEDDING = "embedding";
+  /** Mensaje cuando el modelo indicado no existe. */
+  private static final String MODEL_NOT_FOUND = "El modelo no existe";
 
   /** Credenciales y modelos. */
   private final ProviderCredentialPort repository;
@@ -291,19 +293,20 @@ public class ProviderCredentialAdminService {
     }
     UUID credential = admin.credentialOf(deploymentId);
     if (credential == null) {
-      throw new ResourceNotFoundException("El modelo no existe");
+      throw new ResourceNotFoundException(MODEL_NOT_FOUND);
     }
     owned(CredentialScope.course(null), credential);
-    Integer previous = admin.replaceMaxRequestTokens(deploymentId, maxRequestTokens);
+    var previous = admin.replaceMaxRequestTokens(deploymentId, maxRequestTokens)
+        .orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
     LOG.info("Deployment {} max_request_tokens changed from {} to {} by {}",
-        deploymentId, previous, maxRequestTokens, actor);
+        deploymentId, previous.tokens(), maxRequestTokens, actor);
     return maxRequestTokens;
   }
 
   private void removeModel(CredentialScope scope, UUID deploymentId) {
     UUID credential = admin.credentialOf(deploymentId);
     if (credential == null) {
-      throw new ResourceNotFoundException("El modelo no existe");
+      throw new ResourceNotFoundException(MODEL_NOT_FOUND);
     }
     owned(scope, credential);
     var usages = admin.deploymentUsages(deploymentId);
@@ -313,7 +316,7 @@ public class ProviderCredentialAdminService {
     // Archivado y sin usos: ya no se muestra, así que para el que lo pide no
     // existe.
     if (admin.liveModels(credential).stream().noneMatch(m -> m.id().equals(deploymentId))) {
-      throw new ResourceNotFoundException("El modelo no existe");
+      throw new ResourceNotFoundException(MODEL_NOT_FOUND);
     }
     repository.archiveCandidate(deploymentId);
   }

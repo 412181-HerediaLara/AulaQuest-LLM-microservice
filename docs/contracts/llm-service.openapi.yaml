@@ -10185,7 +10185,7 @@ components:
               type: string
               enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE]
               description: 'REQUEST_TOO_LARGE (4.51.0): terminal and not retryable with the same bytes on the same deployment (provider HTTP 413, a 400 context_length_exceeded, or the pre-call max_request_tokens guard). Nothing was charged. Trim the input or wait for an operator to route the function to a larger deployment; PROVIDER_ERROR keeps its previous meaning.'
-            detail: { type: string, maxLength: 500, description: 'Diagnostic text without prompts or secrets; for REQUEST_TOO_LARGE it carries the token numbers or a sanitized provider excerpt. Not meant to be parsed.' }
+            detail: { type: string, maxLength: 500, description: 'Diagnostic text without prompts or secrets; for REQUEST_TOO_LARGE it carries only the token counts (limit and requested) taken from the provider size message, never free provider text. Not meant to be parsed.' }
         output: { $ref: '#/components/schemas/InferenceOutput' }
         output_purged_at: { type: string, format: date-time }
         model:

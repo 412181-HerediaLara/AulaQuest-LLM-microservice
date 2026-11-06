@@ -11,9 +11,11 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Reads a non-2xx OpenAI-compatible error body once. Keeps the normalized
- * failure plus a sanitized excerpt of {@code error.type} and {@code error.code};
- * {@code error.message} is kept only for REQUEST_TOO_LARGE (a size template with
- * limit and requested tokens). Other 4xx messages may echo the request. */
+ * failure plus a sanitized excerpt of {@code error.type} and {@code error.code}.
+ * {@code error.message} text is never kept: for REQUEST_TOO_LARGE only the two
+ * token counts (limit and requested) are extracted from known size templates and
+ * rewritten as numbers, so no provider-echoed prompt or solution text can reach a
+ * log or an API answer. */
 final class OpenAiErrorBody {
   /** Bodies above this size are not parsed, as in the economic check. */
   private static final int MAX_ERROR_LENGTH = 16_384;
@@ -24,6 +26,14 @@ final class OpenAiErrorBody {
   /** Shape of a provider type/code token that may be kept verbatim. */
   private static final Pattern SAFE_TOKEN = Pattern.compile("[A-Za-z0-9_.:-]{1,64}");
 
+  /** Limit of a size template ("Limit 8000", "maximum context length is 8192
+   * tokens"); only its digits are read. */
+  private static final Pattern LIMIT_TOKENS = Pattern.compile(
+      "(?i)\\b(?:limit|maximum context length is)\\s+(\\d{1,9})\\b");
+  /** Requested size of a size template ("Requested 8188", "resulted in 9001
+   * tokens"); only its digits are read. */
+  private static final Pattern REQUESTED_TOKENS = Pattern.compile(
+      "(?i)\\b(?:requested|resulted in|you requested)\\s+(\\d{1,9})\\b");
   private OpenAiErrorBody() { }
 
   /** @param status non-2xx HTTP status
@@ -42,7 +52,7 @@ final class OpenAiErrorBody {
         failure = new ProviderFailure(ProviderFailureCategory.REQUEST_TOO_LARGE, status, failure.economicExhausted());
       }
       diagnostic = excerpt(token(error.path("type")), code,
-          failure.category() == ProviderFailureCategory.REQUEST_TOO_LARGE ? error.path("message").asText(null) : null);
+          failure.category() == ProviderFailureCategory.REQUEST_TOO_LARGE ? sizes(error.path("message")) : null);
     }
     return new ProviderException("PROVIDER_HTTP_" + status, message, null, failure, diagnostic);
   }
@@ -68,11 +78,35 @@ final class OpenAiErrorBody {
     return SAFE_TOKEN.matcher(value).matches() ? value : null;
   }
 
-  private static String excerpt(String type, String code, String message) {
+  /** @param message provider message of a size rejection
+   * @return {@code limit_tokens=N; requested_tokens=M} built only from digits the
+   *     known size templates carry, or {@code null} when the message has none */
+  private static String sizes(JsonNode message) {
+    if (message == null || !message.isTextual()) {
+      return null;
+    }
+    String text = message.asText();
+    StringBuilder out = new StringBuilder();
+    appendCount(out, "limit_tokens", LIMIT_TOKENS, text);
+    appendCount(out, "requested_tokens", REQUESTED_TOKENS, text);
+    return out.isEmpty() ? null : out.toString();
+  }
+
+  private static void appendCount(StringBuilder out, String name, Pattern pattern, String text) {
+    var matcher = pattern.matcher(text);
+    if (matcher.find()) {
+      if (!out.isEmpty()) {
+        out.append(", ");
+      }
+      out.append(name).append('=').append(matcher.group(1));
+    }
+  }
+
+  private static String excerpt(String type, String code, String sizes) {
     StringBuilder raw = new StringBuilder();
     append(raw, "type", type);
     append(raw, "code", code);
-    append(raw, "message", message);
+    append(raw, "sizes", sizes);
     return raw.isEmpty() ? null : ProviderErrorExcerpt.sanitize(raw.toString());
   }
 

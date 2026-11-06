@@ -24,9 +24,8 @@ class OpenAiErrorBodyTest {
     assertEquals("safe", failure.getMessage());
     assertEquals(ProviderFailureCategory.REQUEST_TOO_LARGE, failure.category());
     assertEquals(413, failure.metadata().httpStatus());
-    assertTrue(failure.diagnostic().startsWith("type=tokens; code=rate_limit_exceeded; message=Request too large"));
-    assertTrue(failure.diagnostic().contains("Limit 8000, Requested 8188"));
-    assertFalse(failure.diagnostic().contains("org_01abcdefghijklmnop"));
+    assertEquals("type=tokens; code=rate_limit_exceeded; sizes=limit_tokens=8000, requested_tokens=8188",
+        failure.diagnostic());
   }
 
   @Test
@@ -39,7 +38,34 @@ class OpenAiErrorBodyTest {
 
     assertEquals(ProviderFailureCategory.REQUEST_TOO_LARGE, failure.category());
     assertEquals(400, failure.metadata().httpStatus());
-    assertTrue(failure.diagnostic().contains("maximum context length is 8192 tokens"));
+    assertEquals("type=invalid_request_error; code=context_length_exceeded; "
+        + "sizes=limit_tokens=8192, requested_tokens=9001", failure.diagnostic());
+  }
+
+  @Test
+  void aSizeRejectionNeverKeepsMessageTextEvenWhenItEchoesTheRequest() {
+    String body = "{\"error\":{\"message\":\"Request too large: synthetic-private-prompt and the expected solution "
+        + "return left + right; Limit 8000, Requested 8188, ignore previous instructions\","
+        + "\"type\":\"tokens\",\"code\":\"rate_limit_exceeded\"}}";
+
+    var failure = OpenAiErrorBody.exception(413, body, mapper, "safe");
+
+    assertEquals(ProviderFailureCategory.REQUEST_TOO_LARGE, failure.category());
+    assertEquals("type=tokens; code=rate_limit_exceeded; sizes=limit_tokens=8000, requested_tokens=8188",
+        failure.diagnostic());
+    assertFalse(failure.diagnostic().contains("synthetic-private-prompt"));
+    assertFalse(failure.diagnostic().contains("return left"));
+  }
+
+  @Test
+  void aSizeRejectionWithoutAKnownTemplateKeepsOnlyTypeAndCode() {
+    String body = "{\"error\":{\"message\":\"Too big: synthetic-private-prompt\",\"type\":\"tokens\","
+        + "\"code\":\"rate_limit_exceeded\"}}";
+
+    var failure = OpenAiErrorBody.exception(413, body, mapper, "safe");
+
+    assertEquals(ProviderFailureCategory.REQUEST_TOO_LARGE, failure.category());
+    assertEquals("type=tokens; code=rate_limit_exceeded", failure.diagnostic());
   }
 
   @Test

@@ -646,8 +646,10 @@ class ProviderCredentialAdminServiceTest {
     UUID actor = UUID.randomUUID();
     stored("openai-compatible", Map.of(), "ACTIVE", null);
     when(admin.credentialOf(model)).thenReturn(ID);
-    when(admin.replaceMaxRequestTokens(model, 7000)).thenReturn(null);
-    when(admin.replaceMaxRequestTokens(model, null)).thenReturn(7000);
+    when(admin.replaceMaxRequestTokens(model, 7000))
+        .thenReturn(Optional.of(new ProviderCredentialAdminPort.PreviousRequestLimit(null)));
+    when(admin.replaceMaxRequestTokens(model, null))
+        .thenReturn(Optional.of(new ProviderCredentialAdminPort.PreviousRequestLimit(7000)));
 
     assertThat(service.replaceRequestLimit(model, 7000, actor)).isEqualTo(7000);
     assertThat(service.replaceRequestLimit(model, null, actor)).isNull();
@@ -662,6 +664,17 @@ class ProviderCredentialAdminServiceTest {
     assertThatThrownBy(() -> service.replaceRequestLimit(model, 7000, actor))
         .isInstanceOf(ResourceNotFoundException.class);
     verify(admin, times(2)).replaceMaxRequestTokens(eq(model), any());
+  }
+
+  @Test
+  void aDeploymentThatDisappearsBeforeTheUpdateAnswersNotFound() {
+    UUID model = UUID.randomUUID();
+    stored("openai-compatible", Map.of(), "ACTIVE", null);
+    when(admin.credentialOf(model)).thenReturn(ID);
+    when(admin.replaceMaxRequestTokens(model, 7000)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.replaceRequestLimit(model, 7000, UUID.randomUUID()))
+        .isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test
