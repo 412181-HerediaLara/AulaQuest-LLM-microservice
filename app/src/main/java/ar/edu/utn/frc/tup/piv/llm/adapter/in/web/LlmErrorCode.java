@@ -176,7 +176,7 @@ public enum LlmErrorCode {
   /** Golden set incompleto para calibrar. */
   LLM_GOLDEN_SET_INCOMPLETE(HttpStatus.BAD_REQUEST),
   /** Golden set con menos casos del mínimo requerido para calibrar. */
-  LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL(HttpStatus.UNPROCESSABLE_ENTITY),
+  LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL(HttpStatus.BAD_REQUEST),
   /** Puntajes de referencia inválidos. */
   LLM_GOLDEN_SET_REFERENCE_SCORES_INVALID(HttpStatus.BAD_REQUEST),
   /** Alguna de las versiones pedidas no está publicada. */
