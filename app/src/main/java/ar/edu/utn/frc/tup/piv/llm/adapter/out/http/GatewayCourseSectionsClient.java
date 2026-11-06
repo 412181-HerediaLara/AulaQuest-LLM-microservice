@@ -86,8 +86,7 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   private GatewayCourseSectionsClient(
       RestClient.Builder builder, String gatewayBaseUrl, OrganizationServiceToken tokenProviderParam,
       ClientHttpRequestFactory requestFactory, String scopeNames, CourseCallOrganization callOrganizationParam) {
-    RestClient.Builder effective = builder.clone();
-    RestClient.Builder configured = (effective != null ? effective : builder).baseUrl(gatewayBaseUrl);
+    RestClient.Builder configured = builder.baseUrl(gatewayBaseUrl);
     if (requestFactory != null) {
       configured = configured.requestFactory(requestFactory);
     }

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialVersionGuard;
 import ar.edu.utn.frc.tup.piv.llm.configuration.CourseMaterialKafkaConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -38,11 +39,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Consumidor idempotente de {@code courses.events} (Tema 02): material
- * publicado por referencia ({@code COURSE_MATERIAL_PUBLISHED}), su baja
- * ({@code COURSE_MATERIAL_RETIRED}) y el archivo/cierre de cohorte
- * ({@code COURSE_ARCHIVED}). Valida envelope, headers y payload, deduplica por
- * {@code eventId} y manda lo inválido a {@code event_dead_letter} sin bloquear
- * la partición. Corre en una transacción. (HU #3964, T13/T14/T28). */
+ * publicado ({@code COURSE_MATERIAL_PUBLISHED}), su baja
+ * ({@code COURSE_MATERIAL_RETIRED}) y el archivo de cohorte
+ * ({@code COURSE_COHORT_ARCHIVED} y el legado {@code COURSE_ARCHIVED}).
+ * Valida y deduplica por {@code eventId}; lo inválido va a
+ * {@code event_dead_letter}. Corre en una transacción. (HU #3964, LLM-002) */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class CourseMaterialListener {
@@ -55,12 +56,17 @@ public class CourseMaterialListener {
   private static final String PUBLISHED = "COURSE_MATERIAL_PUBLISHED";
   /** Baja lógica de un material publicado. */
   private static final String RETIRED = "COURSE_MATERIAL_RETIRED";
-  /** Archivo o cierre de una cohorte: retira todo su material (#7613). */
+  /** Archivo de cohorte con el nombre que publica Cursos. */
+  private static final String COHORT_ARCHIVED = "COURSE_COHORT_ARCHIVED";
+  /** Nombre legado del archivo de cohorte (#7613); se sigue aceptando. */
   private static final String ARCHIVED = "COURSE_ARCHIVED";
   /** Motivo auditado del retiro por baja en Cursos. */
   static final String RETIRED_REASON = "Material retirado en Cursos (COURSE_MATERIAL_RETIRED)";
-  /** Motivo auditado del retiro por cohorte archivada. */
+  /** Motivo auditado del retiro por cohorte archivada (nombre legado). */
   static final String ARCHIVED_REASON = "Cohorte archivada en Cursos (COURSE_ARCHIVED)";
+  /** Motivo auditado del retiro por {@code COURSE_COHORT_ARCHIVED}. */
+  static final String COHORT_ARCHIVED_REASON =
+      "Cohorte archivada en Cursos (COURSE_COHORT_ARCHIVED)";
   /** Estados finales admitidos del archivo de cohorte (adenda §6.1). */
   private static final String STATE_ARCHIVED = "ARCHIVED";
   /** Estado final de cohorte cerrada (adenda §6.1). */
@@ -119,6 +125,8 @@ public class CourseMaterialListener {
 
   /** Sección de Cursos de cada material (V180). */
   private final MaterialSectionRecorder sections;
+  /** Guardián de versión monotónica para orden causal (WU-3). */
+  private final RagMaterialVersionGuard versionGuard;
 
   /** @param materialIngestionParam servicio de encolado de ingesta
    * @param retirementParam retiro del material dado de baja
@@ -137,8 +145,7 @@ public class CourseMaterialListener {
         mapperParam, sourcesParam, null);
   }
 
-  // Constructor de Spring: el de seis parámetros más dónde se guarda la
-  // sección de cada material (V180).
+  // Constructor de Spring con soporte opcional de MaterialSectionPort (V180).
   @Autowired
   CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
@@ -147,7 +154,7 @@ public class CourseMaterialListener {
       DeadLetterPublisher deadLetterPublisherParam,
       ObjectMapper mapperParam,
       RagSourceProperties sourcesParam,
-      MaterialSectionPort sectionsParam) {
+      @Autowired(required = false) MaterialSectionPort sectionsParam) {
     this.materialIngestion = materialIngestionParam;
     this.retirement = retirementParam;
     this.consumedEvents = gateParam.consumedEvents();
@@ -157,6 +164,10 @@ public class CourseMaterialListener {
     this.ownership = gateParam.ownership();
     this.organizationScope = gateParam.organizationScope();
     this.sections = new MaterialSectionRecorder(sectionsParam);
+    this.versionGuard =
+        (retirementParam != null && retirementParam.versionGuard() != null)
+            ? retirementParam.versionGuard()
+            : new RagMaterialVersionGuard(null);
   }
 
   /** @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
@@ -249,6 +260,8 @@ public class CourseMaterialListener {
       retire(payload, correlation, key, rawValue);
     } else if (ARCHIVED.equals(eventType)) {
       archive(payload, correlation, key, rawValue);
+    } else if (COHORT_ARCHIVED.equals(eventType)) {
+      archiveCohort(payload, correlation, key, rawValue);
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
@@ -336,8 +349,17 @@ public class CourseMaterialListener {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
+    UUID cohortUuid = isUuid(courseCohortId) ? UUID.fromString(courseCohortId) : null;
+    if (cohortUuid != null && versionGuard.isPublicationOutdated(cohortUuid, materialId, version)) {
+      LOG.info(
+          "Publicación descartada por orden monotónico (versión obsoleta) [materialId={}, version={}]",
+          materialId,
+          version);
+      return;
+    }
     sections.record(payload, courseCohortId, materialId);
 
+    UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,
@@ -358,7 +380,9 @@ public class CourseMaterialListener {
             language,
             null,
             null,
-            null, null);
+            null,
+            null,
+            uploader);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -425,6 +449,14 @@ public class CourseMaterialListener {
       deadLetter(key, rawValue, rejection, "invalid_published");
       return;
     }
+    UUID cohortUuid = isUuid(courseCohortId) ? UUID.fromString(courseCohortId) : null;
+    if (cohortUuid != null && versionGuard.isPublicationOutdated(cohortUuid, materialId, version)) {
+      LOG.info(
+          "Publicación descartada por orden monotónico (versión obsoleta) [materialId={}, version={}]",
+          materialId,
+          version);
+      return;
+    }
     sections.record(payload, courseCohortId, materialId);
     String canonicalUrl = url;
     String sourceRef = null;
@@ -440,6 +472,8 @@ public class CourseMaterialListener {
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
+    String uploadedBy = text(ownershipNode, "uploaded_by");
+    UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
             materialId,
@@ -460,7 +494,9 @@ public class CourseMaterialListener {
             text(payload, "language"),
             sourceRef,
             sourcePath,
-            sourceLicense, null);
+            sourceLicense,
+            null,
+            uploader);
     materialIngestion
         .enqueue(UUID.fromString(courseCohortId), source)
         .ifPresentOrElse(
@@ -713,8 +749,16 @@ public class CourseMaterialListener {
           "invalid_retired");
       return;
     }
+    UUID cohortUuid = UUID.fromString(courseCohortId);
+    if (versionGuard.isRetirementOutdated(cohortUuid, materialId, version)) {
+      LOG.info(
+          "Retiro descartado por orden monotónico (versión previa a la activa) [materialId={}, version={}]",
+          materialId,
+          version);
+      return;
+    }
     retirement.retireMaterial(
-        UUID.fromString(courseCohortId),
+        cohortUuid,
         materialId,
         version,
         new RagVersionAuditPort.Actor(
@@ -750,6 +794,32 @@ public class CourseMaterialListener {
             correlation.requestId(),
             correlation.traceparent());
     retirement.retireCourse(UUID.fromString(courseCohortId), actor, ARCHIVED_REASON);
+  }
+
+  // Retira el material de una cohorte archivada con el evento real de Cursos
+  // (CourseEventPayloads.CourseCohortArchived: course_cohort_id, course_base_id,
+  // actor_id, user_ids, archived_at). No trae final_state: el tipo del evento
+  // ya dice que la cohorte quedó archivada (LLM-002). Recibe el payload, la
+  // correlación, la key y el cuerpo crudo para el dead-letter.
+  private void archiveCohort(
+      JsonNode payload, Correlation correlation, String key, String rawValue) {
+    String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
+    String archivedAt = text(payload, "archived_at");
+    String actorId = text(payload, "actor_id");
+    if (!isUuid(courseCohortId) || !isIsoZ(archivedAt) || (actorId != null && !isUuid(actorId))) {
+      deadLetter(
+          key,
+          rawValue,
+          "COURSE_COHORT_ARCHIVED sin course_cohort_id, archived_at o actor_id válidos",
+          "invalid_archived");
+      return;
+    }
+    RagVersionAuditPort.Actor actor =
+        new RagVersionAuditPort.Actor(
+            actorId == null ? null : UUID.fromString(actorId),
+            correlation.requestId(),
+            correlation.traceparent());
+    retirement.retireCourse(UUID.fromString(courseCohortId), actor, COHORT_ARCHIVED_REASON);
   }
 
   /** Cuenta el rechazo por motivo cerrado (IMP-05) y lo envía al dead-letter,
@@ -791,7 +861,10 @@ public class CourseMaterialListener {
   }
 
   private static boolean isSupportedEvent(String eventType) {
-    return PUBLISHED.equals(eventType) || RETIRED.equals(eventType) || ARCHIVED.equals(eventType);
+    return PUBLISHED.equals(eventType)
+        || RETIRED.equals(eventType)
+        || ARCHIVED.equals(eventType)
+        || COHORT_ARCHIVED.equals(eventType);
   }
 
   private static boolean isFinalState(String value) {

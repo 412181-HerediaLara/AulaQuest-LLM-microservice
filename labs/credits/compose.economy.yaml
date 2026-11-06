@@ -1,0 +1,12 @@
+# Opt-in only: use AFTER approval alongside compose.server.yaml, project llm-service.
+# Mount only. Generate the required import override with config_overlay.py after preflight.
+# This file alone does not replace environment or activate bindings.
+services:
+  llm-service:
+    volumes:
+      - type: bind
+        source: ${LLM_ECONOMY_PRICES_FILE:?Set an approved external absolute path}
+        target: /etc/llm/economy-prices.yaml
+        read_only: true
+        bind:
+          create_host_path: false

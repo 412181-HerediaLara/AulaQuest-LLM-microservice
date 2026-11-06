@@ -78,6 +78,42 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void getChunksPaginatesDocumentChunksInOrder() {
+    UUID documentId = setupDocument();
+    DocumentChunk c0 = DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 0, "c0");
+    DocumentChunk c1 = DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 1, 1, "c1");
+    DocumentChunk c2 = DocumentChunk.nuevo(COURSE_COHORT_ID, documentId, "test.pdf", 2, 2, "c2");
+
+    vectorStore.indexChunks(
+        documentId,
+        List.of(c0, c1, c2),
+        List.of(embedding(axisVector(0)), embedding(axisVector(1)), embedding(axisVector(2))));
+
+    var page0 = vectorStore.getChunks(documentId, 0, 2);
+    assertThat(page0.totalElements()).isEqualTo(3L);
+    assertThat(page0.totalPages()).isEqualTo(2);
+    assertThat(page0.page()).isZero();
+    assertThat(page0.size()).isEqualTo(2);
+    assertThat(page0.content())
+        .extracting(DocumentChunk::contentText)
+        .containsExactly("c0", "c1");
+
+    var page1 = vectorStore.getChunks(documentId, 1, 2);
+    assertThat(page1.totalElements()).isEqualTo(3L);
+    assertThat(page1.totalPages()).isEqualTo(2);
+    assertThat(page1.page()).isEqualTo(1);
+    assertThat(page1.size()).isEqualTo(2);
+    assertThat(page1.content())
+        .extracting(DocumentChunk::contentText)
+        .containsExactly("c2");
+
+    var pageOutOfRange = vectorStore.getChunks(documentId, 2, 2);
+    assertThat(pageOutOfRange.totalElements()).isEqualTo(3L);
+    assertThat(pageOutOfRange.totalPages()).isEqualTo(2);
+    assertThat(pageOutOfRange.content()).isEmpty();
+  }
+
+  @Test
   void storesAndReadsBackTheVisualClassificationOfAChunk() {
     UUID documentId = setupDocument();
     DocumentChunk figure =

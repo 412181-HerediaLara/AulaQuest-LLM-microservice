@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorCalibrationService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -69,6 +70,11 @@ public final class CalibrationDraftRunAdapter implements CalibrationDraftRunPort
     var persistenceTarget = new CalibrationRunRepository.CalibrationTarget(
         target.rubricVersionId(), target.goldenSetVersionId(), target.deploymentId());
     return toModel(runs.createDraftRun(courseId, draftId, persistenceTarget, idempotencyKey, actorId));
+  }
+
+  @Override
+  public List<UUID> runIds(UUID courseId, UUID draftId) {
+    return runs.draftRunIds(courseId, draftId);
   }
 
   @Override

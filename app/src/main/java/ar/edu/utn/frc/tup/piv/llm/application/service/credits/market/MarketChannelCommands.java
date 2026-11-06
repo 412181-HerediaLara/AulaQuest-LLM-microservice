@@ -42,6 +42,19 @@ public final class MarketChannelCommands {
     return value;
   }
 
+  /** @param value Mercado positive Long in canonical decimal form
+   * @return stable commercial identity */
+  public static String offer(String value) {
+    try {
+      if (value == null || !value.matches("[1-9][0-9]{0,18}") || Long.parseLong(value) <= 0) {
+        throw new MarketChannelException(MarketChannelException.Code.INVALID_REQUEST);
+      }
+      return value;
+    } catch (NumberFormatException invalid) {
+      throw new MarketChannelException(MarketChannelException.Code.INVALID_REQUEST, invalid);
+    }
+  }
+
   /** @param service approved technical identity
    * @param organization organization of the signed caller identity
    * @param requestId X-Request-Id

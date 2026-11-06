@@ -53,7 +53,6 @@ class GatewayCoursesMembershipClientTest {
     @SuppressWarnings("rawtypes")
     RestClient.RequestHeadersSpec headersSpec = mock(RestClient.RequestHeadersSpec.class);
     RestClient.ResponseSpec responseSpec = mock(RestClient.ResponseSpec.class);
-    when(builder.clone()).thenReturn(builder);
     when(builder.baseUrl(anyString())).thenReturn(builder);
     when(builder.build()).thenReturn(client);
     when(client.get()).thenReturn(uriSpec);
@@ -91,7 +90,6 @@ class GatewayCoursesMembershipClientTest {
   @Test
   void membershipRequestsTheCourseTokenForTheOrganizationOfTheCohort() {
     RestClient.Builder builder = mock(RestClient.Builder.class);
-    when(builder.clone()).thenReturn(builder);
     when(builder.baseUrl(anyString())).thenReturn(builder);
     when(builder.build()).thenReturn(mock(RestClient.class));
     java.util.List<String> requested = new java.util.ArrayList<>();

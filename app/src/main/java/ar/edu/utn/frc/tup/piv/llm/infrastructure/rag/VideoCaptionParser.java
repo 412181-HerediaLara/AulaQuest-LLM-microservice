@@ -105,10 +105,12 @@ public class VideoCaptionParser {
   }
 
   /** @param text transcripción cruda
-   * @return la transcripción con espacios normalizados */
+   * @return la transcripción sin marcas entre corchetes (por ejemplo
+   *     {@code [Música]}) y con espacios normalizados */
   private String cleanTranscript(String text) {
     return text.replace("\r\n", "\n")
         .replace('\n', ' ')
+        .replaceAll("(?<![\\p{L}\\p{N}])\\[[\\p{L} ♪♫♬♩]{1,40}\\](?![\\p{L}\\p{N}])", " ")
         .replaceAll("[\\t\\x0B\\f]+", " ")
         .replaceAll(" +", " ")
         .trim();

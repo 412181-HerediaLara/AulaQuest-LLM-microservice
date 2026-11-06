@@ -1219,6 +1219,13 @@ class CreditProvenanceIT {
   }
 
   private MarketCapacityPort.Order order(UUID cap, String reference, String amount) {
+    // B7 test authority explicitly defines the package for direct-purchase fixtures.
+    var terms = jdbc.queryForMap("select kind,state,offer_reference,package_credits,version from llm.credit_market_caps where id=?", cap);
+    if ("DIRECT".equals(terms.get("kind")) && "OPEN".equals(terms.get("state")) && terms.get("package_credits") == null) {
+      long credits = new BigDecimal(amount).multiply(new BigDecimal("100000")).longValueExact();
+      market().bindPackage(new MarketCapacityPort.PackageBinding(context(), cap, (String) terms.get("offer_reference"),
+          credits, ((Number) terms.get("version")).longValue()));
+    }
     return new MarketCapacityPort.Order(context().checkpoint().scope(),
         new ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity("commercial-test-principal", null, "request",
             "00-11111111111111111111111111111111-1111111111111111-01"), UUID.randomUUID(), cap,
@@ -1497,13 +1504,13 @@ class CreditProvenanceIT {
     var second = closingMarket(independentDatabase(), true);
     UUID cap = first.configureCap(new MarketCapacityPort.Cap(context(), "close-reserve-race", "DIRECT_PURCHASE", new BigDecimal("0.05"), 0));
     var purchase = order(cap, "close-reserve-race-order", "0.05");
-    var result = raceFinancially(() -> first.close(new MarketCapacityPort.Close(context(), cap, 1)), () -> second.reserve(purchase));
+    var result = raceFinancially(() -> first.close(new MarketCapacityPort.Close(context(), cap, 2)), () -> second.reserve(purchase));
     assertThat(result.getFirst()).isEqualTo("OK");
     if ("OK".equals(result.getLast())) {
       assertThat(first.inspect(purchase.scope(), cap).state()).isEqualTo("CLOSING");
       assertThat(first.inspect(purchase).state()).isEqualTo("RESERVED");
       second.deliver(purchase);
-      first.close(new MarketCapacityPort.Close(context(), cap, 2));
+      first.close(new MarketCapacityPort.Close(context(), cap, 3));
     }
     assertThat(first.inspect(purchase.scope(), cap).state()).isEqualTo("CLOSED");
     reconciles();
@@ -1518,9 +1525,9 @@ class CreditProvenanceIT {
     UUID cap = first.configureCap(new MarketCapacityPort.Cap(context(), "close-deliver-race", "DIRECT_PURCHASE", new BigDecimal("0.05"), 0));
     var purchase = order(cap, "close-deliver-race-order", "0.05");
     first.reserve(purchase);
-    assertThat(raceFinancially(() -> first.close(new MarketCapacityPort.Close(context(), cap, 1)), () -> second.deliver(purchase)))
+    assertThat(raceFinancially(() -> first.close(new MarketCapacityPort.Close(context(), cap, 2)), () -> second.deliver(purchase)))
         .containsOnly("OK");
-    first.close(new MarketCapacityPort.Close(context(), cap, 2));
+    first.close(new MarketCapacityPort.Close(context(), cap, 3));
     second.deliver(purchase);
     assertThat(studentSum("allocated_usd")).isEqualByComparingTo("0.15");
     assertThat(first.inspect(purchase.scope(), cap).state()).isEqualTo("CLOSED");
@@ -1567,7 +1574,7 @@ class CreditProvenanceIT {
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.class);
     assertThat(reads.student(purchase.scope(), institutionalStudent).balance().usable()).isEqualTo("90000.000");
     assertThat(jdbc.queryForObject("select backing from llm.credit_funding_sources where id=?", String.class, secondSource)).isEqualTo("ACTIVE");
-    var denied = order(firstCap, "frozen-new-order", "0.01");
+    var denied = order(firstCap, "frozen-new-order", "0.02");
     market.reserve(denied);
     assertThat(market.inspect(denied).state()).isEqualTo("REJECTED");
     var otherOrigin = order(secondCap, "other-origin-still-usable", "0.01");
@@ -1590,11 +1597,13 @@ class CreditProvenanceIT {
     UUID source = approvedTeacher("0.20", actor);
     UUID credential = jdbc.queryForObject("select credential_id from llm.credit_funding_sources where id=?", UUID.class, source);
     var market = closingMarket(jdbc, true);
-    UUID cap = market.configureCap(new MarketCapacityPort.Cap(context(), "substituted-cap", "DIRECT_PURCHASE", new BigDecimal("0.10"), 0));
+    UUID cap = market.configureCap(new MarketCapacityPort.Cap(context(), "substituted-cap", "DIRECT_PURCHASE", new BigDecimal("0.05"), 0));
     var bought = order(cap, "bought-before-substitution", "0.05");
     market.reserve(bought);
     market.deliver(bought);
-    var pending = order(cap, "pending-during-substitution", "0.02");
+    UUID pendingCap = market.configureCap(new MarketCapacityPort.Cap(context(), "substituted-pending-cap", "DIRECT_PURCHASE",
+        new BigDecimal("0.05"), 0));
+    var pending = order(pendingCap, "pending-during-substitution", "0.02");
     market.reserve(pending);
     var ledger = new JdbcEconomicLedgerAdapter(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()));
     ledger.open(new EconomicLedgerPort.AccountOpening(new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student),
@@ -1610,7 +1619,7 @@ class CreditProvenanceIT {
     UUID result = backing(jdbc).substitute(replacement);
     assertThat(backing(jdbc).substitute(replacement)).isEqualTo(result);
     assertThat(studentSum("reserved_usd")).isEqualByComparingTo("0.15");
-    assertThat(market.inspect(pending.scope(), cap).amounts().reservedUsd()).isEqualByComparingTo("0.02");
+    assertThat(market.inspect(pending.scope(), pendingCap).amounts().reservedUsd()).isEqualByComparingTo("0.02");
     assertThat(sourceFunding("TEACHER")).isZero();
     assertThat(sourceFunding("ADMIN")).isEqualByComparingTo("0.20");
     assertThat(jdbc.queryForObject("select count(*) from llm.credit_lots n join llm.credit_lots p on p.id=n.parent_id"
@@ -1780,7 +1789,7 @@ class CreditProvenanceIT {
     UUID cap = market.configureCap(new MarketCapacityPort.Cap(context(), "close-held", "DIRECT_PURCHASE", new BigDecimal("0.20"), 0));
     var purchase = order(cap, "retained-order", "0.05");
     market.reserve(purchase);
-    market.close(new MarketCapacityPort.Close(context(), cap, 1));
+    market.close(new MarketCapacityPort.Close(context(), cap, 2));
     var snapshot = market.inspect(purchase.scope(), cap);
     assertThat(snapshot.state()).isEqualTo("CLOSING");
     assertThat(snapshot.amounts().allocatedUsd()).isEqualByComparingTo("0.05");
@@ -1789,7 +1798,7 @@ class CreditProvenanceIT {
     market.deliver(purchase);
     assertThat(market.inspect(purchase).state()).isEqualTo("DELIVERED");
     assertThat(market.inspect(purchase.scope(), cap).amounts().allocatedUsd()).isZero();
-    market.close(new MarketCapacityPort.Close(context(), cap, 2));
+    market.close(new MarketCapacityPort.Close(context(), cap, 3));
     var closed = market.inspect(purchase.scope(), cap);
     assertThat(closed.state()).as(closed.toString()).isEqualTo("CLOSED");
     assertThat(market.inspect(purchase.scope(), cap).amounts().deliveredUsd()).isEqualByComparingTo("0.05");
@@ -1828,7 +1837,7 @@ class CreditProvenanceIT {
     UUID id = market.uncertain(purchase);
     assertThat(market.uncertain(purchase)).isEqualTo(id);
     assertThat(market.inspect(purchase).state()).isEqualTo("RECONCILIATION_REQUIRED");
-    market.close(new MarketCapacityPort.Close(context(), cap, 1));
+    market.close(new MarketCapacityPort.Close(context(), cap, 2));
     assertThat(market.inspect(purchase.scope(), cap).amounts().reservedUsd()).isEqualByComparingTo("0.05");
     assertThat(studentSum("allocated_usd")).isEqualByComparingTo("0.10");
     market.cancel(purchase);
@@ -1836,7 +1845,7 @@ class CreditProvenanceIT {
     assertThat(market.uncertain(purchase)).isEqualTo(id);
     assertThat(market.inspect(purchase).state()).isEqualTo("CANCELLED");
     assertThatThrownBy(() -> market.deliver(purchase)).isInstanceOf(IllegalStateException.class);
-    market.close(new MarketCapacityPort.Close(context(), cap, 2));
+    market.close(new MarketCapacityPort.Close(context(), cap, 3));
     assertThat(market.inspect(purchase.scope(), cap).state()).isEqualTo("CLOSED");
     reconciles();
   }

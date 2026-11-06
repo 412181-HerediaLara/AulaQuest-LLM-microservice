@@ -84,4 +84,72 @@ class InferenceReplyHandlerTest {
     assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
     assertThat(done.detail().output()).isEqualTo(plain);
   }
+
+  @Test
+  void aCopiedMetaSchemaKeyIsDroppedAndTheOutputCompletes() {
+    var done = close("{\"$schema\":\"https://json-schema.org/draft/2020-12/schema\",\"score\":23}");
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(done.detail().output()).isEqualTo("{\"score\":23}");
+  }
+
+  @Test
+  void aCopiedMetaSchemaKeyInsideAFenceIsAlsoDropped() {
+    var done = close("```json\n{\"$schema\":\"x\",\"score\":23}\n```");
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(done.detail().output()).isEqualTo("{\"score\":23}");
+  }
+
+  @Test
+  void otherExtraKeysAreStillRejectedWithOriginalOutput() {
+    var text = "{\"$schema\":\"x\",\"score\":23,\"extra\":1}";
+    var failed = close(text);
+
+    assertThat(failed.detail().failureReason()).isEqualTo(FailureReason.SCHEMA_INVALID);
+    assertThat(failed.detail().violations()).extracting(v -> v.pointer())
+        .contains("/$schema", "/extra");
+    assertThat(failed.detail().output()).isEqualTo(text);
+  }
+
+  @Test
+  void aSchemaThatDeclaresMetaSchemaKeepsItAsContent() {
+    var schema = "{\"type\":\"object\",\"additionalProperties\":false,\"required\":[\"$schema\"],"
+        + "\"properties\":{\"$schema\":{\"type\":\"string\"}}}";
+    var text = "{\"$schema\":\"x\"}";
+    var done = handler.close(InferenceOperation.accepted(KEY, "h", PAYLOAD).dispatched(), schema,
+        InferenceTestDoubles.Model.reply(text));
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(done.detail().output()).isEqualTo(text);
+  }
+
+  @Test
+  void aRequiredMetaSchemaWithoutPropertiesRemainsUnchanged() {
+    var schema = "{\"type\":\"object\",\"required\":[\"$schema\"]}";
+    var text = "{\"$schema\":\"dato\"}";
+    var done = handler.close(InferenceOperation.accepted(KEY, "h", PAYLOAD).dispatched(), schema,
+        InferenceTestDoubles.Model.reply(text));
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(done.detail().output()).isEqualTo(text);
+  }
+
+  @Test
+  void anAllowedMetaSchemaRemainsUnchanged() {
+    var schema = "{\"type\":\"object\"}";
+    var text = "{\"$schema\":\"x\",\"a\":1}";
+    var done = handler.close(InferenceOperation.accepted(KEY, "h", PAYLOAD).dispatched(), schema,
+        InferenceTestDoubles.Model.reply(text));
+
+    assertThat(done.status()).isEqualTo(InferenceStatus.COMPLETED);
+    assertThat(done.detail().output()).isEqualTo(text);
+  }
+
+  @Test
+  void aNonObjectOutputIsLeftToTheSchemaCheck() {
+    var failed = close("[1]");
+
+    assertThat(failed.detail().failureReason()).isEqualTo(FailureReason.SCHEMA_INVALID);
+  }
 }

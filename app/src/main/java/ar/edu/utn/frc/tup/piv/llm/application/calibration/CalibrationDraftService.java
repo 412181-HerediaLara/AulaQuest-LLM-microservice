@@ -10,13 +10,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.Reso
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.RunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftTimestamps;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.GoldenSetRules;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -33,8 +33,6 @@ public class CalibrationDraftService {
   private static final int MAX_ADMIN_PAGE_SIZE = 100;
   /** Maximum administrator reason length. */
   private static final int MAX_ADMIN_REASON_LENGTH = 500;
-  /** Minimum published Golden Set cases required for calibration. */
-  private static final int MIN_GOLDEN_SET_CASES = 3;
   /** Maximum accepted baseline JSON length. */
   private static final int MAX_BASELINE_LENGTH = 100_000;
   /** JSON parser used to validate draft baselines. */
@@ -231,13 +229,12 @@ public class CalibrationDraftService {
     return consumed;
   }
 
-  /** Starts one run from a complete draft using current Gateway metadata.
+  /** Starts a stability group of three runs from a complete draft.
    * @param courseId course scope
    * @param draftId private draft identifier
    * @param idempotencyKey mutation key
    * @param actor trusted caller
-   * @return queued run
-   */
+   * @return queued run */
   @Transactional
   public CalibrationDraftRun startRun(
       UUID courseId, UUID draftId, UUID idempotencyKey, CallerIdentity actor) {
@@ -253,8 +250,11 @@ public class CalibrationDraftService {
         .orElseThrow(CalibrationRunAdmission::calibratedProviderUnavailable);
     CalibrationRunAdmission.requireCertifiedCapabilities(budget, draftId, deployment.id());
     int caseCount = runDispatcher.countCases(selection.goldenSetVersionId());
-    if (caseCount < MIN_GOLDEN_SET_CASES) {
-      throw new CalibrationRunService.IncompleteGoldenSetException("DRAFT_INCOMPLETE");
+    if (caseCount < GoldenSetRules.MIN_GOLDEN_SET_CASES) {
+      throw new CodedException(
+          CatalogCodes.LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL,
+          "El golden set debe tener al menos "
+              + GoldenSetRules.MIN_GOLDEN_SET_CASES + " casos.");
     }
     if (idempotencyKey == null) {
       throw CatalogCodes.unprocessable(
@@ -268,19 +268,28 @@ public class CalibrationDraftService {
         new RunTarget(
             selection.rubricVersionId(), selection.goldenSetVersionId(), deployment.id()),
         idempotencyKey, actor.delegatedUserId());
-    if (skillProfileSnapshots != null) {
-      UUID profileSnapshotId = skillProfileSnapshots.capture(
-          new ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
-              .CaptureCommand(run.id(), courseId, draft.challengeId(), deployment.id(),
-                  selection.rubricVersionId(), selection.goldenSetVersionId(),
-                  selection.skillVersionIds(), actor.requestId(), actor.traceparent()));
-      runDispatcher.bindEffectiveProfile(run.id(), profileSnapshotId);
+    // Un grupo de estabilidad: cada corrida lleva su perfil y su snapshot.
+    List<UUID> runIds = runDispatcher.runIds(courseId, draftId);
+    for (UUID runId : runIds.isEmpty() ? List.of(run.id()) : runIds) {
+      prepare(runId, courseId, draft, deployment.id(), selection, actor);
     }
     var consumed = drafts.consume(draftId, draft.revision());
     appendMutation(consumed, actor, "DRAFT_CONSUMED", "RUN_QUEUED");
-    runDispatcher.snapshot(run.id());
     runDispatcher.recordQueued(run.id(), courseId, draftId, actor);
     return run;
+  }
+
+  private void prepare(UUID runId, UUID courseId, CalibrationDraft draft, UUID deploymentId,
+      ResourceSelection selection, CallerIdentity actor) {
+    if (skillProfileSnapshots != null) {
+      UUID profileSnapshotId = skillProfileSnapshots.capture(
+          new ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
+              .CaptureCommand(runId, courseId, draft.challengeId(), deploymentId,
+                  selection.rubricVersionId(), selection.goldenSetVersionId(),
+                  selection.skillVersionIds(), actor.requestId(), actor.traceparent()));
+      runDispatcher.bindEffectiveProfile(runId, profileSnapshotId);
+    }
+    runDispatcher.snapshot(runId);
   }
 
   /** Abandons an editable private draft.

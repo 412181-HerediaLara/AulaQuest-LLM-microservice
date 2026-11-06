@@ -34,19 +34,29 @@ final class CalibrationScoreResponseParser {
    * @return puntaje entero por dimensión
    * @throws IllegalArgumentException si la respuesta no es JSON válido */
   Map<Dimension, Integer> parseScores(String value) {
-    return parseScores(value, null, true);
+    return parseScores(value, null, true, false);
   }
 
   Map<Dimension, Integer> parseScores(String value, String expectedProfileHash) {
-    return parseScores(value, expectedProfileHash, false);
+    return parseScores(value, expectedProfileHash, false, false);
+  }
+
+  /** Como {@link #parseScores(String, String)}, pero el hash del perfil lo pone
+   * el servidor y se ignora el que devuelva el modelo.
+   * @param value respuesta cruda del evaluador (rúbrica estándar)
+   * @param serverProfileHash hash del perfil calculado por el servidor
+   * @return puntaje entero por dimensión
+   * @throws IllegalArgumentException si el formato no es válido */
+  Map<Dimension, Integer> parseScoresWithServerHash(String value, String serverProfileHash) {
+    return parseScores(value, serverProfileHash, false, true);
   }
 
   private Map<Dimension, Integer> parseScores(
-      String value, String expectedProfileHash, boolean allowLegacy) {
+      String value, String expectedProfileHash, boolean allowLegacy, boolean serverHash) {
     try {
       JsonNode root = readObject(JsonObjectExtractor.extract(value));
       if (root.has(SCORES_FIELD)) {
-        return parseInstitutionalEnvelope(root, expectedProfileHash);
+        return parseInstitutionalEnvelope(root, expectedProfileHash, serverHash);
       }
       if (!allowLegacy) {
         throw new IllegalArgumentException("Se requiere el envelope WP10-B");
@@ -57,12 +67,14 @@ final class CalibrationScoreResponseParser {
     }
   }
 
-  private Map<Dimension, Integer> parseInstitutionalEnvelope(JsonNode root, String profileHash) {
+  private Map<Dimension, Integer> parseInstitutionalEnvelope(
+      JsonNode root, String profileHash, boolean serverHash) {
     requireProfileHash(profileHash);
     Set<String> keys = java.util.Arrays.stream(Dimension.values())
         .map(dimension -> dimension.name().toLowerCase(Locale.ROOT))
         .collect(java.util.stream.Collectors.toSet());
-    StructuredResponseParser.parse(structuredEnvelope(root), profileHash, keys);
+    StructuredResponseParser.parse(
+        structuredEnvelope(root, profileHash, serverHash), profileHash, keys);
     Map<Dimension, Integer> result = new EnumMap<>(Dimension.class);
     for (JsonNode item : root.path(SCORES_FIELD)) {
       Dimension key = Dimension.valueOf(item.path("unitId").asText().toUpperCase(Locale.ROOT));
@@ -92,10 +104,16 @@ final class CalibrationScoreResponseParser {
     return Map.copyOf(result);
   }
 
-  private String structuredEnvelope(JsonNode root) {
+  // Con serverHash el hash lo pone el servidor y el del modelo se ignora:
+  // copiar 64 caracteres falla en modelos chicos y repetirlo no prueba nada.
+  private String structuredEnvelope(JsonNode root, String profileHash, boolean serverHash) {
     var envelope = json.createObjectNode();
     envelope.set("schemaVersion", root.get("schemaVersion"));
-    envelope.set("profileHash", root.get("profileHash"));
+    if (serverHash) {
+      envelope.put("profileHash", profileHash);
+    } else {
+      envelope.set("profileHash", root.get("profileHash"));
+    }
     envelope.set(SCORES_FIELD, root.get(SCORES_FIELD));
     return envelope.toString();
   }
@@ -106,20 +124,31 @@ final class CalibrationScoreResponseParser {
    * @return puntaje entero por dimensión
    * @throws IllegalArgumentException si la respuesta no es JSON válido */
   Map<String, Integer> parseScoresModular(String value, List<String> dimensionKeys) {
-    return parseScoresModular(value, dimensionKeys, null, true);
+    return parseScoresModular(value, dimensionKeys, null, true, false);
   }
 
   Map<String, Integer> parseScoresModular(
       String value, List<String> dimensionKeys, String expectedProfileHash) {
-    return parseScoresModular(value, dimensionKeys, expectedProfileHash, false);
+    return parseScoresModular(value, dimensionKeys, expectedProfileHash, false, false);
   }
 
-  private Map<String, Integer> parseScoresModular(
-      String value, List<String> dimensionKeys, String expectedProfileHash, boolean allowLegacy) {
+  /** Como {@link #parseScoresModular(String, List, String)}, pero se
+   * ignora el hash del modelo.
+   * @param value respuesta cruda del evaluador
+   * @param dimensionKeys claves de dimensión esperadas
+   * @param serverProfileHash hash del perfil calculado por el servidor
+   * @return puntaje entero por dimensión */
+  Map<String, Integer> parseScoresModularWithServerHash(
+      String value, List<String> dimensionKeys, String serverProfileHash) {
+    return parseScoresModular(value, dimensionKeys, serverProfileHash, false, true);
+  }
+
+  private Map<String, Integer> parseScoresModular(String value, List<String> dimensionKeys,
+      String expectedProfileHash, boolean allowLegacy, boolean serverHash) {
     try {
       JsonNode root = readObject(JsonObjectExtractor.extract(stripMarkdown(value)));
       if (root.has(SCORES_FIELD)) {
-        return parseModularEnvelope(root, dimensionKeys, expectedProfileHash);
+        return parseModularEnvelope(root, dimensionKeys, expectedProfileHash, serverHash);
       }
       if (!allowLegacy) {
         throw new IllegalArgumentException("Se requiere el envelope WP10-B");
@@ -131,9 +160,10 @@ final class CalibrationScoreResponseParser {
   }
 
   private Map<String, Integer> parseModularEnvelope(
-      JsonNode root, List<String> dimensionKeys, String profileHash) {
+      JsonNode root, List<String> dimensionKeys, String profileHash, boolean serverHash) {
     requireProfileHash(profileHash);
-    StructuredResponseParser.parse(structuredEnvelope(root), profileHash, Set.copyOf(dimensionKeys));
+    StructuredResponseParser.parse(
+        structuredEnvelope(root, profileHash, serverHash), profileHash, Set.copyOf(dimensionKeys));
     Map<String, Integer> result = new LinkedHashMap<>();
     for (JsonNode item : root.path(SCORES_FIELD)) {
       String key = item.path("unitId").asText();

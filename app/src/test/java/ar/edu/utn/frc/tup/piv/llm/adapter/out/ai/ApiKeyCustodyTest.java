@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeAutoConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
@@ -97,6 +98,7 @@ class ApiKeyCustodyTest {
                 gateway,
                 mock(ar.edu.utn.frc.tup.piv.llm.application.service
                     .ProviderCredentialAdminService.class)),
+            new ProviderRuntimeProperties(512),
             auth,
             mock(EvaluatorModelEvents.class),
             ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.disabled(),

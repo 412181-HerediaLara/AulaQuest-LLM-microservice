@@ -8,12 +8,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.inference.ExecuteInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferencePorts;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceService;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.ProviderRetryWindow;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ReconcileInference;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -65,12 +67,28 @@ public class PracticalInferenceConfiguration {
    * @param modes modo de IA del curso
    * @param budget bolsa del práctico
    * @param model modelo del evaluador de prácticos
+   * @return los puertos de la ejecución */
+  @Bean
+  InferencePorts inferencePorts(InferenceOperationRepository operations, CourseAiModePort modes,
+      InferenceBudgetPort budget, InferenceModelPort model) {
+    return new InferencePorts(operations, modes, budget, model);
+  }
+
+  /** @param providerRetryWindow cuánto se espera al proveedor antes de fallar
+   * @return la ventana de reintento, medida con el reloj del sistema */
+  @Bean
+  ProviderRetryWindow providerRetryWindow(
+      @Value("${llm.inference.practical.provider-retry-window:PT25M}") Duration providerRetryWindow) {
+    return new ProviderRetryWindow(providerRetryWindow, Clock.systemUTC());
+  }
+
+  /** @param ports operaciones, modo del curso, presupuesto y modelo
    * @param mapper lector JSON
+   * @param retryWindow cuánto se espera al proveedor antes de fallar
    * @return ejecución de operaciones aceptadas */
   @Bean
-  ExecuteInference executeInference(InferenceOperationRepository operations, CourseAiModePort modes,
-      InferenceBudgetPort budget, InferenceModelPort model, ObjectMapper mapper) {
-    return new ExecuteInference(new InferencePorts(operations, modes, budget, model), mapper);
+  ExecuteInference executeInference(InferencePorts ports, ObjectMapper mapper, ProviderRetryWindow retryWindow) {
+    return new ExecuteInference(ports, mapper, retryWindow);
   }
 
   /** @param operations operaciones guardadas

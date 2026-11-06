@@ -57,6 +57,13 @@ public final class JdbcMarketChannel implements MarketChannelPort {
   }
 
   @Override
+  public Optional<Long> packageCredits(Scope scope, UUID pool) {
+    return jdbc.query("select package_credits from llm.credit_market_caps where id=? and organization_id=?"
+        + " and course_cohort_id=? and package_credits is not null", (rs, row) -> rs.getLong(1),
+        pool, scope.organizationId(), scope.courseCohortId()).stream().findFirst();
+  }
+
+  @Override
   public Optional<OrderView> order(UUID organization, String caller, String reference) {
     // Positions aggregate only the buyer's lots of this order (indexes
     // credit_lots_fifo and credit_postings_position), never the

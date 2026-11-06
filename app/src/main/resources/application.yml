@@ -94,6 +94,8 @@ llm:
       enabled: ${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:false}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
+    runtime:
+      default-max-output-tokens: ${LLM_PROVIDERS_DEFAULT_MAX_OUTPUT_TOKENS:512}
     gemini:
       # Modelos de chat que el adapter Gemini descubre y permite registrar. Sin lista
       # mantiene el único modelo evaluado; separados por coma, sin el prefijo "models/".
@@ -134,6 +136,15 @@ llm:
   # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
   course-ai:
     enforce: ${LLM_COURSE_AI_ENFORCE:true}
+  # B8 AI-credit market channel (candidate b8-candidate-1, NOT APPROVED). Disabled by default:
+  # no controller, advice, service or verifier bean exists unless enabled. Even enabled, every
+  # route denies with 403 until an allowed service and both authorities are configured.
+  credits:
+    market:
+      enabled: ${LLM_CREDITS_MARKET_ENABLED:false}
+      allowed-services: ${LLM_CREDITS_MARKET_ALLOWED_SERVICES:}
+      purchase-authority: ${LLM_CREDITS_MARKET_PURCHASE_AUTHORITY:}
+      pool-authority: ${LLM_CREDITS_MARKET_POOL_AUTHORITY:}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.
@@ -415,7 +426,7 @@ llm:
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
     # Armado simplificado de rúbrica (modos A y C): validación previa, bloqueo y límites.
     rubric-authoring:
-      preflight-max-output-tokens: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_MAX_OUTPUT_TOKENS:400}
+      preflight-max-output-tokens: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_MAX_OUTPUT_TOKENS:2048}
       max-attempts: ${LLM_RUBRIC_AUTHORING_MAX_ATTEMPTS:3}
       lock-minutes: ${LLM_RUBRIC_AUTHORING_LOCK_MINUTES:10}
       min-prompt-chars: ${LLM_RUBRIC_AUTHORING_MIN_PROMPT_CHARS:80}
@@ -455,6 +466,9 @@ llm:
       poll-delay-ms: ${LLM_INFERENCE_PRACTICAL_POLL_DELAY_MS:1000}
       reconcile-delay-ms: ${LLM_INFERENCE_PRACTICAL_RECONCILE_DELAY_MS:30000}
       retry-backoff: ${LLM_INFERENCE_PRACTICAL_RETRY_BACKOFF:PT60S}
+      # Cuánto se reintenta un error transitorio del proveedor (5xx, 408, cortes, 429): pasado el
+      # plazo desde la aceptación, la operación falla con PROVIDER_ERROR. Menor que los 30 min de Practical.
+      provider-retry-window: ${LLM_INFERENCE_PRACTICAL_PROVIDER_RETRY_WINDOW:PT25M}
       batch-size: ${LLM_INFERENCE_PRACTICAL_BATCH_SIZE:10}
       retention:
         output: ${LLM_INFERENCE_PRACTICAL_RETENTION_OUTPUT:P30D}

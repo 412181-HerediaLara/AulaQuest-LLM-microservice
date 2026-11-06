@@ -62,7 +62,7 @@ class ScoreResolvedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(ScoreResolvedNotificationListener.EVENT_JSON_INVALID),
             eq("no json {"));
@@ -75,7 +75,7 @@ class ScoreResolvedNotificationListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(ScoreResolvedNotificationListener.EVENT_ID_INVALID),
             eq(rawValue));
@@ -85,7 +85,7 @@ class ScoreResolvedNotificationListenerTest {
   void anotherEventTypeIsIgnored() {
     enabledListener()
         .onMessage(
-            "{\"event_id\":\"" + eventId + "\",\"event_type\":\"SCORE_DEFERRED\",\"payload\":{}}",
+            "{\"event_id\":\"invalid\",\"event_type\":\"SCORE_DEFERRED\",\"payload\":{}}",
             "key");
 
     verify(deadLetter, never()).deadLetter(anyString(), any(), anyString(), anyString());

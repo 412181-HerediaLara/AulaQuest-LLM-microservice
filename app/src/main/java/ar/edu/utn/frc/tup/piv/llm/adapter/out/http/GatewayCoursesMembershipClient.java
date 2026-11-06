@@ -59,8 +59,7 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
       @Value("${llm.courses.base-url}") String gatewayBaseUrl,
       OrganizationServiceToken serviceTokenParam,
       CourseCallOrganization callOrganizationParam) {
-    RestClient.Builder effective = builder.clone();
-    this.client = (effective != null ? effective : builder).baseUrl(gatewayBaseUrl).build();
+    this.client = builder.baseUrl(gatewayBaseUrl).build();
     this.serviceToken = serviceTokenParam;
     this.callOrganization = callOrganizationParam;
   }

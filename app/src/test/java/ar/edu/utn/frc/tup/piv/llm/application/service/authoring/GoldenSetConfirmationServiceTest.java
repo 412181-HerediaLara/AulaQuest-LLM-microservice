@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
@@ -38,7 +39,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
-/** Casos de prueba nuevos para un pack publicado: todo o nada, y solo a mano. */
+/** Casos de prueba nuevos para un pack publicado: todo o nada, a mano o con IA. */
 class GoldenSetConfirmationServiceTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID PACK = UUID.randomUUID();
@@ -107,6 +108,35 @@ class GoldenSetConfirmationServiceTest {
   }
 
   @Test
+  void acceptsEmptyOrOmittedJustificationsAndUsesDefaultFallback() {
+    stubHappyPath();
+    var node = cases(3);
+    for (int i = 0; i < node.size(); i++) {
+      var justifications = (ObjectNode) node.get(i).get("score_justifications");
+      if (i == 0) {
+        ((ObjectNode) node.get(i)).remove("score_justifications");
+      } else if (i == 1) {
+        ((ObjectNode) node.get(i)).putNull("score_justifications");
+      } else {
+        justifications.remove("autonomia");
+        justifications.putNull("claridad");
+      }
+    }
+
+    var done = service.confirm(request("MANUAL", " Casos nuevos ", node), ACTOR);
+
+    assertThat(done).isEqualTo(new GoldenSetConfirmationService.Confirmed(GOLDEN, RUN, "QUEUED"));
+    var added = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
+    verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), added.capture(), eq(ACTOR));
+    for (var caseInput : added.getAllValues()) {
+      assertThat(caseInput.scoreJustifications().get("autonomia").asText())
+          .isEqualTo(BundleCasesReader.DEFAULT_JUSTIFICATION);
+      assertThat(caseInput.scoreJustifications().get("claridad").asText())
+          .isEqualTo(BundleCasesReader.DEFAULT_JUSTIFICATION);
+    }
+  }
+
+  @Test
   void theSameKeyForTheSamePackReturnsWhatWasCreatedAndABundleOrAnotherPackIsRejected() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(
         Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, true)),
@@ -125,9 +155,35 @@ class GoldenSetConfirmationServiceTest {
   }
 
   @Test
-  void onlyByHandAndWithAName() {
+  void theAiOriginsAreAcceptedAndRecordedOnEveryCase() {
+    for (String origin : List.of("AI_ASSISTED", "EXTERNAL_AI")) {
+      stubHappyPath();
+
+      var done = service.confirm(request(origin, "Casos nuevos", cases(3)), ACTOR);
+
+      assertThat(done).isEqualTo(new GoldenSetConfirmationService.Confirmed(GOLDEN, RUN, "QUEUED"));
+      var added = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
+      verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), added.capture(), eq(ACTOR));
+      assertThat(added.getAllValues()).allSatisfy(
+          c -> assertThat(c.metadata().get("origin").asText()).isEqualTo(origin));
+      org.mockito.Mockito.clearInvocations(goldenSets);
+    }
+    verify(guard, times(2)).requireCalibration(COURSE, AiCallDomain.PLATFORM);
+  }
+
+  @Test
+  void theInstitutionalRubricOfTheAdminStaysByHand() {
+    for (String origin : List.of("AI_ASSISTED", "EXTERNAL_AI", "OTHER")) {
+      assertThatThrownBy(() -> GoldenSetConfirmationService.checked(request(origin, "Casos", cases(3))))
+          .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.errors()).hasSize(1));
+    }
+    assertThat(GoldenSetConfirmationService.checked(request("MANUAL", " Casos ", cases(3)))).isEqualTo("Casos");
+  }
+
+  @Test
+  void onlyKnownOriginsAndWithAName() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
-    for (var bad : List.of(request("AI_ASSISTED", "n", cases(3)), request(null, "n", cases(3)),
+    for (var bad : List.of(request("OTHER", "n", cases(3)), request(null, "n", cases(3)),
         request("MANUAL", " ", cases(3)), request("MANUAL", null, cases(3)),
         request("MANUAL", "x".repeat(161), cases(3)))) {
       assertThatThrownBy(() -> service.confirm(bad, ACTOR)).isInstanceOfSatisfying(CodedException.class,

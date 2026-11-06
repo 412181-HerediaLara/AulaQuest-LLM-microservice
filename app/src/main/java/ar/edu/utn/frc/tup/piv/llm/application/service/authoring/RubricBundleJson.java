@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenCasesBundle;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchor;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
@@ -26,13 +27,29 @@ public final class RubricBundleJson {
     bundle.dimensions().forEach(d -> dimensions.add(dimension(d)));
     var cases = root.putArray("golden_cases");
     bundle.goldenCases().forEach(c -> cases.add(goldenCase(c, bundle.keys())));
-    if (bundle.provenance() != null) {
-      var provenance = root.putObject("provenance");
-      provenance.put("origin", bundle.provenance().origin() == null ? null : bundle.provenance().origin().name());
-      provenance.put("generator_version", bundle.provenance().generatorVersion());
-      provenance.put("model", bundle.provenance().model());
-    }
+    provenance(root, bundle.provenance());
     return root;
+  }
+
+  /** @param bundle casos validados de una rúbrica publicada
+   * @param keys claves de esa rúbrica, en orden
+   * @return los casos en JSON, sin dimensiones */
+  public static ObjectNode writeCases(GoldenCasesBundle bundle, List<String> keys) {
+    ObjectNode root = NODES.objectNode();
+    root.put("schema_version", RubricBundle.SCHEMA_VERSION);
+    var cases = root.putArray("golden_cases");
+    bundle.goldenCases().forEach(c -> cases.add(goldenCase(c, keys)));
+    provenance(root, bundle.provenance());
+    return root;
+  }
+
+  private static void provenance(ObjectNode root, RubricBundle.Provenance source) {
+    if (source != null) {
+      var provenance = root.putObject("provenance");
+      provenance.put("origin", source.origin() == null ? null : source.origin().name());
+      provenance.put("generator_version", source.generatorVersion());
+      provenance.put("model", source.model());
+    }
   }
 
   private static ObjectNode dimension(RubricDimensionSpec spec) {

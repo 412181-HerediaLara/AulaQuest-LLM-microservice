@@ -1,6 +1,6 @@
 # Outbox, bypass de desarrollo y timeouts HTTP
 
-Base: `origin/develop`, commit `00a5900dcf1530123f5c9f237d91eca9bf95ffae`.
+Base: `origin/develop`, commit `2d94d5a47b4ff3ede7d737c85f8207fcc93d291b`.
 Rama: `fix/llm-review-hardening`.
 
 ## Outbox
@@ -48,8 +48,7 @@ de develop. El guard protege la propiedad compartida por el filtro y moderación
 
 Se usa el `RestClient.Builder` autoconfigurado por Spring Boot con un
 `RestClientCustomizer` de transporte. Así se conservan los customizers de
-observabilidad y cada inyección recibe un builder independiente. Los clientes
-modificados clonan el builder antes de personalizarlo.
+observabilidad y cada inyección recibe un builder independiente.
 
 | Variable | Predeterminado |
 |---|---:|
@@ -66,9 +65,9 @@ reintentos HTTP automáticos.
 No se modifican tablas, migraciones, dependencias ni esquemas OpenAPI/AsyncAPI.
 El techo económico, la activación por bolsa, la política de reintentos F5 y
 Docker quedan sujetos a sus decisiones funcionales o de despliegue separadas.
-Las referencias de `.skill-hub` se sincronizan con el catálogo oficial.
+Se conservan las referencias de `.skill-hub` de `develop`.
 
-## Validación
+## Validación previa a la actualización de la rama
 
 - `mvnw.cmd clean compile`: aprobado con Java 21.
 - Pruebas focalizadas finales: 80 casos aprobados, sin fallos, errores ni omisiones.
@@ -83,7 +82,3 @@ Las referencias de `.skill-hub` se sincronizan con el catálogo oficial.
   avance de otra clave, reintento tras fallo y publicación del envelope.
 - `mvnw.cmd checkstyle:check`: aprobado sin infracciones.
 - `mvnw.cmd pmd:check`: aprobado.
-- `git diff --check -- app docs/registro/2026-10-30-outbox-seguridad-y-timeouts.md`:
-  aprobado. El chequeo que incluye `.skill-hub` señala espacios finales y
-  líneas vacías de los Markdown oficiales recibidos del catálogo; esas copias
-  se conservan literalmente, sin editar las convenciones a mano.

@@ -5,8 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.util.List;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -105,7 +105,7 @@ public class EventOutboxRelay {
       } catch (IllegalStateException sendFailure) {
         outboxRepository.recordAttemptFailure(row.eventId());
         LOG.warn(
-            "El envío del evento falló de forma síncrona [eventId={}], reintentará en el próximo"
+            "No se pudo confirmar el envío del evento [eventId={}], reintentará en el próximo"
                 + " poll",
             row.eventId(),
             sendFailure);

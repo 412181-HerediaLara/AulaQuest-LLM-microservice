@@ -1,19 +1,25 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunner;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** Golden set asistido de punta a punta: la IA propone casos con notas
  * sugeridas y el docente carga uno con el flujo de siempre (DRAFT). */
@@ -30,10 +36,29 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
       + ANCHORS + "},{\"key\":\"claridad\",\"name\":\"Claridad\",\"weight\":40,\"description\":\"Explica\"," + ANCHORS + "}]}";
 
   @Autowired private AuthoringJobRunner runner;
+  @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
 
   @BeforeEach
   void authoringModel() {
     seedFakeFunctionAssignment("generator", FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID);
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
+    // Las notas las pone el modelo con el que el curso calibra: el evaluador fake.
+    var encrypted = crypto.encrypt("{}");
+    UUID credentialId = UUID.randomUUID();
+    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+            + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state)"
+            + " values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
+        credentialId, "assisted-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
+    jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
+            + " model_version, capabilities, evaluator_state, calibration_target)"
+            + " values (?, ?, 'fake', '1', ?, 'provider-managed', '{}'::jsonb, 'CANDIDATE', true)",
+        UUID.randomUUID(), credentialId, FakeProviderAdapter.EVALUATOR_MODEL_ID);
+  }
+
+  @AfterEach
+  void noCalibrationTarget() {
+    jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
   }
 
   @Test

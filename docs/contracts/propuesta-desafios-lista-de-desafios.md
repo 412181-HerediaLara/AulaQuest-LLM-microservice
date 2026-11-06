@@ -2,7 +2,32 @@
 
 Estado: **propuesta de LLM, pendiente de confirmar por el equipo de Desafíos.** La ruta, la
 audiencia y el scope los definió LLM para poder probar el flujo; si Desafíos implementa otra
-cosa, solo cambia el adaptador `GatewayChallengeListClient` de LLM.
+cosa, se cambia la configuración de `GatewayChallengeListClient` (y su lectura de la respuesta,
+si la forma cambia).
+
+## Estado real en la plataforma (2026-11-01, auditoría de contratos LLM-001)
+
+- **Ningún servicio expone** `GET /api/challenge/course-cohorts/{courseCohortId}/challenges`. El
+  Gateway no tiene el segmento `challenge` ni el servicio `challenge-service`. Fuera del
+  laboratorio (fake-gateway), cada llamada termina en `503`.
+- El Motor de Desafíos (`/api/engine-challenge`, Tema 03) tiene:
+  - `GET /api/engine-challenge/challenges/{challengeId}` y `/{challengeId}/summary`: un desafío
+    por id. Con un token de servicio piden el scope `challenges.catalog.read`.
+  - `GET /api/engine-challenge/challenges?course_cohort_id={id}` (`listChallenges`): lista todos
+    los desafíos de la cohorte en cualquier estado, **pero solo para una persona que enseña en
+    esa cohorte**. Con un token de servicio (`challenges.catalog.read`) ignora
+    `course_cohort_id` y devuelve el catálogo `PUBLISHED` de todos los autores. Responde una
+    página (`content`, `page`, `size`, `totalElements`, `totalPages`), no un arreglo.
+- `llm-service` no tiene hoy ningún scope de `engine-challenge-service` en
+  `tpi-system-compose/registry/generated/clients.txt`.
+- Mientras tanto, LLM toma la ruta, la audiencia y el scope de `llm.challenges.list-path`,
+  `llm.challenges.audience` y `llm.challenges.token-scope` (los valores de abajo son los
+  defaults). Si el destino responde `404`, el `503` dice «La lista de desafíos de la cohorte
+  todavía no está integrada con Desafíos».
+
+Lo que falta: que el Motor acepte `course_cohort_id` para un token de servicio (o exponga una
+ruta por cohorte para servicios) devolviendo todos los estados, y que la plataforma otorgue a
+`llm-service` el scope correspondiente en la audiencia `engine-challenge-service`.
 
 ## Para qué lo necesita LLM
 
@@ -45,8 +70,9 @@ acordarla (`page`/`size` y un contenedor `items`).
 ## Errores
 
 LLM trata cualquier fallo de Desafíos (4xx, 5xx, timeout) como indisponibilidad y responde al
-Workbench `503` con `ProblemDetail` («Desafíos no está disponible»), sin reenviar el cuerpo del
-error. Un `403` por scope o audiencia indica una mala configuración de `llm-service`, no un
+Workbench `503` con `ProblemDetail` («Desafíos no está disponible»; si la ruta no existe, «La
+lista de desafíos de la cohorte todavía no está integrada con Desafíos»), sin reenviar el cuerpo
+del error. Un `403` por scope o audiencia indica una mala configuración de `llm-service`, no un
 error del usuario.
 
 ## Lo que implementa LLM hoy (laboratorio)

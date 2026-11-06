@@ -20,7 +20,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
@@ -29,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftTimes
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import org.springframework.http.HttpStatus;
 import java.time.Instant;
@@ -87,6 +87,39 @@ class CalibrationDraftServiceTest {
     assertThat(target.getValue().deploymentId()).isEqualTo(courseModel);
     verify(budget).requireProviderCapabilities(draftId, courseModel);
     verify(runDispatcher, org.mockito.Mockito.never()).calibrationTarget();
+  }
+
+  @Test
+  void startRun_snapshotsEveryRunOfTheStabilityGroup() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID model = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(model)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(3);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    List<UUID> group = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(group.get(0), courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, model, null, null, "DRAFT", Instant.now(), null, null, null, null));
+    when(runDispatcher.runIds(courseId, draftId)).thenReturn(group);
+    UUID profile = UUID.randomUUID();
+    when(skillProfileSnapshots.capture(any())).thenReturn(profile);
+    when(drafts.consume(draftId, 1))
+        .thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    var run = service.startRun(courseId, draftId, UUID.randomUUID(), actor);
+
+    assertThat(run.id()).isEqualTo(group.get(0));
+    for (UUID id : group) {
+      verify(runDispatcher).bindEffectiveProfile(id, profile);
+      verify(runDispatcher).snapshot(id);
+    }
+    verify(runDispatcher).recordQueued(group.get(0), courseId, draftId, actor);
   }
 
   @BeforeEach
@@ -363,7 +396,9 @@ class CalibrationDraftServiceTest {
     when(runDispatcher.countCases(goldenVer)).thenReturn(2); // < MIN_GOLDEN_SET_CASES (3)
 
     assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor))
-        .isInstanceOf(CalibrationRunService.IncompleteGoldenSetException.class);
+        .isInstanceOf(CodedException.class)
+        .satisfies(error -> assertThat(((CodedException) error).code())
+            .isEqualTo(CatalogCodes.LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL));
   }
 
   @Test

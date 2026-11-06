@@ -16,11 +16,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagVersionAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialRetirementService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialVersionGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagVersionActivationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.RagSourceProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.SourceType;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -70,13 +72,15 @@ class CourseMaterialListenerTest {
 
   private CourseMaterialListener newListener(
       boolean linkEnabled, boolean videoEnabled, boolean repositoryEnabled) {
+    RagMaterialVersionGuard versionGuard = new RagMaterialVersionGuard(documents);
     return new CourseMaterialListener(
         materialIngestion,
-        new RagMaterialRetirementService(documents, ingestionJobs, versions),
+        new RagMaterialRetirementService(documents, ingestionJobs, versions, versionGuard),
         new InboundEventGate(consumedEvents, ownership, new OrganizationScopeContext()),
         deadLetterPublisher,
         new ObjectMapper(),
-        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled));
+        new RagSourceProperties(linkEnabled, videoEnabled, repositoryEnabled),
+        null);
   }
 
   private Map<String, Object> headers() {
@@ -614,15 +618,20 @@ class CourseMaterialListenerTest {
   @Test
   void anExplicitFileSourceTypeIsEnqueued() {
     UUID cohort = UUID.randomUUID();
+    UUID user = UUID.randomUUID();
     String body =
         envelope(
             "COURSE_MATERIAL_PUBLISHED",
             publishedPayload(cohort, UUID.randomUUID())
-                .replace("\"media_type\"", "\"source_type\":\"FILE\",\"media_type\""));
+                .replace("\"media_type\"", "\"source_type\":\"FILE\",\"media_type\"")
+                .replaceAll("\"uploaded_by\":\"[^\"]+\"", "\"uploaded_by\":\"" + user + "\""));
 
     listener.onMessage(body, cohort.toString(), headers());
 
-    verify(materialIngestion).enqueue(eq(cohort), any());
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
+    verify(materialIngestion).enqueue(eq(cohort), source.capture());
+    assertThat(source.getValue().uploadedBy()).isEqualTo(user);
     verifyNoInteractions(deadLetterPublisher);
   }
 
@@ -929,6 +938,84 @@ class CourseMaterialListenerTest {
             eq(CourseMaterialListener.ARCHIVED_REASON));
   }
 
+  /** Sobre tal como lo publica Cursos (CohortArchivedDispatcher + KafkaEventWire):
+   * producer {@code tema-02-cursos-matricula}, payload {@code CourseCohortArchived}
+   * en snake_case y sin {@code final_state} ni {@code archived_by} (LLM-002). */
+  private String cohortArchivedFromCourses(UUID cohort, String actorField) {
+    return "{\"event_id\":\"" + UUID.randomUUID() + "\","
+        + "\"event_type\":\"COURSE_COHORT_ARCHIVED\","
+        + "\"event_version\":1,"
+        + "\"timestamp\":\"2026-10-31T22:04:15.123456Z\","
+        + "\"producer\":\"tema-02-cursos-matricula\","
+        + "\"payload\":{\"course_cohort_id\":\"" + cohort + "\","
+        + "\"course_base_id\":\"" + UUID.randomUUID() + "\","
+        + actorField
+        + "\"user_ids\":[\"" + UUID.randomUUID() + "\"],"
+        + "\"archived_at\":\"2026-10-31T22:04:15.120034Z\"}}";
+  }
+
+  @Test
+  void theCohortArchivedEventPublishedByCoursesRetiresTheCohortMaterial() {
+    UUID cohort = UUID.randomUUID();
+    UUID actor = UUID.randomUUID();
+    UUID docId = UUID.randomUUID();
+    when(ingestionJobs.cancelOpenForCourse(cohort)).thenReturn(1);
+    when(documents.findNotRetiredByCourse(cohort))
+        .thenReturn(
+            List.of(
+                new RagDocument(
+                    new RagDocument.Identity(docId, cohort, OffsetDateTime.now()),
+                    new RagDocument.Metadata("f", 1, 1, 1, "p"),
+                    new RagDocument.Lifecycle(true))));
+
+    listener.onMessage(
+        cohortArchivedFromCourses(cohort, "\"actor_id\":\"" + actor + "\","),
+        cohort.toString(),
+        headers());
+
+    verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
+    verify(ingestionJobs).cancelOpenForCourse(cohort);
+    verify(versions)
+        .retireAll(
+            argThat(retired -> retired.size() == 1 && retired.get(0).id().equals(docId)),
+            eq(cohort),
+            eq(new RagVersionAuditPort.Actor(actor, "req-1", TRACEPARENT)),
+            eq(CourseMaterialListener.COHORT_ARCHIVED_REASON));
+  }
+
+  @Test
+  void theCohortArchivedEventWithoutActorStillRetiresTheCohortMaterial() {
+    UUID cohort = UUID.randomUUID();
+
+    listener.onMessage(cohortArchivedFromCourses(cohort, ""), cohort.toString(), headers());
+
+    verify(deadLetterPublisher, never()).send(any(), any(), any(), any());
+    verify(ingestionJobs).cancelOpenForCourse(cohort);
+  }
+
+  @Test
+  void theCohortArchivedEventWithAnInvalidActorGoesToDeadLetter() {
+    UUID cohort = UUID.randomUUID();
+
+    listener.onMessage(
+        cohortArchivedFromCourses(cohort, "\"actor_id\":\"no-uuid\","),
+        cohort.toString(),
+        headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenForCourse(any());
+  }
+
+  @Test
+  void theCohortArchivedEventWithoutCohortGoesToDeadLetter() {
+    String body = envelope("COURSE_COHORT_ARCHIVED", "{\"archived_at\":\"2026-10-31T22:04:15Z\"}");
+
+    listener.onMessage(body, "k", headers());
+
+    verify(deadLetterPublisher).send(eq(KafkaTopics.COURSES_EVENTS), any(), any(), any());
+    verify(ingestionJobs, never()).cancelOpenForCourse(any());
+  }
+
   @Test
   void anArchivedCohortWithoutCohortIdOrFinalStateGoesToDeadLetter() {
     String body = envelope("COURSE_ARCHIVED", "{\"final_state\":\"ARCHIVED\"}");
@@ -1036,6 +1123,7 @@ class CourseMaterialListenerTest {
     when(materialIngestion.enqueue(any(), any())).thenReturn(Optional.empty());
     UUID cohort = UUID.randomUUID();
     UUID material = UUID.randomUUID();
+    UUID uploader = UUID.randomUUID();
     String commit = "9c1f2ab7e4d3c8b5a6f7e8d9c0b1a2f3e4d5c6b7";
     String payload =
         "{\"material_id\":\"" + material + "\",\"version\":1,"
@@ -1046,21 +1134,22 @@ class CourseMaterialListenerTest {
             + "\"ref\":\"main\",\"commit_sha\":\"" + commit + "\","
             + "\"path\":\"docs/02-arquitectura\",\"license\":\"CC-BY-4.0\"},"
             + "\"course_cohort_id\":\"" + cohort + "\","
-            + "\"ownership\":{\"uploaded_by\":\"" + UUID.randomUUID() + "\","
+            + "\"ownership\":{\"uploaded_by\":\"" + uploader + "\","
             + "\"owner_service\":\"courses-service\"},"
             + "\"published_at\":\"2026-10-16T18:46:30Z\"}";
 
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().sourceType()).isEqualTo(SourceType.REPOSITORY);
     assertThat(source.getValue().sourceRef()).isEqualTo(commit);
     assertThat(source.getValue().sourcePath()).isEqualTo("docs/02-arquitectura");
     assertThat(source.getValue().license()).isEqualTo("CC-BY-4.0");
     assertThat(source.getValue().fileName()).isEqualTo("Apuntes de Arquitectura");
+    assertThat(source.getValue().uploadedBy()).isEqualTo(uploader);
   }
 
   @Test
@@ -1084,8 +1173,8 @@ class CourseMaterialListenerTest {
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().fileName()).hasSize(255);
   }
@@ -1183,8 +1272,8 @@ class CourseMaterialListenerTest {
     repositoryListener.onMessage(
         envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
 
-    ArgumentCaptor<ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source> source =
-        ArgumentCaptor.forClass(ar.edu.utn.frc.tup.piv.llm.domain.rag.RagIngestionJob.Source.class);
+    ArgumentCaptor<Source> source =
+        ArgumentCaptor.forClass(Source.class);
     verify(materialIngestion).enqueue(eq(cohort), source.capture());
     assertThat(source.getValue().license()).isNull();
     assertThat(source.getValue().url())
@@ -1259,6 +1348,41 @@ class CourseMaterialListenerTest {
   void aiToggleIsIgnoredWithoutReservationOrDeadLetter() {
     listener.onMessage(envelope("COURSE_COHORT_AI_TOGGLED", "{}"), "key", headers());
     verify(consumedEvents, never()).tryReserve(any(), any(), any(), any());
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void publishedEventIsDiscardedWhenOutdatedVersion() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    when(documents.ownedActiveVersion(cohort, materialId.toString())).thenReturn(Optional.of(2));
+
+    // Evento de publicación para versión 1 cuando ya la versión 2 está activa
+    String payload = publishedPayload(cohort, materialId); // versión 1
+    listener.onMessage(envelope("COURSE_MATERIAL_PUBLISHED", payload), cohort.toString(), headers());
+
+    // Se descarta y no se encola
+    verify(materialIngestion, never()).enqueue(any(), any());
+    verifyNoInteractions(deadLetterPublisher);
+  }
+
+  @Test
+  void retiredEventIsDiscardedWhenOutdatedVersion() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    when(documents.ownedActiveVersion(cohort, materialId.toString())).thenReturn(Optional.of(2));
+
+    // Evento desordenado de retiro para versión 1
+    String retiredPayload =
+        "{\"course_cohort_id\":\"" + cohort + "\",\"material_id\":\"" + materialId + "\","
+            + "\"retired_by\":\"" + UUID.randomUUID() + "\",\"version\":1,"
+            + "\"retired_at\":\"2026-10-20T10:00:00Z\"}";
+
+    listener.onMessage(envelope("COURSE_MATERIAL_RETIRED", retiredPayload), cohort.toString(), headers());
+
+    // No debe retirar el material ni ir a DLQ
+    verify(documents, never()).findRetireableByContent(any(), any());
+    verify(versions, never()).retireAll(any(), any(), any(), any());
     verifyNoInteractions(deadLetterPublisher);
   }
 }
