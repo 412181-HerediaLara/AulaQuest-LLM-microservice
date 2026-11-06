@@ -47,7 +47,13 @@ public interface AgentChatPort {
    * @param citations fuentes de la respuesta
    * @param createdAt cuándo se escribió */
   record Message(UUID id, String role, String content, String kind, List<Citation> citations,
-      OffsetDateTime createdAt) {
+      OffsetDateTime createdAt, UUID requestKey) {
+    /** Compatibility constructor for messages without a turn identifier. */
+    public Message(UUID id, String role, String content, String kind, List<Citation> citations,
+        OffsetDateTime createdAt) {
+      this(id, role, content, kind, citations, createdAt, null);
+    }
+
     /** Copia defensiva de las citas. */
     public Message {
       citations = List.copyOf(Objects.requireNonNullElse(citations, List.of()));

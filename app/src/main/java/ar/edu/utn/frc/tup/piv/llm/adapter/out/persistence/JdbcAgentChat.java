@@ -23,7 +23,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class JdbcAgentChat implements AgentChatPort {
   /** Columnas que se leen de un mensaje. */
   private static final String COLUMNS =
-      "id, role, content, reply_kind, citations::text as citations, created_at";
+      "id, role, content, reply_kind, citations::text as citations, created_at, request_key";
   /** Últimos mensajes del alumno en el curso; en un mismo instante, la
    * pregunta antes que la respuesta. */
   private static final String RECENT_SQL = "select " + COLUMNS + " from llm.agent_chat_messages"
@@ -102,7 +102,7 @@ public class JdbcAgentChat implements AgentChatPort {
   private Message message(ResultSet rs) throws SQLException {
     return new Message(rs.getObject("id", UUID.class), rs.getString("role"), rs.getString("content"),
         rs.getString("reply_kind"), citations(rs.getString("citations")),
-        rs.getObject("created_at", OffsetDateTime.class));
+        rs.getObject("created_at", OffsetDateTime.class), rs.getObject("request_key", UUID.class));
   }
 
   private List<Citation> citations(String jsonText) {

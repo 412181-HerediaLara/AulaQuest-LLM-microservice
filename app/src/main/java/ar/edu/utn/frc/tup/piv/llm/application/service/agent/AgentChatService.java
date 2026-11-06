@@ -25,6 +25,8 @@ import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -108,8 +110,9 @@ public class AgentChatService {
   /** @param courseCohortId cohorte
    * @param learnerId alumno
    * @return los últimos mensajes del alumno con el agente en ese curso */
-  public List<AgentChatPort.Message> history(UUID courseCohortId, UUID learnerId) {
-    return chats.recent(courseCohortId, learnerId, HISTORY_LIMIT);
+  public List<AgentChatPort.Message> history(UUID courseCohortId, CallerIdentity student) {
+    var scope = materials.of(courseCohortId, student.delegatedUserId(), student);
+    return visible(chats.recent(courseCohortId, student.delegatedUserId(), HISTORY_LIMIT), scope.documents());
   }
 
   /** @param learnerId alumno
@@ -189,7 +192,7 @@ public class AgentChatService {
       StudentMaterialScope.Scope scope, List<DocumentChunk> evidence, List<DocumentChunk> nearby) {
     boolean supported = !evidence.isEmpty();
     List<DocumentChunk> material = supported ? evidence : nearby.stream().limit(NEARBY_MAX).toList();
-    var background = new MentionContext.Background(null, null, priorMessages(courseCohortId, student));
+    var background = new MentionContext.Background(null, null, priorMessages(courseCohortId, student, scope.documents()));
     String userPrompt = AgentPromptBuilder.chatUserPrompt(material, supported, scope.units(),
         scope.unitOfDocument(), new AgentPromptBuilder.ChatTurn(background, text));
     AgentConversation.Model model = (system, user) -> generate(courseCohortId, student, system, user);
@@ -209,10 +212,18 @@ public class AgentChatService {
     return new Reply(AgentReply.publishable(parsed.kind(), body), parsed.kind(), citations);
   }
 
-  private List<MentionContext.PriorMessage> priorMessages(UUID courseCohortId, CallerIdentity student) {
-    return chats.recent(courseCohortId, student.delegatedUserId(), CONTEXT_MESSAGES).stream()
+  private List<MentionContext.PriorMessage> priorMessages(UUID courseCohortId, CallerIdentity student,
+      Set<UUID> documents) {
+    return visible(chats.recent(courseCohortId, student.delegatedUserId(), CONTEXT_MESSAGES), documents).stream()
         .map(message -> new MentionContext.PriorMessage(message.role(), message.content()))
         .toList();
+  }
+
+  private List<AgentChatPort.Message> visible(List<AgentChatPort.Message> messages, Set<UUID> documents) {
+    Set<UUID> hidden = messages.stream()
+        .filter(message -> message.citations().stream().anyMatch(citation -> !documents.contains(citation.documentId())))
+        .map(AgentChatPort.Message::requestKey).collect(Collectors.toSet());
+    return messages.stream().filter(message -> !hidden.contains(message.requestKey())).toList();
   }
 
   private String generate(UUID courseCohortId, CallerIdentity student, String system, String user) {

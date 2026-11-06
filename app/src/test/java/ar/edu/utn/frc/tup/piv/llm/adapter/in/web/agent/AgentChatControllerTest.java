@@ -76,7 +76,7 @@ class AgentChatControllerTest {
   void theStudentReadsTheChatWithAvailabilityRemainingQuestionsAndHistory() {
     signIn();
     when(chat.remainingQuestions(STUDENT)).thenReturn(29);
-    when(chat.history(COURSE, STUDENT)).thenReturn(List.of(
+    when(chat.history(eq(COURSE), any())).thenReturn(List.of(
         message(AgentChatPort.STUDENT, "¿Qué es una pila?", null),
         message(AgentChatPort.AGENT, "Es LIFO.", "material")));
 

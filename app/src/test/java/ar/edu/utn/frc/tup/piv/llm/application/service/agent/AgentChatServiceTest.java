@@ -250,8 +250,27 @@ class AgentChatServiceTest {
 
   @Test
   void theHistoryReadsTheLastMessagesOfTheStudentInTheCourse() {
-    service.history(COURSE, STUDENT);
+    scope(Set.of());
+    service.history(COURSE, ACTOR);
     verify(chats).recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT);
+  }
+
+  @Test
+  void revokedTurnsAreExcludedFromHistoryAndModelContext() {
+    scope(Set.of());
+    UUID key = UUID.randomUUID();
+    var question = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.STUDENT, "secret question", null,
+        List.of(), OffsetDateTime.now(CLOCK), key);
+    var reply = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, "secret answer", "material",
+        List.of(new AgentChatPort.Citation(DOC, "doc", 1, "secret")), OffsetDateTime.now(CLOCK), key);
+    when(chats.recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT)).thenReturn(List.of(question, reply));
+    when(chats.recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES)).thenReturn(List.of(question, reply));
+    assertThat(service.history(COURSE, ACTOR)).isEmpty();
+    modelSays("[SMALL_TALK] Hola");
+    service.ask(COURSE, ACTOR, "hola", null);
+    ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithSystemKey(any(), anyString(), prompt.capture(), any(), any());
+    assertThat(prompt.getValue()).doesNotContain("secret question", "secret answer");
   }
 
   @Test
