@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.junit.jupiter.api.DisplayName;
 
 class ProviderRuntimePropertiesTest {
@@ -24,5 +27,15 @@ class ProviderRuntimePropertiesTest {
   void customValueIsAccepted() {
     var properties = new ProviderRuntimeProperties(1024);
     assertThat(properties.defaultMaxOutputTokens()).isEqualTo(1024);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0", "-1"})
+  @DisplayName("un tope de tokens menor a 1 impide el arranque")
+  void rejectsNonPositiveMaxOutputTokens(String value) {
+    new ApplicationContextRunner()
+        .withUserConfiguration(ProviderRuntimeConfiguration.class)
+        .withPropertyValues("llm.providers.runtime.default-max-output-tokens=" + value)
+        .run(context -> assertThat(context).hasFailed());
   }
 }
