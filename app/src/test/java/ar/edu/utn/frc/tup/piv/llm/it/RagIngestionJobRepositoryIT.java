@@ -836,4 +836,108 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     assertThat(removal.orTimeout(5, TimeUnit.SECONDS).join()).isEqualTo(1);
     assertThat(repository.isRunning(job.id())).isFalse();
   }
+
+  private RagIngestionJob enqueuedSection() {
+    var source = new RagIngestionJob.Source(
+        "sec-" + UUID.randomUUID(), SourceType.SECTION, null, null, 1,
+        new RagIngestionJob.Correlation("tp-sec", "req-sec"));
+    return repository.enqueue(cohort, source,
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent.of("<p>Contenido</p>", "HTML"))
+        .orElseThrow();
+  }
+
+  @Test
+  void failedSectionWithInlineContentCanBeRetried() {
+    RagIngestionJob job = enqueuedSection();
+    forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now());
+    repository.markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+
+    assertThat(repository.retryFailed(job.id())).isTrue();
+    RagIngestionJob retried = repository.findById(job.id()).orElseThrow();
+    assertThat(retried.state()).isEqualTo(RagJobState.QUEUED);
+    assertThat(retried.inlineContent()).isEqualTo("<p>Contenido</p>");
+  }
+
+  @Test
+  void oldDeferredSectionDoesNotExpireAndCanResume() {
+    RagIngestionJob job = enqueuedSection();
+    forceState(job.id(), RagJobState.RUNNING, 2, OffsetDateTime.now());
+    jdbc.update("update llm.rag_ingestion_jobs set created_at = now() - interval '48 hours' where id = ?",
+        job.id());
+    assertThat(repository.deferNoAi(job.id())).isTrue();
+
+    assertThat(repository.expireDeferred(cohort, 24)).isZero();
+    assertThat(stateOf(job.id())).isEqualTo(RagJobState.DEFERRED_NO_AI);
+    assertThat(repository.resumeDeferred(cohort, 24)).isEqualTo(1);
+    RagIngestionJob resumed = repository.findById(job.id()).orElseThrow();
+    assertThat(resumed.state()).isEqualTo(RagJobState.QUEUED);
+    assertThat(resumed.attempts()).isZero();
+    assertThat(resumed.inlineContent()).isEqualTo("<p>Contenido</p>");
+  }
+
+  @Test
+  void enqueuingAndClaimingSectionPreservesInlineContentAndFormat() {
+    String contentId = "sec-" + UUID.randomUUID();
+    String inlineContent = "<h2>Título</h2><p>Contenido teórico</p>";
+    String inlineFormat = "HTML";
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            contentId,
+            SourceType.SECTION,
+            null,
+            null,
+            1,
+            new RagIngestionJob.Correlation("tp-sec", "req-sec"),
+            null,
+            null,
+            null,
+            "Sección 1",
+            (long) inlineContent.length(),
+            "Unidad 1",
+            "Tema 1",
+            "es",
+            null,
+            null,
+            null,
+            null,
+            UUID.randomUUID());
+
+    Optional<RagIngestionJob> enqueued =
+        repository.enqueue(cohort, source, ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent.of(inlineContent, inlineFormat));
+    assertThat(enqueued).isPresent();
+    assertThat(enqueued.get().inlineContent()).isEqualTo(inlineContent);
+    assertThat(enqueued.get().inlineFormat()).isEqualTo(inlineFormat);
+
+    Optional<RagIngestionJob> claimed = repository.claimNextQueued();
+    assertThat(claimed).isPresent();
+    assertThat(claimed.get().sourceType()).isEqualTo(SourceType.SECTION);
+    assertThat(claimed.get().inlineContent()).isEqualTo(inlineContent);
+    assertThat(claimed.get().inlineFormat()).isEqualTo(inlineFormat);
+  }
+
+
+  @Test
+  void terminalSectionJobsAreNotReportedAsMissingResults() {
+    RagIngestionJob job = enqueuedSection();
+    forceState(job.id(), RagJobState.SUCCEEDED, 1, OffsetDateTime.now().minusMinutes(30));
+
+    var observation =
+        repository.observeMaterialResults(OffsetDateTime.now().minusHours(2), OffsetDateTime.now());
+
+    assertThat(observation.missing()).extracting(RagIngestionJob::id).doesNotContain(job.id());
+  }
+
+  @Test
+  void retiringAMaterialPurgesTheInlineTextOfItsFailedSection() {
+    RagIngestionJob job = enqueuedSection();
+    forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now());
+    repository.markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+    assertThat(repository.findById(job.id()).orElseThrow().inlineContent()).isNotNull();
+
+    repository.cancelOpenFor(job.courseCohortId(), job.contentId());
+
+    assertThat(repository.findById(job.id()).orElseThrow().inlineContent()).isNull();
+    assertThat(stateOf(job.id())).isEqualTo(RagJobState.FAILED);
+    assertThat(repository.retryFailed(job.id())).isFalse();
+  }
 }
