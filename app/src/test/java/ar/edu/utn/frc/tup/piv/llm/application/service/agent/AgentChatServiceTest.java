@@ -64,15 +64,15 @@ class AgentChatServiceTest {
     when(chats.recent(any(), any(), anyInt())).thenReturn(List.of());
     when(chats.save(any(), any(), any())).thenAnswer(call -> saved(call.getArgument(2)));
     service = new AgentChatService(materials, ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK), 1000L, null);
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, null), 1000L);
   }
 
   private static AgentChatPort.Turn saved(AgentChatPort.NewTurn turn) {
     return new AgentChatPort.Turn(
-        new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.STUDENT, turn.question(), null, List.of(),
-            turn.askedAt()),
+        new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.STUDENT, turn.question(), new AgentChatPort.MessageDetails(null, List.of()),
+            turn.askedAt(), null),
         new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, turn.answer().text(),
-            turn.answer().kind(), turn.answer().citations(), turn.answer().at()));
+            new AgentChatPort.MessageDetails(turn.answer().kind(), turn.answer().citations()), turn.answer().at(), null));
   }
 
   private static DocumentChunk chunk(String text) {
@@ -149,10 +149,10 @@ class AgentChatServiceTest {
         List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 2), true,
         List.of(chunk("Una cola es FIFO."))));
     when(chats.recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES)).thenReturn(List.of(
-        new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.STUDENT, "¿Qué es una pila?", null, List.of(),
-            OffsetDateTime.now(CLOCK)),
-        new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, "Es LIFO.", "material", List.of(),
-            OffsetDateTime.now(CLOCK))));
+        new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.STUDENT, "¿Qué es una pila?", new AgentChatPort.MessageDetails(null, List.of()),
+            OffsetDateTime.now(CLOCK), null),
+        new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, "Es LIFO.", new AgentChatPort.MessageDetails("material", List.of()),
+            OffsetDateTime.now(CLOCK), null)));
     modelSays("[MATERIAL] Una cola atiende primero al que llegó primero.");
 
     var turn = service.ask(COURSE, ACTOR, "¿Y una cola?", null);
@@ -240,8 +240,8 @@ class AgentChatServiceTest {
   void theConfiguredAgentModelIsUsedAndANullResultCountsAsEmpty() {
     scope(Set.of());
     service = new AgentChatService(materials, ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK),
-        1000L, course -> ModelFunction.AGENT);
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, course -> ModelFunction.AGENT),
+        1000L);
     when(models.invokeWithSystemKey(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(null);
 
@@ -259,10 +259,10 @@ class AgentChatServiceTest {
   void revokedTurnsAreExcludedFromHistoryAndModelContext() {
     scope(Set.of());
     UUID key = UUID.randomUUID();
-    var question = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.STUDENT, "secret question", null,
-        List.of(), OffsetDateTime.now(CLOCK), key);
-    var reply = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, "secret answer", "material",
-        List.of(new AgentChatPort.Citation(DOC, "doc", 1, "secret")), OffsetDateTime.now(CLOCK), key);
+    var question = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.STUDENT, "secret question",
+        new AgentChatPort.MessageDetails(null, List.of()), OffsetDateTime.now(CLOCK), key);
+    var reply = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, "secret answer",
+        new AgentChatPort.MessageDetails("material", List.of(new AgentChatPort.Citation(DOC, "doc", 1, "secret"))), OffsetDateTime.now(CLOCK), key);
     when(chats.recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT)).thenReturn(List.of(question, reply));
     when(chats.recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES)).thenReturn(List.of(question, reply));
     assertThat(service.history(COURSE, ACTOR)).isEmpty();

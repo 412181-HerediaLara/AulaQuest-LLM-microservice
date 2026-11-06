@@ -69,7 +69,7 @@ class AgentChatControllerTest {
   private static AgentChatPort.Message message(String role, String text, String kind) {
     var citations = kind == null ? List.<AgentChatPort.Citation>of()
         : List.of(new AgentChatPort.Citation(UUID.randomUUID(), "Apunte.pdf", 2, "extracto"));
-    return new AgentChatPort.Message(UUID.randomUUID(), role, text, kind, citations, AT);
+    return new AgentChatPort.Message(UUID.randomUUID(), role, text, new AgentChatPort.MessageDetails(kind, citations), AT, null);
   }
 
   @Test

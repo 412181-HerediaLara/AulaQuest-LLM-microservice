@@ -81,22 +81,21 @@ public class AgentChatService {
    * @param budget cobro de créditos del alumno, si el curso lo activa
    * @param guardrail validación de la pregunta antes del RAG, o {@code null}
    * @param metrics métricas de las citas
-   * @param clock reloj de los mensajes */
+   * @param clock reloj de los mensajes
+   * @param selection model selection */
   public record Limits(QuotaRegistry quota, MultidomainBudgetGate budget, RagQueryGuardrail guardrail,
-      AgentMentionMetrics metrics, Clock clock) { }
+      AgentMentionMetrics metrics, Clock clock, AgentModelSelection selection) { }
 
   /** @param materialsParam material disponible del alumno
    * @param ragContextParam recuperación con la SupportPolicy
    * @param modelsParam invocación al modelo
    * @param chatsParam historial del chat
    * @param limitsParam cuota, créditos, guardarraíles y reloj
-   * @param modelTimeoutMs plazo de cada llamada al modelo
-   * @param selection model selection */
+   * @param modelTimeoutMs plazo de cada llamada al modelo */
   @Autowired
   public AgentChatService(StudentMaterialScope materialsParam, TutorRagContextPort ragContextParam,
       ModelInvocationService modelsParam, AgentChatPort chatsParam, Limits limitsParam,
-      @Value("${llm.agent.chat.invocation-timeout-ms:20000}") long modelTimeoutMs,
-      AgentModelSelection selection) {
+      @Value("${llm.agent.chat.invocation-timeout-ms:20000}") long modelTimeoutMs) {
     this.materials = materialsParam;
     this.ragContext = ragContextParam;
     this.models = modelsParam;
@@ -104,7 +103,7 @@ public class AgentChatService {
     this.limits = limitsParam;
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
     this.clock = limitsParam.clock();
-    this.modelSelection = selection != null ? selection : course -> ModelFunction.TUTOR;
+    this.modelSelection = limitsParam.selection() != null ? limitsParam.selection() : course -> ModelFunction.TUTOR;
   }
 
   /** @param courseCohortId cohorte

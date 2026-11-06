@@ -40,30 +40,31 @@ public interface AgentChatPort {
    * @param excerpt extracto citado */
   record Citation(UUID documentId, String documentName, int pageNumber, String excerpt) { }
 
-  /** @param id mensaje
-   * @param role {@link #STUDENT} o {@link #AGENT}
-   * @param content texto
-   * @param kind de dónde sale la respuesta; {@code null} en una pregunta
-   * @param citations fuentes de la respuesta
-   * @param createdAt cuándo se escribió
+  /** @param kind reply kind
+   * @param citations supporting citations */
+  record MessageDetails(String kind, List<Citation> citations) {
+    /** Defensive copy. */
+    public MessageDetails {
+      citations = List.copyOf(Objects.requireNonNullElse(citations, List.of()));
+    }
+  }
+
+  /** @param id message identifier
+   * @param role message role
+   * @param content message content
+   * @param details reply details
+   * @param createdAt creation time
    * @param requestKey turn identifier */
-  record Message(UUID id, String role, String content, String kind, List<Citation> citations,
+  record Message(UUID id, String role, String content, MessageDetails details,
       OffsetDateTime createdAt, UUID requestKey) {
-    /** Compatibility constructor for messages without a turn identifier.
-     * @param idParam message id
-     * @param roleParam message role
-     * @param contentParam message content
-     * @param kindParam reply kind
-     * @param citationsParam citations
-     * @param createdAtParam creation time */
-    public Message(UUID idParam, String roleParam, String contentParam, String kindParam,
-        List<Citation> citationsParam, OffsetDateTime createdAtParam) {
-      this(idParam, roleParam, contentParam, kindParam, citationsParam, createdAtParam, null);
+    /** @return reply kind */
+    public String kind() {
+      return details.kind();
     }
 
-    /** Copia defensiva de las citas. */
-    public Message {
-      citations = List.copyOf(Objects.requireNonNullElse(citations, List.of()));
+    /** @return supporting citations */
+    public List<Citation> citations() {
+      return details.citations();
     }
   }
 

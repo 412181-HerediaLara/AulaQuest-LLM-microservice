@@ -101,7 +101,7 @@ public class JdbcAgentChat implements AgentChatPort {
 
   private Message message(ResultSet rs) throws SQLException {
     return new Message(rs.getObject("id", UUID.class), rs.getString("role"), rs.getString("content"),
-        rs.getString("reply_kind"), citations(rs.getString("citations")),
+        new MessageDetails(rs.getString("reply_kind"), citations(rs.getString("citations"))),
         rs.getObject("created_at", OffsetDateTime.class), rs.getObject("request_key", UUID.class));
   }
 
