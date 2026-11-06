@@ -38,6 +38,11 @@ class ControllersFastCoverageTest {
         ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService admin) {
       return new ProviderCredentialController.ProviderStack(repository, credentials, registry, gateway, admin);
     }
+
+    @Bean
+    ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScopeContext() {
+      return new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
+    }
   }
 
   @Autowired private MockMvc mockMvc;

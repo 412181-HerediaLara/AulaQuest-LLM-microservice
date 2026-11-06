@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
@@ -125,6 +126,9 @@ public class ProviderCredentialController {
   /** Usos, modelos y baja de proveedores (ADR-027). */
   private final ProviderCredentialAdminService adminService;
 
+  /** Organización del llamador, que no cruza sola al hilo del chat en streaming. */
+  private final OrganizationScopeContext organizations;
+
   /** @param repository credenciales y modelos desplegados por proveedor.
    * @param credentials alta de credenciales con la key en el Vault.
    * @param registry catálogo de adaptadores de proveedor instalados.
@@ -142,13 +146,30 @@ public class ProviderCredentialController {
    * @param eventsParam difusión SSE de cambios de modelo activo.
    * @param executorParam ejecutor de gateway
    * @param fundsParam saldo aproximado de cada key */
-  @org.springframework.beans.factory.annotation.Autowired
   public ProviderCredentialController(
       ProviderStack providers,
       GoldenSetAuthorization authorizationParam,
       EvaluatorModelEvents eventsParam,
       GatewayExecutor executorParam,
       AiCredentialFundsService fundsParam) {
+    this(providers, authorizationParam, eventsParam, executorParam, fundsParam, new OrganizationScopeContext());
+  }
+
+  /** @param providers colaboradores de infraestructura de proveedores.
+   * @param authorizationParam resolución de identidad del llamador.
+   * @param eventsParam difusión SSE de cambios de modelo activo.
+   * @param executorParam ejecutor de gateway
+   * @param fundsParam saldo aproximado de cada key
+   * @param organizationsParam organización del llamador */
+  @org.springframework.beans.factory.annotation.Autowired
+  public ProviderCredentialController(
+      ProviderStack providers,
+      GoldenSetAuthorization authorizationParam,
+      EvaluatorModelEvents eventsParam,
+      GatewayExecutor executorParam,
+      AiCredentialFundsService fundsParam,
+      OrganizationScopeContext organizationsParam) {
+    this.organizations = organizationsParam;
     this.repository = providers.repository();
     this.executor = executorParam;
     this.credentialService = providers.credentials();
@@ -494,7 +515,12 @@ public class ProviderCredentialController {
           streamChat(id, deployment, request, emitter);
           return null;
         });
-    Thread.ofVirtual().start(contextual::get);
+    UUID organization = organizations.organizationId().orElse(null);
+    Thread.ofVirtual().start(() -> {
+      try (var ignored = organization == null ? null : organizations.bindOrganization(organization)) {
+        contextual.get();
+      }
+    });
     return emitter;
   }
 

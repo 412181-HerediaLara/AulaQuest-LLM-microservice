@@ -398,6 +398,29 @@ class GatewayPhysicalAccountingIT {
 
 
   @Test
+  void theCallerOrganizationReachesTheRowAlthoughTheWorkerHasNoContext() {
+    UUID organization = UUID.randomUUID();
+    var organizations = new OrganizationScopeContext();
+    var observer = new GatewayPhysicalAccounting(ledger, new AiModelPriceRepository(jdbc),
+        new EconomicTelemetry(new SimpleMeterRegistry()), true, ignored -> CourseAiMode.AI_ENABLED, null);
+    org.springframework.test.util.ReflectionTestUtils.setField(observer, "organizations", organizations);
+    executor = new GatewayExecutor(new GatewayProperties(), new GatewayBudget(), usage, observer);
+    var seenByWorker = new AtomicReference<java.util.Optional<UUID>>();
+    when(provider.invoke(any(), any())).thenAnswer(invocation -> {
+      seenByWorker.set(organizations.organizationId());
+      return new ProviderReply("respuesta", 7, 3, "fp");
+    });
+
+    try (var ignored = organizations.bindOrganization(organization)) {
+      AiCallScope.with(new AiCallAttribution(AiCallDomain.PLATFORM, null, null),
+          () -> run(Duration.ofSeconds(5), result -> { }));
+    }
+
+    assertEquals(java.util.Optional.empty(), seenByWorker.get());
+    assertEquals(organization, row().get("organization_id"));
+  }
+
+  @Test
   void tutorTimedWorkerRetainsCourseAttributionAndStreamingIdentity() {
     credential = credential(course);
     when(provider.stream(any(), any(), any())).thenAnswer(invocation -> {

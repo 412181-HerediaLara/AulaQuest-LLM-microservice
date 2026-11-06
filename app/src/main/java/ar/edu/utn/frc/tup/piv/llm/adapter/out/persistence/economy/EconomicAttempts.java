@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiCallLogRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Attempt;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicClaim;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
@@ -26,12 +27,13 @@ final class EconomicAttempts {
          input_tokens, output_tokens, cost_usd, latency_ms, outcome, attempts, request_id, traceparent,
          economic_operation_id, gateway_operation_id, dispatch_deadline, attempt_sequence, deployment_id,
          attempt_state, usage_quality, cost_quality, credential_id, credential_scope,
-         price_input_per_1k, price_output_per_1k, price_source, price_effective_from, course_ai_enabled)
+         price_input_per_1k, price_output_per_1k, price_source, price_effective_from, course_ai_enabled,
+         organization_id)
       values (:id, clock_timestamp(), :function, :provider, :model, :domain, :course, :user,
          null, null, null, 0, 'UNKNOWN', 1, :request, :trace, :logical, :operation, :deadline, :sequence, :deployment,
          'AUTHORIZED', 'UNKNOWN', 'UNKNOWN', :credential, cast(:scope as llm.provider_credential_scope),
-         :priceIn, :priceOut, :priceSource, :priceFrom, :courseAi)
-      """;
+         :priceIn, :priceOut, :priceSource, :priceFrom, :courseAi, %s)
+      """.formatted(AiCallLogRepository.ORGANIZATION_OF_CALL.formatted(":course", ":credential", ":organization"));
   /** Acceso JDBC transaccional. */
   private final JdbcTemplate jdbc;
   /** Primitivas de auditoría y reloj. */
@@ -93,7 +95,8 @@ final class EconomicAttempts {
         .addValue("priceOut", price == null ? null : price.outputPerThousandUsd())
         .addValue("priceSource", price == null ? null : price.source())
         .addValue("priceFrom", price == null ? null : Timestamp.from(price.effectiveFrom()))
-        .addValue("courseAi", attempt.courseAiEnabled());
+        .addValue("courseAi", attempt.courseAiEnabled())
+        .addValue("organization", request.organizationId());
     new NamedParameterJdbcTemplate(jdbc).update(INSERT_SQL, params);
   }
 

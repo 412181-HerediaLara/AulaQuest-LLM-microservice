@@ -146,6 +146,17 @@ class ProviderChatIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void streamingChatIsRecordedWithTheCallerOrganizationAlthoughItRunsOnAnotherThread() throws Exception {
+    jdbc.update("delete from llm.ai_call_log where model = 'modelo-local'");
+
+    assertThat(streamed("hola")).contains("event:done");
+
+    assertThat(jdbc.queryForObject(
+            "select organization_id from llm.ai_call_log where model = 'modelo-local'", UUID.class))
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
+  }
+
+  @Test
   void streamingChatReportsProviderFailuresAsErrorEvents() throws Exception {
     assertThat(streamed("caido")).contains("event:error");
   }
