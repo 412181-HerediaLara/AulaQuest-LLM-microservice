@@ -85,11 +85,11 @@ class NotificationKafkaConfigurationTest {
     DefaultErrorHandler handler = NotificationKafkaConfiguration.errorHandler(deadLetter, 5000L, 50L);
     String body = "{\"event_id\":\"e1\",\"event_type\":\"EVALUATOR_UNAVAILABLE\"}";
     ConsumerRecord<String, String> record =
-        new ConsumerRecord<>("evaluation-events", 0, 0L, "cohort-key", body);
+        new ConsumerRecord<>("llm.events", 0, 0L, "cohort-key", body);
 
     handler.handleOne(new PermanentNotificationException("RECIPIENT_INVALID"), record, null, null);
 
-    verify(deadLetter).send("evaluation-events", "cohort-key", body, "RECIPIENT_INVALID");
+    verify(deadLetter).send("llm.events", "cohort-key", body, "RECIPIENT_INVALID");
   }
 
   @Test

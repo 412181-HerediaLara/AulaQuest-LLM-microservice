@@ -10,6 +10,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
@@ -87,6 +89,20 @@ class CalibrationRunServiceCoverageTest {
         course, rubric, golden, deployment, key, actor)))
         .isInstanceOf(CalibrationRunService.IncompleteGoldenSetException.class)
         .hasMessageContaining("referencias humanas completas");
+  }
+
+  @Test
+  void rejectsAGoldenSetWithFewerCasesThanTheMinimum() {
+    UUID course = UUID.randomUUID(), rubric = UUID.randomUUID(), golden = UUID.randomUUID();
+    UUID deployment = UUID.randomUUID(), key = UUID.randomUUID();
+    when(goldenSets.countCases(golden)).thenReturn(2);
+    var actor = new CallerIdentity("courses-service", UUID.randomUUID(), "req-1", "trace-1");
+
+    assertThatThrownBy(() -> service.enqueue(new CalibrationRunService.EnqueueRequest(
+        course, rubric, golden, deployment, key, actor)))
+        .isInstanceOf(CodedException.class)
+        .satisfies(error -> assertThat(((CodedException) error).code())
+            .isEqualTo(CatalogCodes.LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL));
   }
 
   @Test

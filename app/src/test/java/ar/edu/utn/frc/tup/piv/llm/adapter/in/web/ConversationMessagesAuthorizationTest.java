@@ -3,13 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ConversationService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
@@ -20,6 +22,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
@@ -85,29 +88,20 @@ class ConversationMessagesAuthorizationTest {
         "ROLE_PROFESSOR");
   }
 
-  // --- Rama docente (servicio que delega a un docente con cursos asignados) ---
+  // --- Rama docente: el acceso lo decide Cursos en el servicio (LLM-003) ---
 
   @Test
-  void teacher_withAssignedCourses_getsFullMessagesScopedToThoseCourses() {
+  void teacher_readsAsTheDelegatedTeacherAndTheCourseHeaderIsNotPassedOn() {
     authenticateTeacherService(courseId.toString());
-    when(service.messages(conversationId, null, Set.of(courseId.toString()), true))
+    when(service.messages(eq(conversationId), isNull(), any(CallerIdentity.class)))
         .thenReturn(messages);
 
     var result = controller.messages(conversationId, null);
 
     assertThat(result).hasSize(1);
-    verify(service).messages(conversationId, null, Set.of(courseId.toString()), true);
-  }
-
-  @Test
-  void teacher_withoutAssignedCourses_readsWithAnEmptyCourseScope() {
-    authenticateTeacherService();
-    when(service.messages(conversationId, null, Set.of(), true)).thenReturn(List.of());
-
-    var result = controller.messages(conversationId, null);
-
-    assertThat(result).isEmpty();
-    verify(service).messages(conversationId, null, Set.of(), true);
+    ArgumentCaptor<CallerIdentity> teacherCaptor = ArgumentCaptor.forClass(CallerIdentity.class);
+    verify(service).messages(eq(conversationId), isNull(), teacherCaptor.capture());
+    assertThat(teacherCaptor.getValue().delegatedUserId()).isEqualTo(teacher);
   }
 
   @Test
@@ -120,19 +114,21 @@ class ConversationMessagesAuthorizationTest {
 
     assertThatThrownBy(() -> controller.messages(conversationId, null))
         .isInstanceOf(CodedException.class);
-    verify(service, never()).messages(any(), any(), any(), anyBoolean());
+    verify(service, never()).messages(any(), any(), any());
   }
 
   @Test
-  void teacher_asksForOneLearner_getsThatLearnerWithTheCourseScope() {
+  void teacher_asksForOneLearner_readsAsTheDelegatedTeacher() {
     authenticateTeacherService(courseId.toString());
-    when(service.messages(conversationId, teacher, Set.of(courseId.toString()), true))
+    when(service.messages(eq(conversationId), eq(teacher), any(CallerIdentity.class)))
         .thenReturn(messages);
 
     var result = controller.messages(conversationId, teacher);
 
     assertThat(result).hasSize(1);
-    verify(service).messages(conversationId, teacher, Set.of(courseId.toString()), true);
+    ArgumentCaptor<CallerIdentity> teacherCaptor = ArgumentCaptor.forClass(CallerIdentity.class);
+    verify(service).messages(eq(conversationId), eq(teacher), teacherCaptor.capture());
+    assertThat(teacherCaptor.getValue().delegatedUserId()).isEqualTo(teacher);
   }
 
   // --- Rama alumno de servicio confiable ---
@@ -146,7 +142,7 @@ class ConversationMessagesAuthorizationTest {
 
     assertThat(result).hasSize(1);
     assertThat(result.get(0).contenido()).isEqualTo("hola");
-    verify(service, never()).messages(any(), any(), any(), anyBoolean());
+    verify(service, never()).messages(any(), any(), any());
   }
 
   @Test

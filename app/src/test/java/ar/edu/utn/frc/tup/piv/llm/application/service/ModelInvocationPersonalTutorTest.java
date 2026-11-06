@@ -242,6 +242,23 @@ class ModelInvocationPersonalTutorTest {
     verify(adapter, never()).invoke(callFor(PERSONAL_MODEL));
   }
 
+  // El chat 1 a 1 del agente va siempre con la key del sistema, aunque el
+  // curso tenga activas la key del agente y la del tutor.
+  @Test
+  void theAgentChatUsesTheSystemChainEvenWithTeacherKeysActive() {
+    when(personalKeys.tutor(any())).thenReturn(Optional.of(candidate("openai-compatible", "tutor-key-model")));
+    when(personalKeys.resolve(eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(personal));
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenReturn(answer());
+
+    var result = AiCallScope.with(new AiCallAttribution(AiCallDomain.AGENT, COURSE, UUID.randomUUID()),
+        () -> service.invokeWithSystemKey(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(2), null));
+
+    assertThat(result.text()).isEqualTo("respuesta");
+    verify(adapter).invoke(callFor(SYSTEM_MODEL));
+    verify(adapter, never()).invoke(callFor(PERSONAL_MODEL));
+    verify(adapter, never()).invoke(callFor("tutor-key-model"));
+  }
+
   private ModelInvocationResult invoke(AiCallDomain domain) {
     return AiCallScope.with(new AiCallAttribution(domain, COURSE, UUID.randomUUID()),
         () -> service.invoke(ModelFunction.TUTOR, "system", "pregunta", Duration.ofSeconds(2)));

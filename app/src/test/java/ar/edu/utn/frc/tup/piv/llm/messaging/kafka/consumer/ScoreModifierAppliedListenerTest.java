@@ -40,7 +40,7 @@ class ScoreModifierAppliedListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(ScoreModifierAppliedListener.EVENT_JSON_INVALID),
             eq("{ roto"));
@@ -56,7 +56,7 @@ class ScoreModifierAppliedListenerTest {
 
     verify(deadLetter)
         .deadLetter(
-            eq(KafkaTopics.EVALUATION_EVENTS),
+            eq(KafkaTopics.LLM_EVENTS),
             eq("key"),
             eq(ScoreModifierAppliedListener.EVENT_ID_INVALID),
             eq(envelope));
@@ -68,9 +68,7 @@ class ScoreModifierAppliedListenerTest {
         new ScoreModifierAppliedListener(true, deadLetter, mapper);
 
     listener.onMessage(
-        "{\"event_id\":\""
-            + UUID.randomUUID()
-            + "\",\"event_type\":\"SCORE_CALCULATED\",\"payload\":{}}",
+        "{\"event_id\":\"invalid\",\"event_type\":\"SCORE_CALCULATED\",\"payload\":{}}",
         "key");
 
     verify(deadLetter, never()).deadLetter(anyString(), any(), anyString(), anyString());

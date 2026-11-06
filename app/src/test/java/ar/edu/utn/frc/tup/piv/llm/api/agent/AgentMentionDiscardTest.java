@@ -66,7 +66,7 @@ class AgentMentionDiscardTest {
   @DisplayName("Un curso sin el agente habilitado: 204, contador y sin fila")
   void courseDisabledIsCountedButNotLogged() {
     UUID cohort = UUID.randomUUID();
-    when(enablement.isEnabled(cohort)).thenReturn(false);
+    when(enablement.mentionsEnabled(cohort)).thenReturn(false);
 
     var response = controller.handleMention(request(cohort, "student"));
 

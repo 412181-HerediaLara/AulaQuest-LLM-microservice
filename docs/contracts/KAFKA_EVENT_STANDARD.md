@@ -80,7 +80,11 @@ Tópicos que usa `llm-service`:
 | `llm.events` | `SCORE_CALCULATED`, `SCORE_DEFERRED` | `llm-service` | practice-service (Tema 05) | 🔴 ídem |
 | `llm.events` | `MESSAGE_UNBLOCKED` | `llm-service` | chat / notifications | 🔴 ídem |
 | `llm.events` | `CALIBRATION_*`, `JAILBREAK_INCIDENT_DETECTED` (propuestos) | `llm-service` | cursos, admin | 🔴 ídem |
-| `courses.events` | `COURSE_ARCHIVED` (propuesto) | courses-service (Tema 02) | `llm-service` | ✅ existe |
+| `courses.events` | `COURSE_MATERIAL_PUBLISHED`, `COURSE_MATERIAL_RETIRED` | courses-service (Tema 02) | `llm-service` | ✅ existe |
+| `courses.events` | `COURSE_COHORT_ARCHIVED` (`COURSE_ARCHIVED` se sigue aceptando como legado) | courses-service (Tema 02) | `llm-service` | ✅ existe |
+| `llm.events` | `VERIFICATION_RESULT` | `llm-service` | sin consumidor en este repositorio | ✅ existe |
+| `llm.events` | `MATERIAL_INDEXED`, `MATERIAL_INDEXING_FAILED` | `llm-service` | courses-service (Tema 02) | ✅ existe |
+| `llm.events` | `EVALUATOR_UNAVAILABLE`, `EVALUATOR_RECOVERED`, `SCORE_DEFERRED_RETRY_EXHAUSTED`, `SCORE_CALCULATED`, `SCORE_MODIFIER_APPLIED`, `SKILL_INCIDENT_OPENED` | `llm-service` (los dos últimos sin productor todavía) | `llm-service` (avisos, un grupo por consumidor, `auto.offset.reset=latest`) | ✅ existe |
 | `courses.events` | `COURSE_COHORT_AI_TOGGLED` (propuesto) | courses-service (Tema 02) | `llm-service` | ✅ existe |
 | `administration.events` | `MODEL_CHANGED` (propuesto) | backoffice (Tema 12) | `llm-service` | ✅ existe |
 

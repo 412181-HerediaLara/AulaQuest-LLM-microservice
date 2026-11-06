@@ -69,4 +69,13 @@ class AgentEnablementServiceTest {
     assertThat(service.isEnabled(OTHER)).isFalse();
     assertThat(service.isEnabled(null)).isFalse();
   }
+
+  @Test
+  @DisplayName("Chat 1 a 1: con las menciones apagadas el agente no atiende el canal ni los foros")
+  void mentionsFollowTheSwitchAndTheCourse() {
+    assertThat(new AgentEnablementService(course -> false, "all", false).mentionsEnabled(OTHER)).isFalse();
+    assertThat(new AgentEnablementService(course -> false, "all", true).mentionsEnabled(OTHER)).isTrue();
+    assertThat(new AgentEnablementService(course -> false, "per-course", true).mentionsEnabled(OTHER)).isFalse();
+    assertThat(new AgentEnablementService(course -> false, "all", false).isEnabled(OTHER)).isTrue();
+  }
 }

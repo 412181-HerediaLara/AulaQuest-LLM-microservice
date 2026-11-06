@@ -28,9 +28,6 @@ public final class KafkaTopics {
    * ({@code PARAMETER_DEFINITION_CREATED}, {@code GLOBAL_CONFIGURATION_CHANGED}). */
   public static final String ADMINISTRATION_EVENTS = "administration.events";
 
-  /** Tópico de eventos de evaluación usado por listeners y workers de resiliencia F5. */
-  public static final String EVALUATION_EVENTS = "evaluation-events";
-
   /** Evento publicado al agotarse reintentos de evaluación diferida
    * (D-117, D-119). */
   public static final String SCORE_DEFERRED_RETRY_EXHAUSTED = "SCORE_DEFERRED_RETRY_EXHAUSTED";

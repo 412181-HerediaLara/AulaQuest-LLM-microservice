@@ -186,6 +186,10 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     OUTPUT_TRUNCATED,
     /** El proveedor rechazó el pedido. */
     PROVIDER_ERROR,
+    /** The request does not fit the assigned deployment (provider HTTP 413,
+     * context-length code, or the pre-call {@code max_request_tokens} guard).
+     * Terminal: resending the same bytes to the same deployment fails again. */
+    REQUEST_TOO_LARGE,
     /** El modelo no está disponible. */
     MODEL_UNAVAILABLE,
     /** Falla interna sin salida utilizable. */
@@ -197,6 +201,7 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
         case SCHEMA_INVALID -> "La salida no cumple el esquema acordado.";
         case OUTPUT_TRUNCATED -> "La salida se cortó por el límite de tokens.";
         case PROVIDER_ERROR -> "El proveedor rechazó el pedido.";
+        case REQUEST_TOO_LARGE -> "El pedido supera el tamaño que admite el modelo asignado.";
         case MODEL_UNAVAILABLE -> "El modelo no está disponible.";
         case INTERNAL_ERROR -> "Falla interna sin salida utilizable.";
       };

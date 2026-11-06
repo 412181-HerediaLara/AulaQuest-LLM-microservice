@@ -38,8 +38,8 @@ qué está verificado en vivo) vive en la documentación enlazada.
 ## Con quién se integra
 
 Todo el tráfico HTTP entra por el API Gateway de la plataforma bajo `/api/llm/**`; los eventos
-viajan por el Kafka de la plataforma (`courses.events`, `evaluation-events`, `chat.events` y
-`llm.events`, donde publicamos puntajes y resultados).
+viajan por el Kafka de la plataforma (`courses.events`, `chat.events` y `llm.events`, donde
+publicamos puntajes y resultados y de donde leen nuestros consumidores de notificaciones).
 
 | Equipo | Para qué | Contrato |
 |---|---|---|

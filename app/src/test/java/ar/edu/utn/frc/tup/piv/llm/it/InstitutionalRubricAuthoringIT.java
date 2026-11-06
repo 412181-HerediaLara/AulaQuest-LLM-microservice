@@ -289,6 +289,38 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aNextVersionSkipsNumbersAlreadyTakenWhenTheFamilyCounterIsStale() throws Exception {
+    UUID base = UUID.fromString(publish(unique("Contador")).path("rubric_version_id").asText());
+    // Production rows can carry a counter behind the versions that exist: the legacy
+    // next-version editor created version 2 without advancing next_version.
+    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, created_by_user_id)"
+            + " select ?, family_id, 2, name, created_by_user_id from llm.rubric_version_v2 where id = ?",
+        UUID.randomUUID(), base);
+    assertThat(jdbc.queryForObject("select f.next_version from llm.rubric_families f"
+        + " join llm.rubric_version_v2 v on v.family_id = f.id where v.id = ?", Integer.class, base))
+        .isEqualTo(2);
+
+    var next = body(confirm(UUID.randomUUID().toString(), manual(null, base, BundleFixtures.bundle(3)))
+        .andExpect(status().isCreated()));
+
+    UUID created = UUID.fromString(next.path("rubric_version_id").asText());
+    assertThat(jdbc.queryForObject("select version_no from llm.rubric_version_v2 where id = ?",
+        Integer.class, created)).isEqualTo(3);
+  }
+
+  @Test
+  void theLegacyNextVersionEditorAdvancesTheFamilyCounter() throws Exception {
+    UUID base = UUID.fromString(publish(unique("Siguiente")).path("rubric_version_id").asText());
+
+    var created = body(mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + base + "/next-version")))
+        .andExpect(status().isCreated()));
+
+    assertThat(jdbc.queryForObject("select f.next_version from llm.rubric_families f"
+        + " join llm.rubric_version_v2 v on v.family_id = f.id where v.id = ?", Integer.class,
+        UUID.fromString(created.path("id").asText()))).isEqualTo(3);
+  }
+
+  @Test
   void newCasesRecalibrateOnlyTheTemplateOfTheCurrentProfile() throws Exception {
     UUID first = UUID.fromString(publish(unique("Vieja")).path("rubric_version_id").asText());
     var second = body(confirm(UUID.randomUUID().toString(), manual(null, first, BundleFixtures.bundle(3)))

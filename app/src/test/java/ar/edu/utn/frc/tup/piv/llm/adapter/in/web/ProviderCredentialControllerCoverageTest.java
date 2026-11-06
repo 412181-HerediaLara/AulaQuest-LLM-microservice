@@ -39,6 +39,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
@@ -102,6 +103,7 @@ class ProviderCredentialControllerCoverageTest {
                   registry,
                   gateway,
                   adminService),
+              new ProviderRuntimeProperties(512),
               auth,
               events,
               ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.disabled(),
@@ -401,6 +403,7 @@ class ProviderCredentialControllerCoverageTest {
                 h.registry(),
                 h.gateway(),
                 h.adminService()),
+            new ProviderRuntimeProperties(512),
             h.auth(),
             h.events(),
             executor,

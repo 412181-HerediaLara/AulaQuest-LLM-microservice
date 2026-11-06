@@ -49,18 +49,29 @@ final class AgentReply {
    * @param text la respuesta sin etiquetas */
   record Parsed(Kind kind, String text) { }
 
-  // Sin etiqueta, la respuesta sale del material si el material la respalda y
-  // si no es un tema del curso: el aviso sobra en una charla, pero nunca falta
-  // en una respuesta sin fuente. Por lo mismo, un [MATERIAL] sin respaldo se
-  // publica como tema del curso.
   /** @param reply texto del modelo, puede ser {@code null}
    * @param supported si el material recuperado respalda la mención
    * @return el tipo y la respuesta sin etiquetas */
   static Parsed parse(String reply, boolean supported) {
+    return parse(reply, supported, supported);
+  }
+
+  // Sin etiqueta, la respuesta sale del material si el material la respalda y
+  // si no es un tema del curso: el aviso sobra en una charla, pero nunca falta
+  // en una respuesta sin fuente. Un [MATERIAL] explícito vale con cualquier
+  // material que haya leído el modelo, aunque no llegue al umbral, porque
+  // lleva las citas de ese material; sin material se publica como tema del
+  // curso.
+  /** @param reply texto del modelo, puede ser {@code null}
+   * @param supported si el material recuperado respalda la mención
+   * @param hasMaterial si el modelo leyó algún fragmento del material
+   * @return el tipo y la respuesta sin etiquetas */
+  static Parsed parse(String reply, boolean supported, boolean hasMaterial) {
     String text = reply == null ? "" : reply.strip();
     Matcher leading = LEADING_TAG.matcher(text);
-    Kind kind = leading.lookingAt() ? kindOf(leading.group(1)) : Kind.MATERIAL;
-    if (kind == Kind.MATERIAL && !supported) {
+    boolean tagged = leading.lookingAt();
+    Kind kind = tagged ? kindOf(leading.group(1)) : Kind.MATERIAL;
+    if (kind == Kind.MATERIAL && !(tagged ? hasMaterial : supported)) {
       kind = Kind.COURSE_TOPIC;
     }
     return new Parsed(kind, clean(text));

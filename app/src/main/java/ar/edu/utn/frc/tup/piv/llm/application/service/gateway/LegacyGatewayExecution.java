@@ -66,7 +66,7 @@ final class LegacyGatewayExecution {
       attempt++;
       Duration left = attemptTimeout(spec, deadline);
       try {
-        return attempt(spec, ctx, attempt, left);
+        return stopIfTooLarge(spec, ctx, attempt, left);
       } catch (Timeout timeout) {
         timedOut = true;
         // Un intento acortado por el plazo no prueba que el proveedor esté
@@ -165,6 +165,27 @@ final class LegacyGatewayExecution {
       return spec.timeoutFactory().apply(spec.timeoutMessage());
     }
     return new ModelUnavailableException(spec.failureMessage(), ending.last());
+  }
+
+  private <T> T stopIfTooLarge(Spec<T> spec, CallContext ctx, int attempt, Duration left) {
+    try {
+      return attempt(spec, ctx, attempt, left);
+    } catch (Transient failure) {
+      if (GatewayCallFailure.isRequestTooLarge(failure)) {
+        throw tooLarge(spec, ctx, failure, attempt);
+      }
+      throw failure;
+    }
+  }
+
+  // A size rejection repeats for the same bytes: no retry and no breaker
+  // error. Same public exception as any failed call; the category stays in
+  // the cause chain for callers that classify it.
+  private RuntimeException tooLarge(Spec<?> spec, CallContext ctx, Transient failure, int attempt) {
+    releasePermission(ctx);
+    executor.recordOutcome(ctx, spec.model(), executor.elapsed(ctx.started()),
+        Outcome.REQUEST_TOO_LARGE, spec.inputTokens(), 0, attempt);
+    return new ModelUnavailableException(spec.failureMessage(), failure);
   }
 
   private void releasePermission(CallContext ctx) {

@@ -21,6 +21,10 @@ public class QuotaRegistry {
   public static final String FUNCTION_AGENT = "agent";
   /** Clave de función para el tutor conversacional. */
   public static final String FUNCTION_TUTOR = "tutor";
+  /** Clave de función para el chat 1 a 1 del agente con cada alumno. */
+  public static final String FUNCTION_AGENT_CHAT = "agent_chat";
+  /** Límite diario por defecto de preguntas al chat del agente. */
+  static final int DEFAULT_AGENT_CHAT_DAILY_LIMIT = 30;
   /** Límite diario por defecto de menciones al @agente. */
   private static final int DEFAULT_AGENT_DAILY_LIMIT = 20;
   /** Límite diario por defecto de consultas al tutor conversacional. */
@@ -57,24 +61,35 @@ public class QuotaRegistry {
    * @param clockParam reloj para día UTC y Retry-After
    * @param tutorDailyQuota cuota diaria configurable del tutor */
   public QuotaRegistry(Clock clockParam, int tutorDailyQuota) {
-    this(clockParam, tutorDailyQuota, new ParameterCache());
+    this(clockParam, tutorDailyQuota, new ParameterCache(), DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+  }
+
+  /** @param clockParam clock
+   * @param tutorDailyQuota tutor quota
+   * @param parametersParam published parameters */
+  public QuotaRegistry(Clock clockParam, int tutorDailyQuota, ParameterCache parametersParam) {
+    this(clockParam, tutorDailyQuota, parametersParam, DEFAULT_AGENT_CHAT_DAILY_LIMIT);
   }
 
   /** Registra funciones conocidas con cuota diaria configurable.
    * @param clockParam reloj para día UTC y Retry-After
    * @param tutorDailyQuota cuota diaria configurable del tutor
-   * @param parametersParam valores publicados por Backoffice */
+   * @param parametersParam valores publicados por Backoffice
+   * @param agentChatDailyQuota daily chat quota */
   @Autowired
   public QuotaRegistry(
       Clock clockParam,
       @org.springframework.beans.factory.annotation.Value(
           "${llm.tutor.daily-quota:60}") int tutorDailyQuota,
-      ParameterCache parametersParam) {
+      ParameterCache parametersParam,
+      @org.springframework.beans.factory.annotation.Value(
+          "${llm.agent.chat.daily-quota:30}") int agentChatDailyQuota) {
     this.clock = clockParam;
     this.parameters = parametersParam;
     this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);
     registerFunction(FUNCTION_TUTOR, tutorDailyQuota);
+    registerFunction(FUNCTION_AGENT_CHAT, agentChatDailyQuota);
   }
 
   /** @param function clave de la función a registrar
@@ -108,8 +123,9 @@ public class QuotaRegistry {
   /** Consume una unidad de cuota diaria del alumno para la función dada.
    * @param function función que consume cuota
    * @param studentId id del alumno
+   * @return day charged in UTC
    * @throws QuotaExceededException si el alumno ya alcanzó su límite diario */
-  public synchronized void consume(String function, String studentId) {
+  public synchronized LocalDate consume(String function, String studentId) {
     checkDayRollover();
     String fn = function.toLowerCase(java.util.Locale.ROOT);
     int limit = resolveLimit(fn, studentId);
@@ -121,6 +137,19 @@ public class QuotaRegistry {
     }
 
     usageCounters.put(key, current + 1);
+    return lastResetDate;
+  }
+
+  /** Returns a charge only to the day on which it was made.
+   * @param function quota function
+   * @param studentId student
+   * @param chargedDay day of the charge */
+  public synchronized void release(String function, String studentId, LocalDate chargedDay) {
+    checkDayRollover();
+    if (lastResetDate.equals(chargedDay)) {
+      String key = buildKey(function.toLowerCase(java.util.Locale.ROOT), studentId);
+      usageCounters.computeIfPresent(key, (ignored, used) -> used > 1 ? used - 1 : null);
+    }
   }
 
   /** @param function función a consultar
@@ -182,6 +211,11 @@ public class QuotaRegistry {
   private static String exceededMessage(String function, long retryAfter) {
     if (FUNCTION_AGENT.equals(function)) {
       return "Agotaste las consultas diarias del agente. Podés reintentar en "
+          + retryAfter
+          + " segundos.";
+    }
+    if (FUNCTION_AGENT_CHAT.equals(function)) {
+      return "Llegaste al límite de preguntas de hoy al agente del curso. Podés volver a preguntar en "
           + retryAfter
           + " segundos.";
     }
