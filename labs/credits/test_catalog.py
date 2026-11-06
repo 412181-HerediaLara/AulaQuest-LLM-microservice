@@ -5,6 +5,7 @@ import io
 import json
 import pathlib
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -79,28 +80,35 @@ class PostgreSqlCatalogTest(unittest.TestCase):
         # Disposable local DB, no ports, no network, no real credentials.
         cls.container = subprocess.check_output(['docker', 'run', '--rm', '-d', '--network', 'none',
             '-e', 'POSTGRES_PASSWORD=synthetic-test-only', 'pgvector/pgvector:pg16'], text=True).strip()
-        for _ in range(60):
-            if cls.psql('SELECT 1;').returncode == 0:
-                break
-            time.sleep(0.5)
-        else:
-            subprocess.run(['docker', 'stop', cls.container], check=True, capture_output=True)
-            raise RuntimeError('isolated PostgreSQL unavailable')
-        migration = pathlib.Path(__file__).resolve().parents[2] / 'app/src/main/resources/db/migration/V82__ai_call_log_and_model_price.sql'
-        schema = migration.read_text(encoding='utf-8').split('CREATE TABLE llm.ai_call_log')[0]
+        cls.addClassCleanup(cls.stop_container)
         try:
+            for _ in range(60):
+                probe = cls.psql('SELECT 1;')
+                if probe.returncode == 0:
+                    break
+                time.sleep(0.5)
+            else:
+                raise RuntimeError('isolated PostgreSQL unavailable: ' + probe.stderr)
+            migration = pathlib.Path(__file__).resolve().parents[2] / 'app/src/main/resources/db/migration/V82__ai_call_log_and_model_price.sql'
+            schema = migration.read_text(encoding='utf-8').split('CREATE TABLE llm.ai_call_log')[0]
             cls.psql('CREATE SCHEMA llm;\n' + schema, True)
-        except Exception:
-            subprocess.run(['docker', 'stop', cls.container], check=True, capture_output=True)
+        except Exception as error:
+            if isinstance(error, subprocess.CalledProcessError):
+                print(error.stderr, file=sys.stderr)
+            logs = subprocess.run(['docker', 'logs', cls.container], capture_output=True, text=True)
+            print(logs.stdout, logs.stderr, file=sys.stderr)
             raise
 
     @classmethod
-    def tearDownClass(cls):
+    def stop_container(cls):
         subprocess.run(['docker', 'stop', cls.container], check=True, capture_output=True)
 
     @classmethod
     def psql(cls, sql, check=False):
-        return subprocess.run(['docker', 'exec', '-i', cls.container, 'psql', '-X', '-At',
+        # The entrypoint's temporary initialization server only accepts Unix sockets.
+        # Loopback TCP becomes available when the final server starts; no port is published.
+        return subprocess.run(['docker', 'exec', '-i', '-e', 'PGPASSWORD=synthetic-test-only',
+                              cls.container, 'psql', '-h', '127.0.0.1', '-d', 'postgres', '-X', '-At',
                               '-v', 'ON_ERROR_STOP=1', '-U', 'postgres'], input=sql,
                               text=True, capture_output=True, check=check)
 
@@ -130,6 +138,38 @@ class PostgreSqlCatalogTest(unittest.TestCase):
         self.psql(catalog.transaction(catalog.validate(newer), 'lab'), True)
         self.assertNotEqual(self.psql(sql).returncode, 0)
         self.assertEqual(self.psql('SELECT count(*) FROM llm.ai_model_price;').stdout.strip(), '3')
+
+
+class PostgreSqlSetupFailureTest(unittest.TestCase):
+    def test_schema_read_failure_still_cleans_up_created_container(self):
+        with patch.object(subprocess, 'check_output', return_value='isolated-test'), \
+                patch.object(PostgreSqlCatalogTest, 'psql', return_value=subprocess.CompletedProcess([], 0)), \
+                patch.object(pathlib.Path, 'read_text', side_effect=OSError('synthetic read failure')), \
+                patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run, \
+                contextlib.redirect_stderr(io.StringIO()):
+            try:
+                with self.assertRaisesRegex(OSError, 'synthetic read failure'):
+                    PostgreSqlCatalogTest.setUpClass()
+            finally:
+                PostgreSqlCatalogTest.doClassCleanups()
+            self.assertIn(unittest.mock.call(['docker', 'stop', 'isolated-test'],
+                                            check=True, capture_output=True), run.call_args_list)
+
+    def test_readiness_timeout_keeps_stderr_and_cleans_up(self):
+        with patch.object(subprocess, 'check_output', return_value='isolated-test'), \
+                patch.object(PostgreSqlCatalogTest, 'psql',
+                             return_value=subprocess.CompletedProcess([], 2, '', 'synthetic connection failure')) as psql, \
+                patch.object(time, 'sleep'), \
+                patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '', '')) as run, \
+                contextlib.redirect_stderr(io.StringIO()):
+            try:
+                with self.assertRaisesRegex(RuntimeError, 'synthetic connection failure'):
+                    PostgreSqlCatalogTest.setUpClass()
+            finally:
+                PostgreSqlCatalogTest.doClassCleanups()
+            self.assertEqual(psql.call_count, 60)
+            self.assertIn(unittest.mock.call(['docker', 'stop', 'isolated-test'],
+                                            check=True, capture_output=True), run.call_args_list)
 
 
 if __name__ == '__main__':
