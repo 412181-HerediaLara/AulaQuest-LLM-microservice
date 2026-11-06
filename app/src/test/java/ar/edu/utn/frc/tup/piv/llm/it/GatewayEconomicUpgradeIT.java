@@ -169,8 +169,8 @@ class GatewayEconomicUpgradeIT {
       // V192-V197 (alcance de organización), V198 (tipos de trabajo de la rúbrica asistida) y V199 (backfill RAG por organización).
       // V200 (distribución de un pedido de generación) y V201-V207 (economía de Créditos, ADR-031).
       // V208 (decisión de cada curso sobre la calibración institucional), V209 (huella del pedido de una corrida)
-      // V210 (uploaded_by de la ingesta RAG) y V211 (paquete fijo de Mercado).
-      // V212 (REQUEST_TOO_LARGE and model_deployments.max_request_tokens).
+      // V210 (uploaded_by de la ingesta RAG), V211 (paquete fijo de Mercado) y V212 (chat 1 a 1 del agente).
+      // V213 (REQUEST_TOO_LARGE and model_deployments.max_request_tokens).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
           "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "170", "171", "172",
           "175", "176", "177", "178", "179", "180", "181", "182", "183", "184", "185",

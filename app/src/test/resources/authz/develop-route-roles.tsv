@@ -27,6 +27,8 @@ AdminRubricAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.confirm	llm.rubric-template.write	ADMIN
+AgentChatController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+AgentChatController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 AgentMentionController.handleMention	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 AiConsumptionController.declareFunds	llm.consumption.write	ADMIN
 AiConsumptionController.domain	llm.consumption.read	ADMIN

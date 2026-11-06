@@ -19,6 +19,8 @@ public record MultidomainBudgetSettings(Set<Flow> flows) {
     /** Asistencia conversacional RAG; su habilitación HTTP requiere coordinación. */
     RAG_CHAT,
     /** Mención autenticada al agente. */
-    AGENT_MENTION
+    AGENT_MENTION,
+    /** Chat 1 a 1 del agente con un alumno. */
+    AGENT_CHAT
   }
 }
