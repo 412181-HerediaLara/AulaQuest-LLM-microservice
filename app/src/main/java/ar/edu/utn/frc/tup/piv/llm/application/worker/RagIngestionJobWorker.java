@@ -210,10 +210,7 @@ public class RagIngestionJobWorker {
     this.repositoryExtractor = repository == null
         ? new RepositoryMaterialExtractor(null, RepositoryLimits.DEFAULTS)
         : new RepositoryMaterialExtractor(repository.extraction(), repository.limits());
-    Extractors.Documents documents = dependencies.extractors().documents();
-    this.sectionExtractor = new SectionMaterialExtractor(
-        documents == null ? null : documents.html(),
-        documents == null ? null : documents.markdown());
+    this.sectionExtractor = SectionMaterialExtractor.from(dependencies.extractors());
     this.failures = dependencies.failures();
     this.metrics = dependencies.metrics();
     this.activation = dependencies.activation();

@@ -19,11 +19,25 @@ final class SectionMaterialExtractor {
   /** Código de fallo cuando la sección no aporta contenido indexable. */
   private static final String QUALITY_CHECK_FAILED = "QUALITY_CHECK_FAILED";
 
+  /** Marca de orden de bytes UTF-8. */
+  private static final byte[] UTF8_BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+
   /** Parser HTML. */
   private final HtmlDocumentExtractionPort htmlExtractor;
 
   /** Parser Markdown. */
   private final MarkdownExtractionPort markdownExtractor;
+
+  /**
+   * @param extractors extractores configurados del worker
+   * @return el extractor de secciones con los parsers de documentos disponibles
+   */
+  static SectionMaterialExtractor from(RagIngestionJobWorker.Extractors extractors) {
+    RagIngestionJobWorker.Extractors.Documents documents = extractors.documents();
+    return documents == null
+        ? new SectionMaterialExtractor(null, null)
+        : new SectionMaterialExtractor(documents.html(), documents.markdown());
+  }
 
   /**
    * @param htmlParam parser HTML
@@ -45,24 +59,35 @@ final class SectionMaterialExtractor {
     if (!job.hasSectionContent()) {
       throw qualityFailure(job);
     }
-    String content = job.inlineContent();
-    String format = job.inlineFormat();
-    List<ExtractedPage> pages;
-    if (SectionContent.Format.HTML.name().equalsIgnoreCase(format)) {
-      if (htmlExtractor == null) {
-        throw new IllegalStateException("HtmlDocumentExtractionPort no configurado");
-      }
-      pages = htmlExtractor.extract(content.getBytes(StandardCharsets.UTF_8));
-    } else {
-      if (markdownExtractor == null) {
-        throw new IllegalStateException("MarkdownExtractionPort no configurado");
-      }
-      pages = markdownExtractor.extract(content, null, null);
-    }
+    SectionContent section = job.section();
+    List<ExtractedPage> pages = switch (section.format()) {
+      case HTML -> extractHtml(section.text());
+      case MARKDOWN -> extractMarkdown(section.text());
+    };
     if (pages == null || pages.isEmpty()) {
       throw qualityFailure(job);
     }
     return pages;
+  }
+
+  private List<ExtractedPage> extractHtml(String html) {
+    if (htmlExtractor == null) {
+      throw new IllegalStateException("HtmlDocumentExtractionPort no configurado");
+    }
+    // El texto ya está decodificado: el BOM UTF-8 evita que Jsoup lo
+    // reinterprete con un <meta charset> distinto declarado en el HTML.
+    byte[] body = html.getBytes(StandardCharsets.UTF_8);
+    byte[] withBom = new byte[body.length + UTF8_BOM.length];
+    System.arraycopy(UTF8_BOM, 0, withBom, 0, UTF8_BOM.length);
+    System.arraycopy(body, 0, withBom, UTF8_BOM.length, body.length);
+    return htmlExtractor.extract(withBom);
+  }
+
+  private List<ExtractedPage> extractMarkdown(String markdown) {
+    if (markdownExtractor == null) {
+      throw new IllegalStateException("MarkdownExtractionPort no configurado");
+    }
+    return markdownExtractor.extract(markdown, null, null);
   }
 
   private IngestionQualityBelowThresholdException qualityFailure(RagIngestionJob job) {

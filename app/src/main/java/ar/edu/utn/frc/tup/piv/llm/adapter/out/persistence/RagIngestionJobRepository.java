@@ -44,16 +44,6 @@ public class RagIngestionJobRepository
   /** Logger de esta clase. */
   private static final Logger LOG = LoggerFactory.getLogger(RagIngestionJobRepository.class);
 
-  /** Columnas devueltas por los SELECT de esta clase. */
-  private static final String COLUMNS =
-      "id, course_cohort_id, content_id, source_type, url, transcript_url, version, state,"
-          + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
-          + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic,"
-          + " source_ref, source_path, license, next_attempt_at, uploaded_by, inline_content, inline_format";
-
-  /** Prefijo común de las consultas de lectura de trabajos. */
-  private static final String SELECT_COLUMNS = "select " + COLUMNS;
-
   /** Columnas para listados y auditoría: sin el contenido inline (puede ser de
    * hasta 100 KB), que solo necesita el worker que va a procesar el trabajo.
    */
@@ -62,6 +52,12 @@ public class RagIngestionJobRepository
           + " attempts, document_id, last_error, traceparent, request_id, created_at, updated_at,"
           + " object_ref, content_hash, media_type, size_bytes, file_name, unit, topic,"
           + " source_ref, source_path, license, next_attempt_at, uploaded_by";
+
+  /** Columnas de los SELECT de esta clase: las ligeras más el contenido inline. */
+  private static final String COLUMNS = COLUMNS_LIGHT + ", inline_content, inline_format";
+
+  /** Prefijo común de las consultas de lectura de trabajos. */
+  private static final String SELECT_COLUMNS = "select " + COLUMNS;
 
   /** Prefijo SELECT de las columnas ligeras (sin contenido inline). */
   private static final String SELECT_COLUMNS_LIGHT = "select " + COLUMNS_LIGHT;
@@ -189,21 +185,21 @@ public class RagIngestionJobRepository
   @Transactional
   @Override
   public Optional<RagIngestionJob> claimNextQueued() {
-    List<RagIngestionJob> rows =
-        jdbc.query(
-            SELECT_COLUMNS
-                + " from llm.rag_ingestion_jobs where state = 'QUEUED' and next_attempt_at <="
+    // Solo el id: el contenido inline (hasta 100 KB) se lee una vez, en el RETURNING.
+    List<UUID> ids =
+        jdbc.queryForList(
+            "select id from llm.rag_ingestion_jobs where state = 'QUEUED' and next_attempt_at <="
                 + " now() order by next_attempt_at for update skip locked limit 1",
-            (rs, rowNum) -> mapRow(rs));
-    if (rows.isEmpty()) {
+            UUID.class);
+    if (ids.isEmpty()) {
       return Optional.empty();
     }
-    RagIngestionJob claimed = rows.get(0);
+    UUID claimedId = ids.get(0);
     return jdbc.query(
         "update llm.rag_ingestion_jobs set state = 'RUNNING', updated_at = now(),"
             + " next_attempt_at = greatest(clock_timestamp(), next_attempt_at + interval '1 microsecond')"
             + " where id = ? returning " + COLUMNS,
-        (rs, rowNum) -> mapRow(rs), claimed.id()).stream().findFirst();
+        (rs, rowNum) -> mapRow(rs), claimedId).stream().findFirst();
   }
 
   /** Renueva el lease de los trabajos que esta instancia sigue procesando. Un
@@ -524,7 +520,7 @@ public class RagIngestionJobRepository
     ResultTotals totals = jdbc.queryForObject(
         "select count(*) as results, count(*) filter (where state in ('FAILED', 'DEAD_LETTER'))"
             + " as failures from llm.rag_ingestion_jobs where"
-            + " (media_type is not null or source_type <> 'FILE')"
+            + " (media_type is not null or source_type not in ('FILE', 'SECTION'))"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?, ?))"
             + " and updated_at >= ? and updated_at < ?",
@@ -532,7 +528,7 @@ public class RagIngestionJobRepository
         MATERIAL_REMOVED, COURSE_RETIRED, STAGING_EXPIRED, windowStart, terminalBefore);
     List<RagIngestionJob> missing = jdbc.query(
         SELECT_COLUMNS_LIGHT + " from llm.rag_ingestion_jobs j where"
-            + " (media_type is not null or source_type <> 'FILE')"
+            + " (media_type is not null or source_type not in ('FILE', 'SECTION'))"
             + " and state in ('SUCCEEDED', 'FAILED', 'DEAD_LETTER')"
             + " and (last_error is null or last_error not in (?, ?, ?))"
             + " and updated_at >= ? and updated_at < ?"
@@ -600,6 +596,14 @@ public class RagIngestionJobRepository
    * @return cantidad de trabajos descartados */
   @Override
   public int cancelOpenFor(UUID courseCohortId, String contentId) {
+    // Un FAILED de sección conserva el texto para poder reintentarse; si el
+    // material se retira, ese texto se purga para que no se reindexe.
+    jdbc.update(
+        "update llm.rag_ingestion_jobs set inline_content = null, inline_format = null,"
+            + " updated_at = now() where course_cohort_id = ? and content_id = ?"
+            + " and state = 'FAILED' and inline_content is not null",
+        courseCohortId,
+        contentId);
     return jdbc.update(
         "update llm.rag_ingestion_jobs set state = 'DEAD_LETTER', last_error = ?, url = null,"
             + " inline_content = null, inline_format = null, updated_at = now() where course_cohort_id = ? and content_id = ?"
@@ -744,24 +748,21 @@ public class RagIngestionJobRepository
     return buildJob(rs, null);
   }
 
-  /** Lee el contenido inline de sección de forma tolerante.
+  /** Lee el contenido inline de sección; un formato inválido se tolera, un error de
+   * lectura no (se propaga para que el trabajo se reintente).
    * @param rs fila ya posicionada
-   * @return el contenido de sección, o {@code null} si no hay o es inválido */
-  private static SectionContent sectionContent(ResultSet rs) {
-    try {
-      String inlineContent = rs.getString("inline_content");
-      String inlineFormat = rs.getString("inline_format");
-      SectionContent section = SectionContent.of(inlineContent, inlineFormat);
-      if (section == null && inlineContent != null) {
-        LOG.warn(
-            "inline_format inválido o en blanco en el trabajo de ingesta; "
-                + "se lee el trabajo sin contenido inline [format={}]",
-            inlineFormat);
-      }
-      return section;
-    } catch (java.sql.SQLException ex) {
-      LOG.warn("No se pudo leer el contenido inline de sección del trabajo", ex);
-      return null;
+   * @return el contenido de sección, o {@code null} si no hay o es inválido
+   * @throws java.sql.SQLException si falla la lectura de las columnas */
+  private static SectionContent sectionContent(ResultSet rs) throws java.sql.SQLException {
+    String inlineContent = rs.getString("inline_content");
+    String inlineFormat = rs.getString("inline_format");
+    SectionContent section = SectionContent.of(inlineContent, inlineFormat);
+    if (section == null && inlineContent != null) {
+      LOG.warn(
+          "inline_format inválido o en blanco en el trabajo de ingesta; "
+              + "se lee el trabajo sin contenido inline [format={}]",
+          inlineFormat);
     }
+    return section;
   }
 }

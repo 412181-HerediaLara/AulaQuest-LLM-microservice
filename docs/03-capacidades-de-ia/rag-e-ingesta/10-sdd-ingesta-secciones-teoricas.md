@@ -4,9 +4,9 @@
 > **Objeto:** Diseñar la ingesta, procesamiento, tokenización y vectorización del material teórico editorial provisto directamente en las secciones del curso (`source_type = "SECTION"`) hacia la base de datos vectorial de `llm-service` (RAG / `pgvector`).
 > **Rama de trabajo:** `feature/rag-sections`.
 > **Fecha:** 2026-11-04.
-> **Estado:** **Propuesto — bloqueado por el gate G0** (aprobación de migración Flyway y confirmación de contrato con Cursos).
+> **Estado:** **Implementado** en `feature/rag-sections` (migración Flyway `V213`, AsyncAPI bilateral v1.9.0 / llm-service v9.23.0). Pendiente de confirmación del equipo de Cursos (G0.1).
 > **Formato:** Sigue el estándar de SDD del repositorio: hechos verificados, restricciones duras, alcance funcional, diseño guiado por el dominio (DDD - Domain-Driven Design), persistencia defensiva, unidades de trabajo (DAG), trazabilidad y quality gates.
-> **Regla de oro:** Este documento **no ejecuta** DDL ni crea migraciones Flyway sin aprobación directa; las propone formalmente en el gate G0.
+> **Regla de oro:** la migración `V213` se creó con aprobación explícita del usuario (G0.2); cualquier DDL adicional requiere una nueva aprobación.
 
 ---
 
@@ -60,7 +60,7 @@
    - **Anti-Corruption Layer (ACL):** Consumidor Kafka (`CourseMaterialListener`) que traduce los eventos de integración externos a agregados y comandos internos.
 2. **Las Bases de Datos son Sagradas (AGENTS.md §3.1):**
    - Prohibido crear migraciones Flyway o alterar esquemas sin confirmación explícita del usuario.
-   - El script de migración se define en este SDD a modo de propuesta defensiva para el gate G0.
+   - La migración `V213` fue autorizada explícitamente (gate G0.2). Es aditiva: amplía dos `CHECK` y agrega dos columnas nulables.
 3. **Flujo Unidireccional (*Fire-and-Forget*):**
    - Cursos emite eventos de hechos de dominio sin esperar confirmación ni reconciliación síncrona.
    - `llm-service` es autónomo en la gestión de reintentos, fallos y almacenamiento de vectores.
@@ -73,7 +73,7 @@
 
 | Gate | Descripción | Responsable | Estado |
 |---|---|---|---|
-| **G0.1** | Confirmación del contrato de eventos (`source_type: "SECTION"`, `section_content`) | Equipo Cursos (Tema 02) | En propuesta |
+| **G0.1** | Confirmación del contrato de eventos (`source_type: "SECTION"`, `section_content`) | Equipo Cursos (Tema 02) | Contrato v1.9.0 publicado como IMPLEMENTADO en llm-service; falta el visto bueno de Cursos |
 | **G0.2** | Autorización explícita para la migración Flyway `V213` en `llm-service` | Usuario / Tech Lead | Aprobado |
 
 ---
@@ -174,42 +174,19 @@ public record SectionContent(Format format, String text) {
 }
 ```
 
-#### 3. Adaptación de `RagIngestionJob.Source`:
-Extender el record inmutable para admitir el contenido y formato inline:
+#### 3. Contenido inline en `RagIngestionJob`:
+El contenido viaja como un Value Object aparte (`RagIngestionJob.section`), no dentro de `Source`:
 ```java
-public record Source(
-    String contentId,
-    SourceType sourceType,
-    String url,
-    String transcriptUrl,
-    int version,
-    Correlation correlation,
-    String objectRef,
-    String contentHash,
-    String mediaType,
-    String fileName,
-    Long sizeBytes,
-    String unit,
-    String topic,
-    String language,
-    String sourceRef,
-    String sourcePath,
-    String license,
-    String resolvedRevision,
-    UUID uploadedBy,
-    String inlineContent, // Nuevo: texto de la sección
-    String inlineFormat   // Nuevo: HTML o MARKDOWN
-)
+public record RagIngestionJob(Identity identity, Source source, Progress progress, SectionContent section)
 ```
+`SectionContent.of(text, format)` devuelve `null` si falta alguno o el formato no se reconoce; el
+constructor canónico exige formato y texto no vacío. `hasSectionContent()` es la consulta que usa el extractor.
 
 ---
 
-### 3.3. Persistencia propuesta (Propuesta DDL Flyway)
+### 3.3. Persistencia (migración Flyway)
 
-> [!WARNING]
-> La siguiente migración no se creará en el repositorio hasta obtener la confirmación del usuario para el Gate G0.2.
-
-**Archivo propuesto:** `V213__rag_source_type_section.sql`
+**Archivo:** `V213__rag_source_type_section.sql` (la `V212` pertenece al chat 1 a 1 del agente, ya en `develop`).
 ```sql
 -- Soporte para ingesta de secciones teóricas (source_type = 'SECTION').
 -- 1. Ampliar CHECK constraints en rag_documents y rag_ingestion_jobs:
@@ -231,50 +208,44 @@ ALTER TABLE llm.rag_ingestion_jobs
 
 ### 3.4. Consumo de Mensajería Kafka (`courses.events`)
 
-En [`CourseMaterialListener.java`](file:///home/lara/orca/workspaces/tpi-llm/feature-rag-sections/app/src/main/java/ar/edu/utn/frc/tup/piv/llm/messaging/kafka/consumer/CourseMaterialListener.java):
+En `CourseMaterialListener.java` (`messaging/kafka/consumer`):
 1. **Validación de descriptor:**
    - Si `source_type == "SECTION"`, se valida:
      - `material_id` y `course_cohort_id` UUIDs válidos.
      - `version >= 1`.
      - `section_content` presente, con `text` no nulo ni en blanco (límite: 100.000 caracteres).
-     - `section_content.format` coincidente con `HTML` o `MARKDOWN`.
+     - `section_content.format` soportado (`SectionContent.Format.fromString`: `HTML` o `MARKDOWN`).
+     - Sin campos de referencia de FILE (`object`, `url`, `content_hash`, `size_bytes`, `media_type`, `file_name`).
      - Si falta alguno de estos invariantes, se deriva a dead-letter (`"invalid_published"`).
-2. **Registro de Ubicación de Sección:**
+2. **Orden monotónico de versiones:** igual que FILE y los orígenes externos, una publicación con versión
+   menor o igual a la activa se descarta (`RagMaterialVersionGuard.isPublicationOutdated`) antes de tocar
+   la ubicación o la cola.
+3. **Registro de Ubicación de Sección:**
    - Llamada a `sections.record(payload, courseCohortId, materialId)`.
    - Se alimenta `llm.rag_material_sections` con `course_section_id`, `unit_section_id` y `unit_order`.
-3. **Encolado de Ingesta:**
-   - Se crea `RagIngestionJob.Source` con `inlineContent` e `inlineFormat`.
-   - Invocación a `materialIngestion.enqueue(courseCohortId, source)`.
+4. **Encolado de Ingesta:**
+   - Se crea el `RagIngestionJob.Source` y el `SectionContent`.
+   - Invocación a `materialIngestion.enqueue(courseCohortId, source, section)`.
 
 ---
 
 ### 3.5. Pipeline de Extracción, Chunking y Vectorización
 
-En [`RagIngestionJobWorker.java`](file:///home/lara/orca/workspaces/tpi-llm/feature-rag-sections/app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/worker/RagIngestionJobWorker.java):
+En `RagIngestionJobWorker.java` el `switch` exhaustivo delega la sección en `SectionMaterialExtractor`:
 ```java
-private Extraction extract(RagIngestionJob job) {
-  return switch (job.sourceType()) {
-    case FILE -> fileExtractor.extract(job);
-    case LINK -> new Extraction(List.of(new ExtractedPage(1, urlExtraction.extractMainText(job.url()))), null);
-    case VIDEO -> new Extraction(List.of(new ExtractedPage(1, extractVideo(job))), null);
-    case REPOSITORY -> extractRepository(job);
-    case SECTION -> extractSection(job);
-  };
-}
-
-private Extraction extractSection(RagIngestionJob job) {
-  String content = job.source().inlineContent();
-  String format = job.source().inlineFormat();
-  if (content == null || content.isBlank()) {
-    throw new IngestionQualityBelowThresholdException("Contenido de sección vacío", List.of("EMPTY_SECTION"));
-  }
-  List<ExtractedPage> pages = "HTML".equalsIgnoreCase(format)
-      ? htmlDocumentExtractor.extract(content.getBytes(StandardCharsets.UTF_8))
-      : markdownExtractor.extract(content, null, null);
-  return new Extraction(pages, null);
-}
+case SECTION -> new Extraction(sectionExtractor.extract(job), null);
 ```
-El pipeline posterior invoca a [`RagMaterialIndexer`](file:///home/lara/orca/workspaces/tpi-llm/feature-rag-sections/app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/RagMaterialIndexer.java):
+`SectionMaterialExtractor` hace un `switch` exhaustivo sobre `SectionContent.Format`: HTML va a
+`HtmlDocumentExtractionPort` (con BOM UTF-8 para que Jsoup no reinterprete un `<meta charset>` del propio
+HTML) y MARKDOWN a `MarkdownExtractionPort`. Una sección sin contenido o sin páginas extraídas falla con
+`IngestionQualityBelowThresholdException` (`QUALITY_CHECK_FAILED`).
+
+Una sección es *fire-and-forget*: su FAILED o DEAD_LETTER no publica eventos a Cursos
+(`reportsResultToCourses`), por eso la observación de resultados (`observeMaterialResults`) también la excluye.
+Un FAILED de sección conserva el texto inline para poder reintentarse por API (`canRetry`); si el material se
+retira, `cancelOpenFor` purga ese texto.
+
+El pipeline posterior invoca a `RagMaterialIndexer`:
 - `TextChunker` divide las páginas en fragmentos balanceados respetando párrafos y títulos.
 - `EmbeddingInvocationService` calcula vectores de dimensión 768 por lotes.
 - Se persisten los vectores en `llm.rag_chunks` y el documento en `llm.rag_documents`.
@@ -319,7 +290,7 @@ El pipeline posterior invoca a [`RagMaterialIndexer`](file:///home/lara/orca/wor
 - **U06 — Pruebas Unitarias y de Integración (Quality Gate):**
   - Test unitario de `CourseMaterialListener` con payloads de sección (HTML y Markdown).
   - Test unitario de `RagIngestionJobWorker` para `SECTION`.
-  - Test de integración con Testcontainers (`RagSectionIngestionIT`): simular publicación en Kafka y validar filas y embeddings en PostgreSQL.
+  - Tests: extractor con parsers reales (`SectionMaterialExtractorRealAdaptersTest`) y persistencia contra PostgreSQL con Testcontainers (`RagIngestionJobRepositoryIT`).
 
 ### 4.2. Grafo de Dependencias (DAG) y camino crítico
 
@@ -343,10 +314,10 @@ flowchart TD
 
 | Criterio de Aceptación | Unidades | Pruebas de Verificación |
 |---|---|---|
-| **AC-1 (Recepción Kafka)** | U01, U03 | `CourseMaterialListenerSectionTest` |
+| **AC-1 (Recepción Kafka)** | U01, U03 | `CourseMaterialListenerSectionIngestionTest` |
 | **AC-2 (Encolado Inline)** | U01, U02 | `RagIngestionJobRepositoryIT` |
 | **AC-3 (Extracción Polimórfica)** | U04 | `RagIngestionJobWorkerSectionTest` |
-| **AC-4 (Vectorización RAG)** | U04, U06 | `RagSectionIngestionIT` |
+| **AC-4 (Vectorización RAG)** | U04, U06 | `SectionMaterialExtractorRealAdaptersTest` y `RagIngestionJobRepositoryIT` |
 | **AC-5 (Retiro y Vaciado)** | U03 | `CourseMaterialListenerTest` |
 | **AC-6 (Metadatos de Sección)** | U03 | `MaterialSectionRecorderTest` |
 | **AC-7 (Idempotencia y Errores)** | U03, U04 | `RagIngestionJobStatesIT` |
@@ -360,7 +331,7 @@ Antes de dar por finalizada la implementación o abrir un PR:
 ```bash
 git diff --check
 ./mvnw clean compile
-./mvnw test -Dtest=CourseMaterialListenerSectionTest,RagIngestionJobWorkerSectionTest
+./mvnw test -Dtest=CourseMaterialListenerSectionIngestionTest,RagIngestionJobWorkerSectionTest
 ./mvnw verify
 ./mvnw jacoco:report
 ```

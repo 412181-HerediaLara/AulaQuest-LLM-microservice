@@ -7,6 +7,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagMaterialDocumentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RagMaterialVersionGuard;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagIngestionJobRepository;
@@ -174,5 +176,35 @@ class CourseMaterialListenerSectionIngestionTest {
             any(),
             eq("COURSE_MATERIAL_PUBLISHED con section_content.text supera el límite de caracteres"));
     verify(ingestion, never()).enqueue(any(), any(), any());
+  }
+
+  @Test
+  void outdatedSectionPublicationIsDroppedWithoutTouchingPlacementNorQueue() {
+    UUID cohort = UUID.randomUUID();
+    UUID materialId = UUID.randomUUID();
+    RagMaterialDocumentPort documents = mock(RagMaterialDocumentPort.class);
+    when(documents.ownedActiveVersion(cohort, materialId.toString())).thenReturn(Optional.of(3));
+    CourseMaterialListener guarded =
+        new CourseMaterialListener(
+            ingestion,
+            new RagMaterialRetirementService(
+                mock(RagDocumentRepository.class),
+                mock(RagIngestionJobRepository.class),
+                mock(RagVersionActivationService.class),
+                new RagMaterialVersionGuard(documents)),
+            new InboundEventGate(consumed, ownership, new OrganizationScopeContext()),
+            deadLetters,
+            new ObjectMapper(),
+            new RagSourceProperties(false, false, false),
+            sections);
+
+    guarded.onMessage(
+        envelope(sectionPayload(cohort, materialId, 2, "HTML", "Contenido viejo")),
+        cohort.toString(),
+        headers());
+
+    verify(ingestion, never()).enqueue(any(), any(), any());
+    verify(sections, never()).putPlacement(any(), any(), any());
+    verify(deadLetters, never()).send(any(), any(), any(), any());
   }
 }

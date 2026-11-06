@@ -98,6 +98,17 @@ class RagIngestionJobWorkerSectionTest {
     return new RagIngestionJobWorker(dependencies, options, Duration.ofMinutes(15), 4);
   }
 
+  /** El extractor antepone el BOM UTF-8 para que Jsoup no reinterprete el charset. */
+  private static byte[] utf8WithBom(String html) {
+    byte[] body = html.getBytes(StandardCharsets.UTF_8);
+    byte[] out = new byte[body.length + 3];
+    out[0] = (byte) 0xEF;
+    out[1] = (byte) 0xBB;
+    out[2] = (byte) 0xBF;
+    System.arraycopy(body, 0, out, 3, body.length);
+    return out;
+  }
+
   private RagIngestionJob sectionJob(UUID jobId, String format, String content) {
     return new RagIngestionJob(
         new RagIngestionJob.Identity(jobId, COHORT),
@@ -134,7 +145,7 @@ class RagIngestionJobWorkerSectionTest {
 
     when(jobs.claimNextQueued()).thenReturn(Optional.of(job)).thenReturn(Optional.empty());
     List<ExtractedPage> pages = List.of(new ExtractedPage(1, "Conceptos\n\nTexto de prueba"));
-    when(htmlExtraction.extract(html.getBytes(StandardCharsets.UTF_8))).thenReturn(pages);
+    when(htmlExtraction.extract(utf8WithBom(html))).thenReturn(pages);
 
     RagDocument document = mock(RagDocument.class);
     when(document.active()).thenReturn(true);
@@ -143,7 +154,7 @@ class RagIngestionJobWorkerSectionTest {
 
     worker.processNext();
 
-    verify(htmlExtraction).extract(html.getBytes(StandardCharsets.UTF_8));
+    verify(htmlExtraction).extract(utf8WithBom(html));
     verify(ingestion).ingestText(eq(job), eq(pages), any());
     verify(failures).completeAndReport(eq(job), eq(document), eq(1));
   }

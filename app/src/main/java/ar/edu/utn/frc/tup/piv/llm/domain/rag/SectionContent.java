@@ -26,7 +26,8 @@ public record SectionContent(Format format, String text) {
    * Construye una instancia a partir del texto y la cadena de formato.
    * @param text contenido textual, o {@code null}
    * @param format formato ("HTML" o "MARKDOWN"), o {@code null}
-   * @return instancia de SectionContent, o {@code null} si falta alguno o el formato es inválido
+   * @return instancia de SectionContent, o {@code null} si falta alguno o el
+   *     formato es inválido
    */
   public static SectionContent of(String text, String format) {
     if (text == null || text.isBlank() || format == null || format.isBlank()) {

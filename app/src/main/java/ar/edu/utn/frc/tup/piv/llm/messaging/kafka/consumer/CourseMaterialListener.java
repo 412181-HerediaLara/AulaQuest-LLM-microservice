@@ -23,8 +23,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -97,9 +95,6 @@ public class CourseMaterialListener {
 
   /** Versión mínima admitida del material (contrato §5.2). */
   private static final int MIN_VERSION = 1;
-
-  /** Longitud máxima del texto de una sección teórica (100.000 caracteres, SDD 10). */
-  private static final int MAX_SECTION_TEXT_LENGTH = 100_000;
 
   /** Tamaño mínimo declarado del material, en bytes. */
   private static final long MIN_SIZE_BYTES = 1L;
@@ -561,8 +556,8 @@ public class CourseMaterialListener {
     boolean hasObject = payload.hasNonNull("object");
 
     String rejection =
-        rejectSection(
-            new SectionPublished(
+        SectionDescriptorValidator.reject(
+            new SectionDescriptorValidator.SectionPublished(
                 courseCohortId, materialId, version, format, sectionText, uploadedBy,
                 ownerService, publishedAt, language, url, contentHash, sizeBytes, mediaType,
                 fileName, hasObject));
@@ -571,6 +566,13 @@ public class CourseMaterialListener {
       return;
     }
 
+    if (versionGuard.isPublicationOutdated(UUID.fromString(courseCohortId), materialId, version)) {
+      LOG.info(
+          "Publicación SECTION descartada por orden monotónico (versión obsoleta) [materialId={}, version={}]",
+          materialId,
+          version);
+      return;
+    }
     sections.record(payload, courseCohortId, materialId);
 
     UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
@@ -616,89 +618,6 @@ public class CourseMaterialListener {
                     "Material ya encolado, evento ignorado [materialId={}, version={}]",
                     materialId,
                     version));
-  }
-
-  // Campos del descriptor de sección ya parseados (SDD 10).
-  private record SectionPublished(
-      String courseCohortId,
-      String materialId,
-      int version,
-      String format,
-      String text,
-      String uploadedBy,
-      String ownerService,
-      String publishedAt,
-      String language,
-      // Campos exclusivos de FILE: en SECTION no deben venir.
-      String url,
-      String contentHash,
-      String sizeBytes,
-      String mediaType,
-      String fileName,
-      boolean hasObject) { }
-
-  /** Valida un descriptor de sección teórica (SDD 10).
-   * @param section campos de la sección ya parseados
-   * @return el motivo de rechazo, o {@code null} si es válido */
-  private static String rejectSection(SectionPublished section) {
-    String exclusive = rejectExclusiveFileFields(section);
-    if (exclusive != null) {
-      return exclusive;
-    }
-    if (!isUuid(section.courseCohortId()) || !isUuid(section.materialId())) {
-      return "COURSE_MATERIAL_PUBLISHED sin course_cohort_id o material_id válidos";
-    }
-    if (section.version() < MIN_VERSION) {
-      return "COURSE_MATERIAL_PUBLISHED sin version válida";
-    }
-    if (isBlank(section.format())
-        || (!"HTML".equalsIgnoreCase(section.format()) && !"MARKDOWN".equalsIgnoreCase(section.format()))) {
-      return "COURSE_MATERIAL_PUBLISHED con section_content.format no reconocido (se espera HTML o MARKDOWN)";
-    }
-    if (isBlank(section.text())) {
-      return "COURSE_MATERIAL_PUBLISHED con section_content.text vacío";
-    }
-    if (section.text().length() > MAX_SECTION_TEXT_LENGTH) {
-      return "COURSE_MATERIAL_PUBLISHED con section_content.text supera el límite de caracteres";
-    }
-    if (!isUuid(section.uploadedBy()) || !OWNER_SERVICE.equals(section.ownerService())) {
-      return "COURSE_MATERIAL_PUBLISHED sin ownership válido";
-    }
-    if (!isIsoZ(section.publishedAt())) {
-      return "COURSE_MATERIAL_PUBLISHED sin published_at válido";
-    }
-    if (!isBlank(section.language()) && !LANGUAGE.matcher(section.language()).matches()) {
-      return "COURSE_MATERIAL_PUBLISHED con language fuera de ISO 639-1";
-    }
-    return null;
-  }
-
-  /** Rechaza los campos de referencia de {@code FILE} cuando viajan en un
-   * {@code SECTION}: el contrato v1.9.0 no los permite en este origen.
-   * @param section descriptor de sección ya parseado
-   * @return el motivo de rechazo, o {@code null} si no trae campos exclusivos */
-  private static String rejectExclusiveFileFields(SectionPublished section) {
-    List<String> presentes = new ArrayList<>();
-    if (!isBlank(section.url())) {
-      presentes.add("url");
-    }
-    if (!isBlank(section.contentHash())) {
-      presentes.add("content_hash");
-    }
-    if (!isBlank(section.sizeBytes())) {
-      presentes.add("size_bytes");
-    }
-    if (!isBlank(section.mediaType())) {
-      presentes.add("media_type");
-    }
-    if (!isBlank(section.fileName())) {
-      presentes.add("file_name");
-    }
-    if (presentes.isEmpty() && !section.hasObject()) {
-      return null;
-    }
-    return "COURSE_MATERIAL_PUBLISHED con campos de referencia de FILE no permitidos en SECTION"
-        + (presentes.isEmpty() ? "" : ": " + String.join(", ", presentes));
   }
 
   /** Valida un descriptor LINK, VIDEO o REPOSITORY.

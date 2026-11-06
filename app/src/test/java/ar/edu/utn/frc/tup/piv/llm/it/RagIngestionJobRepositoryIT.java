@@ -914,4 +914,30 @@ class RagIngestionJobRepositoryIT extends AbstractIntegrationIT {
     assertThat(claimed.get().inlineContent()).isEqualTo(inlineContent);
     assertThat(claimed.get().inlineFormat()).isEqualTo(inlineFormat);
   }
+
+
+  @Test
+  void terminalSectionJobsAreNotReportedAsMissingResults() {
+    RagIngestionJob job = enqueuedSection();
+    forceState(job.id(), RagJobState.SUCCEEDED, 1, OffsetDateTime.now().minusMinutes(30));
+
+    var observation =
+        repository.observeMaterialResults(OffsetDateTime.now().minusHours(2), OffsetDateTime.now());
+
+    assertThat(observation.missing()).extracting(RagIngestionJob::id).doesNotContain(job.id());
+  }
+
+  @Test
+  void retiringAMaterialPurgesTheInlineTextOfItsFailedSection() {
+    RagIngestionJob job = enqueuedSection();
+    forceState(job.id(), RagJobState.RUNNING, 1, OffsetDateTime.now());
+    repository.markFailed(job.id(), 1, "QUALITY_BELOW_THRESHOLD");
+    assertThat(repository.findById(job.id()).orElseThrow().inlineContent()).isNotNull();
+
+    repository.cancelOpenFor(job.courseCohortId(), job.contentId());
+
+    assertThat(repository.findById(job.id()).orElseThrow().inlineContent()).isNull();
+    assertThat(stateOf(job.id())).isEqualTo(RagJobState.FAILED);
+    assertThat(repository.retryFailed(job.id())).isFalse();
+  }
 }
