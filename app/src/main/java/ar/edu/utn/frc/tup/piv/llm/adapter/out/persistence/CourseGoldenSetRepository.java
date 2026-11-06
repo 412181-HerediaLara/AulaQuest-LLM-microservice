@@ -153,6 +153,8 @@ order by f.name, v.version_no desc
    * @param courseId curso propietario
    * @param name nombre pedido */
   private void requireFreeName(UUID courseId, String name) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "golden-set-name:" + courseId + ":" + NameKey.of(name));
     List<String> names = jdbc.query(
         "select name from llm.golden_set_families where scope = 'COURSE' and course_id = ? and deleted_at is null",
         (rs, row) -> rs.getString(COL_NAME), courseId);

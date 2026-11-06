@@ -904,6 +904,8 @@ from llm.rubric_version_v2 v where v.id = ?
    * @return true si otra familia activa del curso ya usa ese nombre
    */
   public boolean courseFamilyNameTaken(UUID courseId, String name, UUID excludeFamilyId) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "course-rubric-name:" + courseId + ":" + NameKey.of(name));
     List<String> names = jdbc.query(
         """
         select name from llm.rubric_families

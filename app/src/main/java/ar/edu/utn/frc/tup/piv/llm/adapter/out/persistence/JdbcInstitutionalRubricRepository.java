@@ -31,7 +31,8 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
   /** {@inheritDoc} */
   @Override
   public boolean nameTaken(String name) {
-    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, "institutional-rubric:" + name);
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "institutional-rubric:" + NameKey.of(name));
     List<String> names = jdbc.query("select f.name from llm.rubric_families f where" + PLATFORM_FAMILY,
         (rs, row) -> rs.getString("name"));
     return NameKey.anyMatches(names, name);
