@@ -8,12 +8,17 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService.EncryptedSecret;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Usage;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -74,7 +79,8 @@ class ProviderCredentialRepositoryTest {
   @Test
   void createPersistsAndLoadsBackTheCredential() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    var scope = new OrganizationScopeContext();
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), scope);
     UUID actor = UUID.randomUUID();
     EncryptedSecret encrypted = new EncryptedSecret("enc".getBytes(), new byte[] {9});
     stubCredentialQuery(
@@ -91,9 +97,11 @@ class ProviderCredentialRepositoryTest {
           when(r.getTimestamp("created_at")).thenReturn(Timestamp.from(Instant.now()));
         });
 
-    var saved =
-        repository.create(
-            new ProviderCredentialRepository.NewCredential("openai", "API OpenAI", Map.of("baseUrl", "x"), encrypted, "•••• total"), actor);
+    ProviderCredentialPort.Credential saved;
+    try (var ignored = scope.bindOrganization(UUID.randomUUID())) {
+      saved = repository.create(
+          new ProviderCredentialRepository.NewCredential("openai", "API OpenAI", Map.of("baseUrl", "x"), encrypted, "•••• total"), actor);
+    }
 
     assertThat(saved.providerKey()).isEqualTo("openai");
     assertThat(saved.state()).isEqualTo("ACTIVE");
@@ -113,29 +121,116 @@ class ProviderCredentialRepositoryTest {
             eq("LOCAL"),
             any(),
             any(),
-            org.mockito.ArgumentMatchers.isNull());
+            org.mockito.ArgumentMatchers.isNull(),
+            any(UUID.class));
+  }
+
+  @Test
+  void createStampsTheOrganizationOfTheRequest() {
+    var jdbc = mock(JdbcTemplate.class);
+    var scope = new OrganizationScopeContext();
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), scope);
+    UUID organization = UUID.randomUUID();
+    when(jdbc.query(contains("encrypted_secrets"), any(RowMapper.class), any(UUID.class))).thenReturn(List.of());
+
+    try (var ignored = scope.bindOrganization(organization)) {
+      assertThatThrownBy(() -> repository.create(new ProviderCredentialRepository.NewCredential(
+          "openai", "x", Map.of(), new EncryptedSecret(new byte[0], new byte[0]), "m"), UUID.randomUUID()))
+          .isInstanceOf(NoSuchElementException.class);
+    }
+
+    verify(jdbc).update(contains("owner_user_id,organization_id"), any(), any(), any(), any(), any(), any(),
+        any(), any(), eq("GLOBAL"), any(), eq("LOCAL"), any(), any(), any(), eq(organization));
+  }
+
+  @Test
+  void listWithoutOrganizationFailsClosed() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+
+    assertThatThrownBy(repository::list).isInstanceOf(OrganizationScopeUnavailableException.class);
+  }
+
+  @Test
+  void aGlobalKeyWithoutOrganizationIsNeverWritten() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+
+    assertThatThrownBy(() -> repository.create(new ProviderCredentialRepository.NewCredential(
+        "openai", "x", Map.of(), new EncryptedSecret(new byte[0], new byte[0]), "m"), UUID.randomUUID()))
+        .isInstanceOf(OrganizationScopeUnavailableException.class);
+
+    verifyNoInteractions(jdbc);
+  }
+
+  @Test
+  void aCourseOrPersonalKeyWithoutOrganizationIsStillWritten() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    when(jdbc.query(contains("encrypted_secrets"), any(RowMapper.class), any(UUID.class))).thenReturn(List.of());
+    var secret = new VaultSecret("test/not-accessed", 1);
+    var course = new ProviderCredentialPort.StoredCredential(
+        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "del curso"),
+        UUID.randomUUID(), Map.of(), secret, "m");
+    var personal = new ProviderCredentialPort.StoredCredential(
+        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "mia"),
+        null, Map.of(), secret, "m", UUID.randomUUID());
+
+    assertThatThrownBy(() -> repository.create(course, UUID.randomUUID())).isInstanceOf(NoSuchElementException.class);
+    assertThatThrownBy(() -> repository.create(personal, UUID.randomUUID())).isInstanceOf(NoSuchElementException.class);
+
+    verify(jdbc).update(contains("owner_user_id,organization_id"), any(), any(), any(), any(), any(), any(),
+        any(), any(), eq("COURSE"), any(), eq("VAULT"), any(), any(), any(), org.mockito.ArgumentMatchers.isNull());
+    verify(jdbc).update(contains("owner_user_id,organization_id"), any(), any(), any(), any(), any(), any(),
+        any(), any(), eq("USER"), any(), eq("VAULT"), any(), any(), any(), org.mockito.ArgumentMatchers.isNull());
+  }
+
+  @Test
+  void inRequestOrganizationComparesTheKeyOrItsCourseOwnerWithTheRequest() {
+    var jdbc = mock(JdbcTemplate.class);
+    var scope = new OrganizationScopeContext();
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), scope);
+    UUID own = UUID.randomUUID();
+    UUID foreign = UUID.randomUUID();
+    UUID organization = UUID.randomUUID();
+    when(jdbc.queryForObject(contains("coalesce(c.organization_id,o.organization_id)=?"), eq(Boolean.class),
+        eq(own), eq(organization))).thenReturn(true);
+    when(jdbc.queryForObject(contains("coalesce(c.organization_id,o.organization_id)=?"), eq(Boolean.class),
+        eq(foreign), eq(organization))).thenReturn(false);
+
+    try (var ignored = scope.bindOrganization(organization)) {
+      assertThat(repository.inRequestOrganization(own)).isTrue();
+      assertThat(repository.inRequestOrganization(foreign)).isFalse();
+    }
+    assertThatThrownBy(() -> repository.inRequestOrganization(own))
+        .isInstanceOf(OrganizationScopeUnavailableException.class);
   }
 
   @Test
   void createThrowsWhenTheInsertedRowCannotBeLoaded() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    var scope = new OrganizationScopeContext();
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), scope);
     when(jdbc.query(contains("encrypted_secrets"), any(RowMapper.class), any(UUID.class)))
         .thenReturn(List.of());
 
-    assertThatThrownBy(
-            () ->
-                repository.create(
-            new ProviderCredentialRepository.NewCredential("openai", "x", Map.of(), new EncryptedSecret(new byte[0], new byte[0]), "m"), UUID.randomUUID()))
-        .isInstanceOf(NoSuchElementException.class);
+    try (var ignored = scope.bindOrganization(UUID.randomUUID())) {
+      assertThatThrownBy(
+              () ->
+                  repository.create(
+              new ProviderCredentialRepository.NewCredential("openai", "x", Map.of(), new EncryptedSecret(new byte[0], new byte[0]), "m"), UUID.randomUUID()))
+          .isInstanceOf(NoSuchElementException.class);
+    }
   }
 
   @Test
   void listBuildsCredentialSummaries() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    var scope = new OrganizationScopeContext();
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), scope);
     UUID id = UUID.randomUUID();
-    when(jdbc.query(contains("secret_mask"), any(RowMapper.class)))
+    UUID organization = UUID.randomUUID();
+    when(jdbc.query(contains("organization_id=?"), any(RowMapper.class), eq(organization)))
         .thenAnswer(
             rowsOf(
                 r -> {
@@ -148,7 +243,10 @@ class ProviderCredentialRepositoryTest {
                   when(r.getTimestamp("created_at")).thenReturn(Timestamp.from(Instant.now()));
                 }));
 
-    var items = repository.list();
+    List<ProviderCredentialRepository.CredentialSummary> items;
+    try (var ignored = scope.bindOrganization(organization)) {
+      items = repository.list();
+    }
 
     assertThat(items).hasSize(1);
     assertThat(items.get(0).id()).isEqualTo(id);

@@ -57,6 +57,12 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   /** Posicion del parametro con las keys que se quieren leer. */
   private static final int CREDENTIAL_IDS_PARAM = 3;
 
+  /** Position of the organization in the period spend, after the range. */
+  private static final int ORGANIZATION_PARAM = 3;
+
+  /** Position of the keys in the period spend, after the organization. */
+  private static final int SPENT_CREDENTIAL_IDS_PARAM = 4;
+
   /** Rango en UTC, ambos extremos ya resueltos por el filtro. */
   private static final String IN_RANGE =
       " from llm.ai_call_log where occurred_at >= ? and occurred_at < ?";
@@ -78,11 +84,14 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
-  /** Trusted tenant for reports; credential capacity remains platform-wide. */
+  /** Trusted tenant for reports and for the spend of its keys. */
   private final OrganizationScopeContext organizations;
-  /** Reports also count course-less usage, which has no organization. */
-  private static final String REPORT_FILTER =
-      " and (organization_id = ?::uuid or (organization_id is null and course_cohort_id is null))";
+  /** Reports count only the organization's usage: course-less usage has no
+   * organization and belongs to none. */
+  private static final String REPORT_FILTER = " and organization_id = ?::uuid";
+
+  /** The same filter on the aliased call log. */
+  private static final String LOG_ORGANIZATION = " and l.organization_id = ?::uuid";
 
   /** Bound parameter, shared by report queries. */
   private static final String ORGANIZATION_FILTER =
@@ -185,10 +194,11 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   @Override
   public List<ProviderUsage> consumedByProvider(boolean includeNonAi) {
     return jdbc.query(
-        "select provider, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
-            + (includeNonAi ? "" : " where (course_ai_enabled is null or course_ai_enabled)")
+        "select provider, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log where true"
+            + (includeNonAi ? "" : ONLY_AI) + REPORT_FILTER
             + " group by provider order by provider",
-        (rs, row) -> new ProviderUsage(rs.getString(PROVIDER), rs.getBigDecimal(COST_USD)));
+        (rs, row) -> new ProviderUsage(rs.getString(PROVIDER), rs.getBigDecimal(COST_USD)),
+        organizations.organizationFilter());
   }
 
   /** {@inheritDoc} */
@@ -230,10 +240,12 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
     Map<String, BigDecimal> consumed = new HashMap<>();
     jdbc.query(
         "select l.provider, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd from llm.ai_call_log l"
-            + " where l.credential_id is null" + (includeNonAi ? "" : ONLY_AI) + " group by l.provider",
+            + " where l.credential_id is null" + (includeNonAi ? "" : ONLY_AI) + LOG_ORGANIZATION
+            + " group by l.provider",
         rs -> {
           consumed.put(rs.getString(PROVIDER), rs.getBigDecimal(COST_USD));
-        });
+        },
+        organizations.organizationFilter());
     return consumed;
   }
 
@@ -243,10 +255,13 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
     Map<UUID, BigDecimal> byCredential = new HashMap<>();
     Map<String, BigDecimal> withoutCredential = new HashMap<>();
     boolean anyKey = !credentialIds.isEmpty();
+    // The caller's keys are already those of its organization; usage without a
+    // key is narrowed to the organization here.
     String keyFilter = anyKey
-        ? " and (l.credential_id is null or l.credential_id = any(?::uuid[]))"
-        : " and l.credential_id is null";
+        ? " and ((l.credential_id is null" + LOG_ORGANIZATION + ") or l.credential_id = any(?::uuid[]))"
+        : " and l.credential_id is null" + LOG_ORGANIZATION;
     UUID[] ids = credentialIds.toArray(UUID[]::new);
+    UUID organization = organizations.organizationFilter();
     jdbc.query(
         connection -> {
           PreparedStatement statement = connection.prepareStatement(
@@ -256,8 +271,9 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
                   + " group by l.credential_id, l.provider");
           statement.setTimestamp(1, Timestamp.from(filter.fromInstant()));
           statement.setTimestamp(2, Timestamp.from(filter.toExclusiveInstant()));
+          statement.setObject(ORGANIZATION_PARAM, organization);
           if (anyKey) {
-            statement.setArray(CREDENTIAL_IDS_PARAM, connection.createArrayOf("uuid", ids));
+            statement.setArray(SPENT_CREDENTIAL_IDS_PARAM, connection.createArrayOf("uuid", ids));
           }
           return statement;
         },

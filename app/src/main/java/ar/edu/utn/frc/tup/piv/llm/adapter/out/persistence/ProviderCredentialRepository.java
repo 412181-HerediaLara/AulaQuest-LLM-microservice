@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -39,11 +41,25 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Serializa/deserializa configuración y capacidades en JSON. */
   private final ObjectMapper json;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+  /** Organization of the request: stamped on new keys and used to list them. */
+  private final OrganizationScopeContext organizations;
+
+  /** Without request context: lists and global keys fail closed.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio.
    * @param jsonParam serializador de configuración/capacidades. */
   public ProviderCredentialRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+    this(jdbcParam, jsonParam, new OrganizationScopeContext());
+  }
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param jsonParam serializador de configuración/capacidades.
+   * @param organizationsParam organization of the current request */
+  @Autowired
+  public ProviderCredentialRepository(
+      JdbcTemplate jdbcParam, ObjectMapper jsonParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.json = jsonParam;
+    this.organizations = organizationsParam;
   }
 
   /** Datos de una credencial nueva a crear, antes de asignarle id/fecha.
@@ -83,9 +99,9 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         "insert into"
             + " llm.provider_credentials(id,provider_key,display_name,public_configuration,"
             + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,scope,course_cohort_id,"
-            + "secret_source,secret_ref,secret_version,owner_user_id)"
+            + "secret_source,secret_ref,secret_version,owner_user_id,organization_id)"
             + " values(?,?,?,cast(? as jsonb),?,?,?,?,cast(? as llm.provider_credential_scope),?,"
-            + "cast(? as llm.provider_secret_source),?,?,?)",
+            + "cast(? as llm.provider_secret_source),?,?,?,?)",
         input.id(),
         input.identity().providerKey(),
         input.name(),
@@ -99,8 +115,18 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         columns.source(),
         columns.ref(),
         columns.version(),
-        input.ownerUserId());
+        input.ownerUserId(),
+        organizationOf(input));
     return get(input.id()).orElseThrow();
+  }
+
+  // Una key global no tiene curso del que heredar la organización: sin ella no
+  // sería de nadie, así que falla antes de escribirse. La de curso la completa
+  // el trigger si el contexto no la trae.
+  private UUID organizationOf(StoredCredential input) {
+    return "GLOBAL".equals(scopeOf(input))
+        ? organizations.organizationForWrite()
+        : organizations.optionalOrganizationFilter().orElse(null);
   }
 
   /** @return ids de las credenciales que todavía tienen el secreto cifrado en la base */
@@ -123,13 +149,14 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         == EXPECTED_UPDATED_ROWS;
   }
 
-  /** Lista las credenciales de proveedor configuradas, sin exponer sus.
+  /** Lista las credenciales globales de la organización del request,
+   * sin exponer sus secretos.
    * @return las credenciales, más recientes primero. */
   public List<CredentialSummary> list() {
     return jdbc.query(
         "select"
             + " id,provider_key,display_name,public_configuration::text,secret_mask,state::text,created_at,rotated_at"
-            + " from llm.provider_credentials where scope='GLOBAL' order by created_at desc",
+            + " from llm.provider_credentials where scope='GLOBAL' and organization_id=? order by created_at desc",
         (rs, row) ->
             new CredentialSummary(
                 new CredentialIdentity(
@@ -139,7 +166,18 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
                     rs.getString("secret_mask"),
                     rs.getString("state"),
                     rs.getTimestamp("created_at").toInstant(),
-                    instant(rs.getTimestamp("rotated_at")))));
+                    instant(rs.getTimestamp("rotated_at")))),
+        organizations.organizationFilter());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean inRequestOrganization(UUID id) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.provider_credentials c"
+            + " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
+            + " where c.id=? and coalesce(c.organization_id,o.organization_id)=?)",
+        Boolean.class, id, organizations.organizationFilter()));
   }
 
   /** Obtiene una credencial por id, con sus secretos aún cifrados.

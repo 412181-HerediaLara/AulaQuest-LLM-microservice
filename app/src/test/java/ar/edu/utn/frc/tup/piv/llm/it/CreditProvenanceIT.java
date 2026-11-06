@@ -1687,7 +1687,8 @@ class CreditProvenanceIT {
   void credentialRotationRequiresFreshEconomicApprovalAndOldReplayCannotReactivateIt() {
     UUID source = teacherSetup();
     UUID credential = jdbc.queryForObject("select credential_id from llm.credit_funding_sources where id=?", UUID.class, source);
-    var credentials = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository(jdbc, new ObjectMapper());
+    var credentials = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository(
+        jdbc, new ObjectMapper(), new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
     credentials.rotate(credential, new VaultSecret("test/only/not-accessed", 2), "test-mask", actor);
     assertThat(jdbc.queryForObject("select backing from llm.credit_funding_sources where id=?", String.class, source)).isEqualTo("REVIEW_REQUIRED");
     var activate = new FundingBackingPort.Change(context(), source, "ACTIVE", credential, 3, 2);
@@ -1712,7 +1713,8 @@ class CreditProvenanceIT {
     UUID result = backing(jdbc).change(command);
     assertThat(backing(jdbc).change(command)).isEqualTo(result);
     assertThat(jdbc.queryForObject("select credential_id from llm.credit_funding_sources where id=?", UUID.class, source)).isEqualTo(replacement.id());
-    new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository(jdbc, new ObjectMapper())
+    new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository(
+        jdbc, new ObjectMapper(), new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext())
         .rotate(old, new VaultSecret("test/only/not-accessed", 2), "test-mask", actor);
     assertThat(jdbc.queryForObject("select backing from llm.credit_funding_sources where id=?", String.class, source)).isEqualTo("ACTIVE");
     assertThat(sourceFunding("TEACHER")).isEqualByComparingTo("0.10");

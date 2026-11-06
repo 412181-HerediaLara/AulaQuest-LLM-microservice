@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.ChatRequest;
@@ -79,6 +80,7 @@ class ProviderCredentialControllerCoverageTest {
 
     static Harness build(ObjectMapper json) {
       ProviderCredentialRepository repository = mock(ProviderCredentialRepository.class);
+      when(repository.inRequestOrganization(any())).thenReturn(true);
       EncryptedSecretService crypto = mock(EncryptedSecretService.class);
       ProviderRegistry registry = mock(ProviderRegistry.class);
       ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);
@@ -310,6 +312,23 @@ class ProviderCredentialControllerCoverageTest {
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException.class)
         .hasMessage("El proveedor no pudo completar la operación")
         .hasMessageNotContaining("secret");
+  }
+
+  @Test
+  void anotherOrganizationsKeyIsNotFoundOnEveryRouteThatTakesItsId() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    when(h.repository().inRequestOrganization(id)).thenReturn(false);
+
+    assertThatThrownBy(() -> h.controller().discover(id))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El proveedor no existe");
+    assertThatThrownBy(() -> h.controller().testModel(id, new CreateDeployment("model-1", 1)))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El proveedor no existe");
+    assertThatThrownBy(() -> h.controller().deployment(id, new CreateDeployment("model-1", 1)))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El proveedor no existe");
+
+    verify(h.repository(), never()).get(any());
+    verifyNoInteractions(h.gateway(), h.registry());
   }
 
   @Test

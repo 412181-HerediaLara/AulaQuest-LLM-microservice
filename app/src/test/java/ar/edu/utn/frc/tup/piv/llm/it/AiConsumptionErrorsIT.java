@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
@@ -40,10 +41,16 @@ class AiConsumptionErrorsIT extends AbstractIntegrationIT {
   void seed() {
     jdbc.update("delete from llm.ai_call_log");
     jdbc.update("delete from llm.ai_provider_funds");
+    usage("acme", TestOrganization.ID);
+  }
+
+  private void usage(String provider, UUID organization) {
     jdbc.update(
         "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain, cost_usd,"
-            + " input_tokens, output_tokens, latency_ms, outcome, attempts) values (now(), 'TUTOR',"
-            + " 'acme', 'm1', 'tutor', 1.5, 10, 5, 100, 'OK', 1)");
+            + " input_tokens, output_tokens, latency_ms, outcome, attempts, organization_id)"
+            + " values (now(), 'TUTOR', ?, 'm1', 'tutor', 1.5, 10, 5, 100, 'OK', 1, ?)",
+        provider,
+        organization);
   }
 
   private static MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
@@ -193,6 +200,22 @@ class AiConsumptionErrorsIT extends AbstractIntegrationIT {
     assertProblem(badParameter, 422, "invalid-parameter", "invalid_parameter", BASE + "/summary");
     assertProblem(unknownProvider, 404, "not-found", "not_found", BASE + "/providers/nadie/funds");
     assertProblem(badAmount, 422, "invalid-amount", "invalid_amount", BASE + "/providers/acme/funds");
+    assertThat(fundsRows()).isZero();
+  }
+
+  @Test
+  @DisplayName("Un proveedor que solo usa otra organización es desconocido y no recibe fondos")
+  void aProviderUsedOnlyByAnotherOrganizationIsUnknown() throws Exception {
+    usage("ajeno", UUID.randomUUID());
+
+    var response =
+        call(
+            admin(put(BASE + "/providers/ajeno/funds"))
+                .header("Idempotency-Key", UUID.randomUUID().toString())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(BODY));
+
+    assertProblem(response, 404, "not-found", "not_found", BASE + "/providers/ajeno/funds");
     assertThat(fundsRows()).isZero();
   }
 

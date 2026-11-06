@@ -45,6 +45,7 @@ class ProviderCredentialControllerJevTest {
   @BeforeEach
   void setUp() {
     repository = mock(ProviderCredentialRepository.class);
+    when(repository.inRequestOrganization(org.mockito.ArgumentMatchers.any())).thenReturn(true);
     gateway = mock(ProviderInvocationGateway.class);
     auth = mock(GoldenSetAuthorization.class);
     ProviderRegistry registry = mock(ProviderRegistry.class);

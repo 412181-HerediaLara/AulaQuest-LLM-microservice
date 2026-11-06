@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -27,17 +28,28 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
       " and owner_user_id is null and coalesce(course_cohort_id,'00000000-0000-0000-0000-000000000000'::uuid)"
           + "=coalesce(?::uuid,'00000000-0000-0000-0000-000000000000'::uuid)";
 
+  /** El alcance global es de cada organización: dos pueden usar el mismo nombre,
+   * y chocar revelaría que la otra ya lo tiene. Un curso ya pertenece a una sola. */
+  private static final String SAME_ORGANIZATION =
+      " and (course_cohort_id is not null or organization_id=?::uuid)";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
   /** Serializa configuración y capacidades en JSON. */
   private final ObjectMapper json;
 
+  /** Organización del request, dueña de las keys globales. */
+  private final OrganizationScopeContext organizations;
+
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio
-   * @param jsonParam serializador JSON */
-  public ProviderCredentialAdminRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+   * @param jsonParam serializador JSON
+   * @param organizationsParam organización del request */
+  public ProviderCredentialAdminRepository(
+      JdbcTemplate jdbcParam, ObjectMapper jsonParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.json = jsonParam;
+    this.organizations = organizationsParam;
   }
 
   /** @param courseCohortId curso del alcance, o {@code null} si es global
@@ -48,8 +60,9 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   public boolean nameTaken(UUID courseCohortId, String name, UUID excludeId) {
     return Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and lower(display_name)=lower(?)"
-            + " and id is distinct from ?" + SAME_SCOPE + ")",
-        Boolean.class, name.trim(), excludeId, courseCohortId));
+            + " and id is distinct from ?" + SAME_SCOPE + SAME_ORGANIZATION + ")",
+        Boolean.class, name.trim(), excludeId, courseCohortId,
+        organizations.optionalOrganizationFilter().orElse(null)));
   }
 
   /** @param id credencial activa

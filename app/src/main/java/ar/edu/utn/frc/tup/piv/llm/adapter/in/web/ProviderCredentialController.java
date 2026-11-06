@@ -299,7 +299,7 @@ public class ProviderCredentialController {
   @PostMapping("/provider-credentials/{id}/discover-models")
   public ModelPage discover(@PathVariable UUID id) {
     authorize();
-    var credential = credential(id);
+    var credential = ownCredential(id);
     var material = gateway.material(credential);
     try {
       return new ModelPage(
@@ -328,7 +328,7 @@ public class ProviderCredentialController {
       @PathVariable UUID id,
       @Valid @RequestBody CreateDeployment request) {
     var actor = authorize();
-    var credential = credential(id);
+    var credential = ownCredential(id);
     if (DecisionModels.isDecision(request.modelId())) {
       throw new CodedException(
           CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
@@ -367,7 +367,7 @@ public class ProviderCredentialController {
       @PathVariable UUID id,
       @Valid @RequestBody CreateDeployment request) {
     authorize();
-    var credential = credential(id);
+    var credential = ownCredential(id);
     var adapter = registry.required(credential.providerKey());
     var model =
         new ModelDescriptor(
@@ -614,6 +614,16 @@ public class ProviderCredentialController {
   private static UsageResponse toUsage(ProviderCredentialRepository.Usage usage) {
     return new UsageResponse(
         usage.inputTokens(), usage.outputTokens(), usage.adminTests(), usage.evaluations());
+  }
+
+  // Las rutas por id de key del administrador de una organización: la de otra
+  // responde igual que una que no existe. El chat del evaluador sigue por
+  // credential(id): es de plataforma (llm.catalog.write) y no tiene organización.
+  private ProviderCredentialPort.Credential ownCredential(UUID id) {
+    if (!repository.inRequestOrganization(id)) {
+      throw new ResourceNotFoundException("El proveedor no existe");
+    }
+    return credential(id);
   }
 
   private ProviderCredentialPort.Credential credential(UUID id) {

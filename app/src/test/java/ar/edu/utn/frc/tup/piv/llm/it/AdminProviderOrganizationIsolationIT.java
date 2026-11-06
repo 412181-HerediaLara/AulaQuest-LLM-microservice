@@ -1,0 +1,288 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiConsumptionRepository;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.StreamSupport;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+/** The Back Office "IA" and "Consumo de IA" screens of one organization never
+ * show, change or spend another organization's keys, funds or usage. */
+class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
+  @Autowired AiConsumptionRepository consumption;
+
+  private static final String CREDENTIALS = "/api/llm/admin/provider-credentials";
+  private static final String KEY_FUNDS = "/api/llm/admin/consumption/credentials";
+  private static final String MODELS = "/api/llm/admin/model-deployments/";
+  private static final String PROVIDER = "org-isolation";
+
+  private final UUID otherOrganization = UUID.randomUUID();
+  private final UUID ownCourse = UUID.randomUUID();
+  private final UUID otherCourse = UUID.randomUUID();
+  private final List<UUID> keys = new ArrayList<>();
+  private UUID ownKey;
+  private UUID ownCourseKey;
+  private UUID otherKey;
+  private UUID otherCourseKey;
+  private UUID otherDeployment;
+
+  @BeforeEach
+  void seed() {
+    jdbc.update("delete from llm.ai_call_log where provider = ?", PROVIDER);
+    ownCourse(ownCourse);
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)",
+        otherCourse, otherOrganization);
+    ownKey = key("GLOBAL", null, TestOrganization.ID);
+    otherKey = key("GLOBAL", null, otherOrganization);
+    // Course keys written before their own column was stamped: the course owner decides.
+    ownCourseKey = key("COURSE", ownCourse, null);
+    otherCourseKey = key("COURSE", otherCourse, null);
+    otherDeployment = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
+        + " model_version, capabilities, evaluator_state) values (?, ?, 'fake', '1', 'fake-other', 'v1',"
+        + " '{}'::jsonb, 'CANDIDATE')", otherDeployment, otherKey);
+    call(ownCourse, TestOrganization.ID, ownKey, "1.00");
+    call(otherCourse, otherOrganization, otherKey, "50.00");
+    call(otherCourse, otherOrganization, null, "70.00");
+    // Course-less usage has no organization: it must not be added to anyone's report.
+    call(null, null, null, "300.00");
+  }
+
+  @AfterEach
+  void cleanUp() {
+    jdbc.update("delete from llm.ai_call_log where provider = ?", PROVIDER);
+    jdbc.update("delete from llm.model_deployments where id = ?", otherDeployment);
+    for (UUID key : keys) {
+      jdbc.update("delete from llm.ai_provider_funds where credential_id = ?", key);
+      jdbc.update("delete from llm.provider_credentials where id = ?", key);
+    }
+    jdbc.update("delete from llm.course_organizations where course_id in (?, ?)", ownCourse, otherCourse);
+  }
+
+  @Test
+  void providerScreenListsOnlyTheOrganizationsKeys() throws Exception {
+    var listed = ids(body(mvc.perform(asHumanAdmin(get(CREDENTIALS))).andExpect(status().isOk())).path("items"), "id");
+
+    assertThat(listed).contains(ownKey.toString()).doesNotContain(otherKey.toString());
+  }
+
+  @Test
+  void consumptionScreenListsOnlyTheOrganizationsGlobalAndCourseKeys() throws Exception {
+    var listed = ids(body(mvc.perform(asHumanAdmin(get(KEY_FUNDS))).andExpect(status().isOk())).path("items"),
+        "credential_id");
+
+    assertThat(listed).contains(ownKey.toString(), ownCourseKey.toString())
+        .doesNotContain(otherKey.toString(), otherCourseKey.toString());
+  }
+
+  @Test
+  void providerSpendIgnoresOtherOrganizationsAndCourseLessUsage() throws Exception {
+    var items = body(mvc.perform(asHumanAdmin(get("/api/llm/admin/consumption/providers?include_non_ai=true")))
+        .andExpect(status().isOk())).path("items");
+
+    var spent = StreamSupport.stream(items.spliterator(), false)
+        .filter(item -> PROVIDER.equals(item.path("provider_key").asText()))
+        .toList();
+    assertThat(spent).isEmpty();
+  }
+
+  @Test
+  void reportsCountOnlyTheOrganizationsUsage() {
+    var today = LocalDate.now(ZoneOffset.UTC);
+    var rows = consumption.byModel(new ConsumptionFilter(today.minusDays(1), today, true), AiCallDomain.TUTOR)
+        .stream().filter(row -> PROVIDER.equals(row.provider())).toList();
+
+    assertThat(rows).singleElement().satisfies(row -> {
+      assertThat(row.totals().calls()).isEqualTo(1);
+      assertThat(row.totals().costUsd()).isEqualByComparingTo("1.00");
+    });
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"edit", "rotate", "remove", "test", "models", "discover", "test-model", "deployments",
+      "funds", "top-up"})
+  void anotherOrganizationsKeyAnswersLikeOneThatDoesNotExist(String operation) throws Exception {
+    JsonNode foreign = body(mvc.perform(asHumanAdmin(request(operation, otherKey))).andExpect(status().isNotFound()));
+    JsonNode missing = body(mvc.perform(asHumanAdmin(request(operation, UUID.randomUUID())))
+        .andExpect(status().isNotFound()));
+
+    assertThat(foreign.path("detail")).isEqualTo(missing.path("detail"));
+    assertThat(foreign.path("code")).isEqualTo(missing.path("code"));
+    assertThat(jdbc.queryForObject("select display_name from llm.provider_credentials where id = ?",
+        String.class, otherKey)).isEqualTo("Otra " + otherKey);
+    assertThat(jdbc.queryForObject("select state::text from llm.provider_credentials where id = ?",
+        String.class, otherKey)).isEqualTo("ACTIVE");
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_provider_funds where credential_id = ?",
+        Integer.class, otherKey)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.model_deployments where credential_id = ?",
+        Integer.class, otherKey)).isOne();
+  }
+
+  @Test
+  void anotherOrganizationsCourseKeyIsNotReachableEither() throws Exception {
+    mvc.perform(asHumanAdmin(post(CREDENTIALS + "/" + otherCourseKey + "/discover-models")))
+        .andExpect(status().isNotFound());
+    mvc.perform(asHumanAdmin(request("top-up", otherCourseKey))).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void anotherOrganizationsModelAnswersLikeOneThatDoesNotExist() throws Exception {
+    JsonNode foreign = body(mvc.perform(asHumanAdmin(delete(MODELS + otherDeployment)))
+        .andExpect(status().isNotFound()));
+    JsonNode missing = body(mvc.perform(asHumanAdmin(delete(MODELS + UUID.randomUUID())))
+        .andExpect(status().isNotFound()));
+
+    assertThat(foreign.path("detail")).isEqualTo(missing.path("detail"));
+    assertThat(jdbc.queryForObject("select candidate_archived_at is null from llm.model_deployments where id = ?",
+        Boolean.class, otherDeployment)).isTrue();
+  }
+
+  @Test
+  void aCallerWithoutPermissionIsRefusedBeforeAnyOrganizationCheck() throws Exception {
+    var teacher = GatewayHeaders.humanAs(TEACHER, "STUDENT").apply(patch(CREDENTIALS + "/" + otherKey))
+        .header("X-Organization-Id", TestOrganization.ID.toString())
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+        .content("{\"display_name\":\"Cambiado\"}");
+
+    mvc.perform(teacher).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void aCallerWithoutOrganizationSeesNothing() throws Exception {
+    mvc.perform(withoutOrganization(asHumanAdmin(get(CREDENTIALS)))).andExpect(status().isForbidden());
+    mvc.perform(withoutOrganization(asHumanAdmin(get(KEY_FUNDS)))).andExpect(status().isForbidden());
+    mvc.perform(withoutOrganization(asHumanAdmin(request("discover", ownKey)))).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void aGlobalKeyCannotBeCreatedWithoutOrganization() throws Exception {
+    String name = "Sin organizacion " + UUID.randomUUID();
+    mvc.perform(withoutOrganization(asHumanAdmin(post(CREDENTIALS).content(newKey(name)))))
+        .andExpect(status().isForbidden());
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.provider_credentials where display_name = ?",
+        Integer.class, name)).isZero();
+  }
+
+  @Test
+  void ownKeyStaysReachable() throws Exception {
+    mvc.perform(asHumanAdmin(post(KEY_FUNDS + "/" + ownKey + "/funds/top-ups")
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .content("{\"amount_usd\":\"10\",\"reason\":\"Carga propia\"}")))
+        .andExpect(status().isCreated());
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_provider_funds where credential_id = ?",
+        Integer.class, ownKey)).isOne();
+  }
+
+  @Test
+  void newKeyBelongsToTheCallersOrganization() throws Exception {
+    UUID created = create("Nueva " + UUID.randomUUID());
+
+    assertThat(jdbc.queryForObject("select organization_id from llm.provider_credentials where id = ?",
+        UUID.class, created)).isEqualTo(TestOrganization.ID);
+  }
+
+  @Test
+  void aNameIsUniquePerOrganization() throws Exception {
+    String takenByOther = "Otra " + otherKey;
+
+    UUID created = create(takenByOther);
+
+    assertThat(created).isNotEqualTo(otherKey);
+    mvc.perform(asHumanAdmin(post(CREDENTIALS).content(newKey(takenByOther)))).andExpect(status().isConflict());
+  }
+
+  private UUID create(String name) throws Exception {
+    UUID created = UUID.fromString(body(mvc.perform(asHumanAdmin(post(CREDENTIALS).content(newKey(name))))
+        .andExpect(status().isOk())).path("id").asText());
+    keys.add(created);
+    return created;
+  }
+
+  private static String newKey(String name) {
+    return "{\"provider_key\":\"fake\",\"display_name\":\"" + name + "\"}";
+  }
+
+  private static MockHttpServletRequestBuilder request(String operation, UUID id) {
+    String key = CREDENTIALS + "/" + id;
+    String funds = KEY_FUNDS + "/" + id + "/funds";
+    String amount = "{\"amount_usd\":\"10\",\"reason\":\"Intento cruzado\"}";
+    String model = "{\"model_id\":\"fake-x\"}";
+    return switch (operation) {
+      case "edit" -> patch(key).content("{\"display_name\":\"Cambiado\"}");
+      case "rotate" -> put(key + "/secret").content("{\"secrets\":{\"apiKey\":\"sk-x\"}}");
+      case "remove" -> delete(key);
+      case "test" -> post(key + "/connection-test");
+      case "models" -> post(key + "/models").content(model);
+      case "discover" -> post(key + "/discover-models");
+      case "test-model" -> post(key + "/test-model").content(model);
+      case "deployments" -> post(key + "/deployments").content("{\"model_id\":\"fake-x\",\"slot\":1}");
+      case "funds" -> put(funds).header("Idempotency-Key", UUID.randomUUID().toString()).content(amount);
+      default -> post(funds + "/top-ups").header("Idempotency-Key", UUID.randomUUID().toString()).content(amount);
+    };
+  }
+
+  // Blank, not absent: the test gateway fills an absent header with the default organization.
+  private static MockHttpServletRequestBuilder withoutOrganization(MockHttpServletRequestBuilder request) {
+    return request.with(built -> {
+      built.removeHeader("X-Organization-Id");
+      built.addHeader("X-Organization-Id", "");
+      return built;
+    });
+  }
+
+  private UUID key(String scope, UUID course, UUID organization) {
+    UUID id = UUID.randomUUID();
+    String name = TestOrganization.ID.equals(organization) ? "Propia " + id : "Otra " + id;
+    jdbc.update(
+        "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+            + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref, secret_version,"
+            + " course_cohort_id, organization_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave', ?,"
+            + " 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?)",
+        id, name, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, course, organization);
+    // The insert trigger copies the course owner; clear it to model a key written before that.
+    if (organization == null) {
+      jdbc.update("update llm.provider_credentials set organization_id = null where id = ?", id);
+    }
+    keys.add(id);
+    return id;
+  }
+
+  private void call(UUID course, UUID organization, UUID credential, String cost) {
+    jdbc.update(
+        "insert into llm.ai_call_log (occurred_at, organization_id, function_key, provider, model, domain,"
+            + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd, latency_ms, outcome,"
+            + " attempts, credential_id) values (?, ?, 'TUTOR', ?, 'm1', 'tutor', ?, true, 10, 10, ?, 1, 'OK', 1, ?)",
+        Timestamp.from(Instant.now()), organization, PROVIDER, course, new BigDecimal(cost), credential);
+  }
+
+  private static List<String> ids(JsonNode items, String field) {
+    return StreamSupport.stream(items.spliterator(), false).map(item -> item.path(field).asText()).toList();
+  }
+}
