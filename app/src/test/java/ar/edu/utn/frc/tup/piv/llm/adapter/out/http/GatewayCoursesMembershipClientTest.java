@@ -294,6 +294,43 @@ class GatewayCoursesMembershipClientTest {
   }
 
   @Test
+  void sanitizeBodyTruncatesALongBodyAndMarksIt() {
+    String longBody = "{\"error\":\"" + "a".repeat(600) + "\"}";
+
+    String out = GatewayCoursesMembershipClient.sanitizeBody(longBody);
+
+    assertThat(out).endsWith("... [truncated]");
+    assertThat(out.length())
+        .isLessThanOrEqualTo(
+            GatewayCoursesMembershipClient.MAX_LOG_BODY_LENGTH + "... [truncated]".length());
+    assertThat(out).doesNotContain("\n");
+    assertThat(out).doesNotContain(longBody);
+  }
+
+  @Test
+  void sanitizeBodyRemovesNewlinesAndTrims() {
+    String body = "\n{\"error\":\"bad\"}\r";
+
+    String out = GatewayCoursesMembershipClient.sanitizeBody(body);
+
+    assertThat(out).doesNotContain("\n");
+    assertThat(out).doesNotContain("\r");
+    assertThat(out).isEqualTo("{\"error\":\"bad\"}");
+  }
+
+  @Test
+  void sanitizeBodyReturnsNullAsEmptyString() {
+    assertThat(GatewayCoursesMembershipClient.sanitizeBody(null)).isEmpty();
+  }
+
+  @Test
+  void sanitizeBodyKeepsShortBodyUntouched() {
+    String body = "{\"error\":\"not_found\"}";
+
+    assertThat(GatewayCoursesMembershipClient.sanitizeBody(body)).isEqualTo(body);
+  }
+
+  @Test
   void membershipMaps5xxToServiceUnavailable() {
     Chain chain = chain();
     doThrow(

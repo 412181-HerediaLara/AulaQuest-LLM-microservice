@@ -174,7 +174,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
 
     var membership = memberships.membership(courseId, actor.delegatedUserId(), actor);
     if (membership == null || !membership.canMutate()) {
-      CourseMutationDiagnostic.reject(courseId, actor.delegatedUserId(), membership);
+      throw CourseMutationDiagnostic.reject(courseId, actor.delegatedUserId(), membership);
     }
   }
 

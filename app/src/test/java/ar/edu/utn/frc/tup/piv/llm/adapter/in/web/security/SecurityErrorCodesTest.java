@@ -72,7 +72,7 @@ class SecurityErrorCodesTest {
     assertThat(notTeacher.params()).isEqualTo(Map.of("courseId", courseId.toString()));
     assertThat(noWrite.code()).isEqualTo("FORBIDDEN");
     assertThat(noWrite.params())
-        .isEqualTo(Map.of("courseId", courseId.toString(), "reason", "SOLO_LECTURA_SIN_ESCRITURA"));
+        .isEqualTo(Map.of("courseId", courseId.toString(), "reason", "ROL_NO_AUTORIZADO"));
     assertThat(noCourse.params()).isEmpty();
   }
 

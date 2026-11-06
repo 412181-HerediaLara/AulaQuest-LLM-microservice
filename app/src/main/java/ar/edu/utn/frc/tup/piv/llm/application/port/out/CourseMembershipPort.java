@@ -60,13 +60,36 @@ public interface CourseMembershipPort {
     /** @return true si es docente con permiso de escritura en una cohorte
      *     activa o en borrador: los de solo lectura no mutan el curso */
     public boolean canMutate() {
-      boolean active = ActiveStatus.forTeacher(status);
-      String normalized = role == null ? "" : role.trim().toUpperCase(java.util.Locale.ROOT);
+      return mutationDenial() == null;
+    }
+
+    /**
+     * Motivo por el cual esta membresía no puede mutar el curso, o {@code null}
+     * cuando sí puede. Es la única fuente de verdad de las reglas de mutación:
+     * {@link #canMutate()} lo deriva. El orden evalúa primero el rol, luego los
+     * permisos, así una {@code STUDENT} nunca se explica como falta de escritura.
+     * @return código del motivo de rechazo, o {@code null} si la membresía muta
+     */
+    public String mutationDenial() {
+      if (role == null || role.isBlank()) {
+        return CourseMutationDenialReason.SIN_ROL_EN_COHORTE.name();
+      }
+      if (!ActiveStatus.forTeacher(status)) {
+        return CourseMutationDenialReason.ESTADO_COHORTE_NO_ACTIVA.name();
+      }
+      String normalized = role.trim().toUpperCase(java.util.Locale.ROOT);
       boolean writer = "TEACHER".equals(normalized) || "DOCENTE".equals(normalized)
           || "PROFESSOR".equals(normalized) || "GESTOR".equals(normalized);
-      boolean readable = !Boolean.FALSE.equals(canRead);
-      boolean writable = Boolean.TRUE.equals(canWrite);
-      return active && writer && readable && writable;
+      if (!writer) {
+        return CourseMutationDenialReason.ROL_NO_AUTORIZADO.name();
+      }
+      if (Boolean.FALSE.equals(canRead)) {
+        return CourseMutationDenialReason.SIN_PERMISO_LECTURA.name();
+      }
+      if (!Boolean.TRUE.equals(canWrite)) {
+        return CourseMutationDenialReason.SOLO_LECTURA_SIN_ESCRITURA.name();
+      }
+      return null;
     }
   }
 }

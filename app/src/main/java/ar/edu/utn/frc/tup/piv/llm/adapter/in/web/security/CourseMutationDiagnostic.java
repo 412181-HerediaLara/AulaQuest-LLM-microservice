@@ -1,8 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.ActiveStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMutationDenialReason;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -15,21 +16,21 @@ import org.slf4j.LoggerFactory;
 final class CourseMutationDiagnostic {
 
   /** Registro de diagnóstico defensivo para mutaciones de curso. */
-  private static final Logger LOG = LoggerFactory.getLogger(CourseAuthorization.class);
+  private static final Logger LOG = LoggerFactory.getLogger(CourseMutationDiagnostic.class);
 
   private CourseMutationDiagnostic() { }
 
   /**
-   * Registra la denegación y arroja la excepción 403 con motivo defensivo.
-   *
+   * Construye la excepción 403 de denegación de mutación; el llamador la arroja.
    * @param courseId curso objetivo
    * @param actorUserId id del usuario delegado
-   * @param membership membresía informada por Cursos
+   * @param membership membresía de Cursos
+   * @return la excepción 403 ya construida
    */
-  static void reject(UUID courseId, UUID actorUserId, CourseMembershipPort.Membership membership) {
+  static CodedException reject(UUID courseId, UUID actorUserId, CourseMembershipPort.Membership membership) {
     String motivo = diagnosticar(membership);
-    LOG.warn(
-        "Mutación rechazada para el curso {}: actor={}, motivo={}, rol={}, status={}, canRead={}, canWrite={}",
+    LOG.info(
+        "Mutación denegada para el curso {}: actor={}, motivo={}, rol={}, status={}, canRead={}, canWrite={}",
         courseId,
         actorUserId,
         motivo,
@@ -38,31 +39,26 @@ final class CourseMutationDiagnostic {
         membership != null ? membership.canRead() : null,
         membership != null ? membership.canWrite() : null);
 
-    throw LlmErrorCode.FORBIDDEN.exception(
+    return LlmErrorCode.FORBIDDEN.exception(
         "El actor no tiene permisos de escritura en este curso",
-        Map.of("courseId", courseId.toString(), "reason", motivo));
+        courseParams(courseId, motivo));
   }
 
   /**
-   * Diagnostica el motivo específico por el cual una membresía no puede
-   * mutar un curso.
-   *
-   * @param membership membresía informada por Cursos
+   * Diagnostica el motivo de rechazo de mutación; delega en
+   * {@link CourseMembershipPort.Membership#mutationDenial()}, única fuente
+   * de verdad de las reglas de mutación.
+   * @param membership membresía de Cursos
    * @return código del motivo de rechazo
    */
   static String diagnosticar(CourseMembershipPort.Membership membership) {
-    if (membership == null || membership.role() == null || membership.role().isBlank()) {
-      return "SIN_ROL_EN_COHORTE";
+    if (membership == null) {
+      return CourseMutationDenialReason.SIN_ROL_EN_COHORTE.name();
     }
-    if (!ActiveStatus.forTeacher(membership.status())) {
-      return "ESTADO_COHORTE_NO_ACTIVA";
-    }
-    if (Boolean.FALSE.equals(membership.canRead())) {
-      return "SIN_PERMISO_LECTURA";
-    }
-    if (!Boolean.TRUE.equals(membership.canWrite())) {
-      return "SOLO_LECTURA_SIN_ESCRITURA";
-    }
-    return "ROL_NO_AUTORIZADO";
+    return membership.mutationDenial();
+  }
+
+  static Map<String, Object> courseParams(UUID courseId, String motivo) {
+    return courseId == null ? Map.of("reason", motivo) : Map.of("courseId", courseId.toString(), "reason", motivo);
   }
 }

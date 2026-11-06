@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Organiz
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,14 +32,19 @@ import org.springframework.web.client.RestClientResponseException;
  */
 @Component
 public class GatewayCoursesMembershipClient implements CourseMembershipPort {
-  /** Registro de diagnóstico; nunca incluye el token de autorización. */
+  /** Registro de diagnóstico; nunca incluye el token de autorización ni el
+   * cuerpo crudo de la respuesta (el cuerpo solo viaja truncado y a nivel
+   * DEBUG para diagnóstico profundo). */
   private static final Logger LOG = LoggerFactory.getLogger(GatewayCoursesMembershipClient.class);
   /** Dependencia consultada, para {@code params.dependency}. */
   private static final String COURSES = "courses";
   /** Detalle cuando Courses no responde. */
   private static final String COURSES_UNAVAILABLE = "Courses no está disponible";
   /** Longitud máxima del cuerpo de error para registro de diagnóstico. */
-  private static final int MAX_LOG_BODY_LENGTH = 512;
+  static final int MAX_LOG_BODY_LENGTH = 512;
+  /** Intérprete JSON de uso exclusivo para extraer campos acotados del
+   * cuerpo de error. */
+  private static final ObjectMapper MAPPER = new ObjectMapper();
 
   /** Cliente HTTP hacia courses-service, vía el API Gateway. */
   private final RestClient client;
@@ -134,8 +141,17 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
         status == HttpStatus.REQUEST_TIMEOUT.value()
             || status == HttpStatus.TOO_MANY_REQUESTS.value();
     if (exception.getStatusCode().is4xxClientError() && !transientRejection) {
-      LOG.warn("Courses rechazó la membresía del actor: cohorte={}, usuario={}, httpStatus={}, body={}",
-          courseCohortId, userId, status, sanitizeBody(exception.getResponseBodyAsString()));
+      // Denegación de membresía del actor: resultado de negocio normal
+      // (404 de quien no pertenece, 400 de solicitud inválida), no una
+      // falla del servicio. Se informa a INFO con campos acotados del
+      // ProblemDetail; nunca se registra el cuerpo crudo.
+      String detalle = problemDetailTitle(exception.getResponseBodyAsString());
+      LOG.info(
+          "Courses denegó la membresía del actor: cohorte={}, usuario={}, httpStatus={}, detalle={}",
+          courseCohortId, userId, status, detalle);
+      LOG.debug(
+          "Cuerpo de error de Courses (truncado, diagnóstico): cohorte={}, usuario={}, body={}",
+          courseCohortId, userId, sanitizeBody(exception.getResponseBodyAsString()));
       return new CodedException(
           CatalogCodes.FORBIDDEN,
           "El actor no pertenece a la cohorte",
@@ -146,7 +162,26 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     return CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
   }
 
-  private static String sanitizeBody(String body) {
+  /**
+   * Extrae el campo {@code title} de un cuerpo ProblemDetail sin exponer
+   * el cuerpo crudo.
+   * @param body cuerpo de la respuesta de error
+   * @return el título si se interpreta como ProblemDetail, {@code null} en otro caso
+   */
+  private static String problemDetailTitle(String body) {
+    if (body == null || body.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode node = MAPPER.readTree(body);
+      JsonNode title = node.get("title");
+      return title == null || title.isNull() ? null : title.asText();
+    } catch (Exception exception) {
+      return null;
+    }
+  }
+
+  static String sanitizeBody(String body) {
     if (body == null) {
       return "";
     }
