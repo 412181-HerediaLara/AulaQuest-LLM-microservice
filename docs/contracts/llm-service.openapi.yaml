@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.53.0
+  version: 4.54.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.54.0 (aditivo)
+
+    `GET /admin/consumption/credits/platform`: resumen de créditos de IA de toda la plataforma, solo ADMIN, para el filtro "Toda la plataforma" de Backoffice. Misma forma (`PlatformCreditSummary`) y mismas reglas de conversión, redondeo, deuda, faltante de compromiso y `financial_quality` que `GET /courses/{course_cohort_id}/ai-consumption/credits`, con `course_cohort_id: null`. `financial` es el saldo actual de todas las cuentas de alumno de todas las cohortes, incluidas las cerradas o archivadas (llm-service no conoce el estado del curso). `physical` filtra por `from`/`to` y suma toda la actividad del período, también la que no pertenece a ninguna cohorte (moderación por lotes, evaluación en sombra, benchmark del RAG, pruebas de modelo del ADMIN). Auditado. Sin cambios en `GET /admin/consumption/credits`, que sigue siendo el saldo de una cuenta.
 
     ## Cambios de la 4.53.0 (aditivo)
 
@@ -4253,6 +4257,29 @@ paths:
           $ref: "#/components/responses/ConsumptionProblem"
         "503":
           $ref: "#/components/responses/ConsumptionProblem"
+  /admin/consumption/credits/platform:
+    get:
+      tags: ["AI consumption"]
+      operationId: "getPlatformCreditSummaryAsAdmin"
+      summary: "ADMIN credits of the whole platform"
+      description: "Solo ADMIN (`llm.consumption.read`); un docente o alumno recibe 403. Misma forma y mismas reglas que el resumen de una cohorte, con `course_cohort_id: null`. `financial`: saldo actual de todas las cuentas de alumno de todas las cohortes, incluidas las cerradas o archivadas. `physical`: toda la actividad del período, también la que no pertenece a ninguna cohorte, que no descuenta de ninguna cuenta. Auditoría obligatoria y fail-closed. Solo acepta `from`, `to` y `granularity`."
+      security: [{"gatewayUser":[]},{"gatewayService":[]}]
+      parameters: [{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo; mismo default que el resumen de una cohorte. Solo filtra `physical`."},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Rango máximo 366 días; por defecto hoy."},{"name":"granularity","in":"query","required":false,"schema":{"type":"string","enum":["day","week","month"],"default":"day"}}]
+      responses:
+        "200":
+          description: "Snapshot de lectura de toda la plataforma"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformCreditSummary"
+        "401":
+          $ref: "#/components/responses/ConsumptionUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "422":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "503":
+          $ref: "#/components/responses/ConsumptionProblem"
   /admin/consumption/credits/history:
     get:
       tags: ["AI consumption"]
@@ -6296,6 +6323,23 @@ components:
         "course_cohort_id":
           "type": "string"
           "format": "uuid"
+        "as_of":
+          "type": "string"
+          "format": "date-time"
+        "policy":
+          "$ref": "#/components/schemas/CreditPolicy"
+        "financial":
+          "$ref": "#/components/schemas/CourseCreditFinance"
+        "physical":
+          "$ref": "#/components/schemas/CourseCreditPhysicalReport"
+    PlatformCreditSummary:
+      "type": "object"
+      "additionalProperties": false
+      "description": "La forma de ProfessorCreditSummary con `course_cohort_id` siempre null: todas las cohortes juntas."
+      "required": ["course_cohort_id","as_of","policy","financial","physical"]
+      "properties":
+        "course_cohort_id":
+          "type": "null"
         "as_of":
           "type": "string"
           "format": "date-time"

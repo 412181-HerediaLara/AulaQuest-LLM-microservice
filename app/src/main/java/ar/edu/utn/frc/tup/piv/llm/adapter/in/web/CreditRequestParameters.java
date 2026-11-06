@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.PlatformCreditQuery;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -28,6 +29,8 @@ record CreditRequestParameters(Map<String, String> values) {
   private static final String CURSOR = "cursor";
   /** Tamaño de página. */
   private static final String LIMIT = "limit";
+  /** Agrupación de la serie física. */
+  private static final String GRANULARITY = "granularity";
   /** Tamaño de página predeterminado. */
   private static final int DEFAULT_LIMIT = 20;
   /** Campos de una consulta propia. */
@@ -141,7 +144,7 @@ record CreditRequestParameters(Map<String, String> values) {
   }
 
   CourseCreditQuery course(UUID cohort, UUID student, boolean history, Clock clock) {
-    Set<String> allowed = Set.of(FROM, "to", "granularity", CURSOR, LIMIT);
+    Set<String> allowed = Set.of(FROM, "to", GRANULARITY, CURSOR, LIMIT);
     values.keySet().forEach(key -> {
       if (!allowed.contains(key) && !(history && (VIEW.equals(key) || "student_id".equals(key)))) {
         throw invalid(key);
@@ -153,8 +156,17 @@ record CreditRequestParameters(Map<String, String> values) {
     } catch (IllegalArgumentException malformed) {
       throw new InvalidConsumptionParameterException(VIEW, "Vista inválida", malformed);
     }
-    return new CourseCreditQuery(cohort, student, period(clock, history), Granularity.parse(values.getOrDefault("granularity", "day")),
+    return new CourseCreditQuery(cohort, student, period(clock, history), Granularity.parse(values.getOrDefault(GRANULARITY, "day")),
         view, new CreditHistoryQuery.Page(values.get(CURSOR), limit()));
+  }
+
+  PlatformCreditQuery platform(Clock clock) {
+    values.keySet().forEach(key -> {
+      if (!Set.of(FROM, "to", GRANULARITY).contains(key)) {
+        throw invalid(key);
+      }
+    });
+    return new PlatformCreditQuery(period(clock, false), Granularity.parse(values.getOrDefault(GRANULARITY, "day")));
   }
 
   private static InvalidConsumptionParameterException invalid(String field) {

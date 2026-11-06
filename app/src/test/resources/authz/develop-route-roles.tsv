@@ -6,6 +6,7 @@ AdminCalibrationDraftController.getDraft	llm.calibration-admin.read	ADMIN
 AdminCalibrationDraftController.listDrafts	llm.calibration-admin.read	ADMIN
 AdminCreditController.calls	llm.consumption.read	ADMIN
 AdminCreditController.history	llm.consumption.read	ADMIN
+AdminCreditController.platform	llm.consumption.read	ADMIN
 AdminCreditController.policy	llm.consumption.read	ADMIN
 AdminCreditController.summary	llm.consumption.read	ADMIN
 AdminGoldenSetConfirmationController.confirm	llm.rubric-template.write	ADMIN

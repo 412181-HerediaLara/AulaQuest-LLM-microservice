@@ -318,6 +318,61 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
     assertThat(denied.getContentAsString()).doesNotContain("allocated", "synthetic unavailable");
   }
 
+  @Test
+  void platformSummaryAddsEveryCourseAndActivityWithoutCourseUsingTheCourseRules() throws Exception {
+    String route = ADMIN + "/credits/platform";
+    var before = response(asHumanAdmin(get(route)));
+    UUID otherCourse = UUID.randomUUID();
+    jdbc.update("insert into llm.student_ai_allocation"
+        + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
+        + " values (?,?,0.25,'ADMIN_POOL',?,?,clock_timestamp())", otherCourse, UUID.randomUUID(), UUID.randomUUID(), TEACHER);
+    physicalCost("tutor", student, 10, 5, new BigDecimal("0.01"));
+    jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,input_tokens,output_tokens,"
+        + "cost_usd,latency_ms,outcome,attempts) values (clock_timestamp(),'MODERATION','fake','fixture','moderation',"
+        + "20,0,0.02,1,'OK',1)");
+    var after = response(asHumanAdmin(get(route)));
+    var single = response(asHumanAdmin(get("/api/llm/courses/" + course + "/ai-consumption/credits")));
+
+    assertThat(after.has("course_cohort_id")).isTrue();
+    assertThat(after.path("course_cohort_id").isNull()).isTrue();
+    assertThat(after.path("policy")).isEqualTo(single.path("policy"));
+    assertThat(delta(before, after, "financial", "balance", "allocated", "exact_credits")).isEqualByComparingTo("25000");
+    assertThat(after.path("financial").path("student_accounts").asLong()
+        - before.path("financial").path("student_accounts").asLong()).isEqualTo(1);
+    assertThat(after.path("physical").path("totals").path("usage").path("recorded_attempts").asLong()
+        - before.path("physical").path("totals").path("usage").path("recorded_attempts").asLong()).isEqualTo(2);
+    assertThat(delta(before, after, "physical", "totals", "costs", "known_cost_usd")).isEqualByComparingTo("0.03");
+    assertThat(after.path("physical").path("domains").toString()).contains("moderation", "tutor");
+    verify(audit, times(2)).record(eq("PLATFORM_AI_CREDITS_VIEWED"), eq("platform-ai-budget"), any(), any(), eq("{}"));
+  }
+
+  @Test
+  void platformSummaryIsAdminOnlyValidatesItsParametersAndFailsClosedWithoutAudit() throws Exception {
+    String route = ADMIN + "/credits/platform";
+    assertThat(call(human(get(route), TEACHER, "PROFESSOR")).getStatus()).isEqualTo(403);
+    assertThat(call(human(get(route), student, "STUDENT")).getStatus()).isEqualTo(403);
+    var foreign = call(asHumanAdmin(get(route).param("course_cohort_id", course.toString())));
+    assertThat(foreign.getStatus()).isEqualTo(422);
+    assertThat(json.readTree(foreign.getContentAsString()).has("code")).isTrue();
+    assertThat(call(asHumanAdmin(get(route).param("from", "2020-01-01").param("to", "2026-01-01"))).getStatus())
+        .isEqualTo(422);
+    doThrow(new DataAccessResourceFailureException("synthetic platform audit failure"))
+        .when(audit).record(eq("PLATFORM_AI_CREDITS_VIEWED"), anyString(), any(), any(), anyString());
+    var blocked = call(asHumanAdmin(get(route)));
+    assertThat(blocked.getStatus()).isEqualTo(503);
+    assertThat(blocked.getContentAsString()).doesNotContain("allocated", "synthetic platform audit failure");
+  }
+
+  private static BigDecimal delta(JsonNode before, JsonNode after, String... path) {
+    JsonNode from = before;
+    JsonNode to = after;
+    for (String field : path) {
+      from = from.path(field);
+      to = to.path(field);
+    }
+    return new BigDecimal(to.asText()).subtract(new BigDecimal(from.asText()));
+  }
+
   private void physicalCost(String domain, UUID attributed, Integer input, Integer output, BigDecimal cost) {
     jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,course_cohort_id,user_id,"
         + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"

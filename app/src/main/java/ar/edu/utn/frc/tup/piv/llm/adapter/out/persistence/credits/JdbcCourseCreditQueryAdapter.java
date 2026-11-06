@@ -4,8 +4,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CourseCreditReadMode
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCreditQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Balance;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.PlatformCreditQuery;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -50,11 +53,25 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
   @Override
   public CourseCreditReadModel summary(CourseCreditQuery query) {
     return reads.execute(status -> {
-      var totals = jdbc.queryForObject(CourseCreditSql.TOTALS, params(query), (rs, row) ->
-          new CourseCreditReadModel.FinancialTotals(finance(rs), rs.getBigDecimal("debt"),
-              rs.getBigDecimal("shortfall"), rs.getLong("accounts")));
+      var totals = totals(CourseCreditSql.TOTALS, params(query));
       return new CourseCreditReadModel(query.course(), now(), totals, physical(query));
     });
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public CourseCreditReadModel platformSummary(PlatformCreditQuery query) {
+    return reads.execute(status -> {
+      var totals = totals(CourseCreditSql.PLATFORM_TOTALS, new MapSqlParameterSource());
+      var activity = period(new MapSqlParameterSource(), query.period(), query.granularity());
+      return new CourseCreditReadModel(null, now(), totals, physical(CourseCreditSql.PLATFORM_PHYSICAL, activity));
+    });
+  }
+
+  private CourseCreditReadModel.FinancialTotals totals(String sql, MapSqlParameterSource params) {
+    return jdbc.queryForObject(sql, params, (rs, row) ->
+        new CourseCreditReadModel.FinancialTotals(finance(rs), rs.getBigDecimal("debt"),
+            rs.getBigDecimal("shortfall"), rs.getLong("accounts")));
   }
 
   /** {@inheritDoc} */
@@ -118,10 +135,14 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
   }
 
   private CourseCreditReadModel.PhysicalReport physical(CourseCreditQuery query) {
+    return physical(CourseCreditSql.PHYSICAL, params(query));
+  }
+
+  private CourseCreditReadModel.PhysicalReport physical(String sql, MapSqlParameterSource params) {
     var total = new ArrayList<CourseCreditReadModel.PhysicalStats>();
     var domains = new ArrayList<CourseCreditReadModel.Group>();
     var periods = new ArrayList<CourseCreditReadModel.Group>();
-    jdbc.query(CourseCreditSql.PHYSICAL, params(query), rs -> {
+    jdbc.query(sql, params, rs -> {
       var group = new CourseCreditReadModel.Group(rs.getString("domain"), statistics(rs));
       switch (rs.getString("dimension")) {
         case "DOMAIN" -> domains.add(group);
@@ -151,11 +172,16 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
 
   private static MapSqlParameterSource params(CourseCreditQuery query) {
     var params = new MapSqlParameterSource("course", query.course()).addValue("student", query.student());
-    if (query.period() != null) {
-      params.addValue("from", Timestamp.from(query.period().fromInstant()))
-          .addValue("until", Timestamp.from(query.period().toExclusiveInstant()));
+    return period(params, query.period(), query.granularity());
+  }
+
+  private static MapSqlParameterSource period(MapSqlParameterSource params, ConsumptionFilter period,
+      Granularity granularity) {
+    if (period != null) {
+      params.addValue("from", Timestamp.from(period.fromInstant()))
+          .addValue("until", Timestamp.from(period.toExclusiveInstant()));
     }
-    return params.addValue("granularity", query.granularity().wire());
+    return params.addValue("granularity", granularity.wire());
   }
 
   private Instant now() {

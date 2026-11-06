@@ -2,10 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.credits;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CourseCreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.PlatformCreditQuery;
 import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /** Mismo cálculo que STUDENT/ADMIN, con exposición limitada a la cohorte. */
@@ -29,16 +32,28 @@ public final class CourseCreditResponseMapper {
    * @param query cohorte y período
    * @return créditos calculados después de sumar USD */
   public CourseCreditResponses.CourseSummary summary(CourseCreditReadModel result, CourseCreditQuery query) {
+    return summary(result, query.course(), query.period());
+  }
+
+  /** @param result agregado USD de todas las cohortes
+   * @param query período de la plataforma
+   * @return la misma forma que una cohorte, sin cohorte */
+  public CourseCreditResponses.CourseSummary platform(CourseCreditReadModel result, PlatformCreditQuery query) {
+    return summary(result, null, query.period());
+  }
+
+  private CourseCreditResponses.CourseSummary summary(CourseCreditReadModel result, UUID course,
+      ConsumptionFilter period) {
     var finance = result.financial();
-    var synthetic = new CreditReadModel.Summary(new CreditReadModel.Account(query.course(), null), result.asOf(),
+    var synthetic = new CreditReadModel.Summary(new CreditReadModel.Account(course, null), result.asOf(),
         finance.finance(), result.physical().totals().usage());
     var converted = amounts.monetaryFinance(synthetic);
     var balance = new LinkedHashMap<>(converted.balance());
     balance.put("debt", CreditResponses.adminAmount(finance.debt(), RoundingMode.CEILING));
     balance.put("commitment_shortfall", CreditResponses.adminAmount(finance.shortfall(), RoundingMode.CEILING));
-    return new CourseCreditResponses.CourseSummary(metadata(query, result.asOf()),
+    return new CourseCreditResponses.CourseSummary(metadata(course, result.asOf()),
         new CourseCreditResponses.CourseFinance(finance.accounts(), Map.copyOf(balance), converted.recordedTotals(),
-            converted.financialQuality()), physical(result.physical(), query));
+            converted.financialQuality()), physical(result.physical(), period));
   }
 
   /** @param result cuenta y estadísticas
@@ -46,7 +61,7 @@ public final class CourseCreditResponseMapper {
    * @return DTO docente sin origen administrativo */
   public CourseCreditResponses.Student student(CourseCreditReadModel.Student result, CourseCreditQuery query) {
     return new CourseCreditResponses.Student(metadata(query, result.finance().asOf()), result.finance().account().student(),
-        amounts.monetaryFinance(result.finance()), physical(result.physical(), query));
+        amounts.monetaryFinance(result.finance()), physical(result.physical(), query.period()));
   }
 
   /** @param result página verificada por Courses
@@ -74,19 +89,23 @@ public final class CourseCreditResponseMapper {
   }
 
   private static CourseCreditResponses.PhysicalReport physical(CourseCreditReadModel.PhysicalReport result,
-      CourseCreditQuery query) {
-    return new CourseCreditResponses.PhysicalReport(statistics(result.totals(), query),
-        result.domains().stream().map(row -> new CourseCreditResponses.Group(row.key(), statistics(row.totals(), query))).toList(),
-        result.timeseries().stream().map(row -> new CourseCreditResponses.Group(row.key(), statistics(row.totals(), query))).toList());
+      ConsumptionFilter period) {
+    return new CourseCreditResponses.PhysicalReport(statistics(result.totals(), period),
+        result.domains().stream().map(row -> new CourseCreditResponses.Group(row.key(), statistics(row.totals(), period))).toList(),
+        result.timeseries().stream().map(row -> new CourseCreditResponses.Group(row.key(), statistics(row.totals(), period))).toList());
   }
 
   private static CourseCreditResponses.PhysicalStats statistics(CourseCreditReadModel.PhysicalStats result,
-      CourseCreditQuery query) {
-    return new CourseCreditResponses.PhysicalStats(CreditResponseMapper.physicalUsage(result.usage(), query.period()),
+      ConsumptionFilter period) {
+    return new CourseCreditResponses.PhysicalStats(CreditResponseMapper.physicalUsage(result.usage(), period),
         CourseCreditResponses.costs(result));
   }
 
   private static CreditResponses.SummaryMetadata metadata(CourseCreditQuery query, java.time.Instant at) {
-    return new CreditResponses.SummaryMetadata(query.course(), at, CreditResponseMapper.policy());
+    return metadata(query.course(), at);
+  }
+
+  private static CreditResponses.SummaryMetadata metadata(UUID course, java.time.Instant at) {
+    return new CreditResponses.SummaryMetadata(course, at, CreditResponseMapper.policy());
   }
 }
