@@ -29,6 +29,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminSer
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
@@ -107,6 +108,7 @@ class CalibrationPagesPermissionMatrixTest {
                 mock(ProviderRegistry.class),
                 mock(ProviderInvocationGateway.class),
                 mock(ProviderCredentialAdminService.class)),
+            new ProviderRuntimeProperties(512),
             authorization,
             mock(EvaluatorModelEvents.class),
             GatewayExecutor.disabled(),

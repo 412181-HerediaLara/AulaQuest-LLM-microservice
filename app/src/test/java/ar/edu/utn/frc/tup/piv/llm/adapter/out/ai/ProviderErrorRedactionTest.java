@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
@@ -134,6 +135,7 @@ class ProviderErrorRedactionTest {
             new ProviderRegistry(List.of(adapter)), gateway,
             mock(ar.edu.utn.frc.tup.piv.llm.application.service
                 .ProviderCredentialAdminService.class)),
+        new ProviderRuntimeProperties(512),
         auth, mock(EvaluatorModelEvents.class), ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.disabled(),
         mock(ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.class));
     MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)

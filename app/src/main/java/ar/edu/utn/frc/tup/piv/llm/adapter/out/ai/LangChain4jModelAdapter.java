@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.DecisionRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
@@ -20,10 +21,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Implementación del puerto runtime delegada al registro Strategy de proveedores. */
+@SuppressWarnings("PMD.CommentSize")
 @Component
 public class LangChain4jModelAdapter implements ModelInvocationPort {
-  /** Tope por defecto; EVALUATOR, PRACTICAL_GRADER y GENERATOR usan el suyo. */
-  private static final int DEFAULT_MAX_OUTPUT_TOKENS = 512;
+  /** Parámetros de ejecución en tiempo de corrida; el valor por defecto es 512. */
+  private final ProviderRuntimeProperties runtimeProperties;
 
   /** Tope mínimo admitido para los topes configurables. */
   private static final int MIN_OUTPUT_TOKENS = 1;
@@ -53,7 +55,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
    * @param evaluatorTokensParam EVALUATOR output-token cap.
    * @param generatorTokensParam GENERATOR output-token cap.
    * @param authoringTokensParam AUTHORING output-token cap.
-   * @param agentTokensParam AGENT output-token cap. */
+   * @param agentTokensParam AGENT output-token cap.
+   * @param runtimePropertiesParam runtime properties. */
   @org.springframework.beans.factory.annotation.Autowired
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
@@ -61,7 +64,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       @Value("${llm.evaluation.max-output-tokens:2048}") int evaluatorTokensParam,
       @Value("${llm.generator.max-output-tokens:2048}") int generatorTokensParam,
       @Value("${llm.authoring.max-output-tokens:8192}") int authoringTokensParam,
-      @Value("${llm.agent.max-output-tokens:1024}") int agentTokensParam) {
+      @Value("${llm.agent.max-output-tokens:1024}") int agentTokensParam,
+      ProviderRuntimeProperties runtimePropertiesParam) {
     if (evaluatorTokensParam < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
     }
@@ -80,6 +84,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     this.generatorMaxOutputTokens = generatorTokensParam;
     this.authoringMaxOutputTokens = authoringTokensParam;
     this.agentMaxOutputTokens = agentTokensParam;
+    this.runtimeProperties = runtimePropertiesParam;
   }
 
   /** Constructor de compatibilidad para tests.
@@ -95,7 +100,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       int generatorTokensParam,
       int authoringTokensParam) {
     this(deploymentsParam, gatewayParam, evaluatorTokensParam, generatorTokensParam,
-        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS);
+        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS,
+        new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS));
   }
 
   /** Invoca el deployment que ya resolvió la capa de aplicación.
@@ -175,7 +181,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       case GENERATOR -> generatorMaxOutputTokens;
       case AUTHORING -> authoringMaxOutputTokens;
       case AGENT -> agentMaxOutputTokens;
-      default -> DEFAULT_MAX_OUTPUT_TOKENS;
+      default -> runtimeProperties.defaultMaxOutputTokens();
     };
     return requested == null ? cap : Math.min(requested, cap);
   }
