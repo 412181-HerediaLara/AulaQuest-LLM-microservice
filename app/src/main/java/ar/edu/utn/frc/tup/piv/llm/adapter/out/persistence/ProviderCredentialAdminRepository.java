@@ -10,6 +10,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -243,6 +244,22 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
             "select credential_id from llm.model_deployments where id=?",
             (rs, row) -> rs.getObject("credential_id", UUID.class), deploymentId)
         .stream().findFirst().orElse(null);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<PreviousRequestLimit> replaceMaxRequestTokens(UUID deploymentId, Integer maxRequestTokens) {
+    // One statement: the previous value comes from the row locked by the
+    // update. A deployment without a limit returns a row whose value is NULL,
+    // which is not the same as no row (the deployment does not exist).
+    return jdbc.query(
+        "with previous as (select id, max_request_tokens from llm.model_deployments where id=? for update)"
+            + " update llm.model_deployments d set max_request_tokens=? from previous p where d.id=p.id"
+            + " returning p.max_request_tokens",
+        rs -> rs.next()
+            ? Optional.of(new PreviousRequestLimit(rs.getObject(1, Integer.class)))
+            : Optional.<PreviousRequestLimit>empty(),
+        deploymentId, maxRequestTokens);
   }
 
   private void requireOne(UUID id, int updated) {

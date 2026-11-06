@@ -113,6 +113,7 @@ final class TutorUnavailability {
       case TRANSPORT_FAILURE -> "falla de red con el proveedor";
       case RESOURCE_NOT_FOUND -> "el proveedor no encontró el recurso pedido";
       case INVALID_REQUEST -> "el proveedor rechazó el pedido";
+      case REQUEST_TOO_LARGE -> "el pedido supera el tamaño que admite el modelo";
       case INVALID_CONFIGURATION -> "configuración inválida del modelo";
       case PROVIDER_FAILURE -> "error interno del proveedor";
       case UNKNOWN -> "falla del proveedor sin detalle";

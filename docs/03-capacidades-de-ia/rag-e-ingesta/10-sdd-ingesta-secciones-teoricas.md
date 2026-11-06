@@ -4,9 +4,9 @@
 > **Objeto:** Diseñar la ingesta, procesamiento, tokenización y vectorización del material teórico editorial provisto directamente en las secciones del curso (`source_type = "SECTION"`) hacia la base de datos vectorial de `llm-service` (RAG / `pgvector`).
 > **Rama de trabajo:** `feature/rag-sections`.
 > **Fecha:** 2026-11-04.
-> **Estado:** **Implementado** en `feature/rag-sections` (migración Flyway `V213`, AsyncAPI bilateral v1.9.0 / llm-service v9.23.0). Pendiente de confirmación del equipo de Cursos (G0.1).
+> **Estado:** **Implementado** en `feature/rag-sections` (migración Flyway `V214`, AsyncAPI bilateral v1.9.0 / llm-service v9.23.0). Pendiente de confirmación del equipo de Cursos (G0.1).
 > **Formato:** Sigue el estándar de SDD del repositorio: hechos verificados, restricciones duras, alcance funcional, diseño guiado por el dominio (DDD - Domain-Driven Design), persistencia defensiva, unidades de trabajo (DAG), trazabilidad y quality gates.
-> **Regla de oro:** la migración `V213` se creó con aprobación explícita del usuario (G0.2); cualquier DDL adicional requiere una nueva aprobación.
+> **Regla de oro:** la migración `V214` se creó con aprobación explícita del usuario (G0.2); cualquier DDL adicional requiere una nueva aprobación.
 
 ---
 
@@ -60,7 +60,7 @@
    - **Anti-Corruption Layer (ACL):** Consumidor Kafka (`CourseMaterialListener`) que traduce los eventos de integración externos a agregados y comandos internos.
 2. **Las Bases de Datos son Sagradas (AGENTS.md §3.1):**
    - Prohibido crear migraciones Flyway o alterar esquemas sin confirmación explícita del usuario.
-   - La migración `V213` fue autorizada explícitamente (gate G0.2). Es aditiva: amplía dos `CHECK` y agrega dos columnas nulables.
+   - La migración `V214` fue autorizada explícitamente (gate G0.2). Es aditiva: amplía dos `CHECK` y agrega dos columnas nulables.
 3. **Flujo Unidireccional (*Fire-and-Forget*):**
    - Cursos emite eventos de hechos de dominio sin esperar confirmación ni reconciliación síncrona.
    - `llm-service` es autónomo en la gestión de reintentos, fallos y almacenamiento de vectores.
@@ -74,7 +74,7 @@
 | Gate | Descripción | Responsable | Estado |
 |---|---|---|---|
 | **G0.1** | Confirmación del contrato de eventos (`source_type: "SECTION"`, `section_content`) | Equipo Cursos (Tema 02) | Contrato v1.9.0 publicado como IMPLEMENTADO en llm-service; falta el visto bueno de Cursos |
-| **G0.2** | Autorización explícita para la migración Flyway `V213` en `llm-service` | Usuario / Tech Lead | Aprobado |
+| **G0.2** | Autorización explícita para la migración Flyway `V214` en `llm-service` | Usuario / Tech Lead | Aprobado |
 
 ---
 
@@ -186,7 +186,7 @@ constructor canónico exige formato y texto no vacío. `hasSectionContent()` es 
 
 ### 3.3. Persistencia (migración Flyway)
 
-**Archivo:** `V213__rag_source_type_section.sql` (la `V212` pertenece al chat 1 a 1 del agente, ya en `develop`).
+**Archivo:** `V214__rag_source_type_section.sql` (la `V212` pertenece al chat 1 a 1 del agente y la `V213` a REQUEST_TOO_LARGE, ambas ya en `develop`).
 ```sql
 -- Soporte para ingesta de secciones teóricas (source_type = 'SECTION').
 -- 1. Ampliar CHECK constraints en rag_documents y rag_ingestion_jobs:
@@ -275,7 +275,7 @@ El pipeline posterior invoca a `RagMaterialIndexer`:
   - Crear `SectionContent` en `domain/rag`.
   - Actualizar `RagIngestionJob.Source` y constructores de compatibilidad.
 - **U02 — Persistencia y Repositorio de Jobs:**
-  - Preparar migración Flyway `V213__rag_source_type_section.sql` (Gate G0.2).
+  - Preparar migración Flyway `V214__rag_source_type_section.sql` (Gate G0.2).
   - Actualizar `RagIngestionJobRepository`: soporte para guardar y leer `inline_content` e `inline_format`.
 - **U03 — Adaptador de Entrada (Consumer Kafka):**
   - Actualizar `CourseMaterialListener` para reconocer y validar `source_type == SECTION`.
@@ -297,7 +297,7 @@ El pipeline posterior invoca a `RagMaterialIndexer`:
 ```mermaid
 flowchart TD
     G0["Gate G0 (Aprobaciones)"] --> U01["U01: Dominio SourceType"]
-    G0 --> U02["U02: Flyway V213 + Repository"]
+    G0 --> U02["U02: Flyway V214 + Repository"]
     U01 --> U03["U03: Kafka Listener (CourseMaterialListener)"]
     U02 --> U03
     U01 --> U04["U04: Worker Ingesta (RagIngestionJobWorker)"]

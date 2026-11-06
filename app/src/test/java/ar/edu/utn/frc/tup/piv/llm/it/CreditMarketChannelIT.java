@@ -88,8 +88,8 @@ class CreditMarketChannelIT {
     legacyUpgrade.seedHistoricalReservation();
     var upgrade = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").load();
-    // V210 a V213 (V212 chat del agente, V213 origen SECTION), que no tocan la economía.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(4);
+    // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE) y V214 (origen SECTION), que no tocan la economía.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(5);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
