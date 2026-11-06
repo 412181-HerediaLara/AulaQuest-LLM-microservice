@@ -11,9 +11,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -155,9 +158,19 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   /** {@inheritDoc} */
   @Override
   public Map<UUID, String> rolesOf(UUID courseCohortId, CallerIdentity caller) {
+    return roster(courseCohortId, caller).roles();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> groupsOf(UUID courseCohortId, UUID userId, CallerIdentity caller) {
+    return roster(courseCohortId, caller).groups().getOrDefault(userId, Set.of());
+  }
+
+  private CachedRoster roster(UUID courseCohortId, CallerIdentity caller) {
     CachedRoster current = cache.get(courseCohortId);
     if (isFresh(current)) {
-      return current.roles();
+      return current;
     }
     ReentrantLock lock = locks[Math.floorMod(courseCohortId.hashCode(), LOCK_STRIPES)];
     lock.lock();
@@ -165,11 +178,13 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
       // Otro pedido pudo leer la cohorte mientras este esperaba el candado.
       current = cache.get(courseCohortId);
       if (isFresh(current)) {
-        return current.roles();
+        return current;
       }
-      Map<UUID, String> roles = Map.copyOf(fetch(courseCohortId, caller));
-      store(courseCohortId, new CachedRoster(roles, clock.instant().plus(ttl)));
-      return roles;
+      Fetched fetched = fetch(courseCohortId, caller);
+      CachedRoster roster = new CachedRoster(Map.copyOf(fetched.roles()), Map.copyOf(fetched.groups()),
+          clock.instant().plus(ttl));
+      store(courseCohortId, roster);
+      return roster;
     } finally {
       lock.unlock();
     }
@@ -198,7 +213,7 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
     cache.put(courseCohortId, value);
   }
 
-  private Map<UUID, String> fetch(UUID courseCohortId, CallerIdentity caller) {
+  private Fetched fetch(UUID courseCohortId, CallerIdentity caller) {
     Optional<UUID> organization;
     try {
       organization = callOrganization.forCourse(courseCohortId);
@@ -206,16 +221,16 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
       throw CatalogCodes.unavailable(COURSES_UNAVAILABLE, COURSES, exception);
     }
     UUID organizationId = organization.orElseThrow(OrganizationScopeUnavailableException::new);
-    Map<UUID, String> roles = new HashMap<>();
+    Fetched fetched = new Fetched(new HashMap<>(), new HashMap<>());
     try {
       for (int page = 0; page < MAX_PAGES; page++) {
         ParticipantPage body = page(courseCohortId, page, caller, organizationId);
         if (body == null || body.content() == null) {
-          return roles;
+          return fetched;
         }
-        collect(body.content(), roles);
+        collect(body.content(), fetched);
         if (isLast(body, page)) {
-          return roles;
+          return fetched;
         }
       }
     } catch (RestClientResponseException exception) {
@@ -225,13 +240,20 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
     }
     LOG.warn("Participantes de la cohorte cortados en {} páginas: course_cohort_id={}",
         MAX_PAGES, courseCohortId);
-    return roles;
+    return fetched;
   }
 
-  private static void collect(List<Participant> participants, Map<UUID, String> roles) {
+  private static void collect(List<Participant> participants, Fetched fetched) {
     for (Participant item : participants) {
-      if (item.userId() != null && item.role() != null && !item.role().isBlank()) {
-        roles.put(item.userId(), item.role());
+      if (item.userId() == null) {
+        continue;
+      }
+      if (item.role() != null && !item.role().isBlank()) {
+        fetched.roles().put(item.userId(), item.role());
+      }
+      Set<UUID> groups = item.groupIds();
+      if (!groups.isEmpty()) {
+        fetched.groups().put(item.userId(), groups);
       }
     }
   }
@@ -260,13 +282,13 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
         .body(ParticipantPage.class);
   }
 
-  private static Map<UUID, String> mapFailure(
+  private static Fetched mapFailure(
       RestClientResponseException exception, UUID courseCohortId) {
     int status = exception.getStatusCode().value();
     if (status == HttpStatus.NOT_FOUND.value()) {
       // Cursos solo lista cohortes activas: una archivada o inexistente queda
       // sin roles, y su consumo histórico fuera de ambas pestañas.
-      return Map.of();
+      return new Fetched(Map.of(), Map.of());
     }
     if (status == HttpStatus.UNAUTHORIZED.value() || status == HttpStatus.FORBIDDEN.value()) {
       // Courses rechazó al servicio: es de configuración, no del administrador.
@@ -293,8 +315,13 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   }
 
   /** @param roles rol de cada usuario de la cohorte, inmutable
+   * @param groups grupos de cada usuario que tiene alguno, inmutable
    * @param expiresAt instante desde el que hay que volver a leerlo */
-  private record CachedRoster(Map<UUID, String> roles, Instant expiresAt) { }
+  private record CachedRoster(Map<UUID, String> roles, Map<UUID, Set<UUID>> groups, Instant expiresAt) { }
+
+  /** @param roles rol de cada usuario leído
+   * @param groups grupos de cada usuario leído */
+  private record Fetched(Map<UUID, String> roles, Map<UUID, Set<UUID>> groups) { }
 
   /** Página de participantes; el resto de los campos se ignora.
    * @param content participantes de la página
@@ -303,9 +330,29 @@ public class GatewayCoursesRosterClient implements CourseRosterPort {
   private record ParticipantPage(
       List<Participant> content, @JsonProperty("total_pages") Integer totalPages) { }
 
-  /** Solo usuario y rol: nombre, email y demás datos personales se ignoran.
+  /** Solo usuario, rol y grupos: nombre, email y demás datos personales se
+   * ignoran.
    * @param userId usuario; ausente si el participante aún no tiene cuenta
-   * @param role rol en la cohorte */
+   * @param role rol en la cohorte
+   * @param groupId grupo principal, o {@code null}
+   * @param groups todos sus grupos, o {@code null} */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  private record Participant(@JsonProperty("user_id") UUID userId, String role) { }
+  private record Participant(@JsonProperty("user_id") UUID userId, String role,
+      @JsonProperty("group_id") UUID groupId, List<Group> groups) {
+    /** @return ids de sus grupos, sin repetir */
+    Set<UUID> groupIds() {
+      Set<UUID> ids = new HashSet<>();
+      if (groupId != null) {
+        ids.add(groupId);
+      }
+      if (groups != null) {
+        groups.stream().map(Group::id).filter(Objects::nonNull).forEach(ids::add);
+      }
+      return Set.copyOf(ids);
+    }
+  }
+
+  /** @param id grupo de la cohorte */
+  @JsonIgnoreProperties(ignoreUnknown = true)
+  private record Group(UUID id) { }
 }
