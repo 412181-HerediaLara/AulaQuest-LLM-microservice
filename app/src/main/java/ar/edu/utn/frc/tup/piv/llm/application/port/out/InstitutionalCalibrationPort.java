@@ -19,8 +19,10 @@ public interface InstitutionalCalibrationPort {
    * @param key clave de idempotencia
    * @param requestHash huella del pedido (clave reusada con otro contenido)
    * @param actorId admin
+   * @param deploymentId modelo candidato elegido, o {@code null} para el objetivo global
    * @return la corrida encolada con el modelo candidato elegido */
-  StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, String requestHash, UUID actorId);
+  StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, String requestHash, UUID actorId,
+      UUID deploymentId);
 
   /** @return la plantilla del perfil institucional vigente, si hay */
   Optional<UUID> profileRubric();
@@ -31,8 +33,9 @@ public interface InstitutionalCalibrationPort {
   /** @return la plantilla vigente, con el perfil bloqueado hasta el commit */
   Optional<UUID> lockProfileRubric();
 
-  /** Falla si no hay un modelo candidato elegido para calibrar. */
-  void requireCandidate();
+  /** Falla si no hay un modelo candidato para calibrar o si el elegido no lo es.
+   * @param deploymentId modelo elegido en el pedido, o {@code null} para el objetivo global */
+  void requireCandidate(UUID deploymentId);
 
   /** Corrida institucional.
    * @param id corrida

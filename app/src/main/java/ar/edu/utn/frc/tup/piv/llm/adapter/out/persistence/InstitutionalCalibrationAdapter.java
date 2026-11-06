@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalCalibrationPort;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
@@ -38,8 +39,8 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
   /** {@inheritDoc} */
   @Override
   public StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, String requestHash,
-      UUID actorId) {
-    var target = candidate();
+      UUID actorId, UUID deploymentId) {
+    var target = candidate(deploymentId);
     return started(runs.createPlatform(
         new CalibrationRunRepository.CalibrationTarget(rubricVersionId, goldenSetVersionId, target.id()),
         key, requestHash, actorId));
@@ -65,11 +66,16 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
 
   /** {@inheritDoc} */
   @Override
-  public void requireCandidate() {
-    candidate();
+  public void requireCandidate(UUID deploymentId) {
+    candidate(deploymentId);
   }
 
-  private ProviderCredentialRepository.Deployment candidate() {
+  private ProviderCredentialRepository.Deployment candidate(UUID deploymentId) {
+    if (deploymentId != null) {
+      return deployments.deployments().stream().filter(d -> deploymentId.equals(d.id())).findFirst()
+          .orElseThrow(() -> CatalogCodes.unprocessable("El modelo elegido no es un candidato de calibración",
+              "deployment_id", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of()));
+    }
     return deployments.calibrationTarget().orElseThrow(() -> new CodedException(
         CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED, "Seleccione un modelo candidato para calibrar"));
   }
