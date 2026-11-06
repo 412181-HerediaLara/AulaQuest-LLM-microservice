@@ -6,8 +6,31 @@ import java.util.UUID;
 /** Trabajo de ingesta asíncrona de un material del curso (HU 4477).
  * @param identity identidad y cohorte del trabajo
  * @param source datos del material a procesar
- * @param progress estado y resultado del trabajo */
-public record RagIngestionJob(Identity identity, Source source, Progress progress) {
+ * @param progress estado y resultado del trabajo
+ * @param section contenido de sección inline, o {@code null} */
+public record RagIngestionJob(
+    Identity identity, Source source, Progress progress, SectionContent section) {
+
+  /** Constructor compacto que valida invariantes básicas del agregado. */
+  public RagIngestionJob {
+    if (identity == null) {
+      throw new IllegalArgumentException("identity no puede ser nula");
+    }
+    if (source == null) {
+      throw new IllegalArgumentException("source no puede ser nula");
+    }
+    if (progress == null) {
+      throw new IllegalArgumentException("progress no puede ser nula");
+    }
+  }
+
+  /** Constructor compatible sin contenido inline de sección.
+   * @param identityArg identidad y cohorte del trabajo
+   * @param sourceArg datos del material a procesar
+   * @param progressArg estado y resultado del trabajo */
+  public RagIngestionJob(Identity identityArg, Source sourceArg, Progress progressArg) {
+    this(identityArg, sourceArg, progressArg, null);
+  }
 
   /** @param id identificador del trabajo
    * @param courseCohortId cohorte propietaria (clave de partición) */
@@ -56,6 +79,7 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
           contentIdArg, sourceTypeArg, urlArg, transcriptUrlArg, versionArg, correlationArg,
           null, null, null, null, null, null, null, null, null, null, null, null, null);
     }
+
 
     /** @param revision revisión resuelta del repositorio, o {@code null}
      * @return una copia con {@code sourceRef} fijado a la revisión resuelta */
@@ -107,6 +131,11 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
   /** @return tipo de origen del material */
   public SourceType sourceType() {
     return source.sourceType();
+  }
+
+  /** @return verdadero si el material corresponde a una sección editorial */
+  public boolean isSection() {
+    return sourceType() == SourceType.SECTION;
   }
 
   /** @return URL externa a procesar */
@@ -187,5 +216,20 @@ public record RagIngestionJob(Identity identity, Source source, Progress progres
   /** @return usuario que subió el material, o {@code null} */
   public UUID uploadedBy() {
     return source.uploadedBy();
+  }
+
+  /** @return contenido inline del material, o {@code null} */
+  public String inlineContent() {
+    return section == null ? null : section.text();
+  }
+
+  /** @return formato del contenido inline (HTML, MARKDOWN), o {@code null} */
+  public String inlineFormat() {
+    return section == null ? null : section.format().name();
+  }
+
+  /** @return verdadero si el trabajo de sección contiene contenido no nulo ni vacío */
+  public boolean hasSectionContent() {
+    return section != null && section.text() != null && !section.text().isBlank();
   }
 }

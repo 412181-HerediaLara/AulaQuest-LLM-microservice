@@ -14,5 +14,7 @@ public enum SourceType {
   /** Video cuya transcripción se obtiene de subtítulos cerrados o de Cursos. */
   VIDEO,
   /** Repositorio de GitHub con uno o más archivos de material teórico. */
-  REPOSITORY
+  REPOSITORY,
+  /** Material teórico editorial provisto inline en una sección de Cursos. */
+  SECTION
 }
