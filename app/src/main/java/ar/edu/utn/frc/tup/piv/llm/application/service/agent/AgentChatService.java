@@ -108,7 +108,7 @@ public class AgentChatService {
   }
 
   /** @param courseCohortId cohorte
-   * @param learnerId alumno
+   * @param student alumno
    * @return los últimos mensajes del alumno con el agente en ese curso */
   public List<AgentChatPort.Message> history(UUID courseCohortId, CallerIdentity student) {
     var scope = materials.of(courseCohortId, student.delegatedUserId(), student);

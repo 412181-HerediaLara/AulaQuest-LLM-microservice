@@ -123,6 +123,7 @@ public class QuotaRegistry {
   /** Consume una unidad de cuota diaria del alumno para la función dada.
    * @param function función que consume cuota
    * @param studentId id del alumno
+   * @return day charged in UTC
    * @throws QuotaExceededException si el alumno ya alcanzó su límite diario */
   public synchronized LocalDate consume(String function, String studentId) {
     checkDayRollover();

@@ -45,13 +45,20 @@ public interface AgentChatPort {
    * @param content texto
    * @param kind de dónde sale la respuesta; {@code null} en una pregunta
    * @param citations fuentes de la respuesta
-   * @param createdAt cuándo se escribió */
+   * @param createdAt cuándo se escribió
+   * @param requestKey turn identifier */
   record Message(UUID id, String role, String content, String kind, List<Citation> citations,
       OffsetDateTime createdAt, UUID requestKey) {
-    /** Compatibility constructor for messages without a turn identifier. */
-    public Message(UUID id, String role, String content, String kind, List<Citation> citations,
-        OffsetDateTime createdAt) {
-      this(id, role, content, kind, citations, createdAt, null);
+    /** Compatibility constructor for messages without a turn identifier.
+     * @param idParam message id
+     * @param roleParam message role
+     * @param contentParam message content
+     * @param kindParam reply kind
+     * @param citationsParam citations
+     * @param createdAtParam creation time */
+    public Message(UUID idParam, String roleParam, String contentParam, String kindParam,
+        List<Citation> citationsParam, OffsetDateTime createdAtParam) {
+      this(idParam, roleParam, contentParam, kindParam, citationsParam, createdAtParam, null);
     }
 
     /** Copia defensiva de las citas. */
