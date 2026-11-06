@@ -579,6 +579,27 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         base() + " where r.stage='PLATFORM' order by r.created_at desc", (rs, row) -> row(rs));
   }
 
+  /** Lista una página de corridas institucionales, más recientes primero.
+   * @param limit cantidad máxima de corridas.
+   * @param offset corridas a saltear.
+   * @return la página pedida, con orden estable por fecha e id. */
+  public List<Run> listPlatform(int limit, long offset) {
+    return jdbc.query(
+        base() + " where r.stage='PLATFORM' order by r.created_at desc, r.id desc limit ? offset ?",
+        (rs, row) -> row(rs),
+        limit,
+        offset);
+  }
+
+  /** Cuenta las corridas de calibración institucional.
+   * @return total de corridas a nivel plataforma. */
+  public long countPlatform() {
+    Long total =
+        jdbc.queryForObject(
+            "select count(*) from llm.calibration_runs where stage='PLATFORM'", Long.class);
+    return total == null ? 0 : total;
+  }
+
   /** Promedio de error por dimensión de una corrida (claves del JSON en
    * mayúscula o minúscula).
    * @param runId corrida a consultar.
