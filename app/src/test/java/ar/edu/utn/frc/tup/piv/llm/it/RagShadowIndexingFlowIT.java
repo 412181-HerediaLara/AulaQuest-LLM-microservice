@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -222,6 +223,67 @@ class RagShadowIndexingFlowIT extends AbstractIntegrationIT {
         .isNull();
     assertThat(documents.findById(v1.id()).orElseThrow().active()).isFalse();
     assertThat(documents.findById(v2.id()).orElseThrow().active()).isTrue();
+  }
+
+  @Test
+  void garbageCollectionPurgesChunksOlderThanNMinusOne() {
+    RagDocument v1 = ingestVersion(1, V1_TEXT);
+    activation.activate(v1.id(), cohort);
+
+    RagDocument v2 = ingestVersion(2, V2_TEXT);
+    activation.activate(v2.id(), cohort);
+
+    RagDocument v3 = ingestVersion(3, V1_TEXT + " versión tres con modificaciones para nuevo hash.");
+    activation.activate(v3.id(), cohort);
+
+    Integer v1Chunks = jdbc.queryForObject(
+        "select count(*) from llm.rag_chunks where document_id = ?", Integer.class, v1.id());
+    Integer v2Chunks = jdbc.queryForObject(
+        "select count(*) from llm.rag_chunks where document_id = ?", Integer.class, v2.id());
+    Integer v3Chunks = jdbc.queryForObject(
+        "select count(*) from llm.rag_chunks where document_id = ?", Integer.class, v3.id());
+
+    assertThat(v1Chunks).as("los fragmentos de v1 (<= N-2) deben purgarse por política GC N-1").isZero();
+    assertThat(documents.findById(v1.id()).orElseThrow().chunkCount()).isZero();
+    String hash = jdbc.queryForObject(
+        "select content_hash from llm.rag_documents where id = ?", String.class, v1.id());
+    assertThat(documents.findNotRetiredByCourseAndHash(cohort, hash)).isEmpty();
+    assertThat(v2Chunks).as("los fragmentos de v2 (N-1) deben conservarse").isGreaterThan(0);
+    assertThat(v3Chunks).as("los fragmentos de v3 (activa) deben existir").isGreaterThan(0);
+  }
+
+  @Test
+  void garbageCollectionPreservesChunksWithAnActiveMaterialLink() {
+    RagDocument v1 = ingestVersion(1, V1_TEXT);
+    activation.activate(v1.id(), cohort);
+    RagDocument v2 = ingestVersion(2, V2_TEXT);
+    activation.activate(v2.id(), cohort);
+    documents.linkMaterial(cohort, "other-material", v1.id(), true);
+
+    RagDocument v3 = ingestVersion(3, V1_TEXT + " modified version three");
+    activation.activate(v3.id(), cohort);
+
+    Integer chunks = jdbc.queryForObject(
+        "select count(*) from llm.rag_chunks where document_id = ?", Integer.class, v1.id());
+    assertThat(chunks).isGreaterThan(0);
+    assertThat(documents.findById(v1.id()).orElseThrow().chunkCount()).isGreaterThan(0);
+  }
+
+  @Test
+  void shadowIndexingPreservesActiveVersionOnFailure() {
+    RagDocument v1 = ingestVersion(1, V1_TEXT);
+    activation.activate(v1.id(), cohort);
+    assertThat(documents.findById(v1.id()).orElseThrow().active()).isTrue();
+
+    // Ingesta de v2 falla (por ejemplo lista de páginas vacía)
+    RagIngestionJob job = jobQueue.enqueue(cohort, source(CONTENT_ID, 2)).orElseThrow();
+    jdbc.update("update llm.rag_ingestion_jobs set state = 'RUNNING' where id = ?", job.id());
+
+    assertThatThrownBy(() -> indexer.ingestText(jobQueue.findById(job.id()).orElseThrow(), List.of()))
+        .isInstanceOf(Exception.class);
+
+    // La versión activa v1 sigue activa e intacta (zero-downtime)
+    assertThat(documents.findById(v1.id()).orElseThrow().active()).isTrue();
   }
 
   // ------------------------------------------------------------------ Apoyo

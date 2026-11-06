@@ -1,20 +1,24 @@
 package ar.edu.utn.frc.tup.piv.llm.infrastructure.rag;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentPasswordProtectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialRejectionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.PageSignals;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.StringJoiner;
 import org.apache.tika.exception.EncryptedDocumentException;
 import org.apache.tika.exception.TikaException;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.parser.AutoDetectParser;
 import org.apache.tika.parser.ParseContext;
+import org.apache.tika.parser.microsoft.OfficeParserConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,8 +43,8 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
 
   /** Tipos MIME documentales aceptados: PDF, ofimáticos OOXML/OLE2,
    * OpenDocument y RTF. */
-  private static final java.util.Set<String> SUPPORTED_MEDIA_TYPES =
-      java.util.Set.of(
+  private static final Set<String> SUPPORTED_MEDIA_TYPES =
+      Set.of(
           "application/pdf",
           "application/msword",
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -58,6 +62,19 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
           // como application/octet-stream y queda afuera de esta lista.
           "text/csv",
           "text/plain");
+
+  /** Tipos MIME correspondientes a presentaciones de diapositivas. */
+  private static final Set<String> PRESENTATION_MEDIA_TYPES =
+      Set.of(
+          "application/vnd.ms-powerpoint",
+          "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          "application/vnd.oasis.opendocument.presentation");
+
+  /** Mínimo de tokens útiles para que una presentación no sea descartada. */
+  private static final int MIN_PRESENTATION_TOKENS = 50;
+
+  /** Factor estimado de sub-tokens por palabra en lenguaje natural. */
+  private static final double SUBTOKENS_PER_WORD = 1.3;
 
   /** Detector de tipo MIME reutilizable entre subidas. */
   private final org.apache.tika.Tika tika;
@@ -116,6 +133,10 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
 
     Metadata metadata = new Metadata();
     ParseContext context = new ParseContext();
+    OfficeParserConfig officeConfig = new OfficeParserConfig();
+    officeConfig.setIncludeSlideNotes(false);
+    officeConfig.setIncludeDeletedContent(false);
+    context.set(OfficeParserConfig.class, officeConfig);
 
     // B3: para un PDF, el tope de páginas se aplica ANTES del parseo completo
     // de
@@ -132,7 +153,7 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     try (ByteArrayInputStream stream = new ByteArrayInputStream(documentBytes)) {
       parser.parse(stream, secureHandler, metadata, context);
     } catch (EncryptedDocumentException e) {
-      throw new InvalidDocumentSourceException(
+      throw new DocumentPasswordProtectedException(
           "El archivo esta protegido con contrasena. Subi una copia sin cifrar para poder indexarlo.", e);
     } catch (TikaException | SAXException e) {
       throw new InvalidDocumentSourceException(
@@ -151,7 +172,23 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
     // corren (A1 PR #81).
     int pageCount = Math.max(rawPages.size(), signals.size());
     enforcePageCap(pageCount);
-    return buildDocument(pageCount, rawPages, signals);
+    ExtractedDocument document = buildDocument(pageCount, rawPages, signals);
+    if (PRESENTATION_MEDIA_TYPES.contains(mediaType)
+        && estimateTokens(document.fullText()) < MIN_PRESENTATION_TOKENS) {
+      throw new MaterialRejectionException(
+          "PPT_SLIDES_LOW_TEXT",
+          "La presentación contiene muy poco texto legible. Si incluye imágenes de código o diagramas, "
+              + "la IA no puede leerlos sin transcripción textual.");
+    }
+    return document;
+  }
+
+  private static int estimateTokens(String text) {
+    if (text == null || text.isBlank()) {
+      return 0;
+    }
+    int words = text.trim().split("\\s+").length;
+    return Math.max(words, (int) Math.round(words * SUBTOKENS_PER_WORD));
   }
 
   /** @param pageCount cantidad de páginas detectadas
@@ -242,32 +279,60 @@ public class TikaDocumentExtractionAdapter implements DocumentExtractionPort {
 
   /** Acumula el texto de cada página en `div.page` o `div.slide-content`. */
   private static final class PageTrackingHandler extends DefaultHandler {
+    /** Nombre de etiqueta HTML para divisiones. */
+    private static final String TAG_DIV = "div";
+    /** Nombre de etiqueta HTML para párrafos. */
+    private static final String TAG_P = "p";
+
     /** Texto acumulado por página, ya cerrado. */
     private final List<String> pages = new ArrayList<>();
     /** Texto de la página que se está acumulando. */
     private StringJoiner currentPage = new StringJoiner("");
     /** Si ya se detectó el inicio de la primera página. */
     private boolean started;
+    /** Profundidad de anidación en bloques ignorados (notas de orador). */
+    private int ignoredNesting;
 
     @Override
     public void startElement(String uri, String localName, String qName, Attributes attributes) {
-      if ("div".equalsIgnoreCase(localName) || "div".equalsIgnoreCase(qName)) {
-        String clazz = attributes.getValue("class");
-        if ("page".equals(clazz) || "slide-content".equals(clazz)) {
-          if (started) {
-            pages.add(currentPage.toString());
-            currentPage = new StringJoiner("");
-          }
-          started = true;
-        }
-      } else if ("p".equalsIgnoreCase(localName) || "p".equalsIgnoreCase(qName)) {
+      if (TAG_DIV.equalsIgnoreCase(localName) || TAG_DIV.equalsIgnoreCase(qName)) {
+        handleDiv(attributes);
+      } else if (ignoredNesting == 0 && (TAG_P.equalsIgnoreCase(localName) || TAG_P.equalsIgnoreCase(qName))) {
         currentPage.add("\n");
+      }
+    }
+
+    private void handleDiv(Attributes attributes) {
+      String clazz = attributes != null ? attributes.getValue("class") : null;
+      if ("slide-notes".equalsIgnoreCase(clazz) || "notes".equalsIgnoreCase(clazz)) {
+        ignoredNesting++;
+        return;
+      }
+      if (ignoredNesting > 0) {
+        ignoredNesting++;
+        return;
+      }
+      if ("page".equals(clazz) || "slide-content".equals(clazz)) {
+        if (started) {
+          pages.add(currentPage.toString());
+          currentPage = new StringJoiner("");
+        }
+        started = true;
+      }
+    }
+
+    @Override
+    public void endElement(String uri, String localName, String qName) {
+      if ((TAG_DIV.equalsIgnoreCase(localName) || TAG_DIV.equalsIgnoreCase(qName)) && ignoredNesting > 0) {
+        ignoredNesting--;
       }
     }
 
     @Override
     public void characters(char[] ch, int start, int length) {
-      currentPage.add(new String(ch, start, length));
+      if (ignoredNesting == 0) {
+        currentPage.add(new String(ch, start, length));
+      }
     }
 
     @Override

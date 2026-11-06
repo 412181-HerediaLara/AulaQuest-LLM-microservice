@@ -10,13 +10,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.Reso
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.RunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftTimestamps;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.GoldenSetRules;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -33,8 +33,6 @@ public class CalibrationDraftService {
   private static final int MAX_ADMIN_PAGE_SIZE = 100;
   /** Maximum administrator reason length. */
   private static final int MAX_ADMIN_REASON_LENGTH = 500;
-  /** Minimum published Golden Set cases required for calibration. */
-  private static final int MIN_GOLDEN_SET_CASES = 3;
   /** Maximum accepted baseline JSON length. */
   private static final int MAX_BASELINE_LENGTH = 100_000;
   /** JSON parser used to validate draft baselines. */
@@ -268,8 +266,11 @@ public class CalibrationDraftService {
             .orElseThrow(CalibrationRunAdmission::calibratedProviderUnavailable);
     CalibrationRunAdmission.requireCertifiedCapabilities(budget, draftId, deployment.id());
     int caseCount = runDispatcher.countCases(selection.goldenSetVersionId());
-    if (caseCount < MIN_GOLDEN_SET_CASES) {
-      throw new CalibrationRunService.IncompleteGoldenSetException("DRAFT_INCOMPLETE");
+    if (caseCount < GoldenSetRules.MIN_GOLDEN_SET_CASES) {
+      throw new CodedException(
+          CatalogCodes.LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL,
+          "El golden set debe tener al menos "
+              + GoldenSetRules.MIN_GOLDEN_SET_CASES + " casos.");
     }
     if (idempotencyKey == null) {
       throw CatalogCodes.unprocessable(

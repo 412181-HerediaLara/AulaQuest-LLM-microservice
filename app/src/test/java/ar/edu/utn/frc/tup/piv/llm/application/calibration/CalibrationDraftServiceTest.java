@@ -20,7 +20,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
@@ -29,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftTimes
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import org.springframework.http.HttpStatus;
 import java.time.Instant;
@@ -441,7 +441,9 @@ class CalibrationDraftServiceTest {
     when(runDispatcher.countCases(goldenVer)).thenReturn(2); // < MIN_GOLDEN_SET_CASES (3)
 
     assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor))
-        .isInstanceOf(CalibrationRunService.IncompleteGoldenSetException.class);
+        .isInstanceOf(CodedException.class)
+        .satisfies(error -> assertThat(((CodedException) error).code())
+            .isEqualTo(CatalogCodes.LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL));
   }
 
   @Test

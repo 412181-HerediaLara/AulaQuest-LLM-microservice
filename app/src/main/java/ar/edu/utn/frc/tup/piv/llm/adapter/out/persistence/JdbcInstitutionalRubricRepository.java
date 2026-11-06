@@ -56,10 +56,9 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
       return Optional.empty();
     }
     UUID familyId = family.get(0);
-    Integer next = jdbc.queryForObject("update llm.rubric_families set next_version = next_version + 1"
-        + " where id = ? returning next_version - 1", Integer.class, familyId);
+    int next = rubrics.reserveNextVersion(familyId);
     String name = jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, familyId);
-    return Optional.of(publish(familyId, next == null ? 1 : next,
+    return Optional.of(publish(familyId, next,
         new Content(name, content.userPrompt(), content.dimensions()), new Lineage(baseVersionId, actorId)));
   }
 

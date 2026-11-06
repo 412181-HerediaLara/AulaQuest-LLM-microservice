@@ -421,7 +421,8 @@ class RagIngestionFailureReporterTest {
 
     assertThat(wire.fieldNames())
         .toIterable()
-        .containsExactlyInAnyOrder("material_id", "version", "course_cohort_id", "failure_reason");
+        .containsExactlyInAnyOrder(
+            "material_id", "version", "course_cohort_id", "failure_reason", "sub_reason", "human_hint");
     assertThat(wire.get("material_id").asText()).isEqualTo("content-1");
     assertThat(wire.get("course_cohort_id").asText()).isEqualTo(cohort.toString());
     assertThat(wire.get("failure_reason").asText()).isEqualTo("INVALID_FILE");

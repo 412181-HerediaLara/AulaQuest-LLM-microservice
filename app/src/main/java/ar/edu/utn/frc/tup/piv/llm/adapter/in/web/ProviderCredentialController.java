@@ -33,12 +33,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.EvaluatorSlotRules;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -89,12 +91,9 @@ public class ProviderCredentialController {
   /** Timeout, en segundos, informado al gateway para la llamada. */
   private static final int STREAM_CHAT_TIMEOUT_LABEL_SECONDS = 120;
 
-  /** Cantidad máxima de modelos candidatos que puede tener un proveedor a la
-   * vez. */
-  private static final int MAX_DEPLOYMENT_SLOT = 3;
-
-  /** Tokens de salida máximos por defecto en las pruebas de administración. */
-  private static final int DEFAULT_MAX_OUTPUT_TOKENS = 512;
+  /** Parámetros de ejecución en tiempo de corrida para invocaciones a
+   * proveedores LLM. */
+  private final ProviderRuntimeProperties properties;
 
   /** Credenciales y modelos desplegados por proveedor. */
   private final ProviderCredentialRepository repository;
@@ -138,6 +137,7 @@ public class ProviderCredentialController {
       ProviderCredentialAdminService admin) { }
 
   /** @param providers colaboradores de infraestructura de proveedores.
+   * @param propertiesParam parámetros de ejecución en tiempo de corrida.
    * @param authorizationParam resolución de identidad del llamador.
    * @param eventsParam difusión SSE de cambios de modelo activo.
    * @param executorParam ejecutor de gateway
@@ -145,6 +145,7 @@ public class ProviderCredentialController {
   @org.springframework.beans.factory.annotation.Autowired
   public ProviderCredentialController(
       ProviderStack providers,
+      ProviderRuntimeProperties propertiesParam,
       GoldenSetAuthorization authorizationParam,
       EvaluatorModelEvents eventsParam,
       GatewayExecutor executorParam,
@@ -158,6 +159,7 @@ public class ProviderCredentialController {
     this.authorization = authorizationParam;
     this.events = eventsParam;
     this.funds = fundsParam;
+    this.properties = propertiesParam;
   }
 
   /** @param providerKey clave del proveedor a probar.
@@ -626,7 +628,7 @@ public class ProviderCredentialController {
 
   private InferenceSettings defaults() {
     return new InferenceSettings(
-        "admin-v2", null, null, null, null, false, DEFAULT_MAX_OUTPUT_TOKENS);
+        "admin-v2", null, null, null, null, false, properties.defaultMaxOutputTokens());
   }
 
   private void send(SseEmitter emitter, String event, String data) {
@@ -645,8 +647,8 @@ public class ProviderCredentialController {
 
   public record CreateDeployment(
       @NotBlank @JsonProperty("model_id") String modelId,
-      @jakarta.validation.constraints.Min(1)
-          @jakarta.validation.constraints.Max(MAX_DEPLOYMENT_SLOT)
+      @jakarta.validation.constraints.Min(EvaluatorSlotRules.MIN_CANDIDATE_SLOT)
+          @jakarta.validation.constraints.Max(EvaluatorSlotRules.MAX_CANDIDATE_SLOT)
           Integer slot) {
     /** Construye la solicitud usando el slot 1 por defecto.
      * @param modelIdParam id del modelo a registrar. */

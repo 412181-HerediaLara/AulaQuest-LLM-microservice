@@ -197,6 +197,9 @@ public final class CatalogCodes {
   public static final String LLM_RUBRIC_TEMPLATE_NOT_FOUND = "LLM_RUBRIC_TEMPLATE_NOT_FOUND";
   /** El golden set elegido no está publicado en el curso. */
   public static final String LLM_GOLDEN_SET_NOT_PUBLISHED = "LLM_GOLDEN_SET_NOT_PUBLISHED";
+  /** El golden set tiene menos casos del mínimo requerido para calibrar. */
+  public static final String LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL =
+      "LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL";
   /** El golden set no tiene referencias humanas completas. */
   public static final String LLM_GOLDEN_SET_REFERENCES_INCOMPLETE =
       "LLM_GOLDEN_SET_REFERENCES_INCOMPLETE";
