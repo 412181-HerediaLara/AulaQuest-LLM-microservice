@@ -112,7 +112,10 @@ public final class InvocationFailurePolicy {
 
   private Decision provider(ProviderFailure failure) {
     return switch (failure.category()) {
-      case INVALID_CONFIGURATION, RESOURCE_NOT_FOUND, CAPACITY_LIMITED -> next(Availability.IGNORE);
+      // REQUEST_TOO_LARGE: only a configured backup with a larger limit can
+      // serve the same bytes; the switch is audited like any other.
+      case INVALID_CONFIGURATION, RESOURCE_NOT_FOUND, CAPACITY_LIMITED, REQUEST_TOO_LARGE ->
+          next(Availability.IGNORE);
       case ACCESS_DENIED -> new Decision(Action.NEXT_CANDIDATE, NextConstraint.INDEPENDENT_ACCESS, Availability.IGNORE);
       case TIMEOUT, TRANSPORT_FAILURE, PROVIDER_FAILURE -> next(Availability.FAILURE);
       default -> stop(Availability.IGNORE);

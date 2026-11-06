@@ -24,12 +24,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** Mantenimiento de proveedores de la maqueta de Proveedores LLM (ADR-027):
  * editar, probar y rotar la key, quitar, modelos por proveedor y estado del Vault. */
 @Service
 public class ProviderCredentialAdminService {
+  /** Audit trail of operator changes to deployment limits; no secrets. */
+  private static final Logger LOG = LoggerFactory.getLogger(ProviderCredentialAdminService.class);
   /** Modelos registrados que admite cada proveedor. */
   static final int MAX_MODELS_PER_PROVIDER = 3;
 
@@ -39,6 +43,8 @@ public class ProviderCredentialAdminService {
   private static final int HTTP_UNPROCESSABLE = 422;
   /** Tipo de los modelos de embeddings. */
   private static final String EMBEDDING = "embedding";
+  /** Mensaje cuando el modelo indicado no existe. */
+  private static final String MODEL_NOT_FOUND = "El modelo no existe";
 
   /** Credenciales y modelos. */
   private final ProviderCredentialPort repository;
@@ -276,10 +282,31 @@ public class ProviderCredentialAdminService {
     removeModel(CredentialScope.course(course), deploymentId);
   }
 
+  /** Sets or clears a global deployment's limit; logged with actor and values.
+   * @param deploymentId registered model
+   * @param maxRequestTokens positive limit in tokens, or {@code null} for none
+   * @param actor user who changes it, or {@code null} for a service
+   * @return the limit now in force, or {@code null} when none */
+  public Integer replaceRequestLimit(UUID deploymentId, Integer maxRequestTokens, UUID actor) {
+    if (maxRequestTokens != null && maxRequestTokens < 1) {
+      throw new IllegalArgumentException("max_request_tokens must be positive or null");
+    }
+    UUID credential = admin.credentialOf(deploymentId);
+    if (credential == null) {
+      throw new ResourceNotFoundException(MODEL_NOT_FOUND);
+    }
+    owned(CredentialScope.course(null), credential);
+    var previous = admin.replaceMaxRequestTokens(deploymentId, maxRequestTokens)
+        .orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
+    LOG.info("Deployment {} max_request_tokens changed from {} to {} by {}",
+        deploymentId, previous.tokens(), maxRequestTokens, actor);
+    return maxRequestTokens;
+  }
+
   private void removeModel(CredentialScope scope, UUID deploymentId) {
     UUID credential = admin.credentialOf(deploymentId);
     if (credential == null) {
-      throw new ResourceNotFoundException("El modelo no existe");
+      throw new ResourceNotFoundException(MODEL_NOT_FOUND);
     }
     owned(scope, credential);
     var usages = admin.deploymentUsages(deploymentId);
@@ -289,7 +316,7 @@ public class ProviderCredentialAdminService {
     // Archivado y sin usos: ya no se muestra, así que para el que lo pide no
     // existe.
     if (admin.liveModels(credential).stream().noneMatch(m -> m.id().equals(deploymentId))) {
-      throw new ResourceNotFoundException("El modelo no existe");
+      throw new ResourceNotFoundException(MODEL_NOT_FOUND);
     }
     repository.archiveCandidate(deploymentId);
   }

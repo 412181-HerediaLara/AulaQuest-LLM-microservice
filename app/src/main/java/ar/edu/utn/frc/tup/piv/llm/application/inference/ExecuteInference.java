@@ -136,6 +136,10 @@ public class ExecuteInference {
       budget.release(dispatched.key());
       return e.reason() == WaitReason.MODEL_UNAVAILABLE ? providerWait(dispatched, e.summary())
           : dispatched.waiting(e.reason());
+    } catch (InferenceRequestTooLargeException e) {
+      budget.release(dispatched.key());
+      return failed(dispatched, FailureReason.REQUEST_TOO_LARGE,
+          e.summary() == null ? null : "El pedido supera el tamaño que admite el modelo: " + e.summary());
     } catch (InferenceProviderRejectedException e) {
       budget.release(dispatched.key());
       return failed(dispatched, e.summary() == null ? null : "El proveedor rechazó el pedido: " + e.summary());
@@ -159,8 +163,11 @@ public class ExecuteInference {
   }
 
   private static InferenceOperation failed(InferenceOperation current, String failureDetail) {
-    return current.failed(new Detail(null, FailureReason.PROVIDER_ERROR, null, List.of(), null, failureDetail),
-        InferenceCost.NONE);
+    return failed(current, FailureReason.PROVIDER_ERROR, failureDetail);
+  }
+
+  private static InferenceOperation failed(InferenceOperation current, FailureReason reason, String failureDetail) {
+    return current.failed(new Detail(null, reason, null, List.of(), null, failureDetail), InferenceCost.NONE);
   }
 
   private InferenceOperation save(InferenceOperation current, InferenceOperation next) {

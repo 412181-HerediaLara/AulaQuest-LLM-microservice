@@ -10,6 +10,10 @@ public enum ProviderFailureCategory {
   ACCESS_DENIED,
   /** Recurso ausente, sin asumir que ese recurso sea el modelo. */
   RESOURCE_NOT_FOUND,
+  /** The request is larger than the deployment accepts (HTTP 413 or an explicit
+   * context-length code). Deterministic for the same bytes on the same
+   * deployment: it must never be retried there, only trimmed or routed. */
+  REQUEST_TOO_LARGE,
   /** Límite informado, sin distinguir cuota de rate limit temporal. */
   CAPACITY_LIMITED,
   /** Timeout informado por HTTP o por el transporte del proveedor. */
