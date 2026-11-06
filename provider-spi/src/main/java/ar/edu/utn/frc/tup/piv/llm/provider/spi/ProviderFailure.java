@@ -24,6 +24,8 @@ public record ProviderFailure(ProviderFailureCategory category, Integer httpStat
   private static final int HTTP_FORBIDDEN = 403;
   /** HTTP recurso ausente. */
   private static final int HTTP_NOT_FOUND = 404;
+  /** HTTP request entity too large. */
+  private static final int HTTP_PAYLOAD_TOO_LARGE = 413;
   /** HTTP timeout informado por el servidor. */
   private static final int HTTP_TIMEOUT = 408;
   /** HTTP límite de capacidad. */
@@ -55,6 +57,7 @@ public record ProviderFailure(ProviderFailureCategory category, Integer httpStat
       case HTTP_UNAUTHORIZED, HTTP_FORBIDDEN -> ProviderFailureCategory.ACCESS_DENIED;
       case HTTP_NOT_FOUND -> ProviderFailureCategory.RESOURCE_NOT_FOUND;
       case HTTP_TIMEOUT -> ProviderFailureCategory.TIMEOUT;
+      case HTTP_PAYLOAD_TOO_LARGE -> ProviderFailureCategory.REQUEST_TOO_LARGE;
       case HTTP_CAPACITY_LIMITED -> ProviderFailureCategory.CAPACITY_LIMITED;
       default -> httpRange(status);
     };

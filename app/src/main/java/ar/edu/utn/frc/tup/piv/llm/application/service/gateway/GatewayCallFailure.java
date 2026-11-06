@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 
 /** Clasificación compartida por los despachos legacy y contextual. */
 final class GatewayCallFailure {
@@ -41,8 +42,24 @@ final class GatewayCallFailure {
    * @param failure error de la llamada (se recorre su cadena de causas)
    * @return si la causa es que el almacén de claves no respondió */
   static GatewayUsageLog.Outcome failureOutcome(Throwable failure) {
-    return isSecretStoreUnavailable(failure) ? GatewayUsageLog.Outcome.SECRET_STORE_UNAVAILABLE
+    if (isSecretStoreUnavailable(failure)) {
+      return GatewayUsageLog.Outcome.SECRET_STORE_UNAVAILABLE;
+    }
+    return isRequestTooLarge(failure) ? GatewayUsageLog.Outcome.REQUEST_TOO_LARGE
         : GatewayUsageLog.Outcome.PROVIDER_ERROR;
+  }
+
+  /** @param failure error of the call (its cause chain is walked)
+   * @return whether the provider rejected the request for its size */
+  static boolean isRequestTooLarge(Throwable failure) {
+    var visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+      if (cause instanceof ProviderException provider
+          && provider.category() == ProviderFailureCategory.REQUEST_TOO_LARGE) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** @param failure error de la llamada (se recorre su cadena de causas)

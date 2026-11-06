@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRep
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceProviderRejectedException;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceRequestTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
@@ -26,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -163,6 +165,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     var invocation = new ResolvedModelInvocation(request, deployment, null, null, outputCap,
         payload.outputSchema());
     int estimatedIn = inputTokens(payload.messages());
+    guardRequestSize(deployment, credentialId, payload, estimatedIn, outputCap, attribution);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.PRACTICAL_GRADER, provider(deployment), deployment.modelId(),
             credentialId),
@@ -179,6 +182,30 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
         attribution);
     ModelInvocationResult result = AiCallScope.with(attribution, () -> executor.run(spec));
     return reply(result, deployment, estimatedIn, outputCap, credentialId != null);
+  }
+
+  // Pre-call guard: a deployment with max_request_tokens rejects, without
+  // calling the provider, a request whose estimated input plus requested output
+  // exceeds it (the way Groq counts a request against its per-minute cap).
+  // The limit is an explicit operator value, never a default; a deployment
+  // without one has no local limit. Logged in ai_call_log with attempts=0.
+  private void guardRequestSize(ModelDeploymentSummary deployment, UUID credentialId,
+      InferenceOperation.Payload payload, int estimatedIn, int outputCap, AiCallAttribution attribution) {
+    var limit = deployments.maxRequestTokens(deployment.id());
+    if (limit.isEmpty() || (long) estimatedIn + outputCap <= limit.getAsInt()) {
+      return;
+    }
+    long bytes = payload.messages().stream()
+        .mapToLong(m -> m.content() == null ? 0 : m.content().getBytes(StandardCharsets.UTF_8).length).sum();
+    usage.record(new GatewayUsageLog.CallOutcome(
+        new GatewayUsageLog.CallIdentity(ModelFunction.PRACTICAL_GRADER, provider(deployment), deployment.modelId(),
+            credentialId),
+        new GatewayUsageLog.CallMetrics(0, GatewayUsageLog.Outcome.REQUEST_TOO_LARGE, estimatedIn, 0, 0)),
+        attribution);
+    throw new InferenceRequestTooLargeException(String.format(Locale.ROOT,
+        "pre-call guard (REQUEST_TOO_LARGE): estimated_input_tokens=%d + max_output_tokens=%d > "
+            + "max_request_tokens=%d of deployment %s; request_bytes=%d",
+        estimatedIn, outputCap, limit.getAsInt(), deployment.id(), bytes), null);
   }
 
   private static GatewayExecutor.Target target(ModelDeploymentSummary deployment) {
