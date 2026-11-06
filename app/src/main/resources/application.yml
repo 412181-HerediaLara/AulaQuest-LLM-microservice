@@ -88,6 +88,8 @@ llm:
       enabled: ${LLM_CALIBRATIONS_PROMOTE_EVALUATOR_ENABLED:false}
   providers:
     allow-private-endpoints: ${LLM_PROVIDERS_ALLOW_PRIVATE_ENDPOINTS:false}
+    runtime:
+      default-max-output-tokens: ${LLM_PROVIDERS_DEFAULT_MAX_OUTPUT_TOKENS:512}
     gemini:
       # Modelos de chat que el adapter Gemini descubre y permite registrar. Sin lista
       # mantiene el único modelo evaluado; separados por coma, sin el prefijo "models/".

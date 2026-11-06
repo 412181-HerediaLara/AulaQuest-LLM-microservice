@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.EvaluatorSlotRules;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
@@ -26,8 +27,6 @@ import org.springframework.transaction.annotation.Transactional;
  * comportamiento de los providers pertenece a módulos SPI. */
 @Repository
 public class ProviderCredentialRepository implements ProviderCredentialPort {
-  /** Cantidad máxima de tarjetas de modelo candidato disponibles. */
-  private static final int MAX_CANDIDATE_SLOT = 3;
   /** Filas afectadas esperadas de un `update` puntual por id. */
   private static final int EXPECTED_UPDATED_ROWS = 1;
   /** Estado HTTP histórico de la validación del slot (422, no el 400 del catálogo). */
@@ -176,18 +175,20 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
 
   /** @param credentialId credencial activa a usar.
    * @param model modelo a registrar.
-   * @param slot tarjeta que ocupará el candidato (1 a {@value #MAX_CANDIDATE_SLOT})
+   * @param slot tarjeta del candidato (entre el mínimo y el máximo de slot).
    * @return el candidato registrado.
    * @throws CodedException si el slot está fuera de rango (422) o la credencial
    *     no está activa (409). */
   @Transactional
   public Deployment createCandidate(UUID credentialId, ModelDescriptor model, int slot) {
-    if (slot < 1 || slot > MAX_CANDIDATE_SLOT) {
+    if (slot < EvaluatorSlotRules.MIN_CANDIDATE_SLOT
+        || slot > EvaluatorSlotRules.MAX_CANDIDATE_SLOT) {
       throw CatalogCodes.invalid(
               "El candidato debe ocupar una de las tres tarjetas",
               "slot",
               CatalogCodes.VALIDATION_OUT_OF_RANGE,
-              Map.of("min", 1, "max", MAX_CANDIDATE_SLOT))
+              Map.of("min", EvaluatorSlotRules.MIN_CANDIDATE_SLOT,
+                     "max", EvaluatorSlotRules.MAX_CANDIDATE_SLOT))
           .withHttpStatus(HTTP_UNPROCESSABLE);
     }
     Credential credential =
