@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.notification.NotificationRequest.Role;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRelay;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.RetryExhaustedNotificationListener;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -29,7 +30,9 @@ import org.springframework.context.event.EventListener;
 import org.springframework.kafka.event.ListenerContainerIdleEvent;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -69,6 +72,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EmbeddedKafka(partitions = 1, topics = {"llm.events", "practice-events", "moderation-events"})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Import(CorrelationNoHttpFlowIT.ListenerReadiness.class)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
 
   /** Tiempo máximo de espera a que el listener consuma y notifique. */
@@ -89,7 +93,13 @@ class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
   @Autowired private PlatformTransactionManager transactionManager;
 
   /** Señal emitida en el hilo consumidor después de inicializar su posición. */
-  @Autowired private ListenerReadiness readiness;
+  private final ListenerReadiness readiness;
+
+  /** Recibe la señal de arranque por constructor (AGENTS.md §4.B.2).
+   * @param readinessParam señal de posición inicial del listener de reintentos */
+  CorrelationNoHttpFlowIT(ListenerReadiness readinessParam) {
+    this.readiness = readinessParam;
+  }
 
   /** Espera la posición inicial, no solo la asignación visible desde otro hilo. */
   @org.junit.jupiter.api.BeforeEach
@@ -99,9 +109,17 @@ class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
         .isTrue();
   }
 
-  /** Observa un poll vacío con partición asignada; conserva auto.offset.reset=latest. */
+  /** Observa un poll vacío con partición asignada; conserva auto.offset.reset=latest.
+   * Solo sincroniza el grupo de reintentos porque es el único consumidor de
+   * {@code llm.events} que procesa {@code SCORE_DEFERRED_RETRY_EXHAUSTED}: si este IT
+   * pasa a verificar otro listener {@code latest} del tópico, hay que esperar también
+   * la posición de ese grupo o vuelve la carrera de publicar antes de inicializarla. */
   @TestConfiguration(proxyBeanMethods = false)
   static class ListenerReadiness {
+    /** Grupo del listener de reintentos, leído de su constante para no duplicar el literal. */
+    private static final String RETRY_EXHAUSTED_GROUP = (String) ReflectionTestUtils.getField(
+        RetryExhaustedNotificationListener.class, "CONSUMER_GROUP");
+
     /** Barrera de inicio del único consumidor que produce los dos avisos esperados. */
     private final CountDownLatch ready = new CountDownLatch(1);
 
@@ -109,8 +127,10 @@ class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
      * @param event poll vacío del listener */
     @EventListener
     void onIdle(ListenerContainerIdleEvent event) {
-      if ("llm-service-retry-exhausted-notifications".equals(
-          event.getConsumer().groupMetadata().groupId())
+      if (ready.getCount() == 0) {
+        return;
+      }
+      if (RETRY_EXHAUSTED_GROUP.equals(event.getConsumer().groupMetadata().groupId())
           && event.getTopicPartitions() != null && !event.getTopicPartitions().isEmpty()) {
         event.getTopicPartitions().forEach(event.getConsumer()::position);
         ready.countDown();
