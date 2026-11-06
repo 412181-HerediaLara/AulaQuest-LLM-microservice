@@ -202,4 +202,21 @@ class ProviderErrorRedactionTest {
       assertThat(safe.getCause()).isNull();
     }
   }
+
+  @Test
+  void keepsTheSanitizedDiagnosticUnlessItContainsASecretOfTheCredential() {
+    var material = new ProviderCredentialMaterial("leaky-test", Map.of(), Map.of("apiKey", SENTINEL));
+    var clean = new ProviderException("PROVIDER_HTTP_413", "413", null,
+        ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.http(413), "type=tokens; code=rate_limit_exceeded");
+    var leaking = new ProviderException("PROVIDER_HTTP_413", "413", null,
+        ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.http(413), "message=" + SENTINEL);
+
+    var kept = ProviderInvocationGateway.redacted(new IllegalStateException(clean), material);
+    var dropped = ProviderInvocationGateway.redacted(leaking, material);
+
+    assertThat(kept.diagnostic()).isEqualTo("type=tokens; code=rate_limit_exceeded");
+    assertThat(kept.metadata()).isEqualTo(clean.metadata());
+    assertThat(dropped.diagnostic()).isNull();
+    assertThat(ProviderInvocationGateway.redacted(clean, null).diagnostic()).isEqualTo(clean.diagnostic());
+  }
 }

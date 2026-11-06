@@ -285,7 +285,7 @@ public class ProviderInvocationGateway {
     ProviderException provider = providerCause(failure);
     if (provider != null) {
       return new ProviderException(provider.code(), "El proveedor no pudo completar la operación",
-          null, provider.metadata());
+          null, provider.metadata(), withoutSecrets(ProviderException.diagnosticOf(failure), material));
     }
     ProviderFailure metadata = failureMetadata(failure);
     String code = metadata.httpStatus() == null
@@ -293,6 +293,17 @@ public class ProviderInvocationGateway {
             ? "PROVIDER_CONNECTION_FAILED" : "PROVIDER_INVOCATION_FAILED")
         : "PROVIDER_HTTP_" + metadata.httpStatus();
     return new ProviderException(code, "El proveedor no pudo completar la operación", null, metadata);
+  }
+
+  // Defense in depth over the adapter's excerpt: a diagnostic that still
+  // contains any secret of this credential is dropped, never redacted in place.
+  private static String withoutSecrets(String diagnostic, ProviderCredentialMaterial material) {
+    if (diagnostic == null || material == null) {
+      return diagnostic;
+    }
+    boolean leaks = material.secrets().values().stream()
+        .anyMatch(secret -> secret != null && !secret.isBlank() && diagnostic.contains(secret));
+    return leaks ? null : diagnostic;
   }
 
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {

@@ -245,6 +245,19 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
         .stream().findFirst().orElse(null);
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public Integer replaceMaxRequestTokens(UUID deploymentId, Integer maxRequestTokens) {
+    // One statement: the previous value comes from the row locked by the
+    // update.
+    return jdbc.query(
+            "with previous as (select id, max_request_tokens from llm.model_deployments where id=? for update)"
+                + " update llm.model_deployments d set max_request_tokens=? from previous p where d.id=p.id"
+                + " returning p.max_request_tokens",
+            (rs, row) -> rs.getObject(1, Integer.class), deploymentId, maxRequestTokens)
+        .stream().findFirst().orElse(null);
+  }
+
   private void requireOne(UUID id, int updated) {
     if (updated != ONE_ROW) {
       throw new CodedException(

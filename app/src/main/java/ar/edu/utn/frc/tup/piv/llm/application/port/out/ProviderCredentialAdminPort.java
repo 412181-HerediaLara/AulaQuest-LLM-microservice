@@ -71,6 +71,12 @@ public interface ProviderCredentialAdminPort {
    * @return la credencial dueña, aunque esté archivado, o {@code null} si no existe */
   UUID credentialOf(UUID deploymentId);
 
+  /** Sets or clears the explicit request size limit of a deployment.
+   * @param deploymentId deployment to change
+   * @param maxRequestTokens new limit in tokens, or {@code null} for none
+   * @return the previous limit, or {@code null} when there was none */
+  Integer replaceMaxRequestTokens(UUID deploymentId, Integer maxRequestTokens);
+
   /** @param function función
    * @param role {@code principal}, {@code respaldo N} o {@code candidato}
    * @param deploymentId modelo registrado

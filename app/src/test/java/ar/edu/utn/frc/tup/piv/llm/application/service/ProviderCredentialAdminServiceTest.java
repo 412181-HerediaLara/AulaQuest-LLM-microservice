@@ -641,6 +641,30 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void theRequestLimitIsSetOrClearedOnlyOnAnExistingGlobalDeployment() {
+    UUID model = UUID.randomUUID();
+    UUID actor = UUID.randomUUID();
+    stored("openai-compatible", Map.of(), "ACTIVE", null);
+    when(admin.credentialOf(model)).thenReturn(ID);
+    when(admin.replaceMaxRequestTokens(model, 7000)).thenReturn(null);
+    when(admin.replaceMaxRequestTokens(model, null)).thenReturn(7000);
+
+    assertThat(service.replaceRequestLimit(model, 7000, actor)).isEqualTo(7000);
+    assertThat(service.replaceRequestLimit(model, null, actor)).isNull();
+    verify(admin).replaceMaxRequestTokens(model, 7000);
+    verify(admin).replaceMaxRequestTokens(model, null);
+
+    assertThatThrownBy(() -> service.replaceRequestLimit(model, 0, actor)).isInstanceOf(IllegalArgumentException.class);
+    stored("openai-compatible", Map.of(), "ACTIVE", UUID.randomUUID());
+    assertThatThrownBy(() -> service.replaceRequestLimit(model, 7000, actor))
+        .isInstanceOf(ResourceNotFoundException.class);
+    when(admin.credentialOf(model)).thenReturn(null);
+    assertThatThrownBy(() -> service.replaceRequestLimit(model, 7000, actor))
+        .isInstanceOf(ResourceNotFoundException.class);
+    verify(admin, times(2)).replaceMaxRequestTokens(eq(model), any());
+  }
+
+  @Test
   void anArchivedModelStillInUseAnswersWithItsUsagesAndOneUnusedIsGone() {
     stored("anthropic", Map.of(), "ACTIVE", null);
     UUID model = UUID.randomUUID();

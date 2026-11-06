@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.50.0
+  version: 4.51.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.51.0 (aditivo)
+
+    Nuevo motivo terminal `REQUEST_TOO_LARGE` en `InferenceOperation.failure.reason` (`GET /v1/courses/{course_cohort_id}/inferences/{inference_id}` con `status: FAILED`): el pedido no entra en el deployment asignado a `PRACTICAL_GRADER`, porque el proveedor respondió HTTP 413 o un 400 `context_length_exceeded`, o porque el control previo vio `estimated_input_tokens + max_output_tokens > max_request_tokens` del deployment y no llamó al proveedor. Es determinístico para los mismos bytes y el mismo deployment: reenviar el mismo pedido (con otro `inference_id`) falla igual hasta recortar la entrada o hasta que un operador asigne un deployment con más límite. Nunca hay cobro (`cost.state: NOT_CHARGED`). `failure.detail` trae los números o un extracto saneado del error del proveedor (`type`, `code` y, solo para este motivo, el mensaje de tamaño; sin prompts, URLs, ids de cuenta ni keys), hasta 500 caracteres; es diagnóstico, no un contrato para parsear. Antes estos rechazos salían como `PROVIDER_ERROR`. Nuevo `PUT /admin/model-deployments/{deploymentId}/request-limit` (`max_request_tokens`, `null` lo quita) y migración V212 (columna `model_deployments.max_request_tokens`, sin backfill). En `ai_call_log.outcome` aparece `REQUEST_TOO_LARGE` (attempts 0 si lo frenó el control previo).
 
     ## Cambios de la 4.50.0 (aditivo)
 
@@ -1482,6 +1486,15 @@ paths:
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
       responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/model-deployments/{deploymentId}/request-limit:
+    put:
+      summary: Set or clear the request size limit that the pre-call guard enforces for a platform deployment
+      description: 'max_request_tokens is the largest estimated input plus requested max output tokens a single request to this deployment may carry (for Groq on_demand, the per-minute token cap of the model). null means no limit is configured for the deployment and only the provider limit applies. Only ADMIN or the delegating service (scope llm.golden-set.manage); the change is logged with actor, previous and new value. Applies today to PRACTICAL_GRADER calls.'
+      operationId: replaceModelDeploymentRequestLimit
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelDeploymentRequestLimit'}}}}
+      responses: {'200': {description: Limit now in force, content: {application/json: {schema: {$ref: '#/components/schemas/ModelDeploymentRequestLimit'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /me/model-deployments/{deploymentId}:
     delete:
       summary: Remove a model of one of my keys that no function uses
@@ -10109,6 +10122,11 @@ components:
         effective_to: {type: string, format: date-time, nullable: true}
         changed_by_user_id: {type: string, format: uuid, nullable: true}
         reason: {type: string}
+    ModelDeploymentRequestLimit:
+      type: object
+      required: [max_request_tokens]
+      properties:
+        max_request_tokens: { type: [integer, 'null'], minimum: 1, description: 'Estimated input plus requested output tokens a single request may carry; null = no limit configured.' }
     InferenceMessage:
       type: object
       required: [role, content]
@@ -10163,8 +10181,11 @@ components:
           type: object
           required: [reason]
           properties:
-            reason: { type: string, enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR] }
-            detail: { type: string }
+            reason:
+              type: string
+              enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE]
+              description: 'REQUEST_TOO_LARGE (4.51.0): terminal and not retryable with the same bytes on the same deployment (provider HTTP 413, a 400 context_length_exceeded, or the pre-call max_request_tokens guard). Nothing was charged. Trim the input or wait for an operator to route the function to a larger deployment; PROVIDER_ERROR keeps its previous meaning.'
+            detail: { type: string, maxLength: 500, description: 'Diagnostic text without prompts or secrets; for REQUEST_TOO_LARGE it carries the token numbers or a sanitized provider excerpt. Not meant to be parsed.' }
         output: { $ref: '#/components/schemas/InferenceOutput' }
         output_purged_at: { type: string, format: date-time }
         model:

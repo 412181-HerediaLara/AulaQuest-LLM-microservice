@@ -9,6 +9,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -137,6 +138,22 @@ public class ProviderCredentialAdminController {
     service.removeModel(null, id);
   }
 
+  /** Sets or clears the request size limit that the pre-call guard enforces
+   * for a platform deployment ({@code max_request_tokens}; {@code null} removes
+   * it).
+   * @param id registered model (deployment)
+   * @param request new limit
+   * @return the limit now in force */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_PROVIDER_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
+  @PutMapping("/model-deployments/{id}/request-limit")
+  public RequestLimit replaceRequestLimit(@PathVariable UUID id, @Valid @RequestBody RequestLimit request) {
+    var actor = authorization.requirePermittedAccountOrService();
+    return new RequestLimit(service.replaceRequestLimit(id, request.maxRequestTokens(), actor.delegatedUserId()));
+  }
+
   /** Línea de estado: dónde se guardan las keys y si el Vault responde.
    * @return almacén y disponibilidad */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -199,6 +216,12 @@ public class ProviderCredentialAdminController {
   public record DiscoveredModel(
       @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName, String kind,
       @JsonProperty("recommended_for") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> recommendedFor) { }
+
+  /** @param maxRequestTokens largest estimated input plus requested output
+   * tokens a single
+   *     request may carry; {@code null} means no limit configured */
+  public record RequestLimit(
+      @Positive @JsonProperty("max_request_tokens") @JsonInclude(JsonInclude.Include.ALWAYS) Integer maxRequestTokens) { }
 
   /** @param store {@code VAULT} o {@code LOCAL}
    * @param reachable si responde */
