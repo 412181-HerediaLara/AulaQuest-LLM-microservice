@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.apache.kafka.common.errors.InvalidTopicException;
+import org.apache.kafka.common.errors.RecordTooLargeException;
+import org.apache.kafka.common.errors.TopicAuthorizationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -79,7 +82,7 @@ public class EventOutboxRelay {
   /** Toma hasta {@link #BATCH_SIZE} eventos pendientes del outbox y los publica
    * en Kafka. Una fila con payload JSON inválido se descarta del poll
    * (CA3 de #367) y no detiene el procesamiento de las filas siguientes. */
-  @Scheduled(fixedDelayString = "${llm.kafka.outbox-poll-ms:2000}")
+  @Scheduled(fixedDelayString = "${llm.kafka.outbox-poll-ms:2000}", scheduler = "outboxTaskScheduler")
   public void publishPending() {
     List<EventOutboxRepository.OutboxRow> pending = outboxRepository.findUnpublished(BATCH_SIZE);
     for (EventOutboxRepository.OutboxRow row : pending) {
@@ -97,12 +100,17 @@ public class EventOutboxRelay {
       try {
         publishOne(row);
       } catch (CorruptPayloadException corrupt) {
-        outboxRepository.markCorrupt(row.eventId());
+        outboxRepository.markUnpublishable(row.eventId());
         LOG.warn(
             "Fila del outbox con payload inválido [eventId={}], se descarta del poll",
             row.eventId(),
             corrupt);
       } catch (IllegalStateException sendFailure) {
+        if (isPermanentRejection(sendFailure)) {
+          outboxRepository.markUnpublishable(row.eventId());
+          LOG.warn("Kafka rechazó el evento [eventId={}]; requiere revisión manual", row.eventId());
+          return true;
+        }
         outboxRepository.recordAttemptFailure(row.eventId());
         LOG.warn(
             "No se pudo confirmar el envío del evento [eventId={}], reintentará en el próximo"
@@ -113,6 +121,17 @@ public class EventOutboxRelay {
       }
     }
     return true;
+  }
+
+  private static boolean isPermanentRejection(Throwable failure) {
+    for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+      if (cause instanceof RecordTooLargeException
+          || cause instanceof TopicAuthorizationException
+          || cause instanceof InvalidTopicException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Elimina filas publicadas más antiguas que {@link #outboxRetentionDays} días. */

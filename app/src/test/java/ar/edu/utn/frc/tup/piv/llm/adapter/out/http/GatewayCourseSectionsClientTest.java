@@ -173,4 +173,25 @@ class GatewayCourseSectionsClientTest {
 
     assertThatThrownBy(() -> unowned.structure(COHORT)).isInstanceOf(CodedException.class);
   }
+
+  @Test
+  void readsTheUnitTitleTheGroupOfAConditionAndHowAnUnmetSectionIsShown() {
+    UUID group = UUID.fromString("00000000-0000-4000-8000-000000000401");
+    server.expect(requestTo(BASE + "/sections?page=0&size=50&organization_id=" + ORG))
+        .andRespond(withSuccess("{\"content\":[{\"id\":\"" + ROOT + "\",\"title\":\"Unidad 1\","
+            + "\"is_visible\":true,\"is_active\":true,\"order_index\":1}],\"total_pages\":1}",
+            MediaType.APPLICATION_JSON));
+    server.expect(requestTo(BASE + "/restrictions?organization_id=" + ORG))
+        .andRespond(withSuccess("{\"sections\":[{\"course_section_id\":\"" + ROOT + "\",\"restriction\":"
+            + "{\"operator\":\"ANY\",\"on_unmet\":\"LOCKED\",\"conditions\":[{\"type\":\"GROUP\","
+            + "\"cohort_group_id\":\"" + group + "\"}]}}]}", MediaType.APPLICATION_JSON));
+
+    var structure = client.structure(COHORT);
+
+    assertThat(structure.sections()).containsExactly(new PublicSections.Section(ROOT, null, true, true, 1, "Unidad 1"));
+    var restriction = structure.restrictions().get(ROOT);
+    assertThat(restriction.shownLocked()).isTrue();
+    assertThat(restriction.conditions()).containsExactly(new PublicSections.Condition("GROUP", null, null, group));
+    server.verify();
+  }
 }

@@ -161,6 +161,28 @@ class InferenceUseCasesTest {
   }
 
   @Test
+  void aTooLargeRequestFailsTerminallyWithItsOwnReasonAndTheNumbers() {
+    accepted("h");
+    model.next = () -> {
+      throw new InferenceRequestTooLargeException("HTTP 413 (REQUEST_TOO_LARGE); proveedor: type=tokens", null);
+    };
+
+    var failed = run();
+
+    assertThat(failed.status()).isEqualTo(InferenceStatus.FAILED);
+    assertThat(failed.detail().failureReason()).isEqualTo(FailureReason.REQUEST_TOO_LARGE);
+    assertThat(failed.detail().failureMessage())
+        .isEqualTo("El pedido supera el tamaño que admite el modelo: HTTP 413 (REQUEST_TOO_LARGE); proveedor: type=tokens");
+    assertThat(failed.cost()).isEqualTo(InferenceCost.NONE);
+    assertThat(budget.events).containsExactly("reserve", "release");
+    assertThat(model.invocations).isEqualTo(1);
+    assertThat(execute.execute(KEY)).contains(failed);
+    assertThat(model.invocations).isEqualTo(1);
+    assertThat(FailureReason.REQUEST_TOO_LARGE.detail())
+        .isEqualTo("El pedido supera el tamaño que admite el modelo asignado.");
+  }
+
+  @Test
   void aRefusalWithoutGenerationWaitsWithoutChargeAndThenCompletesWithTheSameId() {
     accepted("h");
     model.next = () -> {

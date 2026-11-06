@@ -177,10 +177,9 @@ public class EventOutboxRepository {
         eventId);
   }
 
-  /** Descarta la fila del poll marcándola con el tope de intentos. Usar solo
-   * cuando el payload es JSON inválido.
-   * @param eventId evento con payload corrupto */
-  public void markCorrupt(UUID eventId) {
+  /** Aparta del poll un evento inválido o rechazado de forma permanente.
+   * @param eventId evento que requiere revisión manual */
+  public void markUnpublishable(UUID eventId) {
     jdbc.update(
         "update llm.event_outbox set attempts = ? where event_id = ?",
         MAX_PUBLISH_ATTEMPTS,
@@ -219,9 +218,9 @@ public class EventOutboxRepository {
     return Boolean.TRUE.equals(found);
   }
 
-  /** Cuenta las filas sin publicar que ya no entran al poll: payload corrupto o
-   * con {@link #MAX_PUBLISH_ATTEMPTS} fallos acumulados antes de que el contador
-   * tuviera tope. Nunca se purgan solas, por eso se reportan.
+  /** Cuenta las filas sin publicar que alcanzaron {@link #MAX_PUBLISH_ATTEMPTS}
+   * por un error permanente o antes de que los fallos transitorios tuvieran tope.
+   * Nunca se purgan solas, por eso se reportan.
    * @return cantidad de filas sin publicar con el tope de intentos alcanzado */
   public int countStuck() {
     Integer stuck =

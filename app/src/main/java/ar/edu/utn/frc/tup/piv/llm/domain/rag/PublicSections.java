@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Secciones de Cursos abiertas para todo el curso (aprobado 2026-10-22): el
  * agente responde en lugares públicos y solo cita material que cualquier
@@ -22,6 +23,10 @@ public final class PublicSections {
   public static final String ANY = "ANY";
   /** Operador de Cursos que pide que se cumplan todas las condiciones. */
   public static final String ALL = "ALL";
+  /** Condición de Cursos que pide pertenecer a un grupo de la cohorte. */
+  public static final String GROUP = "GROUP";
+  /** Sin cumplir la restricción, Cursos le muestra la sección bloqueada. */
+  public static final String LOCKED = "LOCKED";
 
   private PublicSections() { }
 
@@ -29,11 +34,23 @@ public final class PublicSections {
    * @param parentId sección padre, o {@code null} si es de primer nivel
    * @param visible si Cursos la muestra a los alumnos
    * @param active si no está dada de baja
-   * @param orderIndex posición u orden relativo, o {@code null} */
-  public record Section(UUID id, UUID parentId, boolean visible, boolean active, Integer orderIndex) {
+   * @param orderIndex posición u orden relativo, o {@code null}
+   * @param title título que ve el alumno, o {@code null} */
+  public record Section(
+      UUID id, UUID parentId, boolean visible, boolean active, Integer orderIndex, String title) {
     /** Exige el id de la sección. */
     public Section {
       Objects.requireNonNull(id, "id es obligatorio");
+    }
+
+    /** Sin título conocido.
+     * @param idParam sección
+     * @param parentParam sección padre, o {@code null}
+     * @param visibleParam si Cursos la muestra a los alumnos
+     * @param activeParam si no está dada de baja
+     * @param orderParam posición u orden relativo, o {@code null} */
+    public Section(UUID idParam, UUID parentParam, boolean visibleParam, boolean activeParam, Integer orderParam) {
+      this(idParam, parentParam, visibleParam, activeParam, orderParam, null);
     }
 
     /** Sin orden conocido.
@@ -42,21 +59,45 @@ public final class PublicSections {
      * @param visibleParam si Cursos la muestra a los alumnos
      * @param activeParam si no está dada de baja */
     public Section(UUID idParam, UUID parentParam, boolean visibleParam, boolean activeParam) {
-      this(idParam, parentParam, visibleParam, activeParam, null);
+      this(idParam, parentParam, visibleParam, activeParam, null, null);
     }
   }
 
   /** @param type DATE, GROUP o SECTION_COMPLETED
    * @param from apertura inclusiva, o {@code null}
-   * @param until cierre exclusivo, o {@code null} */
-  public record Condition(String type, Instant from, Instant until) { }
+   * @param until cierre exclusivo, o {@code null}
+   * @param groupId grupo que pide una condición GROUP, o {@code null} */
+  public record Condition(String type, Instant from, Instant until, UUID groupId) {
+    /** Sin grupo: fecha o prerrequisito.
+     * @param typeParam tipo de condición
+     * @param fromParam apertura inclusiva, o {@code null}
+     * @param untilParam cierre exclusivo, o {@code null} */
+    public Condition(String typeParam, Instant fromParam, Instant untilParam) {
+      this(typeParam, fromParam, untilParam, null);
+    }
+  }
 
   /** @param operator ALL o ANY
-   * @param conditions condiciones; vacía no restringe */
-  public record Restriction(String operator, List<Condition> conditions) {
+   * @param conditions condiciones; vacía no restringe
+   * @param onUnmet HIDDEN o LOCKED: si sin cumplirla el alumno la ve
+   *     bloqueada o no la ve, o {@code null} si Cursos no lo informó */
+  public record Restriction(String operator, List<Condition> conditions, String onUnmet) {
     /** Normaliza las condiciones nulas a vacías. */
     public Restriction {
       conditions = List.copyOf(Objects.requireNonNullElse(conditions, List.of()));
+    }
+
+    /** Sin saber cómo la muestra Cursos sin cumplirla.
+     * @param operatorParam ALL o ANY
+     * @param conditionsParam condiciones; vacía no restringe */
+    public Restriction(String operatorParam, List<Condition> conditionsParam) {
+      this(operatorParam, conditionsParam, null);
+    }
+
+    /** @return si sin cumplirla el alumno ve la sección bloqueada; ante la
+     *     duda, no la ve */
+    public boolean shownLocked() {
+      return LOCKED.equalsIgnoreCase(onUnmet);
     }
   }
 
@@ -66,13 +107,24 @@ public final class PublicSections {
    * @return ids de las secciones abiertas para todo el curso */
   public static Set<UUID> open(
       List<Section> sections, Map<UUID, Restriction> restrictions, Instant now) {
+    return open(sections, restrictions, condition -> openDate(condition, now));
+  }
+
+  /** Secciones abiertas con una regla de condiciones dada: la sección y cada
+   * padre tienen que estar activos, visibles y con su restricción cumplida.
+   * @param sections secciones activas o no de la cohorte
+   * @param restrictions restricción propia de cada sección que tenga una
+   * @param met si una condición se cumple; lo que no sabe evaluar, no se cumple
+   * @return ids de las secciones abiertas */
+  static Set<UUID> open(
+      List<Section> sections, Map<UUID, Restriction> restrictions, Predicate<Condition> met) {
     Map<UUID, Section> byId = new HashMap<>();
     for (Section section : sections) {
       byId.put(section.id(), section);
     }
     Set<UUID> open = new HashSet<>();
     for (Section section : sections) {
-      if (isOpen(section, byId, restrictions, now)) {
+      if (isOpen(section, byId, restrictions, met)) {
         open.add(section.id());
       }
     }
@@ -80,12 +132,12 @@ public final class PublicSections {
   }
 
   private static boolean isOpen(
-      Section start, Map<UUID, Section> byId, Map<UUID, Restriction> restrictions, Instant now) {
+      Section start, Map<UUID, Section> byId, Map<UUID, Restriction> restrictions, Predicate<Condition> met) {
     Set<UUID> seen = new HashSet<>();
     Section current = start;
     while (current != null) {
       if (!seen.add(current.id()) || !current.active() || !current.visible()
-          || !satisfiedByAnyone(restrictions.get(current.id()), now)) {
+          || !satisfied(restrictions.get(current.id()), met)) {
         return false;
       }
       if (current.parentId() == null) {
@@ -102,18 +154,25 @@ public final class PublicSections {
    * @param now instante de la evaluación
    * @return si cualquier alumno la cumple ahora */
   static boolean satisfiedByAnyone(Restriction restriction, Instant now) {
+    return satisfied(restriction, condition -> openDate(condition, now));
+  }
+
+  private static boolean satisfied(Restriction restriction, Predicate<Condition> met) {
     if (restriction == null || restriction.conditions().isEmpty()) {
       return true;
     }
     if (ANY.equalsIgnoreCase(restriction.operator())) {
-      return restriction.conditions().stream().anyMatch(c -> openDate(c, now));
+      return restriction.conditions().stream().anyMatch(met);
     }
     // Un operador que no conocemos no se adivina: la sección queda cerrada.
     return ALL.equalsIgnoreCase(restriction.operator())
-        && restriction.conditions().stream().allMatch(c -> openDate(c, now));
+        && restriction.conditions().stream().allMatch(met);
   }
 
-  private static boolean openDate(Condition condition, Instant now) {
+  /** @param condition condición de una restricción
+   * @param now instante de la evaluación
+   * @return si es una condición de fecha abierta en ese instante */
+  static boolean openDate(Condition condition, Instant now) {
     return DATE.equalsIgnoreCase(condition.type())
         && (condition.from() == null || !now.isBefore(condition.from()))
         && (condition.until() == null || now.isBefore(condition.until()));

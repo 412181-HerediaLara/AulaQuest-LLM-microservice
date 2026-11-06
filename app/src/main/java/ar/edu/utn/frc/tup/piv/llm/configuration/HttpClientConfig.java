@@ -45,7 +45,7 @@ public class HttpClientConfig {
   RestClient gatewayRestClient(
       RestClient.Builder builder,
       @Value("${app.gateway-url:http://api-gateway:8080}") String gatewayUrl) {
-    return builder.clone()
+    return builder
         .baseUrl(gatewayUrl)
         .requestInterceptor(
             (request, body, execution) -> {

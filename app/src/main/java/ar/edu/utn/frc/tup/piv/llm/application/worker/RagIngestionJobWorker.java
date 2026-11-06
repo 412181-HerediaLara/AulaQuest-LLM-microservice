@@ -149,6 +149,9 @@ public class RagIngestionJobWorker {
   /** Resuelve, valida y extrae repositorios de GitHub (REPOSITORY). */
   private final RepositoryMaterialExtractor repositoryExtractor;
 
+  /** Extrae secciones teóricas en memoria (SECTION, SDD 10). */
+  private final SectionMaterialExtractor sectionExtractor;
+
   /** Clasifica los fallos del trabajo y resuelve su código estable. */
   private final RagJobFailureClassifier failureClassifier = new RagJobFailureClassifier();
 
@@ -207,6 +210,7 @@ public class RagIngestionJobWorker {
     this.repositoryExtractor = repository == null
         ? new RepositoryMaterialExtractor(null, RepositoryLimits.DEFAULTS)
         : new RepositoryMaterialExtractor(repository.extraction(), repository.limits());
+    this.sectionExtractor = SectionMaterialExtractor.from(dependencies.extractors());
     this.failures = dependencies.failures();
     this.metrics = dependencies.metrics();
     this.activation = dependencies.activation();
@@ -543,6 +547,7 @@ public class RagIngestionJobWorker {
               List.of(new ExtractedPage(1, urlExtraction.extractMainText(job.url()))), null);
       case VIDEO -> new Extraction(List.of(new ExtractedPage(1, extractVideo(job))), null);
       case REPOSITORY -> extractRepository(job);
+      case SECTION -> new Extraction(sectionExtractor.extract(job), null);
     };
   }
 

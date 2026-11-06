@@ -16,6 +16,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import org.apache.kafka.common.errors.RecordTooLargeException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaTemplate;
@@ -25,6 +27,13 @@ import org.springframework.messaging.Message;
 import org.springframework.transaction.PlatformTransactionManager;
 
 class EventOutboxRelayPublishPendingTest {
+  private EventOutboxRepository outbox;
+
+  @BeforeEach
+  void setUp() {
+    outbox = mock(EventOutboxRepository.class);
+    org.mockito.Mockito.lenient().when(outbox.lockUnpublished(any(UUID.class))).thenReturn(true);
+  }
 
   private static final String TRACEPARENT =
       "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
@@ -48,8 +57,6 @@ class EventOutboxRelayPublishPendingTest {
 
   @Test
   void publishPendingPublishesRowsWithTheirCorrelationHeadersAndMarksThemPublished() {
-    var outbox = mock(EventOutboxRepository.class);
-    org.mockito.Mockito.lenient().when(outbox.lockUnpublished(any(UUID.class))).thenReturn(true);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     when(kafka.send(any(Message.class)))
         .thenReturn(CompletableFuture.<SendResult<String, String>>completedFuture(null));
@@ -105,8 +112,6 @@ class EventOutboxRelayPublishPendingTest {
 
   @Test
   void publishPendingDoesNothingWhenTheOutboxIsEmpty() {
-    var outbox = mock(EventOutboxRepository.class);
-    org.mockito.Mockito.lenient().when(outbox.lockUnpublished(any(UUID.class))).thenReturn(true);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     when(outbox.findUnpublished(anyInt())).thenReturn(List.of());
     var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper(), 30, mock(PlatformTransactionManager.class), 5000);
@@ -119,8 +124,6 @@ class EventOutboxRelayPublishPendingTest {
 
   @Test
   void aFailedSendIsRecordedForTheNextPoll() {
-    var outbox = mock(EventOutboxRepository.class);
-    org.mockito.Mockito.lenient().when(outbox.lockUnpublished(any(UUID.class))).thenReturn(true);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     CompletableFuture<SendResult<String, String>> failed = new CompletableFuture<>();
     failed.completeExceptionally(new RuntimeException("broker down"));
@@ -143,14 +146,12 @@ class EventOutboxRelayPublishPendingTest {
     relay.publishPending();
 
     verify(outbox).recordAttemptFailure(idOne);
-    verify(outbox, never()).markCorrupt(any(UUID.class));
+    verify(outbox, never()).markUnpublishable(any(UUID.class));
     verify(outbox, never()).markPublished(any(UUID.class));
   }
 
   @Test
   void aCorruptPayloadRowDoesNotStopTheLoopAndRecordsTheAttemptFailure() {
-    var outbox = mock(EventOutboxRepository.class);
-    org.mockito.Mockito.lenient().when(outbox.lockUnpublished(any(UUID.class))).thenReturn(true);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     when(kafka.send(any(Message.class)))
         .thenReturn(CompletableFuture.<SendResult<String, String>>completedFuture(null));
@@ -181,7 +182,7 @@ class EventOutboxRelayPublishPendingTest {
 
     relay.publishPending();
 
-    verify(outbox).markCorrupt(corruptId);
+    verify(outbox).markUnpublishable(corruptId);
     verify(outbox, never()).recordAttemptFailure(corruptId);
     verify(outbox, never()).markPublished(corruptId);
     verify(outbox).markPublished(goodId);
@@ -189,8 +190,6 @@ class EventOutboxRelayPublishPendingTest {
 
   @Test
   void aSendThatThrowsIllegalStateIsATransientFailureNotACorruptRow() {
-    var outbox = mock(EventOutboxRepository.class);
-    org.mockito.Mockito.lenient().when(outbox.lockUnpublished(any(UUID.class))).thenReturn(true);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     when(kafka.send(any(Message.class))).thenThrow(new IllegalStateException("producer closed"));
     UUID validId = UUID.randomUUID();
@@ -211,13 +210,11 @@ class EventOutboxRelayPublishPendingTest {
     relay.publishPending();
 
     verify(outbox).recordAttemptFailure(validId);
-    verify(outbox, never()).markCorrupt(validId);
+    verify(outbox, never()).markUnpublishable(validId);
   }
 
   @Test
   void purgePublishedDelegatesToTheRepositoryWithTheConfiguredRetentionDays() {
-    var outbox = mock(EventOutboxRepository.class);
-    org.mockito.Mockito.lenient().when(outbox.lockUnpublished(any(UUID.class))).thenReturn(true);
     when(outbox.purgePublished(7)).thenReturn(3);
     var relay = new EventOutboxRelay(outbox, mock(KafkaTemplate.class), new ObjectMapper(), 7, mock(PlatformTransactionManager.class), 5000);
 
@@ -228,8 +225,6 @@ class EventOutboxRelayPublishPendingTest {
 
   @Test
   void reportStuckRowsReadsTheCountWhetherOrNotThereAreStuckRows() {
-    var outbox = mock(EventOutboxRepository.class);
-    org.mockito.Mockito.lenient().when(outbox.lockUnpublished(any(UUID.class))).thenReturn(true);
     when(outbox.countStuck()).thenReturn(2, 0);
     var relay = new EventOutboxRelay(outbox, mock(KafkaTemplate.class), new ObjectMapper(), 30, mock(PlatformTransactionManager.class), 5000);
 
@@ -241,7 +236,6 @@ class EventOutboxRelayPublishPendingTest {
 
   @Test
   void skipsCandidatesClaimedOrPublishedByAnotherReplica() {
-    var outbox = mock(EventOutboxRepository.class);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     var row = pendingRow();
     when(outbox.findUnpublished(anyInt())).thenReturn(List.of(row));
@@ -257,7 +251,6 @@ class EventOutboxRelayPublishPendingTest {
 
   @Test
   void brokerTimeoutCommitsFailureAndLateAcknowledgementCannotMarkTheRow() {
-    var outbox = mock(EventOutboxRepository.class);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     var manager = mock(PlatformTransactionManager.class);
     var row = pendingRow();
@@ -280,7 +273,6 @@ class EventOutboxRelayPublishPendingTest {
 
   @Test
   void databaseCommitFollowsAcknowledgementAndPublishedMark() {
-    var outbox = mock(EventOutboxRepository.class);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     var manager = mock(PlatformTransactionManager.class);
     var row = pendingRow();
@@ -309,8 +301,27 @@ class EventOutboxRelayPublishPendingTest {
   }
 
   @Test
+  void permanentKafkaRejectionLeavesThePollAndDoesNotBlockTheNextRow() {
+    KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
+    var rejected = pendingRow();
+    var next = pendingRow();
+    when(outbox.findUnpublished(anyInt())).thenReturn(List.of(rejected, next));
+    when(kafka.send(any(Message.class)))
+        .thenReturn(CompletableFuture.failedFuture(new RecordTooLargeException("too large")))
+        .thenReturn(CompletableFuture.completedFuture(null));
+    var relay = new EventOutboxRelay(outbox, kafka, new ObjectMapper(), 30,
+        mock(PlatformTransactionManager.class), 100);
+
+    relay.publishPending();
+
+    verify(outbox).markUnpublishable(rejected.eventId());
+    verify(outbox, never()).recordAttemptFailure(rejected.eventId());
+    verify(outbox, never()).markPublished(rejected.eventId());
+    verify(outbox).markPublished(next.eventId());
+  }
+
+  @Test
   void stopsThePollAfterABrokerFailureRatherThanWaitingForEveryCandidate() {
-    var outbox = mock(EventOutboxRepository.class);
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     var first = pendingRow();
     var second = pendingRow();

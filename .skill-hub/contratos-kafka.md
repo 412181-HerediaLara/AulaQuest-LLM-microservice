@@ -25,7 +25,7 @@ Todos los microservicios del sistema se comunican de forma asíncrona mediante e
 
 # Contratos de Eventos — Apache Kafka
 
-> **Documento Oficial de Referencia Técnica y Arquitectura de Integración Orientada a Eventos para el TPI.**  
+> **Documento Oficial de Referencia Técnica y Arquitectura de Integración Orientada a Eventos para el TPI.**
 > **Autoridad de Infraestructura y Gobierno del Broker:** Tema 11 — Social y Notificaciones.
 
 ---
@@ -163,7 +163,7 @@ Todo mensaje publicado en cualquier tópico del broker debe respetar obligatoria
 
 > **`organization_id` (v12, corregido 2026-10-28):** es el séptimo campo del sobre y va después de `payload`. En todo evento de tenant es **obligatorio** y debe ser un UUID canónico; solo los tipos globales explícitos (`PARAMETER_CATALOG_DECLARED`, `GLOBAL_CONFIGURATION_CHANGED`, auditoría de sistema) viajan con `null`. El productor envía el mismo valor en el header Kafka `organization_id`; si el header y el sobre difieren, faltan en un evento de tenant o el valor no es un UUID, el mensaje es malformado y se reintenta y va al DLT. Un consumidor **no** asume TUP ni ninguna organización por defecto y **no** ignora el campo: un evento de tenant sin organización se rechaza. Los volúmenes arrancan vacíos y Users es el único que siembra TUP. `event_version` sigue siendo `1`.
 
-> **Principio de Interoperabilidad y Desacoplamiento:**  
+> **Principio de Interoperabilidad y Desacoplamiento:**
 > Los mensajes viajan como **texto JSON plano** con wire en **snake_case** (tanto el sobre como el payload). No se permite el uso de dependencias JAR compartidas entre equipos ni serializadores propietarios (`JsonSerializer`/`JsonDeserializer` con `spring.json.trusted.packages`) que inyecten nombres de clases privadas del emisor en los headers del mensaje.
 >
 > **Advertencia sobre `property-naming-strategy` global:** Si un servicio usa `spring.jackson.property-naming-strategy: SNAKE_CASE`, el `ObjectMapper` de Kafka hereda esa estrategia y el sobre se lee en snake_case correctamente. Si no se usa esa estrategia global, el `EventEnvelope` debe declarar `@JsonProperty` explícito en cada campo del sobre (ver §5).
@@ -232,8 +232,8 @@ Un dominio sin contrato publicado no es un dominio sin reglas: el sobre, la clav
 
 ### 4.1. Dominio Desafíos (`challenges.events`)
 
-> Producers: `tema-03-challenges-service` (Motor), más T04 (Teóricos) y T05 (Prácticos), que también publican en este tópico. Los consumidores filtran por `producer` y `event_type`.  
-> Delivery: at-least-once; deduplicar por `event_id`.  
+> Producers: `tema-03-challenges-service` (Motor), más T04 (Teóricos) y T05 (Prácticos), que también publican en este tópico. Los consumidores filtran por `producer` y `event_type`.
+> Delivery: at-least-once; deduplicar por `event_id`.
 > Catálogo de payloads: skill `challenge-engine-kafka-events` para el cierre de intentos, y `docs/contracts/eventos-bus.md` en `tpi-engine-challenge` para el resto.
 
 **Clave de partición.** La fija el agregado del mensaje:
@@ -250,7 +250,7 @@ Un dominio sin contrato publicado no es un dominio sin reglas: el sobre, la clav
 
 ### 4.2. Dominio Evaluación LLM / IA (`llm.events`)
 
-> Producer: `tema-07-llm-service`.  
+> Producer: `tema-07-llm-service`.
 > Catálogo de payloads: skill `llm-service-kafka-contract` del Skill Hub, y el AsyncAPI `docs/contracts/llm-service.asyncapi.yaml` en `tpi-llm`.
 
 **Clave de partición.** Este dominio no tiene una clave única: la fija el agregado de cada evento.
@@ -586,9 +586,9 @@ Cada envío está acotado por un timeout configurable y el relay aísla cada fil
 
 ### 4.5. Dominio Contabilidad (`accounting.events`)
 
-> Producer: `tema-08-accounting-service`. Consumer group: `tema-08-accounting-service-group`.  
-> Delivery: at-least-once via outbox; deduplicar por `event_id`.  
-> Toda respuesta lleva `correlation_id` = el `event_id` del mensaje al que responde.  
+> Producer: `tema-08-accounting-service`. Consumer group: `tema-08-accounting-service-group`.
+> Delivery: at-least-once via outbox; deduplicar por `event_id`.
+> Toda respuesta lleva `correlation_id` = el `event_id` del mensaje al que responde.
 > Catálogo de payloads: skill `accounting-service-kafka-contract` del Skill Hub, y el AsyncAPI `docs/contracts/accounting-service.asyncapi.yaml` en `tpi-accounting`.
 
 **Clave de partición.** Vale para **todo lo que viaja en `accounting.events`**: lo que publica Accounting y también los comandos que Mercado y Roadmap publican en este tópico. Contabilidad tiene más de un agregado, así que la clave la fija el agregado del mensaje y no el tópico.
@@ -652,7 +652,7 @@ El caso de la orden **no es una excepción a la regla del checklist** (§9): una
 
 ### 4.7. Dominio Cursos (`courses.events`)
 
-> Producer: `tema-02-cursos-matricula`.  
+> Producer: `tema-02-cursos-matricula`.
 > Catálogo de payloads: `docs/KAFKA-EVENT-CONTRACTS.md` en `tpi-course`. Tema 02 todavía no publicó una skill de contrato en el Skill Hub.
 
 **Clave de partición.** La fija el agregado del mensaje:
@@ -756,8 +756,8 @@ Emitido cuando un parámetro global de la plataforma es modificado desde el pane
 
 ### 4.11. Dominio Comunidad (`community.events`)
 
-> Producer: el servicio de Comunidad. Consumidor: `tpi-notifications` (contrato aceptado en tpi-notifications#203; plantillas en la migración V55).  
-> Clave de partición: `recipient_user_id` en los cuatro eventos. El agregado es el destinatario del aviso.  
+> Producer: el servicio de Comunidad. Consumidor: `tpi-notifications` (contrato aceptado en tpi-notifications#203; plantillas en la migración V55).
+> Clave de partición: `recipient_user_id` en los cuatro eventos. El agregado es el destinatario del aviso.
 > Delivery: outbox transaccional, at-least-once; deduplicar por `event_id`. Un único punto de armado: `integration/kafka/CommunityEventPublisher`.
 
 | `event_type` | Destinatario | Campos del payload |
@@ -775,8 +775,8 @@ Emitido cuando un parámetro global de la plataforma es modificado desde el pane
 
 ### 4.12. Dominio Mercado (`market.events`)
 
-> Producer: `tema-09-market-service`.  
-> Catálogo de payloads: `docs/async_doc/market-asyncapi.yaml` en `tpi-market`. Tema 09 todavía no publicó una skill de contrato en el Skill Hub.  
+> Producer: `tema-09-market-service`.
+> Catálogo de payloads: `docs/async_doc/market-asyncapi.yaml` en `tpi-market`. Tema 09 todavía no publicó una skill de contrato en el Skill Hub.
 > Delivery: outbox transaccional, at-least-once; deduplicar por `event_id`.
 
 **Clave de partición:** `course_id` para todo el tópico. El agregado es la cohorte.
@@ -934,7 +934,7 @@ public class SystemEventsListener {
 
 Por regla general (§8 punto 2), los Dead Letter Topics almacenan el registro original devuelto por el `DeadLetterPublishingRecoverer`. Sin embargo, para **`llm.events.DLT`** rige una **excepción formal de Privacidad por Diseño (*Privacy by Design*)**:
 
-1. **Sobre Redactado (Prohibición de Contenido Sensible):**  
+1. **Sobre Redactado (Prohibición de Contenido Sensible):**
    Al operar el cluster en modo `PLAINTEXT` sin ACLs de autorización granular activadas en `tpi-system-compose`, el publicador de errores de `llm-service` **NUNCA debe publicar el registro original completo ni el texto de las conversaciones de los estudiantes**.
    - Publica exclusivamente un **sobre redactado de metadatos técnicos**.
    - El esquema canónico del sobre remite formalmente a la especificación oficial de **`llm-service.asyncapi.yaml` (v9.5.0+)** de Tema 07, estructurado en `snake_case`:
@@ -947,22 +947,22 @@ Por regla general (§8 punto 2), los Dead Letter Topics almacenan el registro or
      - `sha256` (`String`): Huella criptográfica del cuerpo descartado para verificación forense de integridad.
      - Motivo o categoría de descarte (error de contrato, formato o validación).
 
-2. **Lista Blanca de Cabeceras Kafka (Headers Whitelist):**  
-   Queda terminantemente prohibido inyectar trazas de error, stacktraces o fragmentos del JSON en cabeceras de transporte (e.g. `x-exception-message`, `x-exception-stacktrace`).  
+2. **Lista Blanca de Cabeceras Kafka (Headers Whitelist):**
+   Queda terminantemente prohibido inyectar trazas de error, stacktraces o fragmentos del JSON en cabeceras de transporte (e.g. `x-exception-message`, `x-exception-stacktrace`).
    Únicamente se propagan cabeceras técnicas en lista blanca estricta con formato validado:
    - `traceparent` (W3C Trace Context válido, ver §2).
    - `X-Request-Id` (UUID o token de correlación válido).
    - Los headers de identidad del evento original (`event_id` y `event_type`).
    - `organization_id` (UUID canónico, el mismo valor que el campo del sobre; obligatorio en eventos de tenant y `null` solo en tipos globales). Un evento de tenant sin él se rechaza y va al DLT.
 
-3. **Política de Retención Reducida (24 Horas):**  
+3. **Política de Retención Reducida (24 Horas):**
    A diferencia del valor global de 7 días (168 h / `log.retention.hours=168`), el tópico `llm.events.DLT` se configura y concilia en `event-bus/init-topics.sh` con una política de retención explícita de **24 horas** (`retention.ms=86400000`). Al ser un sumidero técnico de auditoría y no un canal de almacenamiento histórico, 24 horas garantizan el margen necesario para diagnóstico operacional sin saturar espacio en disco.
 
-4. **Flujo de Reintento y Reproceso Asíncrono:**  
+4. **Flujo de Reintento y Reproceso Asíncrono:**
    - **El DLT no avisa ni reintenta:** Ningún consumidor escucha reactivamente `llm.events.DLT` para gatillar acciones de usuario.
    - **Reproceso a cargo de Desafíos Prácticos (Tema 05):** Si una entrega rechazada debe reenviarse tras un error transitorio o reconfiguración, el reintento lo realiza Tema 05 generando un aviso con un **`event_id` nuevo**. No existe reproceso automático desde el DLT.
 
-5. **Límites de Tamaño de Payload en Plataforma:**  
+5. **Límites de Tamaño de Payload en Plataforma:**
    - **Límite duro del Broker Kafka:** **1024 KiB (1 MiB)** (`message.max.bytes` / `max.request.size`). Todo mensaje que supere este umbral es rechazado a nivel de transporte en el momento de producir.
    - **Recomendación de Diseño y Límite de Operación del Piloto (Tema 05):** Payloads de aplicación de hasta **512 KiB** netos, con un techo de **4.000 puntos de código por turno de chat** (máximo 200 turnos por sesión), dejando margen seguro para cabeceras y envolventes JSON.
 
@@ -983,4 +983,3 @@ Antes de conectar tu microservicio al bus de eventos compartido en staging/produ
 - [ ] **Texto JSON Plano:** Se utiliza `StringSerializer` y `StringDeserializer`. No se inyectan clases Java en los headers.
 - [ ] **`EventEnvelope` compatible:** Si no usás `property-naming-strategy: SNAKE_CASE` global, el record tiene `@JsonProperty` en los campos del sobre.
 - [ ] **Tracing opcional:** Si propagás traza distribuida, el header `traceparent` viaja como texto plano W3C Trace Context y puede ser ignorado por consumidores sin tracing (§2).
-

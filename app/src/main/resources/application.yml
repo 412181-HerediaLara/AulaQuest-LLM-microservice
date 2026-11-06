@@ -508,6 +508,19 @@ llm:
     # sin modelo (0 tokens) cuando el material no respalda la mención.
     conversational:
       enabled: ${LLM_AGENT_CONVERSATIONAL_ENABLED:true}
+    # Plazo de cada llamada al modelo del agente, propio y no el del tutor: la mención llega por
+    # evento y nadie la espera en una conexión abierta, y un modelo que razona antes de responder
+    # (gemini-3.5-flash-lite tarda 12-13 s hasta con un saludo) no entra en los 6 s del tutor.
+    invocation-timeout-ms: ${LLM_AGENT_INVOCATION_TIMEOUT_MS:30000}
+    # Chat 1 a 1 del agente con cada alumno, en el widget del curso: responde solo con el material
+    # que el alumno tiene disponible para ver, con la key del sistema. Su plazo por llamada es menor
+    # que el de las menciones porque el alumno espera la respuesta con la conexión abierta y el
+    # Gateway corta a los 25 s (GATEWAY_TIMEOUT en producción); un reintento con la misma
+    # Idempotency-Key devuelve el turno ya guardado. daily-quota: preguntas por alumno y día.
+    chat:
+      enabled: ${LLM_AGENT_CHAT_ENABLED:true}
+      invocation-timeout-ms: ${LLM_AGENT_CHAT_INVOCATION_TIMEOUT_MS:20000}
+      daily-quota: ${LLM_AGENT_CHAT_DAILY_QUOTA:30}
     # Completa la sección del material indexado antes de V180 (scope course.activities.read).
     # Apagado hasta que Cursos otorgue los scopes: sin ellos solo genera 403 cada corrida.
     section-backfill:
@@ -518,6 +531,11 @@ llm:
       max-cohorts-per-run: ${LLM_AGENT_SECTION_BACKFILL_MAX_COHORTS:50}
     # #4049: retención de llm.agent_mentions (borrado definitivo, diario a las 03:15).
     mentions:
+      # El @agente ya no responde menciones en el canal del curso ni en los foros: atiende a cada
+      # alumno en el chat 1 a 1 (llm.agent.chat). En false las menciones se descartan como en un
+      # curso sin agente y /courses/{id}/agent/availability responde false, así el chat y los foros
+      # dejan de ofrecerlo.
+      enabled: ${LLM_AGENT_MENTIONS_ENABLED:false}
       retention-days: ${LLM_AGENT_MENTIONS_RETENTION_DAYS:30}
       # #6684: tope de mention_text guardado (caracteres); el resto se descarta al registrar.
       mention-text-max-chars: ${LLM_AGENT_MENTIONS_MENTION_TEXT_MAX_CHARS:2000}

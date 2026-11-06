@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
@@ -46,7 +47,7 @@ class EventOutboxConcurrencyIT extends AbstractIntegrationIT {
         + " where event_id = ?", second);
     var rows = repository.findUnpublished(100_000).stream()
         .filter(row -> List.of(first, second, independent).contains(row.eventId())).toList();
-    doReturn(rows).when(repository).findUnpublished(50);
+    doReturn(rows).when(repository).findUnpublished(anyInt());
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     var acknowledged = new CompletableFuture<SendResult<String, String>>();
     var sending = new CountDownLatch(1);
@@ -89,7 +90,7 @@ class EventOutboxConcurrencyIT extends AbstractIntegrationIT {
     UUID id = insert(repository, "retry-" + UUID.randomUUID());
     var rows = repository.findUnpublished(100_000).stream()
         .filter(row -> id.equals(row.eventId())).toList();
-    doReturn(rows).when(repository).findUnpublished(50);
+    doReturn(rows).when(repository).findUnpublished(anyInt());
     KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
     when(kafka.send(any(Message.class)))
         .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker down")))

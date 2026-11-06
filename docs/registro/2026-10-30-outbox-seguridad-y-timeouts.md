@@ -12,10 +12,11 @@ lo tiene bloqueado, si ya se publicó o si existe una fila válida anterior
 pendiente del mismo tópico y clave. Claves distintas pueden avanzar.
 
 La misma transacción espera la confirmación de Kafka y actualiza `published_at`.
-No hay callbacks que escriban después de liberar el bloqueo. Un fallo de envío
+No hay callbacks que escriban después de liberar el bloqueo. Un fallo transitorio
 registra el intento y termina el poll, evitando esperar un timeout por cada una
 de las 50 filas cuando el broker está caído. El siguiente poll vuelve a intentar.
-Un payload corrupto se aparta con el mecanismo existente y permite continuar.
+El poll usa un scheduler propio. Un payload corrupto o un rechazo permanente
+de Kafka se aparta para revisión manual y las demás filas pueden avanzar.
 
 La entrega sigue siendo al menos una vez: una caída entre la confirmación del
 broker y el commit de PostgreSQL puede reenviar el evento con el mismo `event_id`.
@@ -39,6 +40,8 @@ envío de una fila; los plazos acotan esa ocupación.
 `app.security.trust-unsigned-bearer=true` si `dev` no está activo o si `prod`
 está activo. La combinación `dev,prod` también se rechaza. El valor apagado
 permite arrancar en cualquier perfil.
+El guard se carga en el arranque completo. Los slices `@WebMvcTest` solo
+lo ejecutan si lo importan explícitamente.
 
 No se reemplaza la identidad del Gateway ni se agregan validadores JWT locales.
 Se conservan los permisos, scopes, audiencias y verificaciones de organización
@@ -82,3 +85,13 @@ Se incluyen las referencias de SkillHub de la PR original. Los esquemas vigentes
   avance de otra clave, reintento tras fallo y publicación del envelope.
 - `mvnw.cmd checkstyle:check`: aprobado sin infracciones.
 - `mvnw.cmd pmd:check`: aprobado.
+
+El primer merge del hardening con `develop` en `2d94d5a47` también pasó
+`mvnw.cmd -B verify` completo con 12.435 casos reportados, 49 omitidos y
+96,09 % de cobertura de líneas de `llm-service`. Esa evidencia corresponde
+al código anterior a los ajustes de esta revisión.
+
+Sobre `develop` en `8a8680c7e` y con los ajustes de revisión, pasaron
+82 tests unitarios y 12 de integración seleccionados, además de Checkstyle,
+PMD y `git diff --check`. La corrida focalizada duró 9 min 42 s y no
+reemplaza el `verify` completo ni su medición de cobertura.

@@ -173,4 +173,3 @@ ResponseEntity<ForumResponse> create(...) { ... }
 - The exhaustive route → rule → permission → packs matrix is in the PR, and every annotated handler is `final`-free.
 - Each M2M endpoint has an allowed/denied service-token test.
 - The catalogue, the Users redeploy and the service are in the same release.
-

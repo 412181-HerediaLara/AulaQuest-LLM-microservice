@@ -28,9 +28,9 @@ class InvocationFailurePolicyTest {
       "ACCESS_DENIED, NEXT_CANDIDATE, IGNORE", "RESOURCE_NOT_FOUND, NEXT_CANDIDATE, IGNORE",
       "CAPACITY_LIMITED, NEXT_CANDIDATE, IGNORE", "TIMEOUT, NEXT_CANDIDATE, FAILURE",
       "TRANSPORT_FAILURE, NEXT_CANDIDATE, FAILURE", "PROVIDER_FAILURE, NEXT_CANDIDATE, FAILURE",
-      "UNKNOWN, STOP, IGNORE"
+      "UNKNOWN, STOP, IGNORE", "REQUEST_TOO_LARGE, NEXT_CANDIDATE, IGNORE"
   })
-  void appliesTheNineCategoriesWithoutGatewayRetry(
+  void appliesEveryCategoryWithoutGatewayRetry(
       ProviderFailureCategory category, Action action, Availability availability) {
     var result = policy.decide(ModelFunction.TUTOR, Signal.PROVIDER, ProviderFailure.of(category));
     assertThat(result.action()).isEqualTo(action).isNotEqualTo(Action.RETRY_SAME);

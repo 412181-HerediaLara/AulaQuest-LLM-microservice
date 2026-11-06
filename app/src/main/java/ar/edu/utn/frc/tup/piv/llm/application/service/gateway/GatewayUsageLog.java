@@ -74,7 +74,12 @@ public class GatewayUsageLog {
     /** La función ya había agotado su presupuesto diario: no se llegó a invocar. */
     BUDGET_EXCEEDED,
     /** El almacén de claves (Vault) no respondió: no se llegó al proveedor (HU 10088). */
-    SECRET_STORE_UNAVAILABLE
+    SECRET_STORE_UNAVAILABLE,
+    /** The request exceeded the deployment's size limit: rejected by the
+     * provider
+     * (HTTP 413 or context length) or by the pre-call guard, then never
+     * retried. */
+    REQUEST_TOO_LARGE
   }
 
   /** Identidad de una llamada terminada.

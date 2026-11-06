@@ -89,4 +89,3 @@ Round-trip against a real platform: a diagnostic endpoint that requests the toke
 - [[tpi-adopt-permissions]] — the permission side of `authz-starter`, including the service/assessment bypass.
 - [[tpi-adopt-organizations]] — organization scoping, `?organization_id=` and event rules.
 - [[api-gateway-contract-for-services-behind-it]] — the Gateway contract (headers, errors, limits).
-
