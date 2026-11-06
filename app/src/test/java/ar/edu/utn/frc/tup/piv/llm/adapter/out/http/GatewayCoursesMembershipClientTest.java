@@ -13,12 +13,16 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.lang.reflect.Constructor;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.http.HttpStatus;
@@ -235,7 +239,7 @@ class GatewayCoursesMembershipClientTest {
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
               assertThat(exception.params()).containsEntry("courseId", COURSE.toString());
-              assertThat(exception.params()).containsEntry("httpStatus", 404);
+              assertThat(exception.params()).doesNotContainKey("httpStatus");
             });
   }
 
@@ -269,65 +273,70 @@ class GatewayCoursesMembershipClientTest {
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
               assertThat(exception.params()).containsEntry("courseId", COURSE.toString());
-              assertThat(exception.params()).containsEntry("httpStatus", 400);
+              assertThat(exception.params()).doesNotContainKey("httpStatus");
             });
   }
 
   @Test
-  void membershipMapsClientErrorWithLongBodyTruncatingInLog() {
+  void membershipLogsOnlyTheTruncatedTitleOfAClientError() {
     Chain chain = chain();
-    String longBody = "{\"error\":\"" + "a".repeat(600) + "\"}";
+    String longTitle = "t".repeat(300);
+    String body = "{\"title\":\"" + longTitle + "\",\"detail\":\"dato-personal\"}";
     doThrow(
             new RestClientResponseException(
                 "bad", 422, "Unprocessable", new HttpHeaders(),
-                longBody.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8))
+                body.getBytes(StandardCharsets.UTF_8), StandardCharsets.UTF_8))
         .when(chain.responseSpec())
         .body(any(Class.class));
+    Logger logger = (Logger) LoggerFactory.getLogger(GatewayCoursesMembershipClient.class);
+    ListAppender<ILoggingEvent> appender = new ListAppender<>();
+    appender.start();
+    logger.addAppender(appender);
+    try {
+      assertThatThrownBy(() -> chain.client().membership(COURSE, USER, CALLER))
+          .isInstanceOfSatisfying(
+              CodedException.class,
+              exception -> {
+                assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
+                assertThat(exception.params()).doesNotContainKey("httpStatus");
+              });
+    } finally {
+      logger.detachAppender(appender);
+    }
 
-    assertThatThrownBy(() -> chain.client().membership(COURSE, USER, CALLER))
-        .isInstanceOfSatisfying(
-            CodedException.class,
-            exception -> {
-              assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.params()).containsEntry("httpStatus", 422);
+    assertThat(appender.list)
+        .extracting(ILoggingEvent::getFormattedMessage)
+        .anySatisfy(
+            message -> {
+              assertThat(message).contains("httpStatus=422").contains("... [truncated]");
+              assertThat(message).doesNotContain(longTitle).doesNotContain("dato-personal");
             });
   }
 
   @Test
-  void sanitizeBodyTruncatesALongBodyAndMarksIt() {
-    String longBody = "{\"error\":\"" + "a".repeat(600) + "\"}";
+  void problemDetailTitleReadsTheTitleOfAValidProblemDetail() {
+    assertThat(GatewayCoursesMembershipClient.problemDetailTitle("{\"title\":\"Not Found\"}"))
+        .isEqualTo("Not Found");
+  }
 
-    String out = GatewayCoursesMembershipClient.sanitizeBody(longBody);
+  @Test
+  void problemDetailTitleRemovesLineBreaksAndTruncates() {
+    String title = GatewayCoursesMembershipClient.problemDetailTitle(
+        "{\"title\":\"a\\nb" + "c".repeat(200) + "\"}");
 
-    assertThat(out).endsWith("... [truncated]");
-    assertThat(out.length())
+    assertThat(title).doesNotContain("\n").startsWith("a bc").endsWith("... [truncated]");
+    assertThat(title.length())
         .isLessThanOrEqualTo(
-            GatewayCoursesMembershipClient.MAX_LOG_BODY_LENGTH + "... [truncated]".length());
-    assertThat(out).doesNotContain("\n");
-    assertThat(out).doesNotContain(longBody);
+            GatewayCoursesMembershipClient.MAX_LOG_TITLE_LENGTH + "... [truncated]".length());
   }
 
   @Test
-  void sanitizeBodyRemovesNewlinesAndTrims() {
-    String body = "\n{\"error\":\"bad\"}\r";
-
-    String out = GatewayCoursesMembershipClient.sanitizeBody(body);
-
-    assertThat(out).doesNotContain("\n");
-    assertThat(out).doesNotContain("\r");
-    assertThat(out).isEqualTo("{\"error\":\"bad\"}");
-  }
-
-  @Test
-  void sanitizeBodyReturnsNullAsEmptyString() {
-    assertThat(GatewayCoursesMembershipClient.sanitizeBody(null)).isEmpty();
-  }
-
-  @Test
-  void sanitizeBodyKeepsShortBodyUntouched() {
-    String body = "{\"error\":\"not_found\"}";
-
-    assertThat(GatewayCoursesMembershipClient.sanitizeBody(body)).isEqualTo(body);
+  void problemDetailTitleIsNullWhenThereIsNothingUsable() {
+    assertThat(GatewayCoursesMembershipClient.problemDetailTitle(null)).isNull();
+    assertThat(GatewayCoursesMembershipClient.problemDetailTitle("  ")).isNull();
+    assertThat(GatewayCoursesMembershipClient.problemDetailTitle("no es json {")).isNull();
+    assertThat(GatewayCoursesMembershipClient.problemDetailTitle("{\"detail\":\"x\"}")).isNull();
+    assertThat(GatewayCoursesMembershipClient.problemDetailTitle("{\"title\":null}")).isNull();
   }
 
   @Test

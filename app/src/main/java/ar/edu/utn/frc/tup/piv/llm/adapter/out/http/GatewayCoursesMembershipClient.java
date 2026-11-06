@@ -33,15 +33,14 @@ import org.springframework.web.client.RestClientResponseException;
 @Component
 public class GatewayCoursesMembershipClient implements CourseMembershipPort {
   /** Registro de diagnóstico; nunca incluye el token de autorización ni el
-   * cuerpo crudo de la respuesta (el cuerpo solo viaja truncado y a nivel
-   * DEBUG para diagnóstico profundo). */
+   * cuerpo de la respuesta (solo el {@code title} acotado de un ProblemDetail). */
   private static final Logger LOG = LoggerFactory.getLogger(GatewayCoursesMembershipClient.class);
   /** Dependencia consultada, para {@code params.dependency}. */
   private static final String COURSES = "courses";
   /** Detalle cuando Courses no responde. */
   private static final String COURSES_UNAVAILABLE = "Courses no está disponible";
-  /** Longitud máxima del cuerpo de error para registro de diagnóstico. */
-  static final int MAX_LOG_BODY_LENGTH = 512;
+  /** Longitud máxima del título de error para registro de diagnóstico. */
+  static final int MAX_LOG_TITLE_LENGTH = 120;
   /** Intérprete JSON de uso exclusivo para extraer campos acotados del
    * cuerpo de error. */
   private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -143,19 +142,17 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
     if (exception.getStatusCode().is4xxClientError() && !transientRejection) {
       // Denegación de membresía del actor: resultado de negocio normal
       // (404 de quien no pertenece, 400 de solicitud inválida), no una
-      // falla del servicio. Se informa a INFO con campos acotados del
-      // ProblemDetail; nunca se registra el cuerpo crudo.
+      // falla del servicio. Se informa a INFO con el título acotado del
+      // ProblemDetail; nunca se registra el cuerpo. El status solo viaja al
+      // log: en la respuesta distinguiría si la cohorte existe.
       String detalle = problemDetailTitle(exception.getResponseBodyAsString());
       LOG.info(
           "Courses denegó la membresía del actor: cohorte={}, usuario={}, httpStatus={}, detalle={}",
           courseCohortId, userId, status, detalle);
-      LOG.debug(
-          "Cuerpo de error de Courses (truncado, diagnóstico): cohorte={}, usuario={}, body={}",
-          courseCohortId, userId, sanitizeBody(exception.getResponseBodyAsString()));
       return new CodedException(
           CatalogCodes.FORBIDDEN,
           "El actor no pertenece a la cohorte",
-          Map.of("courseId", String.valueOf(courseCohortId), "httpStatus", status),
+          Map.of("courseId", String.valueOf(courseCohortId)),
           List.of(),
           exception);
     }
@@ -166,28 +163,26 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
    * Extrae el campo {@code title} de un cuerpo ProblemDetail sin exponer
    * el cuerpo crudo.
    * @param body cuerpo de la respuesta de error
-   * @return el título si se interpreta como ProblemDetail, {@code null} en otro caso
+   * @return el título saneado y acotado si se interpreta como ProblemDetail,
+   *     {@code null} en otro caso
    */
-  private static String problemDetailTitle(String body) {
+  static String problemDetailTitle(String body) {
     if (body == null || body.isBlank()) {
       return null;
     }
     try {
       JsonNode node = MAPPER.readTree(body);
       JsonNode title = node.get("title");
-      return title == null || title.isNull() ? null : title.asText();
+      return title == null || title.isNull() ? null : sanitizeTitle(title.asText());
     } catch (Exception exception) {
       return null;
     }
   }
 
-  static String sanitizeBody(String body) {
-    if (body == null) {
-      return "";
-    }
-    String sanitized = body.replace('\r', ' ').replace('\n', ' ').trim();
-    if (sanitized.length() > MAX_LOG_BODY_LENGTH) {
-      return sanitized.substring(0, MAX_LOG_BODY_LENGTH) + "... [truncated]";
+  private static String sanitizeTitle(String title) {
+    String sanitized = title.replace('\r', ' ').replace('\n', ' ').trim();
+    if (sanitized.length() > MAX_LOG_TITLE_LENGTH) {
+      return sanitized.substring(0, MAX_LOG_TITLE_LENGTH) + "... [truncated]";
     }
     return sanitized;
   }

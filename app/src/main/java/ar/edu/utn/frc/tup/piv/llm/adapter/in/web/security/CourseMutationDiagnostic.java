@@ -28,16 +28,14 @@ final class CourseMutationDiagnostic {
    * @return la excepción 403 ya construida
    */
   static CodedException reject(UUID courseId, UUID actorUserId, CourseMembershipPort.Membership membership) {
-    String motivo = diagnosticar(membership);
+    CourseMutationDenialReason motivo = diagnosticar(membership);
     LOG.info(
-        "Mutación denegada para el curso {}: actor={}, motivo={}, rol={}, status={}, canRead={}, canWrite={}",
+        "Mutación denegada para el curso {}: actor={}, motivo={}, rol={}, status={}",
         courseId,
         actorUserId,
         motivo,
         membership != null ? membership.role() : null,
-        membership != null ? membership.status() : null,
-        membership != null ? membership.canRead() : null,
-        membership != null ? membership.canWrite() : null);
+        membership != null ? membership.status() : null);
 
     return LlmErrorCode.FORBIDDEN.exception(
         "El actor no tiene permisos de escritura en este curso",
@@ -49,16 +47,17 @@ final class CourseMutationDiagnostic {
    * {@link CourseMembershipPort.Membership#mutationDenial()}, única fuente
    * de verdad de las reglas de mutación.
    * @param membership membresía de Cursos
-   * @return código del motivo de rechazo
+   * @return motivo de rechazo
    */
-  static String diagnosticar(CourseMembershipPort.Membership membership) {
+  static CourseMutationDenialReason diagnosticar(CourseMembershipPort.Membership membership) {
     if (membership == null) {
-      return CourseMutationDenialReason.SIN_ROL_EN_COHORTE.name();
+      return CourseMutationDenialReason.SIN_ROL_EN_COHORTE;
     }
-    return membership.mutationDenial();
+    return membership.mutationDenial().orElse(CourseMutationDenialReason.SIN_ROL_EN_COHORTE);
   }
 
-  static Map<String, Object> courseParams(UUID courseId, String motivo) {
-    return courseId == null ? Map.of("reason", motivo) : Map.of("courseId", courseId.toString(), "reason", motivo);
+  static Map<String, Object> courseParams(UUID courseId, CourseMutationDenialReason motivo) {
+    String reason = motivo.name();
+    return courseId == null ? Map.of("reason", reason) : Map.of("courseId", courseId.toString(), "reason", reason);
   }
 }

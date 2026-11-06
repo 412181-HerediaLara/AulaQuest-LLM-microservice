@@ -85,7 +85,7 @@ En endpoints de mutación sobre cursos/cohortes (`/api/llm/...`), cuando el acto
 | `SOLO_LECTURA_SIN_ESCRITURA` | El usuario posee rol docente pero Courses restringe la mutación con `can_write = false` (o `null`). |
 | `ROL_NO_AUTORIZADO` | El rol del actor no pertenece a los roles con permiso de mutación (`TEACHER`, `DOCENTE`, `PROFESSOR`, `GESTOR`). |
 
-Asimismo, cuando la consulta a Courses ante una membresía ausente o rechazada por cliente devuelve un error 4xx no transitorio (ej. 404 Not Found o 400 Bad Request), el mapa `params` de la excepción 403 refleja el código de estado devuelto por la dependencia mediante `params.httpStatus`.
+`params.reason` solo está presente cuando Courses respondió la membresía y esta no habilita la mutación. Las 403 previas a esa consulta (curso, actor o usuario delegado ausentes) y la 403 "El actor no pertenece a la cohorte" (Courses respondió un 4xx no transitorio) no lo incluyen. En esta última el código HTTP devuelto por Courses no se expone en la respuesta, para no revelar si la cohorte existe: queda solo en el log interno.
 
 ## Inferencia práctica
 

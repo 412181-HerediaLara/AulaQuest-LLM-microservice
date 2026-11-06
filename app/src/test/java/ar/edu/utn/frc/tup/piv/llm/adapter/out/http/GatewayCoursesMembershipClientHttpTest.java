@@ -146,7 +146,7 @@ class GatewayCoursesMembershipClientHttpTest {
               assertThat(LlmErrorCode.statusOf(e)).isEqualTo(HttpStatus.FORBIDDEN);
               assertThat(e.code()).isEqualTo("FORBIDDEN");
               assertThat(e.params()).containsEntry("courseId", COHORT.toString());
-              assertThat(e.params()).containsEntry("httpStatus", 404);
+              assertThat(e.params()).doesNotContainKey("httpStatus");
             });
   }
 

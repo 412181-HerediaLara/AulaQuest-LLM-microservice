@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
@@ -134,6 +135,29 @@ class CourseAuthorizationTest {
   }
 
   @Test
+  void requireCourseMutationReportsArchivedCohortBeforeUnauthorizedRole() {
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new Membership("STUDENT", "ARCHIVED", true, true));
+
+    assertThatThrownBy(() -> authorization.requireCourseMutation(COURSE, ACTOR))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            exception ->
+                assertThat(exception.params()).containsEntry("reason", "ESTADO_COHORTE_NO_ACTIVA"));
+  }
+
+  @Test
+  void requireCourseMutationGuardRejectionCarriesNoReason() {
+    assertThatThrownBy(() -> authorization.requireCourseMutation(COURSE, null))
+        .isInstanceOfSatisfying(
+            CodedException.class,
+            exception -> {
+              assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
+              assertThat(exception.params()).doesNotContainKey("reason");
+            });
+  }
+
+  @Test
   void requireCourseMutationRejectsMissingReadPermissionWithSpecificReason() {
     when(memberships.membership(any(), any(), any()))
         .thenReturn(new Membership("PROFESSOR", "ACTIVE", false, true));
@@ -188,5 +212,6 @@ class CourseAuthorizationTest {
 
     assertThatCode(() -> adminAuth.requireCourseMutation(COURSE, adminActor))
         .doesNotThrowAnyException();
+    verifyNoInteractions(memberships);
   }
 }
