@@ -73,7 +73,7 @@ public class AgentChatService {
   /** Detecta intentos de manipulación antes de gastar cuota. */
   private final InputGuard inputGuard = new InputGuard();
   /** Función del agente: la propia si está configurada, si no la del tutor. */
-  private AgentModelSelection modelSelection = course -> ModelFunction.TUTOR;
+  private final AgentModelSelection modelSelection;
 
   /** @param quota cuota diaria por alumno
    * @param budget cobro de créditos del alumno, si el curso lo activa
@@ -88,11 +88,13 @@ public class AgentChatService {
    * @param modelsParam invocación al modelo
    * @param chatsParam historial del chat
    * @param limitsParam cuota, créditos, guardarraíles y reloj
-   * @param modelTimeoutMs plazo de cada llamada al modelo */
+   * @param modelTimeoutMs plazo de cada llamada al modelo
+   * @param selection model selection */
   @Autowired
   public AgentChatService(StudentMaterialScope materialsParam, TutorRagContextPort ragContextParam,
       ModelInvocationService modelsParam, AgentChatPort chatsParam, Limits limitsParam,
-      @Value("${llm.agent.chat.invocation-timeout-ms:20000}") long modelTimeoutMs) {
+      @Value("${llm.agent.chat.invocation-timeout-ms:20000}") long modelTimeoutMs,
+      AgentModelSelection selection) {
     this.materials = materialsParam;
     this.ragContext = ragContextParam;
     this.models = modelsParam;
@@ -100,14 +102,7 @@ public class AgentChatService {
     this.limits = limitsParam;
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
     this.clock = limitsParam.clock();
-  }
-
-  /** @param selection función del agente configurada por curso */
-  @Autowired(required = false)
-  public void setModelSelection(AgentModelSelection selection) {
-    if (selection != null) {
-      this.modelSelection = selection;
-    }
+    this.modelSelection = selection != null ? selection : course -> ModelFunction.TUTOR;
   }
 
   /** @param courseCohortId cohorte

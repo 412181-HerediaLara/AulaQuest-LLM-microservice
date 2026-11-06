@@ -61,33 +61,27 @@ public class QuotaRegistry {
    * @param clockParam reloj para día UTC y Retry-After
    * @param tutorDailyQuota cuota diaria configurable del tutor */
   public QuotaRegistry(Clock clockParam, int tutorDailyQuota) {
-    this(clockParam, tutorDailyQuota, new ParameterCache());
+    this(clockParam, tutorDailyQuota, new ParameterCache(), DEFAULT_AGENT_CHAT_DAILY_LIMIT);
   }
 
   /** Registra funciones conocidas con cuota diaria configurable.
    * @param clockParam reloj para día UTC y Retry-After
    * @param tutorDailyQuota cuota diaria configurable del tutor
-   * @param parametersParam valores publicados por Backoffice */
+   * @param parametersParam valores publicados por Backoffice
+   * @param agentChatDailyQuota daily chat quota */
   @Autowired
   public QuotaRegistry(
       Clock clockParam,
       @org.springframework.beans.factory.annotation.Value(
           "${llm.tutor.daily-quota:60}") int tutorDailyQuota,
-      ParameterCache parametersParam) {
+      ParameterCache parametersParam,
+      @org.springframework.beans.factory.annotation.Value(
+          "${llm.agent.chat.daily-quota:30}") int agentChatDailyQuota) {
     this.clock = clockParam;
     this.parameters = parametersParam;
     this.lastResetDate = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     registerFunction(FUNCTION_AGENT, DEFAULT_AGENT_DAILY_LIMIT);
     registerFunction(FUNCTION_TUTOR, tutorDailyQuota);
-    registerFunction(FUNCTION_AGENT_CHAT, DEFAULT_AGENT_CHAT_DAILY_LIMIT);
-  }
-
-  /** Cuota diaria configurable del chat del agente.
-   * @param agentChatDailyQuota preguntas por alumno y día */
-  @Autowired(required = false)
-  public void setAgentChatDailyQuota(
-      @org.springframework.beans.factory.annotation.Value(
-          "${llm.agent.chat.daily-quota:30}") int agentChatDailyQuota) {
     registerFunction(FUNCTION_AGENT_CHAT, agentChatDailyQuota);
   }
 

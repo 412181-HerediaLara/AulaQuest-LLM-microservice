@@ -64,7 +64,7 @@ class AgentChatServiceTest {
     when(chats.recent(any(), any(), anyInt())).thenReturn(List.of());
     when(chats.save(any(), any(), any())).thenAnswer(call -> saved(call.getArgument(2)));
     service = new AgentChatService(materials, ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK), 1000L);
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK), 1000L, null);
   }
 
   private static AgentChatPort.Turn saved(AgentChatPort.NewTurn turn) {
@@ -229,8 +229,9 @@ class AgentChatServiceTest {
   @Test
   void theConfiguredAgentModelIsUsedAndANullResultCountsAsEmpty() {
     scope(Set.of());
-    service.setModelSelection(course -> ModelFunction.AGENT);
-    service.setModelSelection(null);
+    service = new AgentChatService(materials, ragContext, models, chats,
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK),
+        1000L, course -> ModelFunction.AGENT);
     when(models.invokeWithSystemKey(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(null);
 
@@ -253,8 +254,8 @@ class AgentChatServiceTest {
 
   @Test
   void theDailyQuotaOfTheChatIsConfigurable() {
-    var configured = new QuotaRegistry();
-    configured.setAgentChatDailyQuota(2);
+    var configured = new QuotaRegistry(CLOCK, 60,
+        new ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache(), 2);
     assertThat(configured.getRemaining(QuotaRegistry.FUNCTION_AGENT_CHAT, "alumno")).isEqualTo(2);
   }
 }
