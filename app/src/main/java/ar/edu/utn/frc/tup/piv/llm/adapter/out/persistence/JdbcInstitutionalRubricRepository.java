@@ -66,13 +66,19 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
   /** {@inheritDoc} */
   @Override
   public Optional<List<String>> publishedKeys(UUID versionId) {
+    return publishedDimensions(versionId).map(dims -> dims.stream().map(DimensionCustomInput::key).toList());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<List<DimensionCustomInput>> publishedDimensions(UUID versionId) {
     Boolean published = jdbc.queryForObject("select exists(select 1 from llm.rubric_version_v2 v"
         + " join llm.rubric_families f on f.id = v.family_id where v.id = ? and v.state = 'PUBLISHED' and"
         + PLATFORM_FAMILY + ")", Boolean.class, versionId);
     if (!Boolean.TRUE.equals(published)) {
       return Optional.empty();
     }
-    return Optional.of(rubrics.effectiveDimensions(versionId).stream().map(DimensionCustomInput::key).toList());
+    return Optional.of(rubrics.effectiveDimensions(versionId));
   }
 
   /** {@inheritDoc} */

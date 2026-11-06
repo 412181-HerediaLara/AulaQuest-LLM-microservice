@@ -66,6 +66,16 @@ public class GoldenSetConfirmationService {
    * @return golden set publicado y corrida; casos inválidos no crean nada */
   @Transactional
   public Confirmed confirm(Confirmation request, CallerIdentity actor) {
+    return confirm(request, null, actor);
+  }
+
+  /** Igual que {@link #confirm(Confirmation, CallerIdentity)}, calibrando con el modelo elegido.
+   * @param request curso, pack, origen, nombre, casos y clave
+   * @param deploymentId modelo candidato elegido, o {@code null} para el del curso
+   * @param actor docente, con su traza
+   * @return golden set publicado y corrida; un modelo inválido no crea nada */
+  @Transactional
+  public Confirmed confirm(Confirmation request, UUID deploymentId, CallerIdentity actor) {
     UUID courseId = request.courseId();
     confirmations.lockKey(courseId, request.idempotencyKey());
     var previous = confirmations.findByIdempotencyKey(courseId, request.idempotencyKey());
@@ -76,6 +86,9 @@ public class GoldenSetConfirmationService {
             "La clave ya se usó para otra corrida de calibración del curso");
       }
       return new Confirmed(run.goldenSetVersionId(), run.runId(), run.state());
+    }
+    if (deploymentId != null) {
+      calibrations.requireCandidate(deploymentId);
     }
     String name = checkedForCourse(request);
     var pack = packs.get(courseId, request.rubricVersionId());
@@ -97,7 +110,7 @@ public class GoldenSetConfirmationService {
     goldenSets.publish(courseId, goldenSet.id(), actor);
     var draft = calibrations.create(courseId, null, BASELINE,
         new ResourceSelection(pack.id(), goldenSet.id(), null, List.of()), actor);
-    var run = calibrations.startRun(courseId, draft.draftId(), request.idempotencyKey(), actor);
+    var run = calibrations.startRun(courseId, draft.draftId(), request.idempotencyKey(), actor, deploymentId);
     return new Confirmed(goldenSet.id(), run.id(), run.state());
   }
 
@@ -117,13 +130,9 @@ public class GoldenSetConfirmationService {
     return named(request);
   }
 
-  // La rúbrica institucional del admin sigue solo a mano (MANUAL).
+  // La plantilla institucional del admin admite los mismos tres orígenes.
   static String checked(Confirmation request) {
-    if (!RubricAuthoringOrigin.MANUAL.name().equals(request.origin())) {
-      throw CatalogCodes.unprocessable("Por ahora los casos de prueba nuevos se cargan a mano", "origin",
-          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", RubricAuthoringOrigin.MANUAL.name()));
-    }
-    return named(request);
+    return checkedForCourse(request);
   }
 
   private static String named(Confirmation request) {
@@ -138,7 +147,7 @@ public class GoldenSetConfirmationService {
 
   /** @param courseId curso, de la ruta
    * @param rubricVersionId pack publicado, de la ruta
-   * @param origin MANUAL, AI_ASSISTED o EXTERNAL_AI (el admin, solo MANUAL)
+   * @param origin MANUAL, AI_ASSISTED o EXTERNAL_AI
    * @param name nombre del golden set
    * @param goldenCases casos sin validar
    * @param idempotencyKey clave del pedido */

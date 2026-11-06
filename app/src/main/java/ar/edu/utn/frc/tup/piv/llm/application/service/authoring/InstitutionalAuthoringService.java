@@ -144,7 +144,8 @@ public class InstitutionalAuthoringService {
     }
     calibration.requireCandidate();
     var run = calibrate(new Prepared(request.rubricVersionId(), dimensionKeys, name, hash),
-        BundleResources.cases(cases, dimensionKeys, RubricAuthoringOrigin.MANUAL.name()), request.idempotencyKey(),
+        BundleResources.cases(cases, dimensionKeys, GoldenSetConfirmationService.origin(request.origin()).name()),
+        request.idempotencyKey(),
         actor);
     return new GoldenSetConfirmationService.Confirmed(run.goldenSetVersionId(), run.id(), run.state());
   }

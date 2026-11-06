@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -262,7 +263,7 @@ class InstitutionalAuthoringServiceTest {
   }
 
   @Test
-  void newCasesNeedAPublishedTemplateValidCasesAndAManualOrigin() {
+  void newCasesNeedAPublishedTemplateValidCasesAndAKnownOrigin() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
     when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.empty());
@@ -273,9 +274,26 @@ class InstitutionalAuthoringServiceTest {
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
     assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 1), ACTOR))
         .isInstanceOf(InvalidRubricBundleException.class);
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("AI_ASSISTED", 3), ACTOR))
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("OTHER", 3), ACTOR))
         .isInstanceOf(CodedException.class);
     verify(goldenSets, never()).createPreparedDraft(any(), any(), anyList(), any());
+  }
+
+  @Test
+  void theAiOriginsAreAcceptedForNewCasesAndRecordedOnEveryCase() {
+    for (String origin : List.of("AI_ASSISTED", "EXTERNAL_AI")) {
+      stubCalibration();
+      when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+      when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+
+      assertThat(service.confirmGoldenSet(casesRequest(origin, 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+
+      var added = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
+      verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), added.capture(), eq(ACTOR));
+      assertThat(added.getAllValues()).allSatisfy(
+          c -> assertThat(c.metadata().get("origin").asText()).isEqualTo(origin));
+      org.mockito.Mockito.clearInvocations(goldenSets);
+    }
   }
 
   @Test

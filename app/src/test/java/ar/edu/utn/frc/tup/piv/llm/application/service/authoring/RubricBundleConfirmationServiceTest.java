@@ -371,6 +371,46 @@ class RubricBundleConfirmationServiceTest {
     verifyNoInteractions(goldenSets, calibrations);
   }
 
+  @Test
+  void thePickedModelIsCheckedFirstAndCalibratesTheRun() {
+    stubHappyPath();
+    UUID model = UUID.randomUUID();
+    var queued = calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, null);
+    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, model)).thenReturn(queued);
+
+    var done = service.confirm(request(UserPromptBuilder.build(drafts(), 3)), model, ACTOR);
+
+    assertThat(done.calibrationRunId()).isEqualTo(RUN);
+    var order = inOrder(calibrations, goldenSets);
+    order.verify(calibrations).requireCandidate(model);
+    order.verify(goldenSets).createPreparedDraft(eq(COURSE), eq("Rúbrica 1"), any(), eq(ACTOR));
+    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, model);
+  }
+
+  @Test
+  void aPickedModelThatIsNotACandidateCreatesNothing() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    UUID model = UUID.randomUUID();
+    when(calibrations.requireCandidate(model)).thenThrow(
+        CatalogCodes.unprocessable("no", "deployment_id", CatalogCodes.VALIDATION_INVALID_VALUE, java.util.Map.of()));
+
+    assertThatThrownBy(() -> service.confirm(request(UserPromptBuilder.build(drafts(), 3)), model, ACTOR))
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.errors()).hasSize(1));
+
+    verifyNoInteractions(packs, goldenSets, prompts, guard, locks);
+    verify(calibrations, never()).create(any(), any(), anyString(), any(), any());
+  }
+
+  @Test
+  void withoutAPickedModelTheRunIsStartedWithNone() {
+    stubHappyPath();
+
+    service.confirm(request(UserPromptBuilder.build(drafts(), 3)), ACTOR);
+
+    verify(calibrations, never()).requireCandidate(any());
+    verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, null);
+  }
+
   private RubricBundleConfirmationService.Confirmation request(String prompt) {
     return new RubricBundleConfirmationService.Confirmation(COURSE, "AI_ASSISTED", target("  Rúbrica 1 "), prompt,
         bundle(3), KEY);
@@ -390,7 +430,7 @@ class RubricBundleConfirmationServiceTest {
     var run = mock(CalibrationDraftRun.class);
     when(run.id()).thenReturn(RUN);
     when(run.state()).thenReturn("QUEUED");
-    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR)).thenReturn(run);
+    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, null)).thenReturn(run);
   }
 
   @Test
@@ -410,7 +450,7 @@ class RubricBundleConfirmationServiceTest {
     order.verify(goldenSets).publish(COURSE, GOLDEN, ACTOR);
     order.verify(prompts).approve(eq(COURSE), any());
     order.verify(packs).publish(COURSE, PACK, GOLDEN, ACTOR);
-    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR);
+    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, null);
     var approved = ArgumentCaptor.forClass(ApprovedDetailedPrompt.class);
     verify(prompts).approve(eq(COURSE), approved.capture());
     assertThat(approved.getValue().origin()).isEqualTo(ApprovedDetailedPrompt.GENERATED);

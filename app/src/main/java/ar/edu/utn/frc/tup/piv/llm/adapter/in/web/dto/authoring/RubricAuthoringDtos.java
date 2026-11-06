@@ -112,17 +112,21 @@ public final class RubricAuthoringDtos {
    * @param rubricName nombre de la rúbrica y del golden set; optativo con base
    * @param userPrompt user prompt aceptado; queda como prompt detallado
    * @param bundle bundle revisado, con la forma de la respuesta
-   * @param baseRubricVersionId versión publicada de la que sale la siguiente */
+   * @param baseRubricVersionId versión publicada de la que sale la siguiente
+   * @param deploymentId modelo candidato con el que calibrar; optativo */
   public record ConfirmationRequest(String origin, @JsonProperty("rubric_name") String rubricName,
       @JsonProperty("user_prompt") String userPrompt, JsonNode bundle,
-      @JsonProperty("base_rubric_version_id") UUID baseRubricVersionId) { }
+      @JsonProperty("base_rubric_version_id") UUID baseRubricVersionId,
+      @JsonProperty("deployment_id") UUID deploymentId) { }
 
   /** Cuerpo de los casos de prueba nuevos de un pack.
    * @param origin MANUAL, AI_ASSISTED o EXTERNAL_AI
    * @param name nombre de los casos de prueba
-   * @param goldenCases casos, con la forma de los del bundle */
+   * @param goldenCases casos, con la forma de los del bundle
+   * @param deploymentId modelo candidato con el que calibrar; optativo */
   public record GoldenSetConfirmationRequest(String origin, String name,
-      @JsonProperty("golden_cases") JsonNode goldenCases) { }
+      @JsonProperty("golden_cases") JsonNode goldenCases,
+      @JsonProperty("deployment_id") UUID deploymentId) { }
 
   /** Respuesta de los casos de prueba nuevos.
    * @param goldenSetVersionId golden set publicado

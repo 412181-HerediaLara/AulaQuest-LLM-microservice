@@ -70,6 +70,16 @@ public class RubricBundleConfirmationService {
    * @return rúbrica, golden set y corrida; un bundle inválido no crea nada */
   @Transactional
   public Confirmed confirm(Confirmation request, CallerIdentity actor) {
+    return confirm(request, null, actor);
+  }
+
+  /** Igual que {@link #confirm(Confirmation, CallerIdentity)}, calibrando con el modelo elegido.
+   * @param request curso, origen, nombre, prompt, bundle y clave
+   * @param deploymentId modelo candidato elegido, o {@code null} para el del curso
+   * @param actor docente, con su traza
+   * @return rúbrica, golden set y corrida; un modelo inválido no crea nada */
+  @Transactional
+  public Confirmed confirm(Confirmation request, UUID deploymentId, CallerIdentity actor) {
     confirmations.lockKey(request.courseId(), request.idempotencyKey());
     var previous = confirmations.findByIdempotencyKey(request.courseId(), request.idempotencyKey());
     if (previous.isPresent()) {
@@ -79,6 +89,9 @@ public class RubricBundleConfirmationService {
             "La clave ya se usó para otra corrida de calibración del curso");
       }
       return new Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.runId(), run.state());
+    }
+    if (deploymentId != null) {
+      calibrations.requireCandidate(deploymentId);
     }
     if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
       locks.requireUnblocked(new AuthoringJob.Owner(request.courseId(), actor.delegatedUserId()));
@@ -100,7 +113,7 @@ public class RubricBundleConfirmationService {
     packs.publish(courseId, pack.id(), goldenSet.id(), actor);
     var draft = calibrations.create(courseId, null, BASELINE,
         new ResourceSelection(pack.id(), goldenSet.id(), null, List.of()), actor);
-    var run = calibrations.startRun(courseId, draft.draftId(), request.idempotencyKey(), actor);
+    var run = calibrations.startRun(courseId, draft.draftId(), request.idempotencyKey(), actor, deploymentId);
     return new Confirmed(pack.id(), goldenSet.id(), run.id(), run.state());
   }
 

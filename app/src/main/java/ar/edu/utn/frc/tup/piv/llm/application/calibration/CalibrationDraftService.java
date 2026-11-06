@@ -240,6 +240,20 @@ public class CalibrationDraftService {
   @Transactional
   public CalibrationDraftRun startRun(
       UUID courseId, UUID draftId, UUID idempotencyKey, CallerIdentity actor) {
+    return startRun(courseId, draftId, idempotencyKey, actor, null);
+  }
+
+  /** Starts a stability group with the model the teacher picked.
+   * @param courseId course scope
+   * @param draftId private draft identifier
+   * @param idempotencyKey mutation key
+   * @param actor trusted caller
+   * @param deploymentId candidate picked by the teacher; null keeps the
+   *     course evaluator, then the global calibration target
+   * @return queued run */
+  @Transactional
+  public CalibrationDraftRun startRun(
+      UUID courseId, UUID draftId, UUID idempotencyKey, CallerIdentity actor, UUID deploymentId) {
     CalibrationDraft draft = authorization.requireDraftMutation(courseId, draftId, actor);
     requireEditable(draft);
     ResourceSelection selection = drafts.findResourceSelection(draftId)
@@ -247,9 +261,11 @@ public class CalibrationDraftService {
     if (selection.rubricVersionId() == null || selection.goldenSetVersionId() == null) {
       throw draftIncomplete();
     }
-    CalibrationDraftRunPort.DeploymentTarget deployment = runDispatcher.courseEvaluator(courseId)
-        .or(runDispatcher::calibrationTarget)
-        .orElseThrow(CalibrationRunAdmission::calibratedProviderUnavailable);
+    CalibrationDraftRunPort.DeploymentTarget deployment = deploymentId != null
+        ? requireCandidate(deploymentId)
+        : runDispatcher.courseEvaluator(courseId)
+            .or(runDispatcher::calibrationTarget)
+            .orElseThrow(CalibrationRunAdmission::calibratedProviderUnavailable);
     CalibrationRunAdmission.requireCertifiedCapabilities(budget, draftId, deployment.id());
     int caseCount = runDispatcher.countCases(selection.goldenSetVersionId());
     if (caseCount < MIN_GOLDEN_SET_CASES) {
@@ -276,6 +292,19 @@ public class CalibrationDraftService {
     appendMutation(consumed, actor, "DRAFT_CONSUMED", "RUN_QUEUED");
     runDispatcher.recordQueued(run.id(), courseId, draftId, actor);
     return run;
+  }
+
+  /** Checks that a model picked by the teacher is a live candidate.
+   * @param deploymentId picked deployment
+   * @return the picked deployment
+   * @throws CodedException 422 when it is not a non-archived candidate */
+  public CalibrationDraftRunPort.DeploymentTarget requireCandidate(UUID deploymentId) {
+    boolean known = runDispatcher.candidates().stream().anyMatch(c -> deploymentId.equals(c.id()));
+    if (!known) {
+      throw CatalogCodes.unprocessable("El modelo elegido no es un candidato de calibración", "deployment_id",
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+    }
+    return new CalibrationDraftRunPort.DeploymentTarget(deploymentId);
   }
 
   private void prepare(UUID runId, UUID courseId, CalibrationDraft draft, UUID deploymentId,

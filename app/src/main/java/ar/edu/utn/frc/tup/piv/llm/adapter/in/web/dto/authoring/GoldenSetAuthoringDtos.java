@@ -1,6 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.JobResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.ErrorItem;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.ExternalTemplateResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.ExternalValidationResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.PromptPreviewResponse;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.ExternalBundleService.ExternalTemplate;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.ExternalBundleService.ExternalValidation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCasesAuthoringService.Preview;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCasesAuthoringService.Proposal;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricBundleJson;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -18,6 +25,26 @@ public final class GoldenSetAuthoringDtos {
     var job = proposal.job();
     return new JobResponse(job.id(), job.status().name(), job.attempts(), job.payload().failureCode(),
         proposal.bundle() == null ? null : RubricBundleJson.writeCases(proposal.bundle(), proposal.keys()));
+  }
+
+  /** @param preview prompt por defecto con la rúbrica cargada
+   * @return el cuerpo para el cable */
+  public static PromptPreviewResponse response(Preview preview) {
+    return new PromptPreviewResponse(preview.userPrompt(), preview.templateVersion(), preview.caseCount());
+  }
+
+  /** @param template instrucciones y plantilla JSON solo de casos
+   * @return el cuerpo para el cable */
+  public static ExternalTemplateResponse response(ExternalTemplate template) {
+    return new ExternalTemplateResponse(template.schemaVersion(), template.instructionsText(),
+        template.jsonTemplate());
+  }
+
+  /** @param result resultado de validar el texto pegado
+   * @return el cuerpo para el cable */
+  public static ExternalValidationResponse response(ExternalValidation result) {
+    return new ExternalValidationResponse(result.valid(), result.errors().stream().map(ErrorItem::from).toList(),
+        result.bundle());
   }
 
   /** @param caseCount casos a pedir, de 3 a 5 (por defecto, el configurado) */

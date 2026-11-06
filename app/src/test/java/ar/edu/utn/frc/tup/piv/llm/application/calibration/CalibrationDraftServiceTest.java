@@ -90,6 +90,51 @@ class CalibrationDraftServiceTest {
   }
 
   @Test
+  void startRun_pickedCandidate_winsOverTheCourseEvaluatorAndTheGlobalTarget() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID picked = UUID.randomUUID();
+    when(runDispatcher.candidates()).thenReturn(List.of(
+        new CalibrationDraftRunPort.Candidate(UUID.randomUUID(), "groq", "k1", "m1", 1),
+        new CalibrationDraftRunPort.Candidate(picked, "groq", "k2", "m2", 2)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(UUID.randomUUID(), courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, picked, null, null, "DRAFT", Instant.now(), null, null, null, null));
+    when(drafts.consume(draftId, 1)).thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    service.startRun(courseId, draftId, UUID.randomUUID(), actor, picked);
+
+    var target = org.mockito.ArgumentCaptor.forClass(CalibrationDraftRunPort.RunTarget.class);
+    verify(runDispatcher).create(eq(courseId), eq(draftId), target.capture(), any(), eq(ownerId));
+    assertThat(target.getValue().deploymentId()).isEqualTo(picked);
+    verify(budget).requireProviderCapabilities(draftId, picked);
+    verify(runDispatcher, never()).courseEvaluator(courseId);
+    verify(runDispatcher, never()).calibrationTarget();
+  }
+
+  @Test
+  void startRun_pickedModelThatIsNotACandidate_is422AndCreatesNothing() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    when(drafts.findResourceSelection(draftId)).thenReturn(Optional.of(
+        new ResourceSelection(UUID.randomUUID(), UUID.randomUUID(), null, List.of())));
+    when(runDispatcher.candidates()).thenReturn(List.of(
+        new CalibrationDraftRunPort.Candidate(UUID.randomUUID(), "groq", "k1", "m1", 1)));
+
+    assertThatThrownBy(() -> service.startRun(courseId, draftId, UUID.randomUUID(), actor, UUID.randomUUID()))
+        .isInstanceOfSatisfying(CodedException.class, coded -> assertThat(coded.errors()).hasSize(1));
+
+    verify(runDispatcher, never()).create(any(), any(), any(), any(), any());
+    verify(drafts, never()).consume(any(), anyLong());
+  }
+
+  @Test
   void startRun_snapshotsEveryRunOfTheStabilityGroup() {
     CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
     when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);

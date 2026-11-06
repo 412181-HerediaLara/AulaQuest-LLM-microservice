@@ -4,6 +4,7 @@ import static ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFix
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -35,7 +36,7 @@ class CourseGoldenSetConfirmationControllerTest {
   private static final UUID KEY = UUID.randomUUID();
   private static final CallerIdentity ACTOR = new CallerIdentity("bff", UUID.randomUUID(), null, null, true);
   private static final GoldenSetConfirmationRequest BODY =
-      new GoldenSetConfirmationRequest("MANUAL", "Casos", bundle(3).get("golden_cases"));
+      new GoldenSetConfirmationRequest("MANUAL", "Casos", bundle(3).get("golden_cases"), null);
 
   private final GoldenSetConfirmationService confirmation = mock(GoldenSetConfirmationService.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
@@ -59,10 +60,23 @@ class CourseGoldenSetConfirmationControllerTest {
   }
 
   @Test
+  void thePickedModelTravelsToTheConfirmation() {
+    UUID model = UUID.randomUUID();
+    when(confirmation.confirm(any(), any(), any())).thenReturn(new GoldenSetConfirmationService.Confirmed(
+        UUID.randomUUID(), UUID.randomUUID(), "QUEUED"));
+
+    controller.confirm(COURSE, PACK, headers(KEY.toString()),
+        new GoldenSetConfirmationRequest("MANUAL", "Casos", bundle(3).get("golden_cases"), model));
+
+    verify(confirmation).confirm(any(GoldenSetConfirmationService.Confirmation.class), eq(model),
+        any(CallerIdentity.class));
+  }
+
+  @Test
   void confirmsWithTraceAndReturns201() {
     UUID run = UUID.randomUUID();
     UUID golden = UUID.randomUUID();
-    when(confirmation.confirm(any(), any())).thenReturn(new GoldenSetConfirmationService.Confirmed(golden, run,
+    when(confirmation.confirm(any(), any(), any())).thenReturn(new GoldenSetConfirmationService.Confirmed(golden, run,
         "QUEUED"));
 
     var response = controller.confirm(COURSE, PACK, headers(KEY.toString()), BODY);
@@ -72,7 +86,7 @@ class CourseGoldenSetConfirmationControllerTest {
     assertThat(response.getBody().links().get("calibration_run")).endsWith(run.toString());
     var request = ArgumentCaptor.forClass(GoldenSetConfirmationService.Confirmation.class);
     var actor = ArgumentCaptor.forClass(CallerIdentity.class);
-    verify(confirmation).confirm(request.capture(), actor.capture());
+    verify(confirmation).confirm(request.capture(), eq((java.util.UUID) null), actor.capture());
     assertThat(request.getValue().rubricVersionId()).isEqualTo(PACK);
     assertThat(request.getValue().idempotencyKey()).isEqualTo(KEY);
     assertThat(request.getValue().goldenCases()).hasSize(3);
@@ -92,8 +106,8 @@ class CourseGoldenSetConfirmationControllerTest {
       justifications.put("autonomia", "");
       justifications.putNull("claridad");
     }
-    var bodyWithEmptyJustifications = new GoldenSetConfirmationRequest("MANUAL", "Casos", cases);
-    when(confirmation.confirm(any(), any())).thenReturn(new GoldenSetConfirmationService.Confirmed(golden, run,
+    var bodyWithEmptyJustifications = new GoldenSetConfirmationRequest("MANUAL", "Casos", cases, null);
+    when(confirmation.confirm(any(), any(), any())).thenReturn(new GoldenSetConfirmationService.Confirmed(golden, run,
         "QUEUED"));
 
     var response = controller.confirm(COURSE, PACK, headers(KEY.toString()), bodyWithEmptyJustifications);
@@ -125,7 +139,7 @@ class CourseGoldenSetConfirmationControllerTest {
 
   @Test
   void invalidCasesBecome422WithAnErrorPerPath() {
-    when(confirmation.confirm(any(), any())).thenThrow(new InvalidRubricBundleException(
+    when(confirmation.confirm(any(), any(), any())).thenThrow(new InvalidRubricBundleException(
         InvalidRubricBundleException.INVALID, List.of(new BundleViolation("golden_cases[0].transcript", "X", "m"))));
 
     assertThatThrownBy(() -> controller.confirm(COURSE, PACK, headers(KEY.toString()), BODY))
