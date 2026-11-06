@@ -88,6 +88,7 @@ public class RubricBundleConfirmationService {
         throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
             "La clave ya se usó para otra corrida de calibración del curso");
       }
+      ConfirmationReplay.requireSameModel(confirmations, run.runId(), deploymentId);
       return new Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.runId(), run.state());
     }
     if (deploymentId != null) {

@@ -70,7 +70,7 @@ public class InstitutionalAuthoringService {
     var previous = calibration.findByKey(request.idempotencyKey());
     if (previous.isPresent()) {
       var again = RubricBundleConfirmationService.check(request);
-      requireSameRequest(request.idempotencyKey(), bundleHash(request, again));
+      requireSameRequest(request.idempotencyKey(), bundleHash(request, again, deploymentId));
       return replay(previous.get(), again.bundle().keys(), isNewFamily(request.target()) ? again.name() : null);
     }
     if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
@@ -82,7 +82,8 @@ public class InstitutionalAuthoringService {
     var content = new InstitutionalRubricPort.Content(checked.name(), checked.prompt(),
         BundleResources.pack(checked.name(), bundle).dimensions());
     var saved = save(request.target(), content, actor);
-    var run = calibrate(new Prepared(saved.id(), bundle.keys(), goldenSetName(saved), bundleHash(request, checked)),
+    var run = calibrate(new Prepared(saved.id(), bundle.keys(), goldenSetName(saved),
+        bundleHash(request, checked, deploymentId)),
         BundleResources.cases(bundle), new RunRequest(request.idempotencyKey(), deploymentId), actor);
     return new RubricBundleConfirmationService.Confirmed(saved.id(), run.goldenSetVersionId(), run.id(), run.state());
   }
@@ -116,8 +117,8 @@ public class InstitutionalAuthoringService {
       UUID deploymentId, CallerIdentity actor) {
     keys.lockKey(PlatformAuthoringScope.ID, request.idempotencyKey());
     String name = GoldenSetConfirmationService.checked(request);
-    String hash = InstitutionalRequestFingerprint.of("cases", request.rubricVersionId(), request.origin(), name,
-        request.goldenCases());
+    String hash = withModel(InstitutionalRequestFingerprint.of("cases", request.rubricVersionId(), request.origin(),
+        name, request.goldenCases()), deploymentId);
     var previous = calibration.findByKey(request.idempotencyKey());
     if (previous.isPresent()) {
       var run = previous.get();
@@ -153,10 +154,18 @@ public class InstitutionalAuthoringService {
   }
 
   private static String bundleHash(RubricBundleConfirmationService.Confirmation request,
-      RubricBundleConfirmationService.Checked checked) {
+      RubricBundleConfirmationService.Checked checked, UUID deploymentId) {
     UUID base = request.target() == null ? null : request.target().baseRubricVersionId();
-    return InstitutionalRequestFingerprint.of("bundle", request.origin(), base, checked.name(), checked.prompt(),
-        request.bundle());
+    return withModel(InstitutionalRequestFingerprint.of("bundle", request.origin(), base, checked.name(),
+        checked.prompt(), request.bundle()), deploymentId);
+  }
+
+  /** El modelo elegido entra en la huella solo si vino: las claves anteriores siguen valiendo.
+   * @param hash huella del pedido sin el modelo
+   * @param deploymentId modelo elegido, o {@code null}
+   * @return la huella que identifica el pedido */
+  private static String withModel(String hash, UUID deploymentId) {
+    return deploymentId == null ? hash : InstitutionalRequestFingerprint.of("model", hash, deploymentId);
   }
 
   /** Una clave reutilizada con otro contenido es 409; las corridas sin

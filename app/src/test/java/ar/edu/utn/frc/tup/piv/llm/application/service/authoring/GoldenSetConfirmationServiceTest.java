@@ -155,6 +155,21 @@ class GoldenSetConfirmationServiceTest {
   }
 
   @Test
+  void theSameKeyWithAnotherModelIsRejectedAndWithTheSameModelReplays() {
+    UUID model = UUID.randomUUID();
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, true)));
+    when(lookup.deploymentOf(RUN)).thenReturn(Optional.of(model));
+
+    assertThat(service.confirm(request("MANUAL", "Casos nuevos", cases(3)), model, ACTOR))
+        .isEqualTo(new GoldenSetConfirmationService.Confirmed(GOLDEN, RUN, "RUNNING"));
+    assertThatThrownBy(() -> service.confirm(request("MANUAL", "Casos nuevos", cases(3)), UUID.randomUUID(), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    verifyNoInteractions(packs, goldenSets, calibrations, guard);
+  }
+
+  @Test
   void theAiOriginsAreAcceptedAndRecordedOnEveryCase() {
     for (String origin : List.of("AI_ASSISTED", "EXTERNAL_AI")) {
       stubHappyPath();

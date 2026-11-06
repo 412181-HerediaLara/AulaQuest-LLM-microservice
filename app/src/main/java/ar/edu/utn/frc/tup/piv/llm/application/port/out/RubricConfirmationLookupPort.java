@@ -19,6 +19,10 @@ public interface RubricConfirmationLookupPort {
   Optional<ConfirmedRun> findByIdempotencyKey(UUID courseId, UUID idempotencyKey);
 
   /** @param runId corrida de calibración
+   * @return el modelo con el que se lanzó la corrida, si existe */
+  Optional<UUID> deploymentOf(UUID runId);
+
+  /** @param runId corrida de calibración
    * @param rubricVersionId rúbrica publicada
    * @param goldenSetVersionId golden set publicado
    * @param state estado de la corrida

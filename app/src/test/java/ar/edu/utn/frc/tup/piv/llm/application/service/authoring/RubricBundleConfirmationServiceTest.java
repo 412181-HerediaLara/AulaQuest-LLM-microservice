@@ -212,6 +212,21 @@ class RubricBundleConfirmationServiceTest {
   }
 
   @Test
+  void theSameKeyWithAnotherModelIsRejectedAndWithTheSameOrNoModelReplays() {
+    UUID model = UUID.randomUUID();
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, false)));
+    when(lookup.deploymentOf(RUN)).thenReturn(Optional.of(model));
+
+    assertThat(service.confirm(manual("A mano", null, null), model, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(service.confirm(manual("A mano", null, null), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirm(manual("A mano", null, null), UUID.randomUUID(), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    verifyNoInteractions(packs, goldenSets, prompts, calibrations, guard);
+  }
+
+  @Test
   void aKeyUsedByNewCasesOfAPackIsRejected() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
         new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, true)));
