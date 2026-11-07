@@ -238,9 +238,10 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     if (credential.ownerUserId() != null) {
       throw personalKeyNotCalibrable(credentialId);
     }
-    // Límite conocido: los tres slots son globales (índice único de V21), así que
-    // esto puede archivar el candidato de otra organización. Separarlos por
-    // organización requiere una migración y se hace en el PR 3 del aislamiento.
+    // Límite conocido: los tres slots son globales (índice único de V21). El
+    // controller rechaza el alta si el slot es de otra organización, así que
+    // acá solo se archiva un candidato propio. Separarlos requiere una
+    // migración y se hace en el PR 3 del aislamiento.
     jdbc.update(
         "update llm.model_deployments set"
             + " candidate_archived_at=now(),candidate_slot=null,calibration_target=false where"
@@ -276,6 +277,24 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             + " and coalesce(c.organization_id,o.organization_id)=? order by d.candidate_slot",
         (rs, row) -> deploymentRow(rs),
         organizations.organizationFilter());
+  }
+
+  /** El candidato que ocupa el slot, de cualquier organización: es el que
+   * {@link #createCandidate} archivaría.
+   * @param slot tarjeta de candidato
+   * @return el candidato que la ocupa, si hay uno */
+  public Optional<Deployment> slotOccupant(int slot) {
+    return jdbc.query(deploymentSql() + " where d.candidate_slot=? and d.candidate_archived_at is null",
+        (rs, row) -> deploymentRow(rs), slot).stream().findFirst();
+  }
+
+  /** Los modelos que {@link #activate} deja de usar, de cualquier organización:
+   * el marcado ACTIVE y el objetivo de calibración. El respaldo de
+   * {@code function_model_config} no está porque activate no lo cambia.
+   * @return esos modelos */
+  public List<Deployment> evaluatorInUse() {
+    return jdbc.query(deploymentSql() + " where d.evaluator_state='ACTIVE' or d.calibration_target",
+        (rs, row) -> deploymentRow(rs));
   }
 
   /** Obtiene un modelo candidato (no archivado) por id.
@@ -375,9 +394,11 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * @param id modelo candidato a activar.
    * @throws CodedException si el candidato no cumple los requisitos (409) */
   public void activate(UUID id) {
-    // Límite conocido: hay un solo evaluador vigente para toda la plataforma. Cada
-    // organización solo activa modelos propios, pero el efecto sigue siendo global
-    // hasta el PR 3 del aislamiento.
+    // Límite conocido: hay un solo evaluador vigente para toda la plataforma
+    // hasta el PR 3 del aislamiento. Desde la API, el controller rechaza activar
+    // si el vigente o el objetivo son de otra organización. La promoción por
+    // calibración no pasa por ahí, pero activa el objetivo, y elegirlo exige
+    // lo mismo: así tampoco reemplaza el evaluador de otra.
     jdbc.update(
         "update llm.model_deployments set evaluator_state='CANDIDATE',calibration_target=false"
             + " where evaluator_state='ACTIVE' or calibration_target");

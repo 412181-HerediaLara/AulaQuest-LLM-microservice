@@ -252,6 +252,55 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
     mvc.perform(asHumanAdmin(delete(EVALUATORS + "/" + own))).andExpect(status().isOk());
   }
 
+  // Until PR 3 the slots, the active evaluator and the calibration target are
+  // shared by every organization: what another one uses is neither archived
+  // nor replaced, the request answers 409 and changes nothing.
+  @Test
+  void aSlotHeldByAnotherOrganizationIsNotTaken() throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+
+    mvc.perform(asHumanAdmin(post(CREDENTIALS + "/" + ownKey + "/deployments"))
+        .content("{\"model_id\":\"fake-own\",\"slot\":" + CANDIDATE_SLOT + "}"))
+        .andExpect(status().isConflict());
+
+    assertThat(jdbc.queryForObject("select candidate_slot from llm.model_deployments where id = ?"
+        + " and candidate_archived_at is null", Integer.class, otherDeployment)).isEqualTo(CANDIDATE_SLOT);
+    assertThat(jdbc.queryForObject("select count(*) from llm.model_deployments where credential_id = ?",
+        Integer.class, ownKey)).isZero();
+  }
+
+  @Test
+  void theActiveEvaluatorOfAnotherOrganizationIsNotReplaced() throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+    jdbc.update("update llm.model_deployments set evaluator_state = 'CANDIDATE' where evaluator_state = 'ACTIVE'");
+    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", otherDeployment);
+    UUID own = ownCandidate();
+    jdbc.update("update llm.model_deployments set chat_verified_at = now() where id = ?", own);
+
+    mvc.perform(asHumanAdmin(post(EVALUATORS + "/" + own + "/activate"))).andExpect(status().isConflict());
+    mvc.perform(asHumanAdmin(post(EVALUATORS + "/" + own + "/select-for-calibration")))
+        .andExpect(status().isConflict());
+
+    assertThat(jdbc.queryForObject("select evaluator_state::text from llm.model_deployments where id = ?",
+        String.class, otherDeployment)).isEqualTo("ACTIVE");
+    assertThat(jdbc.queryForObject("select evaluator_state = 'CANDIDATE' and not calibration_target"
+        + " from llm.model_deployments where id = ?", Boolean.class, own)).isTrue();
+  }
+
+  @Test
+  void theCalibrationTargetOfAnotherOrganizationIsNotReplaced() throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+    jdbc.update("update llm.model_deployments set calibration_target = false where calibration_target");
+    jdbc.update("update llm.model_deployments set calibration_target = true where id = ?", otherDeployment);
+    UUID own = ownCandidate();
+
+    mvc.perform(asHumanAdmin(post(EVALUATORS + "/" + own + "/select-for-calibration")))
+        .andExpect(status().isConflict());
+
+    assertThat(jdbc.queryForObject("select calibration_target from llm.model_deployments where id = ?",
+        Boolean.class, otherDeployment)).isTrue();
+  }
+
   private static MockHttpServletRequestBuilder evaluator(String operation, UUID id) {
     String candidate = EVALUATORS + "/" + id;
     String message = "{\"message\":\"Intento cruzado\"}";

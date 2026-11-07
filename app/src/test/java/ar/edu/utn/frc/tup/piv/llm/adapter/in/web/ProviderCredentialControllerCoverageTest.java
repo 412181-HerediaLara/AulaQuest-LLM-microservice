@@ -469,7 +469,7 @@ class ProviderCredentialControllerCoverageTest {
   void eventsSubscribesThroughTheEmitterHub() {
     var h = Harness.build();
     SseEmitter emitter = new SseEmitter(0L);
-    when(h.events().subscribe()).thenReturn(emitter);
+    when(h.events().subscribe(null)).thenReturn(emitter);
 
     assertThat(h.controller().subscribeToEvents()).isSameAs(emitter);
   }
@@ -595,7 +595,43 @@ class ProviderCredentialControllerCoverageTest {
 
     assertThat(result).isEqualTo(expectedDeployment(deployment));
     verify(h.repository()).activate(id);
-    verify(h.events()).activeModelChanged(expectedDeployment(deployment));
+    // Sin organización en el contexto del harness: el evento no va a nadie.
+    verify(h.events()).activeModelChanged(null, expectedDeployment(deployment));
+  }
+
+  // Hasta el PR 3 el evaluador es uno solo: activar o elegir objetivo con el de
+  // otra organización en uso lo reemplazaría, y responde 409 sin tocar nada.
+  @Test
+  void anEvaluatorHeldByAnotherOrganizationIsNotReplaced() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    Deployment foreign = activeDeployment(UUID.randomUUID());
+    when(h.repository().inRequestOrganization(foreign.credentialId())).thenReturn(false);
+    when(h.repository().evaluatorInUse()).thenReturn(List.of(foreign));
+
+    assertThatThrownBy(() -> h.controller().activate(id)).isInstanceOfSatisfying(CodedException.class,
+        e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("CONFLICT:409"));
+    assertThatThrownBy(() -> h.controller().selectForCalibration(id)).isInstanceOf(CodedException.class);
+
+    verify(h.repository(), never()).activate(any());
+    verify(h.repository(), never()).selectForCalibration(any());
+    verifyNoInteractions(h.events());
+  }
+
+  @Test
+  void aSlotHeldByAnotherOrganizationIsNotArchived() {
+    var h = Harness.build();
+    Credential credential = activeCredential();
+    UUID id = credential.id();
+    when(h.repository().get(id)).thenReturn(Optional.of(credential));
+    Deployment foreign = activeDeployment(UUID.randomUUID());
+    when(h.repository().inRequestOrganization(foreign.credentialId())).thenReturn(false);
+    when(h.repository().slotOccupant(2)).thenReturn(Optional.of(foreign));
+
+    assertThatThrownBy(() -> h.controller().deployment(id, new CreateDeployment("model-1", 2)))
+        .isInstanceOf(CodedException.class);
+
+    verify(h.repository(), never()).createCandidate(any(), any(), eq(2));
   }
 
   @Test
@@ -608,7 +644,7 @@ class ProviderCredentialControllerCoverageTest {
     h.controller().activate(id);
 
     ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-    verify(h.events()).activeModelChanged(payload.capture());
+    verify(h.events()).activeModelChanged(any(), payload.capture());
     ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
     Map<String, Object> keys =
         mapper.readValue(mapper.writeValueAsString(payload.getValue()), new TypeReference<>() { });
