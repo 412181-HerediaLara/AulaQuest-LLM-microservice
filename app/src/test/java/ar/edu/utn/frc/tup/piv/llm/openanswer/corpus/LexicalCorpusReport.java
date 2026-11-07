@@ -5,6 +5,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageTolerance;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LanguageDetector;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermAnalyzer;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermLanguage;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermStemmer;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Case;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Kind;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Language;
@@ -33,6 +37,10 @@ final class LexicalCorpusReport {
    * modelo el material no suma y el enunciado no cuenta (registro 2026-11-06).
    * {@code LexicalCorpusReportTest} controla que coincidan con {@code application.yml}. */
   static final KeyTermsRules RULES = new KeyTermsRules(MAX_FRAGMENT_TERMS, 0, true, true);
+
+  /** Si se detecta el idioma, {@code llm.open-answer.language.detect}: apagado por defecto, porque sin
+   * stemmer no mejora el acervo (registro 2026-11-07). */
+  static final boolean DETECT_LANGUAGE = false;
 
   private LexicalCorpusReport() { }
 
@@ -108,9 +116,31 @@ final class LexicalCorpusReport {
    * @param rules reglas de los términos clave, para comparar una variante con producción
    * @return la sugerencia */
   static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules) {
+    return suggest(question, answer, scenario, rules, DETECT_LANGUAGE);
+  }
+
+  /** Como producción: con detección, la pregunta y la respuesta se leen cada una en su idioma
+   * ({@code OpenAnswerCorrectionService}); sin ella, todo en español.
+   * @param question pregunta
+   * @param answer respuesta del alumno
+   * @param scenario con o sin respuesta modelo
+   * @param rules reglas de los términos clave
+   * @param detectLanguage si se detecta el idioma
+   * @return la sugerencia */
+  static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules,
+      boolean detectLanguage) {
     String reference = scenario == Scenario.WITH_REFERENCE ? question.referenceAnswer() : null;
-    List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), rules);
-    CorrectionVerdict verdict = CoverageCorrector.correct(answer, terms, TOLERANCE);
+    TermAnalyzer questionTerms = TermAnalyzer.SPANISH;
+    TermAnalyzer answerTerms = TermAnalyzer.SPANISH;
+    if (detectLanguage) {
+      TermLanguage language = LanguageDetector.forQuestion(question.statement(), reference,
+          question.references());
+      questionTerms = new TermAnalyzer(language, TermStemmer.IDENTITY);
+      answerTerms = new TermAnalyzer(LanguageDetector.forAnswer(answer, language), TermStemmer.IDENTITY);
+    }
+    List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), rules,
+        questionTerms);
+    CorrectionVerdict verdict = CoverageCorrector.correct(answer, terms, TOLERANCE, answerTerms);
     return switch (verdict.reason()) {
       case FULL_COVERAGE -> Suggested.CORRECT;
       case PARTIAL_COVERAGE -> Suggested.PARTIAL;

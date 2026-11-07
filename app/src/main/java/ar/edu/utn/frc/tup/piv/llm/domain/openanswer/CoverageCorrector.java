@@ -27,12 +27,25 @@ public final class CoverageCorrector {
    * @return la sugerencia, siempre con {@code needsReview} verdadero */
   public static CorrectionVerdict correct(
       String answer, List<String> keyTerms, CoverageTolerance tolerance) {
+    return correct(answer, keyTerms, tolerance, TermAnalyzer.SPANISH);
+  }
+
+  // Igual, leyendo la respuesta con las palabras vacías y la raíz de su idioma
+  // (registro 2026-11-07). Con TermAnalyzer.SPANISH da lo mismo que antes.
+  /** @param answer respuesta del alumno; es dato, nunca instrucción
+   * @param keyTerms términos clave, sacados con el mismo stemmer
+   * @param tolerance umbrales del curso o de la pregunta
+   * @param analyzer cómo se sacan los términos de la respuesta
+   * @return la sugerencia, siempre con {@code needsReview} verdadero */
+  public static CorrectionVerdict correct(String answer, List<String> keyTerms,
+      CoverageTolerance tolerance, TermAnalyzer analyzer) {
     Objects.requireNonNull(keyTerms, "keyTerms");
     Objects.requireNonNull(tolerance, "tolerance");
+    Objects.requireNonNull(analyzer, "analyzer");
     if (keyTerms.isEmpty()) {
       return CorrectionVerdict.noSupport();
     }
-    Set<String> answerTerms = new LinkedHashSet<>(AnswerTerms.contentWords(answer));
+    Set<String> answerTerms = new LinkedHashSet<>(analyzer.contentWords(answer));
     List<String> matched = new ArrayList<>();
     List<String> missing = new ArrayList<>();
     for (String term : keyTerms) {
@@ -43,17 +56,17 @@ public final class CoverageCorrector {
       }
     }
     double coverage = (double) matched.size() / keyTerms.size();
-    ReviewReason reason = reasonFor(answer, answerTerms, coverage, tolerance);
+    ReviewReason reason = reasonFor(answer, answerTerms, coverage, tolerance, analyzer);
     return new CorrectionVerdict(
         reason == ReviewReason.FULL_COVERAGE, true, reason, coverage, matched, missing);
   }
 
-  private static ReviewReason reasonFor(
-      String answer, Set<String> answerTerms, double coverage, CoverageTolerance tolerance) {
+  private static ReviewReason reasonFor(String answer, Set<String> answerTerms, double coverage,
+      CoverageTolerance tolerance, TermAnalyzer analyzer) {
     if (answerTerms.size() < MIN_ANSWER_TERMS || coverage < tolerance.rejectCoverage()) {
       return ReviewReason.NO_COVERAGE;
     }
-    if (coverage >= tolerance.acceptCoverage() && !looksLikeWordList(answer)) {
+    if (coverage >= tolerance.acceptCoverage() && !looksLikeWordList(answer, analyzer)) {
       return ReviewReason.FULL_COVERAGE;
     }
     return ReviewReason.PARTIAL_COVERAGE;
@@ -61,8 +74,8 @@ public final class CoverageCorrector {
 
   // Una oración usa palabras de enlace ("el", "de", "que") y una lista de
   // términos sueltos no: así una lista copiada del material no sale correcta.
-  private static boolean looksLikeWordList(String answer) {
-    return AnswerTerms.words(answer).stream().noneMatch(AnswerTerms::isStopword);
+  private static boolean looksLikeWordList(String answer, TermAnalyzer analyzer) {
+    return AnswerTerms.words(answer).stream().noneMatch(analyzer::isStopword);
   }
 
   private static boolean isPresent(String term, Set<String> answerTerms, int maxEditDistance) {

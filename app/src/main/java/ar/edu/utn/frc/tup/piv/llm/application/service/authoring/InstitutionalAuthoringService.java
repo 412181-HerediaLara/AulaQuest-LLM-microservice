@@ -167,8 +167,8 @@ public class InstitutionalAuthoringService {
     return deploymentId == null ? hash : InstitutionalRequestFingerprint.of("model", hash, deploymentId);
   }
 
-  /** Clave reutilizada con otro modelo o contenido: 409. Sin modelo, se devuelve
-   * la corrida original; las corridas sin huella no se comparan por contenido.
+  /** Clave reutilizada con otro modelo o contenido: 409. Sin modelo vuelve
+   * la corrida original; las anteriores, sin huella, no se comparan.
    * @param key clave de idempotencia del pedido
    * @param run corrida que dejó la clave
    * @param baseHash huella del pedido actual, sin el modelo

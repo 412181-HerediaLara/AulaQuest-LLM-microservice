@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
@@ -57,6 +58,8 @@ public class GatewayUsageLog {
   private final CourseAiEnabledPort courseAi;
   /** Modo efectivo de IA del curso, o {@code null} si no hay fuente. */
   private final CourseAiModePort courseModes;
+  /** Organización del llamador, o {@code null} si no hay fuente. */
+  private final OrganizationScopeContext organizations;
 
   /** Resultado final de una llamada al gateway, para métricas y auditoría. */
   public enum Outcome {
@@ -261,18 +264,27 @@ public class GatewayUsageLog {
    * @param courseAiParam dato de curso
    * @param courseModesParam modo efectivo del curso
    * @param observationParam habilitación del único escritor durable */
+  public GatewayUsageLog(MeterRegistry metersParam, AiCallCostCalculator calculatorParam, AiCallLogWriter writerParam,
+      CourseAiEnabledPort courseAiParam, CourseAiModePort courseModesParam, boolean observationParam) {
+    this(metersParam, calculatorParam, writerParam, courseAiParam, courseModesParam, observationParam, null);
+  }
+
+  // Constructor que usa Spring: suma la organización del llamador. Es de paquete
+  // para no exceder los parámetros públicos.
   @Autowired
-  public GatewayUsageLog(@Autowired(required = false) MeterRegistry metersParam,
+  GatewayUsageLog(@Autowired(required = false) MeterRegistry metersParam,
       AiCallCostCalculator calculatorParam, @Autowired(required = false) AiCallLogWriter writerParam,
       @Autowired(required = false) CourseAiEnabledPort courseAiParam,
       @Autowired(required = false) CourseAiModePort courseModesParam,
-      @org.springframework.beans.factory.annotation.Value("${llm.gateway.economy.observation-enabled:false}") boolean observationParam) {
+      @org.springframework.beans.factory.annotation.Value("${llm.gateway.economy.observation-enabled:false}") boolean observationParam,
+      @Autowired(required = false) OrganizationScopeContext organizationsParam) {
     this.meters = metersParam;
     this.calculator = calculatorParam;
     this.writer = writerParam;
     this.courseAi = courseAiParam;
     this.courseModes = courseModesParam;
     this.durableObservation = observationParam;
+    this.organizations = organizationsParam;
   }
 
   /** @param text texto a estimar (prompt o respuesta)
@@ -438,7 +450,9 @@ public class GatewayUsageLog {
               Instant.now(),
               new AiCallEntry.Call(
                   call.identity().function(), providerOrUnknown(call), modelOrUnknown(call),
-                  call.identity().credentialId()),
+                  call.identity().credentialId(),
+                  // Se captura acá: el contexto no cruza al hilo del escritor.
+                  organizations == null ? null : organizations.organizationId().orElse(null)),
               attribution,
               courseAiEnabled(attribution.courseCohortId()),
               new AiCallEntry.Measure(

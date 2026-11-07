@@ -16,6 +16,8 @@ public final class CatalogCodes {
   public static final String VALIDATION_REQUIRED = "VALIDATION_REQUIRED";
   /** Valor fuera de rango. */
   public static final String VALIDATION_OUT_OF_RANGE = "VALIDATION_OUT_OF_RANGE";
+  /** El cambio choca con el estado actual del recurso (409 genérico). */
+  public static final String CONFLICT = "CONFLICT";
   /** Valor con un formato inválido. */
   public static final String VALIDATION_INVALID_FORMAT = "VALIDATION_INVALID_FORMAT";
   /** Valor no permitido. */

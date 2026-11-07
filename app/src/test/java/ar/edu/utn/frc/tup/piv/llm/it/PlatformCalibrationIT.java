@@ -165,6 +165,14 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
           ex.close();
         });
     server.start();
+    // La base es compartida: otros ITs dejan un evaluador vigente, un objetivo
+    // o la tarjeta 3 con un modelo de otra organización (o sin key), y el
+    // freno del repositorio rechazaría el alta y la selección con 409. Se
+    // liberan como ya lo hacían createCandidate y selectForCalibration.
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE', calibration_target=false"
+        + " where evaluator_state='ACTIVE' or calibration_target");
+    jdbc.update("update llm.model_deployments set candidate_archived_at=now(), candidate_slot=null"
+        + " where candidate_slot=3 and candidate_archived_at is null");
     var cred =
         models.create(
             new ProviderCredentialRepository.NewCredential("openai-compatible", "local-platform", java.util.Map.of(

@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.FundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.KeyFundsMovement;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ProviderFundsEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiProviderFundsPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -27,9 +28,14 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam acceso JDBC */
-  public AiProviderFundsRepository(JdbcTemplate jdbcParam) {
+  /** Organization of the request, which owns the global and course keys it sees. */
+  private final OrganizationScopeContext organizations;
+
+  /** @param jdbcParam acceso JDBC
+   * @param organizationsParam organization of the request */
+  public AiProviderFundsRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** {@inheritDoc} */
@@ -83,16 +89,24 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
     return movements;
   }
 
-  /** {@inheritDoc} */
+  /** Global and course keys of the request's organization (a course key without
+   * its own column takes its course's owner) plus the personal keys, which the
+   * caller still filters by owner. Without an organization only personal keys.
+   * @return active keys, oldest first */
   @Override
   public List<FundedKey> keys() {
     return jdbc.query(
-        "select id, provider_key, display_name, scope, course_cohort_id, owner_user_id"
-            + " from llm.provider_credentials where state = 'ACTIVE' order by created_at, id",
+        "select c.id, c.provider_key, c.display_name, c.scope, c.course_cohort_id, c.owner_user_id"
+            + " from llm.provider_credentials c"
+            + " left join llm.course_organizations o on o.course_id = c.course_cohort_id"
+            + " where c.state = 'ACTIVE'"
+            + " and (c.scope = 'USER' or coalesce(c.organization_id, o.organization_id) = ?::uuid)"
+            + " order by c.created_at, c.id",
         (rs, row) -> new FundedKey(
             rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name"),
             rs.getString("scope"), rs.getObject("course_cohort_id", UUID.class),
-            rs.getObject("owner_user_id", UUID.class)));
+            rs.getObject("owner_user_id", UUID.class)),
+        organizations.optionalOrganizationFilter().orElse(null));
   }
 
   private static ProviderFundsEntry entry(ResultSet rs) throws SQLException {
