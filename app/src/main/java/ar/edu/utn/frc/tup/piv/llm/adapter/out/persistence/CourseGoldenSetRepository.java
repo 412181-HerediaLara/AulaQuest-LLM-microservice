@@ -91,6 +91,7 @@ where v.id = ? and v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_i
       return Optional.empty();
     }
     Source base = source.getFirst();
+    requireFreeName(courseId, base.name(), true);
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     jdbc.update(
@@ -153,11 +154,23 @@ order by f.name, v.version_no desc
    * @param courseId curso propietario
    * @param name nombre pedido */
   private void requireFreeName(UUID courseId, String name) {
+    requireFreeName(courseId, name, false);
+  }
+
+  /** Como {@link #requireFreeName(UUID, String)}; con {@code literalToIndex} el
+   * nombre idéntico se deja al índice único, que responde como siempre.
+   * @param courseId curso propietario
+   * @param name nombre pedido
+   * @param literalToIndex true si el idéntico lo resuelve el índice */
+  private void requireFreeName(UUID courseId, String name, boolean literalToIndex) {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
         "course-golden-set:" + courseId + ":" + NameKey.of(name));
     List<String> names = jdbc.query(
         "select name from llm.golden_set_families where scope = 'COURSE' and course_id = ? and deleted_at is null",
         (rs, row) -> rs.getString(COL_NAME), courseId);
+    if (literalToIndex && names.contains(name)) {
+      return;
+    }
     if (NameKey.anyMatches(names, name)) {
       throw new CodedException(CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN,
           "Ya existe otro recurso del curso con ese nombre", Map.<String, Object>of("name", name));

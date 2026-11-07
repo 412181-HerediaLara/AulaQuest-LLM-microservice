@@ -915,6 +915,13 @@ from llm.rubric_version_v2 v where v.id = ?
     return NameKey.anyMatches(names, name);
   }
 
+  private void requireFreeCourseFamilyName(UUID courseId, String name, UUID excludeFamilyId) {
+    if (courseFamilyNameTaken(courseId, name, excludeFamilyId)) {
+      throw new CodedException(CatalogCodes.LLM_RUBRIC_NAME_TAKEN,
+          "Ya hay una rúbrica del curso con ese nombre", java.util.Map.<String, Object>of("name", name));
+    }
+  }
+
   /**
    * Busca un pack modular activo dentro de su curso.
    * @param courseId curso propietario
@@ -942,6 +949,7 @@ from llm.rubric_version_v2 v where v.id = ?
    */
   public CoursePackVersion createCoursePack(
       UUID courseId, String name, List<DimensionCustomInput> dimensions, UUID actorId) {
+    requireFreeCourseFamilyName(courseId, name, null);
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     UniqueNameInsert.run(() -> jdbc.update(
@@ -974,9 +982,8 @@ from llm.rubric_version_v2 v where v.id = ?
     }
     List<UUID> family = jdbc.query("select family_id from llm.rubric_version_v2 where id = ?",
         (rs, row) -> rs.getObject("family_id", UUID.class), versionId);
-    if (!family.isEmpty() && courseFamilyNameTaken(courseId, name, family.getFirst())) {
-      throw new CodedException(CatalogCodes.LLM_RUBRIC_NAME_TAKEN,
-          "Ya hay una rúbrica del curso con ese nombre", java.util.Map.<String, Object>of("name", name));
+    if (!family.isEmpty()) {
+      requireFreeCourseFamilyName(courseId, name, family.getFirst());
     }
     jdbc.update(
         """
