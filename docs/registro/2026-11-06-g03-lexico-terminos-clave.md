@@ -30,7 +30,11 @@ El acervo léxico mostró dos problemas:
 2. **Las palabras del enunciado no cuentan** (`llm.open-answer.key-terms.exclude-statement-terms`, por defecto
    `true`), ni de la respuesta modelo ni del material. Si eso deja la pregunta sin términos, se usan igual.
 3. `corrector_version` pasa a `open-answer-no-ai-v2`. Con `10` y `false` se vuelve a las reglas anteriores y a
-   `open-answer-no-ai-v1`.
+   `open-answer-no-ai-v1`. Cualquier otra combinación sale como `open-answer-no-ai-v2-custom-m<N>-stmt` (el
+   enunciado cuenta) o `-nostmt` (no cuenta), con `N` los términos del material con respuesta modelo: así no se
+   mezclan reglas distintas al auditar por versión.
+4. Con `exclude-statement-terms` en `true`, `material.statement-terms-first` no tiene efecto: el enunciado ya no
+   cuenta, así que no hay nada que priorizar.
 
 Las reglas se eligieron con el set de **práctica**; el de examen solo midió.
 
@@ -58,6 +62,16 @@ La variante de 54 aciertos **aprueba 7 respuestas negadas**: queda para cuando h
 palabra principal del tema (que está en el enunciado). La sugerencia sin IA nunca se asienta sola y el profesor
 siempre la revisa; a cambio, ninguna incorrecta sale correcta y repetir la pregunta deja de sumar.
 
+**Cómo volver atrás y cuándo.** Sin recompilar: `LLM_OPEN_ANSWER_MATERIAL_TERMS_WITH_REFERENCE=10` y
+`LLM_OPEN_ANSWER_EXCLUDE_STATEMENT_TERMS=false`, y las correcciones salen otra vez con `open-answer-no-ai-v1`. Se
+vuelve si, en preguntas sin respuesta modelo, los docentes reportan respuestas correctas sugeridas como
+incorrectas, o si en `llm.open_answer.corrections` del camino sin IA la proporción de `NO_COVERAGE` sube
+claramente respecto de antes del despliegue. El acervo es sintético: esa señal real manda sobre esta medición.
+
+**Límite conocido:** con material en 0, una respuesta modelo de muy pocos términos deja un denominador chico, y una
+respuesta de tres palabras (el mínimo, `MIN_ANSWER_TERMS`) puede alcanzar `FULL_COVERAGE`. El acervo no mostró
+incorrectas como correctas, pero no tiene respuestas modelo tan cortas.
+
 ## Regla vigente
 
 - Con respuesta modelo, los términos clave son solo los suyos, sin las palabras del enunciado.
@@ -75,8 +89,9 @@ siempre la revisa; a cambio, ninguna incorrecta sale correcta y repetir la pregu
 
 ## Evidencia de prueba
 
-- `KeyTermsRulesTest`, `OpenAnswerKeyTermsPropertiesTest` y dos casos nuevos en
-  `OpenAnswerCorrectionServiceTest` (la dilución resuelta y la vuelta a las reglas anteriores).
+- `KeyTermsRulesTest`, `OpenAnswerKeyTermsPropertiesTest` y cuatro casos nuevos en
+  `OpenAnswerCorrectionServiceTest`: la dilución resuelta, la vuelta a las reglas anteriores, un tope del
+  material mayor que `max-fragment-terms` (se recorta) y la versión de una combinación mixta.
 - Expectativas actualizadas a propósito: `corrector_version` en `OpenAnswerCorrectionControllerTest`,
   `OpenAnswerCorrectionAiIT` y `OpenAnswerCorrectionFallbackIT`; términos sin el enunciado en el controlador y
   en `OpenAnswerCorrectionIT` (sigue saliendo correcta; ahora falta "básicas", que ocupa el lugar de "pila").
