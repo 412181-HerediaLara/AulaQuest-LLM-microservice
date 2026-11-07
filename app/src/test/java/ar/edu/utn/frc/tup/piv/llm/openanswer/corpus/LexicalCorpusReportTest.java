@@ -106,6 +106,32 @@ class LexicalCorpusReportTest {
         .isEqualTo(rules.excludeStatementTerms());
     assertThat(Boolean.parseBoolean(defaultOf(material, "statement-terms-first")))
         .isEqualTo(rules.statementTermsFirst());
+    assertThat(Boolean.parseBoolean(defaultOf(section(openAnswer, "language"), "detect")))
+        .isEqualTo(LexicalCorpusReport.DETECT_LANGUAGE);
+  }
+
+  // Detectar el idioma (registro 2026-11-07) está apagado por defecto, pero se puede encender: aun así
+  // ninguna respuesta incorrecta tiene que salir correcta, en ningún set ni escenario. El español se
+  // corrige igual que sin detección.
+  @Test
+  void detectingTheLanguageNeverApprovesAnIncorrectAnswerAndKeepsSpanishAsItWas() {
+    Map<String, Question> questions = LexicalCorpus.questions();
+    List<Case> all = new ArrayList<>(LexicalCorpus.practice());
+    all.addAll(LexicalCorpus.exam());
+    for (Case c : all) {
+      Question question = questions.get(c.question());
+      for (Scenario scenario : Scenario.values()) {
+        Suggested detected = LexicalCorpusReport.suggest(question, c.answer(), scenario,
+            LexicalCorpusReport.RULES, true);
+        if (c.expectedLevel() == Level.INCORRECT) {
+          assertThat(detected).as(c.id() + " " + scenario).isNotEqualTo(Suggested.CORRECT);
+        }
+        if (question.language() == Language.ES) {
+          assertThat(detected).as(c.id() + " " + scenario).isEqualTo(
+              LexicalCorpusReport.suggest(question, c.answer(), scenario, LexicalCorpusReport.RULES, false));
+        }
+      }
+    }
   }
 
   @Test
