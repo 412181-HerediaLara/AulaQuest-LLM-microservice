@@ -10,9 +10,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Elige los términos clave contra los que se mide una respuesta: las
- * palabras de contenido de la respuesta modelo, si la hay, más las más
- * repetidas de los fragmentos de referencia.
+ * Elige los términos clave contra los que se mide una respuesta: los de la
+ * respuesta modelo, si la hay, y los más repetidos del material, cada grupo
+ * con su tope según {@link KeyTermsRules}.
  */
 public final class KeyTerms {
 

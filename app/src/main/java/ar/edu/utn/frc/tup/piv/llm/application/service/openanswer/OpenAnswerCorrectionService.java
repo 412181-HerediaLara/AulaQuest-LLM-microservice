@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -121,7 +122,7 @@ public class OpenAnswerCorrectionService {
 
   /** Lee el interruptor de prioridad del enunciado; sin él queda encendido.
    * @param materialProperties configuración del material del corrector */
-  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  @Autowired(required = false)
   void setMaterialProperties(OpenAnswerMaterialProperties materialProperties) {
     this.statementTermsFirst = materialProperties == null
         || !Boolean.FALSE.equals(materialProperties.statementTermsFirst());
@@ -129,7 +130,7 @@ public class OpenAnswerCorrectionService {
 
   /** Lee las reglas de los términos clave; sin ellas valen las del 2026-11-06.
    * @param keyTermsProperties configuración de los términos clave */
-  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  @Autowired(required = false)
   void setKeyTermsProperties(OpenAnswerKeyTermsProperties keyTermsProperties) {
     if (keyTermsProperties != null) {
       this.materialTermsWithReference = keyTermsProperties.materialTermsOrDefault();
@@ -207,9 +208,17 @@ public class OpenAnswerCorrectionService {
         excludeStatementTerms);
   }
 
+  // v1 y v2 solo con sus valores; otra combinación lleva los suyos en la
+  // versión, para no mezclar reglas distintas al auditar por versión.
   private static String correctorVersion(KeyTermsRules rules) {
-    return rules.equals(KeyTermsRules.legacy(rules.maxFragmentTerms(), rules.statementTermsFirst()))
-        ? LEGACY_CORRECTOR_VERSION : CORRECTOR_VERSION;
+    if (rules.equals(KeyTermsRules.legacy(rules.maxFragmentTerms(), rules.statementTermsFirst()))) {
+      return LEGACY_CORRECTOR_VERSION;
+    }
+    if (rules.materialTermsWithReference() == 0 && rules.excludeStatementTerms()) {
+      return CORRECTOR_VERSION;
+    }
+    return CORRECTOR_VERSION + "-custom-m" + rules.materialTermsWithReference()
+        + (rules.excludeStatementTerms() ? "-nostmt" : "-stmt");
   }
 
   // La misma clave con otro cuerpo es un error del llamador; con el pedido

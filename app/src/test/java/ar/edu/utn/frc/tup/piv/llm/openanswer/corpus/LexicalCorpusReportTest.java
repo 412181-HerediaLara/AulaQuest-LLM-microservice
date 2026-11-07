@@ -165,10 +165,9 @@ class LexicalCorpusReportTest {
   }
 
   private static Map<String, Object> applicationYml() throws Exception {
-    // open-answer -> resources -> test -> src, y de ahí a main/resources.
-    Path yml = OpenAnswerCorpus.DIR.toAbsolutePath().getParent().getParent().getParent()
-        .resolve("main/resources/application.yml");
-    try (var in = Files.newInputStream(yml)) {
+    // Por classpath: no depende del directorio de trabajo de Surefire.
+    try (var in = LexicalCorpusReportTest.class.getResourceAsStream("/application.yml")) {
+      assertThat(in).as("application.yml en el classpath").isNotNull();
       return new Yaml(new SafeConstructor(new LoaderOptions())).load(in);
     }
   }

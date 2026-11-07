@@ -512,6 +512,29 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
   }
 
+  // El material nunca aporta más con respuesta modelo que sin ella: un tope mayor que
+  // max-fragment-terms (10 acá) se recorta y, con el enunciado contando, son las reglas v1.
+  @Test
+  void aMaterialLimitAboveTheFragmentLimitIsCappedToIt() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(50, false));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.LEGACY_CORRECTOR_VERSION);
+  }
+
+  // Una combinación que no es ni v1 ni v2 lleva sus valores en la versión.
+  @Test
+  void aMixedConfigurationSaysItsValuesInTheVersion() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(5, true));
+    var partialMaterial = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(0, false));
+    var withStatement = service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
+
+    assertThat(partialMaterial.correctorVersion()).isEqualTo("open-answer-no-ai-v2-custom-m5-nostmt");
+    assertThat(withStatement.correctorVersion()).isEqualTo("open-answer-no-ai-v2-custom-m0-stmt");
+  }
+
   private static OpenAnswerCorrectionCommand command(
       String answer,
       OpenAnswerCorrectionCommand.Origin origin,

@@ -559,6 +559,9 @@ llm:
     # respuesta modelo, el material no suma términos: los suyos diluían la cobertura y una
     # respuesta completa salía parcial. Las palabras del enunciado no cuentan: repetir la
     # pregunta no suma. Volver a 10 y false restituye las reglas anteriores sin recompilar.
+    # Con exclude-statement-terms en true, material.statement-terms-first no tiene efecto: el
+    # enunciado ya no cuenta, así que no se prioriza. corrector_version dice qué reglas corrieron:
+    # v2 con 0/true, v1 con 10/false, y v2-custom-m<N>-stmt|nostmt con otra combinación.
     key-terms:
       material-terms-with-reference: ${LLM_OPEN_ANSWER_MATERIAL_TERMS_WITH_REFERENCE:0}
       exclude-statement-terms: ${LLM_OPEN_ANSWER_EXCLUDE_STATEMENT_TERMS:true}
