@@ -212,4 +212,16 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
 
     return jdbc.query(sql.toString(), rowMapper, params.toArray());
   }
+
+  /** Falla las indexaciones abandonadas.
+   * @param cutoff corte de antigüedad
+   * @param reason motivo de fallo
+   * @return cantidad afectada
+   */
+  @Override
+  public int failStaleIndexing(Instant cutoff, String reason) {
+    String sql = "UPDATE llm.help_manuals SET status = 'FAILED', failure_reason = ? "
+        + "WHERE status = 'INDEXING' AND created_at < ?";
+    return jdbc.update(sql, reason, Timestamp.from(cutoff));
+  }
 }

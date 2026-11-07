@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualIngestionSe
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualTarget;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
@@ -155,14 +156,15 @@ public class HelpManualController {
 
   private UUID resolveUserId(HttpServletRequest request) {
     String header = request.getHeader(IdentityHeaders.USER_ID);
-    if (header != null && !header.isBlank()) {
-      try {
-        return UUID.fromString(header.trim());
-      } catch (IllegalArgumentException e) {
-        // Ignorar y usar UUID aleatorio
-        UUID.randomUUID();
-      }
+    if (header == null || header.isBlank()) {
+      throw new HelpAudienceForbiddenException("Falta la identidad del usuario autenticado");
     }
-    return UUID.randomUUID();
+    try {
+      return UUID.fromString(header.trim());
+    } catch (IllegalArgumentException e) {
+      HelpAudienceForbiddenException ex = new HelpAudienceForbiddenException("El identificador de usuario es inválido");
+      ex.initCause(e);
+      throw ex;
+    }
   }
 }

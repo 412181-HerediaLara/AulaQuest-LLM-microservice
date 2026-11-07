@@ -57,6 +57,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.exception.AppealAlreadyExistsException;
@@ -196,7 +198,31 @@ public final class ApiExceptionHandler {
   }
 
   /**
-   * Validación de formato o tamaño de PDF de manual de ayuda: 400 Bad Request.
+   * PDF demasiado grande: 413 Payload Too Large.
+   *
+   * @param exception fallo de tamaño
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 413
+   */
+  @ExceptionHandler(HelpPdfTooLargeException.class)
+  ProblemDetail helpPdfTooLarge(HelpPdfTooLargeException exception, HttpServletRequest request) {
+    return problem(HttpStatus.PAYLOAD_TOO_LARGE, exception.getMessage(), LlmErrorCode.PAYLOAD_TOO_LARGE, request);
+  }
+
+  /**
+   * Carga concurrente del mismo rol: 409 Conflict.
+   *
+   * @param exception conflicto de carga
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 409
+   */
+  @ExceptionHandler(HelpManualConflictException.class)
+  ProblemDetail helpManualConflict(HelpManualConflictException exception, HttpServletRequest request) {
+    return problem(HttpStatus.CONFLICT, exception.getMessage(), LlmErrorCode.CONFLICT, request);
+  }
+
+  /**
+   * Validación de formato de PDF de manual de ayuda: 400 Bad Request.
    *
    * @param exception fallo de validación
    * @param request petición HTTP

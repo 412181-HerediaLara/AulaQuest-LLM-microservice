@@ -1,8 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -121,5 +123,66 @@ class HelpManualParserTest {
   @Test
   void featureWithoutAnyBlockIsDiscarded() {
     assertThat(parser.parse(List.of(new HelpExtractedPage(1, "12.1 Título solo\n13.1 Otro título solo")))).isEmpty();
+  }
+
+  @Test
+  void duplicatedFeatureNumberIsRejected() {
+    var pages = List.of(new HelpExtractedPage(1, """
+        12.2 Primera
+        3. Procedimiento Paso a Paso
+        Hacé clic.
+        12.2 Repetida
+        3. Procedimiento Paso a Paso
+        Hacé otro clic.
+        """));
+
+    assertThatThrownBy(() -> parser.parse(pages))
+        .isInstanceOf(HelpPdfExtractionException.class)
+        .hasMessageContaining("12.2");
+  }
+
+  @Test
+  void numberedListInsideAnotherBlockIsNotMistakenForAGroup() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        5. Soporte
+        5.1 Pedir ayuda
+        5. Errores Comunes, Límites y Reversibilidad
+        1. Si no carga, recargá la página.
+        2. Si sigue, avisá al equipo.
+        5.2 Otra cosa
+        3. Procedimiento Paso a Paso
+        Tocá «Aceptar».
+        """)));
+
+    assertThat(features).extracting(HelpParsedFeature::featureNumber).containsExactly("5.1", "5.2");
+    assertThat(features.get(0).groupTitle()).isEqualTo("Soporte");
+    assertThat(features.get(0).blocks().get(HelpBlockType.ERRORES))
+        .isEqualTo("1. Si no carga, recargá la página.\n2. Si sigue, avisá al equipo.");
+    assertThat(features.get(1).groupTitle()).isEqualTo("Soporte");
+  }
+
+  @Test
+  void headersAndFootersRepeatedOnMostPagesAreDropped() {
+    String header = "Manual de Administración";
+    var pages = List.of(
+        new HelpExtractedPage(1, header + "\n3.1 Uno\n3. Procedimiento Paso a Paso\nPaso uno.\nPágina 1 de 3"),
+        new HelpExtractedPage(2, header + "\nPaso dos.\nPágina 2 de 3"),
+        new HelpExtractedPage(3, header + "\nPaso tres.\nPágina 3 de 3"));
+
+    List<HelpParsedFeature> features = parser.parse(pages);
+
+    assertThat(features.get(0).blocks().get(HelpBlockType.PROCEDIMIENTO))
+        .isEqualTo("1. Paso uno.\n2. Paso dos.\n3. Paso tres.");
+  }
+
+  @Test
+  void aLineRepeatedInTheMiddleOfPagesIsKept() {
+    var pages = List.of(
+        new HelpExtractedPage(1, "3.1 Uno\n3. Procedimiento Paso a Paso\nTocá A.\nTocá repetida.\nTocá B."),
+        new HelpExtractedPage(2, "Tocá C.\nTocá repetida.\nTocá D."),
+        new HelpExtractedPage(3, "Tocá E.\nTocá repetida.\nTocá F."));
+
+    assertThat(parser.parse(pages).get(0).blocks().get(HelpBlockType.PROCEDIMIENTO).lines()
+        .filter(l -> l.contains("repetida")).count()).isEqualTo(3);
   }
 }

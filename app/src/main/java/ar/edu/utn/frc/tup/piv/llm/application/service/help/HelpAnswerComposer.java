@@ -16,6 +16,12 @@ import org.springframework.stereotype.Component;
 @Component
 public class HelpAnswerComposer {
 
+  /** Capacidad inicial de los mensajes armados. */
+  private static final int INITIAL_CAPACITY = 1024;
+
+  /** Cantidad de grupos de un manual con un solo grupo. */
+  private static final int SINGLE_GROUP = 1;
+
   /** Máximo de líneas en un índice. */
   private static final int MAX_LIST_LINES = 40;
 
@@ -26,6 +32,15 @@ public class HelpAnswerComposer {
   /** Invitación al terminar una respuesta de un solo apartado. */
   private static final String FOOTER_BLOCK =
       "¿Querés ver otro apartado? Preguntame por los pasos, dónde se encuentra o los errores comunes.";
+
+  /** Constructor. */
+  public HelpAnswerComposer() {
+    init();
+  }
+
+  private void init() {
+    // No-op constructor for PMD compliance
+  }
 
   /**
    * Respuesta sobre una funcionalidad.
@@ -38,7 +53,7 @@ public class HelpAnswerComposer {
     Map<HelpBlockType, String> byType = new EnumMap<>(HelpBlockType.class);
     blocks.forEach(chunk -> byType.put(chunk.section().blockType(), chunk.content()));
     var ref = blocks.get(0).section();
-    StringBuilder out = new StringBuilder(ref.featureTitle()).append(" (").append(ref.featureNumber()).append(')');
+    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append(ref.featureTitle()).append(" (").append(ref.featureNumber()).append(')');
 
     Set<HelpBlockType> shown = new LinkedHashSet<>();
     if (requested == null || requested == HelpBlockType.PROCEDIMIENTO) {
@@ -66,14 +81,25 @@ public class HelpAnswerComposer {
   }
 
   /**
+   * Aviso cuando se pidió un número de funcionalidad que el manual no tiene.
+   *
+   * @param featureNumber número escrito por la persona
+   * @return texto listo para mostrar
+   */
+  public String unknownFeature(String featureNumber) {
+    return "No encontré la funcionalidad " + featureNumber + " en el manual. Contame qué querés hacer o pedime "
+        + "«qué puedo hacer» para ver las áreas disponibles.";
+  }
+
+  /**
    * Pregunta de aclaración cuando hay varias funcionalidades parecidas.
    *
    * @param options candidatas, de la más a la menos parecida
    * @return texto listo para mostrar
    */
   public String disambiguation(List<HelpFeatureRef> options) {
-    StringBuilder out = new StringBuilder("Encontré varias funcionalidades que podrían ser lo que buscás. "
-        + "¿Cuál te interesa?");
+    StringBuilder out = new StringBuilder(INITIAL_CAPACITY)
+        .append("Encontré varias funcionalidades que podrían ser lo que buscás. ¿Cuál te interesa?");
     for (HelpFeatureRef option : options) {
       out.append("\n- ").append(option.featureNumber()).append(' ').append(option.featureTitle())
           .append(" (").append(option.groupTitle()).append(')');
@@ -90,7 +116,7 @@ public class HelpAnswerComposer {
    */
   public String groupIndex(List<HelpFeatureRef> features) {
     HelpFeatureRef first = features.get(0);
-    StringBuilder out = new StringBuilder("En «").append(first.groupTitle()).append("» (")
+    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append("En «").append(first.groupTitle()).append("» (")
         .append(first.groupNumber()).append(") podés consultar:");
     features.stream().limit(MAX_LIST_LINES).forEach(f ->
         out.append("\n- ").append(f.featureNumber()).append(' ').append(f.featureTitle()));
@@ -106,7 +132,10 @@ public class HelpAnswerComposer {
   public String groupsIndex(List<HelpFeatureRef> features) {
     Map<Integer, String> groups = new java.util.TreeMap<>();
     features.forEach(f -> groups.putIfAbsent(f.groupNumber(), f.groupTitle()));
-    StringBuilder out = new StringBuilder("Estas son las áreas con ayuda disponible:");
+    if (groups.size() == SINGLE_GROUP) {
+      return groupIndex(features);
+    }
+    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append("Estas son las áreas con ayuda disponible:");
     groups.entrySet().stream().limit(MAX_LIST_LINES).forEach(e ->
         out.append("\n- ").append(e.getKey()).append(". ").append(e.getValue()));
     return out.append("\n\nPreguntame por cualquier tema o decime el área para ver sus funcionalidades.")

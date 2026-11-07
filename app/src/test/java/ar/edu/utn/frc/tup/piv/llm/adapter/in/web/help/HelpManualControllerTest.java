@@ -140,4 +140,17 @@ class HelpManualControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     verify(adminService).retire(manualId);
   }
+
+  @Test
+  void uploadWithoutAUserIdentityIsRejectedInsteadOfInventingOne() {
+    MockMultipartFile file = new MockMultipartFile("file", "m.pdf", "application/pdf", "%PDF-1.4 x".getBytes());
+    HttpServletRequest noUser = mock(HttpServletRequest.class);
+    HttpServletRequest badUser = mock(HttpServletRequest.class);
+    when(badUser.getHeader(IdentityHeaders.USER_ID)).thenReturn("no-es-un-uuid");
+
+    assertThatThrownBy(() -> controller.uploadManual(file, "STUDENT", noUser))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException.class);
+    assertThatThrownBy(() -> controller.uploadManual(file, "STUDENT", badUser))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException.class);
+  }
 }

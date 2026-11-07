@@ -34,7 +34,7 @@ public interface HelpChatSessionRepositoryPort {
    * @param id identificador de la sesión
    * @param lastActivityAt instante de actividad
    * @param expiresAt nuevo instante de vencimiento
-   * @param lastFeatureNumber última funcionalidad respondida; null conserva la anterior
+   * @param lastFeatureNumber última funcionalidad, o null
    */
   void updateActivity(UUID id, Instant lastActivityAt, Instant expiresAt, String lastFeatureNumber);
 

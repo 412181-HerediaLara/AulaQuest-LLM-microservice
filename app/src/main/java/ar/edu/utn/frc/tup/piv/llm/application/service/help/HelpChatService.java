@@ -14,11 +14,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSearchResult;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,9 +24,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * Chat de ayuda sin IA generativa: busca la funcionalidad del manual que responde la pregunta y
- * arma la respuesta con una plantilla fija y el texto del manual. Solo el embedding de la pregunta
- * usa un modelo, a través del AI Gateway.
+ * Chat de ayuda sin IA generativa: busca la funcionalidad del manual
+ * y arma la respuesta con una plantilla fija y el texto del manual.
+ * Solo el embedding de la pregunta usa un modelo (AI Gateway).
  */
 @Service
 public class HelpChatService {
@@ -55,14 +53,23 @@ public class HelpChatService {
   /** Timeout embeddings default ms. */
   private static final long DEFAULT_EMBEDDING_TIMEOUT_MS = 8000L;
 
-  /** Diferencia de similitud bajo la cual dos funcionalidades se consideran igual de probables. */
+  /** Diferencia de similitud bajo la cual hay ambigüedad. */
   private static final double AMBIGUITY_MARGIN = 0.03;
 
   /** Máximo de funcionalidades ofrecidas al aclarar. */
   private static final int MAX_OPTIONS = 3;
 
-  /** Una repregunta tiene a lo sumo esta cantidad de palabras. */
-  private static final int FOLLOW_UP_MAX_WORDS = 6;
+  /** Ventaja de similitud para dejar la funcionalidad anterior. */
+  private static final double FOLLOW_UP_SWITCH_MARGIN = 0.05;
+
+  /** Palabras con tema a lo sumo para dar por pedido solo un número que no existe. */
+  private static final int UNKNOWN_FEATURE_MAX_TOPICAL = 2;
+
+  /** Cantidad mínima de candidatas para pedir una aclaración. */
+  private static final int MIN_AMBIGUOUS = 2;
+
+  /** Una repregunta nombra a lo sumo una palabra de tema. */
+  private static final int FOLLOW_UP_MAX_TOPICAL_WORDS = 1;
 
   /** Repositorio de sesiones. */
   private final HelpChatSessionRepositoryPort sessionRepository;
@@ -98,7 +105,7 @@ public class HelpChatService {
   @Value("${llm.help.chat.embedding-timeout-ms:8000}")
   private long embeddingTimeoutMs = DEFAULT_EMBEDDING_TIMEOUT_MS;
 
-  /** Respuesta elegida y funcionalidad a recordar (null conserva la anterior). */
+  // Respuesta elegida y funcionalidad a recordar (null conserva la anterior).
   private record Outcome(String reply, String featureNumber) {
   }
 
@@ -204,29 +211,69 @@ public class HelpChatService {
     UUID org = session.organizationId();
     HelpQuestion question = analyzer.analyze(message);
 
-    if (question.featureNumber() != null) {
-      List<HelpManualChunk> typed = chunkRepository.findFeatureBlocks(audience, org, question.featureNumber());
-      if (!typed.isEmpty()) {
-        return featureOutcome(typed, question);
+    Optional<Outcome> typed = typedOutcome(question, audience, org);
+    if (typed.isPresent()) {
+      return typed.get();
+    }
+    boolean followUp = isFollowUp(question, session);
+    if (followUp && question.topicalWords() == 0) {
+      Optional<Outcome> stay = stay(question, session);
+      if (stay.isPresent()) {
+        return stay.get();
       }
     }
-    if (session.lastFeatureNumber() != null && question.block() != null
-        && question.wordCount() <= FOLLOW_UP_MAX_WORDS && !question.exploration()) {
-      List<HelpManualChunk> previous = chunkRepository.findFeatureBlocks(audience, org, session.lastFeatureNumber());
-      if (!previous.isEmpty()) {
-        return featureOutcome(previous, question);
+    HelpFeatureRanking ranking = HelpFeatureRanking.of(search(message, audience, org));
+    boolean relevant = ranking.isRelevant(similarityThreshold);
+    if (followUp && (!relevant || !ranking.beatsClearly(session.lastFeatureNumber(), FOLLOW_UP_SWITCH_MARGIN))) {
+      Optional<Outcome> stay = stay(question, session);
+      if (stay.isPresent()) {
+        return stay.get();
       }
     }
-    List<HelpSearchResult> hits = search(message, audience, org);
-    Map<String, Double> scores = scoreByFeature(hits);
-    boolean relevant = !scores.isEmpty() && scores.values().iterator().next() >= similarityThreshold;
+    return routed(question, ranking, relevant, session);
+  }
+
+  // Si la persona escribió un número de funcionalidad que existe, esa es.
+  private Optional<Outcome> typedOutcome(HelpQuestion question, HelpAudience audience, UUID org) {
+    if (question.featureNumber() == null) {
+      return Optional.empty();
+    }
+    List<HelpManualChunk> typed = chunkRepository.findFeatureBlocks(audience, org, question.featureNumber());
+    if (!typed.isEmpty()) {
+      return Optional.of(featureOutcome(typed, question));
+    }
+    return question.topicalWords() <= UNKNOWN_FEATURE_MAX_TOPICAL
+        ? Optional.of(new Outcome(composer.unknownFeature(question.featureNumber()), null)) : Optional.empty();
+  }
+
+  private Outcome routed(HelpQuestion question, HelpFeatureRanking ranking, boolean relevant, HelpChatSession session) {
+    HelpAudience audience = session.audience();
+    UUID org = session.organizationId();
     if (question.exploration()) {
-      return explorationOutcome(relevant ? hits : List.of(), audience, org);
+      return explorationOutcome(relevant ? ranking.best() : null, audience, org);
     }
     if (!relevant) {
       return new Outcome(OUT_OF_SCOPE_MESSAGE, null);
     }
-    return semanticOutcome(question, hits, scores, audience, org);
+    List<HelpFeatureRef> options = ranking.closeCandidates(AMBIGUITY_MARGIN, similarityThreshold, MAX_OPTIONS);
+    if (options.size() >= MIN_AMBIGUOUS) {
+      return new Outcome(composer.disambiguation(options), null);
+    }
+    List<HelpManualChunk> blocks = chunkRepository.findFeatureBlocks(audience, org, options.get(0).featureNumber());
+    return blocks.isEmpty() ? new Outcome(OUT_OF_SCOPE_MESSAGE, null) : featureOutcome(blocks, question);
+  }
+
+  // Una repregunta pide otro apartado de lo último y casi no nombra un tema.
+  private boolean isFollowUp(HelpQuestion question, HelpChatSession session) {
+    return session.lastFeatureNumber() != null && question.block() != null && !question.exploration()
+        && question.topicalWords() <= FOLLOW_UP_MAX_TOPICAL_WORDS;
+  }
+
+  // Responde sobre la funcionalidad anterior; vacío si ya no existe.
+  private Optional<Outcome> stay(HelpQuestion question, HelpChatSession session) {
+    List<HelpManualChunk> previous = chunkRepository.findFeatureBlocks(
+        session.audience(), session.organizationId(), session.lastFeatureNumber());
+    return previous.isEmpty() ? Optional.empty() : Optional.of(featureOutcome(previous, question));
   }
 
   private List<HelpSearchResult> search(String message, HelpAudience audience, UUID org) {
@@ -235,36 +282,8 @@ public class HelpChatService {
     return chunkRepository.searchTopK(audience, org, vector, topK);
   }
 
-  /** Mejor similitud de cada funcionalidad, de mayor a menor. */
-  private Map<String, Double> scoreByFeature(List<HelpSearchResult> hits) {
-    Map<String, Double> best = new LinkedHashMap<>();
-    for (HelpSearchResult hit : hits) {
-      best.merge(hit.section().featureNumber(), hit.similarity(), Math::max);
-    }
-    return best.entrySet().stream()
-        .sorted(Map.Entry.<String, Double>comparingByValue().reversed())
-        .collect(LinkedHashMap::new, (map, e) -> map.put(e.getKey(), e.getValue()), Map::putAll);
-  }
-
-  private Outcome semanticOutcome(
-      HelpQuestion question, List<HelpSearchResult> hits, Map<String, Double> scores,
-      HelpAudience audience, UUID org) {
-    List<String> ranked = new ArrayList<>(scores.keySet());
-    double top = scores.get(ranked.get(0));
-    List<String> close = ranked.stream()
-        .filter(number -> number.equals(ranked.get(0)) || (top - scores.get(number) <= AMBIGUITY_MARGIN
-            && scores.get(number) >= similarityThreshold))
-        .limit(MAX_OPTIONS).toList();
-    if (close.size() > 1) {
-      List<HelpFeatureRef> options = close.stream().map(number -> refOf(hits, number)).toList();
-      return new Outcome(composer.disambiguation(options), null);
-    }
-    List<HelpManualChunk> blocks = chunkRepository.findFeatureBlocks(audience, org, ranked.get(0));
-    return blocks.isEmpty() ? new Outcome(OUT_OF_SCOPE_MESSAGE, null) : featureOutcome(blocks, question);
-  }
-
-  private Outcome explorationOutcome(List<HelpSearchResult> hits, HelpAudience audience, UUID org) {
-    Integer group = hits.isEmpty() ? null : hits.get(0).section().groupNumber();
+  private Outcome explorationOutcome(HelpSearchResult best, HelpAudience audience, UUID org) {
+    Integer group = best == null ? null : best.section().groupNumber();
     List<HelpFeatureRef> features = chunkRepository.listFeatures(audience, org, group);
     if (features.isEmpty()) {
       return new Outcome(OUT_OF_SCOPE_MESSAGE, null);
@@ -275,14 +294,5 @@ public class HelpChatService {
   private Outcome featureOutcome(List<HelpManualChunk> blocks, HelpQuestion question) {
     String number = blocks.get(0).section().featureNumber();
     return new Outcome(composer.featureAnswer(blocks, question.block()), number);
-  }
-
-  private HelpFeatureRef refOf(List<HelpSearchResult> hits, String featureNumber) {
-    return hits.stream()
-        .filter(hit -> hit.section().featureNumber().equals(featureNumber))
-        .findFirst()
-        .map(hit -> new HelpFeatureRef(
-            hit.section().groupNumber(), hit.section().groupTitle(), featureNumber, hit.section().featureTitle()))
-        .orElseThrow();
   }
 }

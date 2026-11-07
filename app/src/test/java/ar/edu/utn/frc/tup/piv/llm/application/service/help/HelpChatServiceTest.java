@@ -183,13 +183,36 @@ class HelpChatServiceTest {
   }
 
   @Test
-  void unknownTypedFeatureNumberFallsBackToSearch() {
+  void aTypedFeatureNumberThatDoesNotExistIsSaidClearly() {
     when(chunkRepository.findFeatureBlocks(audience, organizationId, "99.9")).thenReturn(List.of());
-    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
 
     HelpChatResult result = chatService.chat(null, "mostrame la 99.9", caller);
 
+    assertThat(result.reply()).contains("No encontré la funcionalidad 99.9 en el manual");
+    verify(embeddingService, never()).embed(any(), any(Duration.class));
+  }
+
+  @Test
+  void aTypedNumberThatDoesNotExistInsideALongQuestionStillSearches() {
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "99.9")).thenReturn(List.of());
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    HelpChatResult result = chatService.chat(null, "cómo configuro los umbrales de alerta de la versión 99.9", caller);
+
     assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+    verify(embeddingService).embed(any(), any(Duration.class));
+  }
+
+  @Test
+  void aNewTopicWithOnlySlightlyBetterSimilarityDoesNotStealAFollowUp() {
+    HelpChatSession session = existing("12.2");
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt()))
+        .thenReturn(List.of(hit("3.1", "Crear un curso", 0.62), hit("12.2", "Configurar umbrales de alerta", 0.60)));
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(thresholds());
+
+    HelpChatResult result = chatService.chat(session.id(), "¿Y qué errores puede dar?", caller);
+
+    assertThat(result.reply()).startsWith("Configurar umbrales de alerta (12.2)");
   }
 
   @Test
@@ -282,5 +305,56 @@ class HelpChatServiceTest {
 
     verify(messageRepository, org.mockito.Mockito.times(2)).save(saved.capture());
     assertThat(saved.getAllValues()).extracting(HelpChatMessage::role).containsExactly("user", "assistant");
+  }
+
+  private List<HelpManualChunk> courses() {
+    return List.of(block("3.1", "Crear un curso", HelpBlockType.PROCEDIMIENTO, "1. Tocá «Nuevo curso»."));
+  }
+
+  @Test
+  void aShortQuestionAboutANewTopicDoesNotStayOnThePreviousFeature() {
+    HelpChatSession session = existing("12.2");
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt()))
+        .thenReturn(List.of(hit("3.1", "Crear un curso", 0.85)));
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "3.1")).thenReturn(courses());
+
+    HelpChatResult result = chatService.chat(session.id(), "¿Cómo creo un curso?", caller);
+
+    assertThat(result.reply()).startsWith("Crear un curso (3.1)").doesNotContain("umbral");
+    verify(sessionRepository).updateActivity(any(), any(), any(), eq("3.1"));
+  }
+
+  @Test
+  void oneNewWordThatMatchesTheSameFeatureStaysOnIt() {
+    HelpChatSession session = existing("12.2");
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt()))
+        .thenReturn(List.of(hit("12.2", "Configurar umbrales de alerta", 0.60)));
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(thresholds());
+
+    HelpChatResult result = chatService.chat(session.id(), "¿Cómo lo configuro?", caller);
+
+    assertThat(result.reply()).startsWith("Configurar umbrales de alerta (12.2)");
+  }
+
+  @Test
+  void oneNewWordWithNoRelevantMatchStaysOnThePreviousFeature() {
+    HelpChatSession session = existing("12.2");
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(thresholds());
+
+    HelpChatResult result = chatService.chat(session.id(), "¿Cómo lo configuro?", caller);
+
+    assertThat(result.reply()).startsWith("Configurar umbrales de alerta (12.2)");
+  }
+
+  @Test
+  void aFollowUpWhoseFeatureNoLongerExistsFallsBackToTheSearch() {
+    HelpChatSession session = existing("12.9");
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.9")).thenReturn(List.of());
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    HelpChatResult result = chatService.chat(session.id(), "¿Y si me da error?", caller);
+
+    assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
   }
 }

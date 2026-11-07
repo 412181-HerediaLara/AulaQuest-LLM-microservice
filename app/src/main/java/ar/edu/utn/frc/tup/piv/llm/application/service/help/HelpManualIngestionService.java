@@ -4,14 +4,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepos
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -20,6 +20,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -38,7 +39,7 @@ public class HelpManualIngestionService {
   private static final long EMBEDDING_TIMEOUT_MS = 15000L;
 
   /** KB por MB. */
-  private static final int BYTES_PER_MEGABYTE = 1024;
+  private static final int BYTES_PER_MEGABYTE = 1_048_576;
 
   /** Repositorio manuales. */
   private final HelpManualRepositoryPort manualRepository;
@@ -52,6 +53,13 @@ public class HelpManualIngestionService {
       + " (1. Lógica del Sistema y Reglas de Negocio, 2. Ubicación en la Interfaz,"
       + " 3. Procedimiento Paso a Paso, 4. Resultado Esperado y Estados del Sistema,"
       + " 5. Errores Comunes, Límites y Reversibilidad).";
+
+  /** Mensaje cuando otra carga del mismo rol compite. */
+  private static final String CONFLICT_MESSAGE =
+      "Hay otra carga en curso para este rol. Esperá a que termine y reintentá.";
+
+  /** Largo máximo de failure_reason en la base. */
+  private static final int MAX_REASON_CHARS = 500;
 
   /** Largo máximo del texto que se vectoriza. */
   private static final int MAX_EMBEDDING_CHARS = 1500;
@@ -111,66 +119,99 @@ public class HelpManualIngestionService {
       String fileName,
       HelpManualTarget target,
       UUID uploadedBy) {
-    HelpAudience audience = target.audience();
-    HelpScope scope = target.scope();
-    UUID organizationId = target.organizationId();
+    validateSize(pdfBytes);
+    List<HelpExtractedPage> pages = pdfExtractor.extractPages(pdfBytes);
+    HelpManual manual = register(pdfBytes, fileName, target, uploadedBy, pages.size());
+    UUID manualId = manual.id();
 
+    List<HelpManualChunk> rawChunks = parseOrFail(manualId, pages);
+    List<HelpManualChunk> embeddedChunks = embedOrFail(manualId, rawChunks);
+    activate(manual, embeddedChunks);
+
+    LOG.info("Manual activado [id={}, aud={}, ver={}]", manualId, manual.audience(), manual.version());
+    return manualRepository.findById(manualId).orElseThrow();
+  }
+
+  private void validateSize(byte[] pdfBytes) {
     if (pdfBytes == null || pdfBytes.length == 0) {
       throw new HelpPdfValidationException("El archivo PDF está vacío");
     }
     if (pdfBytes.length > maxFileSizeBytes) {
-      throw new HelpPdfValidationException(
-          "El archivo excede el tamaño máximo de "
-              + (maxFileSizeBytes / BYTES_PER_MEGABYTE / BYTES_PER_MEGABYTE) + " MB");
+      throw new HelpPdfTooLargeException(
+          "El archivo excede el tamaño máximo de " + (maxFileSizeBytes / BYTES_PER_MEGABYTE) + " MB");
     }
+  }
 
-    List<HelpExtractedPage> pages = pdfExtractor.extractPages(pdfBytes);
-
-    int version = manualRepository.nextVersion(audience, organizationId);
-    UUID manualId = UUID.randomUUID();
-
+  // Registra la versión en INDEXING; si otra carga ganó el número de versión, 409.
+  private HelpManual register(
+      byte[] pdfBytes, String fileName, HelpManualTarget target, UUID uploadedBy, int pageCount) {
+    int version = manualRepository.nextVersion(target.audience(), target.organizationId());
     HelpManual manual = new HelpManual(
-        manualId, scope, organizationId, audience, version,
+        UUID.randomUUID(), target.scope(), target.organizationId(), target.audience(), version,
         HelpManualStatus.INDEXING, fileName, pdfBytes.length,
-        pages.size(), 0, pdfBytes, null, uploadedBy, Instant.now(), null);
-
-    manualRepository.save(manual);
-
-    List<HelpManualChunk> rawChunks = toChunks(manualId, manualParser.parse(pages));
-    if (rawChunks.isEmpty()) {
-      manualRepository.updateStatus(manualId, HelpManualStatus.FAILED, STRUCTURE_ERROR, null);
-      throw new HelpPdfExtractionException(STRUCTURE_ERROR);
-    }
-
-    List<String> texts = rawChunks.stream().map(this::embeddingText).toList();
-    List<EmbeddingResult> embeddingsResult;
+        pageCount, 0, pdfBytes, null, uploadedBy, Instant.now(), null);
     try {
-      embeddingsResult = embeddingService.embedBatch(texts, Duration.ofMillis(embeddingTimeoutMs));
-    } catch (Exception e) {
-      LOG.error("Fallo embeddings manual {}", manualId, e);
-      manualRepository.updateStatus(
-          manualId, HelpManualStatus.FAILED, "Error generando embeddings: " + e.getMessage(), null);
+      manualRepository.save(manual);
+    } catch (DataIntegrityViolationException e) {
+      throw new HelpManualConflictException(CONFLICT_MESSAGE, e);
+    }
+    return manual;
+  }
+
+  private List<HelpManualChunk> parseOrFail(UUID manualId, List<HelpExtractedPage> pages) {
+    List<HelpManualChunk> chunks;
+    try {
+      chunks = toChunks(manualId, manualParser.parse(pages));
+    } catch (HelpPdfExtractionException e) {
+      fail(manualId, e.getMessage());
       throw e;
     }
-
-    List<HelpManualChunk> embeddedChunks = new ArrayList<>(rawChunks.size());
-    for (int i = 0; i < rawChunks.size(); i++) {
-      float[] vector = (embeddingsResult != null && i < embeddingsResult.size() && embeddingsResult.get(i) != null)
-          ? embeddingsResult.get(i).vector() : null;
-      embeddedChunks.add(rawChunks.get(i).withEmbedding(vector));
+    if (chunks.isEmpty()) {
+      fail(manualId, STRUCTURE_ERROR);
+      throw new HelpPdfExtractionException(STRUCTURE_ERROR);
     }
+    return chunks;
+  }
 
+  private List<HelpManualChunk> embedOrFail(UUID manualId, List<HelpManualChunk> rawChunks) {
+    List<String> texts = rawChunks.stream().map(this::embeddingText).toList();
+    List<EmbeddingResult> results;
+    try {
+      results = embeddingService.embedBatch(texts, Duration.ofMillis(embeddingTimeoutMs));
+    } catch (Exception e) {
+      LOG.error("Fallo embeddings manual {}", manualId, e);
+      fail(manualId, "Error generando embeddings: " + e.getMessage());
+      throw e;
+    }
+    List<HelpManualChunk> embedded = new ArrayList<>(rawChunks.size());
+    for (int i = 0; i < rawChunks.size(); i++) {
+      EmbeddingResult result = results != null && i < results.size() ? results.get(i) : null;
+      embedded.add(rawChunks.get(i).withEmbedding(result != null ? result.vector() : null));
+    }
+    return embedded;
+  }
+
+  // Reemplazo atómico: la versión anterior sigue activa si cualquier paso falla.
+  private void activate(HelpManual manual, List<HelpManualChunk> chunks) {
     Instant now = Instant.now();
-    transactionTemplate.executeWithoutResult(status -> {
-      chunkRepository.saveAll(embeddedChunks);
-      manualRepository.retireActive(audience, organizationId);
-      manualRepository.updateStatus(manualId, HelpManualStatus.ACTIVE, null, now);
-      manualRepository.updateCounts(manualId, pages.size(), embeddedChunks.size());
-    });
+    try {
+      transactionTemplate.executeWithoutResult(status -> {
+        chunkRepository.saveAll(chunks);
+        manualRepository.retireActive(manual.audience(), manual.organizationId());
+        manualRepository.updateStatus(manual.id(), HelpManualStatus.ACTIVE, null, now);
+        manualRepository.updateCounts(manual.id(), manual.pageCount(), chunks.size());
+      });
+    } catch (DataIntegrityViolationException e) {
+      fail(manual.id(), CONFLICT_MESSAGE);
+      throw new HelpManualConflictException(CONFLICT_MESSAGE, e);
+    }
+  }
 
-    LOG.info("Manual activado [id={}, aud={}, ver={}]", manualId, audience, version);
-
-    return manualRepository.findById(manualId).orElseThrow();
+  private void fail(UUID manualId, String reason) {
+    String safe = reason == null ? "Error de indexación" : reason;
+    manualRepository.updateStatus(
+        manualId, HelpManualStatus.FAILED,
+        safe.length() > MAX_REASON_CHARS ? safe.substring(0, MAX_REASON_CHARS) : safe, null);
   }
 
   private List<HelpManualChunk> toChunks(UUID manualId, List<HelpParsedFeature> features) {
@@ -185,7 +226,7 @@ public class HelpManualIngestionService {
     return chunks;
   }
 
-  /** Texto que se vectoriza: el contexto (grupo y título) más el apartado. */
+  // Texto que se vectoriza: el contexto (grupo y título) más el apartado.
   private String embeddingText(HelpManualChunk chunk) {
     HelpSectionRef ref = chunk.section();
     String text = ref.groupTitle() + " - " + ref.featureTitle() + "\n" + ref.blockType().label()

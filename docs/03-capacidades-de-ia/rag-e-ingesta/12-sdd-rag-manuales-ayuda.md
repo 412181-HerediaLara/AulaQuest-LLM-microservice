@@ -341,6 +341,13 @@ Se adopta exclusivamente la **Opción A** para las interfaces de usuario en el f
    "Solo puedo ayudarte con consultas sobre el uso y las funcionalidades de la plataforma".
 7. **Ambigüedad:** si otra funcionalidad queda a menos de 0,03 de la mejor (y sobre el umbral), se pregunta
    cuál con hasta 3 opciones, agrupadas con su área. No se recuerda ninguna.
+   Una repregunta ("¿y si da error?") se queda en la funcionalidad anterior solo si casi no nombra un tema nuevo
+   (a lo sumo una palabra con contenido propio) y la búsqueda no encuentra algo mejor; "¿cómo creo un curso?"
+   siempre busca. Para abandonar la funcionalidad anterior, la nueva debe superarla por al menos 0,05 de
+   similitud. Los verbos con pronombre pegado («guardarlo»), los verbos livianos («dar») y las palabras de intención
+   («encuentro», «error») no cuentan como tema.
+   Si la persona escribe un número de funcionalidad que no existe en su manual y casi nada más, se le dice
+   «No encontré la funcionalidad N.M en el manual» en vez de buscar al azar.
 8. **Exploración:** "qué puedo hacer" lista las funcionalidades del área más cercana o, si no hay
    coincidencia, las áreas disponibles. No depende del umbral.
 9. **Armar el mensaje** (`HelpAnswerComposer`) con plantilla fija y el texto del manual, según el apartado:
@@ -373,6 +380,22 @@ Resultado Esperado y Estados del Sistema, Errores Comunes, Límites y Reversibil
 ser correlativos. El parser une las líneas cortadas por el ancho de página, descarta los números de página y
 numera los pasos si el PDF perdió la numeración. Una funcionalidad puede empezar en una página y terminar en otra.
 Un PDF sin ninguna funcionalidad con apartados se rechaza con 422.
+Reglas del parser (agregadas tras revisar casos borde): un título de grupo solo se acepta si lo sigue una
+funcionalidad del mismo grupo (así una lista numerada dentro de un apartado no se toma por un grupo); una
+clave de funcionalidad repetida se rechaza con 422; las primeras y últimas líneas que se repiten en la mayoría de
+las páginas (encabezados y pies, ej. "Página 3 de 20") se descartan, con al menos 3 páginas.
+
+Hallazgos con el manual real de administradores (24 funcionalidades, 20 páginas): PDFBox no conserva las
+líneas en blanco, así que los **subtítulos dentro de «Procedimiento»** («Recordatorio a un alumno», «Etapa 1: …»)
+se reconocen por forma (línea corta, de a lo sumo 60 caracteres, que abre un párrafo y no termina en puntuación):
+se muestran como línea propia y la numeración de los pasos **reinicia** después de cada uno. Una **lista dentro de
+un paso** (línea que termina en «:» seguida de ítems que terminan en «;» y un último ítem con «.») se muestra como
+viñetas sin numerar. Los pasos se numeran en orden aunque el PDF haya perdido la numeración.
+
+Errores de la carga: 400 (PDF vacío, inválido o audiencia desconocida), **413** (supera 10 MB), **409** (otra
+carga del mismo rol compite por la versión o la activación), 422 (sin texto, sin estructura o clave repetida). La
+carga exige la identidad del usuario (`X-User-Id`): sin ella se rechaza en vez de registrar un autor inventado.
+Una indexación que quede en `INDEXING` más de 15 minutos (por ejemplo, si el servicio cayó) se marca `FAILED`.
 
 ## 9. Seguridad y abuso
 

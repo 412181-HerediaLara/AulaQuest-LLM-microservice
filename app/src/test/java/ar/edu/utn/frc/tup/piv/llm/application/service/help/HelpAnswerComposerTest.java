@@ -72,6 +72,16 @@ class HelpAnswerComposerTest {
   }
 
   @Test
+  void aManualWithASingleGroupListsItsFeaturesDirectly() {
+    List<HelpFeatureRef> one = List.of(
+        new HelpFeatureRef(12, "Monitoreo", "12.1", "Consultar el Resumen"),
+        new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"));
+
+    assertThat(composer.groupsIndex(one)).contains("En «Monitoreo» (12) podés consultar:")
+        .contains("- 12.1 Consultar el Resumen").doesNotContain("áreas con ayuda disponible");
+  }
+
+  @Test
   void indexesListGroupsAndFeatures() {
     List<HelpFeatureRef> features = List.of(
         new HelpFeatureRef(13, "Cursos", "13.1", "Crear un curso"),

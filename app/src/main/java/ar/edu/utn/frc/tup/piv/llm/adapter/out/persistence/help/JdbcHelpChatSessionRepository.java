@@ -83,7 +83,7 @@ public class JdbcHelpChatSessionRepository implements HelpChatSessionRepositoryP
    * @param id identificador de sesión
    * @param lastActivityAt instante de actividad
    * @param expiresAt nuevo vencimiento
-   * @param lastFeatureNumber última funcionalidad respondida; null conserva la anterior
+   * @param lastFeatureNumber última funcionalidad, o null
    */
   @Override
   public void updateActivity(UUID id, Instant lastActivityAt, Instant expiresAt, String lastFeatureNumber) {

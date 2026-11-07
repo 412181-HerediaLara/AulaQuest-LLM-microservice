@@ -99,6 +99,11 @@ class JdbcHelpRepositoriesTest {
     repo.updateCounts(id, 5, 10);
     verify(jdbc).update(contains("UPDATE llm.help_manuals SET page_count = ?"), eq(5), eq(10), eq(id));
 
+    // failStaleIndexing
+    Instant cutoff = Instant.now();
+    repo.failStaleIndexing(cutoff, "abandonada");
+    verify(jdbc).update(contains("status = 'INDEXING' AND created_at < ?"), eq("abandonada"), any(Timestamp.class));
+
     // findAll
     when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(manual));
     assertThat(repo.findAll(HelpAudience.STUDENT, HelpManualStatus.ACTIVE, null)).containsExactly(manual);

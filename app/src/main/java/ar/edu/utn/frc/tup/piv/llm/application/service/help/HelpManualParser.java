@@ -1,18 +1,22 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 
 /**
- * Lee el texto de un manual con la estructura grupo, funcionalidad y cinco apartados.
+ * Lee el texto de un manual: grupo, funcionalidad y cinco apartados.
  */
 @Component
 public class HelpManualParser {
@@ -20,22 +24,30 @@ public class HelpManualParser {
   /** Encabezado de funcionalidad, ej. "12.2 Configurar umbrales". */
   private static final Pattern FEATURE = Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\s+(\\S.*)$");
 
-  /** Encabezado numerado, ej. "3. Procedimiento Paso a Paso" o "12. Monitoreo". */
+  /** Encabezado numerado: un apartado ("3. Procedimiento") o un grupo. */
   private static final Pattern NUMBERED = Pattern.compile("^(\\d{1,3})\\.\\s+(\\S.*)$");
 
   /** Línea que solo es un número de página. */
   private static final Pattern PAGE_NUMBER = Pattern.compile("^(?i:p[áa]gina\\s+)?\\d+(\\s*/\\s*\\d+)?$");
 
-  /** Cierres de oración: la línea siguiente empieza un párrafo nuevo. */
-  private static final String TERMINATORS = ".:;?!»”\")";
+  /** Grupo de la expresión que captura el título de la funcionalidad. */
+  private static final int TITLE_GROUP = 3;
 
-  /** Prefijo que ya numera un párrafo. */
-  private static final Pattern ALREADY_NUMBERED = Pattern.compile("^\\d+\\.\\s.*");
+  /** Páginas mínimas para detectar encabezados y pies repetidos. */
+  private static final int MIN_PAGES_FOR_EDGES = 3;
 
-  /** Cantidad de apartados fijos de cada funcionalidad. */
-  private static final int BLOCKS_PER_FEATURE = HelpBlockType.values().length;
+  /** Fracción de páginas en que se repite una primera o última línea. */
+  private static final double EDGE_SHARE = 0.6;
 
-  /** Línea con su página de origen. */
+  /** Armado de párrafos y pasos de cada apartado. */
+  private final HelpBlockRenderer renderer;
+
+  /**
+   * Línea de texto con su página de origen.
+   *
+   * @param page número de página
+   * @param text texto de la línea
+   */
   private record Line(int page, String text) {
   }
 
@@ -63,107 +75,162 @@ public class HelpManualParser {
     }
   }
 
+  /** Estado del recorrido de las líneas. */
+  private static final class State {
+    /** Funcionalidades leídas, en orden. */
+    private final List<Draft> drafts = new ArrayList<>();
+    /** Títulos de grupo vistos. */
+    private final Map<Integer, String> groupTitles = new HashMap<>();
+    /** Funcionalidad abierta. */
+    private Optional<Draft> current = Optional.empty();
+    /** Apartado abierto. */
+    private Optional<HelpBlockType> block = Optional.empty();
+  }
+
+  /** Constructor. */
+  public HelpManualParser() {
+    this.renderer = new HelpBlockRenderer();
+  }
+
   /**
    * Convierte las páginas extraídas en funcionalidades con sus apartados.
    *
    * @param pages páginas del PDF
-   * @return funcionalidades en orden de aparición; vacío si el texto no sigue la estructura
+   * @return funcionalidades en orden; vacío si no sigue la estructura
+   * @throws HelpPdfExtractionException si una clave se repite
    */
   public List<HelpParsedFeature> parse(List<HelpExtractedPage> pages) {
     List<Line> lines = toLines(pages);
-    Map<Integer, String> groupTitles = new HashMap<>();
-    List<Draft> drafts = new ArrayList<>();
-    Draft current = null;
-    HelpBlockType block = null;
-    int lastGroup = 0;
+    State state = new State();
+    for (int i = 0; i < lines.size(); i++) {
+      consume(state, lines, i);
+    }
+    List<HelpParsedFeature> features = state.drafts.stream().map(this::finish)
+        .filter(f -> !f.blocks().isEmpty()).toList();
+    rejectDuplicates(features);
+    return features;
+  }
 
-    for (Line line : lines) {
-      Matcher feature = FEATURE.matcher(line.text());
-      Matcher numbered = NUMBERED.matcher(line.text());
-      Optional<HelpBlockType> heading = numbered.matches()
-          ? HelpBlockType.fromHeading(numbered.group(2)) : Optional.empty();
-      if (current != null && heading.isPresent()) {
-        block = heading.get();
-        current.lines.computeIfAbsent(block, key -> new ArrayList<>());
-      } else if (feature.matches()) {
-        int group = Integer.parseInt(feature.group(1));
-        String title = groupTitles.getOrDefault(group, "Área " + group);
-        current = new Draft(group, title, group + "." + feature.group(2), feature.group(3).trim(), line.page());
-        drafts.add(current);
-        block = null;
-      } else if (numbered.matches() && block != HelpBlockType.PROCEDIMIENTO
-          && Integer.parseInt(numbered.group(1)) > lastGroup) {
-        lastGroup = Integer.parseInt(numbered.group(1));
-        groupTitles.put(lastGroup, numbered.group(2).trim());
-        current = null;
-        block = null;
-      } else if (current != null && block != null) {
-        current.lines.get(block).add(line.text());
+  private void consume(State state, List<Line> lines, int index) {
+    Line line = lines.get(index);
+    Matcher feature = FEATURE.matcher(line.text());
+    Matcher numbered = NUMBERED.matcher(line.text());
+    Optional<HelpBlockType> heading = numbered.matches()
+        ? HelpBlockType.fromHeading(numbered.group(2)) : Optional.empty();
+    if (state.current.isPresent() && heading.isPresent()) {
+      state.block = heading;
+      state.current.get().lines.computeIfAbsent(heading.get(), key -> new ArrayList<>());
+    } else if (feature.matches()) {
+      openFeature(state, feature, line.page());
+    } else if (numbered.matches() && !inProcedure(state) && opensGroup(lines, index, numbered)) {
+      state.groupTitles.put(Integer.parseInt(numbered.group(1)), numbered.group(2).trim());
+      state.current = Optional.empty();
+      state.block = Optional.empty();
+    } else if (state.current.isPresent() && state.block.isPresent()) {
+      state.current.get().lines.get(state.block.get()).add(line.text());
+    }
+  }
+
+  private void openFeature(State state, Matcher feature, int page) {
+    int group = Integer.parseInt(feature.group(1));
+    String groupTitle = state.groupTitles.getOrDefault(group, "Área " + group);
+    Draft draft = new Draft(
+        group, groupTitle, group + "." + feature.group(2), feature.group(TITLE_GROUP).trim(), page);
+    state.drafts.add(draft);
+    state.current = Optional.of(draft);
+    state.block = Optional.empty();
+  }
+
+  private boolean inProcedure(State state) {
+    return state.block.filter(type -> type == HelpBlockType.PROCEDIMIENTO).isPresent();
+  }
+
+  // Un grupo lo sigue una funcionalidad del mismo grupo ("13." y "13.1 ...").
+  private boolean opensGroup(List<Line> lines, int index, Matcher numbered) {
+    if (index + 1 >= lines.size()) {
+      return false;
+    }
+    Matcher next = FEATURE.matcher(lines.get(index + 1).text());
+    return next.matches() && next.group(1).equals(numbered.group(1));
+  }
+
+  private void rejectDuplicates(List<HelpParsedFeature> features) {
+    Set<String> seen = new HashSet<>();
+    for (HelpParsedFeature feature : features) {
+      if (!seen.add(feature.featureNumber())) {
+        throw new HelpPdfExtractionException(
+            "La funcionalidad " + feature.featureNumber() + " aparece más de una vez en el manual."
+                + " Cada número de funcionalidad debe ser único dentro del manual.");
       }
     }
-    return drafts.stream().map(this::finish).filter(f -> !f.blocks().isEmpty()).toList();
   }
 
   private HelpParsedFeature finish(Draft draft) {
     Map<HelpBlockType, String> blocks = new EnumMap<>(HelpBlockType.class);
-    for (Map.Entry<HelpBlockType, List<String>> entry : draft.lines.entrySet()) {
-      String text = render(entry.getKey(), paragraphs(entry.getValue()));
-      if (!text.isBlank() && blocks.size() < BLOCKS_PER_FEATURE) {
-        blocks.put(entry.getKey(), text);
+    draft.lines.forEach((type, lines) -> {
+      String text = renderer.render(type, lines);
+      if (!text.isBlank()) {
+        blocks.put(type, text);
       }
-    }
+    });
     return new HelpParsedFeature(
         draft.groupNumber, draft.groupTitle, draft.featureNumber, draft.featureTitle, draft.page, blocks);
   }
 
   private List<Line> toLines(List<HelpExtractedPage> pages) {
-    List<Line> lines = new ArrayList<>();
-    for (HelpExtractedPage page : pages) {
-      if (page.text() == null) {
-        continue;
-      }
-      for (String raw : page.text().split("\\R")) {
-        String text = raw.strip();
-        if (!text.isEmpty() && !PAGE_NUMBER.matcher(text).matches()) {
-          lines.add(new Line(page.pageNumber(), text));
-        }
-      }
-    }
-    return lines;
+    List<List<Line>> perPage = pages.stream().map(this::pageLines).filter(l -> !l.isEmpty()).toList();
+    Set<String> repeated = repeatedEdges(perPage);
+    return perPage.stream().flatMap(lines -> withoutEdges(lines, repeated).stream()).toList();
   }
 
-  /** Une las líneas cortadas por el ancho de página en párrafos. */
-  private List<String> paragraphs(List<String> lines) {
-    List<String> result = new ArrayList<>();
-    StringBuilder current = new StringBuilder();
-    for (String line : lines) {
-      if (!current.isEmpty()) {
-        char last = current.charAt(current.length() - 1);
-        if (TERMINATORS.indexOf(last) >= 0) {
-          result.add(current.toString());
-          current.setLength(0);
-        } else {
-          current.append(' ');
-        }
-      }
-      current.append(line);
+  private List<Line> pageLines(HelpExtractedPage page) {
+    if (page.text() == null) {
+      return List.of();
     }
-    if (!current.isEmpty()) {
-      result.add(current.toString());
-    }
-    return result;
+    return Arrays.stream(page.text().split("\\R"))
+        .map(String::strip)
+        .filter(text -> !text.isEmpty() && !PAGE_NUMBER.matcher(text).matches())
+        .map(text -> new Line(page.pageNumber(), text))
+        .toList();
   }
 
-  private String render(HelpBlockType type, List<String> paragraphs) {
-    if (type != HelpBlockType.PROCEDIMIENTO) {
-      return String.join("\n", paragraphs);
+  // Quita la primera y la última línea de una página si son encabezado o pie.
+  private List<Line> withoutEdges(List<Line> lines, Set<String> repeated) {
+    List<Line> kept = new ArrayList<>(lines);
+    int last = lines.size() - 1;
+    if (repeated.contains(shape(lines.get(last).text()))) {
+      kept.remove(last);
     }
-    List<String> steps = new ArrayList<>();
-    int number = 1;
-    for (String paragraph : paragraphs) {
-      steps.add(ALREADY_NUMBERED.matcher(paragraph).matches() ? paragraph : number + ". " + paragraph);
-      number++;
+    if (last > 0 && repeated.contains(shape(lines.get(0).text()))) {
+      kept.remove(0);
     }
-    return String.join("\n", steps);
+    return kept;
+  }
+
+  // Primeras y últimas líneas repetidas en la mayoría de las páginas.
+  private Set<String> repeatedEdges(List<List<Line>> perPage) {
+    Set<String> repeated = new HashSet<>();
+    if (perPage.size() < MIN_PAGES_FOR_EDGES) {
+      return repeated;
+    }
+    Map<String, Integer> counts = new HashMap<>();
+    perPage.forEach(lines -> {
+      Set<String> edges = new HashSet<>();
+      edges.add(shape(lines.get(0).text()));
+      edges.add(shape(lines.get(lines.size() - 1).text()));
+      edges.forEach(edge -> counts.merge(edge, 1, Integer::sum));
+    });
+    int needed = Math.max(MIN_PAGES_FOR_EDGES, (int) Math.ceil(perPage.size() * EDGE_SHARE));
+    counts.forEach((edge, count) -> {
+      if (count >= needed) {
+        repeated.add(edge);
+      }
+    });
+    return repeated;
+  }
+
+  // Línea sin dígitos: "Página 3" y "Página 4" son la misma.
+  private String shape(String text) {
+    return text.replaceAll("\\d+", "#");
   }
 }

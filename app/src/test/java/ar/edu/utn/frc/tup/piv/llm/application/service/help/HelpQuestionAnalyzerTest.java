@@ -34,7 +34,7 @@ class HelpQuestionAnalyzerTest {
     assertThat(question.block()).isNull();
     assertThat(question.exploration()).isFalse();
     assertThat(question.featureNumber()).isNull();
-    assertThat(question.wordCount()).isEqualTo(3);
+    assertThat(question.topicalWords()).isEqualTo(2);
   }
 
   @ParameterizedTest
@@ -57,6 +57,19 @@ class HelpQuestionAnalyzerTest {
 
   @Test
   void blankMessageHasNoWords() {
-    assertThat(analyzer.analyze("¿¡?!").wordCount()).isZero();
+    assertThat(analyzer.analyze("¿¡?!").topicalWords()).isZero();
+  }
+
+  @ParameterizedTest
+  @CsvSource(delimiter = '|', value = {
+      "¿Y si me da error?|0",
+      "¿Se puede deshacer?|0",
+      "¿Cómo lo elimino?|0",
+      "¿Cómo lo configuro?|1",
+      "¿Cómo creo un curso?|2",
+      "¿Cómo elimino cursos?|1",
+  })
+  void countsOnlyTheWordsThatNameATopic(String message, int expected) {
+    assertThat(analyzer.analyze(message).topicalWords()).isEqualTo(expected);
   }
 }

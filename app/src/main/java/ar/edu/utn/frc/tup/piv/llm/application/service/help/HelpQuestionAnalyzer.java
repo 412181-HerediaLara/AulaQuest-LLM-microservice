@@ -5,6 +5,7 @@ import java.text.Normalizer;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
@@ -41,6 +42,32 @@ public class HelpQuestionAnalyzer {
         "\\b(como|pasos|paso a paso|procedimiento)"));
   }
 
+  /** Palabras de enlace y de intención: no nombran un tema. */
+  private static final Set<String> NOISE = Set.of(
+      "y", "o", "si", "me", "da", "de", "del", "la", "el", "lo", "los", "las", "un", "una", "unos", "unas",
+      "que", "en", "es", "se", "a", "por", "para", "con", "sin", "no", "mi", "te", "le", "esto", "eso", "ese",
+      "esa", "aca", "ahi", "tambien", "mas", "puedo", "puede", "puedes", "hay", "hago", "hacer", "hacerlo",
+      "como", "donde", "cuando", "cual", "quien", "pasa", "pasos", "paso", "despues", "luego", "ahora",
+      "entonces", "pero", "tengo", "quiero", "necesito", "sale", "aparece", "dice", "ocurre", "sucede", "dar", "dan",
+      "tiene", "tienen", "ser", "estar", "salir", "aparecer", "mostrar");
+
+  /** Raíces de palabras de intención: errores y reversibilidad. */
+  private static final String[] NOISE_STEMS = {"error", "fall", "problem", "deshac", "revert", "elimin", "borr",
+      "encuentr", "ubic", "acced", "requisit", "condicion", "regla", "concept", "resultad", "funcion", "limit",
+      "maxim", "reversib", "sirve"};
+
+  /** Verbo con pronombre pegado ("guardarlo", "enviarla"): no nombra un tema. */
+  private static final Pattern CLITIC_VERB = Pattern.compile("\\w+(ar|er|ir)(lo|la|los|las|le|les|se|me)");
+
+  /** Constructor. */
+  public HelpQuestionAnalyzer() {
+    init();
+  }
+
+  private void init() {
+    // No-op constructor for PMD compliance
+  }
+
   /**
    * Analiza un mensaje.
    *
@@ -59,8 +86,29 @@ public class HelpQuestionAnalyzer {
         break;
       }
     }
-    int words = normalized.isBlank() ? 0 : normalized.split("\\s+").length;
-    return new HelpQuestion(exploration, block, featureNumber, words);
+    return new HelpQuestion(exploration, block, featureNumber, topicalWords(normalized));
+  }
+
+  private int topicalWords(String normalized) {
+    int count = 0;
+    for (String token : normalized.split("\\s+")) {
+      if (!token.isBlank() && !isNoise(token)) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  private boolean isNoise(String token) {
+    if (NOISE.contains(token) || CLITIC_VERB.matcher(token).matches()) {
+      return true;
+    }
+    for (String stem : NOISE_STEMS) {
+      if (token.startsWith(stem)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private String normalize(String message) {

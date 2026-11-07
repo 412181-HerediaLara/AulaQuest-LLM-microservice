@@ -135,6 +135,9 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
 
     mvc.perform(chat("PROFESSOR", organization, "{\"message\":\"la 12.2\"}"))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("No encontré la funcionalidad 12.2")));
+    mvc.perform(chat("PROFESSOR", organization, "{\"message\":\"¿Cómo configuro los umbrales de alerta?\"}"))
+        .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(HelpChatService.OUT_OF_SCOPE_MESSAGE));
   }
 
@@ -164,5 +167,84 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
 
     assertThat(jdbc.queryForObject(
         "select status from llm.help_manuals where audience = 'STUDENT'", String.class)).isEqualTo("FAILED");
+  }
+
+  @Test
+  void oversizedPdfIsRejectedWith413AndNothingIsStored() throws Exception {
+    byte[] huge = new byte[10 * 1024 * 1024 + 1];
+    System.arraycopy("%PDF-1.4".getBytes(), 0, huge, 0, 8);
+
+    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(multipart("/api/llm/v1/help/manuals")
+                .file(new MockMultipartFile("file", "enorme.pdf", "application/pdf", huge))
+                .param("audience", "STUDENT")))
+        .andExpect(status().isPayloadTooLarge())
+        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("10 MB")));
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals", Integer.class)).isZero();
+  }
+
+  @Test
+  void uploadWithoutUserIdentityIsRejected() throws Exception {
+    mvc.perform(multipart("/api/llm/v1/help/manuals")
+            .file(new MockMultipartFile("file", "alumnos.pdf", "application/pdf", pdf()))
+            .param("audience", "STUDENT")
+            .header("X-Principal-Type", "user")
+            .header("X-User-Roles", "PLATFORM_SUPER_ADMIN"))
+        .andExpect(status().is4xxClientError());
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals", Integer.class)).isZero();
+  }
+
+  @Test
+  void theRealAdministratorManualIsIndexedWholeAndAnswersAsAnAdministrator() throws Exception {
+    byte[] manual = ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualPdfFixture.pdf(
+        ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualPdfFixture.adminManualText(), false);
+
+    var upload = mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(multipart("/api/llm/v1/help/manuals")
+                .file(new MockMultipartFile("file", "administradores.pdf", "application/pdf", manual))
+                .param("audience", "ADMIN")))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.status").value("ACTIVE"))
+        .andExpect(jsonPath("$.page_count").value(20))
+        .andExpect(jsonPath("$.chunk_count").value(120))
+        .andReturn();
+    String manualId = json.readTree(upload.getResponse().getContentAsString()).get("id").asText();
+
+    assertThat(jdbc.queryForObject("select count(distinct feature_number) from llm.help_manual_chunks", Integer.class))
+        .isEqualTo(24);
+    assertThat(jdbc.queryForList("select distinct block_type from llm.help_manual_chunks", String.class))
+        .containsExactlyInAnyOrder("LOGICA", "UBICACION", "PROCEDIMIENTO", "RESULTADO", "ERRORES");
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manual_chunks where embedding is null", Integer.class))
+        .isZero();
+
+    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/api/llm/v1/help/manuals/" + manualId + "/file")))
+        .andExpect(status().isOk())
+        .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(manual));
+
+    var first = mvc.perform(chat("ADMIN", organization, "{\"message\":\"la 12.16\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
+            "Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización (12.16)")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
+            "1. Desplegá el grupo que querés cambiar:\n   - «Idioma y región»;")))
+        .andReturn();
+    String session = sessionOf(first);
+
+    mvc.perform(chat("ADMIN", organization, "{\"session_id\":\"" + session + "\",\"message\":\"¿Y si me da error?\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Si el logotipo no se acepta")));
+
+    mvc.perform(chat("ADMIN", organization, "{\"message\":\"¿Qué puedo hacer?\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("(12) podés consultar:")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("- 12.24 Autorizar el presupuesto")));
+
+    mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.16\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("No encontré la funcionalidad 12.16")));
   }
 }

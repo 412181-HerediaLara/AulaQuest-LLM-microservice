@@ -20,13 +20,13 @@ public enum HelpBlockType {
   ERRORES("Errores comunes, límites y reversibilidad", "errores");
 
   /** Etiqueta que ve la persona usuaria. */
-  private final String label;
+  private final String text;
 
   /** Prefijo normalizado del encabezado en el manual. */
   private final String headingPrefix;
 
   HelpBlockType(String labelParam, String headingPrefixParam) {
-    this.label = labelParam;
+    this.text = labelParam;
     this.headingPrefix = headingPrefixParam;
   }
 
@@ -36,7 +36,7 @@ public enum HelpBlockType {
    * @return etiqueta legible
    */
   public String label() {
-    return label;
+    return text;
   }
 
   /**

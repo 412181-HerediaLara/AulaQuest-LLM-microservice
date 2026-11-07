@@ -84,4 +84,13 @@ public interface HelpManualRepositoryPort {
    * @return lista de manuales ordenados por audiencia asc y versión desc
    */
   List<HelpManual> findAll(HelpAudience audience, HelpManualStatus status, UUID organizationId);
+
+  /**
+   * Marca como FAILED las indexaciones abandonadas.
+   *
+   * @param cutoff se afectan las creadas antes de este instante
+   * @param reason motivo de fallo
+   * @return cantidad de manuales marcados
+   */
+  int failStaleIndexing(Instant cutoff, String reason);
 }
