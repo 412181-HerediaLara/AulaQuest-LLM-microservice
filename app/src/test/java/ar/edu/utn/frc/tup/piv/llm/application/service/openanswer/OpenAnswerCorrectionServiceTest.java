@@ -547,6 +547,42 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
   }
 
+  // Registro 2026-11-07: con el idioma detectado, una pregunta en inglés no cuenta "the" ni "of" como
+  // términos clave. Sin detección (por defecto) se leen como español y cuentan.
+  @Test
+  void detectingTheLanguageDropsTheEnglishStopwordsAndMovesToV3() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("An index speeds up reads.")));
+    var english = new OpenAnswerCorrectionCommand(COURSE, "Why is an index useful?",
+        "It avoids a full scan of the whole table.", "The index avoids a full scan of the table.", null,
+        null, RUBRIC, null, null, null);
+
+    var spanish = service.correct(english, KEY, CALLER);
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    var detected = service.correct(english, UUID.randomUUID(), CALLER);
+    service.setLanguageProperties(null);
+    var off = service.correct(english, UUID.randomUUID(), CALLER);
+
+    assertThat(spanish.verdict().matchedTerms()).contains("the");
+    assertThat(spanish.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+    assertThat(detected.verdict().matchedTerms()).containsExactly("avoids", "full", "scan", "table");
+    assertThat(detected.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(detected.correctorVersion()).isEqualTo("open-answer-no-ai-v3");
+    assertThat(off.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
+  // Con detección, las reglas que no son las de v2 llevan sus valores sobre v3; y las de v1 también,
+  // porque v1 nunca detectó el idioma.
+  @Test
+  void withTheLanguageDetectedOtherRulesSayTheirValuesOverV3() {
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(10, false));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo("open-answer-no-ai-v3-custom-m10-stmt");
+  }
+
   // Una combinación que no es ni v1 ni v2 lleva sus valores en la versión.
   @Test
   void aMixedConfigurationSaysItsValuesInTheVersion() {

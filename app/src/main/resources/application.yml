@@ -565,6 +565,12 @@ llm:
     key-terms:
       material-terms-with-reference: ${LLM_OPEN_ANSWER_MATERIAL_TERMS_WITH_REFERENCE:0}
       exclude-statement-terms: ${LLM_OPEN_ANSWER_EXCLUDE_STATEMENT_TERMS:true}
+    # Idioma del camino sin IA (registro 2026-11-07): en true, detecta si la pregunta y la respuesta
+    # están en español, inglés o portugués (contando sus palabras vacías) y usa las palabras vacías
+    # de cada una; corrector_version pasa a v3. Apagado: sin stemmer no mejora el acervo léxico, y
+    # se mide encendido junto con el stemmer. En false todo se lee en español, como antes.
+    language:
+      detect: ${LLM_OPEN_ANSWER_DETECT_LANGUAGE:false}
     # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
     # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
     # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no
