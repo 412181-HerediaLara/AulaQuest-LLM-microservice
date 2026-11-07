@@ -443,12 +443,35 @@ class InstitutionalAuthoringServiceTest {
 
     when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED")));
     when(calibration.requestHash(KEY)).thenReturn(Optional.of(hash.getValue()));
+    when(keys.deploymentOf(RUN)).thenReturn(Optional.of(model));
     assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), model, ACTOR).calibrationRunId()).isEqualTo(RUN);
-    for (UUID other : new UUID[] {UUID.randomUUID(), null}) {
-      assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), other, ACTOR))
-          .isInstanceOfSatisfying(CodedException.class,
-              e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
-    }
+    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), null, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), UUID.randomUUID(), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 4), null, ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+  }
+
+  @Test
+  void aRunWithoutModelInTheRequestRepeatedWithAnotherModelIs409AndWithoutModelReplays() {
+    UUID global = UUID.randomUUID();
+    stubCalibration();
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR);
+    var hash = ArgumentCaptor.forClass(String.class);
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()), isNull());
+
+    when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED")));
+    when(calibration.requestHash(KEY)).thenReturn(Optional.of(hash.getValue()));
+    when(keys.deploymentOf(RUN)).thenReturn(Optional.of(global));
+    assertThat(confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), global, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), UUID.randomUUID(), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
   }
 
   @Test
@@ -464,8 +487,11 @@ class InstitutionalAuthoringServiceTest {
     verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()), eq(model));
 
     replayOf(hash.getValue());
+    when(keys.deploymentOf(RUN)).thenReturn(Optional.of(model));
     assertThat(service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), model, ACTOR)
         .calibrationRunId()).isEqualTo(RUN);
+    assertThat(confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR).calibrationRunId())
+        .isEqualTo(RUN);
     assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null),
         UUID.randomUUID(), ACTOR)).isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));

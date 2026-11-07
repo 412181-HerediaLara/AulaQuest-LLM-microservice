@@ -70,7 +70,7 @@ public class InstitutionalAuthoringService {
     var previous = calibration.findByKey(request.idempotencyKey());
     if (previous.isPresent()) {
       var again = RubricBundleConfirmationService.check(request);
-      requireSameRequest(request.idempotencyKey(), bundleHash(request, again, deploymentId));
+      requireSameRequest(request.idempotencyKey(), previous.get(), bundleHash(request, again), deploymentId);
       return replay(previous.get(), again.bundle().keys(), isNewFamily(request.target()) ? again.name() : null);
     }
     if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
@@ -83,7 +83,7 @@ public class InstitutionalAuthoringService {
         BundleResources.pack(checked.name(), bundle).dimensions());
     var saved = save(request.target(), content, actor);
     var run = calibrate(new Prepared(saved.id(), bundle.keys(), goldenSetName(saved),
-        bundleHash(request, checked, deploymentId)),
+        withModel(bundleHash(request, checked), deploymentId)),
         BundleResources.cases(bundle), new RunRequest(request.idempotencyKey(), deploymentId), actor);
     return new RubricBundleConfirmationService.Confirmed(saved.id(), run.goldenSetVersionId(), run.id(), run.state());
   }
@@ -116,15 +116,15 @@ public class InstitutionalAuthoringService {
       UUID deploymentId, CallerIdentity actor) {
     keys.lockKey(PlatformAuthoringScope.ID, request.idempotencyKey());
     String name = GoldenSetConfirmationService.checked(request);
-    String hash = withModel(InstitutionalRequestFingerprint.of("cases", request.rubricVersionId(), request.origin(),
-        name, request.goldenCases()), deploymentId);
+    String baseHash = InstitutionalRequestFingerprint.of("cases", request.rubricVersionId(), request.origin(),
+        name, request.goldenCases());
     var previous = calibration.findByKey(request.idempotencyKey());
     if (previous.isPresent()) {
       var run = previous.get();
       if (!request.rubricVersionId().equals(run.rubricVersionId())) {
         throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, KEY_REUSED);
       }
-      requireSameRequest(request.idempotencyKey(), hash);
+      requireSameRequest(request.idempotencyKey(), run, baseHash, deploymentId);
       return new GoldenSetConfirmationService.Confirmed(run.goldenSetVersionId(), run.id(), run.state());
     }
     UUID current = calibration.profileRubric().orElse(null);
@@ -145,7 +145,7 @@ public class InstitutionalAuthoringService {
       throw new InvalidRubricBundleException(InvalidRubricBundleException.INVALID, reader.violations());
     }
     calibration.requireCandidate(deploymentId);
-    var run = calibrate(new Prepared(request.rubricVersionId(), dimensionKeys, name, hash),
+    var run = calibrate(new Prepared(request.rubricVersionId(), dimensionKeys, name, withModel(baseHash, deploymentId)),
         BundleResources.cases(cases, dimensionKeys, GoldenSetConfirmationService.origin(request.origin()).name()),
         new RunRequest(request.idempotencyKey(), deploymentId),
         actor);
@@ -153,10 +153,10 @@ public class InstitutionalAuthoringService {
   }
 
   private static String bundleHash(RubricBundleConfirmationService.Confirmation request,
-      RubricBundleConfirmationService.Checked checked, UUID deploymentId) {
+      RubricBundleConfirmationService.Checked checked) {
     UUID base = request.target() == null ? null : request.target().baseRubricVersionId();
-    return withModel(InstitutionalRequestFingerprint.of("bundle", request.origin(), base, checked.name(),
-        checked.prompt(), request.bundle()), deploymentId);
+    return InstitutionalRequestFingerprint.of("bundle", request.origin(), base, checked.name(), checked.prompt(),
+        request.bundle());
   }
 
   /** El modelo entra en la huella solo si vino.
@@ -167,12 +167,18 @@ public class InstitutionalAuthoringService {
     return deploymentId == null ? hash : InstitutionalRequestFingerprint.of("model", hash, deploymentId);
   }
 
-  /** Una clave reutilizada con otro contenido es 409; las corridas sin
-   * huella (anteriores) no se comparan.
+  /** Una clave reutilizada con otro modelo o contenido es 409. Sin modelo en
+   * el pedido se devuelve la corrida original; las corridas sin huella
+   * (anteriores) no se comparan por contenido.
    * @param key clave de idempotencia del pedido
-   * @param hash huella del pedido actual */
-  private void requireSameRequest(UUID key, String hash) {
-    if (calibration.requestHash(key).filter(stored -> !stored.equals(hash)).isPresent()) {
+   * @param run corrida que dejó la clave
+   * @param baseHash huella del pedido actual, sin el modelo
+   * @param deploymentId modelo del pedido, o {@code null} si no eligió uno */
+  private void requireSameRequest(UUID key, InstitutionalCalibrationPort.StartedRun run, String baseHash,
+      UUID deploymentId) {
+    ConfirmationReplay.requireSameModel(keys, run.id(), deploymentId);
+    String withRunModel = withModel(baseHash, keys.deploymentOf(run.id()).orElse(null));
+    if (calibration.requestHash(key).filter(s -> !s.equals(baseHash) && !s.equals(withRunModel)).isPresent()) {
       throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, KEY_REUSED);
     }
   }
