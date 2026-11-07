@@ -1,0 +1,36 @@
+{
+  "note" : "Lo que logra hoy el camino sin IA sobre el acervo léxico. Se regenera con LexicalCorpusReportTest (target/open-answer-lexical-baseline.json) solo cuando un cambio mejora o cuando cambia el set, y se explica en el PR.",
+  "entries" : [ {
+    "set" : "practice",
+    "scenario" : "with_reference",
+    "total" : 120,
+    "agreed" : 29,
+    "false_correct" : 0,
+    "false_incorrect" : 19,
+    "no_support" : 0
+  }, {
+    "set" : "practice",
+    "scenario" : "material_only",
+    "total" : 120,
+    "agreed" : 25,
+    "false_correct" : 1,
+    "false_incorrect" : 20,
+    "no_support" : 0
+  }, {
+    "set" : "exam",
+    "scenario" : "with_reference",
+    "total" : 60,
+    "agreed" : 13,
+    "false_correct" : 0,
+    "false_incorrect" : 11,
+    "no_support" : 0
+  }, {
+    "set" : "exam",
+    "scenario" : "material_only",
+    "total" : 60,
+    "agreed" : 16,
+    "false_correct" : 1,
+    "false_incorrect" : 11,
+    "no_support" : 0
+  } ]
+}
