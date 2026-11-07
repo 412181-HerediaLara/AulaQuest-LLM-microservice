@@ -68,9 +68,11 @@ vuelve si, en preguntas sin respuesta modelo, los docentes reportan respuestas c
 incorrectas, o si en `llm.open_answer.corrections` del camino sin IA la proporción de `NO_COVERAGE` sube
 claramente respecto de antes del despliegue. El acervo es sintético: esa señal real manda sobre esta medición.
 
-**Límite conocido:** con material en 0, una respuesta modelo de muy pocos términos deja un denominador chico, y una
-respuesta de tres palabras (el mínimo, `MIN_ANSWER_TERMS`) puede alcanzar `FULL_COVERAGE`. El acervo no mostró
-incorrectas como correctas, pero no tiene respuestas modelo tan cortas.
+**Límite conocido:** con material en 0, una respuesta modelo de muy pocos términos deja un denominador chico. Con
+una de tres términos, una oración de cuatro palabras alcanza `FULL_COVERAGE`: tres de contenido (el mínimo,
+`MIN_ANSWER_TERMS`) y una de enlace; sin ella es una lista de términos y queda parcial. El acervo no mostró
+incorrectas como correctas, pero no tiene respuestas modelo tan cortas. `OpenAnswerCorrectionServiceTest` fija este
+comportamiento para que el paso de pesos lo cambie a propósito.
 
 ## Regla vigente
 

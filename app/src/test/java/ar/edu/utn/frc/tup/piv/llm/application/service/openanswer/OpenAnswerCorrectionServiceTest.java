@@ -523,6 +523,30 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.LEGACY_CORRECTOR_VERSION);
   }
 
+  // Límite conocido (registro 2026-11-06): con material en 0, una respuesta modelo de tres términos
+  // es todo el denominador. Una oración de cuatro palabras la cubre entera: tres de contenido
+  // (MIN_ANSWER_TERMS) y una de enlace, sin la que sería una lista de términos y no saldría
+  // correcta. Fija el comportamiento de hoy: el paso de pesos tiene que cambiarlo a propósito.
+  @Test
+  void aVeryShortModelAnswerIsFullyCoveredByAFourWordSentence() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("El aislamiento se implementa con"
+            + " bloqueos, versiones de filas y niveles como lectura confirmada o serializable.")));
+    var shortModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        "Evita las lecturas sucias.", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null);
+    var wordList = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        "evita lecturas sucias", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null);
+
+    var result = service.correct(shortModel, KEY, CALLER);
+    var list = service.correct(wordList, UUID.randomUUID(), CALLER);
+
+    assertThat(list.verdict().reason()).isEqualTo(ReviewReason.PARTIAL_COVERAGE);
+    assertThat(result.verdict().correct()).isTrue();
+    assertThat(result.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(result.verdict().matchedTerms()).containsExactlyInAnyOrder("evita", "lecturas", "sucias");
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
   // Una combinación que no es ni v1 ni v2 lleva sus valores en la versión.
   @Test
   void aMixedConfigurationSaysItsValuesInTheVersion() {
