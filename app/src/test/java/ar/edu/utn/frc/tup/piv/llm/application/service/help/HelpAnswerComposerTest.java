@@ -1,0 +1,85 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.help;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
+import java.util.List;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class HelpAnswerComposerTest {
+
+  private final HelpAnswerComposer composer = new HelpAnswerComposer();
+
+  private static HelpManualChunk block(HelpBlockType type, String text) {
+    return new HelpManualChunk(UUID.randomUUID(), UUID.randomUUID(), 1, type.ordinal(), text,
+        new HelpSectionRef(12, "Monitoreo", "12.2", "Configurar umbrales", type), null);
+  }
+
+  private final List<HelpManualChunk> blocks = List.of(
+      block(HelpBlockType.ERRORES, "Reversibilidad: editable."),
+      block(HelpBlockType.PROCEDIMIENTO, "1. Tocá «Nuevo umbral»."),
+      block(HelpBlockType.UBICACION, "Ruta de Navegación Exacta: Menú lateral."),
+      block(HelpBlockType.LOGICA, "Propósito y Concepto: Fija el rango.\nCondiciones Previas: Administrador."));
+
+  @Test
+  void completeAnswerShowsPurposeLocationAndSteps() {
+    String reply = composer.featureAnswer(blocks, null);
+
+    assertThat(reply).isEqualTo("Configurar umbrales (12.2)\n\n"
+        + "Cómo funciona:\nPropósito y Concepto: Fija el rango.\n\n"
+        + "Dónde encontrarlo:\nRuta de Navegación Exacta: Menú lateral.\n\n"
+        + "Paso a paso:\n1. Tocá «Nuevo umbral».\n\n"
+        + "Si querés, preguntame por los errores comunes, qué esperar al terminar o cómo deshacerlo.");
+  }
+
+  @Test
+  void stepsAnswerShowsLocationAndStepsWithoutThePurpose() {
+    String reply = composer.featureAnswer(blocks, HelpBlockType.PROCEDIMIENTO);
+
+    assertThat(reply).contains("Dónde encontrarlo:").contains("Paso a paso:").doesNotContain("Cómo funciona");
+  }
+
+  @Test
+  void singleBlockAnswerShowsOnlyThatBlock() {
+    String reply = composer.featureAnswer(blocks, HelpBlockType.ERRORES);
+
+    assertThat(reply).contains("Errores comunes, límites y reversibilidad:\nReversibilidad: editable.")
+        .doesNotContain("Paso a paso").endsWith("¿Querés ver otro apartado? Preguntame por los pasos, "
+            + "dónde se encuentra o los errores comunes.");
+  }
+
+  @Test
+  void missingRequestedBlockSaysSo() {
+    String reply = composer.featureAnswer(List.of(block(HelpBlockType.LOGICA, "Texto sin propósito.")),
+        HelpBlockType.RESULTADO);
+
+    assertThat(reply).contains("Este apartado no está detallado en el manual");
+  }
+
+  @Test
+  void disambiguationListsTheOptionsWithTheirGroup() {
+    String reply = composer.disambiguation(List.of(
+        new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"),
+        new HelpFeatureRef(12, "Monitoreo", "12.4", "Enviar alerta manual")));
+
+    assertThat(reply).contains("¿Cuál te interesa?")
+        .contains("- 12.2 Configurar umbrales (Monitoreo)").contains("- 12.4 Enviar alerta manual (Monitoreo)")
+        .contains("por ejemplo 12.2");
+  }
+
+  @Test
+  void indexesListGroupsAndFeatures() {
+    List<HelpFeatureRef> features = List.of(
+        new HelpFeatureRef(13, "Cursos", "13.1", "Crear un curso"),
+        new HelpFeatureRef(12, "Monitoreo", "12.1", "Consultar el Resumen"),
+        new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"));
+
+    assertThat(composer.groupsIndex(features)).contains("- 12. Monitoreo").contains("- 13. Cursos");
+    assertThat(composer.groupIndex(features.subList(1, 3))).contains("En «Monitoreo» (12) podés consultar:")
+        .contains("- 12.1 Consultar el Resumen").contains("- 12.2 Configurar umbrales");
+  }
+}

@@ -2451,6 +2451,160 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
+  /v1/help/manuals:
+    post:
+      tags: [Help]
+      summary: Sube y versiona un nuevo manual de ayuda en PDF
+      description: |
+        Sube un PDF para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN), extrae texto,
+        segmenta, genera embeddings por AI Gateway y activa atómicamente la nueva versión.
+        Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
+      operationId: uploadHelpManual
+      security: [{gatewayUser: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, audience]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Archivo PDF del manual de ayuda
+                audience:
+                  type: string
+                  enum: [STUDENT, PROFESSOR, GESTOR, ADMIN]
+      responses:
+        '201':
+          description: Manual indexado y activado exitosamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpManualResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+    get:
+      tags: [Help]
+      summary: Lista manuales de ayuda de la plataforma
+      description: |
+        Lista los manuales según audiencia y estado opcionales.
+        Requiere el permiso platform `llm.help-manual.read` (PLATFORM_SUPER_ADMIN).
+      operationId: listHelpManuals
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: audience
+          in: query
+          required: false
+          schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [INDEXING, ACTIVE, RETIRED, FAILED] }
+      responses:
+        '200':
+          description: Lista de manuales
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HelpManualResponse'
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /v1/help/manuals/{id}:
+    delete:
+      tags: [Help]
+      summary: Retira lógicamente un manual de ayuda
+      description: |
+        Pasa el estado del manual a RETIRED.
+        Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
+      operationId: retireHelpManual
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Manual retirado }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/manuals/{id}/file:
+    get:
+      tags: [Help]
+      summary: Vista previa del PDF original de un manual de ayuda
+      description: |
+        Devuelve el PDF cargado con `Content-Disposition: inline` para verlo en el navegador.
+        Requiere el permiso platform `llm.help-manual.read` (PLATFORM_SUPER_ADMIN).
+      operationId: previewHelpManual
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: PDF del manual
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/chat:
+    post:
+      tags: [Help]
+      summary: Turno de conversación con el asistente de ayuda de la plataforma
+      description: |
+        Envía un mensaje al chatbot de ayuda. Si no se provee sessionId, inicia una nueva sesión
+        con la audiencia determinada según los permisos efectivos del usuario.
+        Acepta cualquiera de los permisos `llm.help-{student,professor,gestor,admin}.read`.
+        La respuesta no la redacta un modelo: se arma con una plantilla fija y el texto del manual de la audiencia.
+      operationId: chatHelp
+      security: [{gatewayUser: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelpChatRequest'
+      responses:
+        '200':
+          description: Respuesta generada por el chatbot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpChatResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/chat/{sessionId}:
+    delete:
+      tags: [Help]
+      summary: Cierra la sesión de chat y borra su historial
+      description: |
+        Elimina la sesión especificada y sus mensajes.
+        Acepta cualquiera de los permisos `llm.help-*.read`.
+      operationId: closeHelpSession
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Sesión cerrada y eliminada }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
   /v1/courses/{courseCohortId}/generation-material/documents:
     get:
       tags: [Generation]
@@ -6208,6 +6362,36 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    HelpManualResponse:
+      type: object
+      required: [id, scope, audience, version, status, file_name, file_size_bytes, page_count, chunk_count, uploaded_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        scope: { type: string, enum: [PLATFORM, ORGANIZATION] }
+        organization_id: { type: string, format: uuid, nullable: true }
+        audience: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [INDEXING, ACTIVE, RETIRED, FAILED] }
+        file_name: { type: string }
+        file_size_bytes: { type: integer, format: int64 }
+        page_count: { type: integer }
+        chunk_count: { type: integer }
+        failure_reason: { type: string, nullable: true }
+        uploaded_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        activated_at: { type: string, format: date-time, nullable: true }
+    HelpChatRequest:
+      type: object
+      required: [message]
+      properties:
+        session_id: { type: string, format: uuid, nullable: true }
+        message: { type: string, maxLength: 2000 }
+    HelpChatResponse:
+      type: object
+      required: [session_id, reply]
+      properties:
+        session_id: { type: string, format: uuid }
+        reply: { type: string }
     CourseCreditFinance:
       "type": "object"
       "additionalProperties": false

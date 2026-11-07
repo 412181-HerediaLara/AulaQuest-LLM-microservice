@@ -7,6 +7,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
  * fallback keeps the previous access while {@code AUTHZ_MODE} is off.
  */
 public final class LegacyRoles {
+  /** Platform super administrator. */
+  public static final String PLATFORM_SUPER_ADMIN_ROLE = "PLATFORM_SUPER_ADMIN";
   /** Platform administrator. */
   public static final String ADMIN_ROLE = "ADMIN";
   /** Institutional manager. */

@@ -153,16 +153,17 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
   }
 
   /**
-   * Global {@code /admin/**} routes are platform resources: they do not need an
-   * organization,
-   * unless they address a course ({@code /admin/courses/{id}/...}), which is
-   * organization-owned.
+   * Global {@code /admin/**} and platform help manuals routes are
+   * platform resources: no organization needed, unless they address a
+   * course ({@code /admin/courses/{id}/...}), which is organization-owned.
    * @param path request URI
    * @return true when the route is a platform admin route
    */
   private boolean isPlatformRoute(String path) {
     String admin = privateApiPath + "/admin/";
-    return path.startsWith(admin) && !path.startsWith(admin + "courses/");
+    String helpManuals = privateApiPath + "/v1/help/manuals";
+    return (path.startsWith(admin) && !path.startsWith(admin + "courses/"))
+        || path.equals(helpManuals) || path.startsWith(helpManuals + "/");
   }
 
   private boolean isUuid(String value) {

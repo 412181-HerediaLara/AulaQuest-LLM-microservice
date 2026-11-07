@@ -53,6 +53,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialVersionState;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentActivationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.ConversationOwnershipException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.exception.AppealAlreadyExistsException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCaseNotFoundException;
@@ -170,6 +175,69 @@ public final class ApiExceptionHandler {
     ProblemDetail p =
         problem(HttpStatus.NOT_FOUND, exception.getMessage(), LlmErrorCode.LLM_CONVERSATION_NOT_FOUND, request);
     p.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
+    return p;
+  }
+
+  /**
+   * Manual o sesión de ayuda inexistente, ajena o de otra organización.
+   *
+   * @param exception excepción capturada
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 404
+   */
+  @ExceptionHandler({
+      HelpManualNotFoundException.class,
+      HelpChatSessionNotFoundException.class
+  })
+  ProblemDetail helpResourceNotFound(RuntimeException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), LlmErrorCode.NOT_FOUND, request);
+    p.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
+    return p;
+  }
+
+  /**
+   * Validación de formato o tamaño de PDF de manual de ayuda: 400 Bad Request.
+   *
+   * @param exception fallo de validación
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 400
+   */
+  @ExceptionHandler(HelpPdfValidationException.class)
+  ProblemDetail helpPdfValidation(HelpPdfValidationException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), LlmErrorCode.VALIDATION_ERROR, request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    return p;
+  }
+
+  /**
+   * Documento PDF sin texto digital extraíble: 422 Unprocessable Entity.
+   *
+   * @param exception fallo de extracción
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 422
+   */
+  @ExceptionHandler(HelpPdfExtractionException.class)
+  ProblemDetail helpPdfExtraction(HelpPdfExtractionException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(
+        HttpStatus.UNPROCESSABLE_ENTITY,
+        exception.getMessage(),
+        LlmErrorCode.LLM_RAG_INVALID_SOURCE_FILE,
+        request);
+    p.setProperty(PROP_ERROR, "unprocessable_file");
+    return p;
+  }
+
+  /**
+   * Usuario sin permisos para la ayuda: 403 Forbidden.
+   *
+   * @param exception fallo de autorización de audiencia
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 403
+   */
+  @ExceptionHandler(HelpAudienceForbiddenException.class)
+  ProblemDetail helpAudienceForbidden(HelpAudienceForbiddenException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.FORBIDDEN, exception.getMessage(), LlmErrorCode.FORBIDDEN, request);
+    p.setProperty(PROP_ERROR, "forbidden");
     return p;
   }
 
