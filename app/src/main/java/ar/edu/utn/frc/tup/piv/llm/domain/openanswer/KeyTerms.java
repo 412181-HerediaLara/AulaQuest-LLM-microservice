@@ -10,9 +10,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Elige los términos clave contra los que se mide una respuesta: las
- * palabras de contenido de la respuesta modelo, si la hay, más las más
- * repetidas de los fragmentos de referencia.
+ * Elige los términos clave contra los que se mide una respuesta: los de la
+ * respuesta modelo, si la hay, y los más repetidos del material, cada grupo
+ * con su tope según {@link KeyTermsRules}.
  */
 public final class KeyTerms {
 
@@ -44,15 +44,36 @@ public final class KeyTerms {
    * @return los términos clave normalizados */
   public static List<String> of(
       List<String> fragments, String referenceAnswer, String statement, int maxFragmentTerms) {
-    if (maxFragmentTerms < MIN_FRAGMENT_TERMS) {
-      throw new IllegalArgumentException(
-          "El material tiene que aportar al menos un término");
-    }
+    return of(fragments, referenceAnswer, statement, KeyTermsRules.legacy(maxFragmentTerms, true));
+  }
+
+  // Los de la respuesta modelo y después los del material, con el tope según
+  // haya o no respuesta modelo. Si sacar el enunciado deja la pregunta sin
+  // términos, se usan igual. `//` y no Javadoc: PMD CommentSize.
+  /** @param fragments textos de los fragmentos de referencia
+   * @param referenceAnswer respuesta modelo, posiblemente null
+   * @param statement enunciado de la pregunta, posiblemente null
+   * @param rules topes y reglas
+   * @return los términos clave normalizados */
+  public static List<String> of(
+      List<String> fragments, String referenceAnswer, String statement, KeyTermsRules rules) {
+    Set<String> excluded = rules.excludeStatementTerms()
+        ? Set.copyOf(AnswerTerms.contentWords(statement)) : Set.of();
     List<String> reference = referenceAnswer == null ? List.of() : List.of(referenceAnswer);
-    Set<String> terms = new LinkedHashSet<>(mostFrequent(reference, MAX_REFERENCE_TERMS));
-    Set<String> fromMaterial = new LinkedHashSet<>(statementTerms(statement, fragments));
-    fromMaterial.addAll(mostFrequent(fragments, maxFragmentTerms));
-    terms.addAll(fromMaterial.stream().limit(maxFragmentTerms).toList());
+    List<String> fromReference = mostFrequent(reference, MAX_REFERENCE_TERMS, excluded);
+    int materialLimit = fromReference.isEmpty()
+        ? rules.maxFragmentTerms() : rules.materialTermsWithReference();
+    Set<String> terms = new LinkedHashSet<>(fromReference);
+    Set<String> fromMaterial = new LinkedHashSet<>();
+    if (rules.statementTermsFirst() && excluded.isEmpty()) {
+      fromMaterial.addAll(statementTerms(statement, fragments));
+    }
+    fromMaterial.addAll(mostFrequent(fragments, materialLimit, excluded));
+    terms.addAll(fromMaterial.stream().limit(materialLimit).toList());
+    if (terms.isEmpty() && !excluded.isEmpty()) {
+      return of(fragments, referenceAnswer, statement, new KeyTermsRules(rules.maxFragmentTerms(),
+          rules.materialTermsWithReference(), rules.statementTermsFirst(), false));
+    }
     return List.copyOf(terms);
   }
 
@@ -73,11 +94,15 @@ public final class KeyTerms {
   }
 
   // A igual frecuencia gana la que aparece primero: el orden es estable.
-  private static List<String> mostFrequent(List<String> fragments, int limit) {
+  // Las excluidas no ocupan lugar: el tope se cuenta sobre las que quedan.
+  private static List<String> mostFrequent(
+      List<String> fragments, int limit, Set<String> excluded) {
     Map<String, Integer> counts = new LinkedHashMap<>();
     for (String fragment : fragments) {
       for (String word : AnswerTerms.contentWords(fragment)) {
-        counts.merge(word, 1, Integer::sum);
+        if (!excluded.contains(word)) {
+          counts.merge(word, 1, Integer::sum);
+        }
       }
     }
     List<Map.Entry<String, Integer>> ranked = new ArrayList<>(counts.entrySet());

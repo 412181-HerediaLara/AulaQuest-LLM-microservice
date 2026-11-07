@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -104,9 +105,11 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.review_reason").value("FULL_COVERAGE"))
         .andExpect(jsonPath("$.correction_path").value("NO_AI"))
         .andExpect(jsonPath("$.reference_kind").value("GENERATOR_SOURCE"))
-        .andExpect(jsonPath("$.matched_terms", hasItem("aislamiento")))
+        // Registro 2026-11-06: las palabras del enunciado ("aislamiento") no cuentan como términos.
+        .andExpect(jsonPath("$.matched_terms", hasItem("transaccion")))
+        .andExpect(jsonPath("$.matched_terms", not(hasItem("aislamiento"))))
         .andExpect(jsonPath("$.suspect_answer").value(false))
-        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"))
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v2"))
         .andExpect(jsonPath("$.ai_outcome").value("NOT_APPLIED"))
         .andExpect(jsonPath("$.score").doesNotExist())
         .andExpect(jsonPath("$.justification").doesNotExist())
