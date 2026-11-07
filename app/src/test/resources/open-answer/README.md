@@ -7,6 +7,9 @@ ver [`docs/registro/2026-10-24-g03-t2-set-sintetico.md`](../../../../../docs/reg
 **Todo es sintético**, escrito por el equipo sobre el material de ejemplo del curso (Estructuras de datos,
 `SampleCourseMaterial`). Ningún texto sale de alumnos reales ni de un dataset de terceros.
 
+El camino sin IA tiene además su propio acervo, en tres idiomas y con línea de base: ver
+[`lexical/README.md`](lexical/README.md).
+
 | Archivo | Contenido | Para qué |
 |---|---|---|
 | `questions.json` | 10 preguntas con su rúbrica, el material de referencia y la respuesta modelo | Lo que recibe el corrector |
