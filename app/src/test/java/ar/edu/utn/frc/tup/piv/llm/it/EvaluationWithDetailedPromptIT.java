@@ -22,7 +22,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** La evaluación real usa el prompt detallado aprobado de la versión publicada
- * (V172) y lo persiste en el prompt efectivo, con su hash; sin él, no cambia. */
+ * (V172) o, sin él, el del docente, como la calibración; lo persiste en el
+ * prompt efectivo con su hash. Sin ninguno, no cambia. */
 @TestPropertySource(properties = {
     "llm.evaluation.detailed-prompt.enabled=true",
     "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
@@ -67,7 +68,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aVersionWithoutApprovedPromptKeepsTheSystemPromptAsToday() {
+  void aVersionWithoutApprovedPromptIsGradedWithTheTeacherPromptLikeCalibration() {
     UUID course = UUID.randomUUID();
     ownCourse(course);
     UUID version = draftRubric(course);
@@ -75,20 +76,38 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
 
     Map<String, Object> stored = evaluate(version, course);
 
-    // El user_prompt crudo no entra: producción nunca lo usó.
+    // Sin prompt aprobado entra el del docente, como en la calibración.
     assertThat((String) stored.get("effective_prompt"))
-        .doesNotContain("INSTRUCCIONES DOCENTE", "prompt crudo")
+        .contains("\nINSTRUCCIONES DOCENTE:\nprompt crudo\n")
+        .contains("\"justification\"");
+  }
+
+  @Test
+  void aVersionWithoutAnyTeacherPromptKeepsTheSystemPromptAsToday() {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    UUID version = draftRubric(course, "");
+    jdbc.update("update llm.rubric_version_v2 set state = 'PUBLISHED', published_at = now() where id = ?", version);
+
+    Map<String, Object> stored = evaluate(version, course);
+
+    assertThat((String) stored.get("effective_prompt"))
+        .doesNotContain("INSTRUCCIONES DOCENTE")
         .contains("\"justification\"");
   }
 
   private UUID draftRubric(UUID course) {
+    return draftRubric(course, "prompt crudo");
+  }
+
+  private UUID draftRubric(UUID course, String userPrompt) {
     UUID family = UUID.randomUUID();
     UUID version = UUID.randomUUID();
     jdbc.update("insert into llm.rubric_families (id, scope, course_id, next_version, created_by_user_id)"
         + " values (?, 'COURSE', ?, 2, ?)", family, course, TEACHER);
     jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,"
-        + " created_by_user_id) values (?, ?, 1, 'Rúbrica', 'MODULAR_CUSTOM', 'prompt crudo', ?)",
-        version, family, TEACHER);
+        + " created_by_user_id) values (?, ?, 1, 'Rúbrica', 'MODULAR_CUSTOM', ?, ?)",
+        version, family, userPrompt, TEACHER);
     jdbc.update("insert into llm.rubric_custom_dimensions (rubric_version_id, dimension_key, label, criterion,"
         + " weight, anchors) values (?, 'design', 'Diseño', 'criterio de diseño', 60, '{}'::jsonb),"
         + " (?, 'tests', 'Testing', 'criterio de testing', 40, '{}'::jsonb)", version, version);

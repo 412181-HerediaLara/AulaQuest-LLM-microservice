@@ -198,24 +198,27 @@ public class CalibrationRunController {
     if (courseAiGuard != null) {
       courseAiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);
     }
+    // El modelo elegido manda; sin elección, el evaluador del curso y luego el
+    // destino global, como antes.
     UUID target =
-        courseEvaluator(courseId)
+        CalibrationCandidateChoice.of(deployments, request.deploymentId())
+            .or(() -> courseEvaluator(courseId))
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
                     new CalibrationConflictException("CALIBRATION_MODEL_NOT_SELECTED",
                         "El administrador debe seleccionar un modelo candidato para calibrar"));
-    return ResponseEntity.accepted()
-        .body(
-            toRunResponse(
-                service.enqueue(
-                    new CalibrationRunService.EnqueueRequest(
-                        courseId,
-                        request.rubricVersionId(),
-                        request.goldenSetVersionId(),
-                        target,
-                        idempotencyKey,
-                        actor))));
+    var run =
+        service.enqueue(
+            new CalibrationRunService.EnqueueRequest(
+                courseId,
+                request.rubricVersionId(),
+                request.goldenSetVersionId(),
+                target,
+                idempotencyKey,
+                actor));
+    CalibrationCandidateChoice.requireSameModel(request.deploymentId(), run.modelDeploymentId());
+    return ResponseEntity.accepted().body(toRunResponse(run));
   }
 
   /** Rejects cancellation without changing the current run state.
@@ -337,12 +340,20 @@ public class CalibrationRunController {
     return groups.stream().map(CalibrationRunController::toStabilityGroupResponse).toList();
   }
 
-  /** The candidate deployment is server-selected; callers cannot override it.
-   * @param rubricVersionId versión de rúbrica a calibrar.
-   * @param goldenSetVersionId versión del golden set a calibrar. */
+  /** @param rubricVersionId versión de rúbrica a calibrar.
+   * @param goldenSetVersionId versión del golden set a calibrar.
+   * @param deploymentId candidato elegido; null usa el que rige por defecto. */
   public record Request(
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
-      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId) { }
+      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
+      @JsonProperty("deployment_id") UUID deploymentId) {
+
+    /** @param rubricParam versión de rúbrica a calibrar.
+     * @param goldenSetParam versión del golden set a calibrar. */
+    public Request(UUID rubricParam, UUID goldenSetParam) {
+      this(rubricParam, goldenSetParam, null);
+    }
+  }
 
   /**
    * @param items corridas del curso.

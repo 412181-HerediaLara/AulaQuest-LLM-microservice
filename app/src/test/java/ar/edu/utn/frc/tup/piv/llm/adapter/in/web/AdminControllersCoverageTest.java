@@ -293,7 +293,7 @@ class AdminControllersCoverageTest {
     when(runs.createPlatform(any(CalibrationRunRepository.CalibrationTarget.class), any(UUID.class), any(UUID.class)))
         .thenReturn(run());
 
-    var response = controller.create(UUID.randomUUID());
+    var response = controller.create(UUID.randomUUID(), null);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
   }
@@ -306,7 +306,7 @@ class AdminControllersCoverageTest {
             runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.profile()).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID(), null))
         .isInstanceOfSatisfying(
             CodedException.class,
             e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
@@ -322,7 +322,7 @@ class AdminControllersCoverageTest {
         .thenReturn(Optional.of(new Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID(), null))
         .isInstanceOfSatisfying(
             CodedException.class,
             e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CALIBRATION_TARGET_NOT_SELECTED:409"))

@@ -5,10 +5,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Prompt detallado que aprobó el docente, para la evaluación real: la misma
- * sección que usa la calibración. Sin puerto (flag apagado) no lee nada. */
+/** Instrucciones docentes para la evaluación real: la misma sección que usa
+ * la calibración. Sin puerto no lee nada. */
 final class EvaluatorTeacherPrompt {
-  /** Prompt aprobado por versión de rúbrica; null con el flag apagado. */
+  /** Instrucciones por versión de rúbrica; null no agrega nada. */
   private final ApprovedEvaluatorPromptPort prompts;
 
   /** @param promptsParam prompt aprobado por versión; null no lo agrega */

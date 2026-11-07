@@ -44,6 +44,12 @@ public class RubricVersionRepository
   private static final String STATE_DRAFT = "DRAFT";
   /** Clase de rúbrica modular/custom. */
   private static final String KIND_MODULAR_CUSTOM = "MODULAR_CUSTOM";
+  /** Instrucciones docentes (prompt crudo y prompt detallado aprobado, V172)
+   * que la versión siguiente hereda de la publicada: sin copiarlas, el
+   * evaluador perdía lo que escribió el docente al crear la nueva versión. */
+  private static final String TEACHER_PROMPT_COLUMNS = "user_prompt, detailed_prompt,"
+      + " detailed_prompt_origin, detailed_prompt_generator_version,"
+      + " detailed_prompt_approved_by, detailed_prompt_approved_at";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -375,13 +381,15 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
     var source = find(courseId, publishedVersionId).orElseThrow();
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, name, based_on_version_id,"
-            + " created_by_user_id) values (?, ?, ?, ?, ?, ?)",
+            + " created_by_user_id, " + TEACHER_PROMPT_COLUMNS + ") select ?, ?, ?, ?, ?, ?, "
+            + TEACHER_PROMPT_COLUMNS + " from llm.rubric_version_v2 where id = ?",
         newVersionId,
         family.id(),
         family.version(),
         source.name(),
         publishedVersionId,
-        actorId);
+        actorId,
+        publishedVersionId);
     jdbc.update(
         """
 insert into llm.rubric_dimension_v2 (rubric_version_id, dimension_key, label, criterion, anchors, weight)
@@ -799,17 +807,18 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
     // Crear la nueva versión
     jdbc.update(
         """
-insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,
-    baseline_version_id, based_on_version_id, created_by_user_id)
-values (?, ?, ?, ?, 'MODULAR_CUSTOM', '', ?, ?, ?)
-""",
+insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind,
+    baseline_version_id, based_on_version_id, created_by_user_id, %1$s)
+select ?, ?, ?, ?, 'MODULAR_CUSTOM', ?, ?, ?, %1$s from llm.rubric_version_v2 where id = ?
+""".formatted(TEACHER_PROMPT_COLUMNS),
         newVersionId,
         familyId,
         nextVersion,
         published.get().name(),
         baseline,
         publishedVersionId,
-        actorId);
+        actorId,
+        publishedVersionId);
 
     // Copiar las dimensiones custom de la versión publicada
     jdbc.update(
@@ -1043,9 +1052,11 @@ from llm.rubric_version_v2 v where v.id = ?
     jdbc.update(
         """
         insert into llm.rubric_version_v2
-          (id, family_id, version_no, name, rubric_kind, user_prompt, based_on_version_id, created_by_user_id)
-        values (?, ?, ?, (select name from llm.rubric_families where id = ?), 'MODULAR_CUSTOM', '', ?, ?)
-        """, nextId, pack.familyId(), next, pack.familyId(), versionId, actorId);
+          (id, family_id, version_no, name, rubric_kind, based_on_version_id, created_by_user_id, %1$s)
+        select ?, ?, ?, (select name from llm.rubric_families where id = ?), 'MODULAR_CUSTOM', ?, ?, %1$s
+        from llm.rubric_version_v2 where id = ?
+        """.formatted(TEACHER_PROMPT_COLUMNS),
+        nextId, pack.familyId(), next, pack.familyId(), versionId, actorId, versionId);
     jdbc.update(
         """
         insert into llm.rubric_custom_dimensions

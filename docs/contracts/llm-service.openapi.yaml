@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.54.0
+  version: 4.55.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.55.0 (aditivo)
+
+    El lanzamiento de una calibración acepta el modelo elegido: `deployment_id` opcional en el cuerpo de `POST /courses/{courseId}/calibrations` y en un cuerpo opcional nuevo de `POST /admin/institutional-calibration/runs`. Tiene que ser un candidato vigente (si no, 422 con `deployment_id` en `errors`). Sin él rige lo de antes: el evaluador del curso y luego el destino global (docente), o el destino global (admin). Elegir un modelo no cambia el destino global ni el evaluador del curso. Repetir una `Idempotency-Key` ya usada con otro `deployment_id` responde 409 `LLM_IDEMPOTENCY_KEY_REUSED` y no crea nada; sin `deployment_id` se repite como antes. La calibración con rúbrica estándar manda al modelo las instrucciones docentes de la versión (prompt detallado aprobado o, si no hay, el prompt del docente), como ya hacía la modular, y la corrección del intento usa esas mismas instrucciones; la versión siguiente de una rúbrica las hereda. Sin cambios de eventos ni migraciones.
 
     ## Cambios de la 4.54.0 (aditivo)
 
@@ -2046,10 +2050,12 @@ paths:
         - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
       responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
-      summary: Start an institutional calibration with the server-selected target
+      summary: Start an institutional calibration with the chosen candidate or the server-selected target
+      description: Sin cuerpo (o sin `deployment_id`) calibra con el destino global. Con `deployment_id` calibra con ese candidato sin cambiar el destino global; un modelo que no es candidato da 422.
       operationId: createInstitutionalCalibrationRun
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {deployment_id: {type: string, format: uuid}}}}}}
       responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/runs/{runId}:
     get:
@@ -6106,7 +6112,7 @@ components:
     GoldenSetInput: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}, copy_from_base_version_id: {type: string, format: uuid}}}}}}
     GoldenSetCaseInput: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetCaseInput'}}}}
     ImportInput: {required: true, content: {application/json: {schema: {type: object, required: [golden_set_version_id, format, rows], properties: {golden_set_version_id: {type: string, format: uuid}, format: {type: string, enum: [JSON, CSV], description: 'Formato de origen informado por el cliente'}, rows: {type: array, minItems: 1, items: {$ref: '#/components/schemas/GoldenSetCaseInput'}}}}}}}
-    CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}}}}}}
+    CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, deployment_id: {type: string, format: uuid, description: "Candidato con el que calibrar (uno de GET /courses/{courseId}/calibration-models). Sin él rige el evaluador del curso y luego el destino global. Un modelo que no es candidato da 422."}}}}}}
     ActivationInput: {required: true, content: {application/json: {schema: {type: object, required: [preview_token, challenge_ids], properties: {preview_token: {type: string}, challenge_ids: {type: array, items: {type: string, format: uuid}}}}}}}
   responses:
     AiDisabled:
