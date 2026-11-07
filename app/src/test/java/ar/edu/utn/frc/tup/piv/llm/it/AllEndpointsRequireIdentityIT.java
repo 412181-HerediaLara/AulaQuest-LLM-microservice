@@ -93,8 +93,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 2 rutas de la key personal en más funciones: POST /courses/{courseId}/personal-keys/{function}/probe
   //   y GET /me/ai-consumption/credentials.
   // - 4 rutas del retiro de gobierno de calibración (2026-10-25): GET /admin/audit-events,
-  // + 6 rutas del asistente de ayuda (/help/manuals GET/POST/DELETE, GET /{id}/file y /help/chat POST/DELETE).
   //   GET y PUT /admin/calibration-verification-policy y PUT /admin/calibration-limits.
+  // + 6 rutas del asistente de ayuda (/help/manuals GET/POST/DELETE, GET /{id}/file y /help/chat POST/DELETE).
   // + 2 rutas de administración de Créditos: bolsa distribuible y recarga incremental masiva.
   // + 4 rutas netas: casos de prueba nuevos del admin y modelos de calibración del curso.
   // 333: inventario de controladores de producción. El descubrimiento filtra
