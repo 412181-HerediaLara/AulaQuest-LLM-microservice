@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai.economy;
 
-/** Modelos de la API oficial de Groq con ventana de contexto certificada para reserva. */
+/**
+ * Modelos de la API oficial de Groq con ventana de contexto
+ * certificada para reserva.
+ */
 public enum GroqContextModel {
   /** GPT-OSS de 120B parámetros. */
   GPT_OSS_120B("openai/gpt-oss-120b", 131072),
