@@ -13,12 +13,17 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMutationDenialReason;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -60,7 +65,7 @@ class CourseAuthorizationTest {
               assertThat(exception.getMessage())
                   .isEqualTo("El actor no tiene permisos de escritura en este curso");
               assertThat(exception.params()).containsEntry("courseId", COURSE.toString());
-              assertThat(exception.params()).containsEntry("reason", "SOLO_LECTURA_SIN_ESCRITURA");
+              assertThat(exception.params()).containsEntry("reason", "READ_ONLY_NO_WRITE");
             });
   }
 
@@ -74,7 +79,7 @@ class CourseAuthorizationTest {
             CodedException.class,
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.params()).containsEntry("reason", "SOLO_LECTURA_SIN_ESCRITURA");
+              assertThat(exception.params()).containsEntry("reason", "READ_ONLY_NO_WRITE");
             });
   }
 
@@ -88,7 +93,7 @@ class CourseAuthorizationTest {
             CodedException.class,
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.params()).containsEntry("reason", "ROL_NO_AUTORIZADO");
+              assertThat(exception.params()).containsEntry("reason", "ROLE_NOT_AUTHORIZED");
             });
   }
 
@@ -102,7 +107,7 @@ class CourseAuthorizationTest {
             CodedException.class,
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.params()).containsEntry("reason", "SIN_ROL_EN_COHORTE");
+              assertThat(exception.params()).containsEntry("reason", "NO_COHORT_ROLE");
             });
   }
 
@@ -116,7 +121,7 @@ class CourseAuthorizationTest {
             CodedException.class,
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.params()).containsEntry("reason", "SIN_ROL_EN_COHORTE");
+              assertThat(exception.params()).containsEntry("reason", "NO_COHORT_ROLE");
             });
   }
 
@@ -130,7 +135,7 @@ class CourseAuthorizationTest {
             CodedException.class,
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.params()).containsEntry("reason", "ESTADO_COHORTE_NO_ACTIVA");
+              assertThat(exception.params()).containsEntry("reason", "COHORT_NOT_ACTIVE");
             });
   }
 
@@ -143,7 +148,7 @@ class CourseAuthorizationTest {
         .isInstanceOfSatisfying(
             CodedException.class,
             exception ->
-                assertThat(exception.params()).containsEntry("reason", "ESTADO_COHORTE_NO_ACTIVA"));
+                assertThat(exception.params()).containsEntry("reason", "COHORT_NOT_ACTIVE"));
   }
 
   @Test
@@ -167,7 +172,7 @@ class CourseAuthorizationTest {
             CodedException.class,
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.params()).containsEntry("reason", "SIN_PERMISO_LECTURA");
+              assertThat(exception.params()).containsEntry("reason", "NO_READ_PERMISSION");
             });
   }
 
@@ -180,7 +185,7 @@ class CourseAuthorizationTest {
             CodedException.class,
             exception -> {
               assertThat(LlmErrorCode.statusOf(exception)).isEqualTo(HttpStatus.FORBIDDEN);
-              assertThat(exception.params()).containsEntry("reason", "SIN_ROL_EN_COHORTE");
+              assertThat(exception.params()).containsEntry("reason", "NO_COHORT_ROLE");
             });
   }
 
@@ -213,5 +218,56 @@ class CourseAuthorizationTest {
     assertThatCode(() -> adminAuth.requireCourseMutation(COURSE, adminActor))
         .doesNotThrowAnyException();
     verifyNoInteractions(memberships);
+  }
+
+  /** Fija los cinco literales de cable de {@code params.reason}; renombrar
+   *  cualquiera de ellos cambia el contrato público silenciosamente. */
+  @Test
+  void courseMutationDenialReasonFijaLosCincoLiteralesDeCable() {
+    CourseMutationDenialReason[] valores = CourseMutationDenialReason.values();
+    assertThat(valores)
+        .containsExactly(
+            CourseMutationDenialReason.NO_COHORT_ROLE,
+            CourseMutationDenialReason.COHORT_NOT_ACTIVE,
+            CourseMutationDenialReason.NO_READ_PERMISSION,
+            CourseMutationDenialReason.READ_ONLY_NO_WRITE,
+            CourseMutationDenialReason.ROLE_NOT_AUTHORIZED);
+    assertThat(valores).extracting(Enum::name)
+        .containsExactly(
+            "NO_COHORT_ROLE",
+            "COHORT_NOT_ACTIVE",
+            "NO_READ_PERMISSION",
+            "READ_ONLY_NO_WRITE",
+            "ROLE_NOT_AUTHORIZED");
+  }
+
+  @ParameterizedTest
+  @MethodSource("mutationDenialCases")
+  void mutationDenialCubreCadaCombinacion(
+      String role, String status, Boolean canRead, Boolean canWrite,
+      CourseMutationDenialReason expectedReason) {
+    Membership membership = new Membership(role, status, canRead, canWrite);
+    Optional<CourseMutationDenialReason> result = membership.mutationDenial();
+    if (expectedReason == null) {
+      assertThat(result).isEmpty();
+    } else {
+      assertThat(result).contains(expectedReason);
+    }
+  }
+
+  static java.util.stream.Stream<Arguments> mutationDenialCases() {
+    return java.util.stream.Stream.of(
+        Arguments.of(null, "ACTIVE", true, true, CourseMutationDenialReason.NO_COHORT_ROLE),
+        Arguments.of("   ", "ACTIVE", true, true, CourseMutationDenialReason.NO_COHORT_ROLE),
+        Arguments.of("PROFESSOR", "ARCHIVED", true, true, CourseMutationDenialReason.COHORT_NOT_ACTIVE),
+        Arguments.of("STUDENT", "ACTIVE", true, true, CourseMutationDenialReason.ROLE_NOT_AUTHORIZED),
+        Arguments.of("PROFESSOR", "ACTIVE", false, true, CourseMutationDenialReason.NO_READ_PERMISSION),
+        Arguments.of("PROFESSOR", "ACTIVE", true, false, CourseMutationDenialReason.READ_ONLY_NO_WRITE),
+        Arguments.of("PROFESSOR", "ACTIVE", true, null, CourseMutationDenialReason.READ_ONLY_NO_WRITE),
+        Arguments.of("PROFESSOR", "DRAFT", true, true, null),
+        Arguments.of("TEACHER", "ACTIVE", true, true, null),
+        Arguments.of("DOCENTE", "ACTIVO", true, true, null),
+        Arguments.of("GESTOR", "ACTIVE", true, true, null)
+    );
   }
 }

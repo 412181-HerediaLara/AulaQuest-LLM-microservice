@@ -178,7 +178,7 @@ public class CourseAuthorization implements CourseResourceAuthorizationPort {
     }
   }
 
-  private static Map<String, Object> courseParams(UUID courseId) {
+  static Map<String, Object> courseParams(UUID courseId) {
     return courseId == null ? Map.of() : Map.of("courseId", courseId.toString());
   }
 

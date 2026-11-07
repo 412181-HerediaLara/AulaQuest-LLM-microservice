@@ -71,22 +71,22 @@ public interface CourseMembershipPort {
      */
     public Optional<CourseMutationDenialReason> mutationDenial() {
       if (role == null || role.isBlank()) {
-        return Optional.of(CourseMutationDenialReason.SIN_ROL_EN_COHORTE);
+        return Optional.of(CourseMutationDenialReason.NO_COHORT_ROLE);
       }
       if (!ActiveStatus.forTeacher(status)) {
-        return Optional.of(CourseMutationDenialReason.ESTADO_COHORTE_NO_ACTIVA);
+        return Optional.of(CourseMutationDenialReason.COHORT_NOT_ACTIVE);
       }
       String normalized = role.trim().toUpperCase(java.util.Locale.ROOT);
       boolean writer = "TEACHER".equals(normalized) || "DOCENTE".equals(normalized)
           || "PROFESSOR".equals(normalized) || "GESTOR".equals(normalized);
       if (!writer) {
-        return Optional.of(CourseMutationDenialReason.ROL_NO_AUTORIZADO);
+        return Optional.of(CourseMutationDenialReason.ROLE_NOT_AUTHORIZED);
       }
       if (Boolean.FALSE.equals(canRead)) {
-        return Optional.of(CourseMutationDenialReason.SIN_PERMISO_LECTURA);
+        return Optional.of(CourseMutationDenialReason.NO_READ_PERMISSION);
       }
       if (!Boolean.TRUE.equals(canWrite)) {
-        return Optional.of(CourseMutationDenialReason.SOLO_LECTURA_SIN_ESCRITURA);
+        return Optional.of(CourseMutationDenialReason.READ_ONLY_NO_WRITE);
       }
       return Optional.empty();
     }

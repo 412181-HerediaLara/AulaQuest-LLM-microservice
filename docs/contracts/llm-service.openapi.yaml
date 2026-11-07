@@ -6148,7 +6148,8 @@ components:
       description: 'Too many connection tests in the last minute for this user (HU 10087). Retry-After says how many seconds to wait; the problem carries error=rate_limited and retry_after.'
       headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
       content: {application/problem+json: {schema: {type: object}}}
-    Problem: {description: 'RFC 9457 Problem Details con las extensiones comunes: `code` (identificador estable), `params` (datos variables, puede ser `{}`), `errors` (lista de errores de validacion, `[]` si no aplica) y `timestamp` (ISO-8601 UTC). En las 403 de mutación sobre un curso cuya membresía respondió Cursos, `params.reason` (opcional, aditivo) explica el rechazo: `SIN_ROL_EN_COHORTE`, `ESTADO_COHORTE_NO_ACTIVA`, `SIN_PERMISO_LECTURA`, `SOLO_LECTURA_SIN_ESCRITURA` o `ROL_NO_AUTORIZADO`; las demás 403 no lo incluyen.'}
+    Problem: {description: 'RFC 9457 Problem Details con las extensiones comunes: `code` (identificador estable), `params` (datos variables, puede ser `{}`), `errors` (lista de errores de validacion, `[]` si no aplica) y `timestamp` (ISO-8601 UTC). En las 403 de mutación sobre un curso cuya membresía respondió Cursos, `params.reason` (opcional, aditivo) explica el rechazo: `NO_COHORT_ROLE`, `COHORT_NOT_ACTIVE`, `NO_READ_PERMISSION`, `READ_ONLY_NO_WRITE` o `ROLE_NOT_AUTHORIZED`; las demás 403 no lo incluyen.'
+      , content: {application/problem+json: {schema: {$ref: '#/components/schemas/CourseMutationForbiddenProblem'}, examples: {courseMutationForbidden: {summary: 403 por membresía sin permiso de escritura, value: {type: 'about:blank', title: Prohibido, status: 403, detail: El actor no tiene permiso para modificar el curso., code: FORBIDDEN, params: {reason: READ_ONLY_NO_WRITE}, errors: [], timestamp: '2026-11-07T12:00:00Z'}}}}}}
     RubricAuthoringBlocked: {description: 'Problem `EVALUATION_AUTHORING_BLOCKED` con `retry_after` (segundos) y `blocked_until` (ISO-8601)', headers: {Retry-After: {schema: {type: integer}}}}
     ModelNotRegistrable:
       description: 'Invalid request, or a model the provider does not offer (fixed list of Groq, OpenRouter, Gemini and official OpenAI, which only offers omni-moderation-latest and registers no embeddings) or the server does not enable (llm.providers.discovery.allowed-models): code=VALIDATION_ERROR, error=validation_error, field=model_id. Nothing is saved.'
@@ -6208,6 +6209,25 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    CourseMutationForbiddenProblem:
+      type: object
+      description: 'Problem Details de la 403 de mutación sobre un curso. `params.reason` solo aparece cuando Cursos respondió la membresía y esta no habilita la mutación.'
+      properties:
+        type: {type: string}
+        title: {type: string}
+        status: {type: integer, enum: [403]}
+        detail: {type: string}
+        code: {type: string, enum: [FORBIDDEN]}
+        params:
+          type: object
+          additionalProperties: true
+          properties:
+            reason:
+              type: string
+              description: 'NO_COHORT_ROLE: sin rol en la cohorte. COHORT_NOT_ACTIVE: cohorte fuera de ACTIVE/ACTIVO/DRAFT. NO_READ_PERMISSION: can_read=false. READ_ONLY_NO_WRITE: can_write=false o null. ROLE_NOT_AUTHORIZED: rol sin permiso de mutación.'
+              enum: [NO_COHORT_ROLE, COHORT_NOT_ACTIVE, NO_READ_PERMISSION, READ_ONLY_NO_WRITE, ROLE_NOT_AUTHORIZED]
+        errors: {type: array, items: {type: object}}
+        timestamp: {type: string, format: date-time}
     CourseCreditFinance:
       "type": "object"
       "additionalProperties": false

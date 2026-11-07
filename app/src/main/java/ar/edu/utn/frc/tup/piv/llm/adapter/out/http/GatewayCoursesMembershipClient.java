@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Organiz
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -174,7 +175,7 @@ public class GatewayCoursesMembershipClient implements CourseMembershipPort {
       JsonNode node = MAPPER.readTree(body);
       JsonNode title = node.get("title");
       return title == null || title.isNull() ? null : sanitizeTitle(title.asText());
-    } catch (Exception exception) {
+    } catch (JsonProcessingException exception) {
       return null;
     }
   }

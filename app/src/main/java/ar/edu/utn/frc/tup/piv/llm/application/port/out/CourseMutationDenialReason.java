@@ -7,13 +7,13 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
  */
 public enum CourseMutationDenialReason {
   /** El actor no posee rol registrado en la cohorte (o la membresía es nula). */
-  SIN_ROL_EN_COHORTE,
+  NO_COHORT_ROLE,
   /** La cohorte no está en estado activo o borrador (ACTIVE, ACTIVO o DRAFT). */
-  ESTADO_COHORTE_NO_ACTIVA,
+  COHORT_NOT_ACTIVE,
   /** Courses informa explícitamente can_read = false. */
-  SIN_PERMISO_LECTURA,
+  NO_READ_PERMISSION,
   /** Rol docente pero Courses restringe la mutación (can_write = false o null). */
-  SOLO_LECTURA_SIN_ESCRITURA,
+  READ_ONLY_NO_WRITE,
   /** El rol del actor no pertenece a los roles con permiso de mutación. */
-  ROL_NO_AUTORIZADO
+  ROLE_NOT_AUTHORIZED
 }

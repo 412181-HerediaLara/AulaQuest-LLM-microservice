@@ -79,11 +79,11 @@ En endpoints de mutación sobre cursos/cohortes (`/api/llm/...`), cuando el acto
 
 | `params.reason` | Diagnóstico del rechazo |
 |---|---|
-| `SIN_ROL_EN_COHORTE` | El actor no posee rol registrado en la cohorte dentro de Courses (o la membresía es nula/vacía). |
-| `ESTADO_COHORTE_NO_ACTIVA` | La cohorte no está en estado activo o borrador (`ACTIVE`, `ACTIVO` o `DRAFT`). |
-| `SIN_PERMISO_LECTURA` | Courses informa explícitamente `can_read = false`. |
-| `SOLO_LECTURA_SIN_ESCRITURA` | El usuario posee rol docente pero Courses restringe la mutación con `can_write = false` (o `null`). |
-| `ROL_NO_AUTORIZADO` | El rol del actor no pertenece a los roles con permiso de mutación (`TEACHER`, `DOCENTE`, `PROFESSOR`, `GESTOR`). |
+| `NO_COHORT_ROLE` | El actor no posee rol registrado en la cohorte dentro de Courses (o la membresía es nula/vacía). |
+| `COHORT_NOT_ACTIVE` | La cohorte no está en estado activo o borrador (`ACTIVE`, `ACTIVO` o `DRAFT`). |
+| `NO_READ_PERMISSION` | Courses informa explícitamente `can_read = false`. |
+| `READ_ONLY_NO_WRITE` | El usuario posee rol docente pero Courses restringe la mutación con `can_write = false` (o `null`). |
+| `ROLE_NOT_AUTHORIZED` | El rol del actor no pertenece a los roles con permiso de mutación (`TEACHER`, `DOCENTE`, `PROFESSOR`, `GESTOR`). |
 
 `params.reason` solo está presente cuando Courses respondió la membresía y esta no habilita la mutación. Las 403 previas a esa consulta (curso, actor o usuario delegado ausentes) y la 403 "El actor no pertenece a la cohorte" (Courses respondió un 4xx no transitorio) no lo incluyen. En esta última el código HTTP devuelto por Courses no se expone en la respuesta, para no revelar si la cohorte existe: queda solo en el log interno.
 

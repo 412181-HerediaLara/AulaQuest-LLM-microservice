@@ -51,13 +51,14 @@ final class CourseMutationDiagnostic {
    */
   static CourseMutationDenialReason diagnosticar(CourseMembershipPort.Membership membership) {
     if (membership == null) {
-      return CourseMutationDenialReason.SIN_ROL_EN_COHORTE;
+      return CourseMutationDenialReason.NO_COHORT_ROLE;
     }
-    return membership.mutationDenial().orElse(CourseMutationDenialReason.SIN_ROL_EN_COHORTE);
+    return membership.mutationDenial().orElse(CourseMutationDenialReason.NO_COHORT_ROLE);
   }
 
   static Map<String, Object> courseParams(UUID courseId, CourseMutationDenialReason motivo) {
-    String reason = motivo.name();
-    return courseId == null ? Map.of("reason", reason) : Map.of("courseId", courseId.toString(), "reason", reason);
+    Map<String, Object> params = new java.util.LinkedHashMap<>(CourseAuthorization.courseParams(courseId));
+    params.put("reason", motivo.name());
+    return params;
   }
 }
