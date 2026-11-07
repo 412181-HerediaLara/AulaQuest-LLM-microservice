@@ -344,6 +344,14 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             .findFirst());
   }
 
+  /** El evaluador en uso, solo si se puede calibrar: un candidato vigente de
+   * la organización. El de {@code function_model_config} sin lugar de
+   * candidato (p. ej. el sembrado de prueba) no sirve de modelo por defecto.
+   * @return el evaluador en uso calibrable, si hay */
+  public Optional<Deployment> activeCandidate() {
+    return active().filter(active -> deployments().stream().anyMatch(d -> d.id().equals(active.id())));
+  }
+
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
    * @return el modelo objetivo, si hay alguno. */
   public Optional<Deployment> calibrationTarget() {

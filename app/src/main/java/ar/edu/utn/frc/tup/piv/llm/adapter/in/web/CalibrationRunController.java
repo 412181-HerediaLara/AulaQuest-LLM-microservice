@@ -204,7 +204,7 @@ public class CalibrationRunController {
     UUID target =
         CalibrationCandidateChoice.of(this::candidateIds, request.deploymentId())
             .or(() -> courseEvaluator(courseId))
-            .or(() -> deployments.active().map(ProviderCredentialRepository.Deployment::id))
+            .or(() -> deployments.activeCandidate().map(ProviderCredentialRepository.Deployment::id))
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->

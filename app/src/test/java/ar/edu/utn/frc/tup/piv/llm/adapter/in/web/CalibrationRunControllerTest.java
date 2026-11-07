@@ -191,7 +191,7 @@ class CalibrationRunControllerTest {
     UUID inUse = UUID.randomUUID();
     when(auth.requirePermittedUserOrService())
         .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
-    when(deployments.active()).thenReturn(java.util.Optional.of(candidate(inUse)));
+    when(deployments.activeCandidate()).thenReturn(java.util.Optional.of(candidate(inUse)));
     when(deployments.calibrationTarget())
         .thenReturn(java.util.Optional.of(candidate(UUID.randomUUID())));
     when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class))).thenReturn(courseRun(inUse));

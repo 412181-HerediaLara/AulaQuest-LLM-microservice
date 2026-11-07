@@ -77,6 +77,26 @@ class ProviderCredentialRepositoryTest {
   }
 
   @Test
+  void theEvaluatorInUseIsADefaultOnlyWhenItIsACalibrationCandidate() {
+    var repository = org.mockito.Mockito.spy(
+        new ProviderCredentialRepository(mock(JdbcTemplate.class), new ObjectMapper(),
+            new OrganizationScopeContext()));
+    var inUse = new ProviderCredentialRepository.Deployment(
+        new ProviderCredentialRepository.DeploymentIdentity(
+            UUID.randomUUID(), UUID.randomUUID(), "fake", "fake", "fake-evaluator"),
+        new ProviderCredentialRepository.DeploymentStatus(
+            "ACTIVE", Instant.now(), 1, Instant.now(), java.util.Map.of()));
+    org.mockito.Mockito.doReturn(java.util.Optional.of(inUse)).when(repository).active();
+
+    org.mockito.Mockito.doReturn(java.util.List.of(inUse)).when(repository).deployments();
+    assertThat(repository.activeCandidate()).contains(inUse);
+
+    // El sembrado de function_model_config, sin lugar de candidato, no cuenta.
+    org.mockito.Mockito.doReturn(java.util.List.of()).when(repository).deployments();
+    assertThat(repository.activeCandidate()).isEmpty();
+  }
+
+  @Test
   void createPersistsAndLoadsBackTheCredential() {
     var jdbc = mock(JdbcTemplate.class);
     var scope = new OrganizationScopeContext();
