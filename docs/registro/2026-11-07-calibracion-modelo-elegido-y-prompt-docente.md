@@ -51,7 +51,7 @@ Rama: `fix/calibracion-modelo-y-prompt-docente` (desde `develop`, con la PR #432
 
 ## Contratos
 
-- OpenAPI 4.55.0, aditivo: `deployment_id` en `CalibrationInput` y un cuerpo opcional en `createInstitutionalCalibrationRun`.
+- OpenAPI 4.56.0, aditivo: `deployment_id` en `CalibrationInput` y un cuerpo opcional en `createInstitutionalCalibrationRun`.
 - Sin cambios en AsyncAPI, migraciones ni dependencias.
 
 ## Pruebas

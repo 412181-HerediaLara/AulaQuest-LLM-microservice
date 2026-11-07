@@ -29,7 +29,7 @@ Ni docentes ni administradores podían sacar de la pantalla de calibración una 
 
 ## Contratos
 
-- OpenAPI 4.56.0.
+- OpenAPI 4.57.0.
 - El DELETE de packs acepta lo que antes rechazaba: un pedido que antes daba 409 ahora da 204.
 - El DELETE de plantillas es nuevo.
 - Migración V215 (solo el índice). Sin cambios de AsyncAPI ni dependencias.

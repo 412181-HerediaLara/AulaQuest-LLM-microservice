@@ -26,7 +26,7 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, apilada sobre `fix/calibraci
 
 ## Contratos y datos
 
-- OpenAPI 4.57.0, aditivo: dos endpoints y el esquema `EvaluatorChangeNotice`.
+- OpenAPI 4.58.0, aditivo: dos endpoints y el esquema `EvaluatorChangeNotice`.
 - Migración V216: tabla `course_evaluator_change_notices` con un único aviso pendiente por curso, garantizado por un índice único parcial.
 - Las filas de `course_function_model_config` las escribe la aplicación al cambiar el global. No es un `UPDATE` correctivo.
 

@@ -15,14 +15,26 @@ import org.springframework.stereotype.Repository;
  * Solo metadatos, sin texto de pedidos ni respuestas. */
 @Repository
 public class AiCallLogRepository implements AiCallLogPort {
+  /** Organización de una llamada, con curso, key y contexto como parámetros. Sin
+   * curso es la de la key, que es quien paga (misma regla que
+   * {@code ProviderCredentialPort.inRequestOrganization}) y, si no hay, la del
+   * contexto. Con curso queda nula y decide el trigger de V196: un curso sin dueño
+   * no se abre a la organización de la key. */
+  public static final String ORGANIZATION_OF_CALL =
+      "case when cast(%1$s as uuid) is null then coalesce("
+          + "(select coalesce(c.organization_id, o.organization_id) from llm.provider_credentials c"
+          + " left join llm.course_organizations o on o.course_id = c.course_cohort_id where c.id = %2$s),"
+          + " cast(%3$s as uuid)) end";
+
   /** Inserta una llamada terminada. */
   private static final String INSERT_SQL =
       "insert into llm.ai_call_log (id, occurred_at, function_key, provider,"
           + " model, domain, course_cohort_id, user_id, course_ai_enabled,"
           + " input_tokens, output_tokens, cost_usd, latency_ms, outcome,"
-          + " attempts, request_id, traceparent, credential_id, credential_scope)"
+          + " attempts, request_id, traceparent, credential_id, credential_scope, organization_id)"
           + " values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,"
-          + " (select scope from llm.provider_credentials where id = ?))";
+          + " (select scope from llm.provider_credentials where id = ?), "
+          + ORGANIZATION_OF_CALL.formatted("?", "?", "?") + ")";
 
   /** Reconstruye topes de plataforma: conserva el hecho físico personal/local,
    * pero no lo incorpora al presupuesto del sistema. Sin atribución conocida
@@ -72,7 +84,10 @@ public class AiCallLogRepository implements AiCallLogPort {
         entry.trace().requestId(),
         entry.trace().traceparent(),
         call.credentialId(),
-        call.credentialId());
+        call.credentialId(),
+        attribution.courseCohortId(),
+        call.credentialId(),
+        call.organizationId());
   }
 
   /** {@inheritDoc} */

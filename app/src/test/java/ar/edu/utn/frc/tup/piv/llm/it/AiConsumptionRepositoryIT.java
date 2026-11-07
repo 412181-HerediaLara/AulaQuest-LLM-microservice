@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.ModelConsumption;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiConsumptionQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -60,7 +61,8 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
             + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
-            + " latency_ms, outcome, attempts) values (?, 'TUTOR', 'acme', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)",
+            + " latency_ms, outcome, attempts, organization_id)"
+            + " values (?, 'TUTOR', 'acme', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
         Timestamp.from(Instant.parse(at)),
         model,
         domain,
@@ -70,7 +72,8 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
         out,
         new BigDecimal(cost),
         latency,
-        outcome);
+        outcome,
+        TestOrganization.ID);
   }
 
   private static ConsumptionFilter october(boolean includeNonAi) {
@@ -137,7 +140,7 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("Escenario 3: el curso sin IA no suma por defecto y el consumo sin curso siempre aparece")
+  @DisplayName("Escenario 3: el curso sin IA no suma por defecto y el consumo sin curso de la organización siempre aparece")
   void defaultFilterLeavesOutCoursesWithoutAiButKeepsPlatformConsumption() {
     ConsumptionTotals totals = consumption.totals(october(false));
 
