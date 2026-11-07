@@ -434,7 +434,6 @@ public class ProviderCredentialController {
    * curso; la administración del modelo conserva la autorización de ADMIN.
    * The calibration pages read it, so it is gated by the calibration read code
    * those packs hold instead of the provider catalog codes.
-   * Como el activo, si es de otra organización responde como si no hubiera ninguno.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
@@ -443,6 +442,7 @@ public class ProviderCredentialController {
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
     authorization.requirePermittedUserOrService();
+    // Como el activo: si es de otra organización, no se muestra.
     return ResponseEntity.ok(repository.calibrationTarget().filter(this::ofRequestOrganization)
         .map(ProviderCredentialController::toDeployment).orElse(null));
   }
@@ -653,10 +653,10 @@ public class ProviderCredentialController {
         usage.inputTokens(), usage.outputTokens(), usage.adminTests(), usage.evaluations());
   }
 
-  // Las rutas por id de candidato: el rol ADMIN existe en cada organización, así que
-  // sin este control un ADMIN podría usar o archivar el modelo de otra. Lo ajeno
-  // responde igual que lo inexistente. Se usa runtimeDeployment para que un candidato
-  // propio ya archivado conserve la respuesta que cada ruta le da hoy.
+  // Rutas por id de candidato: cada organización tiene su ADMIN, y sin
+  // esto uno podría usar o archivar el modelo de otra. Lo ajeno responde
+  // igual que lo inexistente. runtimeDeployment incluye los archivados:
+  // uno propio conserva la respuesta que cada ruta le da hoy.
   private void requireOwnDeployment(UUID id) {
     repository.runtimeDeployment(id)
         .filter(this::ofRequestOrganization)
