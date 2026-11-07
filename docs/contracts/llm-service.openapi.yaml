@@ -10,6 +10,8 @@ info:
 
     `POST /admin/provider-credentials/{credentialId}/discover-models`, `/test-model` y `/deployments` declaran `404`: una key inexistente o de otra organización responde el mismo 404, sin revelar cuál de las dos es. Antes una key inexistente respondía 409 `LLM_CREDENTIAL_NOT_ACTIVE`. Una key propia deshabilitada sigue respondiendo 409. Sin cambios en los cuerpos.
 
+    Las rutas de `/admin/evaluator-models/{deploymentId}` (`chat`, `chat/stream`, `activate`, `select-for-calibration`, `usage` y `DELETE`) declaran `404`: un candidato inexistente o de otra organización responde el mismo 404. Antes uno inexistente respondía 409 en `activate` y ceros en `usage`. `GET /admin/evaluator-models` y `GET /courses/{courseId}/calibration-models` listan solo los candidatos de la organización, así que un `deployment_id` ajeno responde el 422 ya declarado. `GET /admin/evaluator-models/active` y `/calibration-target` responden cuerpo nulo si el modelo es de otra organización. El evaluador vigente, los slots y los eventos siguen siendo globales.
+
     ## Cambios de la 4.54.0 (aditivo)
 
     Elección del modelo con el que se lanza la calibración (docente): nuevo `GET /courses/{courseId}/calibration-models` (candidatos no archivados y `default_deployment_id`: evaluador del curso, si no el objetivo global de calibración, si no `null`). `POST /courses/{courseId}/rubric-authoring/confirmations` y `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations` aceptan `deployment_id` (uuid, optativo): si viene y no es uno de esos candidatos responde 422 `VALIDATION_INVALID_VALUE` en el campo `deployment_id` y no crea nada; si no viene, rige lo de siempre. Casos de prueba nuevos con IA para una plantilla institucional (admin): `POST /admin/rubric-templates/{versionId}/golden-set-authoring/prompt-previews`, `/external-templates`, `/external-validations` y `/proposals` (202 + `GET /proposals/{proposalId}`), con los mismos cuerpos y respuestas que los del curso. `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` acepta ahora `origin` `AI_ASSISTED` y `EXTERNAL_AI` además de `MANUAL`. `POST /admin/rubric-authoring/confirmations` y `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` aceptan también `deployment_id` (uuid, optativo, uno de los candidatos de `GET /admin/evaluator-models`; si no lo es, 422 `VALIDATION_INVALID_VALUE` en `deployment_id` y no se crea nada); sin él rige el objetivo global, como antes, y no hace falta seleccionarlo antes con `select-for-calibration`. Repetir una `Idempotency-Key` ya usada con otro `deployment_id` responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`, en las confirmaciones del curso y en las institucionales, en vez de devolver la corrida del primer pedido; sin `deployment_id` se repite como antes. Sin cambios de eventos. Los topes del contrato no cambian: `rubric_name` 160 y turnos de `RubricBundleCase.content` 2000; los de 30 y 300 caracteres son solo de la pantalla. El nombre de rúbrica o de golden set repetido (sin distinguir mayúsculas, tildes ni espacios) se rechaza con 409 al guardar, con un bloqueo por nombre que serializa los pedidos simultáneos, en las rúbricas de curso (alta, alta por bundle y renombre de borrador), las plantillas institucionales y los golden sets de curso (alta y copia de un golden set de plataforma). La base solo garantiza el nombre literal, y los golden sets de plataforma o institucionales se comparan solo sin distinguir mayúsculas y sin ese bloqueo: dos pedidos simultáneos con variantes del mismo nombre en esos casos pueden guardarse ambos.
@@ -2190,7 +2192,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChatInput'}}}}
-      responses: {'200': {description: Respuesta del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Respuesta del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/chat/stream:
     post:
       summary: Stream an administrator test prompt to a candidate
@@ -2198,35 +2200,35 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChatInput'}}}}
-      responses: {'200': {description: Server-Sent Events, content: {text/event-stream: {schema: {type: string}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Server-Sent Events, content: {text/event-stream: {schema: {type: string}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/activate:
     post:
       summary: Activate an evaluator candidate
       operationId: activateEvaluatorModel
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Despliegue activado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegue activado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/select-for-calibration:
     post:
       summary: Select a candidate as the calibration target
       operationId: selectEvaluatorModelForCalibration
       security: [{gatewayUser: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Despliegue seleccionado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegue seleccionado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/usage:
     get:
       summary: Get evaluator model token usage
       operationId: getEvaluatorModelUsage
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Uso del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/Usage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Uso del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/Usage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}:
     delete:
       summary: Archive an evaluator model candidate
       operationId: archiveEvaluatorModel
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Candidate archived}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Candidate archived}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /model-assignments/{function}:
     get:
       summary: Get the deployment assigned to an internal LLM function
