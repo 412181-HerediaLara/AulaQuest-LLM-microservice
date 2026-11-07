@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.53.0
+  version: 4.54.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.54.0 (aditivo)
+
+    `POST /admin/provider-credentials/{credentialId}/discover-models`, `/test-model` y `/deployments` declaran `404`: una key inexistente o de otra organización responde el mismo 404, sin revelar cuál de las dos es. Antes una key inexistente respondía 409 `LLM_CREDENTIAL_NOT_ACTIVE`. Una key propia deshabilitada sigue respondiendo 409. Sin cambios en los cuerpos.
 
     ## Cambios de la 4.53.0 (aditivo)
 
@@ -2074,7 +2078,7 @@ paths:
       operationId: discoverProviderModels
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Modelos descubiertos, content: {application/json: {schema: {$ref: '#/components/schemas/ModelPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Modelos descubiertos, content: {application/json: {schema: {$ref: '#/components/schemas/ModelPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/test-model:
     post:
       summary: Invoke a short connectivity test for a model
@@ -2082,7 +2086,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelSelection'}}}}
-      responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'The model does not answer chat (a decision model such as Jev): LLM_DEPLOYMENT_KIND_MISMATCH; nothing is sent to the provider', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'The model does not answer chat (a decision model such as Jev): LLM_DEPLOYMENT_KIND_MISMATCH; nothing is sent to the provider', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/deployments:
     post:
       summary: Create an evaluator model candidate from a credential
@@ -2090,7 +2094,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelSelection'}}}}
-      responses: {'200': {description: Despliegue creado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegue creado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models:
     get:
       summary: List evaluator model candidates
