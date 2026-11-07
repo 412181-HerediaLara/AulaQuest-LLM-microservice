@@ -182,13 +182,18 @@ class HelpAdminManualChatTest {
     InMemoryChunks chunks = new InMemoryChunks();
     store = chunks;
     embedder = lexical;
-    var ingestion = new HelpManualIngestionService(manuals, chunks, new HelpPdfExtractor(), new HelpManualParser(),
-        embeddings, tm);
-    ingestion.ingest(HelpManualPdfFixture.pdf(HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
+    var embedder = new HelpManualEmbedder(embeddings, manuals);
+    when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
+    var ingestion = new HelpManualIngestionService(manuals, chunks,
+        new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser()), embedder, tm, Runnable::run);
+    // El sustituto léxico aprende su vocabulario en cada llamada: un solo lote para que sea coherente.
+    ReflectionTestUtils.setField(embedder, "batchSize", 10_000);
+    ingestion.submit(HelpManualPdfFixture.pdf(HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
         new HelpManualTarget(HelpAudience.ADMIN, HelpScope.PLATFORM, null), USER);
 
-    chat = new HelpChatService(new InMemorySessions(), new InMemoryMessages(), chunks, embeddings,
-        new HelpQuestionAnalyzer(), new HelpAnswerComposer());
+    chat = new HelpChatService(new HelpChatSessions(new InMemorySessions(), new InMemoryMessages()), chunks, embeddings,
+        new HelpQuestionAnalyzer(), new HelpAnswerComposer(),
+        new HelpPendingResolver(chunks, new HelpConversationCues(), new HelpOptionPicker()));
     ReflectionTestUtils.setField(chat, "similarityThreshold", THRESHOLD);
     ReflectionTestUtils.setField(chat, "topK", 10);
     assertThat(chunks.chunks).hasSize(24 * 5);
@@ -212,7 +217,14 @@ class HelpAdminManualChatTest {
     public void updateActivity(UUID id, Instant at, Instant expires, String feature) {
       HelpChatSession s = map.get(id);
       map.put(id, new HelpChatSession(s.id(), s.organizationId(), s.userId(), s.audience(), s.createdAt(), at,
-          expires, feature != null ? feature : s.lastFeatureNumber()));
+          expires, feature != null ? feature : s.lastFeatureNumber(), s.pendingOptions(), s.pendingContinuation()));
+    }
+
+    @Override
+    public void updatePending(UUID id, String options, String continuation) {
+      HelpChatSession s = map.get(id);
+      map.put(id, new HelpChatSession(s.id(), s.organizationId(), s.userId(), s.audience(), s.createdAt(),
+          s.lastActivityAt(), s.expiresAt(), s.lastFeatureNumber(), options, continuation));
     }
 
     @Override
@@ -250,10 +262,22 @@ class HelpAdminManualChatTest {
     return chat.chat(session, question, CALLER);
   }
 
+  // Respuesta completa: la primera parte más las que llegan con «seguir».
+  private static String complete(UUID session, String question) {
+    String page = ask(session, question).reply();
+    StringBuilder whole = new StringBuilder(page);
+    for (int i = 0; i < 8 && page.contains("«seguir»"); i++) {
+      page = ask(session, "seguir").reply();
+      whole.append('\n').append(page);
+    }
+    return whole.toString();
+  }
+
   private static String feature(String reply) {
     String first = reply.lines().findFirst().orElse("");
     int open = first.lastIndexOf('(');
-    return open > 0 && first.endsWith(")") ? first.substring(open + 1, first.length() - 1) : "-";
+    int close = first.lastIndexOf(')');
+    return open > 0 && close > open ? first.substring(open + 1, close) : "-";
   }
 
   /** Pregunta suelta y funcionalidad que debe contestarla. */
@@ -310,12 +334,12 @@ class HelpAdminManualChatTest {
   void followUpsStayOnTheFeatureAndSwitchesWhenTheTopicChanges() {
     UUID session = ask(null, "¿Cómo creo un umbral de alerta?").sessionId();
 
-    assertThat(ask(session, "¿Y si me da error?").reply()).startsWith("Configurar umbrales de alerta")
+    assertThat(ask(session, "¿Y si me da error?").reply()).contains("«Configurar umbrales de alerta para vigilar")
         .contains("Ya existe un umbral para el indicador");
     assertThat(ask(session, "¿Dónde lo encuentro?").reply())
         .contains("Menú lateral › «Monitoreo» › pestaña «Alertas y umbrales» › pestaña «Umbrales configurados»");
-    assertThat(ask(session, "¿Se puede deshacer?").reply()).contains("Eliminarlo pide confirmar");
-    assertThat(ask(session, "¿Qué pasa después de guardarlo?").reply()).contains("Umbral creado correctamente");
+    assertThat(complete(session, "¿Se puede deshacer?")).contains("Eliminarlo pide confirmar");
+    assertThat(complete(session, "¿Qué pasa después de guardarlo?")).contains("Umbral creado correctamente");
 
     String switched = ask(session, "¿Cómo envío una alerta manual a los alumnos?").reply();
     assertThat(feature(switched)).isEqualTo("12.4");
@@ -334,10 +358,11 @@ class HelpAdminManualChatTest {
     String reply = ask(null, "¿Qué puedo hacer en monitoreo y reportes?").reply();
     String generic = ask(null, "¿Qué puedo hacer?").reply();
 
+    // Con muchas funcionalidades el índice muestra las primeras y avisa cuántas faltan.
     assertThat(reply).contains("(12) podés consultar:").contains("- 12.1 Consultar el Resumen general")
-        .contains("- 12.24 Autorizar el presupuesto de IA");
-    assertThat(reply.lines().filter(l -> l.startsWith("- 12.")).count()).isEqualTo(24);
-    assertThat(generic).contains("(12) podés consultar:").contains("- 12.13 Analizar los Dashboards");
+        .contains("…y 14 más.").doesNotContain("- 12.24");
+    assertThat(reply.lines().filter(l -> l.startsWith("- 12.")).count()).isEqualTo(10);
+    assertThat(generic).contains("(12) podés consultar:").contains("…y 14 más.");
   }
 
   @Test
@@ -352,10 +377,21 @@ class HelpAdminManualChatTest {
 
   @Test
   void theCompleteAnswerShowsPurposeLocationAndNumberedSteps() {
-    String reply = ask(null, "recordatorios pedagógicos desde el panel docente").reply();
+    HelpChatResult first = ask(null, "recordatorios pedagógicos desde el panel docente");
+    StringBuilder whole = new StringBuilder(first.reply());
+    String page = first.reply();
+    int pages = 1;
+    while (page.contains("«seguir»") && pages < 8) {
+      page = ask(first.sessionId(), "seguir").reply();
+      whole.append('\n').append(page);
+      pages++;
+    }
+    String reply = whole.toString();
 
-    System.out.println("RESPUESTA COMPLETA 12.8:\n" + reply);
-    assertThat(reply).startsWith("Enviar recordatorios pedagógicos a los alumnos desde el Panel docente (12.8)")
+    // Cada respuesta cabe en el tope; el resto llega con «seguir».
+    assertThat(first.reply().length()).isLessThanOrEqualTo(700);
+    assertThat(pages).isGreaterThan(1);
+    assertThat(reply).contains("«Enviar recordatorios pedagógicos a los alumnos desde el Panel docente» (12.8)")
         .contains("Cómo funciona:\nPropósito y Concepto: Desde el «Panel docente»")
         .contains("Dónde encontrarlo:\nRuta de Navegación Exacta: Menú lateral › «Monitoreo»")
         .contains("Paso a paso:\nRecordatorio a un alumno\n1. En la fila del alumno")

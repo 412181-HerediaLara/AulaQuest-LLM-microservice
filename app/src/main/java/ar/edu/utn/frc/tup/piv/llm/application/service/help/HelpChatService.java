@@ -1,14 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatMessageRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatSessionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSession;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSearchResult;
@@ -18,8 +14,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -31,12 +26,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class HelpChatService {
 
-  /** Logger. */
-  private static final Logger LOG = LoggerFactory.getLogger(HelpChatService.class);
-
   /** Mensaje de abstención. */
   public static final String OUT_OF_SCOPE_MESSAGE =
-      "Solo puedo ayudarte con consultas sobre el uso y las funcionalidades de la plataforma.";
+      "Eso no lo encuentro en el manual de ayuda. Puedo ayudarte con el uso de la plataforma: contame qué"
+          + " querés hacer, o pedime «qué puedo hacer» para ver los temas disponibles.";
 
   /** Longitud máxima de mensaje. */
   private static final int MAX_MESSAGE_LENGTH = 2000;
@@ -46,9 +39,6 @@ public class HelpChatService {
 
   /** Cantidad de bloques que se piden a la búsqueda vectorial. */
   private static final int DEFAULT_TOP_K = 10;
-
-  /** TTL default en minutos. */
-  private static final int DEFAULT_SESSION_TTL_MINUTES = 30;
 
   /** Timeout embeddings default ms. */
   private static final long DEFAULT_EMBEDDING_TIMEOUT_MS = 8000L;
@@ -71,11 +61,11 @@ public class HelpChatService {
   /** Una repregunta nombra a lo sumo una palabra de tema. */
   private static final int FOLLOW_UP_MAX_TOPICAL_WORDS = 1;
 
-  /** Repositorio de sesiones. */
-  private final HelpChatSessionRepositoryPort sessionRepository;
+  /** Largo máximo por defecto de una respuesta. */
+  private static final int DEFAULT_MAX_ANSWER_CHARS = 600;
 
-  /** Repositorio de mensajes. */
-  private final HelpChatMessageRepositoryPort messageRepository;
+  /** Ciclo de vida de las sesiones. */
+  private final HelpChatSessions sessions;
 
   /** Repositorio de fragmentos. */
   private final HelpManualChunkRepositoryPort chunkRepository;
@@ -89,6 +79,13 @@ public class HelpChatService {
   /** Armador de respuestas. */
   private final HelpAnswerComposer composer;
 
+  /** Resuelve cortesía, «seguir» y la elección de una opción ofrecida. */
+  private final HelpPendingResolver pendingResolver;
+
+  /** Largo máximo de una respuesta; el resto se ofrece con «seguir». */
+  @Value("${llm.help.chat.max-answer-chars:600}")
+  private int maxAnswerChars = DEFAULT_MAX_ANSWER_CHARS;
+
   /** Umbral de similitud. */
   @Value("${llm.help.chat.similarity-threshold:0.35}")
   private double similarityThreshold = DEFAULT_SIMILARITY_THRESHOLD;
@@ -97,39 +94,46 @@ public class HelpChatService {
   @Value("${llm.help.chat.top-k:10}")
   private int topK = DEFAULT_TOP_K;
 
-  /** TTL sesión. */
-  @Value("${llm.help.chat.session-ttl-minutes:30}")
-  private int sessionTtlMinutes = DEFAULT_SESSION_TTL_MINUTES;
-
   /** Timeout embeddings. */
   @Value("${llm.help.chat.embedding-timeout-ms:8000}")
   private long embeddingTimeoutMs = DEFAULT_EMBEDDING_TIMEOUT_MS;
 
-  // Respuesta elegida y funcionalidad a recordar (null conserva la anterior).
-  private record Outcome(String reply, String featureNumber) {
+  // Respuesta, funcionalidad a recordar (null conserva la anterior),
+  // opciones ofrecidas, resto pendiente de una respuesta larga y si es
+  // un índice, que no se corta.
+  private record Outcome(
+      String reply, String featureNumber, String options, String continuation, boolean index) {
+
+    Outcome(String replyParam, String featureParam) {
+      this(replyParam, featureParam, null, null, false);
+    }
+
+    Outcome(String replyParam, String featureParam, String optionsParam, String continuationParam) {
+      this(replyParam, featureParam, optionsParam, continuationParam, false);
+    }
   }
 
   /**
-   * @param sessionRepositoryParam repositorio de sesiones
-   * @param messageRepositoryParam repositorio de mensajes
+   * @param sessionsParam ciclo de vida de las sesiones
    * @param chunkRepositoryParam repositorio de fragmentos
    * @param embeddingServiceParam servicio de embeddings
    * @param analyzerParam analizador de la pregunta
    * @param composerParam armador de respuestas
+   * @param pendingResolverParam resuelve cortesía, «seguir» y opciones
    */
   public HelpChatService(
-      HelpChatSessionRepositoryPort sessionRepositoryParam,
-      HelpChatMessageRepositoryPort messageRepositoryParam,
+      HelpChatSessions sessionsParam,
       HelpManualChunkRepositoryPort chunkRepositoryParam,
       EmbeddingInvocationService embeddingServiceParam,
       HelpQuestionAnalyzer analyzerParam,
-      HelpAnswerComposer composerParam) {
-    this.sessionRepository = sessionRepositoryParam;
-    this.messageRepository = messageRepositoryParam;
+      HelpAnswerComposer composerParam,
+      HelpPendingResolver pendingResolverParam) {
+    this.sessions = sessionsParam;
     this.chunkRepository = chunkRepositoryParam;
     this.embeddingService = embeddingServiceParam;
     this.analyzer = analyzerParam;
     this.composer = composerParam;
+    this.pendingResolver = pendingResolverParam;
   }
 
   /**
@@ -152,13 +156,11 @@ public class HelpChatService {
 
     Instant now = Instant.now();
     HelpChatSession session = sessionId == null
-        ? openSession(caller, now) : loadSession(sessionId, caller, now);
+        ? sessions.open(caller, now) : sessions.load(sessionId, caller, now);
 
-    Outcome outcome = answer(clean, session);
-    messageRepository.save(HelpChatMessage.user(session.id(), clean));
-    messageRepository.save(HelpChatMessage.assistant(session.id(), outcome.reply()));
-    sessionRepository.updateActivity(
-        session.id(), now, now.plus(Duration.ofMinutes(sessionTtlMinutes)), outcome.featureNumber());
+    Outcome outcome = paged(answer(clean, session));
+    sessions.saveTurn(session.id(), clean, outcome.reply());
+    sessions.record(session.id(), now, outcome.featureNumber(), outcome.options(), outcome.continuation());
     return new HelpChatResult(session.id(), outcome.reply());
   }
 
@@ -168,11 +170,7 @@ public class HelpChatService {
    * @param userId usuario autenticado
    */
   public void closeSession(UUID sessionId, UUID organizationId, UUID userId) {
-    int deleted = sessionRepository.deleteByIdAndOrganizationAndUser(sessionId, organizationId, userId);
-    if (deleted == 0) {
-      throw new HelpChatSessionNotFoundException(sessionId);
-    }
-    LOG.info("Sesión cerrada [sessionId={}]", sessionId);
+    sessions.close(sessionId, organizationId, userId);
   }
 
   private String validate(String message) {
@@ -187,37 +185,29 @@ public class HelpChatService {
     return clean;
   }
 
-  private HelpChatSession openSession(HelpChatCaller caller, Instant now) {
-    HelpChatSession session = new HelpChatSession(
-        UUID.randomUUID(), caller.organizationId(), caller.userId(), caller.audience(),
-        now, now, now.plus(Duration.ofMinutes(sessionTtlMinutes)), null);
-    sessionRepository.save(session);
-    return session;
-  }
-
-  private HelpChatSession loadSession(UUID sessionId, HelpChatCaller caller, Instant now) {
-    HelpChatSession session = sessionRepository
-        .findByIdAndOrganizationAndUser(sessionId, caller.organizationId(), caller.userId())
-        .orElseThrow(() -> new HelpChatSessionNotFoundException(sessionId));
-    if (session.isExpired(now)) {
-      sessionRepository.deleteByIdAndOrganizationAndUser(sessionId, caller.organizationId(), caller.userId());
-      throw new HelpChatSessionNotFoundException("La sesión ha expirado: " + sessionId);
-    }
-    return session;
-  }
-
   private Outcome answer(String message, HelpChatSession session) {
     HelpAudience audience = session.audience();
     UUID org = session.organizationId();
     HelpQuestion question = analyzer.analyze(message);
 
-    Optional<Outcome> typed = typedOutcome(question, audience, org);
+    Optional<HelpPendingResolver.Resolved> pending = pendingResolver.resolve(message, session);
+    if (pending.isPresent()) {
+      HelpPendingResolver.Resolved resolved = pending.get();
+      return resolved.continuation() != null
+          ? new Outcome(resolved.continuation(), null) : featureOutcome(resolved.blocks(), question, message);
+    }
+    Optional<String> courtesy = pendingResolver.courtesy(message);
+    if (courtesy.isPresent()) {
+      // Un saludo no borra lo pendiente: tras «gracias» sigue valiendo «seguir».
+      return new Outcome(courtesy.get(), null, session.pendingOptions(), session.pendingContinuation());
+    }
+    Optional<Outcome> typed = typedOutcome(message, question, audience, org);
     if (typed.isPresent()) {
       return typed.get();
     }
     boolean followUp = isFollowUp(question, session);
     if (followUp && question.topicalWords() == 0) {
-      Optional<Outcome> stay = stay(question, session);
+      Optional<Outcome> stay = stay(message, question, session);
       if (stay.isPresent()) {
         return stay.get();
       }
@@ -225,28 +215,45 @@ public class HelpChatService {
     HelpFeatureRanking ranking = HelpFeatureRanking.of(search(message, audience, org));
     boolean relevant = ranking.isRelevant(similarityThreshold);
     if (followUp && (!relevant || !ranking.beatsClearly(session.lastFeatureNumber(), FOLLOW_UP_SWITCH_MARGIN))) {
-      Optional<Outcome> stay = stay(question, session);
+      Optional<Outcome> stay = stay(message, question, session);
       if (stay.isPresent()) {
         return stay.get();
       }
     }
-    return routed(question, ranking, relevant, session);
+    return routed(message, question, ranking, relevant, session);
+  }
+
+  // Parte la respuesta si supera el tope y deja el resto para «seguir».
+  private Outcome paged(Outcome outcome) {
+    if (outcome.index()) {
+      return outcome;
+    }
+    HelpPager.Page page = HelpPager.split(outcome.reply(), maxAnswerChars);
+    if (page.rest().isEmpty()) {
+      return outcome;
+    }
+    String more = HelpPhrases.pick(outcome.reply(),
+        "Hay más. Escribí «seguir» y te cuento el resto.",
+        "Todavía hay más para contarte: escribí «seguir» y continúo.");
+    return new Outcome(
+        page.shown() + "\n\n" + more, outcome.featureNumber(), outcome.options(), page.rest());
   }
 
   // Si la persona escribió un número de funcionalidad que existe, esa es.
-  private Optional<Outcome> typedOutcome(HelpQuestion question, HelpAudience audience, UUID org) {
+  private Optional<Outcome> typedOutcome(String message, HelpQuestion question, HelpAudience audience, UUID org) {
     if (question.featureNumber() == null) {
       return Optional.empty();
     }
     List<HelpManualChunk> typed = chunkRepository.findFeatureBlocks(audience, org, question.featureNumber());
     if (!typed.isEmpty()) {
-      return Optional.of(featureOutcome(typed, question));
+      return Optional.of(featureOutcome(typed, question, message));
     }
     return question.topicalWords() <= UNKNOWN_FEATURE_MAX_TOPICAL
         ? Optional.of(new Outcome(composer.unknownFeature(question.featureNumber()), null)) : Optional.empty();
   }
 
-  private Outcome routed(HelpQuestion question, HelpFeatureRanking ranking, boolean relevant, HelpChatSession session) {
+  private Outcome routed(
+      String message, HelpQuestion question, HelpFeatureRanking ranking, boolean relevant, HelpChatSession session) {
     HelpAudience audience = session.audience();
     UUID org = session.organizationId();
     if (question.exploration()) {
@@ -257,10 +264,11 @@ public class HelpChatService {
     }
     List<HelpFeatureRef> options = ranking.closeCandidates(AMBIGUITY_MARGIN, similarityThreshold, MAX_OPTIONS);
     if (options.size() >= MIN_AMBIGUOUS) {
-      return new Outcome(composer.disambiguation(options), null);
+      return new Outcome(composer.disambiguation(options), null,
+          options.stream().map(HelpFeatureRef::featureNumber).collect(Collectors.joining(",")), null);
     }
     List<HelpManualChunk> blocks = chunkRepository.findFeatureBlocks(audience, org, options.get(0).featureNumber());
-    return blocks.isEmpty() ? new Outcome(OUT_OF_SCOPE_MESSAGE, null) : featureOutcome(blocks, question);
+    return blocks.isEmpty() ? new Outcome(OUT_OF_SCOPE_MESSAGE, null) : featureOutcome(blocks, question, message);
   }
 
   // Una repregunta pide otro apartado de lo último y casi no nombra un tema.
@@ -270,10 +278,10 @@ public class HelpChatService {
   }
 
   // Responde sobre la funcionalidad anterior; vacío si ya no existe.
-  private Optional<Outcome> stay(HelpQuestion question, HelpChatSession session) {
+  private Optional<Outcome> stay(String message, HelpQuestion question, HelpChatSession session) {
     List<HelpManualChunk> previous = chunkRepository.findFeatureBlocks(
         session.audience(), session.organizationId(), session.lastFeatureNumber());
-    return previous.isEmpty() ? Optional.empty() : Optional.of(featureOutcome(previous, question));
+    return previous.isEmpty() ? Optional.empty() : Optional.of(featureOutcome(previous, question, message));
   }
 
   private List<HelpSearchResult> search(String message, HelpAudience audience, UUID org) {
@@ -288,11 +296,12 @@ public class HelpChatService {
     if (features.isEmpty()) {
       return new Outcome(OUT_OF_SCOPE_MESSAGE, null);
     }
-    return new Outcome(group == null ? composer.groupsIndex(features) : composer.groupIndex(features), null);
+    return new Outcome(
+        group == null ? composer.groupsIndex(features) : composer.groupIndex(features), null, null, null, true);
   }
 
-  private Outcome featureOutcome(List<HelpManualChunk> blocks, HelpQuestion question) {
+  private Outcome featureOutcome(List<HelpManualChunk> blocks, HelpQuestion question, String message) {
     String number = blocks.get(0).section().featureNumber();
-    return new Outcome(composer.featureAnswer(blocks, question.block()), number);
+    return new Outcome(composer.featureAnswer(blocks, question.block(), message), number);
   }
 }

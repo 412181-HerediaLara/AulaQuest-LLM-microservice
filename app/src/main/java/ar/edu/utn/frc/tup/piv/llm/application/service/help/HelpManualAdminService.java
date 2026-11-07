@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import java.util.List;
@@ -38,16 +39,25 @@ public class HelpManualAdminService {
     return manualRepository.findAll(audiencia, estado, organizationId);
   }
 
-  /** Retira un manual lógicamente.
+  /** Borra un manual que no está en uso: uno que falló o quedó de versiones previas.
    * @param manualId identificador
    * @throws HelpManualNotFoundException si no existe
+   * @throws HelpManualConflictException si está activo o indexándose
    */
-  public void retire(UUID manualId) {
+  public void remove(UUID manualId) {
     HelpManual manual = manualRepository.findById(manualId)
         .orElseThrow(() -> new HelpManualNotFoundException(manualId));
-    manualRepository.updateStatus(manualId, HelpManualStatus.RETIRED, null, null);
-    LOG.info("Manual retirado [id={}, audiencia={}, version={}]",
-        manualId, manual.audience(), manual.version());
+    if (manual.status() == HelpManualStatus.ACTIVE) {
+      throw new HelpManualConflictException(
+          "No se puede retirar el manual activo porque los usuarios quedarían sin ayuda."
+              + " Para actualizarlo, subí un manual nuevo: reemplaza al actual.");
+    }
+    if (manual.status() == HelpManualStatus.INDEXING) {
+      throw new HelpManualConflictException(
+          "El manual se está indexando. Esperá a que termine para poder borrarlo.");
+    }
+    manualRepository.deleteById(manualId);
+    LOG.info("Manual borrado [id={}, audiencia={}, estado={}]", manualId, manual.audience(), manual.status());
   }
 
   /** Obtiene un manual con su PDF original para la vista previa.

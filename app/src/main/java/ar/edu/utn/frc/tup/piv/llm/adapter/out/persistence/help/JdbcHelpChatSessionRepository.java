@@ -30,7 +30,8 @@ public class JdbcHelpChatSessionRepository implements HelpChatSessionRepositoryP
     Instant expiresAt = rs.getTimestamp("expires_at").toInstant();
     String lastFeature = rs.getString("last_feature_number");
     return new HelpChatSession(
-        id, organizationId, userId, audience, createdAt, lastActivityAt, expiresAt, lastFeature);
+        id, organizationId, userId, audience, createdAt, lastActivityAt, expiresAt, lastFeature,
+        rs.getString("pending_options"), rs.getString("pending_continuation"));
   };
 
   /** @param jdbcParam plantilla JDBC */
@@ -90,6 +91,17 @@ public class JdbcHelpChatSessionRepository implements HelpChatSessionRepositoryP
     String sql = "UPDATE llm.help_chat_sessions SET last_activity_at = ?, expires_at = ?, "
         + "last_feature_number = COALESCE(?, last_feature_number) WHERE id = ?";
     jdbc.update(sql, Timestamp.from(lastActivityAt), Timestamp.from(expiresAt), lastFeatureNumber, id);
+  }
+
+  /** Guarda o limpia lo pendiente de la conversación.
+   * @param id identificador de sesión
+   * @param options funcionalidades ofrecidas, o null
+   * @param continuation resto de una respuesta larga, o null
+   */
+  @Override
+  public void updatePending(UUID id, String options, String continuation) {
+    jdbc.update("UPDATE llm.help_chat_sessions SET pending_options = ?, pending_continuation = ? WHERE id = ?",
+        options, continuation, id);
   }
 
   /** Elimina una sesión verificando organización y usuario.

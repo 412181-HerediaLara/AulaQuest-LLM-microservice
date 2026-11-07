@@ -30,7 +30,7 @@ No es el RAG de cursos (docs 01-11). El material de cursado y los manuales **nun
 | 8 | Roles | Un usuario tiene **un solo rol**. Los roles ven cosas distintas. |
 | 9 | Conversación | Multi-turno, respondiendo según el hilo. El historial se borra al cerrar la sesión. |
 | 10 | Alcance de respuestas | Estricto: solo temas de la plataforma, con rechazo adecuado fuera de ese tema. |
-| 11 | Versionado | Subir una versión nueva **reindexa** y la reemplaza. |
+| 11 | Versionado | Subir una versión nueva **reindexa** y la reemplaza; **no se conservan versiones anteriores** ni se reactivan (decisión 17). |
 | 12 | Migración Flyway | Aprobada por el usuario (sujeta a revisar el SQL de §6). |
 | 13 | Alcance y carga de manuales | **Globales** (D1): un mismo juego para todas las organizaciones, con una audiencia por cada pack: STUDENT, PROFESSOR, GESTOR y ADMIN (D9). **Carga exclusiva por la plataforma (Opción A)** con `PLATFORM_SUPER_ADMIN` desde la consola `/platform` (D10). Se descarta la gestión desde el Backoffice de organización (`/admin`) y cualquier sección en el Dashboard. |
 | 14 | Audiencia | Se determina por **permisos**, no por nombres de rol (decidido, D3). Ver §5.2. |
@@ -284,16 +284,15 @@ propagan `traceparent` y `X-Request-Id`.
 
 | Método y ruta | Permiso | Descripción |
 |---|---|---|
-| `POST /help/manuals` (multipart: `file`, `audience`) | `llm.help-manual.write` | Sube una versión. Indexa de forma sincrónica y la activa al terminar. |
-| `GET /help/manuals` | `llm.help-manual.read` | Lista manuales por audiencia, versión y estado. |
-| `DELETE /help/manuals/{id}` | `llm.help-manual.write` | Retiro lógico (`RETIRED`). |
+| `POST /help/manuals` (multipart: `file`, `audience`) | `llm.help-manual.write` | Recibe el PDF y responde **202** en `INDEXING`; indexa en segundo plano y, al terminar, reemplaza al manual activo. |
+| `GET /help/manuals` | `llm.help-manual.read` | Lista manuales por audiencia, versión y estado; el frontend lo consulta hasta `ACTIVE` o `FAILED`. |
+| `DELETE /help/manuals/{id}` | `llm.help-manual.write` | Borra un manual `FAILED`. El activo **no se puede retirar** (409) ni uno en `INDEXING` (409). |
 | `POST /help/chat` (`sessionId?`, `message`) | cualquiera de `llm.help-{student,professor,gestor,admin}.read` | Envía un mensaje. Sin `sessionId` abre una sesión. Responde `sessionId` y el texto. |
 | `DELETE /help/chat/{sessionId}` | cualquiera de `llm.help-*.read` | Cierra la sesión y borra el historial (el frontend lo llama al cerrar sesión). |
 
 Errores esperables: 400 (mensaje vacío o demasiado largo, PDF inválido, audiencia desconocida),
 403 (sin permiso o rol no reconocido), 404 (sesión inexistente, ajena o de otra organización),
-409 (carga concurrente del mismo rol), 413 (PDF demasiado grande), 422 (PDF sin texto
-extraíble), 5xx controlado (proveedor LLM caído). Sin stacktraces ni datos sensibles.
+409 (indexación en curso del mismo rol, o intento de retirar el manual activo), 413 (PDF demasiado grande, 50 MB), 5xx controlado (proveedor LLM caído). Sin stacktraces ni datos sensibles.
 
 ### 7.1 Definición de interfaces en Frontend (`2026-PIV-TPI-FE`) — Opción A
 
@@ -312,16 +311,37 @@ Se adopta exclusivamente la **Opción A** para las interfaces de usuario en el f
 
 ## 8. Flujos
 
-### 8.1 Carga y versionado (reindexación)
+### 8.1 Carga y reemplazo (asíncrona)
 
-1. Validar permiso, tipo (PDF, firma `%PDF`), tamaño y audiencia.
-2. Crear fila `INDEXING` con `version = max + 1`.
-3. Extraer texto y leer la estructura del manual (§8.4): un chunk por **funcionalidad y apartado**. Pedir sus embeddings por el AI Gateway (M1). Si el PDF no sigue la estructura → `FAILED` y **422** con el formato esperado.
-4. En **una sola transacción**: marcar la versión anterior ACTIVA como `RETIRED` y la nueva como
-   `ACTIVE`. Si cualquier paso previo falla, la nueva queda `FAILED` con `failure_reason` y **la
-   anterior sigue activa** (mismo principio que el doc 11). El índice único parcial impide dos
-   activas.
-5. PDF sin texto extraíble (escaneado/imagen) → 422; no se activa.
+Los manuales reales tienen 200 páginas o más (más de 1.000 bloques a vectorizar), así que la carga no espera
+la indexación: un pedido síncrono superaría el timeout del Gateway.
+
+1. **Pedido (síncrono, rápido):** validar permiso, identidad, audiencia, firma `%PDF` y tamaño (**50 MB**,
+   `llm.help.manuals.max-file-size-bytes`). Si el rol ya tiene un manual en `INDEXING` → **409**. Se borra el
+   intento `FAILED` anterior del rol, se crea la fila `INDEXING` con `version = max + 1` y se responde **202**.
+2. **En segundo plano** (un hilo dedicado, de a un manual por vez):
+   1. extraer el texto y leer la estructura (§8.4): un bloque por **funcionalidad y apartado**;
+   2. pedir los embeddings al AI Gateway (M1) **por lotes** de 32 segmentos, con un reintento por lote. Un bloque
+      largo se parte en tramos de hasta 1.500 caracteres y su vector es el promedio normalizado de los tramos;
+      el texto se guarda y se muestra completo;
+   3. cada lote anota `progress_at`.
+3. **Reemplazo atómico:** en **una sola transacción** se borran los manuales anteriores del rol (y sus chunks,
+   en cascada), se guardan los chunks nuevos y la fila pasa a `ACTIVE`. Mientras tanto el manual actual sigue
+   respondiendo, así que nadie se queda sin ayuda durante una actualización.
+4. **Fallo:** cualquier error (PDF ilegible o sin texto, sin la estructura esperada, funcionalidad repetida,
+   embeddings) deja la fila en `FAILED` con `failure_reason` (el frontend la muestra); **el manual actual sigue
+   activo**. El intento fallido se borra con la próxima carga del rol o con `DELETE /help/manuals/{id}`.
+5. **Reaper:** una indexación en `INDEXING` que no avanza (`progress_at`) durante 15 minutos pasa a `FAILED`
+   (servicio caído a mitad). Se mide el avance, no el tiempo total, para no matar una indexación larga pero sana.
+
+No hay versiones anteriores ni reactivación: cada rol tiene a lo sumo un manual vigente. `RETIRED` queda en
+el enum solo por compatibilidad con datos previos. Retirar el único manual activo está bloqueado: no tiene
+beneficio (el chat quedaría sin manual) y se actualiza subiendo uno nuevo.
+
+**Audiencia contra contenido:** el servicio no puede saber si el contenido del PDF corresponde a la audiencia
+elegida. Se resuelve en el frontend con vista previa del PDF antes de subir y un diálogo de confirmación
+("Vas a publicar «X.pdf» para la audiencia Administradores. Reemplaza al manual actual"). No hay validación
+automática del contenido.
 
 ### 8.2 Chat (sin IA generativa)
 
@@ -337,10 +357,13 @@ Se adopta exclusivamente la **Opción A** para las interfaces de usuario en el f
    3. búsqueda vectorial del embedding de la pregunta, filtrada en SQL por
       `status='ACTIVE' AND audience = :audiencia AND (organization_id = :org OR organization_id IS NULL)`;
       se agrupa por funcionalidad y se toma la mejor similitud.
-6. **Rechazo sin más pasos** si la mejor similitud no llega al umbral (0,35, configurable): respuesta fija
-   "Solo puedo ayudarte con consultas sobre el uso y las funcionalidades de la plataforma".
+6. **Rechazo sin más pasos** si la mejor similitud no llega al umbral (0,35, configurable): respuesta fija y
+   amable que ofrece opciones ("Eso no lo encuentro en el manual de ayuda. Puedo ayudarte con el uso de la
+   plataforma: contame qué querés hacer, o pedime «qué puedo hacer»…").
 7. **Ambigüedad:** si otra funcionalidad queda a menos de 0,03 de la mejor (y sobre el umbral), se pregunta
-   cuál con hasta 3 opciones, agrupadas con su área. No se recuerda ninguna.
+   cuál con hasta 3 opciones **numeradas**, con su área. Las opciones se guardan en la sesión
+   (`pending_options`); el mensaje siguiente puede elegir una con «1», «la segunda», «la última» o nombrándola
+   («la de alertas»). Cualquier otro mensaje las descarta y se trata como pregunta nueva.
    Una repregunta ("¿y si da error?") se queda en la funcionalidad anterior solo si casi no nombra un tema nuevo
    (a lo sumo una palabra con contenido propio) y la búsqueda no encuentra algo mejor; "¿cómo creo un curso?"
    siempre busca. Para abandonar la funcionalidad anterior, la nueva debe superarla por al menos 0,05 de
@@ -349,11 +372,20 @@ Se adopta exclusivamente la **Opción A** para las interfaces de usuario en el f
    Si la persona escribe un número de funcionalidad que no existe en su manual y casi nada más, se le dice
    «No encontré la funcionalidad N.M en el manual» en vez de buscar al azar.
 8. **Exploración:** "qué puedo hacer" lista las funcionalidades del área más cercana o, si no hay
-   coincidencia, las áreas disponibles. No depende del umbral.
+   coincidencia, las áreas disponibles. No depende del umbral. Con manuales grandes el índice muestra las
+   primeras 10 líneas y «…y N más»; para el resto se pide por tema o por número. Los índices no se cortan.
 9. **Armar el mensaje** (`HelpAnswerComposer`) con plantilla fija y el texto del manual, según el apartado:
    completa = Cómo funciona (solo el propósito) + Dónde encontrarlo + Paso a paso; un solo apartado si
    la pregunta lo pide (errores, ubicación, resultado, lógica). Cierra con una invitación a ver otros
-   apartados.
+   apartados. **Humanización sin IA:** la apertura ("Claro, te cuento sobre…", "Dale, mirá cómo funciona…") y
+   el cierre tienen varias variantes; se elige con una regla fija derivada del texto de la pregunta, así la
+   misma pregunta recibe siempre la misma frase y es testeable.
+   **Cortesía:** un mensaje que es solo un saludo, un agradecimiento, una despedida o una pregunta sobre el
+   asistente ("¿quién sos?") recibe una respuesta propia (`HelpConversationCues`, por reglas) sin buscar en el
+   manual. Si el mensaje trae además una consulta, se trata como consulta.
+   **Largo:** una respuesta no supera ~600 caracteres (`llm.help.chat.max-answer-chars`). Se corta en un límite de
+   párrafo, línea u oración y termina con «Escribí «seguir» y te cuento el resto». El resto se guarda en la sesión
+   (`pending_continuation`) y «seguir», «sí» o «dale» lo muestra (también en partes si hace falta).
 10. Persistir turno de usuario y de asistente, extender `expires_at` y guardar `last_feature_number`
     (las respuestas de aclaración, exploración y rechazo no lo cambian).
 11. Devolver `sessionId` y texto. No hay prompt de sistema ni invocación a modelos generativos.
@@ -392,10 +424,11 @@ se muestran como línea propia y la numeración de los pasos **reinicia** despu�
 un paso** (línea que termina en «:» seguida de ítems que terminan en «;» y un último ítem con «.») se muestra como
 viñetas sin numerar. Los pasos se numeran en orden aunque el PDF haya perdido la numeración.
 
-Errores de la carga: 400 (PDF vacío, inválido o audiencia desconocida), **413** (supera 10 MB), **409** (otra
-carga del mismo rol compite por la versión o la activación), 422 (sin texto, sin estructura o clave repetida). La
-carga exige la identidad del usuario (`X-User-Id`): sin ella se rechaza en vez de registrar un autor inventado.
-Una indexación que quede en `INDEXING` más de 15 minutos (por ejemplo, si el servicio cayó) se marca `FAILED`.
+Errores del pedido de carga: 400 (PDF vacío, sin firma `%PDF` o audiencia desconocida), **413** (supera 50 MB),
+**409** (el rol ya tiene una indexación en curso o compite por la versión). Los errores de contenido (PDF sin texto,
+sin estructura o con una funcionalidad repetida) ya no son un código HTTP: la carga se acepta y el manual termina en
+`FAILED` con su `failure_reason`. La carga exige la identidad del usuario (`X-User-Id`): sin ella se rechaza en vez
+de registrar un autor inventado.
 
 ## 9. Seguridad y abuso
 
@@ -442,10 +475,11 @@ controlamos: el PR de permisos en `tpi-system-compose` y el redeploy de Users de
 | D3 | ~~Mapeo de roles~~ | **Resuelta: por permisos** (§5.2). Los packs reales ya están verificados (§5.1). |
 | D9 | ~~¿GESTOR tiene manual propio?~~ | **Resuelta: sí.** Cuatro audiencias: STUDENT, PROFESSOR, GESTOR, ADMIN. |
 | D10 | ~~Quién carga manuales y ubicación de interfaz~~ | **Resuelta: exclusivamente la plataforma (Opción A)** (pack `PLATFORM_SUPER_ADMIN`, `scope: platform`) desde la consola de plataforma (`/platform/help-manuals`). Queda descartado el Plan B (`/admin` con `ADMIN` y cualquier sección en el Dashboard), ya que los manuales son globales y no deben depender de ninguna organización. Resta confirmar con Identidad/Gateway el enrutamiento de requests sin `X-Organization-Id` para este prefijo (§5.1, §7.1, §15). |
+| D11 | ~~Reactivar versiones, retención, retirar el único activo, respuestas largas, saludos, opciones por número, carga asíncrona, audiencia contra contenido~~ | **Resueltas (2026-11-07):** sin versiones anteriores ni reactivación; retirar el activo se bloquea (409); respuestas de ~600 caracteres con «seguir»; chat humanizado sin IA; opciones numeradas elegibles por número; carga asíncrona (202) por manuales de 200+ páginas; audiencia confirmada en el frontend con vista previa. Ver §8.1 y §8.2. |
 | D4 | TTL de inactividad (30 min) y cantidad de turnos de historial. | 30 min, últimos 6 turnos; configurables. |
 | D5 | ¿Función de modelo propia `help` o reutilizar `tutor`/`embedding`? | Reutilizar (sin tocar `function_model_config`). |
 | D6 | Limitación de tasa del chat. | Reusar el mecanismo común si existe; si no, límite simple por usuario. |
-| D7 | Tamaño máximo del PDF y de cada manual. | Tope inicial 10 MB. |
+| D7 | Tamaño máximo del PDF y de cada manual. | **50 MB** (manuales de 200+ páginas); configurable en `llm.help.manuals.max-file-size-bytes`. Ajustar con el peso real de los PDFs. |
 | D8 | Cambio de contrato OpenAPI (nueva sección `help`, versión menor, solo agrega rutas). | Lo aprueba el usuario (AGENTS.md §3, «Consultar primero»). El contrato es de Tema 07, así que no requiere permiso de otro equipo; sí hay que **avisar** al equipo del frontend Angular (consume la API) y a quien mantiene el Gateway/compose (matriz de rutas y permisos). |
 
 ## 13. Riesgos
@@ -618,3 +652,36 @@ desarrolladas por el equipo de Tema 07 en el repositorio frontend compartido.
 | Desarrollo en `llm-service` con `AUTHZ_MODE=off` | g03 | Puede avanzar en paralelo |
 | Paso a `shadow` y luego `on` | g03 + Identidad | Users redeployado |
 | Desarrollo frontend en `2026-PIV-TPI-FE` (§15.3) | g03 (Tema 07) | API desplegada en Gateway |
+
+## 16. Mensaje para el equipo de Frontend (cambios de la carga y del chat)
+
+> **Asunto:** Manuales de ayuda — la carga ahora es asíncrona, no hay versiones viejas y el chat trae novedades
+>
+> **1. `POST /api/llm/v1/help/manuals` ahora responde `202`** (antes `201`) con el manual en `status: "INDEXING"`.
+> La indexación sigue en segundo plano (un manual de 200 páginas tarda más que un pedido HTTP).
+> - Mostrar el manual como "Indexando…" y **consultar `GET /api/llm/v1/help/manuals` cada 3-5 s** hasta que el
+>   estado sea `ACTIVE` o `FAILED`. Dejar de consultar al salir de la pantalla.
+> - En `FAILED` mostrar `failure_reason` (explica qué estructura falta o qué funcionalidad se repite). El manual
+>   anterior **sigue activo**; el intento fallido se borra con la próxima subida o con el botón "Descartar"
+>   (`DELETE`, solo para `FAILED`).
+> - Errores del pedido: `400` (no es un PDF), `413` (más de **50 MB**), `409` (ese rol ya tiene una indexación en
+>   curso: deshabilitar "Subir" mientras haya una fila `INDEXING` de la misma audiencia).
+>
+> **2. No hay versiones anteriores ni "reactivar".** Subir un PDF **reemplaza** al actual cuando termina de
+> indexar. Sacar la acción "Retirar" del manual `ACTIVE`: `DELETE` sobre un manual activo devuelve `409` con el
+> mensaje a mostrar ("Para actualizarlo, subí un manual nuevo"). Dejar `DELETE` solo para filas `FAILED`.
+>
+> **3. Antes de publicar, confirmar la audiencia.** El servicio no puede saber si el contenido del PDF
+> corresponde a la audiencia elegida. Pedimos al front:
+> 1. al elegir el archivo, **vista previa local** (`URL.createObjectURL(file)` en `<iframe>`/`<object>`), sin subirlo;
+> 2. un diálogo de confirmación: *«Vas a publicar «manual.pdf» para la audiencia **Administradores**. Reemplaza al
+>    manual actual. ¿Confirmás?»*, y solo entonces el `POST`.
+> Ya subido, `GET /help/manuals/{id}/file` sigue sirviendo el PDF (también en `INDEXING`).
+>
+> **4. Chat (`POST /help/chat`): el contrato no cambia, pero el texto sí.**
+> - Una respuesta larga llega cortada (~600 caracteres) y termina con «Escribí «seguir»…». Si el usuario escribe
+>   «seguir» llega el resto. No hace falta botón, pero podés agregar un chip "Seguir".
+> - Si el asistente ofrece opciones, vienen numeradas (`1) … 2) …`); se elige escribiendo «1», «la segunda» o el
+>   nombre. Chips con "1", "2", "3" mejoran la experiencia.
+> - Saludos, gracias y despedidas tienen respuesta propia. Renderizar `\n` como saltos de línea.
+> - Sesión inexistente o vencida → `404`: abrir una sesión nueva y reenviar el mensaje.

@@ -83,12 +83,32 @@ class JdbcHelpRepositoriesTest {
         .thenReturn(manual);
     assertThat(repo.findActive(HelpAudience.STUDENT, orgId)).contains(manual);
 
-    // retireActive
-    repo.retireActive(HelpAudience.STUDENT, null);
-    verify(jdbc).update(contains("UPDATE llm.help_manuals SET status = 'RETIRED' WHERE audience = ? AND status = 'ACTIVE' AND organization_id IS NULL"), eq("STUDENT"));
+    // activateIfIndexing
+    repo.activateIfIndexing(id, Instant.now());
+    verify(jdbc).update(contains("SET status = 'ACTIVE'"), any(Timestamp.class), eq(id));
 
-    repo.retireActive(HelpAudience.STUDENT, orgId);
-    verify(jdbc).update(contains("UPDATE llm.help_manuals SET status = 'RETIRED' WHERE audience = ? AND status = 'ACTIVE' AND organization_id = ?"), eq("STUDENT"), eq(orgId));
+    // deleteSuperseded
+    UUID keepId = UUID.randomUUID();
+    repo.deleteSuperseded(HelpAudience.STUDENT, null, keepId);
+    verify(jdbc).update(contains("DELETE FROM llm.help_manuals WHERE audience = ? AND id <> ? AND status <> 'INDEXING' AND organization_id IS NULL"), eq("STUDENT"), eq(keepId));
+    repo.deleteSuperseded(HelpAudience.STUDENT, orgId, keepId);
+    verify(jdbc).update(contains("AND organization_id = ?"), eq("STUDENT"), eq(keepId), eq(orgId));
+
+    // deleteById
+    repo.deleteById(id);
+    verify(jdbc).update(contains("DELETE FROM llm.help_manuals WHERE id = ?"), eq(id));
+
+    // existsIndexing
+    when(jdbc.queryForObject(contains("status = 'INDEXING' AND organization_id IS NULL"), eq(Integer.class), eq("STUDENT")))
+        .thenReturn(1);
+    when(jdbc.queryForObject(contains("status = 'INDEXING' AND organization_id = ?"), eq(Integer.class), eq("STUDENT"), eq(orgId)))
+        .thenReturn(0);
+    assertThat(repo.existsIndexing(HelpAudience.STUDENT, null)).isTrue();
+    assertThat(repo.existsIndexing(HelpAudience.STUDENT, orgId)).isFalse();
+
+    // touchProgress
+    repo.touchProgress(id, Instant.now());
+    verify(jdbc).update(contains("SET progress_at = ?"), any(Timestamp.class), eq(id));
 
     // updateStatus
     Instant activatedAt = Instant.now();
@@ -102,7 +122,7 @@ class JdbcHelpRepositoriesTest {
     // failStaleIndexing
     Instant cutoff = Instant.now();
     repo.failStaleIndexing(cutoff, "abandonada");
-    verify(jdbc).update(contains("status = 'INDEXING' AND created_at < ?"), eq("abandonada"), any(Timestamp.class));
+    verify(jdbc).update(contains("status = 'INDEXING' AND progress_at < ?"), eq("abandonada"), any(Timestamp.class));
 
     // findAll
     when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(manual));
@@ -166,7 +186,7 @@ class JdbcHelpRepositoriesTest {
     UUID orgId = UUID.randomUUID();
     UUID userId = UUID.randomUUID();
     Instant now = Instant.now();
-    var session = new HelpChatSession(id, orgId, userId, HelpAudience.STUDENT, now, now, now.plusSeconds(1800), null);
+    var session = new HelpChatSession(id, orgId, userId, HelpAudience.STUDENT, now, now, now.plusSeconds(1800), null, null, null);
 
     // save
     repo.save(session);

@@ -53,11 +53,11 @@ public class HelpManualController {
     this.adminService = adminServiceParam;
   }
 
-  /** Sube y activa un manual.
+  /** Recibe un manual y lo indexa en segundo plano.
    * @param file archivo PDF
    * @param audienceParam audiencia
    * @param request petición HTTP
-   * @return manual activado
+   * @return manual en INDEXING (202); consultar el listado hasta ACTIVE o FAILED
    */
   @RequirePermission(
       value = "llm.help-manual.write",
@@ -86,11 +86,11 @@ public class HelpManualController {
       throw ex;
     }
 
-    HelpManual activated = ingestionService.ingest(
+    HelpManual accepted = ingestionService.submit(
         bytes, fileName, new HelpManualTarget(audience, HelpScope.PLATFORM, null), uploadedBy);
 
-    return ResponseEntity.status(HttpStatus.CREATED)
-        .body(HelpManualResponse.fromDomain(activated));
+    return ResponseEntity.status(HttpStatus.ACCEPTED)
+        .body(HelpManualResponse.fromDomain(accepted));
   }
 
   /** Lista manuales con filtros opcionales.
@@ -140,7 +140,7 @@ public class HelpManualController {
         .body(manual.pdfBytes());
   }
 
-  /** Retira un manual lógicamente.
+  /** Borra un manual fallido; el activo no se puede retirar (409).
    * @param id identificador
    * @return 204 No Content
    */
@@ -150,7 +150,7 @@ public class HelpManualController {
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> retireManual(@PathVariable UUID id) {
     GatewayUserSupport.requireHumanAccount();
-    adminService.retire(id);
+    adminService.remove(id);
     return ResponseEntity.noContent().build();
   }
 

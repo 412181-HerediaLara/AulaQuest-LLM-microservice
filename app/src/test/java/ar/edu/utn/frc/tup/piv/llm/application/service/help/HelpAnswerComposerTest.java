@@ -27,9 +27,9 @@ class HelpAnswerComposerTest {
 
   @Test
   void completeAnswerShowsPurposeLocationAndSteps() {
-    String reply = composer.featureAnswer(blocks, null);
+    String reply = composer.featureAnswer(blocks, null, "");
 
-    assertThat(reply).isEqualTo("Configurar umbrales (12.2)\n\n"
+    assertThat(reply).isEqualTo("Claro, te cuento sobre «Configurar umbrales» (12.2).\n\n"
         + "Cómo funciona:\nPropósito y Concepto: Fija el rango.\n\n"
         + "Dónde encontrarlo:\nRuta de Navegación Exacta: Menú lateral.\n\n"
         + "Paso a paso:\n1. Tocá «Nuevo umbral».\n\n"
@@ -38,14 +38,14 @@ class HelpAnswerComposerTest {
 
   @Test
   void stepsAnswerShowsLocationAndStepsWithoutThePurpose() {
-    String reply = composer.featureAnswer(blocks, HelpBlockType.PROCEDIMIENTO);
+    String reply = composer.featureAnswer(blocks, HelpBlockType.PROCEDIMIENTO, "");
 
     assertThat(reply).contains("Dónde encontrarlo:").contains("Paso a paso:").doesNotContain("Cómo funciona");
   }
 
   @Test
   void singleBlockAnswerShowsOnlyThatBlock() {
-    String reply = composer.featureAnswer(blocks, HelpBlockType.ERRORES);
+    String reply = composer.featureAnswer(blocks, HelpBlockType.ERRORES, "");
 
     assertThat(reply).contains("Errores comunes, límites y reversibilidad:\nReversibilidad: editable.")
         .doesNotContain("Paso a paso").endsWith("¿Querés ver otro apartado? Preguntame por los pasos, "
@@ -55,7 +55,7 @@ class HelpAnswerComposerTest {
   @Test
   void missingRequestedBlockSaysSo() {
     String reply = composer.featureAnswer(List.of(block(HelpBlockType.LOGICA, "Texto sin propósito.")),
-        HelpBlockType.RESULTADO);
+        HelpBlockType.RESULTADO, "");
 
     assertThat(reply).contains("Este apartado no está detallado en el manual");
   }
@@ -67,8 +67,8 @@ class HelpAnswerComposerTest {
         new HelpFeatureRef(12, "Monitoreo", "12.4", "Enviar alerta manual")));
 
     assertThat(reply).contains("¿Cuál te interesa?")
-        .contains("- 12.2 Configurar umbrales (Monitoreo)").contains("- 12.4 Enviar alerta manual (Monitoreo)")
-        .contains("por ejemplo 12.2");
+        .contains("1) Configurar umbrales (12.2, Monitoreo)").contains("2) Enviar alerta manual (12.4, Monitoreo)")
+        .contains("«1» o «la segunda»");
   }
 
   @Test

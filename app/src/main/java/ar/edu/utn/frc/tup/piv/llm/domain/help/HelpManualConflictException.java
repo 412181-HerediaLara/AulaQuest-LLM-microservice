@@ -10,6 +10,13 @@ public class HelpManualConflictException extends RuntimeException {
 
   /**
    * @param message mensaje descriptivo del conflicto
+   */
+  public HelpManualConflictException(String message) {
+    super(message);
+  }
+
+  /**
+   * @param message mensaje descriptivo del conflicto
    * @param cause error de base de datos que lo originó
    */
   public HelpManualConflictException(String message, Throwable cause) {

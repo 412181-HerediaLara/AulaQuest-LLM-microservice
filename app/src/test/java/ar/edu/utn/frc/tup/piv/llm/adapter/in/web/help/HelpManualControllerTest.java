@@ -61,22 +61,22 @@ class HelpManualControllerTest {
   }
 
   @Test
-  void uploadManualSuccessfullyCallsIngestionAndReturnsCreated() throws IOException {
+  void uploadManualAcceptsTheFileAndIndexesInTheBackground() throws IOException {
     MockMultipartFile file = new MockMultipartFile(
         "file", "manual.pdf", "application/pdf", "%PDF-1.4 sample content".getBytes());
 
     HelpManual manual = new HelpManual(
         UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.ACTIVE, "manual.pdf", 100, 2, 5, file.getBytes(), null, userId, Instant.now(), Instant.now());
-    when(ingestionService.ingest(any(), eq("manual.pdf"), eq(new HelpManualTarget(HelpAudience.STUDENT, HelpScope.PLATFORM, null)), eq(userId)))
+        HelpManualStatus.INDEXING, "manual.pdf", 100, 0, 0, file.getBytes(), null, userId, Instant.now(), null);
+    when(ingestionService.submit(any(), eq("manual.pdf"), eq(new HelpManualTarget(HelpAudience.STUDENT, HelpScope.PLATFORM, null)), eq(userId)))
         .thenReturn(manual);
 
     ResponseEntity<HelpManualResponse> response = controller.uploadManual(file, "STUDENT", request);
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     assertThat(response.getBody()).isNotNull();
     assertThat(response.getBody().audience()).isEqualTo("STUDENT");
-    assertThat(response.getBody().status()).isEqualTo("ACTIVE");
+    assertThat(response.getBody().status()).isEqualTo("INDEXING");
     assertThat(response.getBody().version()).isEqualTo(1);
   }
 
@@ -138,7 +138,7 @@ class HelpManualControllerTest {
     ResponseEntity<Void> response = controller.retireManual(manualId);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-    verify(adminService).retire(manualId);
+    verify(adminService).remove(manualId);
   }
 
   @Test

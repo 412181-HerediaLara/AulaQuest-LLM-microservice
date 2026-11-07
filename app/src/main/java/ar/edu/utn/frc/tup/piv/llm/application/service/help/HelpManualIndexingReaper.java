@@ -10,9 +10,9 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Marca como FAILED los manuales que quedaron en INDEXING (ej. el servicio
- * cayó a mitad de una carga). Tarea de sistema: actúa por antigüedad sobre
- * el catálogo, sin datos de ninguna organización.
+ * Marca como FAILED los manuales en INDEXING que dejaron de avanzar
+ * (ej. el servicio cayó a mitad de una carga). Tarea de sistema: actúa
+ * por último avance, sin datos de ninguna organización.
  */
 @Component
 public class HelpManualIndexingReaper {
@@ -20,16 +20,16 @@ public class HelpManualIndexingReaper {
   /** Logger. */
   private static final Logger LOG = LoggerFactory.getLogger(HelpManualIndexingReaper.class);
 
-  /** Minutos por defecto para dar por abandonada una indexación. */
+  /** Minutos sin avance para dar por abandonada una indexación. */
   private static final int DEFAULT_TIMEOUT_MINUTES = 15;
 
   /** Motivo registrado en el manual. */
-  private static final String REASON = "La indexación no terminó (reinicio o demora excesiva)";
+  private static final String REASON = "La indexación se detuvo sin avanzar (reinicio o demora excesiva)";
 
   /** Repositorio de manuales. */
   private final HelpManualRepositoryPort manualRepository;
 
-  /** Antigüedad en minutos. */
+  /** Minutos sin avance. */
   @Value("${llm.help.manuals.indexing-timeout-minutes:15}")
   private int timeoutMinutes = DEFAULT_TIMEOUT_MINUTES;
 

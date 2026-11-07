@@ -3,6 +3,8 @@
 > **Estado:** IMPLEMENTADO en la rama `feature/rag-manuales-ayuda`, pendiente de validación final
 > (gate `./mvnw verify`) y de revisión. **Fecha:** 2026-11-06 · **Servicio:** `llm-service` (Tema 07)
 > **Extiende:** [`12-sdd-rag-manuales-ayuda.md`](12-sdd-rag-manuales-ayuda.md) (§7, tabla de API).
+> **Carga asíncrona (2026-11-07):** la vista previa también sirve para revisar el PDF **antes de publicar**
+> desde el navegador (sin backend) y, ya subido, con `GET /help/manuals/{id}/file` (funciona en `INDEXING`).
 > **Pedido del usuario:** que el super admin pueda ver el PDF cargado, simplemente para leerlo.
 
 ## 1. Problema
@@ -38,8 +40,8 @@ Errores (RFC 7807 `ProblemDetail`, sin stacktrace):
 - `404` el `id` no existe
 
 El `{id}` es el mismo UUID que devuelve `GET /help/manuals`. Aplica a cualquier estado
-(`ACTIVE`, `RETIRED`, `FAILED`, `INDEXING`), así se puede revisar también una versión retirada o
-una que falló al indexar.
+(`ACTIVE`, `FAILED`, `INDEXING`; `RETIRED` solo en datos previos), así se puede revisar también un
+intento que falló al indexar o uno que todavía se está indexando.
 
 Es un cambio **solo aditivo** al contrato v1 (ruta nueva), compatible hacia atrás. Declarado en
 `docs/contracts/llm-service.openapi.yaml` como `previewHelpManual`.

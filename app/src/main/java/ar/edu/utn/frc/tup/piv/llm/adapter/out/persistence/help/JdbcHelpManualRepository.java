@@ -139,19 +139,60 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
     }
   }
 
-  /** Marca versiones activas previas como RETIRED.
-   * @param audiencia audiencia
-   * @param organizationId organización o null para plataforma
-   * @return cantidad retirados
+  /** Activa un manual que sigue en INDEXING.
+   * @param id identificador
+   * @param at instante de activación
+   * @return 1 si se activó
    */
   @Override
-  public int retireActive(HelpAudience audiencia, UUID organizationId) {
-    String sql = organizationId == null
-        ? "UPDATE llm.help_manuals SET status = 'RETIRED' WHERE audience = ? AND status = 'ACTIVE' AND organization_id IS NULL"
-        : "UPDATE llm.help_manuals SET status = 'RETIRED' WHERE audience = ? AND status = 'ACTIVE' AND organization_id = ?";
+  public int activateIfIndexing(UUID id, Instant at) {
+    return jdbc.update("UPDATE llm.help_manuals SET status = 'ACTIVE', failure_reason = NULL, activated_at = ? "
+        + "WHERE id = ? AND status = 'INDEXING'", Timestamp.from(at), id);
+  }
+
+  /** Borra los manuales anteriores del rol.
+   * @param audiencia audiencia
+   * @param organizationId organización o null para plataforma
+   * @param keepId manual que se conserva
+   * @return cantidad borrada
+   */
+  @Override
+  public int deleteSuperseded(HelpAudience audiencia, UUID organizationId, UUID keepId) {
+    String base = "DELETE FROM llm.help_manuals WHERE audience = ? AND id <> ? AND status <> 'INDEXING' AND ";
     return organizationId == null
-        ? jdbc.update(sql, audiencia.name())
-        : jdbc.update(sql, audiencia.name(), organizationId);
+        ? jdbc.update(base + "organization_id IS NULL", audiencia.name(), keepId)
+        : jdbc.update(base + "organization_id = ?", audiencia.name(), keepId, organizationId);
+  }
+
+  /** Borra un manual.
+   * @param id identificador
+   */
+  @Override
+  public void deleteById(UUID id) {
+    jdbc.update("DELETE FROM llm.help_manuals WHERE id = ?", id);
+  }
+
+  /** Indica si hay una indexación en curso del rol.
+   * @param audiencia audiencia
+   * @param organizationId organización o null para plataforma
+   * @return true si existe
+   */
+  @Override
+  public boolean existsIndexing(HelpAudience audiencia, UUID organizationId) {
+    String base = "SELECT COUNT(*) FROM llm.help_manuals WHERE audience = ? AND status = 'INDEXING' AND ";
+    Integer count = organizationId == null
+        ? jdbc.queryForObject(base + "organization_id IS NULL", Integer.class, audiencia.name())
+        : jdbc.queryForObject(base + "organization_id = ?", Integer.class, audiencia.name(), organizationId);
+    return count != null && count > 0;
+  }
+
+  /** Registra el avance de la indexación.
+   * @param id identificador
+   * @param at instante
+   */
+  @Override
+  public void touchProgress(UUID id, Instant at) {
+    jdbc.update("UPDATE llm.help_manuals SET progress_at = ? WHERE id = ?", Timestamp.from(at), id);
   }
 
   /** Actualiza estado y motivo de fallo.
@@ -213,15 +254,15 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
     return jdbc.query(sql.toString(), rowMapper, params.toArray());
   }
 
-  /** Falla las indexaciones abandonadas.
-   * @param cutoff corte de antigüedad
+  /** Falla las indexaciones sin avance.
+   * @param cutoff corte de último avance
    * @param reason motivo de fallo
    * @return cantidad afectada
    */
   @Override
   public int failStaleIndexing(Instant cutoff, String reason) {
     String sql = "UPDATE llm.help_manuals SET status = 'FAILED', failure_reason = ? "
-        + "WHERE status = 'INDEXING' AND created_at < ?";
+        + "WHERE status = 'INDEXING' AND progress_at < ?";
     return jdbc.update(sql, reason, Timestamp.from(cutoff));
   }
 }

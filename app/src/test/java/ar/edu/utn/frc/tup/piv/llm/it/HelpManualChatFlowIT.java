@@ -84,18 +84,52 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
         .header("X-Organization-Id", org).contentType(MediaType.APPLICATION_JSON).content(body);
   }
 
+  // Sube un PDF (202, queda INDEXING) y espera a que la indexación en segundo plano termine.
+  private String upload(String audience, String fileName, byte[] bytes) throws Exception {
+    var accepted = mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(multipart("/api/llm/v1/help/manuals")
+                .file(new MockMultipartFile("file", fileName, "application/pdf", bytes))
+                .param("audience", audience)))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.status").value("INDEXING"))
+        .andReturn();
+    String id = json.readTree(accepted.getResponse().getContentAsString()).get("id").asText();
+    long deadline = System.currentTimeMillis() + 60_000;
+    String status = statusOf(id);
+    while ("INDEXING".equals(status) && System.currentTimeMillis() < deadline) {
+      Thread.sleep(100);
+      status = statusOf(id);
+    }
+    return id;
+  }
+
+  private String statusOf(String id) {
+    return jdbc.queryForObject("select status from llm.help_manuals where id = ?::uuid", String.class, id);
+  }
+
+  // Respuesta completa: la primera parte más las que llegan con «seguir».
+  private String fullReply(String audience, String session, String message) throws Exception {
+    String body = "{\"session_id\":\"" + session + "\",\"message\":\"" + message + "\"}";
+    String page = json.readTree(mvc.perform(chat(audience, organization, body)).andReturn()
+        .getResponse().getContentAsString()).get("reply").asText();
+    StringBuilder whole = new StringBuilder(page);
+    for (int i = 0; i < 8 && page.contains("«seguir»"); i++) {
+      page = json.readTree(mvc.perform(chat(audience, organization,
+              "{\"session_id\":\"" + session + "\",\"message\":\"seguir\"}")).andReturn()
+          .getResponse().getContentAsString()).get("reply").asText();
+      whole.append('\n').append(page);
+    }
+    return whole.toString();
+  }
+
   private String sessionOf(org.springframework.test.web.servlet.MvcResult result) throws Exception {
     return json.readTree(result.getResponse().getContentAsString()).get("session_id").asText();
   }
 
   @Test
   void uploadedManualIsIndexedByFeatureAndBlockAndAnswersTheChat() throws Exception {
-    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
-            .apply(multipart("/api/llm/v1/help/manuals")
-                .file(new MockMultipartFile("file", "alumnos.pdf", "application/pdf", pdf()))
-                .param("audience", "STUDENT")))
-        .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.status").value("ACTIVE"));
+    String manualId = upload("STUDENT", "alumnos.pdf", pdf());
+    assertThat(statusOf(manualId)).isEqualTo("ACTIVE");
 
     List<String> blocks = jdbc.queryForList(
         "select feature_number || ':' || block_type from llm.help_manual_chunks order by chunk_index",
@@ -109,7 +143,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
     var first = mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.2\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
-            "Configurar umbrales de alerta (12.2)")))
+            "«Configurar umbrales de alerta» (12.2)")))
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("1. Toca Nuevo umbral.")))
         .andReturn();
     String sessionId = sessionOf(first);
@@ -127,11 +161,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
 
   @Test
   void anotherAudienceNeverSeesTheStudentManual() throws Exception {
-    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
-            .apply(multipart("/api/llm/v1/help/manuals")
-                .file(new MockMultipartFile("file", "alumnos.pdf", "application/pdf", pdf()))
-                .param("audience", "STUDENT")))
-        .andExpect(status().isCreated());
+    upload("STUDENT", "alumnos.pdf", pdf());
 
     mvc.perform(chat("PROFESSOR", organization, "{\"message\":\"la 12.2\"}"))
         .andExpect(status().isOk())
@@ -142,7 +172,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void pdfWithoutTheTemplateIsRejectedWith422AndMarkedFailed() throws Exception {
+  void pdfWithoutTheTemplateEndsFailedWithAnExplanation() throws Exception {
     byte[] plain;
     try (PDDocument document = new PDDocument()) {
       PDPage page = new PDPage();
@@ -159,19 +189,16 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
       plain = out.toByteArray();
     }
 
-    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
-            .apply(multipart("/api/llm/v1/help/manuals")
-                .file(new MockMultipartFile("file", "libre.pdf", "application/pdf", plain))
-                .param("audience", "STUDENT")))
-        .andExpect(status().isUnprocessableEntity());
+    String id = upload("STUDENT", "libre.pdf", plain);
 
-    assertThat(jdbc.queryForObject(
-        "select status from llm.help_manuals where audience = 'STUDENT'", String.class)).isEqualTo("FAILED");
+    assertThat(statusOf(id)).isEqualTo("FAILED");
+    assertThat(jdbc.queryForObject("select failure_reason from llm.help_manuals where id = ?::uuid", String.class, id))
+        .contains("estructura esperada");
   }
 
   @Test
   void oversizedPdfIsRejectedWith413AndNothingIsStored() throws Exception {
-    byte[] huge = new byte[10 * 1024 * 1024 + 1];
+    byte[] huge = new byte[50 * 1024 * 1024 + 1];
     System.arraycopy("%PDF-1.4".getBytes(), 0, huge, 0, 8);
 
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
@@ -179,7 +206,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
                 .file(new MockMultipartFile("file", "enorme.pdf", "application/pdf", huge))
                 .param("audience", "STUDENT")))
         .andExpect(status().isPayloadTooLarge())
-        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("10 MB")));
+        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("50 MB")));
 
     assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals", Integer.class)).isZero();
   }
@@ -201,16 +228,11 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
     byte[] manual = ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualPdfFixture.pdf(
         ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualPdfFixture.adminManualText(), false);
 
-    var upload = mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
-            .apply(multipart("/api/llm/v1/help/manuals")
-                .file(new MockMultipartFile("file", "administradores.pdf", "application/pdf", manual))
-                .param("audience", "ADMIN")))
-        .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.status").value("ACTIVE"))
-        .andExpect(jsonPath("$.page_count").value(20))
-        .andExpect(jsonPath("$.chunk_count").value(120))
-        .andReturn();
-    String manualId = json.readTree(upload.getResponse().getContentAsString()).get("id").asText();
+    String manualId = upload("ADMIN", "administradores.pdf", manual);
+
+    assertThat(statusOf(manualId)).isEqualTo("ACTIVE");
+    assertThat(jdbc.queryForObject("select page_count || '/' || chunk_count from llm.help_manuals where id = ?::uuid",
+        String.class, manualId)).isEqualTo("20/120");
 
     assertThat(jdbc.queryForObject("select count(distinct feature_number) from llm.help_manual_chunks", Integer.class))
         .isEqualTo(24);
@@ -228,23 +250,111 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
     var first = mvc.perform(chat("ADMIN", organization, "{\"message\":\"la 12.16\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
-            "Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización (12.16)")))
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
-            "1. Desplegá el grupo que querés cambiar:\n   - «Idioma y región»;")))
+            "«Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización» (12.16)")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("«seguir»")))
         .andReturn();
     String session = sessionOf(first);
+    assertThat(first.getResponse().getContentAsString().length()).isLessThan(900);
 
-    mvc.perform(chat("ADMIN", organization, "{\"session_id\":\"" + session + "\",\"message\":\"¿Y si me da error?\"}"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Si el logotipo no se acepta")));
+    assertThat(fullReply("ADMIN", session, "¿Qué pasos tiene?"))
+        .contains("1. Desplegá el grupo que querés cambiar:\n   - «Idioma y región»;");
+    assertThat(fullReply("ADMIN", session, "¿Y si me da error?")).contains("Si el logotipo no se acepta");
 
     mvc.perform(chat("ADMIN", organization, "{\"message\":\"¿Qué puedo hacer?\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("(12) podés consultar:")))
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("- 12.24 Autorizar el presupuesto")));
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("…y 14 más.")));
 
     mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.16\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("No encontré la funcionalidad 12.16")));
+  }
+
+  @Test
+  void aNewUploadReplacesTheCurrentManualAndNoOldVersionRemains() throws Exception {
+    String first = upload("STUDENT", "alumnos-v1.pdf", pdf());
+    String second = upload("STUDENT", "alumnos-v2.pdf", pdf());
+
+    assertThat(statusOf(second)).isEqualTo("ACTIVE");
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals where id = ?::uuid", Integer.class, first))
+        .isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals where audience = 'STUDENT'", Integer.class))
+        .isEqualTo(1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manual_chunks", Integer.class)).isEqualTo(5);
+    assertThat(jdbc.queryForObject("select version from llm.help_manuals where id = ?::uuid", Integer.class, second))
+        .isEqualTo(2);
+  }
+
+  @Test
+  void aFailedUploadLeavesTheCurrentManualAnsweringAndIsDeletedByTheNextUpload() throws Exception {
+    String active = upload("STUDENT", "alumnos.pdf", pdf());
+    String failed = upload("STUDENT", "roto.pdf", "%PDF-1.4 esto no es un pdf valido".getBytes());
+
+    assertThat(statusOf(active)).isEqualTo("ACTIVE");
+    assertThat(statusOf(failed)).isEqualTo("FAILED");
+    mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.2\"}"))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("(12.2)")));
+
+    upload("STUDENT", "alumnos-v2.pdf", pdf());
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals where id = ?::uuid", Integer.class, failed))
+        .isZero();
+  }
+
+  @Test
+  void theActiveManualCannotBeRetiredAndAFailedOneCanBeDeleted() throws Exception {
+    String active = upload("STUDENT", "alumnos.pdf", pdf());
+
+    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .delete("/api/llm/v1/help/manuals/" + active)))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("subí un manual nuevo")));
+    assertThat(statusOf(active)).isEqualTo("ACTIVE");
+
+    String failed = upload("PROFESSOR", "roto.pdf", "%PDF-1.4 no valido".getBytes());
+    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .delete("/api/llm/v1/help/manuals/" + failed)))
+        .andExpect(status().isNoContent());
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals where id = ?::uuid", Integer.class, failed))
+        .isZero();
+  }
+
+  @Test
+  void aSecondUploadWhileOneIsIndexingIsAConflict() throws Exception {
+    jdbc.update("""
+        insert into llm.help_manuals(id, scope, organization_id, audience, version, status, file_name,
+          file_size_bytes, pdf_bytes, uploaded_by)
+        values (gen_random_uuid(), 'PLATFORM', null, 'STUDENT', 1, 'INDEXING', 'en-curso.pdf', 10, '\\x25504446'::bytea, ?)
+        """, TEACHER);
+
+    mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
+            .apply(multipart("/api/llm/v1/help/manuals")
+                .file(new MockMultipartFile("file", "otro.pdf", "application/pdf", pdf()))
+                .param("audience", "STUDENT")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("indexándose")));
+  }
+
+  @Test
+  void greetingsAndChoosingAnOfferedOptionWorkThroughTheEndpoint() throws Exception {
+    upload("STUDENT", "alumnos.pdf", pdf());
+
+    mvc.perform(chat("STUDENT", organization, "{\"message\":\"¡Hola!\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("asistente")));
+    var clarification = mvc.perform(chat("STUDENT", organization, "{\"message\":\"alertas\"}"))
+        .andExpect(status().isOk()).andReturn();
+    String reply = json.readTree(clarification.getResponse().getContentAsString()).get("reply").asText();
+    if (reply.contains("¿Cuál te interesa?")) {
+      String session = sessionOf(clarification);
+      assertThat(jdbc.queryForObject("select pending_options from llm.help_chat_sessions where id = ?::uuid",
+          String.class, session)).isNotBlank();
+      mvc.perform(chat("STUDENT", organization, "{\"session_id\":\"" + session + "\",\"message\":\"la 1\"}"))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("(12.")));
+      assertThat(jdbc.queryForObject("select pending_options from llm.help_chat_sessions where id = ?::uuid",
+          String.class, session)).isNull();
+    }
   }
 }

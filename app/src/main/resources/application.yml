@@ -26,12 +26,12 @@ spring:
     default-property-inclusion: non_null
   servlet:
     multipart:
-      # Red de seguridad del limite de 25MB de la ingesta RAG (#669): corta en el borde, antes de
-      # que el archivo llegue al controller. El limite de negocio con su mensaje propio vive en
-      # PdfUploadValidator (llm.rag.max-upload-bytes); este es el mismo valor mas el overhead del
-      # encabezado multipart.
-      max-file-size: 25MB
-      max-request-size: 26MB
+      # Red de seguridad en el borde, antes de que el archivo llegue al controller. Cubre el
+      # mayor limite de negocio: los manuales de ayuda (llm.help.manuals.max-file-size-bytes,
+      # 50MB). El limite de la ingesta RAG (25MB, #669) lo aplica PdfUploadValidator
+      # (llm.rag.max-upload-bytes) con su mensaje propio. Mas el overhead del encabezado multipart.
+      max-file-size: 50MB
+      max-request-size: 51MB
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:event-bus:29092}
     producer:

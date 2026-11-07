@@ -22,16 +22,8 @@ public class HelpAnswerComposer {
   /** Cantidad de grupos de un manual con un solo grupo. */
   private static final int SINGLE_GROUP = 1;
 
-  /** Máximo de líneas en un índice. */
-  private static final int MAX_LIST_LINES = 40;
-
-  /** Invitación al terminar una respuesta completa. */
-  private static final String FOOTER_FULL =
-      "Si querés, preguntame por los errores comunes, qué esperar al terminar o cómo deshacerlo.";
-
-  /** Invitación al terminar una respuesta de un solo apartado. */
-  private static final String FOOTER_BLOCK =
-      "¿Querés ver otro apartado? Preguntame por los pasos, dónde se encuentra o los errores comunes.";
+  /** Máximo de líneas en un índice (las demás se buscan preguntando). */
+  private static final int MAX_LIST_LINES = 10;
 
   /** Constructor. */
   public HelpAnswerComposer() {
@@ -47,13 +39,14 @@ public class HelpAnswerComposer {
    *
    * @param blocks apartados de la funcionalidad, en cualquier orden
    * @param requested apartado pedido, o null para la respuesta completa
+   * @param seed pregunta, que decide la variante de las frases
    * @return texto listo para mostrar
    */
-  public String featureAnswer(List<HelpManualChunk> blocks, HelpBlockType requested) {
+  public String featureAnswer(List<HelpManualChunk> blocks, HelpBlockType requested, String seed) {
     Map<HelpBlockType, String> byType = new EnumMap<>(HelpBlockType.class);
     blocks.forEach(chunk -> byType.put(chunk.section().blockType(), chunk.content()));
     var ref = blocks.get(0).section();
-    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append(ref.featureTitle()).append(" (").append(ref.featureNumber()).append(')');
+    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append(opener(seed, ref.featureTitle(), ref.featureNumber()));
 
     Set<HelpBlockType> shown = new LinkedHashSet<>();
     if (requested == null || requested == HelpBlockType.PROCEDIMIENTO) {
@@ -76,8 +69,26 @@ public class HelpAnswerComposer {
     if (!any) {
       out.append("\n\nEste apartado no está detallado en el manual para esta funcionalidad.");
     }
-    return out.append("\n\n").append(requested == null || requested == HelpBlockType.PROCEDIMIENTO
-        ? FOOTER_FULL : FOOTER_BLOCK).toString();
+    return out.append("\n\n").append(closing(seed, requested == null || requested == HelpBlockType.PROCEDIMIENTO))
+        .toString();
+  }
+
+  private String opener(String seed, String title, String number) {
+    String name = "«" + title + "» (" + number + ")";
+    return HelpPhrases.pick(seed,
+        "Claro, te cuento sobre " + name + ".",
+        "Dale, mirá cómo funciona " + name + ".",
+        "Con gusto, esto es lo que necesitás saber de " + name + ".");
+  }
+
+  private String closing(String seed, boolean full) {
+    return full
+        ? HelpPhrases.pick(seed,
+            "Si querés, preguntame por los errores comunes, qué esperar al terminar o cómo deshacerlo.",
+            "¿Te ayudo con algo más? Puedo contarte los errores comunes, el resultado esperado o cómo deshacerlo.")
+        : HelpPhrases.pick(seed,
+            "¿Querés ver otro apartado? Preguntame por los pasos, dónde se encuentra o los errores comunes.",
+            "¿Seguimos? Puedo mostrarte los pasos, dónde está o los errores comunes.");
   }
 
   /**
@@ -100,12 +111,13 @@ public class HelpAnswerComposer {
   public String disambiguation(List<HelpFeatureRef> options) {
     StringBuilder out = new StringBuilder(INITIAL_CAPACITY)
         .append("Encontré varias funcionalidades que podrían ser lo que buscás. ¿Cuál te interesa?");
+    int position = 1;
     for (HelpFeatureRef option : options) {
-      out.append("\n- ").append(option.featureNumber()).append(' ').append(option.featureTitle())
-          .append(" (").append(option.groupTitle()).append(')');
+      out.append('\n').append(position++).append(") ").append(option.featureTitle())
+          .append(" (").append(option.featureNumber()).append(", ").append(option.groupTitle()).append(')');
     }
-    return out.append("\n\nEscribime el número (por ejemplo ").append(options.get(0).featureNumber())
-        .append(") o contame con más detalle qué querés hacer.").toString();
+    return out.append("\n\nRespondeme con el número de la lista (por ejemplo «1» o «la segunda»)"
+        + " o contame con más detalle qué querés hacer.").toString();
   }
 
   /**
@@ -120,7 +132,10 @@ public class HelpAnswerComposer {
         .append(first.groupNumber()).append(") podés consultar:");
     features.stream().limit(MAX_LIST_LINES).forEach(f ->
         out.append("\n- ").append(f.featureNumber()).append(' ').append(f.featureTitle()));
-    return out.append("\n\nDecime el número o preguntame cómo hacer algo.").toString();
+    if (features.size() > MAX_LIST_LINES) {
+      out.append("\n…y ").append(features.size() - MAX_LIST_LINES).append(" más.");
+    }
+    return out.append("\n\nContame qué querés hacer o decime el número de la funcionalidad.").toString();
   }
 
   /**
@@ -138,6 +153,9 @@ public class HelpAnswerComposer {
     StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append("Estas son las áreas con ayuda disponible:");
     groups.entrySet().stream().limit(MAX_LIST_LINES).forEach(e ->
         out.append("\n- ").append(e.getKey()).append(". ").append(e.getValue()));
+    if (groups.size() > MAX_LIST_LINES) {
+      out.append("\n…y ").append(groups.size() - MAX_LIST_LINES).append(" áreas más.");
+    }
     return out.append("\n\nPreguntame por cualquier tema o decime el área para ver sus funcionalidades.")
         .toString();
   }

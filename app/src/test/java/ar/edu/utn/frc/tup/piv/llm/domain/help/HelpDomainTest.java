@@ -138,12 +138,12 @@ class HelpDomainTest {
     Instant now = Instant.now();
     Instant expiresAt = now.plus(30, ChronoUnit.MINUTES);
 
-    assertThatThrownBy(() -> new HelpChatSession(sessionId, null, userId, HelpAudience.STUDENT, now, now, expiresAt, null))
+    assertThatThrownBy(() -> new HelpChatSession(sessionId, null, userId, HelpAudience.STUDENT, now, now, expiresAt, null, null, null))
         .isInstanceOf(NullPointerException.class);
-    assertThatThrownBy(() -> new HelpChatSession(sessionId, orgId, null, HelpAudience.STUDENT, now, now, expiresAt, null))
+    assertThatThrownBy(() -> new HelpChatSession(sessionId, orgId, null, HelpAudience.STUDENT, now, now, expiresAt, null, null, null))
         .isInstanceOf(NullPointerException.class);
 
-    var session = new HelpChatSession(sessionId, orgId, userId, HelpAudience.STUDENT, now, now, expiresAt, null);
+    var session = new HelpChatSession(sessionId, orgId, userId, HelpAudience.STUDENT, now, now, expiresAt, null, null, null);
     assertThat(session.isExpired(now.plus(10, ChronoUnit.MINUTES))).isFalse();
     assertThat(session.isExpired(now.plus(35, ChronoUnit.MINUTES))).isTrue();
 

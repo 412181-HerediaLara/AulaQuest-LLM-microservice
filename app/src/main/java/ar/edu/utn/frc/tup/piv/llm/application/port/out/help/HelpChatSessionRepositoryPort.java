@@ -39,6 +39,15 @@ public interface HelpChatSessionRepositoryPort {
   void updateActivity(UUID id, Instant lastActivityAt, Instant expiresAt, String lastFeatureNumber);
 
   /**
+   * Guarda lo pendiente de la conversación, o lo limpia con null.
+   *
+   * @param id identificador de la sesión
+   * @param options números de funcionalidad ofrecidos al aclarar, separados por coma
+   * @param continuation resto de una respuesta larga
+   */
+  void updatePending(UUID id, String options, String continuation);
+
+  /**
    * Elimina una sesión verificando pertenencia a la organización y usuario.
    *
    * @param id identificador de la sesión

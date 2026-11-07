@@ -6,7 +6,9 @@ import java.util.UUID;
 
 // Sesión de ayuda multi-turno de un usuario dentro de una organización.
 // organizationId es obligatorio y nunca tiene default. lastFeatureNumber es
-// la última funcionalidad respondida (null al inicio), para las repreguntas.
+// la última funcionalidad respondida (null al inicio), para las repreguntas;
+// pendingOptions y pendingContinuation: lo ofrecido y el resto de una
+// respuesta larga.
 public record HelpChatSession(
     UUID id,
     UUID organizationId,
@@ -15,7 +17,9 @@ public record HelpChatSession(
     Instant createdAt,
     Instant lastActivityAt,
     Instant expiresAt,
-    String lastFeatureNumber) {
+    String lastFeatureNumber,
+    String pendingOptions,
+    String pendingContinuation) {
 
   /**
    * Valida invariantes defensivas de la sesión de chat.
@@ -53,6 +57,8 @@ public record HelpChatSession(
         createdAt,
         activityTime,
         newExpiry,
-        lastFeatureNumber);
+        lastFeatureNumber,
+        pendingOptions,
+        pendingContinuation);
   }
 }

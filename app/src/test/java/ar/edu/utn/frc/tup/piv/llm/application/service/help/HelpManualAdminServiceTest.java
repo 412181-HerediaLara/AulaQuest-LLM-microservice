@@ -3,12 +3,14 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -47,25 +49,60 @@ class HelpManualAdminServiceTest {
     verify(repository).findAll(audience, status, orgId);
   }
 
-  @Test
-  void retireSuccessfullyMarksManualAsRetired() {
-    UUID manualId = UUID.randomUUID();
-    HelpManual manual = new HelpManual(
-        manualId, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1, HelpManualStatus.ACTIVE,
+  private HelpManual manualWith(UUID id, HelpManualStatus status) {
+    return new HelpManual(
+        id, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1, status,
         "manual.pdf", 100, 1, 1, new byte[0], null, UUID.randomUUID(), Instant.now(), Instant.now());
-    when(repository.findById(manualId)).thenReturn(Optional.of(manual));
-
-    adminService.retire(manualId);
-
-    verify(repository).updateStatus(manualId, HelpManualStatus.RETIRED, null, null);
   }
 
   @Test
-  void retireThrowsNotFoundExceptionWhenManualDoesNotExist() {
+  void removeDeletesAFailedManual() {
+    UUID manualId = UUID.randomUUID();
+    when(repository.findById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.FAILED)));
+
+    adminService.remove(manualId);
+
+    verify(repository).deleteById(manualId);
+  }
+
+  @Test
+  void removeDeletesALeftoverRetiredManual() {
+    UUID manualId = UUID.randomUUID();
+    when(repository.findById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.RETIRED)));
+
+    adminService.remove(manualId);
+
+    verify(repository).deleteById(manualId);
+  }
+
+  @Test
+  void theActiveManualCannotBeRetiredBecauseUsersWouldBeLeftWithoutHelp() {
+    UUID manualId = UUID.randomUUID();
+    when(repository.findById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.ACTIVE)));
+
+    assertThatThrownBy(() -> adminService.remove(manualId))
+        .isInstanceOf(HelpManualConflictException.class)
+        .hasMessageContaining("subí un manual nuevo");
+    verify(repository, never()).deleteById(manualId);
+  }
+
+  @Test
+  void aManualBeingIndexedCannotBeDeleted() {
+    UUID manualId = UUID.randomUUID();
+    when(repository.findById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.INDEXING)));
+
+    assertThatThrownBy(() -> adminService.remove(manualId))
+        .isInstanceOf(HelpManualConflictException.class)
+        .hasMessageContaining("se está indexando");
+    verify(repository, never()).deleteById(manualId);
+  }
+
+  @Test
+  void removeThrowsNotFoundExceptionWhenManualDoesNotExist() {
     UUID manualId = UUID.randomUUID();
     when(repository.findById(manualId)).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> adminService.retire(manualId))
+    assertThatThrownBy(() -> adminService.remove(manualId))
         .isInstanceOf(HelpManualNotFoundException.class)
         .hasMessageContaining(manualId.toString());
   }

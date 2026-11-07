@@ -17,6 +17,8 @@ CREATE TABLE llm.help_manuals (
   uploaded_by      UUID         NOT NULL,
   created_at       TIMESTAMPTZ  NOT NULL DEFAULT now(),
   activated_at     TIMESTAMPTZ,
+  -- Ultimo avance de la indexacion (asincrona): el reaper falla las que dejan de avanzar.
+  progress_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
   CONSTRAINT help_manuals_scope_org_chk CHECK (
     (scope = 'PLATFORM'     AND organization_id IS NULL) OR
     (scope = 'ORGANIZATION' AND organization_id IS NOT NULL))
@@ -59,6 +61,10 @@ CREATE TABLE llm.help_chat_sessions (
   user_id          UUID NOT NULL,
   audience         VARCHAR(24) NOT NULL,
   last_feature_number VARCHAR(16),
+  -- Opciones que el chat ofrecio al aclarar (numeros de funcionalidad separados por coma)
+  -- y texto pendiente de una respuesta larga; se limpian en el turno siguiente.
+  pending_options      VARCHAR(100),
+  pending_continuation TEXT,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_activity_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   expires_at       TIMESTAMPTZ NOT NULL

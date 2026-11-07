@@ -55,8 +55,9 @@ class HelpChatServiceTest {
     messageRepository = mock(HelpChatMessageRepositoryPort.class);
     chunkRepository = mock(HelpManualChunkRepositoryPort.class);
     embeddingService = mock(EmbeddingInvocationService.class);
-    chatService = new HelpChatService(sessionRepository, messageRepository, chunkRepository,
-        embeddingService, new HelpQuestionAnalyzer(), new HelpAnswerComposer());
+    chatService = new HelpChatService(new HelpChatSessions(sessionRepository, messageRepository), chunkRepository,
+        embeddingService, new HelpQuestionAnalyzer(), new HelpAnswerComposer(),
+        new HelpPendingResolver(chunkRepository, new HelpConversationCues(), new HelpOptionPicker()));
     when(embeddingService.embed(any(), any(Duration.class)))
         .thenReturn(new EmbeddingResult(VECTOR, "fake", "fake-model"));
   }
@@ -90,7 +91,7 @@ class HelpChatServiceTest {
   private HelpChatSession existing(String lastFeature) {
     Instant now = Instant.now();
     var session = new HelpChatSession(UUID.randomUUID(), organizationId, userId, audience,
-        now, now, now.plusSeconds(1800), lastFeature);
+        now, now, now.plusSeconds(1800), lastFeature, null, null);
     when(sessionRepository.findByIdAndOrganizationAndUser(session.id(), organizationId, userId))
         .thenReturn(Optional.of(session));
     return session;
@@ -122,7 +123,7 @@ class HelpChatServiceTest {
   void expiredSessionIsDeletedAndNotFound() {
     Instant past = Instant.now().minusSeconds(3600);
     var expired = new HelpChatSession(UUID.randomUUID(), organizationId, userId, audience,
-        past, past, past.plusSeconds(60), null);
+        past, past, past.plusSeconds(60), null, null, null);
     when(sessionRepository.findByIdAndOrganizationAndUser(expired.id(), organizationId, userId))
         .thenReturn(Optional.of(expired));
 
@@ -154,7 +155,7 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(null, "¿Cómo creo un umbral?", caller);
 
     assertThat(result.reply())
-        .startsWith("Configurar umbrales de alerta (12.2)")
+        .contains("«Configurar umbrales de alerta» (12.2)")
         .contains("Dónde encontrarlo:\nRuta de Navegación Exacta")
         .contains("Paso a paso:\n1. Tocá «Nuevo umbral».")
         .doesNotContain("Ya existe un umbral");
@@ -178,7 +179,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(null, "la 12.2", caller);
 
-    assertThat(result.reply()).startsWith("Configurar umbrales de alerta (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
     verify(embeddingService, never()).embed(any(), any(Duration.class));
   }
 
@@ -212,7 +213,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "¿Y qué errores puede dar?", caller);
 
-    assertThat(result.reply()).startsWith("Configurar umbrales de alerta (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
   }
 
   @Test
@@ -225,8 +226,8 @@ class HelpChatServiceTest {
 
     assertThat(result.reply())
         .contains("¿Cuál te interesa?")
-        .contains("12.2 Configurar umbrales de alerta (Monitoreo)")
-        .contains("12.4 Enviar una alerta manual");
+        .contains("Configurar umbrales de alerta (12.2, Monitoreo)")
+        .contains("Enviar una alerta manual (12.4");
     verify(sessionRepository).updateActivity(any(), any(), any(), isNull());
   }
 
@@ -320,7 +321,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "¿Cómo creo un curso?", caller);
 
-    assertThat(result.reply()).startsWith("Crear un curso (3.1)").doesNotContain("umbral");
+    assertThat(result.reply()).contains("«Crear un curso» (3.1)").doesNotContain("umbral");
     verify(sessionRepository).updateActivity(any(), any(), any(), eq("3.1"));
   }
 
@@ -333,7 +334,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "¿Cómo lo configuro?", caller);
 
-    assertThat(result.reply()).startsWith("Configurar umbrales de alerta (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
   }
 
   @Test
@@ -344,7 +345,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "¿Cómo lo configuro?", caller);
 
-    assertThat(result.reply()).startsWith("Configurar umbrales de alerta (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
   }
 
   @Test
@@ -356,5 +357,189 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(session.id(), "¿Y si me da error?", caller);
 
     assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+  }
+
+  private HelpChatSession pending(String lastFeature, String options, String continuation) {
+    Instant now = Instant.now();
+    var session = new HelpChatSession(UUID.randomUUID(), organizationId, userId, audience,
+        now, now, now.plusSeconds(1800), lastFeature, options, continuation);
+    when(sessionRepository.findByIdAndOrganizationAndUser(session.id(), organizationId, userId))
+        .thenReturn(Optional.of(session));
+    return session;
+  }
+
+  @Test
+  void aGreetingGetsAFriendlyReplyWithoutSearchingTheManual() {
+    HelpChatResult result = chatService.chat(null, "¡Hola!", caller);
+
+    assertThat(result.reply()).isNotBlank().isNotEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+    verify(embeddingService, never()).embed(any(), any(Duration.class));
+  }
+
+  @Test
+  void thanksKeepTheLastFeatureSoAFollowUpStillWorks() {
+    HelpChatSession session = existing("12.2");
+
+    HelpChatResult result = chatService.chat(session.id(), "muchas gracias", caller);
+
+    assertThat(result.reply()).isNotBlank();
+    verify(sessionRepository).updateActivity(any(), any(), any(), isNull());
+    verify(sessionRepository).updatePending(session.id(), null, null);
+  }
+
+  @Test
+  void aLongAnswerIsCutAndTheRestIsSavedForContinue() {
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt()))
+        .thenReturn(List.of(hit("12.2", "Configurar umbrales de alerta", 0.80)));
+    String steps = java.util.stream.IntStream.rangeClosed(1, 40)
+        .mapToObj(i -> i + ". Hacé el paso número " + i + " con atención.").collect(java.util.stream.Collectors.joining("\n"));
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(List.of(
+        block("12.2", "Configurar umbrales de alerta", HelpBlockType.PROCEDIMIENTO, steps)));
+
+    HelpChatResult result = chatService.chat(null, "¿Cómo creo un umbral?", caller);
+
+    assertThat(result.reply().length()).isLessThanOrEqualTo(700);
+    assertThat(result.reply()).contains("«seguir»");
+    org.mockito.ArgumentCaptor<String> rest = org.mockito.ArgumentCaptor.forClass(String.class);
+    verify(sessionRepository).updatePending(any(), isNull(), rest.capture());
+    assertThat(rest.getValue()).contains("40. Hacé el paso número 40");
+  }
+
+  @Test
+  void continueShowsTheSavedRestAndClearsItWhenItFits() {
+    HelpChatSession session = pending("12.2", null, "39. Último paso.\n40. Fin.");
+
+    HelpChatResult result = chatService.chat(session.id(), "seguir", caller);
+
+    assertThat(result.reply()).isEqualTo("39. Último paso.\n40. Fin.");
+    verify(sessionRepository).updatePending(session.id(), null, null);
+    verify(embeddingService, never()).embed(any(), any(Duration.class));
+  }
+
+  @Test
+  void continueWithNothingPendingIsATrivialMessageNotAContinuation() {
+    HelpChatSession session = existing(null);
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    HelpChatResult result = chatService.chat(session.id(), "seguir", caller);
+
+    assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+  }
+
+  @Test
+  void aClarificationSavesTheOfferedOptions() {
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt()))
+        .thenReturn(List.of(hit("12.2", "Configurar umbrales de alerta", 0.80),
+            hit("12.4", "Enviar una alerta manual", 0.79)));
+
+    HelpChatResult result = chatService.chat(null, "alertas", caller);
+
+    assertThat(result.reply()).contains("1) ").contains("2) ");
+    verify(sessionRepository).updatePending(any(), eq("12.2,12.4"), isNull());
+  }
+
+  @Test
+  void chooseTheOfferedOptionByPosition() {
+    HelpChatSession session = pending(null, "12.2,12.4", null);
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(thresholds());
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.4")).thenReturn(List.of(
+        block("12.4", "Enviar una alerta manual", HelpBlockType.PROCEDIMIENTO, "1. Abrí «Alertas».")));
+
+    HelpChatResult second = chatService.chat(session.id(), "la segunda", caller);
+
+    assertThat(second.reply()).contains("«Enviar una alerta manual» (12.4)");
+    verify(sessionRepository).updateActivity(any(), any(), any(), eq("12.4"));
+    verify(sessionRepository).updatePending(session.id(), null, null);
+    verify(embeddingService, never()).embed(any(), any(Duration.class));
+  }
+
+  @Test
+  void chooseTheOfferedOptionByName() {
+    HelpChatSession session = pending(null, "12.2,12.4", null);
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(thresholds());
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.4")).thenReturn(List.of(
+        block("12.4", "Enviar una alerta manual", HelpBlockType.PROCEDIMIENTO, "1. Abrí «Alertas».")));
+
+    HelpChatResult result = chatService.chat(session.id(), "la de umbrales", caller);
+
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
+  }
+
+  @Test
+  void anUnrelatedMessageIgnoresTheOfferedOptionsAndIsTreatedAsANewQuestion() {
+    HelpChatSession session = pending(null, "12.2,12.4", null);
+    when(chunkRepository.findFeatureBlocks(any(), any(), any())).thenReturn(thresholds());
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    HelpChatResult result = chatService.chat(session.id(), "¿Quién ganó el partido?", caller);
+
+    assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+    verify(sessionRepository).updatePending(session.id(), null, null);
+  }
+
+  @Test
+  void optionsThatNoLongerExistAreNotOffered() {
+    HelpChatSession session = pending(null, "9.9", null);
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "9.9")).thenReturn(List.of());
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    HelpChatResult result = chatService.chat(session.id(), "la 1", caller);
+
+    assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+  }
+
+  @Test
+  void aLongClarificationStillKeepsItsOptionsSoThePickWorks() {
+    String longTitle = "Una funcionalidad con un título larguísimo para ocupar mucho lugar en la lista ".repeat(3);
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt()))
+        .thenReturn(List.of(hit("12.2", longTitle, 0.80), hit("12.4", longTitle + "bis", 0.79),
+            hit("12.5", longTitle + "ter", 0.78)));
+
+    HelpChatResult result = chatService.chat(null, "alertas", caller);
+
+    assertThat(result.reply()).contains("«seguir»");
+    verify(sessionRepository).updatePending(any(), eq("12.2,12.4,12.5"), any());
+  }
+
+  @Test
+  void thanksDoNotLoseAPendingContinuationNorPendingOptions() {
+    HelpChatSession session = pending("12.2", "12.2,12.4", "resto de la respuesta");
+
+    chatService.chat(session.id(), "gracias", caller);
+
+    verify(sessionRepository).updatePending(session.id(), "12.2,12.4", "resto de la respuesta");
+  }
+
+  @Test
+  void ifAnOfferedOptionDisappearedThePositionsAreNotTrustedAndItIsANewQuestion() {
+    HelpChatSession session = pending(null, "12.2,12.4,12.5", null);
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(List.of());
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.4")).thenReturn(thresholds());
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.5")).thenReturn(thresholds());
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    HelpChatResult result = chatService.chat(session.id(), "la 2", caller);
+
+    assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+  }
+
+  @Test
+  void aRealQuestionThatMentionsTheAssistantIsSearchedNotAnsweredAsIdentity() {
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    HelpChatResult result = chatService.chat(null, "no se que es esto del filtro", caller);
+
+    assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+    verify(embeddingService).embed(any(), any(Duration.class));
+  }
+
+  @Test
+  void closeSessionDeletesItAndAForeignOneIsNotFound() {
+    UUID id = UUID.randomUUID();
+    when(sessionRepository.deleteByIdAndOrganizationAndUser(id, organizationId, userId)).thenReturn(1, 0);
+
+    chatService.closeSession(id, organizationId, userId);
+    assertThatThrownBy(() -> chatService.closeSession(id, organizationId, userId))
+        .isInstanceOf(HelpChatSessionNotFoundException.class);
   }
 }

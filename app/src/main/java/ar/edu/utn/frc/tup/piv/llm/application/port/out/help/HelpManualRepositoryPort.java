@@ -48,13 +48,47 @@ public interface HelpManualRepositoryPort {
   Optional<HelpManual> findActive(HelpAudience audience, UUID organizationId);
 
   /**
-   * Marca como RETIRED la versión activa de audiencia y organización.
+   * Pasa a ACTIVE un manual que sigue en INDEXING.
+   *
+   * @param id identificador del manual
+   * @param at instante de activación
+   * @return 1 si se activó; 0 si ya no estaba en INDEXING
+   */
+  int activateIfIndexing(UUID id, Instant at);
+
+  /**
+   * Borra los manuales anteriores del rol (con sus fragmentos).
    *
    * @param audience audiencia
    * @param organizationId organización (o null para plataforma)
-   * @return cantidad de manuales retirados
+   * @param keepId manual que se conserva (los INDEXING tampoco se tocan)
+   * @return cantidad de manuales borrados
    */
-  int retireActive(HelpAudience audience, UUID organizationId);
+  int deleteSuperseded(HelpAudience audience, UUID organizationId, UUID keepId);
+
+  /**
+   * Borra un manual y sus fragmentos.
+   *
+   * @param id identificador
+   */
+  void deleteById(UUID id);
+
+  /**
+   * Indica si el rol tiene una indexación en curso.
+   *
+   * @param audience audiencia
+   * @param organizationId organización (o null para plataforma)
+   * @return true si hay un manual en INDEXING
+   */
+  boolean existsIndexing(HelpAudience audience, UUID organizationId);
+
+  /**
+   * Registra que la indexación avanzó.
+   *
+   * @param id identificador del manual
+   * @param at instante del avance
+   */
+  void touchProgress(UUID id, Instant at);
 
   /**
    * Actualiza el estado, motivo de fallo e instante de activación de un manual.
@@ -86,9 +120,9 @@ public interface HelpManualRepositoryPort {
   List<HelpManual> findAll(HelpAudience audience, HelpManualStatus status, UUID organizationId);
 
   /**
-   * Marca como FAILED las indexaciones abandonadas.
+   * Marca como FAILED las indexaciones que dejaron de avanzar.
    *
-   * @param cutoff se afectan las creadas antes de este instante
+   * @param cutoff se afectan las que no avanzaron desde este instante
    * @param reason motivo de fallo
    * @return cantidad de manuales marcados
    */

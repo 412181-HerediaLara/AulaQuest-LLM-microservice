@@ -2454,10 +2454,17 @@ paths:
   /v1/help/manuals:
     post:
       tags: [Help]
-      summary: Sube y versiona un nuevo manual de ayuda en PDF
+      summary: Sube un manual de ayuda en PDF; se indexa en segundo plano y reemplaza al actual
       description: |
-        Sube un PDF para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN), extrae texto,
-        segmenta, genera embeddings por AI Gateway y activa atómicamente la nueva versión.
+        Recibe un PDF para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN) y responde `202` con el
+        manual en `INDEXING`. La extracción, el parseo por funcionalidad y apartado, y los embeddings
+        (AI Gateway, por lotes) siguen en segundo plano. Al terminar, el manual nuevo reemplaza al
+        activo en una sola transacción y **no se conservan versiones anteriores**; hasta entonces el
+        manual actual sigue respondiendo. Si falla (PDF ilegible, sin la estructura esperada,
+        funcionalidad repetida, embeddings), queda en `FAILED` con `failure_reason`, el manual
+        actual sigue activo y el intento fallido se borra con la próxima subida. Se consulta el
+        avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
+        Tamaño máximo 50 MB. `409` si ese rol ya tiene una indexación en curso.
         Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
       operationId: uploadHelpManual
       security: [{gatewayUser: []}]
@@ -2477,8 +2484,8 @@ paths:
                   type: string
                   enum: [STUDENT, PROFESSOR, GESTOR, ADMIN]
       responses:
-        '201':
-          description: Manual indexado y activado exitosamente
+        '202':
+          description: Manual recibido; se indexa en segundo plano (estado INDEXING)
           content:
             application/json:
               schema:
@@ -2488,7 +2495,6 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
         '413': { $ref: '#/components/responses/Problem' }
-        '422': { $ref: '#/components/responses/Problem' }
         '500': { $ref: '#/components/responses/Problem' }
     get:
       tags: [Help]
@@ -2521,9 +2527,11 @@ paths:
   /v1/help/manuals/{id}:
     delete:
       tags: [Help]
-      summary: Retira lógicamente un manual de ayuda
+      summary: Borra un manual de ayuda que no está en uso
       description: |
-        Pasa el estado del manual a RETIRED.
+        Borra un manual que falló (`FAILED`) y su contenido. **No permite retirar el manual activo**
+        (`409`: los usuarios quedarían sin ayuda; para actualizarlo se sube uno nuevo que lo
+        reemplaza) ni uno que se está indexando (`409`).
         Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
       operationId: retireHelpManual
       security: [{gatewayUser: []}]
@@ -2533,10 +2541,11 @@ paths:
           required: true
           schema: { type: string, format: uuid }
       responses:
-        '204': { description: Manual retirado }
+        '204': { description: Manual borrado }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
   /v1/help/manuals/{id}/file:
     get:
       tags: [Help]
@@ -2568,7 +2577,12 @@ paths:
         Envía un mensaje al chatbot de ayuda. Si no se provee sessionId, inicia una nueva sesión
         con la audiencia determinada según los permisos efectivos del usuario.
         Acepta cualquiera de los permisos `llm.help-{student,professor,gestor,admin}.read`.
-        La respuesta no la redacta un modelo: se arma con una plantilla fija y el texto del manual de la audiencia.
+        La respuesta no la redacta un modelo: se arma con frases fijas (varias variantes, para que suene
+        natural) y el texto del manual de la audiencia. Saludos, agradecimientos y despedidas tienen
+        respuesta propia. Una respuesta no supera unos 600 caracteres: si hay más, termina invitando a
+        escribir «seguir» y el siguiente mensaje continúa. Cuando el asistente ofrece opciones numeradas,
+        se elige con «1», «la segunda», «la última» o nombrándola. Ni lo pendiente ni las opciones
+        cambian el contrato: son parte del texto de `reply`.
       operationId: chatHelp
       security: [{gatewayUser: []}]
       requestBody:
