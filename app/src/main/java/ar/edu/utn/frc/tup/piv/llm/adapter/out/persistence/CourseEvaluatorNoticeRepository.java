@@ -1,0 +1,72 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
+import java.time.OffsetDateTime;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** JDBC de los avisos de cambio de evaluador (V216) y del modelo fijado en
+ * {@code course_function_model_config}. */
+@Repository
+public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePort {
+  /** Cursos que ya usan IA: con calibración activa o alguna nota publicada. */
+  private static final String COURSES_USING_AI = "select course_id as course from llm.active_calibrations"
+      + " union select course_cohort_id from llm.published_evaluations";
+  /** Fija el anterior en los cursos sin evaluador propio y les abre el aviso. */
+  private static final String PIN = "with pinned as (insert into llm.course_function_model_config"
+      + " (course_cohort_id, function, model_deployment_id, activation_state, updated_by_user_id)"
+      + " select u.course, 'evaluator', ?, 'ACTIVE', ? from (" + COURSES_USING_AI + ") u"
+      + " where u.course is not null and not exists (select 1 from llm.course_function_model_config c"
+      + " where c.course_cohort_id = u.course and c.function = 'evaluator')"
+      + " returning course_cohort_id)"
+      + " insert into llm.course_evaluator_change_notices"
+      + " (course_cohort_id, kept_deployment_id, offered_deployment_id, created_by_user_id)"
+      + " select course_cohort_id, ?, ?, ? from pinned";
+  /** Aviso pendiente con los nombres de ambos modelos. */
+  private static final String PENDING_NOTICE = "select n.id, n.course_cohort_id, n.kept_deployment_id,"
+      + " k.model_id as kept_model, n.offered_deployment_id, o.model_id as offered_model, n.created_at"
+      + " from llm.course_evaluator_change_notices n"
+      + " join llm.model_deployments k on k.id = n.kept_deployment_id"
+      + " join llm.model_deployments o on o.id = n.offered_deployment_id"
+      + " where n.course_cohort_id = ? and n.resolved_at is null";
+
+  /** Acceso JDBC. */
+  private final JdbcTemplate jdbc;
+
+  /** @param jdbcParam acceso JDBC a la base propia del servicio */
+  public CourseEvaluatorNoticeRepository(JdbcTemplate jdbcParam) {
+    this.jdbc = jdbcParam;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int pinAndNotify(UUID previous, UUID next, UUID actorId) {
+    // Un aviso sin responder pasa a ofrecer el nuevo: un solo cartel por curso.
+    jdbc.update("update llm.course_evaluator_change_notices set offered_deployment_id = ?,"
+        + " created_at = now(), created_by_user_id = ? where resolved_at is null", next, actorId);
+    // Si el nuevo es el que el curso ya tiene, no hay nada que ofrecer.
+    jdbc.update("update llm.course_evaluator_change_notices set resolved_at = now(), decision = 'EXPIRED'"
+        + " where resolved_at is null and offered_deployment_id = kept_deployment_id");
+    return jdbc.update(PIN, previous, actorId, previous, next, actorId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<Notice> pending(UUID courseId) {
+    return jdbc.query(PENDING_NOTICE, (rs, row) -> new Notice(
+            rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class),
+            new Model(rs.getObject("kept_deployment_id", UUID.class), rs.getString("kept_model")),
+            new Model(rs.getObject("offered_deployment_id", UUID.class), rs.getString("offered_model")),
+            rs.getObject("created_at", OffsetDateTime.class).toInstant()),
+        courseId).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean resolve(UUID noticeId, String decision, UUID actorId) {
+    return jdbc.update("update llm.course_evaluator_change_notices set resolved_at = now(), decision = ?,"
+        + " resolved_by_user_id = ? where id = ? and resolved_at is null", decision, actorId, noticeId) == 1;
+  }
+}

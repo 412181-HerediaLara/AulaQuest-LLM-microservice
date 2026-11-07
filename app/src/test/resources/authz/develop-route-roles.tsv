@@ -101,6 +101,8 @@ CourseCreditController.history	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PR
 CourseCreditController.student	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseCreditController.students	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseCreditController.summary	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseEvaluatorNoticeController.decide	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseEvaluatorNoticeController.pending	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.activeCalibration	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.assignments	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseEvaluationStatusController.pendingEvaluations	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

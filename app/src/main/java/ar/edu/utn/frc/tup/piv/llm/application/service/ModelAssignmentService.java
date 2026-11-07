@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersistenceException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelAssignmentCandidatePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
@@ -40,18 +41,36 @@ public class ModelAssignmentService {
   private final ModelCandidateChainPort chains;
   /** Registro de providers instalados. */
   private final ProviderAvailabilityPort providers;
+  /** Cursos que el cambio del evaluador global deja fijados y avisados. */
+  private final CourseEvaluatorNoticePort notices;
 
   /** @param configsParam repositorio de asignaciones
    * @param candidatesParam repositorio de candidatos
    * @param chainsParam repositorio de cadena de candidatos
-   * @param providersParam registro de providers */
+   * @param providersParam registro de providers
+   * @param noticesParam avisos a los cursos al cambiar el evaluador global */
   public ModelAssignmentService(FunctionModelAssignmentPort configsParam,
       ModelAssignmentCandidatePort candidatesParam, ModelCandidateChainPort chainsParam,
-      ProviderAvailabilityPort providersParam) {
+      ProviderAvailabilityPort providersParam, CourseEvaluatorNoticePort noticesParam) {
     this.configs = configsParam;
     this.candidates = candidatesParam;
     this.chains = chainsParam;
     this.providers = providersParam;
+    this.notices = noticesParam;
+  }
+
+  /** El evaluador global nuevo rige solo para los cursos que aún no usan IA:
+   * los que ya la usan quedan con el anterior y reciben un aviso.
+   * @param function función que cambió
+   * @param previous principal anterior, si había
+   * @param principalId principal nuevo
+   * @param actor quién lo cambió */
+  private void keepCoursesOnPreviousEvaluator(
+      ModelFunction function, Optional<UUID> previous, UUID principalId, CallerIdentity actor) {
+    if (function == ModelFunction.EVALUATOR && previous.isPresent()
+        && !previous.get().equals(principalId)) {
+      notices.pinAndNotify(previous.get(), principalId, actor.delegatedUserId());
+    }
   }
 
   /** Reemplaza el principal legacy y elimina los respaldos opcionales.
@@ -70,8 +89,10 @@ public class ModelAssignmentService {
       rejectCourseModels(deployments);
       checkKinds(function, deployments);
       checkClassifiers(function, List.of(principalId));
+      Optional<UUID> previous = configs.findDeploymentId(function);
       configs.upsert(function, principalId, actor);
       candidates.deleteBackups(function);
+      keepCoursesOnPreviousEvaluator(function, previous, principalId, actor);
     } catch (DataAccessException exception) {
       throw new ModelAssignmentPersistenceException(exception);
     }
@@ -134,7 +155,9 @@ public class ModelAssignmentService {
       orderedBackups.stream().map(Backup::modelDeploymentId).forEach(ids::add);
       checkKinds(function, validateDeployments(ids));
       checkClassifiers(function, ids);
+      Optional<UUID> previous = configs.findDeploymentId(function);
       configs.upsertPreservingEnabled(function, principalId, actor);
+      keepCoursesOnPreviousEvaluator(function, previous, principalId, actor);
       candidates.deleteBackups(function);
       orderedBackups.forEach(
           backup -> candidates.insertBackup(function, backup.priority(), backup.modelDeploymentId()));

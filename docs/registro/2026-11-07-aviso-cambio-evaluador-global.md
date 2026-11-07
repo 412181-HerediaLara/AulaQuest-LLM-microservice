@@ -1,0 +1,46 @@
+# Cambiar el evaluador global no pisa a los cursos que ya usan IA
+
+Fecha: 2026-11-07. Épica «#345 / G03 — Evaluador». Responsable: Lucas Quevedo Jaime.
+Rama: `feature/calibracion-aviso-cambio-evaluador`, apilada sobre `fix/calibracion-modelo-y-prompt-docente` porque necesita la V215.
+
+## Qué pasaba
+
+- Un curso sin evaluador propio usa el evaluador global (`function_model_config.evaluator`). Cuando el admin lo cambiaba, todos esos cursos pasaban a corregir con el modelo nuevo en el acto, aunque ya se hubieran calibrado y corregido con el anterior.
+- Los cursos que ya tenían evaluador propio no cambiaban. Eso sigue igual.
+
+## Regla vigente
+
+1. **Al cambiar el evaluador global de A a B** se aplican los pasos siguientes en la misma transacción. Los caminos son el `PUT /model-assignments/evaluator` del admin y la promoción de un candidato que aprobó la calibración institucional, los dos por `ModelAssignmentService`.
+   - **a. Fijar A.** Se inserta `course_function_model_config(curso, 'evaluator', A, ACTIVE)` en cada curso que cumple dos condiciones: ya usa IA (tiene calibración activa o alguna nota publicada) y no tenía evaluador propio.
+   - **b. Avisar.** Cada uno de esos cursos recibe un aviso con "tenés A, el admin eligió B".
+   - **c. Un aviso pendiente pasa a ofrecer B.** Hay un solo cartel por curso. Si B es justo el modelo que el curso ya tiene, el aviso se cierra como `EXPIRED`.
+   - **No cambian:** los cursos nuevos y los que nunca usaron IA, que siguen al global, y los que ya tenían evaluador propio.
+   - **No aplica** a la recuperación automática de proveedores (`ProviderRecoveryService`) ni al seed de desarrollo: no son decisiones del admin y no deben fijar cursos en un modelo caído.
+2. **El aviso** se lee con `GET /courses/{courseId}/evaluator-change-notice`. Puede verlo el docente del curso, también el de solo lectura.
+3. **La respuesta** es `POST .../decision` y la puede dar un docente con escritura en el curso.
+   - `KEEP`: el curso se queda con A.
+   - `SWITCH`: B queda como evaluador del curso **pendiente de calibración**, con A como anterior. Es el mismo mecanismo que "Personalizar para este curso" (V151): el curso sigue corrigiendo con A hasta activar una calibración con B, y el default de calibración ya es ese B pendiente.
+   - Respuestas de error: 404 si no hay aviso; 409 `LLM_CANDIDATE_NOT_ACTIVATABLE` si B ya no es candidato de calibración, y en ese caso el aviso se cierra como `EXPIRED`; 422 si la decisión no es `KEEP` ni `SWITCH`.
+4. **Si el profe nunca responde**, el curso sigue con A y el cartel sigue visible.
+5. **El profe no puede elegir cualquier modelo para su curso.** Eso sigue siendo solo del ADMIN, y es decisión aparte. El aviso solo le deja elegir entre A y B.
+
+## Contratos y datos
+
+- OpenAPI 4.57.0, aditivo: dos endpoints y el esquema `EvaluatorChangeNotice`.
+- Migración V216: tabla `course_evaluator_change_notices` con un único aviso pendiente por curso, garantizado por un índice único parcial.
+- Las filas de `course_function_model_config` las escribe la aplicación al cambiar el global. No es un `UPDATE` correctivo.
+
+## Pruebas
+
+- `ModelAssignmentServiceTest`:
+  - cambiar el evaluador global avisa con el anterior y el nuevo;
+  - el mismo modelo, el primero que se asigna o cambiar otra función no avisan.
+- `CourseEvaluatorNoticeRepositoryTest`:
+  - el orden de las tres escrituras;
+  - la regla de cursos que usan IA y no tienen evaluador propio;
+  - leer el aviso con los dos nombres;
+  - cerrar solo un aviso pendiente.
+- `CourseEvaluatorNoticeServiceTest`: KEEP, SWITCH pendiente de calibración, B que ya no es candidato (EXPIRED y 409), sin aviso (404) y decisión inválida (422).
+- `CourseEvaluatorNoticeControllerTest`: 200, 204, decisión respondida y 404.
+- `PersonRoutePermissionsTest`: las dos rutas nuevas están en la matriz de roles. La decisión no admite solo lectura.
+- **Sin IT con Postgres:** Docker no estaba disponible. Las sentencias con CTE de escritura y el índice parcial solo se verificaron con mocks.
