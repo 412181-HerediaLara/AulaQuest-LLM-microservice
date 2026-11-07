@@ -15,6 +15,10 @@ spring:
     schemas: llm
     default-schema: llm
     create-schemas: true
+    placeholders:
+      # V215: dueña de las filas escritas antes del aislamiento por organización
+      # (TUP en producción). Sin valor por defecto: sin la variable, Flyway falla.
+      existing_data_organization_id: ${EXISTING_DATA_ORGANIZATION_ID}
   jpa:
     open-in-view: false
     hibernate:

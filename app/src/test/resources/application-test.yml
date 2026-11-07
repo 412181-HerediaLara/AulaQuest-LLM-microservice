@@ -1,3 +1,8 @@
+# La organización de test (TestOrganization.ID) es dueña de las filas previas a
+# V215 y de lo que siembran los seeds de dev y test.
+EXISTING_DATA_ORGANIZATION_ID: a0000000-0000-4000-8000-000000000001
+DEV_ORGANIZATION_ID: a0000000-0000-4000-8000-000000000001
+
 eureka:
   client:
     enabled: false
