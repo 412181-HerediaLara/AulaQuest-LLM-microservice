@@ -198,11 +198,12 @@ public class CalibrationRunController {
     if (courseAiGuard != null) {
       courseAiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);
     }
-    // El modelo elegido manda; sin elección, el evaluador del curso y luego el
-    // destino global, como antes.
+    // El modelo elegido manda; sin elección, lo que muestra "Modelos LLM": el
+    // evaluador del curso, el evaluador en uso y, sin ninguno, el candidato.
     UUID target =
         CalibrationCandidateChoice.of(deployments, request.deploymentId())
             .or(() -> courseEvaluator(courseId))
+            .or(() -> deployments.active().map(ProviderCredentialRepository.Deployment::id))
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->

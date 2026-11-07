@@ -27,6 +27,11 @@ Rama: `fix/calibracion-modelo-y-prompt-docente` (desde `develop`, con la PR #432
      `deployment_id`.
    - Si viene, manda sobre el evaluador del curso y sobre el destino global, y no cambia ninguno de los dos.
    - Si no viene, rige lo de siempre.
+1. bis. **Modelo por defecto: el que muestra "Modelos LLM".** Rige cuando no se elige un modelo en el lanzamiento, en las confirmaciones (rúbrica y casos), en la nota sugerida de los casos propuestos y en `GET calibration-models` (`CalibrationModelDefault`).
+   - Curso: primero el evaluador propio del curso (el que el docente eligió en su pestaña, aunque siga pendiente), después el **evaluador en uso** de la plataforma y, solo si no hay ninguno, el candidato.
+   - Antes, sin evaluador propio, el curso caía directo al candidato del admin, un modelo que todavía no había pasado la calibración.
+   - Plataforma: el candidato que el admin acaba de elegir y, si no hay, el evaluador en uso.
+   - Las subcalibraciones por desafío siguen usando el evaluador del curso o el candidato; no se cambiaron.
 2. **Clave repetida con otro modelo.** Devuelve 409 `LLM_IDEMPOTENCY_KEY_REUSED`, igual que en las confirmaciones de #432. La corrida
    existente no se toca.
 3. **Instrucciones docentes.**

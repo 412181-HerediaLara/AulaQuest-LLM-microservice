@@ -165,6 +165,7 @@ public class InstitutionalCalibrationController {
     UUID target =
         CalibrationCandidateChoice.of(deployments, request == null ? null : request.deploymentId())
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
+            .or(() -> deployments.active().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
                     LlmErrorCode.LLM_CALIBRATION_TARGET_NOT_SELECTED.exception(

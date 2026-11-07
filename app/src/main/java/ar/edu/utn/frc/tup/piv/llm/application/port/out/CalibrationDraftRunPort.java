@@ -11,6 +11,9 @@ public interface CalibrationDraftRunPort {
   /** @return current deployment eligible for calibration */
   Optional<DeploymentTarget> calibrationTarget();
 
+  /** @return the evaluator in use on the platform (the main one in "Modelos LLM") */
+  Optional<DeploymentTarget> activeEvaluator();
+
   /** @param courseId course scope
    * @return the evaluator the course chose (ADR-027, diseño §9.3) */
   Optional<DeploymentTarget> courseEvaluator(UUID courseId);

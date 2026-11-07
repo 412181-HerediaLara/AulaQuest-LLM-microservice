@@ -182,6 +182,29 @@ class CalibrationRunControllerTest {
   }
 
   @Test
+  void withoutCourseEvaluatorTheEvaluatorInUseIsCalibratedNotTheCandidate() {
+    var service = mock(CalibrationRunService.class);
+    var auth = mock(GoldenSetAuthorization.class);
+    var deployments = mock(ProviderCredentialRepository.class);
+    var controller = new CalibrationRunController(service, auth, mock(CourseAuthorization.class),
+        deployments, null, mock(CourseEvaluatorCalibrationService.class));
+    UUID inUse = UUID.randomUUID();
+    when(auth.requirePermittedUserOrService())
+        .thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
+    when(deployments.active()).thenReturn(java.util.Optional.of(candidate(inUse)));
+    when(deployments.calibrationTarget())
+        .thenReturn(java.util.Optional.of(candidate(UUID.randomUUID())));
+    when(service.enqueue(any(CalibrationRunService.EnqueueRequest.class))).thenReturn(courseRun(inUse));
+
+    controller.create(UUID.randomUUID(),
+        new CalibrationRunController.Request(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID());
+
+    var request = org.mockito.ArgumentCaptor.forClass(CalibrationRunService.EnqueueRequest.class);
+    verify(service).enqueue(request.capture());
+    assertThat(request.getValue().modelDeploymentId()).isEqualTo(inUse);
+  }
+
+  @Test
   void theChosenCandidateWinsOverTheCourseEvaluatorAndTheGlobalTarget() {
     var service = mock(CalibrationRunService.class);
     var auth = mock(GoldenSetAuthorization.class);

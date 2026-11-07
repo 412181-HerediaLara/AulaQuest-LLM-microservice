@@ -25,12 +25,14 @@ Ni docentes ni administradores podían sacar de la pantalla de calibración una 
    - Las plantillas dadas de baja ahora tampoco se listan: `listTemplates` filtra `deleted_at`, en `GET /admin/rubric-templates` y en `GET /rubric-templates`.
    - Lanzar un pack dado de baja falla, porque `createStability` ya exigía `deleted_at is null`.
 
+6. **Nombre libre al dar de baja (V215).** El índice único de nombre de los golden sets del curso (V2) también contaba los dados de baja, así que no se podía crear una rúbrica nueva con el nombre de una dada de baja: el golden set chocaba contra un nombre que ya no se ve. Para las rúbricas, V115 ya lo había resuelto. V215 deja el índice como `golden_set_families_course_name_active_unique` (`WHERE scope = 'COURSE' AND deleted_at IS NULL`), con el mismo criterio que la validación de la aplicación, que ya ignoraba los dados de baja. No borra ni modifica filas.
+
 ## Contratos
 
 - OpenAPI 4.56.0.
 - El DELETE de packs acepta lo que antes rechazaba: un pedido que antes daba 409 ahora da 204.
 - El DELETE de plantillas es nuevo.
-- Sin migraciones, AsyncAPI ni dependencias.
+- Migración V215 (solo el índice). Sin cambios de AsyncAPI ni dependencias.
 
 ## Pruebas
 

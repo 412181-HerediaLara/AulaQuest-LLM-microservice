@@ -76,7 +76,8 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
           .orElseThrow(() -> CatalogCodes.unprocessable("El modelo elegido no es un candidato de calibración",
               "deployment_id", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of()));
     }
-    return deployments.calibrationTarget().orElseThrow(() -> new CodedException(
+    // Sin candidato, el evaluador en uso: lo que muestra "Modelos LLM".
+    return deployments.calibrationTarget().or(deployments::active).orElseThrow(() -> new CodedException(
         CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED, "Seleccione un modelo candidato para calibrar"));
   }
 

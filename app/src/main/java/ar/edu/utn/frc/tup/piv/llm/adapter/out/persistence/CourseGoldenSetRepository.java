@@ -194,7 +194,7 @@ values (?, 'COURSE', ?, ?, 2, ?)
         familyId,
         courseId,
         name,
-        actorId), "golden_set_families_course_name_unique", CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN, name);
+        actorId), "golden_set_families_course_name_active_unique", CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN, name);
     jdbc.update(
         """
         insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)
