@@ -70,6 +70,8 @@ final class EconomicAttempts {
     operations.requireDispatchCapacity(operation);
     var command = operation.command();
     var physical = new PhysicalAttemptPort.Operation(operation.id(), command.function(), command.attribution(), command.trace());
+    // Sin organización a propósito: una operación lógica siempre tiene curso
+    // (GatewayLogicalInvocation lo exige) y con curso la decide el trigger de V196.
     insert(new PhysicalAttemptPort.Request(physical, attempt, operation.expiresAt()), operation.id());
     jdbc.update("update llm.gateway_economic_operations set state = 'EXPOSED', updated_at = clock_timestamp() where id = ?",
         operation.id());
