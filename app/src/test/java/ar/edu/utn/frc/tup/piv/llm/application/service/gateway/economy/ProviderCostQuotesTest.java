@@ -58,7 +58,7 @@ class ProviderCostQuotesTest {
         credentialId,
         hash,
         source,
-        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+        new IndividualBudgetSettings.TokenLimits(1000, 512, IndividualBudgetSettings.TokenBound.BYTE_BPE));
     settings = new IndividualBudgetSettings(
         IndividualBudgetSettings.Mode.ENFORCE,
         BigDecimal.ONE,
@@ -104,7 +104,8 @@ class ProviderCostQuotesTest {
   @Test
   void quoteRoundsReservationUpWithoutLosingTinyCosts() {
     var bounds = new ProviderCostQuotes.DispatchBounds(900, 512, hash);
-    assertEquals(new BigDecimal("0.00000203"), quotes.quote(target, price, bounds));
+    assertEquals(new BigDecimal("0.00000203"), quotes.quote(target, price, bounds).maximumUsd());
+    assertFalse(quotes.quote(target, price, bounds).requiresReportedUsage());
     assertEquals(new BigDecimal("0.00000406"), quotes.envelope(course, List.of(ModelFunction.TUTOR, ModelFunction.TUTOR)));
   }
 
@@ -145,7 +146,7 @@ class ProviderCostQuotesTest {
   @Test
   void actualPayloadMustFitTheCertifiedBounds() {
     assertEquals(new BigDecimal("0.00000203"),
-        quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1000, 512, hash)));
+        quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1000, 512, hash)).maximumUsd());
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, null));
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1001, 1, hash)));
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1, 513, hash)));
@@ -157,10 +158,14 @@ class ProviderCostQuotesTest {
 
   @Test
   void invalidLimitsAndPricesCannotBecomeAnEconomicConfiguration() {
-    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(0, 512, "BYTE_BPE"));
-    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(1000, -1, "BYTE_BPE"));
-    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(1000, 512, "cl100k_base"));
-    assertEquals("MODEL_CONTEXT", new IndividualBudgetSettings.TokenLimits(131072, 512, "MODEL_CONTEXT").tokenBound());
+    assertThrows(IllegalArgumentException.class,
+        () -> new IndividualBudgetSettings.TokenLimits(0, 512, IndividualBudgetSettings.TokenBound.BYTE_BPE));
+    assertThrows(IllegalArgumentException.class,
+        () -> new IndividualBudgetSettings.TokenLimits(1000, -1, IndividualBudgetSettings.TokenBound.BYTE_BPE));
+    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(1000, 512, null));
+    assertThrows(IllegalArgumentException.class, () -> IndividualBudgetSettings.TokenBound.valueOf("cl100k_base"));
+    assertEquals(IndividualBudgetSettings.TokenBound.MODEL_CONTEXT,
+        new IndividualBudgetSettings.TokenLimits(131072, 512, IndividualBudgetSettings.TokenBound.MODEL_CONTEXT).tokenBound());
     assertThrows(IllegalArgumentException.class,
         () -> new PriceSnapshot(new BigDecimal("-0.000001"), BigDecimal.ZERO, source, Instant.EPOCH));
     assertThrows(IllegalArgumentException.class,
@@ -182,8 +187,9 @@ class ProviderCostQuotesTest {
       BigDecimal maximum = new BigDecimal("0.00013210");
       assertEquals(maximum, quotes.candidateMaximum(deployment));
       assertEquals(maximum, quotes.envelope(course, List.of(ModelFunction.TUTOR)));
-      assertEquals(maximum, quotes.quote(target, price, chatBounds("hi", 512, groqHash)));
-      assertEquals(maximum, quotes.quote(target, price, chatBounds("¡Hola, 世界 🌍!", 512, groqHash)));
+      assertEquals(maximum, quotes.quote(target, price, chatBounds("hi", 512, groqHash)).maximumUsd());
+      assertEquals(maximum, quotes.quote(target, price, chatBounds("¡Hola, 世界 🌍!", 512, groqHash)).maximumUsd());
+      assertTrue(quotes.quote(target, price, chatBounds("hi", 512, groqHash)).requiresReportedUsage());
       assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, chatBounds("hi", 513, groqHash)));
     }
   }
@@ -226,7 +232,7 @@ class ProviderCostQuotesTest {
     var groqConfig = Map.of("baseUrl", url);
     String groqHash = ProviderCostQuotes.configurationFingerprint(groqConfig);
     var binding = new IndividualBudgetSettings.PriceBinding(deployment, credentialId, groqHash, source,
-        new IndividualBudgetSettings.TokenLimits(maxInput, maxOutput, "MODEL_CONTEXT"));
+        new IndividualBudgetSettings.TokenLimits(maxInput, maxOutput, IndividualBudgetSettings.TokenBound.MODEL_CONTEXT));
     settings = new IndividualBudgetSettings(IndividualBudgetSettings.Mode.ENFORCE, BigDecimal.ONE, BigDecimal.ZERO,
         new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic-activation", Set.of(course)), List.of(binding));
     quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials);

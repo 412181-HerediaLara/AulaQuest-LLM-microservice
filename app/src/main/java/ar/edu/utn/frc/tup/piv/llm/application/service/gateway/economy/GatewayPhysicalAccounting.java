@@ -252,9 +252,9 @@ public final class GatewayPhysicalAccounting {
           // ficticia.
           return durable(() -> providerCost.observeNonBillable(physical, request));
         }
-        var maximum = costQuotes.quote(attempt.target(), attempt.price(), bounds);
-        requireReportedUsage = costQuotes.modelContextBound(attempt.target());
-        return durable(() -> providerCost.authorize(request, maximum));
+        var quote = costQuotes.quote(attempt.target(), attempt.price(), bounds);
+        requireReportedUsage = quote.requiresReportedUsage();
+        return durable(() -> providerCost.authorize(request, quote.maximumUsd()));
       } catch (EconomicFailure failure) {
         providerCost.reject(failure);
         throw failure;
