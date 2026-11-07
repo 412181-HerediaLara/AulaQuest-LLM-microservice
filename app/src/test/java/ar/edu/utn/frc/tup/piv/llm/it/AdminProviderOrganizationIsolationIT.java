@@ -39,6 +39,7 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   private static final String CREDENTIALS = "/api/llm/admin/provider-credentials";
   private static final String KEY_FUNDS = "/api/llm/admin/consumption/credentials";
   private static final String MODELS = "/api/llm/admin/model-deployments/";
+  private static final String MY_KEY_SPEND = "/api/llm/me/ai-consumption/credentials";
   private static final String PROVIDER = "org-isolation";
 
   private final UUID otherOrganization = UUID.randomUUID();
@@ -194,6 +195,43 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
     mvc.perform(withoutOrganization(asHumanAdmin(get(CREDENTIALS)))).andExpect(status().isForbidden());
     mvc.perform(withoutOrganization(asHumanAdmin(get(KEY_FUNDS)))).andExpect(status().isForbidden());
     mvc.perform(withoutOrganization(asHumanAdmin(request("discover", ownKey)))).andExpect(status().isForbidden());
+  }
+
+  @Test
+  void aTeacherWithoutOrganizationIsStoppedBeforeReachingTheirPersonalKeys() throws Exception {
+    personalKey();
+
+    JsonNode problem = body(mvc.perform(withoutOrganization(GatewayHeaders.humanAs(TEACHER, "PROFESSOR")
+            .apply(get(MY_KEY_SPEND))))
+        .andExpect(status().isNotFound()));
+
+    assertThat(problem.has("items")).isFalse();
+  }
+
+  @Test
+  void aPersonalKeyShowsWhatItSpentInAnotherOrganizationsCourse() throws Exception {
+    UUID personal = personalKey();
+    call(otherCourse, otherOrganization, personal, "3.00");
+
+    var items = body(mvc.perform(GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(get(MY_KEY_SPEND)))
+        .andExpect(status().isOk())).path("items");
+
+    assertThat(items).singleElement().satisfies(item -> {
+      assertThat(item.path("credential_id").asText()).isEqualTo(personal.toString());
+      assertThat(new BigDecimal(item.path("period_spent_usd").asText())).isGreaterThanOrEqualTo(new BigDecimal("3"));
+    });
+  }
+
+  private UUID personalKey() {
+    UUID personal = UUID.randomUUID();
+    jdbc.update(
+        "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+            + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref, secret_version,"
+            + " owner_user_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave', ?, 'ACTIVE',"
+            + " 'USER'::llm.provider_credential_scope, 'VAULT', ?, 1, ?)",
+        personal, "Personal " + personal, TEACHER, "tpi/g03/llm-providers/it/" + personal, TEACHER);
+    keys.add(personal);
+    return personal;
   }
 
   @Test
