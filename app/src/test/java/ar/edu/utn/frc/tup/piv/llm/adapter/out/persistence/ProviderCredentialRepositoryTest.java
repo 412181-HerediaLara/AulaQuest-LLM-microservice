@@ -471,6 +471,28 @@ class ProviderCredentialRepositoryTest {
         .hasMessageContaining("responder correctamente");
   }
 
+  // Until PR 3 there is a single evaluator: with another organization's model
+  // in use, activating (from the API or a calibration promotion, which has no
+  // organization in context) or selecting answers 409 and changes nothing.
+  @Test
+  void anEvaluatorHeldByAnotherOrganizationIsNotReplaced() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    UUID id = UUID.randomUUID();
+    when(jdbc.queryForObject(contains("is distinct from"), eq(Boolean.class), any(Object[].class)))
+        .thenReturn(true);
+
+    assertThatThrownBy(() -> repository.activate(id)).isInstanceOfSatisfying(CodedException.class,
+        e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("CONFLICT:409"));
+    assertThatThrownBy(() -> repository.selectForCalibration(id)).isInstanceOf(CodedException.class);
+
+    verify(jdbc, org.mockito.Mockito.times(2))
+        .query(contains("pg_advisory_xact_lock"), any(org.springframework.jdbc.core.RowCallbackHandler.class),
+            eq("llm:evaluator-slots"));
+    verify(jdbc, never()).update(contains("update llm.model_deployments"));
+    verify(jdbc, never()).update(contains("update llm.model_deployments"), any(UUID.class));
+  }
+
   @Test
   void calibrationVerificationSqlUsesCoalesceToKeepAnEarlierDate() {
     var jdbc = mock(JdbcTemplate.class);

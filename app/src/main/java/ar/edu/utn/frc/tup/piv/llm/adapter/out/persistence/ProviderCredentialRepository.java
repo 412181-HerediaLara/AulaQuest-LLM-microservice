@@ -33,6 +33,13 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   private static final int EXPECTED_UPDATED_ROWS = 1;
   /** Estado HTTP histórico de la validación del slot (422, no el 400 del catálogo). */
   private static final int HTTP_UNPROCESSABLE = 422;
+  /** Bloqueo que ordena altas, activaciones y selecciones de evaluador. */
+  private static final String EVALUATOR_LOCK = "llm:evaluator-slots";
+  /** Lo que activate y select-for-calibration dejan de usar. */
+  private static final String EVALUATOR_IN_USE = "d.evaluator_state='ACTIVE' or d.calibration_target";
+  /** La credencial del modelo que se activa o elige. */
+  private static final String CREDENTIAL_OF_DEPLOYMENT =
+      "(select credential_id from llm.model_deployments where id=?)";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -238,10 +245,11 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     if (credential.ownerUserId() != null) {
       throw personalKeyNotCalibrable(credentialId);
     }
-    // Límite conocido: los tres slots son globales (índice único de V21). El
-    // controller rechaza el alta si el slot es de otra organización, así que
-    // acá solo se archiva un candidato propio. Separarlos requiere una
-    // migración y se hace en el PR 3 del aislamiento.
+    // Límite conocido: los tres slots son globales (índice único de V21) hasta
+    // el PR 3 del aislamiento. Si el slot es de otra organización, 409: así
+    // el UPDATE de abajo solo archiva un candidato propio.
+    requireNotHeldElsewhere("?", credentialId,
+        "d.candidate_slot=? and d.candidate_archived_at is null", slot);
     jdbc.update(
         "update llm.model_deployments set"
             + " candidate_archived_at=now(),candidate_slot=null,calibration_target=false where"
@@ -279,22 +287,29 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         organizations.organizationFilter());
   }
 
-  /** El candidato que ocupa el slot, de cualquier organización: es el que
-   * {@link #createCandidate} archivaría.
-   * @param slot tarjeta de candidato
-   * @return el candidato que la ocupa, si hay uno */
-  public Optional<Deployment> slotOccupant(int slot) {
-    return jdbc.query(deploymentSql() + " where d.candidate_slot=? and d.candidate_archived_at is null",
-        (rs, row) -> deploymentRow(rs), slot).stream().findFirst();
-  }
-
-  /** Los modelos que {@link #activate} deja de usar, de cualquier organización:
-   * el marcado ACTIVE y el objetivo de calibración. El respaldo de
-   * {@code function_model_config} no está porque activate no lo cambia.
-   * @return esos modelos */
-  public List<Deployment> evaluatorInUse() {
-    return jdbc.query(deploymentSql() + " where d.evaluator_state='ACTIVE' or d.calibration_target",
-        (rs, row) -> deploymentRow(rs));
+  // Hasta el PR 3 hay un solo evaluador, un objetivo y tres slots para todas
+  // las organizaciones: ninguna pisa lo que otra usa, 409 sin cambiar nada.
+  // Va acá y no en el controller porque la promoción por calibración también
+  // activa. El bloqueo dura la transacción del llamador: comprobar y cambiar
+  // no se cruzan con otro pedido. Se compara con la organización de la key
+  // que entra, porque la promoción llega sin organización en el contexto.
+  private void requireNotHeldElsewhere(String credential, UUID key, String held, Object... heldArgs) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, EVALUATOR_LOCK);
+    Object[] args = new Object[heldArgs.length + 1];
+    System.arraycopy(heldArgs, 0, args, 0, heldArgs.length);
+    args[heldArgs.length] = key;
+    if (Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.model_deployments d"
+            + " left join llm.provider_credentials c on c.id=d.credential_id"
+            + " left join llm.course_organizations o on o.course_id=c.course_cohort_id where (" + held
+            + ") and coalesce(c.organization_id,o.organization_id) is distinct from"
+            + " (select coalesce(k.organization_id,ko.organization_id) from llm.provider_credentials k"
+            + " left join llm.course_organizations ko on ko.course_id=k.course_cohort_id where k.id="
+            + credential + "))",
+        Boolean.class, args))) {
+      throw new CodedException(CatalogCodes.CONFLICT,
+          "Otra organización usa este evaluador, objetivo o tarjeta");
+    }
   }
 
   /** Obtiene un modelo candidato (no archivado) por id.
@@ -364,6 +379,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   // elegido.
   @Transactional
   public void selectForCalibration(UUID id) {
+    // Lo mismo que activate: la calibración aprobada promueve este objetivo.
+    requireNotHeldElsewhere(CREDENTIAL_OF_DEPLOYMENT, id, EVALUATOR_IN_USE);
     jdbc.update(
         "update llm.model_deployments set calibration_target=false where calibration_target");
     // Solo un candidato con tarjeta y sin archivar: es lo que exige activate(),
@@ -392,13 +409,16 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Activa un modelo candidato como el evaluador vigente, desactivando el
    * anterior.
    * @param id modelo candidato a activar.
-   * @throws CodedException si el candidato no cumple los requisitos (409) */
+   * @throws CodedException si el candidato no cumple los requisitos (409) o el
+   *     evaluador u objetivo vigente es de otra organización (409) */
+  // En una transacción para que el bloqueo cubra la comprobación y los dos
+  // UPDATE, también cuando la llama la promoción por calibración.
+  @Transactional
   public void activate(UUID id) {
     // Límite conocido: hay un solo evaluador vigente para toda la plataforma
-    // hasta el PR 3 del aislamiento. Desde la API, el controller rechaza activar
-    // si el vigente o el objetivo son de otra organización. La promoción por
-    // calibración no pasa por ahí, pero activa el objetivo, y elegirlo exige
-    // lo mismo: así tampoco reemplaza el evaluador de otra.
+    // hasta el PR 3 del aislamiento; si el vigente o el objetivo son de otra
+    // organización, no se reemplazan.
+    requireNotHeldElsewhere(CREDENTIAL_OF_DEPLOYMENT, id, EVALUATOR_IN_USE);
     jdbc.update(
         "update llm.model_deployments set evaluator_state='CANDIDATE',calibration_target=false"
             + " where evaluator_state='ACTIVE' or calibration_target");

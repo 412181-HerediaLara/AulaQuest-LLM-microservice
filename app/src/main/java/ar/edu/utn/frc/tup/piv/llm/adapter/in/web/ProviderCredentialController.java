@@ -51,7 +51,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -391,7 +390,6 @@ public class ProviderCredentialController {
       @Valid @RequestBody CreateDeployment request) {
     authorize();
     var credential = ownCredential(id);
-    requireNotHeldElsewhere(repository.slotOccupant(request.slot()).stream());
     var adapter = registry.required(credential.providerKey());
     var model =
         new ModelDescriptor(
@@ -562,7 +560,6 @@ public class ProviderCredentialController {
       @PathVariable UUID id) {
     authorize();
     requireOwnDeployment(id);
-    requireNotHeldElsewhere(repository.evaluatorInUse().stream());
     repository.activate(id);
     var active = repository.deployment(id).orElseThrow();
     DeploymentResponse response = toDeployment(active);
@@ -596,8 +593,6 @@ public class ProviderCredentialController {
       @PathVariable UUID id) {
     authorize();
     requireOwnDeployment(id);
-    // Lo mismo que activate: la calibración aprobada promueve este objetivo.
-    requireNotHeldElsewhere(repository.evaluatorInUse().stream());
     repository.selectForCalibration(id);
     return toDeployment(repository.deployment(id).orElseThrow());
   }
@@ -665,18 +660,6 @@ public class ProviderCredentialController {
     repository.runtimeDeployment(id)
         .filter(this::ofRequestOrganization)
         .orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
-  }
-
-  // Hasta el PR 3 hay un solo evaluador, un solo objetivo y tres slots para
-  // todas las organizaciones. Ninguna pisa lo que otra tiene en uso: 409 en
-  // vez de archivarlo o reemplazarlo. Revela que otra lo usa, no qué modelo.
-  // Se mira antes del UPDATE, sin bloqueo: dos ADMIN a la vez podrían
-  // cruzarse. Alcanza como freno temporal hasta el PR 3.
-  private void requireNotHeldElsewhere(Stream<ProviderCredentialRepository.Deployment> held) {
-    if (held.anyMatch(deployment -> !ofRequestOrganization(deployment))) {
-      throw new CodedException(LlmErrorCode.CONFLICT.code(),
-          "Otra organización usa este evaluador, objetivo o tarjeta");
-    }
   }
 
   private boolean ofRequestOrganization(ProviderCredentialRepository.Deployment deployment) {

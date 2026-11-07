@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -9,6 +10,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AiConsumptionRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
@@ -21,7 +27,13 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,11 +42,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** The Back Office "IA" and "Consumo de IA" screens of one organization never
  * show, change or spend another organization's keys, funds or usage. */
 class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   @Autowired AiConsumptionRepository consumption;
+  @Autowired ProviderCredentialRepository credentials;
+  @Autowired CalibrationCredentialPort calibrationCredentials;
+  @Autowired TransactionTemplate transactions;
 
   private static final String CREDENTIALS = "/api/llm/admin/provider-credentials";
   private static final String KEY_FUNDS = "/api/llm/admin/consumption/credentials";
@@ -285,6 +301,66 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
         String.class, otherDeployment)).isEqualTo("ACTIVE");
     assertThat(jdbc.queryForObject("select evaluator_state = 'CANDIDATE' and not calibration_target"
         + " from llm.model_deployments where id = ?", Boolean.class, own)).isTrue();
+  }
+
+  // A passed calibration promotes through the same activation, from a worker
+  // with no organization in context: it must not replace another one's either.
+  @Test
+  void aCalibrationPromotionDoesNotReplaceAnotherOrganizationsEvaluator() {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+    jdbc.update("update llm.model_deployments set evaluator_state = 'CANDIDATE', calibration_target = false"
+        + " where evaluator_state = 'ACTIVE' or calibration_target");
+    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", otherDeployment);
+    UUID own = ownCandidate();
+    jdbc.update("update llm.model_deployments set chat_verified_at = now() where id = ?", own);
+
+    assertThatThrownBy(() -> calibrationCredentials.activate(own)).isInstanceOfSatisfying(CodedException.class,
+        failure -> assertThat(failure.code()).isEqualTo("CONFLICT"));
+
+    assertThat(jdbc.queryForObject("select evaluator_state::text from llm.model_deployments where id = ?",
+        String.class, otherDeployment)).isEqualTo("ACTIVE");
+  }
+
+  // The check and the change run under one lock: a request that arrives while
+  // another organization is taking the slot waits, then sees it and answers
+  // 409 instead of archiving what was just created.
+  @Test
+  void aConcurrentClaimOfTheSameSlotWaitsAndDoesNotArchiveIt() throws Exception {
+    var held = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    try {
+      Future<?> foreign = pool.submit(() -> transactions.executeWithoutResult(status -> {
+        jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, "llm:evaluator-slots");
+        occupySlot(otherDeployment, CANDIDATE_SLOT);
+        held.countDown();
+        awaitQuietly(release);
+      }));
+      assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
+      Future<?> own = pool.submit(() -> credentials.createCandidate(ownKey, new ModelDescriptor("fake-own",
+          "fake-own", null, new ProviderCapabilities(true, true, true, false, false, false, false, false),
+          Map.of()), CANDIDATE_SLOT));
+
+      Thread.sleep(300);
+      assertThat(own.isDone()).isFalse();
+      release.countDown();
+      foreign.get(10, TimeUnit.SECONDS);
+
+      assertThatThrownBy(() -> own.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(CodedException.class);
+    } finally {
+      release.countDown();
+      pool.shutdownNow();
+    }
+    assertThat(jdbc.queryForObject("select candidate_slot from llm.model_deployments where id = ?"
+        + " and candidate_archived_at is null", Integer.class, otherDeployment)).isEqualTo(CANDIDATE_SLOT);
+  }
+
+  private static void awaitQuietly(CountDownLatch latch) {
+    try {
+      latch.await(10, TimeUnit.SECONDS);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   @Test
