@@ -91,7 +91,11 @@ public final class SkillProblemHandler {
   @ExceptionHandler(SkillManagementService.SkillForbiddenException.class)
   ProblemDetail forbidden(SkillManagementService.SkillForbiddenException exception,
       HttpServletRequest request) {
-    return problem(HttpStatus.FORBIDDEN, "SKILL_FORBIDDEN", null, request);
+    ProblemDetail detail = problem(HttpStatus.FORBIDDEN, "SKILL_FORBIDDEN", null, request);
+    if (exception.getCause() instanceof CodedException cause) {
+      withParams(detail, cause);
+    }
+    return detail;
   }
 
   /** Courses/Gateway timeout or downstream server failure.
@@ -126,7 +130,20 @@ public final class SkillProblemHandler {
     HttpStatus status = LlmErrorCode.statusOf(exception);
     String code = status.is5xxServerError() ? "SKILL_DEPENDENCY_FAILURE"
         : status == HttpStatus.FORBIDDEN ? "SKILL_FORBIDDEN" : "SKILL_REQUEST_INVALID";
-    return problem(status, code, null, request);
+    ProblemDetail detail = problem(status, code, null, request);
+    if (status == HttpStatus.FORBIDDEN) {
+      withParams(detail, exception);
+    }
+    return detail;
+  }
+
+  /** Propaga {@code params} (p. ej. {@code reason}) del rechazo de Cursos.
+   * @param detail problema al que se agregan los params
+   * @param cause falla codificada de origen */
+  private static void withParams(ProblemDetail detail, CodedException cause) {
+    if (!cause.params().isEmpty()) {
+      detail.setProperty(ProblemDetailsFactory.PARAMS, cause.params());
+    }
   }
 
   private ProblemDetail problem(HttpStatus status, String code, String rule,

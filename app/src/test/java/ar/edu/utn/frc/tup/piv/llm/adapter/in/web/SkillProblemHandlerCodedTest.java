@@ -24,4 +24,27 @@ class SkillProblemHandlerCodedTest {
     assertThat(unauthorized.getStatus()).isEqualTo(401);
     assertThat(unauthorized.getProperties()).containsEntry("code", "SKILL_REQUEST_INVALID");
   }
+
+  @Test
+  void forbiddenWrappingCodedCausePropagatesParamsReason() {
+    var cause = LlmErrorCode.FORBIDDEN.exception("sin rol", java.util.Map.of("reason", "NO_COHORT_ROLE"));
+    var wrapped = new ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService
+        .SkillForbiddenException("SKILL_FORBIDDEN", cause);
+
+    var viaWrapper = handler.forbidden(wrapped, request);
+    var viaCoded = handler.coded(cause, request);
+
+    assertThat(viaWrapper.getProperties()).containsEntry("code", "SKILL_FORBIDDEN")
+        .containsEntry("params", java.util.Map.of("reason", "NO_COHORT_ROLE"));
+    assertThat(viaCoded.getProperties())
+        .containsEntry("params", java.util.Map.of("reason", "NO_COHORT_ROLE"));
+  }
+
+  @Test
+  void forbiddenWithoutCodedCauseHasEmptyParams() {
+    var plain = new ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService
+        .SkillForbiddenException("SKILL_FORBIDDEN");
+
+    assertThat(handler.forbidden(plain, request).getProperties()).containsEntry("params", java.util.Map.of());
+  }
 }
