@@ -52,7 +52,7 @@ public class CalibrationModelController {
     return new ModelPage(found.defaultDeploymentId(), found.items().stream().map(ModelItem::from).toList());
   }
 
-  /** @param defaultDeploymentId modelo que rige sin elección: evaluador del curso, objetivo global o null
+  /** @param defaultDeploymentId modelo que rige sin elección, o null
    * @param items candidatos no archivados */
   public record ModelPage(@JsonProperty("default_deployment_id") UUID defaultDeploymentId, List<ModelItem> items) { }
 

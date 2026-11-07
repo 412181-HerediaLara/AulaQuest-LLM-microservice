@@ -10,31 +10,24 @@ public interface InstitutionalCalibrationPort {
   Optional<StartedRun> findByKey(UUID key);
 
   /** @param key clave de idempotencia
-   * @return la huella del pedido que creó la corrida con esa clave;
-   *     vacía si no hay corrida o es anterior a la huella */
+   * @return la huella del pedido de esa clave; vacía si no hay o es previa */
   Optional<String> requestHash(UUID key);
 
-  /** @param goldenSetVersionId golden set institucional publicado
-   * @param rubricVersionId plantilla institucional publicada
-   * @param key clave de idempotencia
-   * @param requestHash huella del pedido (clave reusada con otro contenido)
-   * @param actorId admin
-   * @param deploymentId modelo candidato elegido, o {@code null} para el objetivo global
-   * @return la corrida encolada con el modelo candidato elegido */
+  /** Encola la corrida; deploymentId null usa el modelo global. {@inheritDoc} */
   StartedRun start(UUID goldenSetVersionId, UUID rubricVersionId, UUID key, String requestHash, UUID actorId,
       UUID deploymentId);
 
   /** @return la plantilla del perfil institucional vigente, si hay */
   Optional<UUID> profileRubric();
 
-  /** @return la plantilla de la última corrida institucional, aprobada o no, si hay */
+  /** @return la plantilla de la última corrida institucional, si hay */
   Optional<UUID> latestRunRubric();
 
   /** @return la plantilla vigente, con el perfil bloqueado hasta el commit */
   Optional<UUID> lockProfileRubric();
 
-  /** Falla si no hay un modelo candidato para calibrar o si el elegido no lo es.
-   * @param deploymentId modelo elegido en el pedido, o {@code null} para el objetivo global */
+  /** Falla si no hay candidato para calibrar o el elegido no lo es.
+   * @param deploymentId modelo elegido, o {@code null}: el global */
   void requireCandidate(UUID deploymentId);
 
   /** Corrida institucional.

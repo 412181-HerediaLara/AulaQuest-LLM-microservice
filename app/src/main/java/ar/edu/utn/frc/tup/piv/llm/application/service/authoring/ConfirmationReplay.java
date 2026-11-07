@@ -10,7 +10,7 @@ final class ConfirmationReplay {
   private ConfirmationReplay() {
   }
 
-  /** Repetir la clave con otro modelo es otro pedido: no se devuelve la corrida del primero.
+  /** Otro modelo con la misma clave es otro pedido.
    * @param confirmations corridas que dejaron las confirmaciones
    * @param runId corrida que ya dejó la clave
    * @param deploymentId modelo del pedido repetido, o {@code null} si no eligió uno */

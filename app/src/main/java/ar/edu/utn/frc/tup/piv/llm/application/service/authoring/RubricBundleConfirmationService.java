@@ -73,7 +73,7 @@ public class RubricBundleConfirmationService {
     return confirm(request, null, actor);
   }
 
-  /** Igual que {@link #confirm(Confirmation, CallerIdentity)}, calibrando con el modelo elegido.
+  /** Como {@link #confirm(Confirmation, CallerIdentity)}, con modelo elegido.
    * @param request curso, origen, nombre, prompt, bundle y clave
    * @param deploymentId modelo candidato elegido, o {@code null} para el del curso
    * @param actor docente, con su traza

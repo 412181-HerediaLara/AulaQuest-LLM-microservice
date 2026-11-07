@@ -895,15 +895,16 @@ from llm.rubric_version_v2 v where v.id = ?
   }
 
   /**
-   * Igual que {@link #courseFamilyNameTaken(UUID, String)} pero ignora una
-   * familia, para el renombre de un borrador. La comparación no distingue
-   * mayúsculas, acentos ni espacios repetidos (ver {@link NameKey}).
+   * Como {@link #courseFamilyNameTaken(UUID, String)} pero ignora una
+   * familia, para renombrar. Compara con {@link NameKey}.
    * @param courseId curso propietario
    * @param name nombre pedido
    * @param excludeFamilyId familia que se renombra; null si es un alta
    * @return true si otra familia activa del curso ya usa ese nombre
    */
   public boolean courseFamilyNameTaken(UUID courseId, String name, UUID excludeFamilyId) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "course-rubric:" + courseId + ":" + NameKey.of(name));
     List<String> names = jdbc.query(
         """
         select name from llm.rubric_families

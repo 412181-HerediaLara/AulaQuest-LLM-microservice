@@ -14,6 +14,8 @@ import java.util.UUID;
 /** Guarda el pack de una confirmación: familia nueva (sin nombre ni contenido
  * repetido) o versión siguiente de la familia de la base, sin más reglas. */
 final class BundlePacks {
+  /** Clave del nombre en el detalle del error. */
+  private static final String NAME = "name";
   /** Largo máximo del nombre de un golden set. */
   private static final int MAX_GOLDEN_SET_NAME = 160;
 
@@ -36,7 +38,7 @@ final class BundlePacks {
     // una versión vieja conserva su nombre después de un rename.
     if (packs.nameTaken(courseId, content.name())) {
       throw new CodedException(CatalogCodes.LLM_RUBRIC_NAME_TAKEN,
-          "Ya hay una rúbrica del curso con ese nombre", Map.<String, Object>of("name", content.name()));
+          "Ya hay una rúbrica del curso con ese nombre", Map.<String, Object>of(NAME, content.name()));
     }
     var existing = packs.list(courseId);
     // Solo a mano: con IA el pedido ya era válido antes de esta regla
@@ -46,7 +48,7 @@ final class BundlePacks {
       RubricContentPrint.sameAs(existing, content.bundle()).ifPresent(same -> {
         throw new CodedException(CatalogCodes.LLM_RUBRIC_DUPLICATE_CONTENT,
             "Los criterios y niveles son iguales a los de otra rúbrica del curso",
-            Map.<String, Object>of("family_id", same.familyId(), "rubric_version_id", same.id(), "name", same.name(),
+            Map.<String, Object>of("family_id", same.familyId(), "rubric_version_id", same.id(), NAME, same.name(),
                 "version", same.version()));
       });
     }
@@ -62,7 +64,7 @@ final class BundlePacks {
     if (BundleBaseComparison.isSameAsBase(stores.goldenSets(), courseId, base, content.bundle())) {
       throw new CodedException(CatalogCodes.LLM_RUBRIC_VERSION_UNCHANGED,
           "La versión nueva es igual a la base: cambiá criterios, niveles o casos",
-          Map.<String, Object>of("rubric_version_id", base.id(), "name", base.name(), "version", base.version()));
+          Map.<String, Object>of("rubric_version_id", base.id(), NAME, base.name(), "version", base.version()));
     }
     // El borrador trae el nombre actual de la familia, que pudo cambiar
     // después de publicar la base.

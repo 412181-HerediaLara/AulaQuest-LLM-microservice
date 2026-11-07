@@ -241,13 +241,11 @@ public class CalibrationDraftService {
     return startRun(courseId, draftId, idempotencyKey, actor, null);
   }
 
-  /** Starts a stability group with the model the teacher picked.
-   * @param courseId course scope
+  /** @param courseId course scope
    * @param draftId private draft identifier
    * @param idempotencyKey mutation key
    * @param actor trusted caller
-   * @param deploymentId candidate picked by the teacher; null keeps the
-   *     course evaluator, then the global calibration target
+   * @param deploymentId picked candidate; null keeps the default model
    * @return queued run */
   @Transactional
   public CalibrationDraftRun startRun(

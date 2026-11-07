@@ -107,13 +107,12 @@ public final class RubricAuthoringDtos {
     }
   }
 
-  /** Cuerpo de la confirmación de un bundle.
-   * @param origin AI_ASSISTED, EXTERNAL_AI o MANUAL
-   * @param rubricName nombre de la rúbrica y del golden set; optativo con base
-   * @param userPrompt user prompt aceptado; queda como prompt detallado
-   * @param bundle bundle revisado, con la forma de la respuesta
-   * @param baseRubricVersionId versión publicada de la que sale la siguiente
-   * @param deploymentId modelo candidato con el que calibrar; optativo */
+  /** @param origin origen del bundle
+   * @param rubricName nombre; optativo con base
+   * @param userPrompt prompt aceptado
+   * @param bundle bundle revisado
+   * @param baseRubricVersionId versión base
+   * @param deploymentId modelo; optativo */
   public record ConfirmationRequest(String origin, @JsonProperty("rubric_name") String rubricName,
       @JsonProperty("user_prompt") String userPrompt, JsonNode bundle,
       @JsonProperty("base_rubric_version_id") UUID baseRubricVersionId,

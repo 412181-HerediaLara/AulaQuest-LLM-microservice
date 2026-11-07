@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -69,7 +70,7 @@ final class BundleBaseComparison {
   }
 
   private static String node(JsonNode object) {
-    TreeMap<String, Object> sorted = new TreeMap<>();
+    SortedMap<String, Object> sorted = new TreeMap<>();
     if (object != null) {
       object.fields().forEachRemaining(e -> sorted.put(e.getKey(),
           e.getValue().isNumber() ? e.getValue().asInt() : e.getValue().asText("")));
@@ -77,7 +78,7 @@ final class BundleBaseComparison {
     return map(sorted);
   }
 
-  private static String map(TreeMap<String, ?> sorted) {
+  private static String map(SortedMap<String, ?> sorted) {
     var out = new StringBuilder();
     sorted.forEach((k, v) -> out.append(k).append('=').append(v instanceof String s ? text(s) : v).append(SEP));
     return out.toString();

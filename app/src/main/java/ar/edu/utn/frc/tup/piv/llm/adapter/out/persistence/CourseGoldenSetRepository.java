@@ -153,12 +153,14 @@ order by f.name, v.version_no desc
    * @param courseId curso propietario
    * @param name nombre pedido */
   private void requireFreeName(UUID courseId, String name) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "course-golden-set:" + courseId + ":" + NameKey.of(name));
     List<String> names = jdbc.query(
         "select name from llm.golden_set_families where scope = 'COURSE' and course_id = ? and deleted_at is null",
         (rs, row) -> rs.getString(COL_NAME), courseId);
     if (NameKey.anyMatches(names, name)) {
       throw new CodedException(CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN,
-          "Ya existe otro recurso del curso con ese nombre", java.util.Map.<String, Object>of("name", name));
+          "Ya existe otro recurso del curso con ese nombre", Map.<String, Object>of("name", name));
     }
   }
 

@@ -60,7 +60,7 @@ public class InstitutionalAuthoringService {
 
   /** La misma clave devuelve lo ya creado; si no, crea todo de una vez.
    * @param request origen, nombre, base, prompt, bundle y clave
-   * @param deploymentId modelo candidato elegido, o {@code null} para el objetivo global
+   * @param deploymentId modelo elegido, o {@code null}: el global
    * @param actor admin, con su traza
    * @return plantilla, golden set y corrida; un bundle inválido no crea nada */
   @Transactional
@@ -88,10 +88,10 @@ public class InstitutionalAuthoringService {
     return new RubricBundleConfirmationService.Confirmed(saved.id(), run.goldenSetVersionId(), run.id(), run.state());
   }
 
-  /** Repite lo creado con la misma clave, salvo que el runRequest sea de otra plantilla.
+  /** Repite lo creado con la misma clave, salvo otra plantilla.
    * @param run corrida que dejó la clave
-   * @param requestedKeys claves de las dimensiones del runRequest repetido
-   * @param requestedName nombre del runRequest si crea una familia nueva; si no, null
+   * @param requestedKeys claves de las dimensiones del pedido
+   * @param requestedName nombre si crea una familia nueva; si no, null
    * @return lo creado la primera vez */
   private RubricBundleConfirmationService.Confirmed replay(InstitutionalCalibrationPort.StartedRun run,
       List<String> requestedKeys, String requestedName) {
@@ -105,13 +105,12 @@ public class InstitutionalAuthoringService {
         run.state());
   }
 
-  /** Casos nuevos, a mano, para la plantilla del perfil institucional
-   * vigente o, si aún no se aprobó (falló la primera), la de la última corrida.
+  /** Casos nuevos para la plantilla del perfil vigente o, si no se aprobó,
+   * la de la última corrida.
    * @param request plantilla, origen, nombre, casos y clave
-   * @param deploymentId modelo candidato elegido, o {@code null} para el objetivo global
+   * @param deploymentId modelo elegido, o {@code null}: el global
    * @param actor admin, con su traza
-   * @return golden set publicado y corrida; casos inválidos o una plantilla
-   *     que no es la vigente no crean nada */
+   * @return golden set y corrida; casos inválidos no crean nada */
   @Transactional
   public GoldenSetConfirmationService.Confirmed confirmGoldenSet(GoldenSetConfirmationService.Confirmation request,
       UUID deploymentId, CallerIdentity actor) {
@@ -160,7 +159,7 @@ public class InstitutionalAuthoringService {
         checked.prompt(), request.bundle()), deploymentId);
   }
 
-  /** El modelo elegido entra en la huella solo si vino: las claves anteriores siguen valiendo.
+  /** El modelo entra en la huella solo si vino.
    * @param hash huella del pedido sin el modelo
    * @param deploymentId modelo elegido, o {@code null}
    * @return la huella que identifica el pedido */

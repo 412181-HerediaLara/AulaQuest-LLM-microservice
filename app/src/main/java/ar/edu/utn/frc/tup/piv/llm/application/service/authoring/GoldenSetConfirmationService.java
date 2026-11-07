@@ -69,7 +69,7 @@ public class GoldenSetConfirmationService {
     return confirm(request, null, actor);
   }
 
-  /** Igual que {@link #confirm(Confirmation, CallerIdentity)}, calibrando con el modelo elegido.
+  /** Como {@link #confirm(Confirmation, CallerIdentity)}, con modelo elegido.
    * @param request curso, pack, origen, nombre, casos y clave
    * @param deploymentId modelo candidato elegido, o {@code null} para el del curso
    * @param actor docente, con su traza
