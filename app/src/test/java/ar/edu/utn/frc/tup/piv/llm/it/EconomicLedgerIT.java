@@ -21,8 +21,18 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLe
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcCreditEconomyQueries;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.EconomicTelemetry;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostSession;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
@@ -35,6 +45,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort.Target
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicClaim;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
@@ -43,11 +54,17 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.ReservationState;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
+import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.math.BigDecimal;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -69,6 +86,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.slf4j.MDC;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -81,6 +99,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.doAnswer;
@@ -1099,6 +1118,100 @@ class EconomicLedgerIT {
     assertEquals("EXPOSED", state(physical.operation().id()));
     assertNull(first.begin(command).claim());
   }
+
+  @Test
+  void modelContextGatewayRetainsTheFullReservationWhenReplyHasNoUsage() throws InterruptedException {
+    var dispatched = dispatchGroqContext(new ProviderReply.ReportedUsage(null, null), false);
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(dispatched.maximumUsd()));
+    assertEquals(0, first.balance(account).settledUsd().signum());
+    long remainingMs = Duration.between(Instant.now(), dispatched.deadline()).toMillis();
+    if (remainingMs > 0) {
+      Thread.sleep(remainingMs + 500);
+    }
+    assertTrue(first.recoverRequests(500) >= 1);
+    first.recover(10);
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(dispatched.maximumUsd()));
+    assertNotNull(jdbc.queryForObject("select closed_at from llm.gateway_economic_requests where id = ?",
+        java.sql.Timestamp.class, dispatched.requestId()));
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_operations"
+        + " where account_id = ? and settlement_mode = 'PROVIDER_COST' and state = 'EXPOSED'",
+        Integer.class, account.id()));
+  }
+
+  @Test
+  void modelContextGatewaySettlesReportedUsageAndReleasesTheRemainder() {
+    var dispatched = dispatchGroqContext(new ProviderReply.ReportedUsage(100, 50), true);
+    assertEquals(0, dispatched.maximumUsd().compareTo(new BigDecimal("0.01996800")));
+    assertEquals(0, first.balance(account).settledUsd().compareTo(new BigDecimal("0.00004500")));
+    assertEquals(0, first.balance(account).reservedUsd().signum());
+    assertEquals(1, jdbc.queryForObject("select count(*) from llm.gateway_economic_operations"
+        + " where account_id = ? and settlement_mode = 'PROVIDER_COST' and state = 'CONFIRMED'",
+        Integer.class, account.id()));
+  }
+
+  private GroqDispatch dispatchGroqContext(ProviderReply.ReportedUsage reported, boolean finish) {
+    var fixture = groqContextFixture();
+    var original = costRequest(UUID.randomUUID(), fixture.maximumUsd());
+    Instant deadline = Instant.now().plusSeconds(finish ? 60 : 5);
+    var command = new ProviderCostLedgerPort.Request(original.account(), original.key(), original.attribution(),
+        new ProviderCostLedgerPort.RequestTerms(fixture.maximumUsd(), BigDecimal.ZERO, deadline), original.trace());
+    var admission = first.begin(command);
+    var financial = new ProviderCostSession(first, admission.claim(), deadline);
+    var attribution = new AiCallAttribution(AiCallDomain.TUTOR, course, student);
+    try (var request = MDC.putCloseable(TraceContext.REQUEST_ID_MDC_KEY, "groq-context-it");
+         var trace = MDC.putCloseable(TraceContext.TRACEPARENT_MDC_KEY, "synthetic-trace")) {
+      ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+          fixture.accounting().execute(ModelFunction.TUTOR, attribution, Duration.ofSeconds(5), session -> {
+            session.prepare(fixture.target(), fixture.bounds());
+            session.reply(new ProviderReply("ok", reported.inputTokens() == null ? 0 : reported.inputTokens(),
+                reported.outputTokens() == null ? 0 : reported.outputTokens(), null, reported), 99);
+            session.finish(PhysicalEvidence.Outcome.VALID);
+            return null;
+          })));
+    }
+    if (finish) {
+      financial.finish();
+    }
+    return new GroqDispatch(fixture.maximumUsd(), admission.requestId(), deadline);
+  }
+
+  private GroqContextFixture groqContextFixture() {
+    UUID deployment = UUID.randomUUID();
+    UUID credentialId = UUID.randomUUID();
+    String model = "openai/gpt-oss-120b";
+    var configuration = Map.of("baseUrl", "https://api.groq.com/openai/v1");
+    String hash = ProviderCostQuotes.configurationFingerprint(configuration);
+    String source = "ai_model_price:" + UUID.randomUUID();
+    var price = new PriceSnapshot(new BigDecimal("0.000150"), new BigDecimal("0.000600"), source, Instant.EPOCH);
+    var binding = new IndividualBudgetSettings.PriceBinding(deployment, credentialId, hash, source,
+        new IndividualBudgetSettings.TokenLimits(131072, 512, IndividualBudgetSettings.TokenBound.MODEL_CONTEXT));
+    var settings = new IndividualBudgetSettings(IndividualBudgetSettings.Mode.ENFORCE, BigDecimal.ONE, BigDecimal.ZERO,
+        new IndividualBudgetSettings.Activation(Instant.EPOCH, "groq-context-it", Set.of(course)), List.of(binding));
+    var prices = mock(AiModelPricePort.class);
+    var deployments = mock(ModelDeploymentPort.class);
+    var credentials = mock(ProviderCredentialPort.class);
+    var credential = mock(ProviderCredentialPort.Credential.class);
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.of(price));
+    when(deployments.credentialOf(deployment)).thenReturn(Optional.of(credentialId));
+    when(deployments.byId(deployment)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(deployment, "openai-compatible", model, "1", "ENABLED")));
+    when(credentials.get(credentialId)).thenReturn(Optional.of(credential));
+    when(credential.id()).thenReturn(credentialId);
+    when(credential.providerKey()).thenReturn("openai-compatible");
+    when(credential.configuration()).thenReturn(configuration);
+    var quotes = new ProviderCostQuotes(settings, prices, mock(FunctionModelAssignmentPort.class), deployments, credentials);
+    var target = new Target("openai-compatible", model, deployment, new CredentialAttribution(credentialId, "GLOBAL"));
+    var bounds = new ProviderCostQuotes.DispatchBounds(130, 512, hash);
+    BigDecimal maximum = quotes.quote(target, price, bounds).maximumUsd();
+    var accounting = new GatewayPhysicalAccounting(first, prices, new EconomicTelemetry(new SimpleMeterRegistry()),
+        true, null, quotes);
+    return new GroqContextFixture(accounting, target, bounds, maximum);
+  }
+
+  private record GroqContextFixture(GatewayPhysicalAccounting accounting, Target target,
+      ProviderCostQuotes.DispatchBounds bounds, BigDecimal maximumUsd) { }
+
+  private record GroqDispatch(BigDecimal maximumUsd, UUID requestId, Instant deadline) { }
 
   @Test
   void providerCostRefinementAppliesDeltaAndKeepsSubCentPrecision() {
