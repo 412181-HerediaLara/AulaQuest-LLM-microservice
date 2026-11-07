@@ -15,9 +15,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMutationDenialReason;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -239,6 +246,23 @@ class CourseAuthorizationTest {
             "NO_READ_PERMISSION",
             "READ_ONLY_NO_WRITE",
             "ROLE_NOT_AUTHORIZED");
+  }
+
+  /** El enum de {@code params.reason} del OpenAPI debe coincidir con el del código. */
+  @Test
+  void courseMutationDenialReasonCoincideConElEnumDelOpenApi() throws IOException {
+    Path yaml = Path.of("docs/contracts/llm-service.openapi.yaml");
+    if (!Files.exists(yaml)) {
+      yaml = Path.of("..").resolve(yaml);
+    }
+    String contenido = Files.readString(yaml);
+    Matcher m = Pattern.compile(
+        "CourseMutationForbiddenProblem:.*?reason:.*?enum: \\[([^\\]]+)\\]", Pattern.DOTALL)
+        .matcher(contenido);
+    assertThat(m.find()).isTrue();
+    List<String> contrato = Arrays.stream(m.group(1).split(",")).map(String::trim).toList();
+    assertThat(contrato).containsExactlyElementsOf(
+        Arrays.stream(CourseMutationDenialReason.values()).map(Enum::name).toList());
   }
 
   @ParameterizedTest

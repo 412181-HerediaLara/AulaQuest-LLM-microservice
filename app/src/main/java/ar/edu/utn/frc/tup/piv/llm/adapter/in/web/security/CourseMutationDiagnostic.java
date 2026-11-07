@@ -1,9 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
-import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMutationDenialReason;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -53,11 +54,13 @@ final class CourseMutationDiagnostic {
     if (membership == null) {
       return CourseMutationDenialReason.NO_COHORT_ROLE;
     }
-    return membership.mutationDenial().orElse(CourseMutationDenialReason.NO_COHORT_ROLE);
+    return membership.mutationDenial().orElseThrow(
+        () -> new IllegalStateException(
+            "Membresía sin rechazo de mutación: canMutate() y mutationDenial() desincronizados"));
   }
 
   static Map<String, Object> courseParams(UUID courseId, CourseMutationDenialReason motivo) {
-    Map<String, Object> params = new java.util.LinkedHashMap<>(CourseAuthorization.courseParams(courseId));
+    Map<String, Object> params = new LinkedHashMap<>(CourseAuthorization.courseParams(courseId));
     params.put("reason", motivo.name());
     return params;
   }
