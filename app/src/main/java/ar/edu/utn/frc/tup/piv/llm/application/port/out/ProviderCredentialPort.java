@@ -20,6 +20,13 @@ public interface ProviderCredentialPort {
    * @return la credencial, si existe */
   Optional<Credential> get(UUID id);
 
+  /** Whether a key belongs to the organization of the current request: its own
+   * organization or, when the column is empty, the owner of its course. Without
+   * an organization in the request it answers the generic 404.
+   * @param id key to check
+   * @return {@code true} only if the key exists and belongs to that organization */
+  boolean inRequestOrganization(UUID id);
+
   /** @param id credencial a deshabilitar */
   void disable(UUID id);
 
