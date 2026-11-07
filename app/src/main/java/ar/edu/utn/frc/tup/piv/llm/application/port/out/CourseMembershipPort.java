@@ -65,13 +65,9 @@ public interface CourseMembershipPort {
     }
 
     /**
-     * Motivo por el cual esta membresía no puede mutar el curso, vacío
-     * cuando sí puede. Es la única fuente de verdad de las reglas de mutación:
-     * {@link #canMutate()} lo deriva. Primero exige que haya rol, luego que la
-     * cohorte esté activa o en borrador, luego que el rol sea docente y por
-     * último los permisos: una {@code STUDENT} en una cohorte archivada se explica
-     * como cohorte no activa, y en una activa como rol no autorizado.
-     * @return motivo de rechazo, o vacío si la membresía puede mutar
+     * Motivo por el que no puede mutar el curso; fuente única de
+     * {@link #canMutate()}. Orden: rol, estado de cohorte, rol docente, permisos.
+     * @return motivo de rechazo, o vacío si puede mutar
      */
     public Optional<CourseMutationDenialReason> mutationDenial() {
       if (role == null || role.isBlank()) {
