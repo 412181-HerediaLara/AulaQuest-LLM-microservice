@@ -40,12 +40,15 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   private static final String KEY_FUNDS = "/api/llm/admin/consumption/credentials";
   private static final String MODELS = "/api/llm/admin/model-deployments/";
   private static final String MY_KEY_SPEND = "/api/llm/me/ai-consumption/credentials";
+  private static final String EVALUATORS = "/api/llm/admin/evaluator-models";
+  private static final int CANDIDATE_SLOT = 3;
   private static final String PROVIDER = "org-isolation";
 
   private final UUID otherOrganization = UUID.randomUUID();
   private final UUID ownCourse = UUID.randomUUID();
   private final UUID otherCourse = UUID.randomUUID();
   private final List<UUID> keys = new ArrayList<>();
+  private final List<UUID> deployments = new ArrayList<>();
   private UUID ownKey;
   private UUID ownCourseKey;
   private UUID otherKey;
@@ -78,6 +81,9 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   void cleanUp() {
     jdbc.update("delete from llm.ai_call_log where provider = ?", PROVIDER);
     jdbc.update("delete from llm.model_deployments where id = ?", otherDeployment);
+    for (UUID deployment : deployments) {
+      jdbc.update("delete from llm.model_deployments where id = ?", deployment);
+    }
     for (UUID key : keys) {
       jdbc.update("delete from llm.ai_provider_funds where credential_id = ?", key);
       jdbc.update("delete from llm.provider_credentials where id = ?", key);
@@ -173,6 +179,109 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
         Integer.class, otherDeployment)).isNull();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"chat", "stream", "activate", "archive", "select", "usage"})
+  void anotherOrganizationsEvaluatorCandidateAnswersLikeOneThatDoesNotExist(String operation) throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+
+    JsonNode foreign = body(mvc.perform(asHumanAdmin(evaluator(operation, otherDeployment)))
+        .andExpect(status().isNotFound()));
+    JsonNode missing = body(mvc.perform(asHumanAdmin(evaluator(operation, UUID.randomUUID())))
+        .andExpect(status().isNotFound()));
+
+    assertThat(foreign.path("detail")).isEqualTo(missing.path("detail"));
+    assertThat(foreign.path("code")).isEqualTo(missing.path("code"));
+    assertThat(jdbc.queryForObject("select candidate_archived_at is null and not calibration_target"
+        + " and evaluator_state = 'CANDIDATE' from llm.model_deployments where id = ?",
+        Boolean.class, otherDeployment)).isTrue();
+  }
+
+  @Test
+  void evaluatorScreenListsOnlyTheOrganizationsCandidates() throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+    UUID own = ownCandidate();
+
+    var listed = ids(body(mvc.perform(asHumanAdmin(get(EVALUATORS))).andExpect(status().isOk())).path("items"), "id");
+
+    assertThat(listed).contains(own.toString()).doesNotContain(otherDeployment.toString());
+  }
+
+  @Test
+  void aCourseOnlyOffersCalibrationModelsOfItsOrganization() throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+    UUID own = ownCandidate();
+
+    CURSOS_DEL_DOCENTE.add(ownCourse);
+    CURSOS_CON_PROFESSOR.add(ownCourse);
+
+    var offered = ids(body(mvc.perform(GatewayHeaders.humanAs(TEACHER, "PROFESSOR")
+            .apply(get("/api/llm/courses/" + ownCourse + "/calibration-models")))
+        .andExpect(status().isOk())).path("items"), "id");
+
+    assertThat(offered).contains(own.toString()).doesNotContain(otherDeployment.toString());
+  }
+
+  @Test
+  void theActiveEvaluatorOfAnotherOrganizationIsNotShown() throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+    jdbc.update("update llm.model_deployments set evaluator_state = 'CANDIDATE' where evaluator_state = 'ACTIVE'");
+    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", otherDeployment);
+
+    var response = mvc.perform(asHumanAdmin(get(EVALUATORS + "/active"))).andExpect(status().isOk());
+
+    assertThat(response.andReturn().getResponse().getContentAsString()).doesNotContain(otherKey.toString());
+  }
+
+  @Test
+  void theCalibrationTargetOfAnotherOrganizationIsNotShown() throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+    jdbc.update("update llm.model_deployments set calibration_target = false where calibration_target");
+    jdbc.update("update llm.model_deployments set calibration_target = true where id = ?", otherDeployment);
+
+    var response = mvc.perform(asHumanAdmin(get(EVALUATORS + "/calibration-target"))).andExpect(status().isOk());
+
+    assertThat(response.andReturn().getResponse().getContentAsString()).doesNotContain(otherKey.toString());
+  }
+
+  @Test
+  void anOwnEvaluatorCandidateStaysReachable() throws Exception {
+    UUID own = ownCandidate();
+
+    mvc.perform(asHumanAdmin(get(EVALUATORS + "/" + own + "/usage"))).andExpect(status().isOk());
+    mvc.perform(asHumanAdmin(post(EVALUATORS + "/" + own + "/select-for-calibration"))).andExpect(status().isOk());
+    mvc.perform(asHumanAdmin(delete(EVALUATORS + "/" + own))).andExpect(status().isOk());
+  }
+
+  private static MockHttpServletRequestBuilder evaluator(String operation, UUID id) {
+    String candidate = EVALUATORS + "/" + id;
+    String message = "{\"message\":\"Intento cruzado\"}";
+    return switch (operation) {
+      case "chat" -> post(candidate + "/chat").content(message);
+      case "stream" -> post(candidate + "/chat/stream").content(message);
+      case "activate" -> post(candidate + "/activate");
+      case "archive" -> delete(candidate);
+      case "select" -> post(candidate + "/select-for-calibration");
+      default -> get(candidate + "/usage");
+    };
+  }
+
+  /** The slots are still shared between organizations, so whoever holds it is archived first. */
+  private void occupySlot(UUID deployment, int slot) {
+    jdbc.update("update llm.model_deployments set candidate_archived_at = now(), candidate_slot = null,"
+        + " calibration_target = false where candidate_slot = ? and candidate_archived_at is null", slot);
+    jdbc.update("update llm.model_deployments set candidate_slot = ? where id = ?", slot, deployment);
+  }
+
+  private UUID ownCandidate() {
+    UUID own = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
+        + " model_version, capabilities, evaluator_state) values (?, ?, 'fake', '1', 'fake-own', 'v1',"
+        + " '{}'::jsonb, 'CANDIDATE')", own, ownKey);
+    deployments.add(own);
+    occupySlot(own, CANDIDATE_SLOT - 1);
+    return own;
+  }
+
   private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder requestLimit(
       UUID deployment) {
     return asHumanAdmin(put(MODELS + deployment + "/request-limit"))
@@ -194,7 +303,11 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   void aCallerWithoutOrganizationSeesNothing() throws Exception {
     mvc.perform(withoutOrganization(asHumanAdmin(get(CREDENTIALS)))).andExpect(status().isForbidden());
     mvc.perform(withoutOrganization(asHumanAdmin(get(KEY_FUNDS)))).andExpect(status().isForbidden());
+    // The spend queries require an organization; only these routes reach them and they stop first.
+    mvc.perform(withoutOrganization(asHumanAdmin(get("/api/llm/admin/consumption/providers"))))
+        .andExpect(status().isForbidden());
     mvc.perform(withoutOrganization(asHumanAdmin(request("discover", ownKey)))).andExpect(status().isForbidden());
+    mvc.perform(withoutOrganization(asHumanAdmin(get(EVALUATORS)))).andExpect(status().isForbidden());
   }
 
   @Test

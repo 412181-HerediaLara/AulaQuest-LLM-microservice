@@ -82,6 +82,8 @@ class ProviderCredentialControllerCoverageTest {
     static Harness build(ObjectMapper json) {
       ProviderCredentialRepository repository = mock(ProviderCredentialRepository.class);
       when(repository.inRequestOrganization(any())).thenReturn(true);
+      // Las rutas por candidato primero comprueban que exista y sea de la organización.
+      when(repository.runtimeDeployment(any())).thenReturn(Optional.of(activeDeployment(UUID.randomUUID())));
       EncryptedSecretService crypto = mock(EncryptedSecretService.class);
       ProviderRegistry registry = mock(ProviderRegistry.class);
       ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);

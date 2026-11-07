@@ -79,6 +79,8 @@ public class ProviderCredentialController {
   private static final String BACK_OFFICE_SCOPE = "llm.golden-set.manage";
   /** Authorization rule for the global evaluator-model catalogue (write). */
   private static final String AUTHZ_PERMISSION_LLM_CATALOG_WRITE = "llm.catalog.write";
+  /** Mismo texto para el candidato ajeno y el inexistente: no revela cuál es. */
+  private static final String MODEL_NOT_FOUND = "El modelo no existe";
   /** Timeout de la prueba de conexión rápida de una credencial/modelo. */
   private static final int TEST_MODEL_TIMEOUT_SECONDS = 30;
 
@@ -412,7 +414,9 @@ public class ProviderCredentialController {
         repository.deployments().stream().map(ProviderCredentialController::toDeployment).toList());
   }
 
-  /** Obtiene el modelo actualmente activo como evaluador.
+  /** Obtiene el modelo actualmente activo como evaluador. Es uno solo para toda
+   * la plataforma hasta el PR 3 del aislamiento, así que si es de otra organización
+   * responde como si no hubiera ninguno: mostrarlo revelaría el nombre de su key.
    * @return 200 con el modelo activo, o con cuerpo nulo si no hay ninguno. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CATALOG_READ,
@@ -421,8 +425,8 @@ public class ProviderCredentialController {
   @GetMapping("/evaluator-models/active")
   public ResponseEntity<DeploymentResponse> active() {
     authorize();
-    return ResponseEntity.ok(
-        repository.active().map(ProviderCredentialController::toDeployment).orElse(null));
+    return ResponseEntity.ok(repository.active().filter(this::ofRequestOrganization)
+        .map(ProviderCredentialController::toDeployment).orElse(null));
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
@@ -430,6 +434,7 @@ public class ProviderCredentialController {
    * curso; la administración del modelo conserva la autorización de ADMIN.
    * The calibration pages read it, so it is gated by the calibration read code
    * those packs hold instead of the provider catalog codes.
+   * Como el activo, si es de otra organización responde como si no hubiera ninguno.
    * @return 200 con el modelo objetivo, o con cuerpo nulo si no hay ninguno. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
@@ -438,12 +443,13 @@ public class ProviderCredentialController {
   @GetMapping("/evaluator-models/calibration-target")
   public ResponseEntity<DeploymentResponse> calibrationTarget() {
     authorization.requirePermittedUserOrService();
-    return ResponseEntity.ok(
-        repository.calibrationTarget().map(ProviderCredentialController::toDeployment).orElse(null));
+    return ResponseEntity.ok(repository.calibrationTarget().filter(this::ofRequestOrganization)
+        .map(ProviderCredentialController::toDeployment).orElse(null));
   }
 
   /** Se suscribe a los eventos de cambio de modelo activo, vía Server-Sent
-   * Events.
+   * Events. Límite conocido: el evento llega a todos los suscriptores porque el
+   * evaluador todavía es global; se separa por organización en el PR 3.
    * @return el emitter suscrito. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CATALOG_READ,
@@ -469,10 +475,11 @@ public class ProviderCredentialController {
       @PathVariable UUID id,
       @Valid @RequestBody ChatRequest request) {
     authorize();
+    requireOwnDeployment(id);
     var deployment =
         repository
             .deployment(id)
-            .orElseThrow(() -> new ResourceNotFoundException("El modelo no existe"));
+            .orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
     var reply =
         viaGateway(
             deployment.providerKey(),
@@ -504,10 +511,11 @@ public class ProviderCredentialController {
       @PathVariable UUID id,
       @Valid @RequestBody ChatRequest request) {
     authorize();
+    requireOwnDeployment(id);
     var deployment =
         repository
             .deployment(id)
-            .orElseThrow(() -> new ResourceNotFoundException("El modelo no existe"));
+            .orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
     var emitter = new SseEmitter(STREAM_CHAT_EMITTER_TIMEOUT_MS);
     var contextual = AiCallScope.propagate(
         () -> {
@@ -552,6 +560,7 @@ public class ProviderCredentialController {
   public DeploymentResponse activate(
       @PathVariable UUID id) {
     authorize();
+    requireOwnDeployment(id);
     repository.activate(id);
     var active = repository.deployment(id).orElseThrow();
     DeploymentResponse response = toDeployment(active);
@@ -569,6 +578,7 @@ public class ProviderCredentialController {
   @DeleteMapping("/evaluator-models/{id}")
   public void archiveCandidate(@PathVariable UUID id) {
     authorize();
+    requireOwnDeployment(id);
     repository.archiveCandidate(id);
   }
 
@@ -583,6 +593,7 @@ public class ProviderCredentialController {
   public DeploymentResponse selectForCalibration(
       @PathVariable UUID id) {
     authorize();
+    requireOwnDeployment(id);
     repository.selectForCalibration(id);
     return toDeployment(repository.deployment(id).orElseThrow());
   }
@@ -598,6 +609,7 @@ public class ProviderCredentialController {
   public UsageResponse usage(
       @PathVariable UUID id) {
     authorize();
+    requireOwnDeployment(id);
     return toUsage(repository.usage(id));
   }
 
@@ -641,9 +653,22 @@ public class ProviderCredentialController {
         usage.inputTokens(), usage.outputTokens(), usage.adminTests(), usage.evaluations());
   }
 
+  // Las rutas por id de candidato: el rol ADMIN existe en cada organización, así que
+  // sin este control un ADMIN podría usar o archivar el modelo de otra. Lo ajeno
+  // responde igual que lo inexistente. Se usa runtimeDeployment para que un candidato
+  // propio ya archivado conserve la respuesta que cada ruta le da hoy.
+  private void requireOwnDeployment(UUID id) {
+    repository.runtimeDeployment(id)
+        .filter(this::ofRequestOrganization)
+        .orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
+  }
+
+  private boolean ofRequestOrganization(ProviderCredentialRepository.Deployment deployment) {
+    return repository.inRequestOrganization(deployment.credentialId());
+  }
+
   // Las rutas por id de key del administrador de una organización: la de otra
-  // responde igual que una que no existe. El chat del evaluador sigue por
-  // credential(id): es de plataforma (llm.catalog.write) y no tiene organización.
+  // responde igual que una que no existe.
   private ProviderCredentialPort.Credential ownCredential(UUID id) {
     if (!repository.inRequestOrganization(id)) {
       throw new ResourceNotFoundException("El proveedor no existe");

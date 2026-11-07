@@ -399,8 +399,10 @@ class ProviderCredentialRepositoryTest {
   @Test
   void deploymentQueriesBuildDeploymentRows() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    var scope = new OrganizationScopeContext();
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), scope);
     UUID id = UUID.randomUUID();
+    UUID organization = UUID.randomUUID();
     ResultSetConfigurer config =
         r -> {
           when(r.getObject("id", UUID.class)).thenReturn(id);
@@ -414,14 +416,17 @@ class ProviderCredentialRepositoryTest {
           when(r.getTimestamp("chat_verified_at")).thenReturn(null);
           when(r.getString("capabilities")).thenReturn("{}");
         };
-    when(jdbc.query(contains("d.candidate_slot is not null"), any(RowMapper.class)))
-        .thenAnswer(rowsOf(config));
+    when(jdbc.query(contains("coalesce(c.organization_id,o.organization_id)=?"), any(RowMapper.class),
+        eq(organization))).thenAnswer(rowsOf(config));
     when(jdbc.query(contains("d.evaluator_state='ACTIVE'"), any(RowMapper.class)))
         .thenAnswer(rowsOf(config));
     when(jdbc.query(contains("d.calibration_target=true"), any(RowMapper.class)))
         .thenAnswer(rowsOf(config));
 
-    assertThat(repository.deployments()).hasSize(1);
+    try (var ignored = scope.bindOrganization(organization)) {
+      assertThat(repository.deployments()).hasSize(1);
+    }
+    assertThatThrownBy(repository::deployments).isInstanceOf(OrganizationScopeUnavailableException.class);
     assertThat(repository.active()).isPresent();
     assertThat(repository.calibrationTarget()).isPresent();
 

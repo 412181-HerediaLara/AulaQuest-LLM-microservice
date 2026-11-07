@@ -238,6 +238,9 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     if (credential.ownerUserId() != null) {
       throw personalKeyNotCalibrable(credentialId);
     }
+    // Límite conocido: los tres slots son globales (índice único de V21), así que
+    // esto puede archivar el candidato de otra organización. Separarlos por
+    // organización requiere una migración y se hace en el PR 3 del aislamiento.
     jdbc.update(
         "update llm.model_deployments set"
             + " candidate_archived_at=now(),candidate_slot=null,calibration_target=false where"
@@ -260,14 +263,19 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     return deployment(id).orElseThrow();
   }
 
-  /** Lista todos los modelos candidatos (no archivados) registrados, por slot.
+  /** Los modelos candidatos (no archivados) de la organización del request, por
+   * slot. El filtro va acá porque de esta lista salen la pantalla del evaluador,
+   * los modelos que un curso puede elegir y la validación de {@code deployment_id}
+   * en las confirmaciones: así ninguna ofrece ni acepta un modelo ajeno.
    * @return los modelos candidatos, ordenados por slot. */
   public List<Deployment> deployments() {
     return jdbc.query(
         deploymentSql()
-            + " where d.candidate_slot is not null and d.candidate_archived_at is null order by"
-            + " d.candidate_slot",
-        (rs, row) -> deploymentRow(rs));
+            + " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
+            + " where d.candidate_slot is not null and d.candidate_archived_at is null"
+            + " and coalesce(c.organization_id,o.organization_id)=? order by d.candidate_slot",
+        (rs, row) -> deploymentRow(rs),
+        organizations.organizationFilter());
   }
 
   /** Obtiene un modelo candidato (no archivado) por id.
@@ -367,6 +375,9 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * @param id modelo candidato a activar.
    * @throws CodedException si el candidato no cumple los requisitos (409) */
   public void activate(UUID id) {
+    // Límite conocido: hay un solo evaluador vigente para toda la plataforma. Cada
+    // organización solo activa modelos propios, pero el efecto sigue siendo global
+    // hasta el PR 3 del aislamiento.
     jdbc.update(
         "update llm.model_deployments set evaluator_state='CANDIDATE',calibration_target=false"
             + " where evaluator_state='ACTIVE' or calibration_target");

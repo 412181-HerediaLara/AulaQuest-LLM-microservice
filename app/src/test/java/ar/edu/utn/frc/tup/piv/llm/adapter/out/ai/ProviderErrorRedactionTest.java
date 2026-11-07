@@ -118,6 +118,8 @@ class ProviderErrorRedactionTest {
     var repository = mock(ProviderCredentialRepository.class);
     when(repository.get(credentialId)).thenReturn(Optional.of(credential));
     when(repository.deployment(deploymentId)).thenReturn(Optional.of(deployment));
+    when(repository.runtimeDeployment(deploymentId)).thenReturn(Optional.of(deployment));
+    when(repository.inRequestOrganization(credentialId)).thenReturn(true);
     var adapter = new LeakyProvider();
     var gateway = new ProviderInvocationGateway(
         new ProviderRegistry(List.of(adapter)), crypto, new ObjectMapper());

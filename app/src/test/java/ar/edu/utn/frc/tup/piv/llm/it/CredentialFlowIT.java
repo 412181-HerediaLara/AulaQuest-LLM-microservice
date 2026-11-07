@@ -123,10 +123,11 @@ class CredentialFlowIT extends AbstractIntegrationIT {
             asTeacher(post(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/chat"), c)
                 .content("{\"message\":\"hola\"}"))
         .andExpect(status().isNotFound());
+    // Lo inexistente responde el mismo 404 que lo de otra organización, para no revelar cuál es.
     mvc.perform(asTeacher(post(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/activate"), c))
-        .andExpect(status().isConflict());
+        .andExpect(status().isNotFound());
     mvc.perform(asTeacher(get(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/usage"), c))
-        .andExpect(status().is2xxSuccessful());
+        .andExpect(status().isNotFound());
     mvc.perform(get(ADMIN + "/provider-credentials")).andExpect(status().isUnauthorized());
   }
 }
