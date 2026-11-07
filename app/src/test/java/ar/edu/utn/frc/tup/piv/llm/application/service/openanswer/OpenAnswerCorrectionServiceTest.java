@@ -478,6 +478,40 @@ class OpenAnswerCorrectionServiceTest {
     }
   }
 
+  // Registro 2026-11-06: con respuesta modelo el material no suma términos, así que una respuesta que
+  // la cubre sale correcta aunque no use las palabras del fragmento. Con las reglas anteriores salía
+  // parcial, y vuelven con la configuración de antes (y su versión).
+  @Test
+  void withAModelAnswerTheMaterialNoLongerDilutesTheCoverage() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("El aislamiento es una propiedad"
+            + " ACID que se implementa con bloqueos, versiones de filas y niveles como lectura confirmada"
+            + " o serializable, según el motor de base de datos elegido.")));
+    var answer = "Una transacción aislada no ve los cambios intermedios de otras concurrentes.";
+    var withModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        answer, "Una transacción aislada no ve cambios intermedios de otras concurrentes.", null, null,
+        RUBRIC, null, null, null);
+
+    var today = service.correct(withModel, KEY, CALLER);
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(10, false));
+    var before = service.correct(withModel, UUID.randomUUID(), CALLER);
+
+    assertThat(today.verdict().correct()).isTrue();
+    assertThat(today.correctorVersion()).isEqualTo("open-answer-no-ai-v2");
+    assertThat(before.verdict().correct()).isFalse();
+    assertThat(before.verdict().reason()).isEqualTo(ReviewReason.PARTIAL_COVERAGE);
+    assertThat(before.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.LEGACY_CORRECTOR_VERSION);
+  }
+
+  @Test
+  void aKeyTermsConfigurationWithoutValuesKeepsTheNewRules() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(null, null));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
   private static OpenAnswerCorrectionCommand command(
       String answer,
       OpenAnswerCorrectionCommand.Origin origin,

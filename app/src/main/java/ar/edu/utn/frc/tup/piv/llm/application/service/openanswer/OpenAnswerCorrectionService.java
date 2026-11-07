@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionPath;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -42,8 +43,12 @@ public class OpenAnswerCorrectionService {
   /** Operación bajo la que se guardan las claves de idempotencia. */
   static final String OPERATION = "open-answer-correction";
 
-  /** Versión de las reglas del camino sin IA. */
-  static final String CORRECTOR_VERSION = "open-answer-no-ai-v1";
+  /** Versión de las reglas del camino sin IA (registro 2026-11-06): con
+   * respuesta modelo el material no suma y el enunciado no cuenta. */
+  static final String CORRECTOR_VERSION = "open-answer-no-ai-v2";
+
+  /** Versión de las reglas anteriores, si se vuelve a ellas. */
+  static final String LEGACY_CORRECTOR_VERSION = "open-answer-no-ai-v1";
 
   /** Versión del camino con IA: evaluación con la rúbrica del docente
    * (registro 2026-10-23). La v1 era similitud por embeddings y juez. */
@@ -86,6 +91,13 @@ public class OpenAnswerCorrectionService {
   /** Si los términos del enunciado se priorizan sobre los del fragmento. */
   private boolean statementTermsFirst = true;
 
+  /** Términos que suma el material cuando hay respuesta modelo. */
+  private int materialTermsWithReference =
+      OpenAnswerKeyTermsProperties.DEFAULT_MATERIAL_TERMS_WITH_REFERENCE;
+
+  /** Si las palabras del enunciado dejan de contar como términos clave. */
+  private boolean excludeStatementTerms = true;
+
   /** @param referencesParam material de referencia
    * @param idempotencyParam registro de idempotencia
    * @param mapperParam mapper Jackson
@@ -113,6 +125,16 @@ public class OpenAnswerCorrectionService {
   void setMaterialProperties(OpenAnswerMaterialProperties materialProperties) {
     this.statementTermsFirst = materialProperties == null
         || !Boolean.FALSE.equals(materialProperties.statementTermsFirst());
+  }
+
+  /** Lee las reglas de los términos clave; sin ellas valen las del 2026-11-06.
+   * @param keyTermsProperties configuración de los términos clave */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setKeyTermsProperties(OpenAnswerKeyTermsProperties keyTermsProperties) {
+    if (keyTermsProperties != null) {
+      this.materialTermsWithReference = keyTermsProperties.materialTermsOrDefault();
+      this.excludeStatementTerms = keyTermsProperties.excludesStatementTerms();
+    }
   }
 
   /** Sugiere la corrección de una respuesta abierta.
@@ -154,11 +176,9 @@ public class OpenAnswerCorrectionService {
       boolean aiRequested) {
     ReferenceMaterial reference = references.referenceFor(
         courseCohortId, valid.origin(), valid.questionStatement(), aiRequested);
-    List<String> keyTerms = statementTermsFirst
-        ? KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
-            valid.questionStatement(), properties.maxFragmentTerms())
-        : KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
-            properties.maxFragmentTerms());
+    KeyTermsRules rules = keyTermsRules();
+    List<String> keyTerms = KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
+        valid.questionStatement(), rules);
     CorrectionVerdict verdict =
         CoverageCorrector.correct(valid.studentAnswer(), keyTerms, valid.tolerance());
     boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent()
@@ -177,7 +197,19 @@ public class OpenAnswerCorrectionService {
           suspect, version, AiOutcome.APPLIED, withAi.evaluation());
     }
     return new OpenAnswerCorrectionResult(verdict, CorrectionPath.NO_AI, reference.kind(), suspect,
-        CORRECTOR_VERSION, withAi.outcome(), null);
+        correctorVersion(rules), withAi.outcome(), null);
+  }
+
+  // El material nunca aporta más con respuesta modelo que sin ella.
+  private KeyTermsRules keyTermsRules() {
+    int max = properties.maxFragmentTerms();
+    return new KeyTermsRules(max, Math.min(materialTermsWithReference, max), statementTermsFirst,
+        excludeStatementTerms);
+  }
+
+  private static String correctorVersion(KeyTermsRules rules) {
+    return rules.equals(KeyTermsRules.legacy(rules.maxFragmentTerms(), rules.statementTermsFirst()))
+        ? LEGACY_CORRECTOR_VERSION : CORRECTOR_VERSION;
   }
 
   // La misma clave con otro cuerpo es un error del llamador; con el pedido
