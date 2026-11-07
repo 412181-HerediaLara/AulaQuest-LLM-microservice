@@ -166,6 +166,27 @@ class RagIngestionFailureReporterTest {
   }
 
   @Test
+  void aSuccessfulSectionJobPublishesNothingFireAndForget() {
+    // SDD 10: la ingesta de secciones es fire-and-forget; llm-service indexa el
+    // contenido inline pero no publica MATERIAL_INDEXED a courses.events.
+    RagIngestionJob job = aSectionJob();
+    RagDocument document = indexed(job, 3);
+    when(jobs.markSucceeded(job.id(), document.id())).thenReturn(true);
+
+    assertThat(reporter.completeAndReport(job, document, job.version())).isTrue();
+
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void aFailedSectionJobPublishesNothingFireAndForget() {
+    RagIngestionJob job = aSectionJob();
+    reporter.discardAndReport(job, 1, "causa", "SOURCE_REJECTED");
+
+    verify(eventProducer, never()).enqueueResultForCourse(any(), any(), any(), any(), any());
+  }
+
+  @Test
   void aSuccessfulVideoJobPublishesMaterialIndexed() {
     // H3: un VIDEO (sin media_type) sí es del contrato y notifica a Cursos.
     RagIngestionJob job = aVideoJob();
@@ -421,7 +442,8 @@ class RagIngestionFailureReporterTest {
 
     assertThat(wire.fieldNames())
         .toIterable()
-        .containsExactlyInAnyOrder("material_id", "version", "course_cohort_id", "failure_reason");
+        .containsExactlyInAnyOrder(
+            "material_id", "version", "course_cohort_id", "failure_reason", "sub_reason", "human_hint");
     assertThat(wire.get("material_id").asText()).isEqualTo("content-1");
     assertThat(wire.get("course_cohort_id").asText()).isEqualTo(cohort.toString());
     assertThat(wire.get("failure_reason").asText()).isEqualTo("INVALID_FILE");
@@ -570,6 +592,16 @@ class RagIngestionFailureReporterTest {
         new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
         new RagIngestionJob.Source(
             UUID.randomUUID().toString(), SourceType.FILE, null, null, 1,
+            new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID)),
+        new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
+  }
+
+  /** @return un trabajo SECTION de ingesta por contenido inline (SDD 10) */
+  private RagIngestionJob aSectionJob() {
+    return new RagIngestionJob(
+        new RagIngestionJob.Identity(UUID.randomUUID(), cohort),
+        new RagIngestionJob.Source(
+            UUID.randomUUID().toString(), SourceType.SECTION, null, null, 1,
             new RagIngestionJob.Correlation(TRACEPARENT, REQUEST_ID)),
         new RagIngestionJob.Progress(RagJobState.RUNNING, 0, null, null));
   }

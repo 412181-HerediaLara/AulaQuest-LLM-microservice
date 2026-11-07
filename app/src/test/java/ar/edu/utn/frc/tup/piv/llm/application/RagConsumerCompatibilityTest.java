@@ -34,7 +34,7 @@ class RagConsumerCompatibilityTest {
           new MaterialIndexingFailedPayload(id.toString(), 1, UUID.randomUUID(), reason));
       var old = mapper.readValue(json, MaterialIndexingFailed.class);
       assertThat(old).isEqualTo(new MaterialIndexingFailed(id, 1, reason.name()));
-      assertThat(mapper.readTree(json).size()).isEqualTo(4);
+      assertThat(mapper.readTree(json).size()).isEqualTo(6);
     }
   }
 

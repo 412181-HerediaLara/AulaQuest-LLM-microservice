@@ -201,9 +201,8 @@ class ConversationControllerTest {
 
     // Docente: metadatos completos preservados
     when(authorization.isTeacher()).thenReturn(true);
-    when(authorization.teacherCourseIds()).thenReturn(Set.of("curso-1"));
-    when(service.messages(conversationId, learnerId, Set.of("curso-1"), true))
-        .thenReturn(List.of(fullMsg));
+    // El docente viaja como identidad; el acceso lo confirma Cursos (LLM-003).
+    when(service.messages(conversationId, learnerId, actor)).thenReturn(List.of(fullMsg));
 
     var teacherResult = controller.messages(conversationId, learnerId);
     assertThat(teacherResult).hasSize(1);

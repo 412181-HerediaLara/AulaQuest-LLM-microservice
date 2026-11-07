@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service and Courses Service — Material Ingestion
-  version: 1.8.0
+  version: 1.9.0
   description: >
     Contrato de ingesta de material del curso entre courses-service (Tema 02, dueño del material)
     y llm-service (Tema 07, dueño del índice RAG).
@@ -15,7 +15,7 @@ info:
     como headers Kafka, nunca dentro del payload. Message key: `course_cohort_id` al publicar material
     y `material_id` al devolver el resultado.
 
-    ESTADO POR TIPO DE ORIGEN (v1.7.0). `source_type` es opcional y vale FILE por defecto:
+    ESTADO POR TIPO DE ORIGEN (v1.9.0). `source_type` es opcional y vale FILE por defecto:
 
     - FILE: IMPLEMENTADO de punta a punta. El archivo es de Tema 02 y se lee por URL prefirmada de
       solo lectura. llm-service lo descarga apenas recibe el evento, mientras la URL sigue vigente, y
@@ -37,6 +37,11 @@ info:
       `docs/**` y luego el resto por ruta; hasta 200 archivos, 10 MB de texto y 5 MB por archivo). El
       refresh de Cursos a un commit nuevo publica `version` n+1 sobre el mismo `material_id`; un
       refresh al mismo commit no reindexa.
+    - SECTION: IMPLEMENTADO (v1.9.0). Representa contenido teórico editorial de una sección de Cursos,
+      enviado inline en `section_content` (HTML o MARKDOWN) de hasta 100.000 caracteres. No lleva
+      `object`, `url`, `content_hash`, `size_bytes`, `media_type` ni `file_name`. Opera en modo
+      fire-and-forget: llm-service indexa el contenido asíncronamente sin emitir `MATERIAL_INDEXED`
+      ni `MATERIAL_INDEXING_FAILED` a `courses.events`.
 
     FORMATOS FILE (v1.7.0). `media_type` admite PDF, Word, Excel y PowerPoint (formatos legacy y OOXML),
     CSV, TXT, Markdown, HTML, PNG, JPG y WEBP, todos con el mismo tope de 20 MB. Las imágenes se indexan
@@ -289,6 +294,33 @@ components:
                         - required: [size_bytes]
                         - required: [media_type]
                         - required: [file_name]
+                - if:
+                    required: [source_type]
+                    properties: { source_type: { const: SECTION } }
+                  then:
+                    required: [section_content]
+                    properties:
+                      section_content:
+                        type: object
+                        required: [format, text]
+                        properties:
+                          format:
+                            type: string
+                            enum: [HTML, MARKDOWN]
+                            description: "Formato del texto editorial de la sección."
+                          text:
+                            type: string
+                            minLength: 1
+                            maxLength: 100000
+                            description: "Texto crudo de la sección editorial (hasta 100.000 caracteres)."
+                    not:
+                      anyOf:
+                        - required: [object]
+                        - required: [url]
+                        - required: [content_hash]
+                        - required: [size_bytes]
+                        - required: [media_type]
+                        - required: [file_name]
               properties:
                 material_id: { type: string, format: uuid, description: "Id estable del contenido en Cursos." }
                 version:
@@ -308,14 +340,26 @@ components:
                     archivo.
                 source_type:
                   type: string
-                  enum: [FILE, LINK, VIDEO, REPOSITORY]
+                  enum: [FILE, LINK, VIDEO, REPOSITORY, SECTION]
                   default: FILE
                   description: >
                     Tipo de fuente. Opcional; si falta, FILE. FILE, LINK (página web), VIDEO
-                    (transcripción de un link de YouTube) y REPOSITORY (repositorio público de GitHub)
-                    están implementados. Los flags `llm.rag.sources.link-enabled`,
-                    `llm.rag.sources.video-enabled` y `llm.rag.sources.repository-enabled` habilitan
-                    cada origen externo; ponerlos en `false` lo manda a dead-letter.
+                    (transcripción de un link de YouTube), REPOSITORY (repositorio público de GitHub)
+                    y SECTION (contenido teórico editorial inline) están implementados. Los flags
+                    `llm.rag.sources.link-enabled`, `llm.rag.sources.video-enabled` y
+                    `llm.rag.sources.repository-enabled` habilitan cada origen externo; ponerlos en
+                    `false` lo manda a dead-letter.
+                section_content:
+                  type: object
+                  description: "Solo SECTION. Contenido textual inline de la sección editorial."
+                  properties:
+                    format:
+                      type: string
+                      enum: [HTML, MARKDOWN]
+                    text:
+                      type: string
+                      minLength: 1
+                      maxLength: 100000
                 object: { $ref: '#/components/schemas/MaterialObject' }
                 content_hash: { $ref: '#/components/schemas/ContentHash' }
                 size_bytes:
@@ -512,9 +556,23 @@ components:
                     - INVALID_FILE
                     - EMBEDDING_UNAVAILABLE
                     - QUALITY_CHECK_FAILED
+                sub_reason:
+                  type: string
+                  description: >
+                    Sub-código granular opcional para diagnóstico en Cursos (ej. DOCUMENT_PASSWORD_PROTECTED,
+                    IMAGE_WITHOUT_TEXT, SOURCE_UNREACHABLE, SOURCE_ACCESS_DENIED, etc. según SDD 11).
+                human_hint:
+                  type: string
+                  description: >
+                    Mensaje explicativo o sugerencia en lenguaje natural orientada al docente para corrección del material.
 
 # Historial de versiones
 
+# - **v1.9.0 (2026-11-05):** soporte de origen **SECTION** para contenido teórico editorial de una sección
+#   de Cursos. `source_type` incorpora el valor `SECTION`; el payload transporta `section_content` inline con
+#   `format` (`HTML` o `MARKDOWN`) y `text` (hasta 100.000 caracteres). No requiere ni admite `object`, `url`,
+#   `content_hash`, `size_bytes`, `media_type` ni `file_name`. Opera en modo fire-and-forget: llm-service indexa
+#   asíncronamente el contenido de la sección sin publicar `MATERIAL_INDEXED` ni `MATERIAL_INDEXING_FAILED`.
 # - **v1.8.0 (2026-10-25):** campos opcionales de ubicación del material en
 #   `COURSE_MATERIAL_PUBLISHED`: `course_section_id` (uuid, ya enviado por Tema 02), `unit_section_id`
 #   (uuid de la unidad de primer nivel) y `unit_order` (entero ≥ 0, `order_index` de esa unidad).

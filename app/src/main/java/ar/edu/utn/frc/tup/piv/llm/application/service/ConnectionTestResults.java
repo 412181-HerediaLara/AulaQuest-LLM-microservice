@@ -122,7 +122,7 @@ public class ConnectionTestResults {
    * @return {@code true} si repetir la prueba sin cambiar la key daría lo mismo */
   static boolean definitive(ProviderException e) {
     return switch (e.category()) {
-      case ACCESS_DENIED, INVALID_CONFIGURATION, INVALID_REQUEST, RESOURCE_NOT_FOUND -> true;
+      case ACCESS_DENIED, INVALID_CONFIGURATION, INVALID_REQUEST, RESOURCE_NOT_FOUND, REQUEST_TOO_LARGE -> true;
       case CAPACITY_LIMITED, TIMEOUT, TRANSPORT_FAILURE, PROVIDER_FAILURE -> false;
       case UNKNOWN -> e.code() != null && (DEFINITIVE_CODES.contains(e.code())
           || e.code().startsWith(HTTP_4XX) && !HTTP_429.equals(e.code()));

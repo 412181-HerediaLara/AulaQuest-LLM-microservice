@@ -27,6 +27,8 @@ AdminRubricAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.confirm	llm.rubric-template.write	ADMIN
+AgentChatController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+AgentChatController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 AgentMentionController.handleMention	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 AiConsumptionController.declareFunds	llm.consumption.write	ADMIN
 AiConsumptionController.domain	llm.consumption.read	ADMIN
@@ -258,6 +260,7 @@ PersonalKeyController.list	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFES
 PersonalKeyController.probe	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ProviderCredentialAdminController.registerModel	llm.provider.write	ADMIN
 ProviderCredentialAdminController.removeModel	llm.provider.write	ADMIN
+ProviderCredentialAdminController.replaceRequestLimit	llm.provider.write	ADMIN
 ProviderCredentialAdminController.rotate	llm.provider.write	ADMIN
 ProviderCredentialAdminController.status	llm.provider.read	ADMIN
 ProviderCredentialAdminController.testExisting	llm.provider.write	ADMIN

@@ -33,6 +33,10 @@ llm:
     # Las ITs del agente atienden todos los cursos, como antes del switch (2026-10-22);
     # las que prueban el switch fijan per-course.
     enablement-mode: all
+    # Las ITs de menciones siguen probando el @agente del canal y los foros,
+    # que en producción queda apagado por el chat 1 a 1 (llm.agent.mentions.enabled).
+    mentions:
+      enabled: true
     section-backfill:
       enabled: false
   calibrations:

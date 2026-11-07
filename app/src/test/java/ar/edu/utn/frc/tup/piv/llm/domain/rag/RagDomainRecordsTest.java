@@ -192,4 +192,56 @@ class RagDomainRecordsTest {
     assertThat(classification.tituloDetectado()).isEqualTo("flujo");
     assertThat(classification.tipoDiagrama()).isEqualTo("FLOWCHART");
   }
+
+  @Test
+  void sectionContentAndFormatBehaveAccordingToDomainInvariants() {
+    var contentHtml = SectionContent.of("<p>Hola</p>", "HTML");
+    assertThat(contentHtml).isNotNull();
+    assertThat(contentHtml.format()).isEqualTo(SectionContent.Format.HTML);
+    assertThat(contentHtml.text()).isEqualTo("<p>Hola</p>");
+
+    var contentMd = SectionContent.of("# Titulo", "markdown");
+    assertThat(contentMd).isNotNull();
+    assertThat(contentMd.format()).isEqualTo(SectionContent.Format.MARKDOWN);
+
+    assertThat(SectionContent.of(null, "HTML")).isNull();
+    assertThat(SectionContent.of("Texto", null)).isNull();
+
+    assertThatThrownBy(() -> SectionContent.Format.fromString("PDF"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("no soportado");
+
+    assertThatThrownBy(() -> SectionContent.Format.fromString("   "))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThatThrownBy(() -> new SectionContent(null, "Texto"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void ragIngestionJobValidatesInvariantsAndReportsSectionContentStatus() {
+    var identity = new RagIngestionJob.Identity(UUID.randomUUID(), UUID.randomUUID());
+    var source = new RagIngestionJob.Source(
+        "sec-1", SourceType.SECTION, null, null, 1,
+        new RagIngestionJob.Correlation("trace", "req"));
+    var progress = new RagIngestionJob.Progress(
+        RagJobState.QUEUED, 0, null, null, OffsetDateTime.now(), OffsetDateTime.now());
+
+    var jobWithContent = new RagIngestionJob(identity, source, progress, SectionContent.of("Texto", "HTML"));
+    assertThat(jobWithContent.isSection()).isTrue();
+    assertThat(jobWithContent.hasSectionContent()).isTrue();
+    assertThat(jobWithContent.inlineContent()).isEqualTo("Texto");
+    assertThat(jobWithContent.inlineFormat()).isEqualTo("HTML");
+
+    var jobWithoutContent = new RagIngestionJob(identity, source, progress, null);
+    assertThat(jobWithoutContent.hasSectionContent()).isFalse();
+    assertThat(jobWithoutContent.inlineContent()).isNull();
+
+    assertThatThrownBy(() -> new RagIngestionJob(null, source, progress, null))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new RagIngestionJob(identity, null, progress, null))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new RagIngestionJob(identity, source, null, null))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
 }

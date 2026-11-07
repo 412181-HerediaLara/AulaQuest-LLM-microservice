@@ -186,7 +186,9 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         req.getHeader(IdentityHeaders.DELEGATED_USER),
         req.getHeader(IdentityHeaders.REQUEST_ID),
         req.getHeader(IdentityHeaders.TRACEPARENT),
-        cursosDe(req.getHeader(IdentityHeaders.TEACHER_COURSE_IDS)),
+        // X-Teacher-Course-Ids lo manda el cliente y el Gateway no lo limpia:
+        // no es identidad confiable. El acceso docente lo confirma Cursos (LLM-003).
+        Set.of(),
         rolesCrudosDe(req.getHeader(IdentityHeaders.USER_ROLES)));
   }
 
@@ -294,20 +296,5 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
         .map(String::trim)
         .filter(s -> !s.isEmpty())
         .toList();
-  }
-
-  /** Cursos asignados al docente ({@code X-Teacher-Course-Ids}), separados por
-   * coma o espacio (mismo formato que ya validaba {@code
-   * ModerationCourseAuthorization} antes de esta corrección).
-   * @param header valor crudo del header, o {@code null}
-   * @return cursos parseados, vacío si no vino el header */
-  private Set<String> cursosDe(String header) {
-    if (header == null || header.isBlank()) {
-      return Set.of();
-    }
-    return Arrays.stream(header.split("[,\\s]+"))
-        .map(String::trim)
-        .filter(s -> !s.isEmpty())
-        .collect(java.util.stream.Collectors.toUnmodifiableSet());
   }
 }

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPort;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -135,6 +136,17 @@ public class ModelDeploymentRepository
             deploymentId)
         .stream()
         .findFirst();
+  }
+
+  /** Per-deployment request size limit set by an operator.
+   * @param deploymentId deployment to read
+   * @return the configured {@code max_request_tokens}, or empty when the
+   * deployment
+   *     has none (no limit is enforced) or does not exist */
+  public OptionalInt maxRequestTokens(UUID deploymentId) {
+    return jdbc.query("select max_request_tokens from llm.model_deployments where id = ?",
+            (rs, rowNum) -> rs.getObject("max_request_tokens", Integer.class), deploymentId)
+        .stream().filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).findFirst();
   }
 
   private static ModelDeploymentSummary summaryOf(java.sql.ResultSet rs) throws java.sql.SQLException {

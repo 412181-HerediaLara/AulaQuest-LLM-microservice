@@ -42,6 +42,23 @@ class GatewayIdentityFilterTest {
   }
 
   @Test
+  void aClientSentTeacherCourseHeaderIsNotIdentity() throws ServletException, IOException {
+    // LLM-003: el Gateway no inyecta ni limpia X-Teacher-Course-Ids; lo manda el
+    // cliente, así que no se vuelca en los cursos del docente.
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "user");
+    request.addHeader(IdentityHeaders.USER_ID, "user-uuid-123");
+    request.addHeader(IdentityHeaders.USER_ROLES, "PROFESSOR");
+    request.addHeader("X-Teacher-Course-Ids", "11111111-1111-4111-8111-111111111111");
+
+    filter.doFilter(request, new MockHttpServletResponse(), new MockFilterChain());
+
+    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+    assertThat(auth).isNotNull();
+    assertThat(((GatewayCallerDetails) auth.getDetails()).teacherCourseIds()).isEmpty();
+  }
+
+  @Test
   void authenticatesServicePrincipalWithScopes() throws ServletException, IOException {
     MockHttpServletRequest request = new MockHttpServletRequest();
     request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "service");

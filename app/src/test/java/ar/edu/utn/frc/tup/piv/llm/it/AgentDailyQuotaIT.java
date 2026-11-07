@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,6 +66,10 @@ class AgentDailyQuotaIT extends AbstractIntegrationIT {
   void aislarEstadoEnMemoria() throws Exception {
     clock.set(NOON);
     quotas.resetAll();
+    // GatewayBudgetRestorer loads today's real usage from ai_call_log at context startup, and that
+    // table is shared by every IT in the fork: zero the counters so the TUTOR budget never starts
+    // exhausted by earlier classes.
+    budget.restore(List.of());
     tutorLimit = budget.snapshot(ModelFunction.TUTOR).limit();
     cohort = UUID.randomUUID();
     indexarMaterial(cohort);

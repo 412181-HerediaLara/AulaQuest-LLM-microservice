@@ -111,7 +111,7 @@ class SkillIncidentCloneListenerTest {
     listener.onMessage(skillIncident(), otherCourse.toString(), "req-1", VALID_TRACEPARENT);
 
     verify(clones, never()).findDescendants(any());
-    verify(deadLetter).deadLetter(eq(KafkaTopics.EVALUATION_EVENTS), eq(otherCourse.toString()),
+    verify(deadLetter).deadLetter(eq(KafkaTopics.LLM_EVENTS), eq(otherCourse.toString()),
         eq(SkillIncidentCloneListener.COHORT_KEY_MISMATCH), eq(skillIncident()));
   }
 
@@ -149,7 +149,7 @@ class SkillIncidentCloneListenerTest {
   @Test
   void otherEventTypesOnTheSameTopicAreIgnored() {
     listener.onMessage(
-        "{\"event_id\":\"" + eventId + "\",\"event_type\":\"SCORE_CALCULATED\",\"payload\":{}}", "key",
+        "{\"event_id\":\"invalid\",\"event_type\":\"SCORE_CALCULATED\",\"payload\":{}}", "key",
         "req-1", VALID_TRACEPARENT);
 
     verify(clones, never()).findDescendants(any());
@@ -164,7 +164,7 @@ class SkillIncidentCloneListenerTest {
     listener.onMessage(raw, "key", "req-1", VALID_TRACEPARENT);
 
     verify(clones, never()).findDescendants(any());
-    verify(deadLetter).deadLetter(eq(KafkaTopics.EVALUATION_EVENTS), eq("key"),
+    verify(deadLetter).deadLetter(eq(KafkaTopics.LLM_EVENTS), eq("key"),
         eq(SkillIncidentCloneListener.PAYLOAD_INVALID), eq(raw));
   }
 
@@ -173,7 +173,7 @@ class SkillIncidentCloneListenerTest {
     String raw = "no es json {";
     listener.onMessage(raw, "key", "req-1", VALID_TRACEPARENT);
 
-    verify(deadLetter).deadLetter(eq(KafkaTopics.EVALUATION_EVENTS), eq("key"),
+    verify(deadLetter).deadLetter(eq(KafkaTopics.LLM_EVENTS), eq("key"),
         eq(SkillIncidentCloneListener.JSON_INVALID), eq(raw));
   }
 
@@ -182,7 +182,7 @@ class SkillIncidentCloneListenerTest {
     String raw = "{\"event_type\":\"SKILL_INCIDENT_OPENED\",\"payload\":{}}";
     listener.onMessage(raw, "key", "req-1", VALID_TRACEPARENT);
 
-    verify(deadLetter).deadLetter(eq(KafkaTopics.EVALUATION_EVENTS), eq("key"),
+    verify(deadLetter).deadLetter(eq(KafkaTopics.LLM_EVENTS), eq("key"),
         eq(SkillIncidentCloneListener.EVENT_ID_INVALID), eq(raw));
   }
 

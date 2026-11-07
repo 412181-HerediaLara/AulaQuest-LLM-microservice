@@ -277,7 +277,7 @@ class AdminControllersCoverageTest {
             runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class));
     when(runs.listPlatform()).thenReturn(List.of(run()));
 
-    var page = controller.list();
+    var page = controller.list(null, null);
 
     assertThat(page.items()).hasSize(1);
   }

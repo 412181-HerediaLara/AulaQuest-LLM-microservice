@@ -175,6 +175,8 @@ public enum LlmErrorCode {
   LLM_GOLDEN_SET_SIZE_INVALID(HttpStatus.CONFLICT),
   /** Golden set incompleto para calibrar. */
   LLM_GOLDEN_SET_INCOMPLETE(HttpStatus.BAD_REQUEST),
+  /** Golden set con menos casos del mínimo requerido para calibrar. */
+  LLM_CALIBRATION_GOLDEN_SET_TOO_SMALL(HttpStatus.BAD_REQUEST),
   /** Puntajes de referencia inválidos. */
   LLM_GOLDEN_SET_REFERENCE_SCORES_INVALID(HttpStatus.BAD_REQUEST),
   /** Alguna de las versiones pedidas no está publicada. */
@@ -211,6 +213,9 @@ public enum LlmErrorCode {
   LLM_AGENT_GUARDRAIL_BLOCKED(HttpStatus.BAD_REQUEST),
   /** Mención idempotente todavía en curso. */
   LLM_AGENT_MENTION_IN_PROGRESS(HttpStatus.CONFLICT),
+  /** El chat del agente no está disponible en el curso: el docente lo apagó,
+   * el curso no tiene IA o el chat está desactivado. */
+  LLM_AGENT_CHAT_UNAVAILABLE(HttpStatus.CONFLICT),
 
   // Skills ------------------------------------------------------------------
 

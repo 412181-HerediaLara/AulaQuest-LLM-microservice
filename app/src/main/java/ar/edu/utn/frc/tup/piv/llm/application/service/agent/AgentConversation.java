@@ -11,7 +11,7 @@ import org.slf4j.LoggerFactory;
  * antes de publicar. La cuota, la moderación y el registro quedan en
  * {@link AgentMentionService}. */
 final class AgentConversation {
-  /** Fragmentos cercanos que ve el modelo cuando no hay respaldo. */
+  /** Fragmentos cercanos que lee el modelo cuando no hay respaldo. */
   private static final int NEARBY_MAX = 3;
   /** Registro de diagnóstico; nunca incluye el texto de la mención. */
   private static final Logger LOG = LoggerFactory.getLogger(AgentConversation.class);
@@ -46,20 +46,23 @@ final class AgentConversation {
   static Optional<Reply> reply(Model model, AgentMentionService.Request request,
       List<DocumentChunk> evidence, List<DocumentChunk> nearby, AgentMentionMetrics metrics) {
     boolean supported = !evidence.isEmpty();
-    List<AgentMentionService.Citation> material = supported
-        ? AgentCitationBuilder.build(evidence, request.text(), metrics)
-        : nearby.stream().limit(NEARBY_MAX).map(AgentMentionService.Citation::of).toList();
+    // Lo que no llegó al umbral también se le da a leer al modelo: si lo usa,
+    // la respuesta lleva las citas de ese material.
+    List<DocumentChunk> material = supported ? evidence : nearby.stream().limit(NEARBY_MAX).toList();
     String userPrompt = AgentPromptBuilder.conversationalUserPrompt(
         material, supported, request.context().background(), request.text());
     AgentReply.Parsed parsed = AgentReply.parse(
-        model.generate(AgentPromptBuilder.CONVERSATIONAL_SYSTEM_PROMPT, userPrompt), supported);
+        model.generate(AgentPromptBuilder.CONVERSATIONAL_SYSTEM_PROMPT, userPrompt), supported,
+        !material.isEmpty());
     if (parsed.text().isBlank()) {
       return Optional.empty();
     }
     String body = fit(model, parsed.text(),
         AgentReply.bodyBudget(parsed.kind(), AgentMentionLimits.ANSWER_MAX_CHARS));
-    return Optional.of(new Reply(AgentReply.publishable(parsed.kind(), body),
-        parsed.kind() == AgentReply.Kind.MATERIAL ? material : List.of(), parsed.kind()));
+    List<AgentMentionService.Citation> citations = parsed.kind() == AgentReply.Kind.MATERIAL
+        ? AgentCitationBuilder.build(material, request.text(), metrics)
+        : List.of();
+    return Optional.of(new Reply(AgentReply.publishable(parsed.kind(), body), citations, parsed.kind()));
   }
 
   /** Controla el largo antes de publicar: si la respuesta no entra, le pide al

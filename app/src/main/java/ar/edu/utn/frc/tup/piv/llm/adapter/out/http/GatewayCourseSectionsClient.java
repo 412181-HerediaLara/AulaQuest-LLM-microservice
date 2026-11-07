@@ -183,7 +183,8 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
       }
       for (SectionItem item : body.content()) {
         sections.add(new PublicSections.Section(item.id(), item.parentId(),
-            Boolean.TRUE.equals(item.visible()), !Boolean.FALSE.equals(item.active()), item.orderIndex()));
+            Boolean.TRUE.equals(item.visible()), !Boolean.FALSE.equals(item.active()), item.orderIndex(),
+            item.title()));
       }
       boolean lastPage = body.totalPages() == null
           ? body.content().size() < PAGE_SIZE
@@ -224,7 +225,8 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
   private static PublicSections.Restriction toRestriction(Configuration restriction) {
     List<Condition> conditions = restriction.conditions() == null ? List.of() : restriction.conditions();
     return new PublicSections.Restriction(restriction.operator(), conditions.stream()
-        .map(c -> new PublicSections.Condition(c.type(), c.from(), c.until())).toList());
+        .map(c -> new PublicSections.Condition(c.type(), c.from(), c.until(), c.groupId())).toList(),
+        restriction.onUnmet());
   }
 
   /**
@@ -260,11 +262,12 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
    * @param parentId padre, si es subsección
    * @param visible visibilidad para alumnos
    * @param active si no está dada de baja
-   * @param orderIndex posición u orden relativo */
+   * @param orderIndex posición u orden relativo
+   * @param title título que ve el alumno */
   @JsonIgnoreProperties(ignoreUnknown = true)
   private record SectionItem(UUID id, @JsonProperty("parent_section_id") UUID parentId,
       @JsonProperty("is_visible") Boolean visible, @JsonProperty("is_active") Boolean active,
-      @JsonProperty("order_index") Integer orderIndex) { }
+      @JsonProperty("order_index") Integer orderIndex, String title) { }
 
   /** @param sections restricciones por sección */
   @JsonIgnoreProperties(ignoreUnknown = true)
@@ -277,15 +280,19 @@ public class GatewayCourseSectionsClient implements CourseSectionsPort {
       @JsonProperty("course_section_id") UUID sectionId, Configuration restriction) { }
 
   /** @param operator ALL o ANY; cualquier otro valor cierra la sección
-   * @param conditions condiciones */
+   * @param conditions condiciones
+   * @param onUnmet HIDDEN o LOCKED: cómo ve la sección el alumno sin cumplirla */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  private record Configuration(String operator, List<Condition> conditions) { }
+  private record Configuration(String operator, List<Condition> conditions,
+      @JsonProperty("on_unmet") String onUnmet) { }
 
   /** @param type tipo de condición
    * @param from apertura
-   * @param until cierre */
+   * @param until cierre
+   * @param groupId grupo que pide una condición GROUP */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  private record Condition(String type, Instant from, Instant until) { }
+  private record Condition(String type, Instant from, Instant until,
+      @JsonProperty("cohort_group_id") UUID groupId) { }
 
   /** @param id material de Cursos
    * @param sectionId su sección */

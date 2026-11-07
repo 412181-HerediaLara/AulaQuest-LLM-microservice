@@ -102,6 +102,36 @@ class RagIngestionRetryFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aMaterialThatEndedInDeadLetterCanBeQueuedAgainAndSucceed() {
+    RagIngestionJob job = enqueued();
+    for (int attempt = 0; attempt < 4; attempt++) {
+      tick();
+      skipBackoff();
+    }
+    assertThat(jobs.findById(job.id()).orElseThrow().state()).isEqualTo(RagJobState.DEAD_LETTER);
+
+    // Recuperabilidad: la URL vuelve a estar accesible y se reencola el material
+    doReturn("Texto recuperado exitosamente con longitud suficiente para superar el mínimo de la ingesta y generar fragmentos.")
+        .when(urlExtraction).extractMainText(any());
+
+    RagIngestionJob reingested = jobs.enqueue(
+        cohortId,
+        new RagIngestionJob.Source(
+            contentId,
+            SourceType.LINK,
+            "https://x",
+            null,
+            2,
+            new RagIngestionJob.Correlation(TRACEPARENT, "req-2"))).orElseThrow();
+
+    tick();
+
+    RagIngestionJob completed = jobs.findById(reingested.id()).orElseThrow();
+    assertThat(completed.state()).isEqualTo(RagJobState.SUCCEEDED);
+    assertThat(completed.documentId()).isNotNull();
+  }
+
+  @Test
   void theDeadLetterEnqueuesOneFailureEventKeyedByMaterialId() {
     RagIngestionJob job = enqueued();
 

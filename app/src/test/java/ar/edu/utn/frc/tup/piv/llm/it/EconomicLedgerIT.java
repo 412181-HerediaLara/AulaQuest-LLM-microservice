@@ -90,6 +90,8 @@ class EconomicLedgerIT {
   private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
       DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
   private static final UUID TEACHER = UUID.fromString("10000000-0000-4000-8000-000000000001");
+  private final java.util.concurrent.atomic.AtomicReference<Instant> readClock =
+      new java.util.concurrent.atomic.AtomicReference<>(Instant.EPOCH);
   private JdbcTemplate jdbc;
 
   @BeforeAll
@@ -515,7 +517,7 @@ class EconomicLedgerIT {
     var attempt = attempt(1, "physical-only", null);
     var request = new PhysicalAttemptPort.Request(operation, attempt, Instant.now().plusSeconds(30));
     assertTrue(first.prepare(request));
-    jdbc.update("update llm.ai_call_log set dispatch_deadline = clock_timestamp() - interval '1 second' where id = ?", attempt.id());
+    jdbc.update("update llm.ai_call_log set dispatch_deadline = clock_timestamp() - interval '1 minute' where id = ?", attempt.id());
     assertEquals(1, second.recoverPhysical(10));
     assertEquals(0, second.recoverPhysical(10));
     assertReason(EconomicFailure.Reason.ATTEMPT_IN_FLIGHT, () -> first.prepare(new PhysicalAttemptPort.Request(operation,
@@ -1414,8 +1416,9 @@ class EconomicLedgerIT {
   }
 
   private JdbcCreditQueryAdapter creditQueries() {
-    return new JdbcCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc),
-        new DataSourceTransactionManager(jdbc.getDataSource()));
+    awaitDatabaseClockPastWrites();
+    return clockAware(new JdbcCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc),
+        new DataSourceTransactionManager(jdbc.getDataSource())));
   }
 
   @Test
@@ -1510,8 +1513,8 @@ class EconomicLedgerIT {
   }
 
   private JdbcCourseCreditQueryAdapter courseCreditQueries() {
-    return new JdbcCourseCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc), creditQueries(),
-        new DataSourceTransactionManager(jdbc.getDataSource()));
+    return clockAware(new JdbcCourseCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc), creditQueries(),
+        new DataSourceTransactionManager(jdbc.getDataSource())));
   }
 
   private CourseCreditQuery courseCreditQuery(UUID learner, String cursor, CreditHistoryQuery.View view, int limit) {
@@ -1587,10 +1590,11 @@ class EconomicLedgerIT {
   }
 
   private JdbcCreditCallQueryAdapter creditCalls() {
-    return new JdbcCreditCallQueryAdapter(
+    awaitDatabaseClockPastWrites();
+    return clockAware(new JdbcCreditCallQueryAdapter(
         new NamedParameterJdbcTemplate(jdbc),
         new DataSourceTransactionManager(jdbc.getDataSource()),
-        organizationScope);
+        organizationScope));
   }
 
   private CreditReadModel.Account creditAccount() {
@@ -1641,8 +1645,41 @@ class EconomicLedgerIT {
     return new PhysicalEvidence(outcome, usage, 10);
   }
 
+  // Margen amplio: el reloj de Postgres puede retroceder ~2 s (VM de Docker en WSL2); un lease vencido sigue vencido.
   private void expire(UUID id) {
-    jdbc.update("update llm.gateway_economic_operations set lease_expires_at = clock_timestamp() - interval '1 second' where id = ?", id);
+    jdbc.update("update llm.gateway_economic_operations set lease_expires_at = clock_timestamp() - interval '1 minute' where id = ?", id);
+  }
+
+  // Las lecturas usan statement_timestamp() como marca de agua: si el reloj de Postgres retrocede
+  // (VM de Docker en WSL2), una fila recién escrita o la marca de la página anterior quedan "en el
+  // futuro". Esperamos a que el reloj las alcance; con un reloj monótono no hay espera.
+  private void awaitDatabaseClockPastWrites() {
+    org.awaitility.Awaitility.await().pollDelay(Duration.ZERO).pollInterval(Duration.ofMillis(50))
+        .atMost(Duration.ofSeconds(10)).until(() -> Boolean.TRUE.equals(jdbc.queryForObject(
+            "select clock_timestamp() > coalesce(greatest(?::timestamptz,"
+                + "(select max(created_at) from llm.student_ai_allocation),"
+                + "(select max(created_at) from llm.gateway_economic_accounts),"
+                + "(select max(greatest(created_at, updated_at)) from llm.gateway_economic_operations),"
+                + "(select max(occurred_at) from llm.gateway_economic_events),"
+                + "(select max(created_at) from llm.gateway_economic_requests),"
+                + "(select max(created_at) from llm.gateway_economic_entries),"
+                + "(select max(occurred_at) from llm.ai_call_log)), '-infinity'::timestamptz)", Boolean.class,
+            java.sql.Timestamp.from(readClock.get()))));
+  }
+
+  // Después de cada lectura anota el reloj de Postgres: la próxima página exige marca <= ahora.
+  private <T> T clockAware(T adapter) {
+    @SuppressWarnings("unchecked")
+    Class<T> type = (Class<T>) adapter.getClass();
+    return org.mockito.Mockito.mock(type, org.mockito.Mockito.withSettings().spiedInstance(adapter)
+        .defaultAnswer(invocation -> {
+          try {
+            return invocation.callRealMethod();
+          } finally {
+            Instant seen = jdbc.queryForObject("select clock_timestamp()", java.sql.Timestamp.class).toInstant();
+            readClock.accumulateAndGet(seen, (left, right) -> left.isAfter(right) ? left : right);
+          }
+        }));
   }
 
   private String state(UUID id) {
