@@ -10,8 +10,6 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
  * Habilitados por defecto en producción. */
 @Configuration
 @EnableScheduling
-@ConditionalOnProperty(
-    prefix = "llm.scheduling", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class SchedulingConfiguration {
   /** Keeps Kafka acknowledgement waits off the scheduler used by other jobs.
    * @return single-thread scheduler for the outbox poll */
