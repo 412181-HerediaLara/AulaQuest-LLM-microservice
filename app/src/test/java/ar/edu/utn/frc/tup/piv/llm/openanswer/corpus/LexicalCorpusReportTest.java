@@ -20,6 +20,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 /**
  * Escribe el informe del acervo léxico en {@code target/open-answer-lexical-report.md}, frena un cambio que
@@ -83,6 +86,28 @@ class LexicalCorpusReportTest {
     assertThat(regressions).as("el léxico empeoró respecto de lexical/baseline.json").isEmpty();
   }
 
+  // El informe tiene que medir lo que corre en producción: si cambia un valor por defecto del corrector
+  // en application.yml y no acá, la línea de base mediría otra cosa.
+  @Test
+  void theReportUsesTheDefaultsOfApplicationYml() throws Exception {
+    Map<String, Object> openAnswer = section(applicationYml(), "llm", "open-answer");
+    Map<String, Object> keyTerms = section(openAnswer, "key-terms");
+    Map<String, Object> material = section(openAnswer, "material");
+    var tolerance = LexicalCorpusReport.TOLERANCE;
+    var rules = LexicalCorpusReport.RULES;
+
+    assertThat(Double.parseDouble(defaultOf(openAnswer, "accept-coverage"))).isEqualTo(tolerance.acceptCoverage());
+    assertThat(Double.parseDouble(defaultOf(openAnswer, "reject-coverage"))).isEqualTo(tolerance.rejectCoverage());
+    assertThat(Integer.parseInt(defaultOf(openAnswer, "max-edit-distance"))).isEqualTo(tolerance.maxEditDistance());
+    assertThat(Integer.parseInt(defaultOf(openAnswer, "max-fragment-terms"))).isEqualTo(rules.maxFragmentTerms());
+    assertThat(Integer.parseInt(defaultOf(keyTerms, "material-terms-with-reference")))
+        .isEqualTo(rules.materialTermsWithReference());
+    assertThat(Boolean.parseBoolean(defaultOf(keyTerms, "exclude-statement-terms")))
+        .isEqualTo(rules.excludeStatementTerms());
+    assertThat(Boolean.parseBoolean(defaultOf(material, "statement-terms-first")))
+        .isEqualTo(rules.statementTermsFirst());
+  }
+
   @Test
   void theModelAnswerItselfIsCorrectAndAnUnrelatedAnswerIsNot() {
     assertThat(LexicalCorpusReport.suggest(SAMPLE, SAMPLE.referenceAnswer(), Scenario.WITH_REFERENCE))
@@ -137,5 +162,31 @@ class LexicalCorpusReportTest {
         0))).isEmpty();
     assertThat(LexicalCorpusReport.regressions(metrics, null)).singleElement().asString()
         .contains("no está en la línea de base");
+  }
+
+  private static Map<String, Object> applicationYml() throws Exception {
+    // open-answer -> resources -> test -> src, y de ahí a main/resources.
+    Path yml = OpenAnswerCorpus.DIR.toAbsolutePath().getParent().getParent().getParent()
+        .resolve("main/resources/application.yml");
+    try (var in = Files.newInputStream(yml)) {
+      return new Yaml(new SafeConstructor(new LoaderOptions())).load(in);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> section(Map<String, Object> parent, String... keys) {
+    Map<String, Object> current = parent;
+    for (String key : keys) {
+      current = (Map<String, Object>) current.get(key);
+      assertThat(current).as(key).isNotNull();
+    }
+    return current;
+  }
+
+  // "${VARIABLE:valor}" -> "valor"
+  private static String defaultOf(Map<String, Object> section, String key) {
+    String raw = String.valueOf(section.get(key));
+    assertThat(raw).as(key).startsWith("${").endsWith("}").contains(":");
+    return raw.substring(raw.indexOf(':') + 1, raw.length() - 1);
   }
 }
