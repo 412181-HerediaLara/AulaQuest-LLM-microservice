@@ -86,8 +86,9 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private final JdbcTemplate jdbc;
   /** Trusted tenant for reports and for the spend of its keys. */
   private final OrganizationScopeContext organizations;
-  /** Reports count only the organization's usage: course-less usage has no
-   * organization and belongs to none. */
+  /** Reports count only the organization's usage. Course-less calls take the
+   * key's organization, or the caller's; historic rows still without one
+   * belong to none and stay out of every report. */
   private static final String REPORT_FILTER = " and organization_id = ?::uuid";
 
   /** The same filter on the aliased call log. */
