@@ -13,7 +13,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.GoldenSetAuthorin
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.GoldenSetAuthoringDtos.ProposalRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.GoldenSetAuthoringDtos.PromptPreviewRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.JobResponse;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.ErrorItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.ExternalTemplateResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.ExternalValidationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.PromptPreviewResponse;
@@ -76,7 +75,7 @@ public class CourseGoldenSetAuthoringController {
       @RequestBody(required = false) PromptPreviewRequest request) {
     teacher(courseId);
     var preview = service.promptPreview(courseId, versionId, request == null ? null : request.caseCount());
-    return new PromptPreviewResponse(preview.userPrompt(), preview.templateVersion(), preview.caseCount());
+    return GoldenSetAuthoringDtos.response(preview);
   }
 
   /** @param courseId curso
@@ -91,8 +90,7 @@ public class CourseGoldenSetAuthoringController {
       @RequestBody ExternalTemplateRequest request) {
     teacher(courseId);
     var template = service.externalTemplate(courseId, versionId, request.userPrompt(), request.caseCount());
-    return new ExternalTemplateResponse(template.schemaVersion(), template.instructionsText(),
-        template.jsonTemplate());
+    return GoldenSetAuthoringDtos.response(template);
   }
 
   /** @param courseId curso
@@ -107,8 +105,7 @@ public class CourseGoldenSetAuthoringController {
       @RequestBody ExternalValidationRequest request) {
     teacher(courseId);
     var result = service.externalValidation(courseId, versionId, request.pastedText());
-    return new ExternalValidationResponse(result.valid(), result.errors().stream().map(ErrorItem::from).toList(),
-        result.bundle());
+    return GoldenSetAuthoringDtos.response(result);
   }
 
   /** @param courseId curso
