@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAutho
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
@@ -201,7 +202,7 @@ public class CalibrationRunController {
     // El modelo elegido manda; sin elección, lo que muestra "Modelos LLM": el
     // evaluador del curso, el evaluador en uso y, sin ninguno, el candidato.
     UUID target =
-        CalibrationCandidateChoice.of(deployments, request.deploymentId())
+        CalibrationCandidateChoice.of(this::candidateIds, request.deploymentId())
             .or(() -> courseEvaluator(courseId))
             .or(() -> deployments.active().map(ProviderCredentialRepository.Deployment::id))
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
@@ -265,6 +266,11 @@ public class CalibrationRunController {
    * @return el evaluador que eligió el curso, si lo eligió */
   private Optional<UUID> courseEvaluator(UUID courseId) {
     return courseEvaluators == null ? Optional.empty() : courseEvaluators.courseEvaluator(courseId);
+  }
+
+  /** @return ids de los candidatos de calibración vigentes */
+  private List<UUID> candidateIds() {
+    return deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList();
   }
 
   private CallerIdentity authorize(UUID courseId) {

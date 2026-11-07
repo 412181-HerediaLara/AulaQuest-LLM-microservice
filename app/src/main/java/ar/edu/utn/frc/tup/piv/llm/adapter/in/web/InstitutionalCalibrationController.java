@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
@@ -125,6 +126,11 @@ public class InstitutionalCalibrationController {
     return new Page(toRunResponses(found), runs.countPlatform(), limit, offset);
   }
 
+  /** @return ids de los candidatos de calibración vigentes */
+  private List<UUID> candidateIds() {
+    return deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList();
+  }
+
   private static void validatePaging(Integer limit, Long offset) {
     List<Map<String, Object>> errors = new ArrayList<>();
     if (limit != null && (limit < 1 || limit > MAX_PAGE_SIZE)) {
@@ -163,7 +169,7 @@ public class InstitutionalCalibrationController {
                     LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
                         "Configure el perfil institucional antes de calibrar"));
     UUID target =
-        CalibrationCandidateChoice.of(deployments, request == null ? null : request.deploymentId())
+        CalibrationCandidateChoice.of(this::candidateIds, request == null ? null : request.deploymentId())
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .or(() -> deployments.active().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(

@@ -8,7 +8,8 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.Notice;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorNoticeService;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -29,18 +30,14 @@ import org.springframework.web.bind.annotation.RestController;
 public class CourseEvaluatorNoticeController {
   /** Avisos de cambio de evaluador. */
   private final CourseEvaluatorNoticeService notices;
-  /** Identidad del llamador. */
-  private final GoldenSetAuthorization authorization;
   /** Docente del curso. */
   private final CourseAuthorization courses;
 
   /** @param noticesParam avisos de cambio de evaluador
-   * @param authorizationParam identidad del llamador
    * @param coursesParam docente del curso */
-  public CourseEvaluatorNoticeController(CourseEvaluatorNoticeService noticesParam,
-      GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam) {
+  public CourseEvaluatorNoticeController(
+      CourseEvaluatorNoticeService noticesParam, CourseAuthorization coursesParam) {
     this.notices = noticesParam;
-    this.authorization = authorizationParam;
     this.courses = coursesParam;
   }
 
@@ -51,7 +48,9 @@ public class CourseEvaluatorNoticeController {
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping
   public ResponseEntity<NoticeResponse> pending(@PathVariable UUID courseId) {
-    courses.requireCourseManager(courseId, authorization::requirePermittedUser);
+    // Solo personas: un servicio no tiene un curso que avisar.
+    CallerIdentity human = HumanPrincipalSupport.requireUser();
+    courses.requireCourseManager(courseId, () -> human);
     return notices.pending(courseId).map(NoticeResponse::from).map(ResponseEntity::ok)
         .orElseGet(() -> ResponseEntity.noContent().build());
   }
@@ -61,10 +60,12 @@ public class CourseEvaluatorNoticeController {
    * @return el aviso respondido; 404 sin aviso, 409 si el nuevo ya no sirve */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/decision")
   public NoticeResponse decide(@PathVariable UUID courseId, @RequestBody DecisionRequest request) {
-    var actor = courses.requireCourseEditor(courseId, authorization::requirePermittedUser);
+    // El de solo lectura pasa la ruta; lo frena la escritura en el curso.
+    CallerIdentity human = HumanPrincipalSupport.requireUser();
+    var actor = courses.requireCourseEditor(courseId, () -> human);
     return NoticeResponse.from(notices.decide(courseId, request == null ? null : request.decision(), actor));
   }
 

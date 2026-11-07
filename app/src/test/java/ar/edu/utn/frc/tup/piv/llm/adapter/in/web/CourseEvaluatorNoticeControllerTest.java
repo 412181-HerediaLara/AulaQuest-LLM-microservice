@@ -10,16 +10,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.Model;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.Notice;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseEvaluatorNoticeService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -31,10 +38,9 @@ class CourseEvaluatorNoticeControllerTest {
       new Model(UUID.randomUUID(), "gpt-a"), new Model(UUID.randomUUID(), "gpt-b"), Instant.now());
 
   private final CourseEvaluatorNoticeService notices = mock(CourseEvaluatorNoticeService.class);
-  private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
   private final MockMvc mvc = MockMvcBuilders
-      .standaloneSetup(new CourseEvaluatorNoticeController(notices, auth, courses))
+      .standaloneSetup(new CourseEvaluatorNoticeController(notices, courses))
       .setControllerAdvice(new ApiExceptionHandler())
       .addPlaceholderValue("app.api.private-path", "/api/llm")
       .build();
@@ -42,6 +48,29 @@ class CourseEvaluatorNoticeControllerTest {
   CourseEvaluatorNoticeControllerTest() {
     when(courses.requireCourseManager(eq(COURSE), any())).thenReturn(ACTOR);
     when(courses.requireCourseEditor(eq(COURSE), any())).thenReturn(ACTOR);
+  }
+
+  @BeforeEach
+  void teacher() {
+    String user = UUID.randomUUID().toString();
+    var auth = UsernamePasswordAuthenticationToken.authenticated(
+        user, null, List.of(new SimpleGrantedAuthority("ROLE_PROFESSOR")));
+    auth.setDetails(new GatewayCallerDetails(user, "req-1", "trace-1", Set.of("PROFESSOR")));
+    SecurityContextHolder.getContext().setAuthentication(auth);
+  }
+
+  @AfterEach
+  void clear() {
+    SecurityContextHolder.clearContext();
+  }
+
+  @Test
+  void aServiceWithoutAPersonIsRejectedBeforeReadingTheCourse() throws Exception {
+    SecurityContextHolder.clearContext();
+
+    mvc.perform(get("/api/llm/courses/{id}/evaluator-change-notice", COURSE))
+        .andExpect(status().isUnauthorized());
+    org.mockito.Mockito.verifyNoInteractions(courses, notices);
   }
 
   @Test
