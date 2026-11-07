@@ -63,9 +63,9 @@ public class ScoreResolvedNotificationListener {
    * replayable. Desactivado es no-op y no confirma offsets.
    * @param rawValue cuerpo crudo del mensaje Kafka (el envelope serializado)
    * @param key clave del mensaje Kafka, si viene informada */
-  @KafkaListener(topics = KafkaTopics.EVALUATION_EVENTS, groupId = CONSUMER_GROUP,
+  @KafkaListener(topics = KafkaTopics.LLM_EVENTS, groupId = CONSUMER_GROUP,
       containerFactory = "f5NotificationKafkaListenerContainerFactory",
-      autoStartup = ENABLED_PROPERTY)
+      autoStartup = ENABLED_PROPERTY, properties = "auto.offset.reset=latest")
   public void onMessage(
       @Payload String rawValue,
       @Header(value = "kafka_receivedMessageKey", required = false) String key) {
@@ -81,18 +81,15 @@ public class ScoreResolvedNotificationListener {
       return;
     }
 
-    UUID eventId = uuid(envelope.get("event_id"));
-    if (eventId == null) {
-      deadLetter(key, EVENT_ID_INVALID, rawValue);
+    String eventType = envelope.path("event_type").asText(null);
+    if (!SCORE_CALCULATED.equals(eventType)) {
+      LOG.debug("Evento ignorado por el consumidor de score resuelto [eventType={}]", eventType);
       return;
     }
 
-    String eventType = envelope.path("event_type").asText(null);
-    if (!SCORE_CALCULATED.equals(eventType)) {
-      LOG.debug(
-          "Evento ignorado por el consumidor de score resuelto [eventId={}, eventType={}]",
-          eventId,
-          eventType);
+    UUID eventId = uuid(envelope.get("event_id"));
+    if (eventId == null) {
+      deadLetter(key, EVENT_ID_INVALID, rawValue);
       return;
     }
 
@@ -115,7 +112,7 @@ public class ScoreResolvedNotificationListener {
    * @param reason motivo ciego del descarte
    * @param rawValue cuerpo crudo del mensaje descartado, para replay */
   private void deadLetter(String key, String reason, String rawValue) {
-    deadLetterPublisher.deadLetter(KafkaTopics.EVALUATION_EVENTS, key, reason, rawValue);
+    deadLetterPublisher.deadLetter(KafkaTopics.LLM_EVENTS, key, reason, rawValue);
   }
 
   /** @param node nodo con un UUID textual, puede faltar o venir nulo

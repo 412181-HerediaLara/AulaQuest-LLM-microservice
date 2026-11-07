@@ -124,4 +124,57 @@ class GatewayChallengeListClientTest {
     assertThatThrownBy(() -> unowned.challengesOf(COHORT, CALLER)).isInstanceOf(CodedException.class);
     server.verify();
   }
+
+  @Test
+  void theRouteAudienceAndScopeComeFromTheProperties() {
+    // LLM-001: cuando Desafíos acuerde el contrato, alcanza con configurar
+    // llm.challenges.list-path, llm.challenges.audience y llm.challenges.token-scope.
+    var configured = new GatewayChallengeListClient(builder, "http://gateway",
+        new OrganizationServiceToken((audience, scopes, onBehalfOf, organizationId) -> {
+          requested.add(audience + "|" + scopes + "|" + organizationId);
+          return "svc-token";
+        }),
+        "/api/engine-challenge/course-cohorts/{courseCohortId}/challenges",
+        "engine-challenge-service", "challenges.catalog.read", CourseCallOrganization.fixed(ORG));
+    server.expect(requestTo("http://gateway/api/engine-challenge/course-cohorts/"
+            + COHORT + "/challenges"))
+        .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+
+    configured.challengesOf(COHORT, CALLER);
+
+    assertThat(requested)
+        .containsExactly("engine-challenge-service|[challenges.catalog.read]|" + ORG);
+    server.verify();
+  }
+
+  @Test
+  void theDefaultsKeepTheRouteProposedByLlm() throws Exception {
+    var constructor = GatewayChallengeListClient.class.getDeclaredConstructor(
+        RestClient.Builder.class, String.class, OrganizationServiceToken.class, String.class,
+        String.class, String.class, CourseCallOrganization.class);
+    var parameters = constructor.getParameters();
+
+    assertThat(parameters[3].getAnnotation(org.springframework.beans.factory.annotation.Value.class)
+        .value()).isEqualTo("${llm.challenges.list-path:"
+            + "/api/challenge/course-cohorts/{courseCohortId}/challenges}");
+    assertThat(parameters[4].getAnnotation(org.springframework.beans.factory.annotation.Value.class)
+        .value()).isEqualTo("${llm.challenges.audience:challenge-service}");
+    assertThat(parameters[5].getAnnotation(org.springframework.beans.factory.annotation.Value.class)
+        .value()).isEqualTo("${llm.challenges.token-scope:challenge.catalog.read}");
+  }
+
+  @Test
+  void aMissingRouteIs503SayingTheListIsNotIntegratedYet() {
+    server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.NOT_FOUND).body("ruta inexistente"));
+
+    assertThatThrownBy(() -> client.challengesOf(COHORT, CALLER))
+        .isInstanceOfSatisfying(CodedException.class, ex -> {
+          assertThat(LlmErrorCode.statusOf(ex)).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+          assertThat(ex.code()).isEqualTo("SERVICE_UNAVAILABLE");
+          assertThat(ex.getMessage())
+              .isEqualTo("La lista de desafíos de la cohorte todavía no está integrada con Desafíos")
+              .doesNotContain("inexistente");
+          assertThat(ex.params()).containsEntry("dependency", "challenges");
+        });
+  }
 }

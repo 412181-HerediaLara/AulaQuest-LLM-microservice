@@ -107,6 +107,22 @@ class ModelDeploymentRepositoryTest {
     void configure(ResultSet rs) throws SQLException;
   }
 
+  @Test
+  void theRequestLimitIsReadOnlyWhenConfigured() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ModelDeploymentRepository(jdbc);
+    UUID limited = UUID.randomUUID();
+    UUID open = UUID.randomUUID();
+    when(jdbc.query(contains("max_request_tokens"), any(RowMapper.class), eq(limited)))
+        .thenAnswer(rows(r -> when(r.getObject("max_request_tokens", Integer.class)).thenReturn(7000)));
+    when(jdbc.query(contains("max_request_tokens"), any(RowMapper.class), eq(open)))
+        .thenAnswer(rows(r -> when(r.getObject("max_request_tokens", Integer.class)).thenReturn(null)));
+
+    assertThat(repository.maxRequestTokens(limited)).hasValue(7000);
+    assertThat(repository.maxRequestTokens(open)).isEmpty();
+    assertThat(repository.maxRequestTokens(UUID.randomUUID())).isEmpty();
+  }
+
   private static Answer<List<?>> rows(ResultSetConfigurer config) {
     return invocation -> {
       RowMapper<?> mapper = invocation.getArgument(1);

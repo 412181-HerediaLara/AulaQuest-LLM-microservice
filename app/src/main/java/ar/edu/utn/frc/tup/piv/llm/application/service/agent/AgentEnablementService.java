@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentEnablementPort;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -20,15 +21,29 @@ public class AgentEnablementService {
   private final AgentEnablementPort enablement;
   /** Si un curso sin fila queda apagado (false: sin fila queda prendido). */
   private final boolean perCourse;
+  /** Si el agente atiende menciones en el canal y los foros; apagado, el
+   * agente solo responde en el chat 1 a 1 con cada alumno. */
+  private final boolean mentions;
+
+  /** Con las menciones prendidas.
+   * @param enablementParam habilitación persistida por curso
+   * @param modeParam {@code all} o {@code per-course} */
+  public AgentEnablementService(AgentEnablementPort enablementParam, String modeParam) {
+    this(enablementParam, modeParam, true);
+  }
 
   /** @param enablementParam habilitación persistida por curso
-   * @param modeParam {@code all} o {@code per-course} */
+   * @param modeParam {@code all} o {@code per-course}
+   * @param mentionsParam si el agente atiende menciones en el canal y los foros */
+  @Autowired
   public AgentEnablementService(
       AgentEnablementPort enablementParam,
-      @Value("${llm.agent.enablement-mode:all}") String modeParam) {
+      @Value("${llm.agent.enablement-mode:all}") String modeParam,
+      @Value("${llm.agent.mentions.enabled:false}") boolean mentionsParam) {
     this.enablement = enablementParam;
     this.perCourse =
         modeParam != null && PER_COURSE.equals(modeParam.trim().toLowerCase(Locale.ROOT));
+    this.mentions = mentionsParam;
   }
 
   /** @param courseCohortId curso-cohorte de la mención
@@ -38,6 +53,13 @@ public class AgentEnablementService {
       return courseCohortId != null && enablement.isEnabled(courseCohortId);
     }
     return courseCohortId == null || setting(courseCohortId).enabled();
+  }
+
+  /** @param courseCohortId curso-cohorte de la mención
+   * @return si el agente atiende menciones en el canal y los foros de ese
+   *     curso: el curso lo tiene habilitado y las menciones están prendidas */
+  public boolean mentionsEnabled(UUID courseCohortId) {
+    return mentions && isEnabled(courseCohortId);
   }
 
   /** @param courseCohortId curso-cohorte

@@ -19,7 +19,7 @@ class MentionAdmissionPolicyTest {
   @Test
   void aPersonInACourseWithAiAndTheAgentOnIsAdmitted() {
     when(guard.allows(COURSE)).thenReturn(true);
-    when(enablement.isEnabled(COURSE)).thenReturn(true);
+    when(enablement.mentionsEnabled(COURSE)).thenReturn(true);
     var policy = new MentionAdmissionPolicy(enablement, guard);
 
     assertThat(policy.decide(" student ", COURSE)).isEqualTo(MentionAdmissionPolicy.Decision.ADMIT);
@@ -42,7 +42,7 @@ class MentionAdmissionPolicyTest {
     assertThat(policy.decide("student", COURSE)).isEqualTo(MentionAdmissionPolicy.Decision.AI_DISABLED);
 
     when(guard.allows(COURSE)).thenReturn(true);
-    when(enablement.isEnabled(COURSE)).thenReturn(false);
+    when(enablement.mentionsEnabled(COURSE)).thenReturn(false);
     assertThat(policy.decide("student", COURSE)).isEqualTo(MentionAdmissionPolicy.Decision.COURSE_DISABLED);
   }
 }

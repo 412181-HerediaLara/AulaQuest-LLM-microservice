@@ -77,7 +77,7 @@ class InstitutionalCalibrationControllerTest {
     when(runs.byId(any())).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.profile()).isInstanceOf(CodedException.class);
-    controller.list();
+    controller.list(null, null);
     assertThatThrownBy(() -> controller.get(UUID.randomUUID()))
         .isInstanceOf(RuntimeException.class);
     controller.configure(
@@ -99,7 +99,44 @@ class InstitutionalCalibrationControllerTest {
   void listReturnsPlatformRuns() {
     var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 0);
     when(runs.listPlatform()).thenReturn(List.of(run));
-    assertThat(controller.list().items()).extracting("id").containsExactly(run.id());
+    when(runs.countPlatform()).thenReturn(1L);
+    var page = controller.list(null, null);
+    assertThat(page.items()).extracting("id").containsExactly(run.id());
+    assertThat(page.total()).isEqualTo(1L);
+    assertThat(page.limit()).isNull();
+    assertThat(page.offset()).isNull();
+  }
+
+  @Test
+  void listPagesWithLimitAndOffset() {
+    var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 0);
+    when(runs.listPlatform(5, 10L)).thenReturn(List.of(run));
+    when(runs.countPlatform()).thenReturn(42L);
+    var page = controller.list(5, 10L);
+    assertThat(page.items()).hasSize(1);
+    assertThat(page.total()).isEqualTo(42L);
+    assertThat(page.limit()).isEqualTo(5);
+    assertThat(page.offset()).isEqualTo(10L);
+  }
+
+  @Test
+  void listWithOnlyOffsetReadsToTheEnd() {
+    when(runs.listPlatform(Integer.MAX_VALUE, 3L)).thenReturn(List.of());
+    assertThat(controller.list(null, 3L).items()).isEmpty();
+  }
+
+  @Test
+  void listWithOnlyLimitStartsAtZero() {
+    when(runs.listPlatform(20, 0L)).thenReturn(List.of());
+    assertThat(controller.list(20, null).items()).isEmpty();
+  }
+
+  @Test
+  void listRejectsOutOfRangePaging() {
+    assertThatThrownBy(() -> controller.list(0, null)).isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> controller.list(101, null)).isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> controller.list(null, -1L)).isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> controller.list(0, -1L)).isInstanceOf(CodedException.class);
   }
 
   @Test

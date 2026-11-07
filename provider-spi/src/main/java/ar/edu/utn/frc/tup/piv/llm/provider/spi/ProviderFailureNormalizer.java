@@ -25,7 +25,8 @@ public final class ProviderFailureNormalizer {
    * @return excepción SPI compatible con consumidores existentes */
   public static ProviderException normalize(
       String message, Throwable cause, Function<Throwable, ProviderFailure> sdkSignal) {
-    return new ProviderException("PROVIDER_INVOCATION_FAILED", message, cause, classify(cause, sdkSignal));
+    return new ProviderException("PROVIDER_INVOCATION_FAILED", message, cause, classify(cause, sdkSignal),
+        ProviderException.diagnosticOf(cause));
   }
 
   private static ProviderFailure classify(Throwable cause, Function<Throwable, ProviderFailure> sdkSignal) {

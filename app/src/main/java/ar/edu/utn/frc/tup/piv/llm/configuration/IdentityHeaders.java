@@ -28,8 +28,6 @@ public final class IdentityHeaders {
   public static final String DELEGATED_USER = "X-Delegated-User";
   /** Cabecera W3C Trace Context, propagada en trazas y logs. */
   public static final String TRACEPARENT = "traceparent";
-  /** Cursos asignados al docente autenticado, separados por coma/espacio. */
-  public static final String TEACHER_COURSE_IDS = "X-Teacher-Course-Ids";
 
   private IdentityHeaders() { }
 }

@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.Map;
@@ -63,6 +64,7 @@ class ProviderCredentialControllerJevTest {
 
     controller = new ProviderCredentialController(
         new ProviderCredentialController.ProviderStack(repository, credService, registry, gateway, adminService),
+        new ProviderRuntimeProperties(512),
         auth,
         events,
         GatewayExecutor.disabled(),

@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -66,14 +65,5 @@ public class TutorGatewayAuthorization {
             || (details.userRoles() != null
                 && details.userRoles().stream()
                     .anyMatch(GatewayIdentitySupport::isTeacherRole)));
-  }
-
-  /** @return conjunto de identificadores de curso asignados al docente llamador */
-  public Set<String> teacherCourseIds() {
-    Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    var details = GatewayIdentitySupport.detailsOf(auth);
-    return details != null && details.teacherCourseIds() != null
-        ? details.teacherCourseIds()
-        : Set.of();
   }
 }

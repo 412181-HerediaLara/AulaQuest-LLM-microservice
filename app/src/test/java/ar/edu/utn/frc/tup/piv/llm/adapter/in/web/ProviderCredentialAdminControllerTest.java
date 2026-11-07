@@ -88,6 +88,21 @@ class ProviderCredentialAdminControllerTest {
   }
 
   @Test
+  void theRequestLimitIsReplacedByTheActorAndSerializedEvenWhenCleared() throws Exception {
+    UUID deployment = UUID.randomUUID();
+    when(service.replaceRequestLimit(deployment, 7000, ACTOR)).thenReturn(7000);
+
+    var limit = controller.replaceRequestLimit(deployment, new ProviderCredentialAdminController.RequestLimit(7000));
+
+    assertThat(limit.maxRequestTokens()).isEqualTo(7000);
+    var json = new com.fasterxml.jackson.databind.ObjectMapper();
+    assertThat(json.writeValueAsString(new ProviderCredentialAdminController.RequestLimit(null)))
+        .isEqualTo("{\"max_request_tokens\":null}");
+    assertThat(json.readValue("{\"max_request_tokens\":6500}", ProviderCredentialAdminController.RequestLimit.class)
+        .maxRequestTokens()).isEqualTo(6500);
+  }
+
+  @Test
   void modelsAndStatus() {
     UUID deployment = UUID.randomUUID();
     when(service.registerModel(null, ID, "gpt-4.1-mini", null))

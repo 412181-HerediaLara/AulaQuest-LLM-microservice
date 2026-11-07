@@ -39,11 +39,11 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Consumidor idempotente de {@code courses.events} (Tema 02): material
- * publicado por referencia ({@code COURSE_MATERIAL_PUBLISHED}), su baja
- * ({@code COURSE_MATERIAL_RETIRED}) y el archivo/cierre de cohorte
- * ({@code COURSE_ARCHIVED}). Valida envelope, headers y payload, deduplica por
- * {@code eventId} y manda lo inválido a {@code event_dead_letter} sin bloquear
- * la partición. Corre en una transacción. (HU #3964, T13/T14/T28). */
+ * publicado ({@code COURSE_MATERIAL_PUBLISHED}), su baja
+ * ({@code COURSE_MATERIAL_RETIRED}) y el archivo de cohorte
+ * ({@code COURSE_COHORT_ARCHIVED} y el legado {@code COURSE_ARCHIVED}).
+ * Valida y deduplica por {@code eventId}; lo inválido va a
+ * {@code event_dead_letter}. Corre en una transacción. (HU #3964, LLM-002) */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class CourseMaterialListener {
@@ -56,12 +56,17 @@ public class CourseMaterialListener {
   private static final String PUBLISHED = "COURSE_MATERIAL_PUBLISHED";
   /** Baja lógica de un material publicado. */
   private static final String RETIRED = "COURSE_MATERIAL_RETIRED";
-  /** Archivo o cierre de una cohorte: retira todo su material (#7613). */
+  /** Archivo de cohorte con el nombre que publica Cursos. */
+  private static final String COHORT_ARCHIVED = "COURSE_COHORT_ARCHIVED";
+  /** Nombre legado del archivo de cohorte (#7613); se sigue aceptando. */
   private static final String ARCHIVED = "COURSE_ARCHIVED";
   /** Motivo auditado del retiro por baja en Cursos. */
   static final String RETIRED_REASON = "Material retirado en Cursos (COURSE_MATERIAL_RETIRED)";
-  /** Motivo auditado del retiro por cohorte archivada. */
+  /** Motivo auditado del retiro por cohorte archivada (nombre legado). */
   static final String ARCHIVED_REASON = "Cohorte archivada en Cursos (COURSE_ARCHIVED)";
+  /** Motivo auditado del retiro por {@code COURSE_COHORT_ARCHIVED}. */
+  static final String COHORT_ARCHIVED_REASON =
+      "Cohorte archivada en Cursos (COURSE_COHORT_ARCHIVED)";
   /** Estados finales admitidos del archivo de cohorte (adenda §6.1). */
   private static final String STATE_ARCHIVED = "ARCHIVED";
   /** Estado final de cohorte cerrada (adenda §6.1). */
@@ -79,6 +84,14 @@ public class CourseMaterialListener {
 
   /** Campo del payload con la cohorte (clave de partición). */
   private static final String COURSE_COHORT_ID_FIELD = "course_cohort_id";
+  /** Campo de material_id en el payload. */
+  private static final String FIELD_MATERIAL_ID = "material_id";
+  /** Campo de version en el payload. */
+  private static final String FIELD_VERSION = "version";
+  /** Campo de uploaded_by en el payload. */
+  private static final String FIELD_UPLOADED_BY = "uploaded_by";
+  /** Campo de language en el payload. */
+  private static final String FIELD_LANGUAGE = "language";
 
   /** Versión mínima admitida del material (contrato §5.2). */
   private static final int MIN_VERSION = 1;
@@ -255,6 +268,8 @@ public class CourseMaterialListener {
       retire(payload, correlation, key, rawValue);
     } else if (ARCHIVED.equals(eventType)) {
       archive(payload, correlation, key, rawValue);
+    } else if (COHORT_ARCHIVED.equals(eventType)) {
+      archiveCohort(payload, correlation, key, rawValue);
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
@@ -294,6 +309,10 @@ public class CourseMaterialListener {
       enqueueFile(payload, correlation, key, rawValue);
       return;
     }
+    if (sourceType == SourceType.SECTION) {
+      enqueueSection(payload, correlation, key, rawValue);
+      return;
+    }
     if (!externalEnabled(sourceType)) {
       // LINK, VIDEO y REPOSITORY se habilitan por configuración. Con el flag
       // apagado el listener los manda a dead-letter en vez de ignorarlos.
@@ -314,8 +333,8 @@ public class CourseMaterialListener {
    * @param rawValue cuerpo crudo, para dead-letter */
   private void enqueueFile(JsonNode payload, Correlation correlation, String key, String rawValue) {
     String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
-    String materialId = text(payload, "material_id");
-    int version = payload.path("version").asInt(0);
+    String materialId = text(payload, FIELD_MATERIAL_ID);
+    int version = payload.path(FIELD_VERSION).asInt(0);
     JsonNode object = payload.path("object");
     String bucket = text(object, "bucket");
     String objectKey = text(object, "key");
@@ -327,10 +346,10 @@ public class CourseMaterialListener {
     String mediaType = normalizeMediaType(text(payload, "media_type"));
     String fileName = text(payload, "file_name");
     JsonNode ownershipNode = payload.path("ownership");
-    String uploadedBy = text(ownershipNode, "uploaded_by");
+    String uploadedBy = text(ownershipNode, FIELD_UPLOADED_BY);
     String ownerService = text(ownershipNode, "owner_service");
     String publishedAt = text(payload, "published_at");
-    String language = text(payload, "language");
+    String language = text(payload, FIELD_LANGUAGE);
 
     String rejection =
         rejectPublished(
@@ -404,8 +423,8 @@ public class CourseMaterialListener {
       String key,
       String rawValue) {
     String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
-    String materialId = text(payload, "material_id");
-    int version = payload.path("version").asInt(0);
+    String materialId = text(payload, FIELD_MATERIAL_ID);
+    int version = payload.path(FIELD_VERSION).asInt(0);
     String url = text(payload, "url");
     String transcriptUrl = text(payload, "transcript_url");
     JsonNode repository = payload.path("repository");
@@ -426,10 +445,10 @@ public class CourseMaterialListener {
                 materialId,
                 version,
                 url,
-                text(ownershipNode, "uploaded_by"),
+                text(ownershipNode, FIELD_UPLOADED_BY),
                 text(ownershipNode, "owner_service"),
                 text(payload, "published_at"),
-                text(payload, "language"),
+                text(payload, FIELD_LANGUAGE),
                 provider,
                 owner,
                 repo,
@@ -465,7 +484,7 @@ public class CourseMaterialListener {
       canonicalUrl = RepositoryUrl.canonical(new RepositoryRef(
           parsed.owner(), parsed.repo(), sourceRef, sourcePath));
     }
-    String uploadedBy = text(ownershipNode, "uploaded_by");
+    String uploadedBy = text(ownershipNode, FIELD_UPLOADED_BY);
     UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
         new RagIngestionJob.Source(
@@ -484,7 +503,7 @@ public class CourseMaterialListener {
             // RAG.
             null,
             null,
-            text(payload, "language"),
+            text(payload, FIELD_LANGUAGE),
             sourceRef,
             sourcePath,
             sourceLicense,
@@ -497,6 +516,101 @@ public class CourseMaterialListener {
                 LOG.info(
                     "Material {} encolado por referencia [materialId={}, version={}]",
                     sourceType,
+                    materialId,
+                    version),
+            () ->
+                LOG.info(
+                    "Material ya encolado, evento ignorado [materialId={}, version={}]",
+                    materialId,
+                    version));
+  }
+
+  /** Encola un material SECTION con texto inline (HTML o MARKDOWN, SDD 10).
+   * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
+   * @param correlation headers de correlación del evento
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo, para dead-letter */
+  private void enqueueSection(
+      JsonNode payload,
+      Correlation correlation,
+      String key,
+      String rawValue) {
+    String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
+    String materialId = text(payload, FIELD_MATERIAL_ID);
+    int version = payload.path(FIELD_VERSION).asInt(0);
+    JsonNode contentNode = payload.path("section_content");
+    String format = text(contentNode, "format");
+    String sectionText = text(contentNode, "text");
+    JsonNode ownershipNode = payload.path("ownership");
+    String uploadedBy = text(ownershipNode, FIELD_UPLOADED_BY);
+    String ownerService = text(ownershipNode, "owner_service");
+    String publishedAt = text(payload, "published_at");
+    String language = text(payload, FIELD_LANGUAGE);
+    // Los campos de referencia de FILE son exclusivos de ese origen: en SECTION no
+    // deben venir. Su presencia invalida el evento y se dead-lettera.
+    String url = text(payload, "url");
+    String contentHash = text(payload, "content_hash");
+    String sizeBytes = text(payload, "size_bytes");
+    String mediaType = text(payload, "media_type");
+    String fileName = text(payload, "file_name");
+    boolean hasObject = payload.hasNonNull("object");
+
+    String rejection =
+        SectionDescriptorValidator.reject(
+            new SectionDescriptorValidator.SectionPublished(
+                courseCohortId, materialId, version, format, sectionText, uploadedBy,
+                ownerService, publishedAt, language, url, contentHash, sizeBytes, mediaType,
+                fileName, hasObject));
+    if (rejection != null) {
+      deadLetter(key, rawValue, rejection, "invalid_published");
+      return;
+    }
+
+    if (versionGuard.isPublicationOutdated(UUID.fromString(courseCohortId), materialId, version)) {
+      LOG.info(
+          "Publicación SECTION descartada por orden monotónico (versión obsoleta) [materialId={}, version={}]",
+          materialId,
+          version);
+      return;
+    }
+    sections.record(payload, courseCohortId, materialId);
+
+    UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
+    String normalizedFormat = format.trim().toUpperCase(Locale.ROOT);
+    String title = text(payload, "title");
+    String unit = text(payload, "unit");
+    String topic = text(payload, "topic");
+    RagIngestionJob.Source source =
+        new RagIngestionJob.Source(
+            materialId,
+            SourceType.SECTION,
+            null,
+            null,
+            version,
+            new RagIngestionJob.Correlation(correlation.traceparent(), correlation.requestId()),
+            null,
+            null,
+            null,
+            title != null ? title : materialId,
+            (long) sectionText.length(),
+            unit,
+            topic,
+            language,
+            null,
+            null,
+            null,
+            null,
+            uploader);
+
+    ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent section =
+        ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent.of(sectionText, normalizedFormat);
+
+    materialIngestion
+        .enqueue(UUID.fromString(courseCohortId), source, section)
+        .ifPresentOrElse(
+            enqueued ->
+                LOG.info(
+                    "Material SECTION encolado [materialId={}, version={}]",
                     materialId,
                     version),
             () ->
@@ -603,7 +717,7 @@ public class CourseMaterialListener {
       case LINK -> sources.linkEnabled();
       case VIDEO -> sources.videoEnabled();
       case REPOSITORY -> sources.repositoryEnabled();
-      case FILE -> true;
+      case FILE, SECTION -> true;
     };
   }
 
@@ -725,9 +839,9 @@ public class CourseMaterialListener {
    * @param rawValue cuerpo crudo, para dead-letter */
   private void retire(JsonNode payload, Correlation correlation, String key, String rawValue) {
     String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
-    String materialId = text(payload, "material_id");
+    String materialId = text(payload, FIELD_MATERIAL_ID);
     String retiredBy = text(payload, "retired_by");
-    int version = payload.path("version").asInt(0);
+    int version = payload.path(FIELD_VERSION).asInt(0);
     String retiredAt = text(payload, "retired_at");
     if (!isUuid(courseCohortId)
         || !isUuid(materialId)
@@ -789,6 +903,32 @@ public class CourseMaterialListener {
     retirement.retireCourse(UUID.fromString(courseCohortId), actor, ARCHIVED_REASON);
   }
 
+  // Retira el material de una cohorte archivada con el evento real de Cursos
+  // (CourseEventPayloads.CourseCohortArchived: course_cohort_id, course_base_id,
+  // actor_id, user_ids, archived_at). No trae final_state: el tipo del evento
+  // ya dice que la cohorte quedó archivada (LLM-002). Recibe el payload, la
+  // correlación, la key y el cuerpo crudo para el dead-letter.
+  private void archiveCohort(
+      JsonNode payload, Correlation correlation, String key, String rawValue) {
+    String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
+    String archivedAt = text(payload, "archived_at");
+    String actorId = text(payload, "actor_id");
+    if (!isUuid(courseCohortId) || !isIsoZ(archivedAt) || (actorId != null && !isUuid(actorId))) {
+      deadLetter(
+          key,
+          rawValue,
+          "COURSE_COHORT_ARCHIVED sin course_cohort_id, archived_at o actor_id válidos",
+          "invalid_archived");
+      return;
+    }
+    RagVersionAuditPort.Actor actor =
+        new RagVersionAuditPort.Actor(
+            actorId == null ? null : UUID.fromString(actorId),
+            correlation.requestId(),
+            correlation.traceparent());
+    retirement.retireCourse(UUID.fromString(courseCohortId), actor, COHORT_ARCHIVED_REASON);
+  }
+
   /** Cuenta el rechazo por motivo cerrado (IMP-05) y lo envía al dead-letter,
    * redactando la URL prefirmada del payload.
    * @param key clave del mensaje Kafka
@@ -828,7 +968,10 @@ public class CourseMaterialListener {
   }
 
   private static boolean isSupportedEvent(String eventType) {
-    return PUBLISHED.equals(eventType) || RETIRED.equals(eventType) || ARCHIVED.equals(eventType);
+    return PUBLISHED.equals(eventType)
+        || RETIRED.equals(eventType)
+        || ARCHIVED.equals(eventType)
+        || COHORT_ARCHIVED.equals(eventType);
   }
 
   private static boolean isFinalState(String value) {

@@ -163,6 +163,23 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anotherOrganizationsModelLimitAnswersLikeOneThatDoesNotExist() throws Exception {
+    JsonNode foreign = body(mvc.perform(requestLimit(otherDeployment)).andExpect(status().isNotFound()));
+    JsonNode missing = body(mvc.perform(requestLimit(UUID.randomUUID())).andExpect(status().isNotFound()));
+
+    assertThat(foreign.path("detail")).isEqualTo(missing.path("detail"));
+    assertThat(jdbc.queryForObject("select max_request_tokens from llm.model_deployments where id = ?",
+        Integer.class, otherDeployment)).isNull();
+  }
+
+  private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder requestLimit(
+      UUID deployment) {
+    return asHumanAdmin(put(MODELS + deployment + "/request-limit"))
+        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+        .content("{\"max_request_tokens\":6500}");
+  }
+
+  @Test
   void aCallerWithoutPermissionIsRefusedBeforeAnyOrganizationCheck() throws Exception {
     var teacher = GatewayHeaders.humanAs(TEACHER, "STUDENT").apply(patch(CREDENTIALS + "/" + otherKey))
         .header("X-Organization-Id", TestOrganization.ID.toString())

@@ -43,6 +43,11 @@ class ControllersFastCoverageTest {
     ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScopeContext() {
       return new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
     }
+
+    @Bean
+    ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties providerRuntimeProperties() {
+      return new ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties(512);
+    }
   }
 
   @Autowired private MockMvc mockMvc;

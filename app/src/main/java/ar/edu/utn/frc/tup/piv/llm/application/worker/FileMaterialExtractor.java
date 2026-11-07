@@ -17,12 +17,37 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.net.URI;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
-/** Resuelve la extracción de un material FILE: descarga, valida tipo, tamaño,
- * SHA-256 y firma, y elige el extractor del MIME declarado. */
+/** Resuelve la extracción de un material FILE: descarga, valida tipo,
+ * tamaño, SHA-256 y firma, y elige el extractor del MIME declarado. Sin
+ * {@code media_type}, la ruta relativa va por el Gateway de Cursos y la URL
+ * prefirmada absoluta por la descarga prefirmada, sin token M2M (LLM-006). */
 final class FileMaterialExtractor {
+
+  /** Tipo por extensión, para trabajos legados sin {@code media_type}. */
+  private static final Map<String, String> TYPE_BY_EXTENSION = Map.ofEntries(
+      Map.entry("pdf", SupportedMediaTypes.PDF),
+      Map.entry("doc", SupportedMediaTypes.DOC),
+      Map.entry("docx", SupportedMediaTypes.DOCX),
+      Map.entry("xls", SupportedMediaTypes.XLS),
+      Map.entry("xlsx", SupportedMediaTypes.XLSX),
+      Map.entry("ppt", SupportedMediaTypes.PPT),
+      Map.entry("pptx", SupportedMediaTypes.PPTX),
+      Map.entry("csv", SupportedMediaTypes.CSV),
+      Map.entry("txt", SupportedMediaTypes.TXT),
+      Map.entry("md", SupportedMediaTypes.MARKDOWN),
+      Map.entry("markdown", SupportedMediaTypes.MARKDOWN),
+      Map.entry("html", SupportedMediaTypes.HTML),
+      Map.entry("htm", SupportedMediaTypes.HTML),
+      Map.entry("png", SupportedMediaTypes.PNG),
+      Map.entry("jpg", SupportedMediaTypes.JPEG),
+      Map.entry("jpeg", SupportedMediaTypes.JPEG),
+      Map.entry("webp", SupportedMediaTypes.WEBP));
 
   /** Descarga el material por referencia. */
   private final MaterialFetcher materials;
@@ -78,7 +103,7 @@ final class FileMaterialExtractor {
    * @return las páginas extraídas y el binario descargado */
   Extraction extract(RagIngestionJob job) {
     if (job.source().mediaType() == null) {
-      return extractLegacy(job);
+      return isAbsoluteUrl(job.url()) ? extractLegacyPresigned(job) : extractLegacy(job);
     }
     String mediaType = job.source().mediaType();
     // Rechazo temprano por metadatos declarados, antes de descargar (T19).
@@ -91,6 +116,36 @@ final class FileMaterialExtractor {
     // Antes de extraer: con la huella distinta no se indexa nada.
     validator.validateContentHash(job.source().contentHash(), downloaded.sha256());
     validator.validateDocumentSignature(downloaded.bytes(), mediaType);
+    return extractByType(job, downloaded, mediaType);
+  }
+
+  /** Trabajo legado sin {@code media_type} con URL prefirmada: el tipo sale
+   * de la extensión del objeto y se valida como uno declarado (LLM-006).
+   * @param job trabajo FILE legado
+   * @return las páginas extraídas y el binario descargado */
+  private Extraction extractLegacyPresigned(RagIngestionJob job) {
+    String mediaType = typeFromExtension(job);
+    if (mediaType == null) {
+      throw new MaterialRejectionException(
+          MaterialIndexingFailureReason.UNSUPPORTED_MEDIA_TYPE.name(),
+          "No se pudo determinar el tipo del material legado por la extensión del objeto");
+    }
+    if (SupportedMediaTypes.isImage(mediaType)) {
+      imageText.ensureAvailable();
+    }
+    DownloadedObject downloaded = materials.fetch(job);
+    if (job.source().contentHash() != null) {
+      validator.validateContentHash(job.source().contentHash(), downloaded.sha256());
+    }
+    validator.validateDocumentSignature(downloaded.bytes(), mediaType);
+    return extractByType(job, downloaded, mediaType);
+  }
+
+  /** @param job trabajo cuyo binario ya se descargó y validó
+   * @param downloaded binario descargado
+   * @param mediaType tipo ya validado contra el contrato
+   * @return las páginas extraídas y el binario */
+  private Extraction extractByType(RagIngestionJob job, DownloadedObject downloaded, String mediaType) {
     if (SupportedMediaTypes.isMarkdown(mediaType)) {
       List<ExtractedPage> pages =
           markdown.extract(new String(downloaded.bytes(), StandardCharsets.UTF_8), null, null);
@@ -142,6 +197,48 @@ final class FileMaterialExtractor {
     } catch (IOException readFailure) {
       throw new UncheckedIOException(readFailure);
     }
+  }
+
+  /** @param url URL del trabajo
+   * @return {@code true} si es una URL absoluta HTTP(S) (prefirmada) */
+  private static boolean isAbsoluteUrl(String url) {
+    if (url == null) {
+      return false;
+    }
+    String lower = url.trim().toLowerCase(Locale.ROOT);
+    return lower.startsWith("https://") || lower.startsWith("http://");
+  }
+
+  /** @param job trabajo legado
+   * @return el tipo según la extensión de la key, del nombre o de la URL,
+   *     o {@code null} si no se puede determinar */
+  private static String typeFromExtension(RagIngestionJob job) {
+    for (String name : new String[] {job.source().objectRef(), job.source().fileName(), urlPath(job.url())}) {
+      String type = name == null ? null : TYPE_BY_EXTENSION.get(extension(name));
+      if (type != null) {
+        return type;
+      }
+    }
+    return null;
+  }
+
+  /** @param url URL absoluta
+   * @return su ruta, sin query, o {@code null} si no se puede parsear */
+  private static String urlPath(String url) {
+    try {
+      return URI.create(url.trim()).getPath();
+    } catch (IllegalArgumentException notUri) {
+      return null;
+    }
+  }
+
+  /** @param name nombre o ruta
+   * @return la extensión en minúsculas, sin el punto, o vacío */
+  private static String extension(String name) {
+    int dot = name.lastIndexOf('.');
+    return dot < 0 || dot < name.lastIndexOf('/')
+        ? ""
+        : name.substring(dot + 1).toLowerCase(Locale.ROOT);
   }
 
   private Extraction extractLegacy(RagIngestionJob job) {

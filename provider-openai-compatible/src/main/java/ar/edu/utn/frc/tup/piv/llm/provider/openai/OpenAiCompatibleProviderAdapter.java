@@ -189,10 +189,8 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
       if (response.statusCode() < HTTP_SUCCESS_LOWER_BOUND
           || response.statusCode() >= HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE) {
-        throw new ProviderException(
-            "PROVIDER_HTTP_" + response.statusCode(),
-            "El proveedor respondió HTTP " + response.statusCode(), null,
-            OpenAiEconomicFailure.from(response.statusCode(), response.body(), json));
+        throw OpenAiErrorBody.exception(response.statusCode(), response.body(), json,
+            "El proveedor respondió HTTP " + response.statusCode());
       }
       return response.body();
     } catch (java.io.IOException exception) {

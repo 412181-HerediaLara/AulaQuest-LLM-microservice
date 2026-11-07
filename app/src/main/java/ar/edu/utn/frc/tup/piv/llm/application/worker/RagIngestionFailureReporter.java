@@ -347,7 +347,8 @@ public class RagIngestionFailureReporter {
    * @param job trabajo a cerrar
    * @return {@code true} si hay que publicar su resultado a Cursos */
   private static boolean reportsResultToCourses(RagIngestionJob job) {
-    return job.sourceType() != SourceType.FILE || job.source().mediaType() != null;
+    return job.sourceType() != SourceType.SECTION
+        && (job.sourceType() != SourceType.FILE || job.source().mediaType() != null);
   }
 
   /** Publica con la correlación del trabajo, no la del hilo. El worker corre
