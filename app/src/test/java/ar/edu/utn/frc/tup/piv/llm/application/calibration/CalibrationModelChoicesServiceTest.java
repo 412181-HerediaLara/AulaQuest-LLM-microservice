@@ -21,6 +21,11 @@ class CalibrationModelChoicesServiceTest {
   private final CalibrationDraftRunPort runs = mock(CalibrationDraftRunPort.class);
   private final CalibrationModelChoicesService service = new CalibrationModelChoicesService(runs);
 
+  private static CalibrationModelChoicesService.Model modelOf(Candidate c) {
+    return new CalibrationModelChoicesService.Model(c.id(), c.providerKey(), c.credentialName(), c.modelId(),
+        c.candidateSlot());
+  }
+
   private void candidates() {
     when(runs.candidates()).thenReturn(List.of(A, B));
     when(runs.courseEvaluator(COURSE)).thenReturn(Optional.empty());
@@ -36,7 +41,7 @@ class CalibrationModelChoicesServiceTest {
     var choices = service.choices(COURSE);
 
     assertThat(choices.defaultDeploymentId()).isEqualTo(B.id());
-    assertThat(choices.items()).containsExactly(A, B);
+    assertThat(choices.items()).containsExactly(modelOf(A), modelOf(B));
   }
 
   @Test
@@ -54,6 +59,6 @@ class CalibrationModelChoicesServiceTest {
     var choices = service.choices(COURSE);
 
     assertThat(choices.defaultDeploymentId()).isNull();
-    assertThat(choices.items()).containsExactly(A, B);
+    assertThat(choices.items()).containsExactly(modelOf(A), modelOf(B));
   }
 }

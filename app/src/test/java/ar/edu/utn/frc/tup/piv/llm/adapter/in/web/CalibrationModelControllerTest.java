@@ -13,7 +13,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.Candidate;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -34,7 +33,7 @@ class CalibrationModelControllerTest {
 
   @Test
   void listsTheCandidatesWithTheDefaultAfterCheckingTheTeacherOfTheCourse() {
-    var candidate = new Candidate(UUID.randomUUID(), "groq", "Key 1", "llama", 2);
+    var candidate = new CalibrationModelChoicesService.Model(UUID.randomUUID(), "groq", "Key 1", "llama", 2);
     when(choices.choices(COURSE)).thenReturn(
         new CalibrationModelChoicesService.Choices(candidate.id(), List.of(candidate)));
 

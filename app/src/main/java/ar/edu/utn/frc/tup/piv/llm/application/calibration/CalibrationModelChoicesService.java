@@ -24,10 +24,24 @@ public class CalibrationModelChoicesService {
   public Choices choices(UUID courseId) {
     UUID preferred = runs.courseEvaluator(courseId).or(runs::calibrationTarget)
         .map(DeploymentTarget::id).orElse(null);
-    return new Choices(preferred, runs.candidates());
+    return new Choices(preferred, runs.candidates().stream().map(Model::from).toList());
   }
 
   /** @param defaultDeploymentId model used when the teacher picks none, or null
    * @param items live candidates, in slot order */
-  public record Choices(UUID defaultDeploymentId, List<Candidate> items) { }
+  public record Choices(UUID defaultDeploymentId, List<Model> items) { }
+
+  /** Model a teacher may pick, as the application exposes it.
+   * @param id deployment identifier
+   * @param providerKey provider key
+   * @param credentialName visible credential name
+   * @param modelId model identifier at the provider
+   * @param candidateSlot candidate slot */
+  public record Model(UUID id, String providerKey, String credentialName, String modelId, Integer candidateSlot) {
+
+    static Model from(Candidate candidate) {
+      return new Model(candidate.id(), candidate.providerKey(), candidate.credentialName(), candidate.modelId(),
+          candidate.candidateSlot());
+    }
+  }
 }

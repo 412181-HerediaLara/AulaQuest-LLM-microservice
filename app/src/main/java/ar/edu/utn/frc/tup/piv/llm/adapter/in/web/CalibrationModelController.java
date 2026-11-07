@@ -10,7 +10,6 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEA
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.Candidate;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.UUID;
@@ -65,9 +64,9 @@ public class CalibrationModelController {
       @JsonProperty("credential_name") String credentialName, @JsonProperty("model_id") String modelId,
       @JsonProperty("candidate_slot") Integer candidateSlot) {
 
-    static ModelItem from(Candidate candidate) {
-      return new ModelItem(candidate.id(), candidate.providerKey(), candidate.credentialName(), candidate.modelId(),
-          candidate.candidateSlot());
+    static ModelItem from(CalibrationModelChoicesService.Model model) {
+      return new ModelItem(model.id(), model.providerKey(), model.credentialName(), model.modelId(),
+          model.candidateSlot());
     }
   }
 }
