@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.55.0
+  version: 4.56.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.56.0
+
+    Baja lógica de rúbricas ya usadas. `DELETE /courses/{courseId}/rubric-packs/{versionId}` acepta ahora packs publicados o calibrados (antes solo borradores sin usos) y da de baja también los golden sets preparados solo para ese pack; responde 409 `LLM_RESOURCE_IN_USE` solo si una versión tiene una corrida en curso, activa en el curso o asignada a un desafío. Nuevo `DELETE /admin/rubric-templates/{rubricVersionId}` con la misma idea (409 si es la del perfil institucional o se está calibrando). Las rúbricas dadas de baja dejan de listarse; nada se borra físicamente y no hay migración. El cambio en el DELETE de packs no es aditivo en sentido estricto: un pedido que antes daba 409 ahora da 204.
 
     ## Cambios de la 4.55.0 (aditivo)
 
@@ -793,6 +797,13 @@ paths:
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IfMatch'}]
       requestBody: {$ref: '#/components/requestBodies/RubricInput'}
       responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Logically retire an institutional rubric template
+      description: Da de baja la familia de la plantilla aunque esté publicada; deja de listarse (también en `GET /rubric-templates`). Sus versiones y corridas quedan como estaban. 409 `LLM_RESOURCE_IN_USE` si es la del perfil institucional, si tiene una corrida en curso o si ya estaba de baja.
+      operationId: retireRubricTemplate
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
+      responses: {'204': {description: Template retired}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{rubricVersionId}/publish:
     post:
       summary: Publish an institutional rubric template
@@ -4718,7 +4729,8 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackInput'}}}}
       responses: {'200': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
-      summary: Logically retire an unused draft rubric pack
+      summary: Logically retire a course rubric pack and the test cases prepared only for it
+      description: Da de baja la familia aunque esté publicada o ya calibrada; deja de listarse y no se puede lanzar. Sus versiones, corridas y evaluaciones quedan como estaban. Los golden sets preparados para ella (`prepared_for_rubric_version_id`) que ninguna rúbrica vigente usa se dan de baja con ella. 409 `LLM_RESOURCE_IN_USE` si alguna versión tiene una corrida en curso, activa en el curso o asignada a un desafío, o si ya estaba de baja.
       operationId: retireCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]

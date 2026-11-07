@@ -261,9 +261,9 @@ class CourseRubricPackServiceTest {
   }
 
   @Test
-  void retiresOnlyWhenRepositoryConfirmsTheDraftIsUnused() {
+  void aPackInUseIsNotRetired() {
     var repository = mock(CourseRubricPackPort.class);
-    when(repository.retireUnused(courseId, versionId, actor.delegatedUserId())).thenReturn(false);
+    when(repository.retire(courseId, versionId, actor.delegatedUserId())).thenReturn(false);
     var service = service(repository, mock(GoldenSetRubricPackPort.class));
 
     var error = assertThrows(CodedException.class,
@@ -273,13 +273,13 @@ class CourseRubricPackServiceTest {
   }
 
   @Test
-  void retiresAnUnusedDraftWhenRepositoryConfirmsNoLinkedUsage() {
+  void retiresAPackThatIsNotInUse() {
     var repository = mock(CourseRubricPackPort.class);
-    when(repository.retireUnused(courseId, versionId, actor.delegatedUserId())).thenReturn(true);
+    when(repository.retire(courseId, versionId, actor.delegatedUserId())).thenReturn(true);
     var service = service(repository, mock(GoldenSetRubricPackPort.class));
 
     assertDoesNotThrow(() -> service.retire(courseId, versionId, actor));
-    verify(repository).retireUnused(courseId, versionId, actor.delegatedUserId());
+    verify(repository).retire(courseId, versionId, actor.delegatedUserId());
   }
 
   @Test

@@ -120,6 +120,26 @@ class RubricTemplateServiceCoverageTest {
   }
 
   @Test
+  void retiresATemplateThatIsNotInUse() {
+    UUID id = UUID.randomUUID();
+    when(repository.retireTemplate(id, actor.delegatedUserId())).thenReturn(true);
+
+    service.retire(id, actor);
+
+    verify(repository).retireTemplate(id, actor.delegatedUserId());
+  }
+
+  @Test
+  void refusesRetiringATemplateInUse() {
+    UUID id = UUID.randomUUID();
+    when(repository.retireTemplate(id, actor.delegatedUserId())).thenReturn(false);
+
+    assertThatThrownBy(() -> service.retire(id, actor))
+        .satisfies(error -> assertCoded(error, "LLM_RESOURCE_IN_USE", HttpStatus.CONFLICT,
+            Map.of("resourceType", "rubricTemplate")));
+  }
+
+  @Test
   void refusesPublishingNonDraftTemplates() {
     UUID id = UUID.randomUUID();
     when(repository.findTemplate(id)).thenReturn(Optional.of(version("Plantilla", "PUBLISHED")));

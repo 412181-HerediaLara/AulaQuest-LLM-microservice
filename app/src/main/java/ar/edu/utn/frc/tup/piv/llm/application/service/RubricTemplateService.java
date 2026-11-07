@@ -112,6 +112,20 @@ public class RubricTemplateService {
                     RESOURCE_TYPE));
   }
 
+  /** Da de baja una plantilla (y su familia), aunque esté publicada.
+   * @param id versión de la plantilla
+   * @param actor admin que la da de baja
+   * @throws CodedException 409 si la usa el perfil o una corrida en curso */
+  @Transactional
+  public void retire(UUID id, CallerIdentity actor) {
+    if (!rubrics.retireTemplate(id, actor.delegatedUserId())) {
+      throw CatalogCodes.resourceConflict(
+          CatalogCodes.LLM_RESOURCE_IN_USE,
+          "La plantilla está en uso: en el perfil institucional o calibrándose",
+          RESOURCE_TYPE);
+    }
+  }
+
   private void validate(RubricDraftService.RubricInput input) {
     String detail = "La plantilla debe incluir nombre y las cinco dimensiones";
     if (input == null || input.name() == null || input.name().isBlank()) {

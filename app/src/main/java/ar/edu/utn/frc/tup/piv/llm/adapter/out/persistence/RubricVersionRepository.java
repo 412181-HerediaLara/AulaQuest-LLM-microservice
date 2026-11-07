@@ -44,6 +44,12 @@ public class RubricVersionRepository
   private static final String STATE_DRAFT = "DRAFT";
   /** Clase de rúbrica modular/custom. */
   private static final String KIND_MODULAR_CUSTOM = "MODULAR_CUSTOM";
+  /** Corrida {@code r} que impide dar de baja su rúbrica o sus casos: en
+   * curso, activa en el curso o asignada a un desafío. */
+  private static final String RUN_IN_USE = "r.state in ('QUEUED', 'RUNNING')"
+      + " or exists (select 1 from llm.active_calibrations a where a.calibration_run_id = r.id)"
+      + " or exists (select 1 from llm.challenge_calibration_assignments c"
+      + " where c.calibration_run_id = r.id)";
   /** Instrucciones docentes (prompt crudo y prompt detallado aprobado, V172)
    * que la versión siguiente hereda de la publicada: sin copiarlas, el
    * evaluador perdía lo que escribió el docente al crear la nueva versión. */
@@ -131,7 +137,7 @@ where f.course_id = ? and f.scope = 'COURSE' order by v.name, v.version_no desc
         """
 select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision, v.template_origin_version_id
 from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
-where f.scope = 'PLATFORM' and f.course_id is null order by v.name, v.version_no desc
+where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null order by v.name, v.version_no desc
 """,
         (rs, row) ->
             versionRow(
@@ -1067,25 +1073,60 @@ from llm.rubric_version_v2 v where v.id = ?
     return findCoursePack(courseId, nextId);
   }
 
-  /**
-   * Retira lógicamente una familia sólo si su único borrador no tiene usos.
+  /** Da de baja una familia del curso y los casos de prueba preparados solo
+   * para ella. Las versiones, corridas y evaluaciones quedan como estaban.
    * @param courseId curso propietario
    * @param versionId versión perteneciente a la familia
-   * @param actorId docente que solicita el retiro
-   * @return si el retiro lógico se realizó
-   */
-  public boolean retireUnusedCoursePack(UUID courseId, UUID versionId, UUID actorId) {
-    return jdbc.update(
+   * @param actorId docente que la da de baja
+   * @return false si no es del curso, ya estaba de baja o está en uso */
+  public boolean retireCoursePack(UUID courseId, UUID versionId, UUID actorId) {
+    boolean retired = jdbc.update(
         """
         update llm.rubric_families f set deleted_at = now(), deleted_by_user_id = ?
         where f.course_id = ? and f.scope = 'COURSE' and f.deleted_at is null
           and f.id = (select family_id from llm.rubric_version_v2 where id = ?)
-          and not exists (select 1 from llm.rubric_version_v2 v where v.family_id = f.id and v.state <> 'DRAFT')
-          and not exists (select 1 from llm.calibration_runs r join llm.rubric_version_v2 v
-            on v.id = r.rubric_version_id where v.family_id = f.id)
-          and not exists (select 1 from llm.published_evaluations e join llm.rubric_version_v2 v
-            on v.id = e.rubric_version_id where v.family_id = f.id)
-        """, actorId, courseId, versionId) == 1;
+          and not exists (select 1 from llm.rubric_version_v2 v
+            join llm.calibration_runs r on r.rubric_version_id = v.id
+            where v.family_id = f.id and (%s))
+        """.formatted(RUN_IN_USE), actorId, courseId, versionId) == 1;
+    if (retired) {
+      // Casos preparados para esta rúbrica que ninguna rúbrica vigente usa.
+      jdbc.update(
+          """
+          update llm.golden_set_families g set deleted_at = now(), deleted_by_user_id = ?
+          where g.course_id = ? and g.scope = 'COURSE' and g.deleted_at is null
+            and exists (select 1 from llm.golden_set_versions gv join llm.rubric_version_v2 v
+              on v.id = gv.prepared_for_rubric_version_id where gv.family_id = g.id
+              and v.family_id = (select family_id from llm.rubric_version_v2 where id = ?))
+            and not exists (select 1 from llm.golden_set_versions gv join llm.rubric_version_v2 v
+              on v.id = gv.prepared_for_rubric_version_id join llm.rubric_families f on f.id = v.family_id
+              where gv.family_id = g.id and f.deleted_at is null)
+            and not exists (select 1 from llm.golden_set_versions gv join llm.calibration_runs r
+              on r.golden_set_version_id = gv.id where gv.family_id = g.id and (%s))
+          """.formatted(RUN_IN_USE), actorId, courseId, versionId);
+    }
+    return retired;
+  }
+
+  /** Da de baja una plantilla institucional salvo que la use el perfil
+   * institucional o una corrida en curso.
+   * @param versionId versión perteneciente a la familia
+   * @param actorId administrador que la da de baja
+   * @return false si no es plantilla, ya estaba de baja o está en uso */
+  @Override
+  public boolean retireTemplate(UUID versionId, UUID actorId) {
+    return jdbc.update(
+        """
+        update llm.rubric_families f set deleted_at = now(), deleted_by_user_id = ?
+        where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null
+          and f.id = (select family_id from llm.rubric_version_v2 where id = ?)
+          and not exists (select 1 from llm.rubric_version_v2 v
+            join llm.institutional_calibration_profiles p on p.rubric_version_id = v.id
+            where v.family_id = f.id)
+          and not exists (select 1 from llm.rubric_version_v2 v
+            join llm.calibration_runs r on r.rubric_version_id = v.id
+            where v.family_id = f.id and (%s))
+        """.formatted(RUN_IN_USE), actorId, versionId) == 1;
   }
 
   private void replaceCoursePackDimensions(UUID versionId, List<DimensionCustomInput> dimensions) {

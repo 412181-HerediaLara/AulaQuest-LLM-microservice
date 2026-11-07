@@ -439,6 +439,19 @@ class AdminControllersCoverageTest {
   }
 
   @Test
+  void rubricTemplateRetireReturnsNoContent() {
+    var templates = mock(RubricTemplateService.class);
+    var controller = new RubricTemplateController(templates, auth());
+    UUID id = UUID.randomUUID();
+
+    var response = controller.retire(id);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    org.mockito.Mockito.verify(templates)
+        .retire(org.mockito.ArgumentMatchers.eq(id), any(CallerIdentity.class));
+  }
+
+  @Test
   void rubricTemplateUpdateAndPublish() {
     var templates = mock(RubricTemplateService.class);
     var controller = new RubricTemplateController(templates, auth());

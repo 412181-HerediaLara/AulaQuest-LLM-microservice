@@ -40,6 +40,55 @@ class RubricVersionRepositoryCoverageTest {
           + "\"high\":{\"behavior\":\"h\",\"referenceScore\":3,\"example\":\"h\"}}";
 
   @Test
+  void retiringACoursePackAlsoRetiresTheCasesPreparedOnlyForIt() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    UUID course = UUID.randomUUID();
+    UUID version = UUID.randomUUID();
+    UUID actor = UUID.randomUUID();
+    when(jdbc.update(contains("update llm.rubric_families f"), eq(actor), eq(course), eq(version)))
+        .thenReturn(1);
+
+    assertThat(repository.retireCoursePack(course, version, actor)).isTrue();
+
+    var rubricSql = org.mockito.ArgumentCaptor.forClass(String.class);
+    verify(jdbc, times(2)).update(rubricSql.capture(), eq(actor), eq(course), eq(version));
+    assertThat(rubricSql.getAllValues()).anySatisfy(sql -> assertThat(sql)
+        .contains("update llm.rubric_families f")
+        .contains("r.state in ('QUEUED', 'RUNNING')", "llm.active_calibrations",
+            "llm.challenge_calibration_assignments")
+        .doesNotContain("v.state <> 'DRAFT'", "published_evaluations"));
+    assertThat(rubricSql.getAllValues()).anySatisfy(sql -> assertThat(sql)
+        .contains("update llm.golden_set_families g", "prepared_for_rubric_version_id",
+            "f.deleted_at is null"));
+  }
+
+  @Test
+  void aCoursePackInUseIsNotRetiredAndItsCasesStay() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
+
+    assertThat(repository.retireCoursePack(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()))
+        .isFalse();
+
+    verify(jdbc, times(1)).update(anyString(), any(Object[].class));
+  }
+
+  @Test
+  void retiringATemplateIsBlockedByTheInstitutionalProfile() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    UUID version = UUID.randomUUID();
+    UUID actor = UUID.randomUUID();
+    when(jdbc.update(contains("llm.institutional_calibration_profiles"), eq(actor), eq(version)))
+        .thenReturn(1);
+
+    assertThat(repository.retireTemplate(version, actor)).isTrue();
+    assertThat(repository.retireTemplate(UUID.randomUUID(), actor)).isFalse();
+  }
+
+  @Test
   void dimensionsOfDraftListsDimensionDefinitions() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new RubricVersionRepository(jdbc, new ObjectMapper());

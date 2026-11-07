@@ -210,17 +210,17 @@ public class CourseRubricPackService {
   }
 
   /**
-   * Retira lógicamente un pack que no tiene usos.
+   * Da de baja un pack, aunque esté publicado o ya calibrado, con sus casos.
    * @param courseId curso propietario
    * @param versionId versión de la familia a retirar
    * @param actor docente que realiza la acción
    */
   @Transactional
   public void retire(UUID courseId, UUID versionId, CallerIdentity actor) {
-    if (!rubrics.retireUnused(courseId, versionId, actor.delegatedUserId())) {
+    if (!rubrics.retire(courseId, versionId, actor.delegatedUserId())) {
       throw CatalogCodes.resourceConflict(
           CatalogCodes.LLM_RESOURCE_IN_USE,
-          "Sólo se puede retirar un pack en borrador que no tenga usos vinculados",
+          "La rúbrica está en uso: calibrándose, activa en el curso o asignada a un desafío",
           RESOURCE_TYPE);
     }
     recordAudit("rubric_pack.retired", versionId, courseId, actor);
