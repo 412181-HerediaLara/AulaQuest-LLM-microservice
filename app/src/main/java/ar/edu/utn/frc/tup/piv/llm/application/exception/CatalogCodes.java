@@ -174,6 +174,8 @@ public final class CatalogCodes {
   public static final String LLM_RUBRIC_NAME_TAKEN = "LLM_RUBRIC_NAME_TAKEN";
   /** Los criterios son iguales a los de otra rúbrica del curso. */
   public static final String LLM_RUBRIC_DUPLICATE_CONTENT = "LLM_RUBRIC_DUPLICATE_CONTENT";
+  /** La versión nueva repite criterios, niveles y casos de su base. */
+  public static final String LLM_RUBRIC_VERSION_UNCHANGED = "LLM_RUBRIC_VERSION_UNCHANGED";
   /** Se agotó el presupuesto mensual de IA de la plataforma. */
   public static final String LLM_PLATFORM_BUDGET_EXCEEDED = "LLM_PLATFORM_BUDGET_EXCEEDED";
   /** La versión institucional sobre la que se decide ya no es la vigente. */

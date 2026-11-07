@@ -1,0 +1,218 @@
+[
+  {
+    "id": "lx01-es",
+    "set": "practice",
+    "topic": "observability",
+    "language": "es",
+    "statement": "¿Qué es la observabilidad de un sistema y qué señales usa?",
+    "references": [
+      "La observabilidad permite inferir el estado interno de un sistema observando sus salidas. A diferencia del monitoreo tradicional, que solo controla indicadores conocidos, la observabilidad ayuda a investigar problemas nuevos.",
+      "Las tres señales clásicas de la observabilidad son los logs, que registran eventos; las métricas, que miden valores numéricos en el tiempo; y las trazas, que siguen una petición a través de varios servicios."
+    ],
+    "reference_answer": "La observabilidad es la capacidad de entender el estado interno de un sistema a partir de sus salidas externas. Se apoya en tres señales: logs, métricas y trazas distribuidas."
+  },
+  {
+    "id": "lx01-en",
+    "set": "practice",
+    "topic": "observability",
+    "language": "en",
+    "statement": "What is the observability of a system and which signals does it use?",
+    "references": [
+      "Observability lets you infer the internal state of a system by observing its outputs. Unlike traditional monitoring, which only checks known indicators, observability helps investigate new problems.",
+      "The three classic observability signals are logs, which record events; metrics, which measure numeric values over time; and traces, which follow a request across several services."
+    ],
+    "reference_answer": "Observability is the ability to understand the internal state of a system from its external outputs. It relies on three signals: logs, metrics and distributed traces."
+  },
+  {
+    "id": "lx01-pt",
+    "set": "practice",
+    "topic": "observability",
+    "language": "pt",
+    "statement": "O que é a observabilidade de um sistema e quais sinais ela usa?",
+    "references": [
+      "A observabilidade permite inferir o estado interno de um sistema observando suas saídas. Diferente do monitoramento tradicional, que só controla indicadores conhecidos, a observabilidade ajuda a investigar problemas novos.",
+      "Os três sinais clássicos da observabilidade são os logs, que registram eventos; as métricas, que medem valores numéricos ao longo do tempo; e os traces, que seguem uma requisição através de vários serviços."
+    ],
+    "reference_answer": "A observabilidade é a capacidade de entender o estado interno de um sistema a partir de suas saídas externas. Ela se apoia em três sinais: logs, métricas e traces distribuídos."
+  },
+  {
+    "id": "lx02-es",
+    "set": "practice",
+    "topic": "rest-stateless",
+    "language": "es",
+    "statement": "¿Qué significa que una API REST sea sin estado (stateless)?",
+    "references": [
+      "En una arquitectura REST el servidor no conserva el contexto del cliente entre una petición y la siguiente. Cada petición debe incluir toda la información necesaria, como las credenciales o el token.",
+      "Al no depender de la sesión guardada en un servidor, las peticiones pueden repartirse entre varias instancias con un balanceador de carga, lo que facilita escalar horizontalmente."
+    ],
+    "reference_answer": "Significa que el servidor no guarda el estado de la sesión del cliente entre peticiones: cada petición HTTP trae toda la información necesaria para procesarla, por ejemplo el token de autenticación. Así cualquier instancia puede atenderla y el servicio escala horizontalmente."
+  },
+  {
+    "id": "lx02-en",
+    "set": "practice",
+    "topic": "rest-stateless",
+    "language": "en",
+    "statement": "What does it mean for a REST API to be stateless?",
+    "references": [
+      "In a REST architecture the server does not keep the client's context from one request to the next. Each request must include all the necessary information, such as the credentials or the token.",
+      "Since requests do not depend on a session stored on one server, they can be spread across several instances with a load balancer, which makes it easier to scale horizontally."
+    ],
+    "reference_answer": "It means the server does not keep the client's session state between requests: each HTTP request carries all the information needed to process it, for example the authentication token. That way any instance can handle it and the service scales horizontally."
+  },
+  {
+    "id": "lx02-pt",
+    "set": "practice",
+    "topic": "rest-stateless",
+    "language": "pt",
+    "statement": "O que significa uma API REST ser sem estado (stateless)?",
+    "references": [
+      "Em uma arquitetura REST o servidor não conserva o contexto do cliente entre uma requisição e a seguinte. Cada requisição deve incluir toda a informação necessária, como as credenciais ou o token.",
+      "Como as requisições não dependem da sessão guardada em um servidor, elas podem ser distribuídas entre várias instâncias com um balanceador de carga, o que facilita escalar horizontalmente."
+    ],
+    "reference_answer": "Significa que o servidor não guarda o estado da sessão do cliente entre requisições: cada requisição HTTP traz toda a informação necessária para processá-la, por exemplo o token de autenticação. Assim qualquer instância pode atendê-la e o serviço escala horizontalmente."
+  },
+  {
+    "id": "lx03-es",
+    "set": "practice",
+    "topic": "normalization",
+    "language": "es",
+    "statement": "¿Para qué sirve normalizar una base de datos relacional?",
+    "references": [
+      "La normalización organiza las tablas de una base de datos relacional para reducir la redundancia. Un dato repetido en varias filas puede quedar inconsistente cuando se actualiza solo una copia.",
+      "Las formas normales (primera, segunda y tercera) se basan en las dependencias funcionales entre atributos. Cumplirlas evita anomalías de inserción, actualización y borrado."
+    ],
+    "reference_answer": "Normalizar sirve para eliminar la redundancia de datos y evitar anomalías de inserción, actualización y borrado. Se logra dividiendo las tablas según sus dependencias funcionales, siguiendo las formas normales."
+  },
+  {
+    "id": "lx03-en",
+    "set": "practice",
+    "topic": "normalization",
+    "language": "en",
+    "statement": "What is the purpose of normalizing a relational database?",
+    "references": [
+      "Normalization organizes the tables of a relational database to reduce redundancy. A value repeated in several rows can become inconsistent when only one copy is updated.",
+      "The normal forms (first, second and third) are based on the functional dependencies between attributes. Meeting them prevents insertion, update and deletion anomalies."
+    ],
+    "reference_answer": "Normalizing removes data redundancy and prevents insertion, update and deletion anomalies. It is done by splitting tables according to their functional dependencies, following the normal forms."
+  },
+  {
+    "id": "lx03-pt",
+    "set": "practice",
+    "topic": "normalization",
+    "language": "pt",
+    "statement": "Para que serve normalizar um banco de dados relacional?",
+    "references": [
+      "A normalização organiza as tabelas de um banco de dados relacional para reduzir a redundância. Um dado repetido em várias linhas pode ficar inconsistente quando só uma cópia é atualizada.",
+      "As formas normais (primeira, segunda e terceira) se baseiam nas dependências funcionais entre atributos. Cumpri-las evita anomalias de inserção, atualização e exclusão."
+    ],
+    "reference_answer": "Normalizar serve para eliminar a redundância de dados e evitar anomalias de inserção, atualização e exclusão. Isso se consegue dividindo as tabelas segundo suas dependências funcionais, seguindo as formas normais."
+  },
+  {
+    "id": "lx04-es",
+    "set": "practice",
+    "topic": "single-responsibility",
+    "language": "es",
+    "statement": "Explicá el principio de responsabilidad única (SRP) de SOLID.",
+    "references": [
+      "El principio de responsabilidad única, la S de SOLID, establece que cada clase o módulo debe tener una única razón para cambiar.",
+      "Una clase que valida datos, los guarda en la base y además envía correos tiene varias responsabilidades. Separarlas en clases distintas aumenta la cohesión y reduce el acoplamiento."
+    ],
+    "reference_answer": "Una clase debe tener una sola responsabilidad, es decir, una sola razón para cambiar. Si una clase mezcla varias responsabilidades, un cambio en una puede romper la otra; separarlas mejora la cohesión y facilita el mantenimiento."
+  },
+  {
+    "id": "lx04-en",
+    "set": "practice",
+    "topic": "single-responsibility",
+    "language": "en",
+    "statement": "Explain the single responsibility principle (SRP) of SOLID.",
+    "references": [
+      "The single responsibility principle, the S in SOLID, states that each class or module should have only one reason to change.",
+      "A class that validates data, saves it to the database and also sends emails has several responsibilities. Splitting them into different classes increases cohesion and reduces coupling."
+    ],
+    "reference_answer": "A class should have a single responsibility, that is, only one reason to change. If a class mixes several responsibilities, a change in one can break the other; separating them improves cohesion and makes maintenance easier."
+  },
+  {
+    "id": "lx04-pt",
+    "set": "practice",
+    "topic": "single-responsibility",
+    "language": "pt",
+    "statement": "Explique o princípio da responsabilidade única (SRP) do SOLID.",
+    "references": [
+      "O princípio da responsabilidade única, o S do SOLID, estabelece que cada classe ou módulo deve ter um único motivo para mudar.",
+      "Uma classe que valida dados, os salva no banco e ainda envia e-mails tem várias responsabilidades. Separá-las em classes diferentes aumenta a coesão e reduz o acoplamento."
+    ],
+    "reference_answer": "Uma classe deve ter uma única responsabilidade, ou seja, um único motivo para mudar. Se uma classe mistura várias responsabilidades, uma mudança em uma pode quebrar a outra; separá-las melhora a coesão e facilita a manutenção."
+  },
+  {
+    "id": "lx05-es",
+    "set": "exam",
+    "topic": "database-index",
+    "language": "es",
+    "statement": "¿Qué ventaja y qué costo tiene crear un índice en una tabla?",
+    "references": [
+      "Un índice es una estructura auxiliar, normalmente un árbol B, que permite encontrar filas sin recorrer toda la tabla. Mejora las consultas con filtros y ordenamientos.",
+      "Cada índice ocupa espacio en disco y debe mantenerse: cada inserción, actualización o borrado modifica también el índice, lo que hace más lentas las escrituras."
+    ],
+    "reference_answer": "Un índice acelera las consultas de búsqueda y ordenamiento porque evita recorrer toda la tabla. El costo es que ocupa espacio adicional y hace más lentas las inserciones y actualizaciones, porque el índice también se tiene que actualizar."
+  },
+  {
+    "id": "lx05-en",
+    "set": "exam",
+    "topic": "database-index",
+    "language": "en",
+    "statement": "What is the advantage and the cost of creating an index on a table?",
+    "references": [
+      "An index is an auxiliary structure, usually a B tree, that finds rows without scanning the whole table. It improves queries with filters and sorting.",
+      "Each index takes disk space and must be maintained: every insert, update or delete also changes the index, which makes writes slower."
+    ],
+    "reference_answer": "An index speeds up search and sorting queries because it avoids scanning the whole table. The cost is that it takes extra space and makes inserts and updates slower, because the index also has to be updated."
+  },
+  {
+    "id": "lx05-pt",
+    "set": "exam",
+    "topic": "database-index",
+    "language": "pt",
+    "statement": "Qual é a vantagem e qual é o custo de criar um índice em uma tabela?",
+    "references": [
+      "Um índice é uma estrutura auxiliar, normalmente uma árvore B, que permite encontrar linhas sem percorrer a tabela inteira. Melhora as consultas com filtros e ordenações.",
+      "Cada índice ocupa espaço em disco e deve ser mantido: cada inserção, atualização ou exclusão modifica também o índice, o que deixa as escritas mais lentas."
+    ],
+    "reference_answer": "Um índice acelera as consultas de busca e ordenação porque evita percorrer a tabela inteira. O custo é que ocupa espaço adicional e deixa mais lentas as inserções e atualizações, porque o índice também precisa ser atualizado."
+  },
+  {
+    "id": "lx06-es",
+    "set": "exam",
+    "topic": "unit-testing",
+    "language": "es",
+    "statement": "¿Qué es una prueba unitaria y por qué conviene usar dobles de prueba (mocks)?",
+    "references": [
+      "Las pruebas unitarias verifican el comportamiento de una unidad de código aislada. Son rápidas y permiten detectar regresiones cada vez que se modifica el código.",
+      "Un doble de prueba, como un mock o un stub, reemplaza una dependencia real (base de datos, red, servicio externo). Así la prueba es determinística y no falla por causas ajenas a la unidad."
+    ],
+    "reference_answer": "Una prueba unitaria verifica una unidad pequeña de código, como un método o una clase, de forma aislada y rápida. Los mocks reemplazan las dependencias externas, como la base de datos o un servicio remoto, para que la prueba no dependa de ellas y sea determinística."
+  },
+  {
+    "id": "lx06-en",
+    "set": "exam",
+    "topic": "unit-testing",
+    "language": "en",
+    "statement": "What is a unit test and why is it useful to use test doubles (mocks)?",
+    "references": [
+      "Unit tests check the behavior of an isolated unit of code. They are fast and catch regressions every time the code is changed.",
+      "A test double, such as a mock or a stub, replaces a real dependency (database, network, external service). That way the test is deterministic and does not fail for reasons outside the unit."
+    ],
+    "reference_answer": "A unit test checks a small unit of code, such as a method or a class, in isolation and quickly. Mocks replace external dependencies, such as the database or a remote service, so the test does not depend on them and is deterministic."
+  },
+  {
+    "id": "lx06-pt",
+    "set": "exam",
+    "topic": "unit-testing",
+    "language": "pt",
+    "statement": "O que é um teste unitário e por que convém usar dublês de teste (mocks)?",
+    "references": [
+      "Os testes unitários verificam o comportamento de uma unidade de código isolada. São rápidos e permitem detectar regressões cada vez que o código é modificado.",
+      "Um dublê de teste, como um mock ou um stub, substitui uma dependência real (banco de dados, rede, serviço externo). Assim o teste é determinístico e não falha por causas alheias à unidade."
+    ],
+    "reference_answer": "Um teste unitário verifica uma unidade pequena de código, como um método ou uma classe, de forma isolada e rápida. Os mocks substituem as dependências externas, como o banco de dados ou um serviço remoto, para que o teste não dependa delas e seja determinístico."
+  }
+]

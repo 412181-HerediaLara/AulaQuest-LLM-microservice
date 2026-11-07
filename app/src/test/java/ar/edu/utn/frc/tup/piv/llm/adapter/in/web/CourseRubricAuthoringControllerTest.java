@@ -4,6 +4,7 @@ import static ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFix
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -87,7 +88,7 @@ class CourseRubricAuthoringControllerTest {
     assertThatThrownBy(() -> controller.externalValidation(COURSE,
         new RubricAuthoringDtos.ExternalValidationRequest(DIMS, "{}"))).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)))
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null, null)))
         .isInstanceOf(CodedException.class);
     verifyNoInteractions(confirmation, permissions);
   }
@@ -111,12 +112,25 @@ class CourseRubricAuthoringControllerTest {
   }
 
   @Test
+  void thePickedModelTravelsToTheConfirmation() {
+    UUID model = UUID.randomUUID();
+    when(confirmation.confirm(any(), any(), any())).thenReturn(new RubricBundleConfirmationService.Confirmed(
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "QUEUED"));
+
+    controller.confirm(COURSE, KEY, "req-1", "00-abc-01",
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null, model));
+
+    verify(confirmation).confirm(any(RubricBundleConfirmationService.Confirmation.class), eq(model),
+        any(CallerIdentity.class));
+  }
+
+  @Test
   void confirmsWithTraceAndReturns201() {
-    when(confirmation.confirm(any(), any())).thenReturn(new RubricBundleConfirmationService.Confirmed(
+    when(confirmation.confirm(any(), any(), any())).thenReturn(new RubricBundleConfirmationService.Confirmed(
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "QUEUED"));
 
     var response = controller.confirm(COURSE, KEY, "req-1", "00-abc-01",
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null));
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null, null));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     assertThat(response.getBody().state()).isEqualTo("QUEUED");
@@ -124,7 +138,7 @@ class CourseRubricAuthoringControllerTest {
         .toString());
     var actor = ArgumentCaptor.forClass(CallerIdentity.class);
     var request = ArgumentCaptor.forClass(RubricBundleConfirmationService.Confirmation.class);
-    verify(confirmation).confirm(request.capture(), actor.capture());
+    verify(confirmation).confirm(request.capture(), eq((java.util.UUID) null), actor.capture());
     assertThat(actor.getValue().requestId()).isEqualTo("req-1");
     assertThat(actor.getValue().traceparent()).isEqualTo("00-abc-01");
     assertThat(request.getValue().idempotencyKey()).isEqualTo(KEY);
@@ -134,35 +148,35 @@ class CourseRubricAuthoringControllerTest {
   @Test
   void confirmingNeedsAnIdempotencyKeyAndTheOtherWriteCodes() {
     assertUnprocessable(() -> controller.confirm(COURSE, null, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)));
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null, null)));
     doThrow(new PermissionDeniedException()).when(permissions).requireRubricAndGoldenSetWrite();
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)))
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null, null)))
         .isInstanceOf(PermissionDeniedException.class);
     verifyNoInteractions(confirmation);
   }
 
   @Test
   void aBlockedTeacherCannotConfirmAnAssistedBundleButCanConfirmAnExternalOne() {
-    when(confirmation.confirm(any(), any())).thenThrow(new AuthoringBlockedException(java.time.Instant.now(), 60))
+    when(confirmation.confirm(any(), any(), any())).thenThrow(new AuthoringBlockedException(java.time.Instant.now(), 60))
         .thenReturn(new RubricBundleConfirmationService.Confirmed(
             UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "QUEUED"));
 
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)))
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null, null)))
         .isInstanceOf(AuthoringBlockedException.class);
     assertThat(controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("EXTERNAL_AI", "n", "p", bundle(3), null)).getStatusCode())
+        new RubricAuthoringDtos.ConfirmationRequest("EXTERNAL_AI", "n", "p", bundle(3), null, null)).getStatusCode())
         .isEqualTo(HttpStatus.CREATED);
   }
 
   @Test
   void anInvalidBundleBecomes422WithAnErrorPerPath() {
-    when(confirmation.confirm(any(), any())).thenThrow(new InvalidRubricBundleException(
+    when(confirmation.confirm(any(), any(), any())).thenThrow(new InvalidRubricBundleException(
         InvalidRubricBundleException.SCHEMA_UNSUPPORTED, List.of(new BundleViolation("schema_version", "X", "m"))));
 
     assertThatThrownBy(() -> controller.confirm(COURSE, KEY, "r", null,
-        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null)))
+        new RubricAuthoringDtos.ConfirmationRequest("AI_ASSISTED", "n", "p", bundle(3), null, null)))
         .isInstanceOfSatisfying(CodedException.class, e -> {
           assertThat(e.code()).isEqualTo("RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED");
           assertThat(e.errors()).singleElement().satisfies(err -> assertThat(err).containsEntry("field",

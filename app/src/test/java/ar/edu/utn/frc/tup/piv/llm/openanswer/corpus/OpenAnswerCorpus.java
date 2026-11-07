@@ -155,7 +155,10 @@ final class OpenAnswerCorpus {
     return model.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9.-]+", "-") + ".jsonl";
   }
 
-  private static <T> List<T> lines(Path file, Class<T> type) {
+  /** @param file archivo JSONL
+   * @param type tipo de cada línea
+   * @return una entrada por línea no vacía; también lo usa el acervo léxico */
+  static <T> List<T> lines(Path file, Class<T> type) {
     try {
       List<T> items = new ArrayList<>();
       for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {

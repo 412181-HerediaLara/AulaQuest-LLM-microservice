@@ -17,12 +17,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
@@ -41,11 +43,12 @@ class GoldenCasesAuthoringServiceTest {
       + "con conversaciones breves entre el alumno y el tutor.";
 
   private final CourseRubricPackService packs = mock(CourseRubricPackService.class);
+  private final InstitutionalRubricPort templates = mock(InstitutionalRubricPort.class);
   private final EvaluatorAuthoringService authoring = mock(EvaluatorAuthoringService.class);
   private final AuthoringJobStore store = mock(AuthoringJobStore.class);
   private final RubricAuthoringProperties limits = new RubricAuthoringProperties();
-  private final GoldenCasesAuthoringService service = new GoldenCasesAuthoringService(packs,
-      new ExternalGoldenCasesService(MAPPER, limits), authoring, store, limits, MAPPER);
+  private final GoldenCasesAuthoringService service = new GoldenCasesAuthoringService(
+      new GoldenCasesPackSource(packs, templates), new ExternalGoldenCasesService(MAPPER, limits), authoring, store, limits, MAPPER);
 
   private static CourseRubricPackService.PackVersion pack(String state) {
     return new CourseRubricPackService.PackVersion(PACK, UUID.randomUUID(), 1, "R", state, 1,
@@ -205,6 +208,66 @@ class GoldenCasesAuthoringServiceTest {
     assertThat(service.findProposal(COURSE, PACK, queued.id(), ACTOR).orElseThrow().bundle()).isNull();
     assertThat(service.findProposal(COURSE, PACK, foreign.id(), ACTOR)).isEmpty();
     assertThat(service.findProposal(COURSE, PACK, UUID.randomUUID(), ACTOR)).isEmpty();
+  }
+
+  private static final UUID PLATFORM = PlatformAuthoringScope.ID;
+
+  private void template() {
+    when(templates.publishedDimensions(PACK)).thenReturn(Optional.of(List.of(
+        dimension("autonomia", "Autonomía", "a", 60), dimension("claridad", "Claridad", "c", 40))));
+  }
+
+  @Test
+  void withThePlatformScopeTheRubricIsTheInstitutionalTemplateAndNoCourseIsTouched() {
+    template();
+
+    var preview = service.promptPreview(PLATFORM, PACK, null);
+    var keys = service.externalTemplate(PLATFORM, PACK, PROMPT, 3);
+
+    assertThat(preview.userPrompt()).contains("Autonomía (clave autonomia, peso 60 %)");
+    assertThat(keys.instructionsText()).contains("autonomia, claridad");
+    verifyNoInteractions(packs);
+  }
+
+  @Test
+  void anInstitutionalTemplateThatIsNotPublishedOrNotInstitutionalIs409() {
+    when(templates.publishedDimensions(PACK)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.promptPreview(PLATFORM, PACK, null)).isInstanceOfSatisfying(CodedException.class,
+        e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED));
+    assertThatThrownBy(() -> service.requestProposal(
+        new GoldenCasesAuthoringService.ProposalRequest(PLATFORM, PACK, PROMPT, null, 3, null), ACTOR))
+        .isInstanceOf(CodedException.class);
+    verify(authoring, never()).submit(any(), any());
+  }
+
+  @Test
+  void aPlatformProposalIsOwnedByThePlatformScopeAndDoesNotNeedACourse() {
+    template();
+    var queued = new AuthoringJob(UUID.randomUUID(), new AuthoringJob.Owner(PLATFORM, USER),
+        AuthoringJobKind.GOLDEN_SET_PROPOSAL, AuthoringJobStatus.QUEUED, 1, new AuthoringJob.Payload(null, null, null));
+    when(authoring.submit(any(), eq(ACTOR))).thenReturn(queued);
+
+    service.requestProposal(new GoldenCasesAuthoringService.ProposalRequest(PLATFORM, PACK, PROMPT, null, 3, null),
+        ACTOR);
+
+    var submitted = ArgumentCaptor.forClass(EvaluatorAuthoringService.Submission.class);
+    verify(store).lockOwner(new AuthoringJob.Owner(PLATFORM, USER));
+    verify(authoring).submit(submitted.capture(), eq(ACTOR));
+    assertThat(submitted.getValue().courseCohortId()).isEqualTo(PLATFORM);
+    assertThat(((GoldenSetProposalInput) submitted.getValue().input()).rubricVersionId()).isEqualTo(PACK);
+    verifyNoInteractions(packs);
+  }
+
+  @Test
+  void aKeyThatAlreadyLeftAProposalOfThePersonIsAReplay() {
+    UUID key = UUID.randomUUID();
+    when(store.existsByKey(new AuthoringJob.Owner(PLATFORM, USER), AuthoringJobKind.GOLDEN_SET_PROPOSAL, key))
+        .thenReturn(true);
+
+    assertThat(service.isReplay(PLATFORM, key, ACTOR)).isTrue();
+    assertThat(service.isReplay(PLATFORM, UUID.randomUUID(), ACTOR)).isFalse();
+    assertThat(service.isReplay(PLATFORM, null, ACTOR)).isFalse();
   }
 
   @Test
