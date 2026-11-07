@@ -82,7 +82,7 @@ public class CourseGoldenSetConfirmationController {
         headers.getHeader("traceparent"), actor.user());
     try {
       var done = confirmation.confirm(new GoldenSetConfirmationService.Confirmation(courseId, versionId,
-          request.origin(), request.name(), request.goldenCases(), idempotencyKey), traced);
+          request.origin(), request.name(), request.goldenCases(), idempotencyKey), request.deploymentId(), traced);
       String run = "/api/llm/courses/" + courseId + "/calibration-runs/" + done.calibrationRunId();
       return ResponseEntity.created(URI.create(run)).body(new GoldenSetConfirmationResponse(
           done.goldenSetVersionId(), done.calibrationRunId(), done.state(), Map.of("calibration_run", run)));

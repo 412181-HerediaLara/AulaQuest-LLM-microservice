@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.ExternalBundleService.ExternalTemplate;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.ExternalBundleService.ExternalValidation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
@@ -34,8 +33,8 @@ public class GoldenCasesAuthoringService {
   /** Trabajo de la propuesta: el del golden set asistido. */
   private static final AuthoringJobKind KIND = AuthoringJobKind.GOLDEN_SET_PROPOSAL;
 
-  /** Packs de rúbrica del curso. */
-  private final CourseRubricPackService packs;
+  /** Rúbrica publicada del curso o de la plantilla institucional. */
+  private final GoldenCasesPackSource packs;
   /** IA externa solo de casos. */
   private final ExternalGoldenCasesService external;
   /** Encolado con idempotencia y guarda de IA del curso. */
@@ -53,7 +52,7 @@ public class GoldenCasesAuthoringService {
    * @param storeParam trabajos del asistente
    * @param limitsParam límites del armado
    * @param mapperParam lector JSON */
-  public GoldenCasesAuthoringService(CourseRubricPackService packsParam, ExternalGoldenCasesService externalParam,
+  public GoldenCasesAuthoringService(GoldenCasesPackSource packsParam, ExternalGoldenCasesService externalParam,
       EvaluatorAuthoringService authoringParam, AuthoringJobStore storeParam, RubricAuthoringProperties limitsParam,
       ObjectMapper mapperParam) {
     this.packs = packsParam;
@@ -69,7 +68,7 @@ public class GoldenCasesAuthoringService {
    * @param caseCount casos a pedir, o {@code null} para el configurado
    * @return el prompt por defecto, con la rúbrica cargada */
   public Preview promptPreview(UUID courseId, UUID versionId, Integer caseCount) {
-    var pack = GoldenCasesPack.published(packs, courseId, versionId);
+    var pack = packs.published(courseId, versionId);
     int cases = caseCount(caseCount);
     return new Preview(checked(() -> GoldenCasesPromptBuilder.build(pack.dimensions(), cases)),
         GoldenCasesPromptBuilder.TEMPLATE_VERSION, cases);
@@ -81,7 +80,7 @@ public class GoldenCasesAuthoringService {
    * @param caseCount casos a pedir, o {@code null} para el configurado
    * @return instrucciones y plantilla JSON solo de casos */
   public ExternalTemplate externalTemplate(UUID courseId, UUID versionId, String userPrompt, Integer caseCount) {
-    var pack = GoldenCasesPack.published(packs, courseId, versionId);
+    var pack = packs.published(courseId, versionId);
     int cases = caseCount(caseCount);
     return checked(() -> external.template(pack.keys(), userPrompt, cases));
   }
@@ -91,7 +90,7 @@ public class GoldenCasesAuthoringService {
    * @param pastedText lo que devolvió la IA externa
    * @return si es válido, sus errores con ruta y los casos normalizados */
   public ExternalValidation externalValidation(UUID courseId, UUID versionId, String pastedText) {
-    return external.validate(pastedText, GoldenCasesPack.published(packs, courseId, versionId).keys());
+    return external.validate(pastedText, packs.published(courseId, versionId).keys());
   }
 
   /** Encola la propuesta con la IA de la plataforma: la guarda de IA del curso
@@ -101,7 +100,7 @@ public class GoldenCasesAuthoringService {
    * @return el trabajo encolado */
   @Transactional
   public AuthoringJob requestProposal(ProposalRequest request, CallerIdentity actor) {
-    var pack = GoldenCasesPack.published(packs, request.courseId(), request.versionId());
+    var pack = packs.published(request.courseId(), request.versionId());
     String prompt = checked(() -> UserPromptBuilder.accepted(request.userPrompt()));
     requireEnoughText(prompt);
     var input = proposalInput(pack, prompt, request);
@@ -120,11 +119,20 @@ public class GoldenCasesAuthoringService {
    * @param actor docente
    * @return la propuesta, solo si es de esa persona; con los casos al terminar */
   public Optional<Proposal> findProposal(UUID courseId, UUID versionId, UUID proposalId, CallerIdentity actor) {
-    List<String> keys = GoldenCasesPack.published(packs, courseId, versionId).keys();
+    List<String> keys = packs.published(courseId, versionId).keys();
     return authoring.find(courseId, KIND, proposalId)
         .filter(job -> job.owner().requestedBy() != null && job.owner().requestedBy().equals(actor.delegatedUserId()))
         .filter(job -> boundTo(job, versionId))
         .map(job -> new Proposal(job, bundleOf(job), keys));
+  }
+
+  /** @param courseId curso o alcance de plataforma
+   * @param key clave del pedido, o {@code null}
+   * @param actor quien pide
+   * @return si esa clave ya dejó una propuesta de esta persona: repetirla no gasta */
+  @Transactional(readOnly = true)
+  public boolean isReplay(UUID courseId, UUID key, CallerIdentity actor) {
+    return key != null && store.existsByKey(new AuthoringJob.Owner(courseId, actor.delegatedUserId()), KIND, key);
   }
 
   // Un pedido se ve solo bajo su rúbrica: la entrada vive mientras corre y
