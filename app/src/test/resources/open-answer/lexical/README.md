@@ -42,9 +42,10 @@ respuestas reales: sirve para **comparar** versiones del léxico, no para afirma
 
 ## Cómo se mide
 
-`LexicalCorpusReport` arma los términos **igual que producción** (`OpenAnswerCorrectionService` con
-`statement-terms-first: true`): respuesta modelo, enunciado y material, con los umbrales de `application.yml`.
-Si el corrector cambia cómo arma los términos, el informe tiene que cambiar igual.
+`LexicalCorpusReport` arma los términos **igual que producción**: las mismas `KeyTermsRules` que
+`OpenAnswerCorrectionService` y los mismos umbrales. `LexicalCorpusReportTest` controla que los valores por
+defecto de `llm.open-answer.*` en `application.yml` coincidan con los del informe: si el corrector cambia cómo
+arma los términos, el informe tiene que cambiar igual.
 
 | Métrica | Qué es |
 |---|---|

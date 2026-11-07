@@ -80,6 +80,12 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
     return UUID.fromString(created.path("rubric_version_id").asText());
   }
 
+  private static String changed(String name, UUID base) {
+    ObjectNode bundle = BundleFixtures.bundle(3);
+    ((ObjectNode) bundle.path("dimensions").get(0).path("levels").path("low")).put("behavior", "Cambiado");
+    return manual(name, base, bundle);
+  }
+
   private static String manual(String name, UUID base, ObjectNode bundle) {
     ObjectNode body = BundleFixtures.MAPPER.createObjectNode().put("origin", "MANUAL");
     if (name != null) {
@@ -129,13 +135,13 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aBaseVersionSavesTheNextVersionOfItsFamilyEvenUnchanged() throws Exception {
+  void aBaseVersionSavesTheNextVersionOfItsFamilyAndRejectsAnUnchangedOne() throws Exception {
     UUID course = UUID.randomUUID();
     var first = body(confirm(course, manual("Familia", null, BundleFixtures.bundle(3)))
         .andExpect(status().isCreated()));
     UUID base = UUID.fromString(first.path("rubric_version_id").asText());
 
-    var next = body(confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    var next = body(confirm(course, changed(null, base)).andExpect(status().isCreated()));
 
     UUID rubric = UUID.fromString(next.path("rubric_version_id").asText());
     assertThat(jdbc.queryForMap("select v.version_no, v.state::text as state, v.based_on_version_id, f.name"
@@ -147,9 +153,10 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
         UUID.fromString(next.path("golden_set_version_id").asText()))).isEqualTo("Familia · v2");
     assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
 
-    confirm(course, manual("Otro nombre", base, BundleFixtures.bundle(3))).andExpect(status().isUnprocessableEntity());
+    confirm(course, changed("Otro nombre", base)).andExpect(status().isUnprocessableEntity());
     confirm(course, manual(null, UUID.randomUUID(), BundleFixtures.bundle(3))).andExpect(status().isNotFound());
     confirm(UUID.randomUUID(), manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isNotFound());
+    confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isConflict());
   }
 
   @Test
@@ -258,7 +265,7 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
         base)).isNotNull();
 
-    var next = body(confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    var next = body(confirm(course, changed(null, base)).andExpect(status().isCreated()));
 
     assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
         UUID.fromString(next.path("rubric_version_id").asText()))).isNull();
@@ -271,7 +278,7 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
     UUID family = jdbc.queryForObject("select family_id from llm.rubric_version_v2 where id = ?", UUID.class, base);
     jdbc.update("update llm.rubric_families set name = 'Renombrada' where id = ?", family);
 
-    var next = body(confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    var next = body(confirm(course, changed(null, base)).andExpect(status().isCreated()));
 
     assertThat(jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, family))
         .isEqualTo("Renombrada");

@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-06 | [g03-lexico-terminos-clave](2026-11-06-g03-lexico-terminos-clave.md) | Corrector sin IA: con respuesta modelo el material no suma términos y las palabras del enunciado no cuentan (`llm.open-answer.key-terms.*`, reversible por configuración). `corrector_version` pasa a `open-answer-no-ai-v2`. En el acervo léxico el acuerdo sube de 21–27 % a 31–37 %, sin incorrectas sugeridas como correctas |
 | 2026-11-06 | [g03-acervo-medicion-lexico](2026-11-06-g03-acervo-medicion-lexico.md) | Acervo sintético para medir el corrector sin IA: 6 temas en español, inglés y portugués, 10 tipos de respuesta (180 casos), con y sin respuesta modelo, términos armados como en producción y una línea de base que CI no deja empeorar. Hoy acierta entre 21 % y 27 %. Solo tests y recursos |
 | 2026-11-05 | [agente-chat-alumno](2026-11-05-agente-chat-alumno.md) | El @agente deja el canal y los foros (menciones apagadas por defecto) y pasa a un chat 1 a 1 por alumno y curso que responde solo con el material que el alumno tiene disponible (visibilidad, fechas y grupos; prerrequisitos cerrados), con sus unidades, la key del sistema, cupo diario y créditos; OpenAPI 4.51.0 y V212. |
 | 2026-11-04 | [pr402-revision](2026-11-04-pr402-revision.md) | Tooling de precios solo offline, preflight que conserva imports Spring y gate completo del código corregido con evidencia explícita; sin activación compartida. |

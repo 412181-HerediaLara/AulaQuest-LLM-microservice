@@ -29,6 +29,10 @@ public interface InstitutionalRubricPort {
   Optional<List<String>> publishedKeys(UUID versionId);
 
   /** @param versionId versión a buscar
+   * @return las dimensiones completas de una plantilla institucional publicada */
+  Optional<List<DimensionCustomInput>> publishedDimensions(UUID versionId);
+
+  /** @param versionId versión a buscar
    * @return el nombre de la familia de una plantilla institucional publicada */
   Optional<String> publishedName(UUID versionId);
 

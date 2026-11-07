@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageTolerance;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Case;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Kind;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Language;
@@ -27,6 +28,11 @@ final class LexicalCorpusReport {
 
   /** Términos que aporta el material, {@code llm.open-answer.max-fragment-terms}. */
   static final int MAX_FRAGMENT_TERMS = OpenAnswerCorpusReport.MAX_FRAGMENT_TERMS;
+
+  /** Reglas de los términos clave de producción, las de {@code llm.open-answer.*}: con respuesta
+   * modelo el material no suma y el enunciado no cuenta (registro 2026-11-06).
+   * {@code LexicalCorpusReportTest} controla que coincidan con {@code application.yml}. */
+  static final KeyTermsRules RULES = new KeyTermsRules(MAX_FRAGMENT_TERMS, 0, true, true);
 
   private LexicalCorpusReport() { }
 
@@ -93,8 +99,17 @@ final class LexicalCorpusReport {
    * @param scenario con o sin respuesta modelo
    * @return la sugerencia */
   static Suggested suggest(Question question, String answer, Scenario scenario) {
+    return suggest(question, answer, scenario, RULES);
+  }
+
+  /** @param question pregunta
+   * @param answer respuesta del alumno
+   * @param scenario con o sin respuesta modelo
+   * @param rules reglas de los términos clave, para comparar una variante con producción
+   * @return la sugerencia */
+  static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules) {
     String reference = scenario == Scenario.WITH_REFERENCE ? question.referenceAnswer() : null;
-    List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), MAX_FRAGMENT_TERMS);
+    List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), rules);
     CorrectionVerdict verdict = CoverageCorrector.correct(answer, terms, TOLERANCE);
     return switch (verdict.reason()) {
       case FULL_COVERAGE -> Suggested.CORRECT;
