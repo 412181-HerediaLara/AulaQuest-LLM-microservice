@@ -1072,6 +1072,35 @@ class EconomicLedgerIT {
   }
 
   @Test
+  void providerCostHttpRejectionWithoutUsageKeepsTheReservation() {
+    var command = costRequest(UUID.randomUUID(), BigDecimal.ONE);
+    var admission = first.begin(command);
+    var physical = costAttempt(UUID.randomUUID(), 1);
+    assertTrue(first.authorize(admission.claim(), physical, BigDecimal.ONE));
+    first.record(physical.attempt().id(), evidence(PhysicalEvidence.Outcome.FAILED, TokenUsage.unknown()));
+    first.finish(admission.claim());
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(BigDecimal.ONE));
+    assertEquals(0, first.balance(account).settledUsd().signum());
+    assertEquals("EXPOSED", state(physical.operation().id()));
+    assertNull(first.begin(command).claim());
+    assertFalse(first.authorize(admission.claim(), physical, BigDecimal.ONE));
+  }
+
+  @Test
+  void providerCostSuccessfulResponseWithoutUsageKeepsTheReservation() {
+    var command = costRequest(UUID.randomUUID(), BigDecimal.ONE);
+    var admission = first.begin(command);
+    var physical = costAttempt(UUID.randomUUID(), 1);
+    assertTrue(first.authorize(admission.claim(), physical, BigDecimal.ONE));
+    first.record(physical.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID, TokenUsage.unknown()));
+    first.finish(admission.claim());
+    assertEquals(0, first.balance(account).reservedUsd().compareTo(BigDecimal.ONE));
+    assertEquals(0, first.balance(account).settledUsd().signum());
+    assertEquals("EXPOSED", state(physical.operation().id()));
+    assertNull(first.begin(command).claim());
+  }
+
+  @Test
   void providerCostRefinementAppliesDeltaAndKeepsSubCentPrecision() {
     var admission = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ONE));
     var physical = costAttempt(UUID.randomUUID(), 1);

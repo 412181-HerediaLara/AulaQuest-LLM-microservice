@@ -36,6 +36,12 @@ public final class ProviderCostQuotes {
   private static final BigDecimal THOUSAND = BigDecimal.valueOf(1000);
   /** Una revisión autorizada por deployment. */
   private static final int EXPECTED_BINDINGS = 1;
+  /** Ventana total publicada para los dos modelos GPT-OSS admitidos por Groq. */
+  private static final int GROQ_GPT_OSS_CONTEXT = 131072;
+  /** Base de cotización por ventana de contexto del modelo. */
+  private static final String MODEL_CONTEXT = "MODEL_CONTEXT";
+  /** Única base oficial que respalda la cota por contexto. */
+  private static final String GROQ_BASE_URL = "https://api.groq.com/openai/v1";
   /** Bindings de activación, vacíos por defecto. */
   private final IndividualBudgetSettings settings;
   /** Catálogo vigente, con origen inmutable. */
@@ -202,6 +208,13 @@ public final class ProviderCostQuotes {
     return maximum(binding, price);
   }
 
+  /** Solo después de quote: el modo exige uso reportado para liberar la reserva.
+   * @param target destino cotizado
+   * @return si el binding usa la ventana del modelo */
+  boolean modelContextBound(Target target) {
+    return MODEL_CONTEXT.equals(binding(target.deploymentId()).tokenBound());
+  }
+
   /** Revalida destino y credencial; no relaja la tarifa de un proveedor externo.
    * @param target destino resuelto antes de entrar al adaptador
    * @return cómputo local acreditado */
@@ -230,6 +243,15 @@ public final class ProviderCostQuotes {
         || !target.provider().equals(credential.providerKey())
         || !binding.configurationSha256().equals(configurationFingerprint(credential.configuration()))) {
       throw unpriced();
+    }
+    if (MODEL_CONTEXT.equals(binding.tokenBound())) {
+      var model = deployments.byId(target.deploymentId()).orElseThrow(ProviderCostQuotes::unpriced);
+      if (!GROQ_BASE_URL.equals(credential.configuration().get("baseUrl"))
+          || !target.provider().equals(model.provider()) || !target.model().equals(model.modelId())
+          || !("openai/gpt-oss-120b".equals(target.model()) || "openai/gpt-oss-20b".equals(target.model()))
+          || binding.maxInputTokens() != GROQ_GPT_OSS_CONTEXT) {
+        throw unpriced();
+      }
     }
     return binding;
   }

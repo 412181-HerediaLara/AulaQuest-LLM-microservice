@@ -132,7 +132,7 @@ public record IndividualBudgetSettings(@DefaultValue("OFF") Mode mode, BigDecima
     public int maxOutputTokens() {
       return limits.maxOutputTokens();
     }
-    /** @return familia de tokenizer certificada */
+    /** @return base certificada de la cota */
     public String tokenBound() {
       return limits.tokenBound();
     }
@@ -140,11 +140,12 @@ public record IndividualBudgetSettings(@DefaultValue("OFF") Mode mode, BigDecima
 
   /** @param maxInputTokens cota certificada de entrada
    * @param maxOutputTokens máximo de salida
-   * @param tokenBound familia de tokenizer verificada */
+   * @param tokenBound base verificada de la cota */
   public record TokenLimits(int maxInputTokens, int maxOutputTokens, String tokenBound) {
     /** No confunde estimación por caracteres y cota de tokens. */
     public TokenLimits {
-      if (maxInputTokens < 1 || maxOutputTokens < 0 || !"BYTE_BPE".equals(tokenBound)) {
+      if (maxInputTokens < 1 || maxOutputTokens < 0
+          || !("BYTE_BPE".equals(tokenBound) || "MODEL_CONTEXT".equals(tokenBound))) {
         throw new IllegalArgumentException("Cotas de precio/destino inválidas");
       }
     }

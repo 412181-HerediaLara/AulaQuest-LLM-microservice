@@ -168,6 +168,42 @@ class GatewayPhysicalAccountingTest {
   }
 
   @Test
+  void modelContextKeepsMissingReportedUsageUnknownWithoutChangingOtherBindings() {
+    var quotes = mock(ProviderCostQuotes.class);
+    var ledger = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.class);
+    var claim = new ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Claim(
+        UUID.randomUUID(), UUID.randomUUID());
+    var financial = new ProviderCostSession(ledger, claim, Instant.now().plusSeconds(30));
+    var local = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), true, null, quotes);
+    var price = new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "synthetic", Instant.EPOCH);
+    var bounds = new ProviderCostQuotes.DispatchBounds(1, 1, "a".repeat(64));
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.of(price));
+    when(quotes.quote(any(), any(), any())).thenReturn(BigDecimal.ONE);
+    when(ledger.authorize(any(), any(), any())).thenReturn(true);
+    var reply = new ProviderReply("ok", 0, 0, null, new ProviderReply.ReportedUsage(null, null));
+    when(quotes.modelContextBound(target)).thenReturn(true);
+    ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+        local.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(target, bounds);
+          session.reply(reply, 99);
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          return null;
+        })));
+    when(quotes.modelContextBound(target)).thenReturn(false);
+    ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+        local.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(target, bounds);
+          session.reply(reply, 99);
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          return null;
+        })));
+    var evidence = ArgumentCaptor.forClass(PhysicalEvidence.class);
+    verify(physical, times(4)).record(any(), evidence.capture());
+    assertThat(evidence.getAllValues().get(1).usage()).isEqualTo(TokenUsage.unknown());
+    assertThat(evidence.getValue().usage().quality()).isEqualTo(TokenUsage.Quality.ESTIMATED);
+  }
+
+  @Test
   void finishWithoutAUsageCallbackEmitsOnceButAnUnpreparedSessionEmitsNothing() {
     GatewayPhysicalScope.operation(() -> observer.execute(ModelFunction.TUTOR, AiCallAttribution.NONE,
         Duration.ofSeconds(5), session -> {
