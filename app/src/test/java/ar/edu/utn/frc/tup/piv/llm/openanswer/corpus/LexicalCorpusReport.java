@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.openanswer.corpus;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageTolerance;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
@@ -45,6 +46,14 @@ final class LexicalCorpusReport {
 
   /** Raíz de cada término con la detección encendida, la de {@code OpenAnswerCorrectionService}. */
   static final TermStemmer STEMMER = LightStemmer.INSTANCE;
+
+  /** Si un término negado deja de contar, {@code llm.open-answer.coverage.negation}: encendido por
+   * defecto (registro 2026-11-08, paso 5). */
+  static final boolean NEGATION = true;
+
+  /** Si los términos pesan por su rareza, {@code llm.open-answer.coverage.term-weights}: apagado
+   * (registro 2026-11-08, paso 5). */
+  static final boolean TERM_WEIGHTS = false;
 
   private LexicalCorpusReport() { }
 
@@ -145,6 +154,21 @@ final class LexicalCorpusReport {
    * @return la sugerencia */
   static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules,
       boolean detectLanguage, TermStemmer stemmer) {
+    return suggest(question, answer, scenario, rules, detectLanguage, stemmer, NEGATION, TERM_WEIGHTS);
+  }
+
+  /** Con la negación y el peso, como {@code OpenAnswerCorrectionService}.
+   * @param question pregunta
+   * @param answer respuesta del alumno
+   * @param scenario con o sin respuesta modelo
+   * @param rules reglas de los términos clave
+   * @param detectLanguage si se detecta el idioma
+   * @param stemmer raíz de cada término cuando se detecta el idioma
+   * @param negation si un término negado deja de contar
+   * @param termWeights si los términos pesan por su rareza
+   * @return la sugerencia */
+  static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules,
+      boolean detectLanguage, TermStemmer stemmer, boolean negation, boolean termWeights) {
     String reference = scenario == Scenario.WITH_REFERENCE ? question.referenceAnswer() : null;
     TermAnalyzer questionTerms = TermAnalyzer.SPANISH;
     TermAnalyzer answerTerms = TermAnalyzer.SPANISH;
@@ -156,7 +180,9 @@ final class LexicalCorpusReport {
     }
     List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), rules,
         questionTerms);
-    CorrectionVerdict verdict = CoverageCorrector.correct(answer, terms, TOLERANCE, answerTerms);
+    CoverageRules coverage = CoverageRules.of(negation, termWeights, reference, question.references(), terms,
+        questionTerms);
+    CorrectionVerdict verdict = CoverageCorrector.correct(answer, terms, TOLERANCE, answerTerms, coverage);
     return switch (verdict.reason()) {
       case FULL_COVERAGE -> Suggested.CORRECT;
       case PARTIAL_COVERAGE -> Suggested.PARTIAL;
