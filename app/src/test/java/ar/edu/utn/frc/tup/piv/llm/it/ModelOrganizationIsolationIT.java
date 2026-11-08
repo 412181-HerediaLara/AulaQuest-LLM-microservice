@@ -129,11 +129,13 @@ class ModelOrganizationIsolationIT extends AbstractIntegrationIT {
   @Test
   void theUsagesOfAKeyDoNotShowAnotherOrganizationsFunctions() {
     UUID ownDeployment = fakeDeployment("tutor");
+    var before = adminCredentials.usages(FAKE_CREDENTIAL);
     jdbc.update("update llm.function_model_backups set model_deployment_id = ? where organization_id = ?",
         ownDeployment, otherOrganization);
 
-    assertThat(adminCredentials.usages(FAKE_CREDENTIAL))
-        .noneMatch(usage -> usage.role().startsWith("respaldo") && "TUTOR".equals(usage.function()));
+    // Otros tests dejan respaldos de curso de esta organización sobre la misma key: lo que no puede
+    // cambiar es la lista por el respaldo de la otra organización.
+    assertThat(adminCredentials.usages(FAKE_CREDENTIAL)).isEqualTo(before);
   }
 
   @Test
