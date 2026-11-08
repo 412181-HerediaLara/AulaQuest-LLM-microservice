@@ -2,13 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.help;
 
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles;
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualIngestionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualTarget;
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
@@ -74,7 +73,7 @@ public class HelpManualController {
     }
 
     HelpAudience audience = HelpAudience.fromName(audienceParam);
-    UUID uploadedBy = resolveUserId(request);
+    UUID uploadedBy = HumanPrincipalSupport.requireUser().delegatedUserId();
     String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "manual.pdf";
 
     byte[] bytes;
@@ -152,19 +151,5 @@ public class HelpManualController {
     GatewayUserSupport.requireHumanAccount();
     adminService.remove(id);
     return ResponseEntity.noContent().build();
-  }
-
-  private UUID resolveUserId(HttpServletRequest request) {
-    String header = request.getHeader(IdentityHeaders.USER_ID);
-    if (header == null || header.isBlank()) {
-      throw new HelpAudienceForbiddenException("Falta la identidad del usuario autenticado");
-    }
-    try {
-      return UUID.fromString(header.trim());
-    } catch (IllegalArgumentException e) {
-      HelpAudienceForbiddenException ex = new HelpAudienceForbiddenException("El identificador de usuario es inválido");
-      ex.initCause(e);
-      throw ex;
-    }
   }
 }

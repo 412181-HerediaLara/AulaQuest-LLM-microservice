@@ -55,6 +55,8 @@ class HelpChatControllerTest {
     // Principal humano autenticado (requerido por GatewayUserSupport.requireHumanAccount)
     var token = UsernamePasswordAuthenticationToken.authenticated(
         userId.toString(), null, java.util.List.of());
+    token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
+        userId.toString(), "req-1", null, java.util.Set.of(), java.util.Set.of()));
     SecurityContextHolder.getContext().setAuthentication(token);
     var mockRequest = new MockHttpServletRequest();
     mockRequest.addHeader("X-User-Id", userId.toString());
@@ -89,20 +91,15 @@ class HelpChatControllerTest {
   }
 
   @Test
-  void chatThrowsForbiddenWhenUserIdHeaderMissingOrMalformed() {
-    when(request.getHeader(IdentityHeaders.USER_ID)).thenReturn(null);
+  void chatIsRejectedWhenThereIsNoDelegatedIdentity() {
+    SecurityContextHolder.getContext().setAuthentication(
+        UsernamePasswordAuthenticationToken.authenticated("anonimo", null, java.util.List.of()));
     var chatRequest = new HelpChatRequest(null, "¿Cómo creo un curso?");
 
     assertThatThrownBy(() -> controller.chat(chatRequest, request))
-        .isInstanceOf(HelpAudienceForbiddenException.class);
-
-    when(request.getHeader(IdentityHeaders.USER_ID)).thenReturn("  ");
-    assertThatThrownBy(() -> controller.chat(chatRequest, request))
-        .isInstanceOf(HelpAudienceForbiddenException.class);
-
-    when(request.getHeader(IdentityHeaders.USER_ID)).thenReturn("not-a-valid-uuid");
-    assertThatThrownBy(() -> controller.chat(chatRequest, request))
-        .isInstanceOf(HelpAudienceForbiddenException.class);
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
+    assertThatThrownBy(() -> controller.closeSession(UUID.randomUUID(), request))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
   }
 
   @Test

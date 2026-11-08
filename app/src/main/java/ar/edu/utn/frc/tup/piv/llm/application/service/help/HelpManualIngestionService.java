@@ -38,6 +38,9 @@ public class HelpManualIngestionService {
   /** Tamaño máximo bytes. */
   private static final long MAX_FILE_SIZE_BYTES = 26214400L;
 
+  /** Largo máximo del nombre de archivo (columna file_name). */
+  private static final int MAX_FILE_NAME_CHARS = 255;
+
   /** KB por MB. */
   private static final int BYTES_PER_MEGABYTE = 1_048_576;
 
@@ -157,7 +160,7 @@ public class HelpManualIngestionService {
       manualRepository.updateCounts(manualId, pages.size(), 0);
       manualRepository.touchProgress(manualId, Instant.now());
       List<HelpManualChunk> rawChunks = parseOrFail(manualId, pages);
-      List<HelpManualChunk> embedded = embedder.embed(manualId, rawChunks);
+      List<HelpManualChunk> embedded = embedder.embed(manualId, manual.uploadedBy(), rawChunks);
       activate(manual, pages.size(), embedded);
       LOG.info("Manual activado [id={}, aud={}, ver={}]", manualId, manual.audience(), manual.version());
     } catch (HelpManualConflictException | HelpPdfExtractionException | HelpPdfValidationException e) {
@@ -171,6 +174,15 @@ public class HelpManualIngestionService {
   // El PDF se suelta al extraer el texto, antes de los embeddings.
   private List<HelpExtractedPage> extractPages(AtomicReference<byte[]> pending) {
     return reader.pages(pending.getAndSet(null));
+  }
+
+  // file_name es VARCHAR(255): se recorta, conservando la extensión.
+  private String shortName(String fileName) {
+    if (fileName.length() <= MAX_FILE_NAME_CHARS) {
+      return fileName;
+    }
+    String extension = fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".pdf") ? ".pdf" : "";
+    return fileName.substring(0, MAX_FILE_NAME_CHARS - extension.length()) + extension;
   }
 
   // Copia del manual sin los bytes del PDF.
@@ -197,7 +209,7 @@ public class HelpManualIngestionService {
     int version = manualRepository.nextVersion(target.audience(), target.organizationId());
     HelpManual manual = new HelpManual(
         UUID.randomUUID(), target.scope(), target.organizationId(), target.audience(), version,
-        HelpManualStatus.INDEXING, fileName, pdfBytes.length,
+        HelpManualStatus.INDEXING, shortName(fileName), pdfBytes.length,
         0, 0, pdfBytes, null, uploadedBy, Instant.now(), null);
     try {
       manualRepository.save(manual);

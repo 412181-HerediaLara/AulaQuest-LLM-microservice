@@ -53,6 +53,8 @@ class HelpManualControllerTest {
     // Principal humano autenticado (requerido por GatewayUserSupport.requireHumanAccount)
     var token = UsernamePasswordAuthenticationToken.authenticated(
         userId.toString(), null, java.util.List.of());
+    token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
+        userId.toString(), "req-1", null, java.util.Set.of(), java.util.Set.of()));
     SecurityContextHolder.getContext().setAuthentication(token);
     var mockRequest = new MockHttpServletRequest();
     mockRequest.addHeader("X-User-Id", userId.toString());
@@ -144,13 +146,10 @@ class HelpManualControllerTest {
   @Test
   void uploadWithoutAUserIdentityIsRejectedInsteadOfInventingOne() {
     MockMultipartFile file = new MockMultipartFile("file", "m.pdf", "application/pdf", "%PDF-1.4 x".getBytes());
-    HttpServletRequest noUser = mock(HttpServletRequest.class);
-    HttpServletRequest badUser = mock(HttpServletRequest.class);
-    when(badUser.getHeader(IdentityHeaders.USER_ID)).thenReturn("no-es-un-uuid");
+    SecurityContextHolder.getContext().setAuthentication(
+        UsernamePasswordAuthenticationToken.authenticated("anonimo", null, java.util.List.of()));
 
-    assertThatThrownBy(() -> controller.uploadManual(file, "STUDENT", noUser))
-        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException.class);
-    assertThatThrownBy(() -> controller.uploadManual(file, "STUDENT", badUser))
-        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException.class);
+    assertThatThrownBy(() -> controller.uploadManual(file, "STUDENT", mock(HttpServletRequest.class)))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
   }
 }

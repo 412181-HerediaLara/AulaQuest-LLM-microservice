@@ -49,8 +49,10 @@ class HelpManualControllerBranchesTest {
     controller = new HelpManualController(ingestionService, adminService);
     request = mock(HttpServletRequest.class);
     when(request.getHeader(IdentityHeaders.USER_ID)).thenReturn(userId.toString());
-    SecurityContextHolder.getContext().setAuthentication(
-        UsernamePasswordAuthenticationToken.authenticated(userId.toString(), null, List.of()));
+    var token = UsernamePasswordAuthenticationToken.authenticated(userId.toString(), null, List.of());
+    token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
+        userId.toString(), "req-1", null, java.util.Set.of(), java.util.Set.of()));
+    SecurityContextHolder.getContext().setAuthentication(token);
     var mockRequest = new MockHttpServletRequest();
     mockRequest.addHeader("X-User-Id", userId.toString());
     mockRequest.addHeader("X-Request-Id", "req-1");
@@ -105,13 +107,14 @@ class HelpManualControllerBranchesTest {
   }
 
   @Test
-  void aBlankUserIdHeaderIsForbidden() {
+  void aMissingDelegatedIdentityIsRejected() {
     MultipartFile file = mock(MultipartFile.class);
     when(file.isEmpty()).thenReturn(false);
-    when(request.getHeader(IdentityHeaders.USER_ID)).thenReturn("   ");
+    SecurityContextHolder.getContext().setAuthentication(
+        UsernamePasswordAuthenticationToken.authenticated("anonimo", null, java.util.List.of()));
 
     assertThatThrownBy(() -> controller.uploadManual(file, "STUDENT", request))
-        .isInstanceOf(HelpAudienceForbiddenException.class);
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
   }
 
   @Test

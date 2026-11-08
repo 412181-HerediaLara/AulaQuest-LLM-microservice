@@ -1,16 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.help;
 
-import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpChatCaller;
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpChatResult;
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpChatService;
-import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.UUID;
@@ -55,13 +52,6 @@ public class HelpChatController {
    * @param httpRequest petición HTTP para extraer headers de Gateway
    * @return respuesta con sessionId y texto
    */
-  @RequirePermission(
-      value = "llm.help-student.read",
-      legacyRoles = {
-          LegacyRoles.STUDENT_ROLE, LegacyRoles.PROFESSOR_ROLE,
-          LegacyRoles.PROFESSOR_READ_ONLY_ROLE, LegacyRoles.TEACHER_ROLE,
-          LegacyRoles.DOCENTE_ROLE, LegacyRoles.GESTOR_ROLE, LegacyRoles.ADMIN_ROLE
-      })
   @PostMapping
   public ResponseEntity<HelpChatResponse> chat(
       @Valid @RequestBody HelpChatRequest request,
@@ -69,7 +59,7 @@ public class HelpChatController {
 
     GatewayUserSupport.requireHumanAccount();
     UUID organizationId = resolveOrganizationId(httpRequest);
-    UUID userId = resolveUserId(httpRequest);
+    UUID userId = HumanPrincipalSupport.requireUser().delegatedUserId();
     HelpAudience audience = audienceResolver.resolveAudience();
 
     HelpChatResult result = chatService.chat(
@@ -84,13 +74,6 @@ public class HelpChatController {
    * @param httpRequest petición HTTP
    * @return respuesta 204 No Content
    */
-  @RequirePermission(
-      value = "llm.help-student.read",
-      legacyRoles = {
-          LegacyRoles.STUDENT_ROLE, LegacyRoles.PROFESSOR_ROLE,
-          LegacyRoles.PROFESSOR_READ_ONLY_ROLE, LegacyRoles.TEACHER_ROLE,
-          LegacyRoles.DOCENTE_ROLE, LegacyRoles.GESTOR_ROLE, LegacyRoles.ADMIN_ROLE
-      })
   @DeleteMapping("/{sessionId}")
   public ResponseEntity<Void> closeSession(
       @PathVariable UUID sessionId,
@@ -98,7 +81,8 @@ public class HelpChatController {
 
     GatewayUserSupport.requireHumanAccount();
     UUID organizationId = resolveOrganizationId(httpRequest);
-    UUID userId = resolveUserId(httpRequest);
+    UUID userId = HumanPrincipalSupport.requireUser().delegatedUserId();
+    audienceResolver.resolveAudience();
 
     chatService.closeSession(sessionId, organizationId, userId);
 
@@ -109,19 +93,5 @@ public class HelpChatController {
     return organizationScope.assertedOrganization(request)
         .or(organizationScope::organizationId)
         .orElseThrow(OrganizationScopeUnavailableException::new);
-  }
-
-  private UUID resolveUserId(HttpServletRequest request) {
-    String header = request.getHeader(IdentityHeaders.USER_ID);
-    if (header == null || header.isBlank()) {
-      throw new HelpAudienceForbiddenException("Falta la identidad del usuario autenticado");
-    }
-    try {
-      return UUID.fromString(header.trim());
-    } catch (IllegalArgumentException e) {
-      HelpAudienceForbiddenException ex = new HelpAudienceForbiddenException("El identificador de usuario es inválido");
-      ex.initCause(e);
-      throw ex;
-    }
   }
 }

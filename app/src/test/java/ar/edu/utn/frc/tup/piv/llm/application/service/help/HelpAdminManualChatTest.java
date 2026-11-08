@@ -348,7 +348,7 @@ class HelpAdminManualChatTest {
   void aTypedFeatureNumberAndCrossReferencesAreResolvedInsideTheSameManual() {
     assertThat(feature(ask(null, "mostrame la 12.19").reply())).isEqualTo("12.19");
     assertThat(feature(ask(null, "12.7").reply())).isEqualTo("12.7");
-    assertThat(ask(null, "mostrame la 99.9").reply()).contains("No encontré la funcionalidad 99.9");
+    assertThat(ask(null, "mostrame la 12.99").reply()).contains("No encontré la funcionalidad 12.99");
   }
 
   @Test

@@ -185,12 +185,26 @@ class HelpChatServiceTest {
 
   @Test
   void aTypedFeatureNumberThatDoesNotExistIsSaidClearly() {
-    when(chunkRepository.findFeatureBlocks(audience, organizationId, "99.9")).thenReturn(List.of());
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.99")).thenReturn(List.of());
+    when(chunkRepository.listFeatures(audience, organizationId, 12))
+        .thenReturn(List.of(new HelpFeatureRef(12, "Monitoreo", "12.2", "Umbrales")));
 
-    HelpChatResult result = chatService.chat(null, "mostrame la 99.9", caller);
+    HelpChatResult result = chatService.chat(null, "mostrame la 12.99", caller);
 
-    assertThat(result.reply()).contains("No encontré la funcionalidad 99.9 en el manual");
+    assertThat(result.reply()).contains("No encontré la funcionalidad 12.99 en el manual");
     verify(embeddingService, never()).embed(any(), any(Duration.class));
+  }
+
+  @Test
+  void aDecimalOfAGroupThatDoesNotExistIsNotTakenAsAFeatureNumber() {
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "0.35")).thenReturn(List.of());
+    when(chunkRepository.listFeatures(audience, organizationId, 0)).thenReturn(List.of());
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    HelpChatResult result = chatService.chat(null, "¿cómo cambio el umbral a 0.35?", caller);
+
+    assertThat(result.reply()).doesNotContain("No encontré la funcionalidad");
+    verify(embeddingService).embed(any(), any(Duration.class));
   }
 
   @Test
@@ -549,5 +563,21 @@ class HelpChatServiceTest {
     chatService.closeSession(id, organizationId, userId);
     assertThatThrownBy(() -> chatService.closeSession(id, organizationId, userId))
         .isInstanceOf(HelpChatSessionNotFoundException.class);
+  }
+
+  @Test
+  void theQuestionEmbeddingIsAttributedToThePlatformAndTheAsker() {
+    java.util.concurrent.atomic.AtomicReference<ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution> seen =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    when(embeddingService.embed(any(), any(Duration.class))).thenAnswer(call -> {
+      seen.set(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current());
+      return new EmbeddingResult(VECTOR, "fake", "fake-model");
+    });
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt())).thenReturn(List.of());
+
+    chatService.chat(null, "¿cómo creo un umbral?", caller);
+
+    assertThat(seen.get().domain()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM);
+    assertThat(seen.get().userId()).isEqualTo(userId);
   }
 }

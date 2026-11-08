@@ -45,7 +45,7 @@ class HelpManualEmbedderEdgeTest {
   void aNullProviderAnswerIsRetriedAndThenFails() {
     when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenReturn(null);
 
-    assertThatThrownBy(() -> embedder.embed(manualId, List.of(chunk("texto"))))
+    assertThatThrownBy(() -> embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("texto"))))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("menos embeddings");
     verify(embeddingService, times(2)).embedBatch(anyList(), any(Duration.class));
@@ -55,7 +55,7 @@ class HelpManualEmbedderEdgeTest {
   void aShortProviderAnswerFails() {
     when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenReturn(List.of());
 
-    assertThatThrownBy(() -> embedder.embed(manualId, List.of(chunk("texto"))))
+    assertThatThrownBy(() -> embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("texto"))))
         .isInstanceOf(IllegalStateException.class);
   }
 
@@ -63,7 +63,7 @@ class HelpManualEmbedderEdgeTest {
   void aProviderExceptionIsRetriedOnceAndThenPropagated() {
     when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenThrow(new IllegalArgumentException("caído"));
 
-    assertThatThrownBy(() -> embedder.embed(manualId, List.of(chunk("texto"))))
+    assertThatThrownBy(() -> embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("texto"))))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("caído");
     verify(embeddingService, times(2)).embedBatch(anyList(), any(Duration.class));
@@ -74,7 +74,7 @@ class HelpManualEmbedderEdgeTest {
     when(embeddingService.embedBatch(anyList(), any(Duration.class)))
         .thenReturn(List.of(new EmbeddingResult(new float[] {0f, 0f}, "p", "m")));
 
-    List<HelpManualChunk> out = embedder.embed(manualId, List.of(chunk("texto")));
+    List<HelpManualChunk> out = embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("texto")));
 
     assertThat(out.get(0).embedding()).containsExactly(0f, 0f);
   }
@@ -85,7 +85,7 @@ class HelpManualEmbedderEdgeTest {
         ((List<?>) call.getArgument(0)).stream()
             .map(text -> new EmbeddingResult(new float[] {3f, 4f}, "p", "m")).toList());
 
-    List<HelpManualChunk> out = embedder.embed(manualId, List.of(chunk("x".repeat(4000))));
+    List<HelpManualChunk> out = embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("x".repeat(4000))));
 
     assertThat(out.get(0).embedding()).hasSize(2);
     assertThat(out.get(0).embedding()[0]).isEqualTo(0.6f, org.assertj.core.data.Offset.offset(1e-5f));
@@ -98,7 +98,7 @@ class HelpManualEmbedderEdgeTest {
     when(embeddingService.embedBatch(anyList(), any(Duration.class)))
         .thenReturn(List.of(new EmbeddingResult(new float[] {1f, 0f}, "p", "m")));
 
-    List<HelpManualChunk> out = embedder.embed(manualId, List.of(chunk("")));
+    List<HelpManualChunk> out = embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("")));
 
     assertThat(out.get(0).embedding()).containsExactly(1f, 0f);
   }
@@ -108,8 +108,24 @@ class HelpManualEmbedderEdgeTest {
     when(embeddingService.embedBatch(anyList(), any(Duration.class)))
         .thenReturn(List.of(new EmbeddingResult(null, "p", "m")));
 
-    List<HelpManualChunk> out = embedder.embed(manualId, List.of(chunk("texto")));
+    List<HelpManualChunk> out = embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("texto")));
 
     assertThat(out.get(0).embedding()).isNull();
+  }
+
+  @Test
+  void theBatchCallsAreAttributedToThePlatformAndTheUploader() {
+    UUID uploader = UUID.randomUUID();
+    java.util.concurrent.atomic.AtomicReference<ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution> seen =
+        new java.util.concurrent.atomic.AtomicReference<>();
+    when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenAnswer(call -> {
+      seen.set(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current());
+      return List.of(new ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult(new float[] {1f}, "p", "m"));
+    });
+
+    embedder.embed(manualId, uploader, List.of(chunk("texto")));
+
+    assertThat(seen.get().domain()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM);
+    assertThat(seen.get().userId()).isEqualTo(uploader);
   }
 }

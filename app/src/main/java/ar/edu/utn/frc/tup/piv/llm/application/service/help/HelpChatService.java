@@ -206,7 +206,7 @@ public class HelpChatService {
         return stay.get();
       }
     }
-    Optional<float[]> vector = embedder.embed(message);
+    Optional<float[]> vector = embedder.embed(message, session.userId());
     if (vector.isEmpty()) {
       return new Outcome(UNAVAILABLE_MESSAGE, null, session.pendingOptions(), session.pendingContinuation());
     }
@@ -245,8 +245,14 @@ public class HelpChatService {
     if (!typed.isEmpty()) {
       return Optional.of(featureOutcome(typed, question, message));
     }
-    return question.topicalWords() <= UNKNOWN_FEATURE_MAX_TOPICAL
+    return question.topicalWords() <= UNKNOWN_FEATURE_MAX_TOPICAL && groupExists(question.featureNumber(), audience, org)
         ? Optional.of(new Outcome(composer.unknownFeature(question.featureNumber()), null)) : Optional.empty();
+  }
+
+  // Un decimal suelto («0.35») no es funcionalidad si su grupo no existe.
+  private boolean groupExists(String featureNumber, HelpAudience audience, UUID org) {
+    int group = Integer.parseInt(featureNumber.substring(0, featureNumber.indexOf('.')));
+    return !chunkRepository.listFeatures(audience, org, group).isEmpty();
   }
 
   private Outcome routed(

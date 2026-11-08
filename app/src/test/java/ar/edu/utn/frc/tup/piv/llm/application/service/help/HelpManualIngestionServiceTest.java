@@ -141,6 +141,15 @@ class HelpManualIngestionServiceTest {
   }
 
   @Test
+  void aFileNameLongerThanTheColumnIsShortenedKeepingTheExtension() {
+    ingestionService.submit(PDF, "a".repeat(300) + ".pdf", student(), userId);
+
+    org.mockito.ArgumentCaptor<HelpManual> saved = org.mockito.ArgumentCaptor.forClass(HelpManual.class);
+    verify(manualRepository).save(saved.capture());
+    assertThat(saved.getValue().fileName()).hasSize(255).endsWith(".pdf");
+  }
+
+  @Test
   void submitRejectsEmptyBytes() {
     assertThatThrownBy(() -> ingestionService.submit(null, "manual.pdf", student(), userId))
         .isInstanceOf(HelpPdfValidationException.class);

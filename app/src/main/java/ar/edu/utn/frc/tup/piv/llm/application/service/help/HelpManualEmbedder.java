@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
@@ -62,10 +65,11 @@ public class HelpManualEmbedder {
    * Vectoriza los bloques; cada lote anota el avance del manual.
    *
    * @param manualId manual en indexación
+   * @param userId usuario al que se atribuyen las llamadas
    * @param rawChunks bloques sin vector
    * @return los mismos bloques con su vector
    */
-  public List<HelpManualChunk> embed(UUID manualId, List<HelpManualChunk> rawChunks) {
+  public List<HelpManualChunk> embed(UUID manualId, UUID userId, List<HelpManualChunk> rawChunks) {
     List<String> segments = new ArrayList<>();
     List<Integer> owners = new ArrayList<>();
     for (int i = 0; i < rawChunks.size(); i++) {
@@ -75,9 +79,10 @@ public class HelpManualEmbedder {
       }
     }
     List<float[]> vectors = new ArrayList<>(segments.size());
+    AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.PLATFORM, null, userId);
     for (int from = 0; from < segments.size(); from += batchSize) {
       List<String> batch = segments.subList(from, Math.min(segments.size(), from + batchSize));
-      embedBatch(batch).forEach(result -> vectors.add(result.vector()));
+      AiCallScope.with(attribution, () -> embedBatch(batch)).forEach(result -> vectors.add(result.vector()));
       manualRepository.touchProgress(manualId, Instant.now());
     }
     return withVectors(rawChunks, owners, vectors);
