@@ -235,14 +235,15 @@ public class OpenAnswerCorrectionService {
         correctorVersion(rules, detectLanguage), withAi.outcome(), null);
   }
 
-  // De dónde salen los términos clave: la respuesta modelo
-  // y después el material.
+  // De dónde salen los términos clave: la respuesta modelo,
+  // el material y, al final, el enunciado.
   private static List<String> referenceTexts(ValidCorrection valid, ReferenceMaterial reference) {
     List<String> texts = new ArrayList<>();
     if (valid.referenceAnswer() != null) {
       texts.add(valid.referenceAnswer());
     }
     texts.addAll(reference.fragments());
+    texts.add(valid.questionStatement());
     return texts;
   }
 

@@ -22,6 +22,10 @@ public final class LightStemmer implements TermStemmer {
   /** Largo mínimo de una raíz en español y portugués. */
   public static final int MIN_STEM = 4;
 
+  /** Largo mínimo de la raíz de un plural corto en español y portugués:
+   * "datos" -> "dato", "redes" -> "red". */
+  public static final int MIN_STEM_PLURAL = 3;
+
   /** Largo mínimo de una raíz en inglés tras un plural o una flexión verbal. */
   public static final int MIN_STEM_EN = 3;
 
@@ -44,20 +48,20 @@ public final class LightStemmer implements TermStemmer {
   private static final Map<TermLanguage, List<Suffix>> SUFFIXES = new EnumMap<>(TermLanguage.class);
 
   static {
-    SUFFIXES.put(TermLanguage.ES, sorted(MIN_STEM,
+    SUFFIXES.put(TermLanguage.ES, withShortPlurals(sorted(MIN_STEM,
         "amientos", "imientos", "amiento", "imiento", "aciones", "iciones", "uciones", "acion",
         "icion", "ucion", "adores", "adoras", "ador", "adora", "mente", "idades", "idad", "ivos",
         "ivas", "ivo", "iva", "ables", "ibles", "able", "ible", "ismos", "ismo", "istas", "ista",
         "ando", "iendo", "ados", "adas", "idos", "idas", "ado", "ada", "ido", "ida", "aron", "ieron",
         "aban", "aba", "ias", "ia", "eos", "eas", "eo", "ea", "ear", "ar", "er", "ir", "an", "en",
-        "as", "es", "os", "a", "e", "o"));
-    SUFFIXES.put(TermLanguage.PT, sorted(MIN_STEM,
+        "as", "es", "os", "a", "e", "o")));
+    SUFFIXES.put(TermLanguage.PT, withShortPlurals(sorted(MIN_STEM,
         "amentos", "imentos", "amento", "imento", "acoes", "icoes", "ucoes", "acao", "icao", "ucao",
         "adores", "adoras", "ador", "adora", "mente", "idades", "idade", "ivos", "ivas", "ivo", "iva",
         "aveis", "iveis", "avel", "ivel", "ismos", "ismo", "istas", "ista", "ando", "endo", "indo",
         "ados", "adas", "idos", "idas", "ado", "ada", "ido", "ida", "aram", "eram", "iram", "avam",
         "ava", "ias", "ia", "oes", "aes", "aos", "ao", "ar", "er", "ir", "am", "em", "as", "es", "os",
-        "a", "e", "o"));
+        "a", "e", "o")));
     List<Suffix> english = new ArrayList<>(sorted(MIN_STEM_EN_DERIVED,
         "mentations", "mentation", "izations", "ization", "ations", "ation", "tions>t", "tion>t",
         "sions>s", "sion>s", "ments", "ment", "nesses", "ness", "ities", "ity", "ating", "ated",
@@ -88,11 +92,31 @@ public final class LightStemmer implements TermStemmer {
     return withoutFinalVowel(stem, minStem, language);
   }
 
-  // En inglés la "s" de "class", "status" o "analysis" no es plural.
   private static boolean isStem(String candidate, Suffix suffix, TermLanguage language) {
-    return candidate.length() >= suffix.minStem() && hasVowel(candidate)
-        && !(language == TermLanguage.EN && "s".equals(suffix.suffix())
-            && "siu".indexOf(candidate.charAt(candidate.length() - 1)) >= 0);
+    if (candidate.length() < suffix.minStem() || !hasVowel(candidate)) {
+      return false;
+    }
+    char last = candidate.charAt(candidate.length() - 1);
+    return switch (language) {
+      case EN -> isEnglishStem(candidate, suffix.suffix(), last);
+      case ES, PT -> suffix.minStem() != MIN_STEM_PLURAL || isShortPlural(suffix.suffix(), last);
+    };
+  }
+
+  // La "s" de "class", "status" o "analysis" no es plural, y la "y" tras una
+  // vocal queda: "array" y "arrays" -> "array".
+  private static boolean isEnglishStem(String candidate, String suffix, char last) {
+    return switch (suffix) {
+      case "s" -> "siu".indexOf(last) < 0;
+      case "y" -> !isVowel(candidate.charAt(candidate.length() - 2));
+      default -> true;
+    };
+  }
+
+  // Plural de una palabra corta: "datos" -> "dato" (vocal + s) y "redes" ->
+  // "red" (consonante + es). Así "analisis" o "bases" no se recortan de más.
+  private static boolean isShortPlural(String suffix, char last) {
+    return "s".equals(suffix) ? "aeo".indexOf(last) >= 0 : !isVowel(last) && last != 's';
   }
 
   // "monitoreado" -> "monitore" -> "monitor"; en inglés solo la "e" muda.
@@ -121,6 +145,19 @@ public final class LightStemmer implements TermStemmer {
       }
     }
     return false;
+  }
+
+  private static boolean isVowel(char letter) {
+    return "aeiou".indexOf(letter) >= 0;
+  }
+
+  // Los plurales cortos van después de los sufijos de la lista: solo se usan
+  // si ninguno deja una raíz de MIN_STEM letras.
+  private static List<Suffix> withShortPlurals(List<Suffix> suffixes) {
+    List<Suffix> all = new ArrayList<>(suffixes);
+    all.addAll(sorted(MIN_STEM_PLURAL, "es", "s"));
+    all.sort(LONGEST_FIRST);
+    return List.copyOf(all);
   }
 
   private static List<Suffix> sorted(int minStem, String... rules) {

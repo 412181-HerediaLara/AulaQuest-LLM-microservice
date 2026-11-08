@@ -26,6 +26,11 @@ parcial o incorrecta. Era el límite que el paso 2 ya había medido.
    - La raíz conserva al menos 4 letras en español y portugués, y 3 en inglés. En inglés, tras un sufijo
      derivativo ("-ate", "-ion", "-ment", "-ity") pide 4, así "update" no queda en "upd".
    - La raíz tiene que conservar una vocal: "string" no queda en "str".
+   - El plural de una palabra corta se junta con su singular ("datos" → "dato", "redes" → "red"): una raíz de 3
+     letras vale solo para la "s" tras vocal o el "es" tras consonante, así "analisis" no se recorta. Lo marcó la
+     revisión del PR #443; en el acervo no cambia el acuerdo y baja de 19 a 17 las correctas que salen
+     incorrectas en práctica solo con material.
+   - En inglés la "y" tras una vocal queda ("array" y "arrays" → "array").
    - En inglés:
      - la "s" de "class", "status" o "analysis" no se toma por plural;
      - tras "-ed" o "-ing" se simplifica la consonante doble ("logged" → "log", "splitting" → "split");
@@ -37,7 +42,8 @@ parcial o incorrecta. Era el límite que el paso 2 ya había medido.
 4. **Detección encendida por defecto** (`LLM_OPEN_ANSWER_DETECT_LANGUAGE`, ahora `true`). Con ella corren el idioma
    y el stemmer. Con `false`, todo vuelve a leerse en español y sin stemmer, como `open-answer-no-ai-v2`.
 5. **El docente ve palabras, no raíces.** Se compara por raíz, pero `matched_terms` y `missing_terms` muestran
-   la primera palabra que produjo cada raíz en la respuesta modelo o el material: "basicas", no "basic". El
+   la primera palabra que produjo cada raíz en la respuesta modelo, el material o el enunciado: "basicas", no
+   "basic". El
    formato de la respuesta no cambia.
 6. `corrector_version`: `open-answer-no-ai-v3`. Nunca salió a producción, así que no hace falta una v4.
 
@@ -48,14 +54,14 @@ Acervo léxico, reglas del paso 1. El ajuste se hizo solo con el set de **práct
 | Set | Escenario | v2 (sin detección) | Paso 2 (detección sola) | **v3 (detección y stemmer)** | Incorrectas como correctas | Correctas como incorrectas (v2 → v3) |
 |---|---|---|---|---|---|---|
 | Práctica | Con respuesta modelo | 41 (34 %) | 38 (32 %) | **45 (38 %)** | 0 | 14 → 14 |
-| Práctica | Solo material | 37 (31 %) | 34 (28 %) | 31 (26 %) | 0 | 24 → 19 |
+| Práctica | Solo material | 37 (31 %) | 34 (28 %) | 31 (26 %) | 0 | 24 → 17 |
 | Examen | Con respuesta modelo | 22 (37 %) | 21 (35 %) | **25 (42 %)** | 0 | 10 → 9 |
 | Examen | Solo material | 19 (32 %) | 21 (35 %) | **22 (37 %)** | 0 | 17 → 21 |
 
 En el examen, Snowball (Lucene) da 25 (42 %) y 22 (37 %), el mismo acuerdo. Lucene suma una dependencia y el
 propio no.
 
-Práctica solo con material baja aunque los errores graves caen de 24 a 19, por dos motivos:
+Práctica solo con material baja aunque los errores graves caen de 24 a 17, por dos motivos:
 
 - Las respuestas correctas pasan de incorrecta a parcial, que todavía no coincide con el profesor.
 - Las respuestas **negadas** (lp-067, lp-077, lp-087) usan las mismas palabras que el material y también suben a
@@ -101,7 +107,7 @@ Sobre-stemming conocido, sin efecto medido en el acervo:
 ## Evidencia de prueba
 
 - `LightStemmerTest`: formas de una palabra en los tres idiomas, consonante doble, "-ion", "-ate", la "s" que no es
-  plural y raíces mínimas.
+  plural, raíces mínimas y una tabla de pares que tienen que juntarse (plurales cortos) y que no.
 - `TermAnalyzerTest`: cada raíz se muestra con la primera palabra que la produjo.
 - `OpenAnswerCorrectionServiceTest`: la pregunta en inglés con detección compara raíces y muestra palabras
   ("avoids", "table").
