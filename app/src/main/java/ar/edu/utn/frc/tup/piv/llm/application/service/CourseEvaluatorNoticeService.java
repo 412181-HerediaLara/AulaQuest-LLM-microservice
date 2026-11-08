@@ -70,8 +70,8 @@ public class CourseEvaluatorNoticeService {
     if (SWITCH.equals(decision)) {
       requireOfferedStillCalibratable(notice, actor);
     }
-    // Claim first: with KEEP and SWITCH at the same time only one wins, so the
-    // course is never switched with the notice closed as KEEP.
+    // Primero se cierra el aviso: con KEEP y SWITCH a la vez gana uno solo y el
+    // curso nunca pasa al nuevo con el aviso cerrado como KEEP.
     requireClaimed(notices.resolve(notice, decision, actor.delegatedUserId()));
     if (SWITCH.equals(decision)) {
       switchTo(notice, actor);

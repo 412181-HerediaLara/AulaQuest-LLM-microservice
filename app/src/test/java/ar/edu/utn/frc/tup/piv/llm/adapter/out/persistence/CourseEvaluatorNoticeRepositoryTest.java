@@ -35,6 +35,7 @@ class CourseEvaluatorNoticeRepositoryTest {
     assertThat(repository.pinAndNotify(previous, next, admin)).isEqualTo(3);
 
     var order = inOrder(jdbc);
+    order.verify(jdbc).execute(contains("pg_advisory_xact_lock"));
     order.verify(jdbc).update(contains("set offered_deployment_id = ?"), eq(next), eq(admin));
     order.verify(jdbc).update(contains("offered_deployment_id = kept_deployment_id"));
     order.verify(jdbc).update(contains("set previous_model_deployment_id = ?"), eq(previous));

@@ -1428,7 +1428,7 @@ paths:
       operationId: getEvaluatorChangeNotice
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Aviso pendiente, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorChangeNotice'}}}}, '204': {description: Sin aviso pendiente}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'200': {description: Aviso pendiente, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorChangeNotice'}}}}, '204': {description: Sin aviso pendiente}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/evaluator-change-notice/decision:
     post:
       summary: Responder el aviso de cambio del evaluador global
@@ -1437,7 +1437,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [decision], properties: {decision: {type: string, enum: [KEEP, SWITCH]}}}}}}
-      responses: {'200': {description: Aviso respondido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorChangeNotice'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'200': {description: Aviso respondido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorChangeNotice'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/{runId}:
     get:
       summary: Get Calibration Run

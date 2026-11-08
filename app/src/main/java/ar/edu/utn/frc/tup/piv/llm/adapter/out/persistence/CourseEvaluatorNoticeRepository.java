@@ -63,6 +63,9 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
   public int pinAndNotify(UUID previous, UUID next, UUID actorId) {
     // El admin cambia el evaluador de los cursos de su organización: los de otra no se
     // fijan ni se avisan. Sin organización en el contexto rige toda la plataforma.
+    // Dos cambios del global a la vez se encolan: el fijado y el aviso salen
+    // de uno solo por vez y el modelo mantenido es determinista.
+    jdbc.execute("select pg_advisory_xact_lock(hashtext('course_evaluator_change_notices'))");
     UUID organization = organizations.optionalOrganizationFilter().orElse(null);
     boolean scoped = organization != null;
     // Un aviso sin responder pasa a ofrecer el nuevo: un solo cartel por curso.
