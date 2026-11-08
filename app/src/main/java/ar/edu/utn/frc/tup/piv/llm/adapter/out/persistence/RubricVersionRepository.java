@@ -1090,7 +1090,8 @@ from llm.rubric_version_v2 v where v.id = ?
             where v.family_id = f.id and (%s))
         """.formatted(RUN_IN_USE), actorId, courseId, versionId) == 1;
     if (retired) {
-      // Casos preparados para esta rúbrica que ninguna rúbrica vigente usa.
+      // Casos preparados para esta rúbrica que ninguna rúbrica vigente usa: una versión
+      // sin rúbrica de preparación (independiente) mantiene viva a su familia.
       jdbc.update(
           """
           update llm.golden_set_families g set deleted_at = now(), deleted_by_user_id = ?
@@ -1098,9 +1099,11 @@ from llm.rubric_version_v2 v where v.id = ?
             and exists (select 1 from llm.golden_set_versions gv join llm.rubric_version_v2 v
               on v.id = gv.prepared_for_rubric_version_id where gv.family_id = g.id
               and v.family_id = (select family_id from llm.rubric_version_v2 where id = ?))
-            and not exists (select 1 from llm.golden_set_versions gv join llm.rubric_version_v2 v
-              on v.id = gv.prepared_for_rubric_version_id join llm.rubric_families f on f.id = v.family_id
-              where gv.family_id = g.id and f.deleted_at is null)
+            and not exists (select 1 from llm.golden_set_versions gv
+              left join llm.rubric_version_v2 v on v.id = gv.prepared_for_rubric_version_id
+              left join llm.rubric_families f on f.id = v.family_id
+              where gv.family_id = g.id
+                and (gv.prepared_for_rubric_version_id is null or f.deleted_at is null))
             and not exists (select 1 from llm.golden_set_versions gv join llm.calibration_runs r
               on r.golden_set_version_id = gv.id where gv.family_id = g.id and (%s))
           """.formatted(RUN_IN_USE), actorId, courseId, versionId);

@@ -357,8 +357,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * @param courseId curso del que se toma la organización, o null
    * @return el evaluador en uso calibrable, si hay */
   public Optional<Deployment> activeCandidate(UUID courseId) {
-    // Dentro de la organización del request: el ACTIVE de otra no debe tapar el de esta
-    // ni ofrecerse como default. Sin organización (worker) rige toda la plataforma.
+    // El ACTIVE de otra organización no tapa el de esta; sin organización, toda la plataforma.
     UUID organization = organizations.optionalOrganizationFilter().orElseGet(() -> organizationOf(courseId));
     String ofOrganization = organization == null
         ? " where d.candidate_slot is not null and d.candidate_archived_at is null"

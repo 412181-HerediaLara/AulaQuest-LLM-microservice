@@ -60,7 +60,9 @@ class RubricVersionRepositoryCoverageTest {
         .doesNotContain("v.state <> 'DRAFT'", "published_evaluations"));
     assertThat(rubricSql.getAllValues()).anySatisfy(sql -> assertThat(sql)
         .contains("update llm.golden_set_families g", "prepared_for_rubric_version_id",
-            "f.deleted_at is null"));
+            "f.deleted_at is null",
+            // Una versión sin rúbrica de preparación mantiene viva a su familia.
+            "gv.prepared_for_rubric_version_id is null or f.deleted_at is null"));
   }
 
   @Test

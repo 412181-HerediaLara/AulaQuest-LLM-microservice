@@ -75,6 +75,17 @@ final class EvaluationRubricChoice {
         && calibrated.usesTeacherPrompt(attempt.challengeId(), attempt.courseCohortId());
   }
 
+  /** Las instrucciones docentes de la rúbrica elegida, o vacío si no corresponden.
+   * @param attempt intento a evaluar
+   * @param calibrated calibración vigente; null con el flag apagado
+   * @param choice rúbrica elegida para el intento
+   * @param prompts lector de las instrucciones docentes
+   * @return las instrucciones docentes, o cadena vacía */
+  String teacherPrompt(AttemptEvaluationService.ClosedAttempt attempt,
+      CalibratedRubricPort calibrated, Choice choice, EvaluatorTeacherPrompt prompts) {
+    return usesTeacherPrompt(attempt, calibrated, choice) ? prompts.of(choice.version()) : "";
+  }
+
   /** @param version versión de rúbrica con la que evaluar
    * @param calibrated si sale de la calibración vigente (no es la institucional) */
   record Choice(UUID version, boolean calibrated) { }

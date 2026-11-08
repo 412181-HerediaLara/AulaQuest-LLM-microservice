@@ -257,7 +257,7 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theNextVersionInheritsTheApprovedPrompt() throws Exception {
+  void theNextVersionInheritsTheTeacherPromptButNotTheApprovedDetailedOne() throws Exception {
     UUID course = UUID.randomUUID();
     ObjectNode withPrompt = (ObjectNode) BundleFixtures.MAPPER.readTree(manual("Con prompt", null,
         BundleFixtures.bundle(3)));
@@ -269,10 +269,13 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
 
     var next = body(confirm(course, changed(null, base)).andExpect(status().isCreated()));
 
-    assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
-        UUID.fromString(next.path("rubric_version_id").asText())))
-        .isEqualTo(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?",
+    // Hereda el prompt del docente; el detallado aprobado describe la versión anterior y se aprueba de nuevo.
+    UUID nextId = UUID.fromString(next.path("rubric_version_id").asText());
+    assertThat(jdbc.queryForObject("select user_prompt from llm.rubric_version_v2 where id = ?", String.class,
+        nextId)).isEqualTo(jdbc.queryForObject("select user_prompt from llm.rubric_version_v2 where id = ?",
             String.class, base));
+    assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
+        nextId)).isNull();
   }
 
   @Test

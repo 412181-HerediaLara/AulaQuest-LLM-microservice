@@ -385,8 +385,7 @@ public class AttemptEvaluationService {
       String teacherPrompt;
       try {
         effectiveRubric = resolveEffectiveRubric(versionId);
-        teacherPrompt = rubricChoice.usesTeacherPrompt(attempt, calibratedRubrics, choice)
-            ? teacherPrompts.of(versionId) : "";
+        teacherPrompt = rubricChoice.teacherPrompt(attempt, calibratedRubrics, choice, teacherPrompts);
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + versionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
