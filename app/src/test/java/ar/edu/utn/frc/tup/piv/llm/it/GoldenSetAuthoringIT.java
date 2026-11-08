@@ -44,9 +44,9 @@ class GoldenSetAuthoringIT extends AbstractIntegrationIT {
     lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
     var encrypted = crypto.encrypt("{}");
     UUID credentialId = UUID.randomUUID();
-    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+    jdbc.update("insert into llm.provider_credentials (organization_id, id, provider_key, display_name, public_configuration,"
             + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state)"
-            + " values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
+            + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
         credentialId, "golden-authoring-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
     jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
     jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"

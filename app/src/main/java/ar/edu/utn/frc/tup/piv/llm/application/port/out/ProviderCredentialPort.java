@@ -36,8 +36,17 @@ public interface ProviderCredentialPort {
   /** Identidad visible de una credencial: id, proveedor y nombre.
    * @param id id de la credencial
    * @param providerKey clave del proveedor
-   * @param displayName nombre visible de la credencial */
-  record CredentialIdentity(UUID id, String providerKey, String displayName) { }
+   * @param displayName nombre visible de la credencial
+   * @param organizationId organización dueña, o {@code null} si es personal */
+  record CredentialIdentity(UUID id, String providerKey, String displayName, UUID organizationId) {
+    /** Sin organización conocida (alta, fixtures y keys personales).
+     * @param idParam id de la credencial
+     * @param providerKeyParam clave del proveedor
+     * @param displayNameParam nombre visible */
+    public CredentialIdentity(UUID idParam, String providerKeyParam, String displayNameParam) {
+      this(idParam, providerKeyParam, displayNameParam, null);
+    }
+  }
 
   /** @param encryptedSecrets secretos cifrados (solo legado local)
    * @param nonce nonce usado para cifrar los secretos (solo legado local)
@@ -173,6 +182,11 @@ public interface ProviderCredentialPort {
     /** @return docente dueño ("Mis keys"), o {@code null} */
     public UUID ownerUserId() {
       return status.ownerUserId();
+    }
+
+    /** @return organización dueña, o {@code null} si es personal */
+    public UUID organizationId() {
+      return identity.organizationId();
     }
 
     // Un solo lugar para el alcance: sin curso no siempre es global, una key

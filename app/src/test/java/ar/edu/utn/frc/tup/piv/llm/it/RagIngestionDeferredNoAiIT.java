@@ -72,7 +72,7 @@ class RagIngestionDeferredNoAiIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void setUp() {
-    cohortId = UUID.randomUUID();
+    cohortId = UUID.randomUUID(); ownCourse(cohortId);
     ownCourse(cohortId);
     materialId = "mat-" + UUID.randomUUID();
     cleanTables();
@@ -241,8 +241,8 @@ class RagIngestionDeferredNoAiIT extends AbstractIntegrationIT {
 
   @Test
   void ac10_reindexDoesNotClaimChunksFromNonAiCohorts() {
-    UUID nonAiCohort = UUID.randomUUID();
-    UUID aiCohort = UUID.randomUUID();
+    UUID nonAiCohort = UUID.randomUUID(); ownCourse(nonAiCohort);
+    UUID aiCohort = UUID.randomUUID(); ownCourse(aiCohort);
 
     when(modes.modeOf(nonAiCohort)).thenReturn(CourseAiMode.NO_AI);
     when(modes.modeOf(aiCohort)).thenReturn(CourseAiMode.AI_ENABLED);

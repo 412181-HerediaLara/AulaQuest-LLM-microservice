@@ -9,6 +9,9 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 project="llm-shadow-smoke"
+# V215 y los seeds de dev exigen organización; el smoke descarta su base, así que usa una efímera.
+export EXISTING_DATA_ORGANIZATION_ID="${EXISTING_DATA_ORGANIZATION_ID:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen)}"
+export DEV_ORGANIZATION_ID="${DEV_ORGANIZATION_ID:-$EXISTING_DATA_ORGANIZATION_ID}"
 compose=(docker compose -p "$project" -f compose.smoke.yaml)
 proxy_port=18090
 log="$(mktemp -t shadow-smoke).jsonl"

@@ -80,8 +80,8 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
     jdbc.update(
         "insert into llm.gateway_budget_policies "
-            + "(policy_id, function_key, period_kind, max_calls, max_tokens, max_cost_usd, reason) "
-            + "values (?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Platform Calibration IT')",
+            + "(organization_id, policy_id, function_key, period_kind, max_calls, max_tokens, max_cost_usd, reason) "
+            + "values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Platform Calibration IT')",
         UUID.randomUUID());
   }
 
@@ -175,7 +175,7 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
         + " where candidate_slot=3 and candidate_archived_at is null");
     var cred =
         models.create(
-            new ProviderCredentialRepository.NewCredential("openai-compatible", "local-platform", java.util.Map.of(
+            new ProviderCredentialRepository.NewCredential("openai-compatible", "local-platform-" + java.util.UUID.randomUUID(), java.util.Map.of(
                 "baseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"), crypto.encrypt("{\"apiKey\":\"sk-local-1234567\"}"), "sk-4567"), TEACHER);
     var dep = models.createCandidate(cred.id(), descriptorDeModelo("modelo-local-platform"), 3);
     if (chatVerified) {

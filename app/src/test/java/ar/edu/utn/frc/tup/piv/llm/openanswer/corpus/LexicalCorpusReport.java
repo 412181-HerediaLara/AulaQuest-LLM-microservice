@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageTolerance;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LanguageDetector;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LightStemmer;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermAnalyzer;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermLanguage;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermStemmer;
@@ -38,9 +39,12 @@ final class LexicalCorpusReport {
    * {@code LexicalCorpusReportTest} controla que coincidan con {@code application.yml}. */
   static final KeyTermsRules RULES = new KeyTermsRules(MAX_FRAGMENT_TERMS, 0, true, true);
 
-  /** Si se detecta el idioma, {@code llm.open-answer.language.detect}: apagado por defecto, porque sin
-   * stemmer no mejora el acervo (registro 2026-11-07). */
-  static final boolean DETECT_LANGUAGE = false;
+  /** Si se detecta el idioma, {@code llm.open-answer.language.detect}: encendido por defecto junto con el
+   * stemmer propio (registro 2026-11-07, paso 3). */
+  static final boolean DETECT_LANGUAGE = true;
+
+  /** Raíz de cada término con la detección encendida, la de {@code OpenAnswerCorrectionService}. */
+  static final TermStemmer STEMMER = LightStemmer.INSTANCE;
 
   private LexicalCorpusReport() { }
 
@@ -129,14 +133,26 @@ final class LexicalCorpusReport {
    * @return la sugerencia */
   static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules,
       boolean detectLanguage) {
+    return suggest(question, answer, scenario, rules, detectLanguage, STEMMER);
+  }
+
+  /** @param question pregunta
+   * @param answer respuesta del alumno
+   * @param scenario con o sin respuesta modelo
+   * @param rules reglas de los términos clave
+   * @param detectLanguage si se detecta el idioma
+   * @param stemmer raíz de cada término cuando se detecta el idioma
+   * @return la sugerencia */
+  static Suggested suggest(Question question, String answer, Scenario scenario, KeyTermsRules rules,
+      boolean detectLanguage, TermStemmer stemmer) {
     String reference = scenario == Scenario.WITH_REFERENCE ? question.referenceAnswer() : null;
     TermAnalyzer questionTerms = TermAnalyzer.SPANISH;
     TermAnalyzer answerTerms = TermAnalyzer.SPANISH;
     if (detectLanguage) {
       TermLanguage language = LanguageDetector.forQuestion(question.statement(), reference,
           question.references());
-      questionTerms = new TermAnalyzer(language, TermStemmer.IDENTITY);
-      answerTerms = new TermAnalyzer(LanguageDetector.forAnswer(answer, language), TermStemmer.IDENTITY);
+      questionTerms = new TermAnalyzer(language, stemmer);
+      answerTerms = new TermAnalyzer(LanguageDetector.forAnswer(answer, language), stemmer);
     }
     List<String> terms = KeyTerms.of(question.references(), reference, question.statement(), rules,
         questionTerms);
@@ -156,12 +172,24 @@ final class LexicalCorpusReport {
    * @param scenario con o sin respuesta modelo
    * @return las cuentas del set */
   static Metrics measure(Map<String, Question> questions, List<Case> cases, String set, Scenario scenario) {
+    return measure(questions, cases, set, scenario, DETECT_LANGUAGE, STEMMER);
+  }
+
+  /** @param questions preguntas por id
+   * @param cases casos del set
+   * @param set nombre del set
+   * @param scenario con o sin respuesta modelo
+   * @param detectLanguage si se detecta el idioma
+   * @param stemmer raíz de cada término cuando se detecta el idioma
+   * @return las cuentas del set */
+  static Metrics measure(Map<String, Question> questions, List<Case> cases, String set, Scenario scenario,
+      boolean detectLanguage, TermStemmer stemmer) {
     Counter overall = new Counter();
     Map<Language, Counter> byLanguage = new EnumMap<>(Language.class);
     Map<Kind, Counter> byKind = new EnumMap<>(Kind.class);
     for (Case c : cases) {
       Question question = questions.get(c.question());
-      Suggested suggested = suggest(question, c.answer(), scenario);
+      Suggested suggested = suggest(question, c.answer(), scenario, RULES, detectLanguage, stemmer);
       overall.add(c, suggested);
       byLanguage.computeIfAbsent(question.language(), k -> new Counter()).add(c, suggested);
       byKind.computeIfAbsent(c.kind(), k -> new Counter()).add(c, suggested);

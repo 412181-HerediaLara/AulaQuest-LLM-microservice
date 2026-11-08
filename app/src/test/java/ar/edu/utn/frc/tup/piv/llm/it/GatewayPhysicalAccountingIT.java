@@ -63,7 +63,8 @@ class GatewayPhysicalAccountingIT {
   @BeforeAll
   static void migrate() {
     POSTGRES.start();
-    Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+    Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").createSchemas(true).load().migrate();
   }
 
@@ -400,7 +401,7 @@ class GatewayPhysicalAccountingIT {
 
 
   @Test
-  void theCallerOrganizationReachesTheRowAlthoughTheWorkerHasNoContext() {
+  void theCallerOrganizationReachesTheWorkerAndTheRow() {
     UUID organization = UUID.randomUUID();
     var organizations = new OrganizationScopeContext();
     var observer = new GatewayPhysicalAccounting(ledger, new AiModelPriceRepository(jdbc),
@@ -418,7 +419,7 @@ class GatewayPhysicalAccountingIT {
           () -> run(Duration.ofSeconds(5), result -> { }));
     }
 
-    assertEquals(java.util.Optional.empty(), seenByWorker.get());
+    assertEquals(java.util.Optional.of(organization), seenByWorker.get());
     assertEquals(organization, row().get("organization_id"));
   }
 

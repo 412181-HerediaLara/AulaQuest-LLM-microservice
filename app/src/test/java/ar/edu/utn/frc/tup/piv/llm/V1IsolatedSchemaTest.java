@@ -28,6 +28,7 @@ class V1IsolatedSchemaTest {
       // CA1 & T2: Migración V1 desde base vacía
       var flyway =
           Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001"))
               .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
               .schemas("llm")
               .defaultSchema("llm")

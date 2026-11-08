@@ -32,6 +32,12 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
    */
   private static final UUID COURSE_COHORT_ID = UUID.randomUUID();
 
+  /** El modelo de embeddings sale de la organización del curso (PR 2). */
+  @org.junit.jupiter.api.BeforeEach
+  void ownTheCourse() {
+    ownCourse(COURSE_COHORT_ID);
+  }
+
   private UUID setupDocument() {
     return setupDocument(COURSE_COHORT_ID, true);
   }
@@ -464,7 +470,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
   @Test
   @Tag(RagRegressionIT.TAG)
   void searchTopKReturnsAuthorizedChunksEvenWhenCloserChunksBelongToAnotherCohort() {
-    UUID cohortA = UUID.randomUUID();
+    UUID cohortA = UUID.randomUUID(); ownCourse(cohortA);
     UUID relevant = setupDocument(cohortA, true);
     List<DocumentChunk> relevantChunks = new ArrayList<>();
     List<EmbeddingResult> relevantEmbeddings = new ArrayList<>();
@@ -476,7 +482,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
     }
     vectorStore.indexChunks(relevant, relevantChunks, relevantEmbeddings);
 
-    UUID cohortB = UUID.randomUUID();
+    UUID cohortB = UUID.randomUUID(); ownCourse(cohortB);
     UUID distractor = setupDocument(cohortB, true);
     List<DocumentChunk> distractorChunks = new ArrayList<>();
     List<EmbeddingResult> distractorEmbeddings = new ArrayList<>();
@@ -522,7 +528,7 @@ class PgVectorStoreAdapterIT extends AbstractIntegrationIT {
 
   @Test
   void searchTopKWithVolumeExecutesNearestPoolLimitBeforeDeduplication() {
-    UUID cohortId = UUID.randomUUID();
+    UUID cohortId = UUID.randomUUID(); ownCourse(cohortId);
     UUID docId = setupDocument(cohortId, true);
     List<DocumentChunk> chunks = new ArrayList<>();
     List<EmbeddingResult> embeddings = new ArrayList<>();

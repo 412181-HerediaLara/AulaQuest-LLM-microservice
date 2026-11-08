@@ -320,6 +320,7 @@ RubricTemplateController.get	llm.rubric-template.read	ADMIN
 RubricTemplateController.list	llm.rubric-template.read	ADMIN
 RubricTemplateController.next	llm.rubric-template.write	ADMIN
 RubricTemplateController.publish	llm.rubric-template.write	ADMIN
+RubricTemplateController.retire	llm.rubric-template.write	ADMIN
 RubricTemplateController.update	llm.rubric-template.write	ADMIN
 ShadowRunController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ShadowRunController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

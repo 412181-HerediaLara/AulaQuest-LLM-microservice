@@ -20,9 +20,9 @@ public class CalibrationModelChoicesService {
 
   /** @param courseId course scope
    * @return the live candidates and the default: the course evaluator, then
-   *     the global calibration target, then none */
+   *     the evaluator in use, then the calibration target, then none */
   public Choices choices(UUID courseId) {
-    UUID preferred = runs.courseEvaluator(courseId).or(runs::calibrationTarget)
+    UUID preferred = CalibrationModelDefault.of(runs, courseId)
         .map(DeploymentTarget::id).orElse(null);
     return new Choices(preferred, runs.candidates().stream().map(Model::from).toList());
   }

@@ -38,14 +38,24 @@ final class CalibrationEvaluationPrompts {
    * @param item caso a evaluar
    * @return prompt para el proveedor */
   String prompt(String rubric, CalibrationCase item) {
+    return prompt(rubric, item, null);
+  }
+
+  /** @param rubric rúbrica estándar aplicable
+   * @param item caso a evaluar
+   * @param userPrompt instrucciones docentes, las mismas que usa la corrección
+   * @return prompt para el proveedor; sin instrucciones queda como el estándar */
+  String prompt(String rubric, CalibrationCase item, String userPrompt) {
+    StringBuilder teacher = new StringBuilder();
+    appendTeacherInstructions(teacher, userPrompt);
     return ("Actuás como evaluador pedagógico. Evaluá la conversación y el contexto con esta"
-            + " rúbrica:\n%s\nConversación: %s\nContexto: %s\n"
+            + " rúbrica:\n%s\n%sConversación: %s\nContexto: %s\n"
             + "Respondé JSON con schemaVersion=\"1.0\" y scores como"
             + " array {unitId,score}; cada unitId debe ser exactamente uno de [%s] (en minúsculas,"
             + " uno por dimensión, sin repetir) y score ser entero entre 0 y 100. Sin otras"
             + " claves ni Markdown.")
         .formatted(
-            rubric, item.transcript(), item.challengeContext(), STANDARD_UNIT_IDS);
+            rubric, teacher, item.transcript(), item.challengeContext(), STANDARD_UNIT_IDS);
   }
 
   /** @param rubric rúbrica aplicable

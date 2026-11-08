@@ -290,7 +290,8 @@ public class RealCalibrationExecutor {
     String profileHash = profileHash(execution);
     for (var item : execution.content().cases()) {
       var reply = invokeCase(execution, credential,
-          prompt(execution.content().rubric(), item), settings);
+          prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt()),
+          settings);
       measuredUsage.record(reply);
       Map<Dimension, Integer> model;
       try {
@@ -480,10 +481,6 @@ public class RealCalibrationExecutor {
 
   private static String profileHash(CalibrationRunExecution execution) {
     return ProfileHash.sha256(execution.content().rubric() + "\n" + execution.run().deployment().modelId());
-  }
-
-  private String prompt(String rubric, CalibrationCase item) {
-    return prompts.prompt(rubric, item);
   }
 
   /** @param rubric rúbrica aplicable

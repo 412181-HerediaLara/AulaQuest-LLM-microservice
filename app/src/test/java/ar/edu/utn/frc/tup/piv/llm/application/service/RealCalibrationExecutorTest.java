@@ -721,6 +721,36 @@ class RealCalibrationExecutorTest {
   }
 
   @Test
+  void standardRunSendsTheTeacherInstructionsToTheRunModel() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    UUID runId = UUID.randomUUID();
+    var base = execution(runId, 42L);
+    var execution = new CalibrationRunRepository.Execution(
+        new CalibrationRunRepository.ExecutionSubject(base.run(), base.deployment()),
+        new CalibrationRunRepository.ExecutionRubric(
+            "Rubrica de prueba", "DEFAULT_INSTITUTIONAL", "Valorar la autonomía", List.of()),
+        new CalibrationRunRepository.ExecutionScoring(uniformWeights(), Map.of()),
+        new CalibrationRunRepository.ExecutionSample(List.of(aCase()), 42L));
+    when(runs.execution(runId)).thenReturn(execution);
+    var credential = activeCredential(base.deployment().credentialId());
+    when(usage.get(base.deployment().credentialId())).thenReturn(Optional.of(credential));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 100, 50, "fp-xyz"));
+
+    executorWithoutSkillSetup(runs, usage, gateway).execute(runId);
+
+    var sent = org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(gateway).invoke(eq(base.deployment().id()), any(CalibrationCredential.class),
+        sent.capture());
+    assertThat(sent.getValue().modelId()).isEqualTo("gpt-4o-mini");
+    assertThat(sent.getValue().prompt())
+        .contains("Rubrica de prueba\n\nINSTRUCCIONES DOCENTE:\nValorar la autonomía\n");
+  }
+
+  @Test
   void explainsWhyARunThatFinishedDoesNotMeetPar14() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);

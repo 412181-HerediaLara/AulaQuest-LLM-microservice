@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
@@ -125,6 +126,11 @@ public class InstitutionalCalibrationController {
     return new Page(toRunResponses(found), runs.countPlatform(), limit, offset);
   }
 
+  /** @return ids de los candidatos de calibración vigentes */
+  private List<UUID> candidateIds() {
+    return deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList();
+  }
+
   private static void validatePaging(Integer limit, Long offset) {
     List<Map<String, Object>> errors = new ArrayList<>();
     if (limit != null && (limit < 1 || limit > MAX_PAGE_SIZE)) {
@@ -142,19 +148,19 @@ public class InstitutionalCalibrationController {
     }
   }
 
-  /** Encola una nueva corrida de calibración institucional contra el perfil y
-   * modelo candidato configurados.
+  /** Encola una corrida institucional contra el perfil configurado y el modelo
+   * elegido o, sin elección, el destino global (que no cambia).
    * @param key clave de idempotencia para evitar corridas duplicadas.
-   * @return 202 Accepted con la corrida encolada.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     si no hay perfil institucional (409) */
+   * @param request modelo elegido; sin cuerpo usa el destino global.
+   * @return 202 con la corrida; 409 sin perfil o modelo, 422 si no es candidato */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration-admin.write",
       legacyRoles = {ADMIN_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
-      @RequestHeader("Idempotency-Key") UUID key) {
+      @RequestHeader("Idempotency-Key") UUID key,
+      @RequestBody(required = false) RunRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
     var profile =
         runs.profile()
@@ -162,22 +168,28 @@ public class InstitutionalCalibrationController {
                 () ->
                     LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
                         "Configure el perfil institucional antes de calibrar"));
-    var target =
-        deployments
-            .calibrationTarget()
+    UUID target =
+        CalibrationCandidateChoice.of(this::candidateIds, request == null ? null : request.deploymentId())
+            .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
+            .or(() -> deployments.activeCandidate().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
                     LlmErrorCode.LLM_CALIBRATION_TARGET_NOT_SELECTED.exception(
                         "Seleccione un modelo candidato para calibrar"));
-    return ResponseEntity.accepted()
-        .body(
-            toRunResponse(
-                runs.createPlatform(
-                    new CalibrationRunRepository.CalibrationTarget(
-                        profile.rubricVersionId(), profile.goldenSetVersionId(), target.id()),
-                    key,
-                    actor.delegatedUserId())));
+    Run run =
+        runs.createPlatform(
+            new CalibrationRunRepository.CalibrationTarget(
+                profile.rubricVersionId(), profile.goldenSetVersionId(), target),
+            key,
+            actor.delegatedUserId());
+    CalibrationCandidateChoice.requireSameModel(
+        request == null ? null : request.deploymentId(), run.modelDeploymentId());
+    return ResponseEntity.accepted().body(toRunResponse(run));
   }
+
+  /** Cuerpo optativo del lanzamiento institucional.
+   * @param deploymentId candidato elegido; null usa el destino global. */
+  public record RunRequest(@JsonProperty("deployment_id") UUID deploymentId) { }
 
   /** Obtiene el detalle de una corrida de calibración institucional, con el
    * error por dimensión.
