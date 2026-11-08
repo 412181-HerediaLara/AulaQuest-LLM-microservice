@@ -548,7 +548,8 @@ class OpenAnswerCorrectionServiceTest {
   }
 
   // Registro 2026-11-07: con el idioma detectado, una pregunta en inglés no cuenta "the" ni "of" como
-  // términos clave. Sin detección (por defecto) se leen como español y cuentan.
+  // términos clave. Sin detección (por defecto) se leen como español y cuentan. Con detección se
+  // compara por raíz (paso 3), pero el docente sigue viendo las palabras: "avoids", no "avoid".
   @Test
   void detectingTheLanguageDropsTheEnglishStopwordsAndMovesToV3() {
     when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
