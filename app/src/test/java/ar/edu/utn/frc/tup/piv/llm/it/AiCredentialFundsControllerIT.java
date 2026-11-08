@@ -152,12 +152,46 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
     var body = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
 
+    assertThat(body.has("page")).isFalse();
     assertThat(ids(body)).contains(global.toString(), course.toString()).doesNotContain(mine.toString());
     var key = item(body, global);
     assertThat(key.get("scope").asText()).isEqualTo("GLOBAL");
     assertThat(key.get("consumed_usd").asText()).isEqualTo("2.5000");
     assertThat(key.get("since").isNull()).isTrue();
     assertThat(item(body, course).get("course_cohort_id").asText()).isEqualTo(COURSE.toString());
+  }
+
+  @Test
+  @DisplayName("GET: busca y pagina en servidor, mantiene el total y el orden solicitado")
+  void credentialsCanBeSearchedSortedAndPaged() throws Exception {
+    UUID second = extraKey("GLOBAL", null);
+    String marker = "pr1397-" + UUID.randomUUID();
+    jdbc.update("update llm.provider_credentials set display_name = ? where id = ?", marker + "-A", global);
+    jdbc.update("update llm.provider_credentials set display_name = ? where id = ?", marker + "-B", second);
+
+    var firstPage = body(mvc.perform(admin(get(CREDENTIALS).param("q", marker)
+            .param("page", "0").param("size", "1").param("sort", "key-desc")))
+        .andExpect(status().isOk()));
+
+    var result = body(mvc.perform(admin(get(CREDENTIALS).param("q", marker)
+            .param("page", "1").param("size", "1").param("sort", "key-desc")))
+        .andExpect(status().isOk()));
+
+    assertThat(result.get("items").size()).isEqualTo(1);
+    assertThat(result.get("page").get("number").asInt()).isEqualTo(1);
+    assertThat(result.get("page").get("size").asInt()).isEqualTo(1);
+    assertThat(result.get("page").get("total_items").asLong()).isEqualTo(2);
+    assertThat(result.get("page").get("total_pages").asLong()).isEqualTo(2);
+    assertThat(ids(firstPage)).doesNotContain(ids(result).getFirst());
+  }
+
+  @Test
+  @DisplayName("GET paginado: rechaza un sort desconocido y un page size fuera del limite")
+  void pagedCredentialsValidateSortAndPageSize() throws Exception {
+    mvc.perform(admin(get(CREDENTIALS).param("page", "0").param("size", "101")))
+        .andExpect(status().isUnprocessableEntity());
+    mvc.perform(admin(get(CREDENTIALS).param("sort", "secret-asc")))
+        .andExpect(status().isUnprocessableEntity());
   }
 
   @Test

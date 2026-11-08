@@ -55,16 +55,21 @@ public class AiCredentialFundsService {
   /** Reloj UTC. */
   private final Clock clock;
 
+  /** Nombres configurados que se muestran por proveedor en Backoffice. */
+  private final ProviderNames names;
+
   /** @param fundsParam fondos declarados
    * @param queriesParam consumo registrado
    * @param bookkeepingParam idempotencia y auditoría
-   * @param clockParam reloj UTC */
+   * @param clockParam reloj UTC
+   * @param namesParam nombres configurados de proveedores */
   public AiCredentialFundsService(AiProviderFundsPort fundsParam, AiConsumptionQueryPort queriesParam,
-      FundsBookkeeping bookkeepingParam, Clock clockParam) {
+      FundsBookkeeping bookkeepingParam, Clock clockParam, ProviderNames namesParam) {
     this.funds = fundsParam;
     this.queries = queriesParam;
     this.bookkeeping = bookkeepingParam;
     this.clock = clockParam;
+    this.names = namesParam;
   }
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA
@@ -84,6 +89,63 @@ public class AiCredentialFundsService {
     return balances.stream()
         .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
         .toList();
+  }
+
+  /** Claves del admin filtradas, ordenadas y paginadas para el Backoffice. */
+  public CredentialPage credentialsInPeriod(ConsumptionFilter filter, int page, int size, String query,
+      String sort) {
+    if (page < 0) {
+      throw new InvalidConsumptionParameterException("page", "page no puede ser negativa");
+    }
+    if (size < 1 || size > 100) {
+      throw new InvalidConsumptionParameterException("size", "size debe estar entre 1 y 100");
+    }
+    String normalizedQuery = query == null ? "" : query.trim();
+    if (normalizedQuery.length() > 200) {
+      throw new InvalidConsumptionParameterException("q", "q admite hasta 200 caracteres");
+    }
+    String normalizedSort = sort == null || sort.isBlank() ? "key-asc" : sort;
+    if (!List.of("key-asc", "key-desc", "funded-asc", "funded-desc", "consumed-asc", "consumed-desc",
+        "remaining-asc", "remaining-desc", "periodSpent-asc", "periodSpent-desc", "lastMovement-asc",
+        "lastMovement-desc").contains(normalizedSort)) {
+      throw new InvalidConsumptionParameterException("sort", "sort no es una columna ordenable");
+    }
+    List<CredentialBalance> balances = balances(KeyAccess.admin(), filter.includeNonAi(),
+        funds.keys(normalizedQuery, names.keysMatching(normalizedQuery)));
+    List<UUID> ids = balances.stream().map(CredentialBalance::credentialId).toList();
+    Map<UUID, BigDecimal> spent = queries.spentInPeriod(filter, ids).byCredential();
+    List<KeySpend> ordered = balances.stream()
+        .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
+        .sorted(spendOrder(normalizedSort)).toList();
+    int totalPages = (ordered.size() + size - 1) / size;
+    int effectivePage = Math.min(page, Math.max(0, totalPages - 1));
+    int start = (int) ((long) effectivePage * size);
+    return new CredentialPage(ordered.subList(start, Math.min(start + size, ordered.size())), effectivePage, size,
+        ordered.size());
+  }
+
+  private static java.util.Comparator<KeySpend> spendOrder(String sort) {
+    String[] parts = (sort == null || sort.isBlank() ? "key-asc" : sort).split("-", 2);
+    String field = parts[0];
+    boolean descending = parts.length == 2 && "desc".equalsIgnoreCase(parts[1]);
+    java.util.Comparator<KeySpend> byProvider = java.util.Comparator
+        .comparing((KeySpend item) -> item.balance().providerKey(), String.CASE_INSENSITIVE_ORDER)
+        .thenComparing(item -> item.balance().displayName(), String.CASE_INSENSITIVE_ORDER)
+        .thenComparing(item -> item.balance().credentialId());
+    java.util.Comparator<KeySpend> primary = switch (field) {
+      case "funded" -> java.util.Comparator.comparing(item -> item.balance().fundedUsd());
+      case "consumed" -> java.util.Comparator.comparing(item -> item.balance().consumedUsd());
+      case "remaining" -> java.util.Comparator.comparing(item -> item.balance().remainingUsd());
+      case "periodSpent" -> java.util.Comparator.comparing(KeySpend::periodSpentUsd);
+      case "lastMovement" -> java.util.Comparator.comparing(item -> item.balance().lastUpdate() == null
+          ? Instant.MIN : item.balance().lastUpdate().createdAt());
+      default -> byProvider;
+    };
+    if ("key".equals(field) || !List.of("funded", "consumed", "remaining", "periodSpent", "lastMovement")
+        .contains(field)) {
+      return descending ? byProvider.reversed() : byProvider;
+    }
+    return (descending ? primary.reversed() : primary).thenComparing(byProvider);
   }
 
   /** Las keys personales de un docente con lo que gastaron en el período, en
@@ -107,7 +169,11 @@ public class AiCredentialFundsService {
    * @param includeNonAi si cuenta el consumo de cursos sin IA
    * @return el saldo de cada key activa que permite el acceso */
   public List<CredentialBalance> balances(KeyAccess access, boolean includeNonAi) {
-    List<FundedKey> keys = funds.keys().stream().filter(access::allows).toList();
+    return balances(access, includeNonAi, funds.keys());
+  }
+
+  private List<CredentialBalance> balances(KeyAccess access, boolean includeNonAi, List<FundedKey> candidates) {
+    List<FundedKey> keys = candidates.stream().filter(access::allows).toList();
     if (keys.isEmpty()) {
       return List.of();
     }
@@ -317,6 +383,12 @@ public class AiCredentialFundsService {
   /** @param balance saldo de la key
    * @param periodSpentUsd lo que gastó la key en el período pedido */
   public record KeySpend(CredentialBalance balance, BigDecimal periodSpentUsd) { }
+
+  /** @param items filas de la pagina
+   * @param number pagina base cero
+   * @param size filas por pagina
+   * @param totalItems total luego de filtrar */
+  public record CredentialPage(List<KeySpend> items, int number, int size, long totalItems) { }
 
   /** @param key key
    * @param funds saldo cargado y desde cuándo se cuenta el consumo

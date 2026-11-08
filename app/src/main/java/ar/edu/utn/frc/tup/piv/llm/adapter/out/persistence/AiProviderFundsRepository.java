@@ -102,11 +102,39 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
             + " where c.state = 'ACTIVE'"
             + " and (c.scope = 'USER' or coalesce(c.organization_id, o.organization_id) = ?::uuid)"
             + " order by c.created_at, c.id",
-        (rs, row) -> new FundedKey(
-            rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name"),
-            rs.getString("scope"), rs.getObject("course_cohort_id", UUID.class),
-            rs.getObject("owner_user_id", UUID.class)),
+        (rs, row) -> fundedKey(rs),
         organizations.optionalOrganizationFilter().orElse(null));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<FundedKey> keys(String query, Collection<String> providerAliases) {
+    String term = query == null ? "" : query.trim();
+    String aliases = providerAliases.isEmpty() ? "" : " or c.provider_key in ("
+        + String.join(",", java.util.Collections.nCopies(providerAliases.size(), "?")) + ")";
+    List<Object> parameters = new ArrayList<>();
+    parameters.add(organizations.optionalOrganizationFilter().orElse(null));
+    parameters.add(term);
+    parameters.add("%" + term + "%");
+    parameters.add("%" + term + "%");
+    parameters.addAll(providerAliases);
+    return jdbc.query(
+        "select c.id, c.provider_key, c.display_name, c.scope, c.course_cohort_id, c.owner_user_id"
+            + " from llm.provider_credentials c"
+            + " left join llm.course_organizations o on o.course_id = c.course_cohort_id"
+            + " where c.state = 'ACTIVE' and c.scope in ('GLOBAL', 'COURSE')"
+            + " and coalesce(c.organization_id, o.organization_id) = ?::uuid"
+            + " and (? = '' or c.provider_key ilike ? or c.display_name ilike ?" + aliases + ")"
+            + " order by c.provider_key, c.display_name, c.id",
+        (rs, row) -> fundedKey(rs),
+        parameters.toArray());
+  }
+
+  private static FundedKey fundedKey(ResultSet rs) throws SQLException {
+    return new FundedKey(
+        rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name"),
+        rs.getString("scope"), rs.getObject("course_cohort_id", UUID.class),
+        rs.getObject("owner_user_id", UUID.class));
   }
 
   private static ProviderFundsEntry entry(ResultSet rs) throws SQLException {

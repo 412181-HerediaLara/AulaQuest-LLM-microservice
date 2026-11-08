@@ -27,6 +27,11 @@ public interface AiProviderFundsPort {
   /** @return las keys activas de los tres ámbitos, de la más vieja a la más nueva */
   List<FundedKey> keys();
 
+  /** @param query texto a buscar por proveedor o nombre de key; vacio muestra todas
+   * @param providerAliases claves cuyos nombres visibles coinciden con la busqueda
+   * @return keys activas globales y de curso de la organizacion */
+  List<FundedKey> keys(String query, Collection<String> providerAliases);
+
   /** @param id key
    * @param providerKey protocolo
    * @param displayName nombre visible

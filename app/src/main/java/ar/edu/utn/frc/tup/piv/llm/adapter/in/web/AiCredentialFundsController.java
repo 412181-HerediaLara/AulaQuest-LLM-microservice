@@ -5,11 +5,13 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionPeri
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialFundsItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialSpendItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.FundsChanges;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.PageInfo;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ProviderFundsRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AiCredentialFundsService.KeyAccess;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
@@ -71,6 +73,10 @@ public class AiCredentialFundsController {
    * @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
    * @param to ultimo dia del gasto, ISO-8601; por defecto hoy
    * @param includeNonAi si cuenta el consumo de cursos sin IA
+   * @param page página solicitada desde cero; su presencia activa la respuesta paginada
+   * @param size filas por página, entre 1 y 100
+   * @param query búsqueda por nombre de key, proveedor o protocolo
+   * @param sort columna y dirección, por ejemplo {@code remaining-desc}
    * @return el saldo y el gasto de cada key en el período */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.consumption.read",
@@ -80,11 +86,23 @@ public class AiCredentialFundsController {
   public CredentialsResponse credentials(
       @RequestParam(name = "from", required = false) String from,
       @RequestParam(name = "to", required = false) String to,
-      @RequestParam(name = "include_non_ai", required = false) String includeNonAi) {
+      @RequestParam(name = "include_non_ai", required = false) String includeNonAi,
+      @RequestParam(name = "page", required = false) Integer page,
+      @RequestParam(name = "size", required = false) Integer size,
+      @RequestParam(name = "q", required = false) String query,
+      @RequestParam(name = "sort", required = false) String sort) {
     authorization.requirePermittedConsumptionActor();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
+    boolean paged = page != null || size != null || query != null || sort != null;
+    if (!paged) {
+      return new CredentialsResponse(ConsumptionPeriodResponse.of(filter),
+          funds.credentialsInPeriod(filter).stream().map(CredentialSpendItem::from).toList(), null);
+    }
+    var result = funds.credentialsInPeriod(filter, page == null ? 0 : page, size == null ? 10 : size,
+        query == null ? "" : query, sort == null ? "key-asc" : sort);
     return new CredentialsResponse(ConsumptionPeriodResponse.of(filter),
-        funds.credentialsInPeriod(filter).stream().map(CredentialSpendItem::from).toList());
+        result.items().stream().map(CredentialSpendItem::from).toList(),
+        PageInfo.of(result.number(), result.size(), result.totalItems()));
   }
 
   /** Corregir saldo: fija el saldo actual de la key.
@@ -127,6 +145,8 @@ public class AiCredentialFundsController {
   }
 
   /** @param period período del gasto
-   * @param items una por key global o de curso */
-  public record CredentialsResponse(ConsumptionPeriodResponse period, List<CredentialSpendItem> items) { }
+   * @param items una por key global o de curso
+   * @param page metadata ausente en la respuesta legacy sin paginación */
+  public record CredentialsResponse(ConsumptionPeriodResponse period, List<CredentialSpendItem> items,
+      @JsonInclude(JsonInclude.Include.NON_NULL) PageInfo page) { }
 }

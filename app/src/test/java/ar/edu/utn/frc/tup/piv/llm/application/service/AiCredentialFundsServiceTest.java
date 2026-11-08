@@ -57,7 +57,8 @@ class AiCredentialFundsServiceTest {
   private final AiConsumptionQueryPort queries = mock(AiConsumptionQueryPort.class);
   private final FundsBookkeeping bookkeeping = mock(FundsBookkeeping.class);
   private final AiCredentialFundsService service =
-      new AiCredentialFundsService(funds, queries, bookkeeping, Clock.fixed(NOW, ZoneOffset.UTC));
+      new AiCredentialFundsService(funds, queries, bookkeeping, Clock.fixed(NOW, ZoneOffset.UTC),
+          new ProviderNames("openai-compatible=OpenAI,groq=Groq"));
   private final CallerIdentity actor = CallerIdentity.ofUser(ADMIN, "req", null);
 
   @Test
