@@ -102,7 +102,6 @@ usan; el prefijo de los códigos es `llm.<entidad>.<read|write>`).
 
 | Código | Acción | `scope` | `default_packs` | Uso |
 |---|---|---|---|---|
-| `llm.help.read` | read | organization | `STUDENT`, `PROFESSOR`, `GESTOR`, `ADMIN` | Puerta de entrada del chat (`@RequirePermission` admite un solo código); la audiencia sigue saliendo de los `llm.help-*.read` |
 | `llm.help-student.read` | read | organization | `STUDENT` | Chatear y recibir el manual de alumnos |
 | `llm.help-professor.read` | read | organization | `PROFESSOR` | Ídem, manual de docentes |
 | `llm.help-gestor.read` | read | organization | `GESTOR` | Ídem, manual de gestores |

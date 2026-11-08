@@ -2661,7 +2661,7 @@ paths:
       description: |
         Envía un mensaje al chatbot de ayuda. Si no se provee sessionId, inicia una nueva sesión
         con la audiencia determinada según los permisos efectivos del usuario.
-        Requiere el permiso `llm.help.read` (puerta de entrada común); la audiencia se resuelve con el permiso `llm.help-{student,professor,gestor,admin}.read` que tenga el usuario.
+        Acepta cualquiera de los permisos `llm.help-{student,professor,gestor,admin}.read`.
         La respuesta no la redacta un modelo: se arma con frases fijas (varias variantes, para que suene
         natural) y el texto del manual de la audiencia. Saludos, agradecimientos y despedidas tienen
         respuesta propia. Una respuesta no supera unos 600 caracteres: si hay más, termina invitando a
@@ -2693,7 +2693,7 @@ paths:
       summary: Cierra la sesión de chat y borra su historial
       description: |
         Elimina la sesión especificada y sus mensajes.
-        Requiere el permiso `llm.help.read`.
+        Acepta cualquiera de los permisos `llm.help-*.read`.
       operationId: closeHelpSession
       security: [{gatewayUser: []}]
       parameters:

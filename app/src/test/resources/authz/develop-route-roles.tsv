@@ -373,8 +373,8 @@ CreditFundingController.substitute	llm.budget-admin.write	ADMIN
 CreditEconomyController.fundingEconomy	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.ownRequests	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.limits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-HelpChatController.chat	llm.help.read	ADMIN,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER,DOCENTE,STUDENT
-HelpChatController.closeSession	llm.help.read	ADMIN,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER,DOCENTE,STUDENT
+HelpChatController.chat	llm.help-student.read	ADMIN,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER,DOCENTE,STUDENT
+HelpChatController.closeSession	llm.help-student.read	ADMIN,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER,DOCENTE,STUDENT
 HelpManualController.listManuals	llm.help-manual.read	PLATFORM_SUPER_ADMIN
 HelpManualController.previewManual	llm.help-manual.read	PLATFORM_SUPER_ADMIN
 HelpManualController.uploadManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN
