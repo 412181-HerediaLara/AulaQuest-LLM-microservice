@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +58,7 @@ class ProviderCostQuotesTest {
         credentialId,
         hash,
         source,
-        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+        new IndividualBudgetSettings.TokenLimits(1000, 512, IndividualBudgetSettings.TokenBound.BYTE_BPE));
     settings = new IndividualBudgetSettings(
         IndividualBudgetSettings.Mode.ENFORCE,
         BigDecimal.ONE,
@@ -103,7 +104,8 @@ class ProviderCostQuotesTest {
   @Test
   void quoteRoundsReservationUpWithoutLosingTinyCosts() {
     var bounds = new ProviderCostQuotes.DispatchBounds(900, 512, hash);
-    assertEquals(new BigDecimal("0.00000203"), quotes.quote(target, price, bounds));
+    assertEquals(new BigDecimal("0.00000203"), quotes.quote(target, price, bounds).maximumUsd());
+    assertFalse(quotes.quote(target, price, bounds).requiresReportedUsage());
     assertEquals(new BigDecimal("0.00000406"), quotes.envelope(course, List.of(ModelFunction.TUTOR, ModelFunction.TUTOR)));
   }
 
@@ -144,7 +146,7 @@ class ProviderCostQuotesTest {
   @Test
   void actualPayloadMustFitTheCertifiedBounds() {
     assertEquals(new BigDecimal("0.00000203"),
-        quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1000, 512, hash)));
+        quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1000, 512, hash)).maximumUsd());
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, null));
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1001, 1, hash)));
     assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, new ProviderCostQuotes.DispatchBounds(1, 513, hash)));
@@ -156,9 +158,14 @@ class ProviderCostQuotesTest {
 
   @Test
   void invalidLimitsAndPricesCannotBecomeAnEconomicConfiguration() {
-    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(0, 512, "BYTE_BPE"));
-    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(1000, -1, "BYTE_BPE"));
-    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(1000, 512, "cl100k_base"));
+    assertThrows(IllegalArgumentException.class,
+        () -> new IndividualBudgetSettings.TokenLimits(0, 512, IndividualBudgetSettings.TokenBound.BYTE_BPE));
+    assertThrows(IllegalArgumentException.class,
+        () -> new IndividualBudgetSettings.TokenLimits(1000, -1, IndividualBudgetSettings.TokenBound.BYTE_BPE));
+    assertThrows(IllegalArgumentException.class, () -> new IndividualBudgetSettings.TokenLimits(1000, 512, null));
+    assertThrows(IllegalArgumentException.class, () -> IndividualBudgetSettings.TokenBound.valueOf("cl100k_base"));
+    assertEquals(IndividualBudgetSettings.TokenBound.MODEL_CONTEXT,
+        new IndividualBudgetSettings.TokenLimits(131072, 512, IndividualBudgetSettings.TokenBound.MODEL_CONTEXT).tokenBound());
     assertThrows(IllegalArgumentException.class,
         () -> new PriceSnapshot(new BigDecimal("-0.000001"), BigDecimal.ZERO, source, Instant.EPOCH));
     assertThrows(IllegalArgumentException.class,
@@ -171,5 +178,74 @@ class ProviderCostQuotesTest {
         ProviderCostQuotes.configurationFingerprint(Map.of("c", "d", "a", "b")));
     assertNotEquals(ProviderCostQuotes.configurationFingerprint(Map.of("a", "bc")),
         ProviderCostQuotes.configurationFingerprint(Map.of("ab", "c")));
+  }
+
+  @Test
+  void groqContextQuotesBothExactModelsAtTheFullContextLimit() {
+    for (String model : List.of("openai/gpt-oss-120b", "openai/gpt-oss-20b")) {
+      String groqHash = useGroq(model, "https://api.groq.com/openai/v1", 131072, 512);
+      BigDecimal maximum = new BigDecimal("0.00013210");
+      assertEquals(maximum, quotes.candidateMaximum(deployment));
+      assertEquals(maximum, quotes.envelope(course, List.of(ModelFunction.TUTOR)));
+      assertEquals(maximum, quotes.quote(target, price, chatBounds("hi", 512, groqHash)).maximumUsd());
+      assertEquals(maximum, quotes.quote(target, price, chatBounds("¡Hola, 世界 🌍!", 512, groqHash)).maximumUsd());
+      assertTrue(quotes.quote(target, price, chatBounds("hi", 512, groqHash)).requiresReportedUsage());
+      assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, chatBounds("hi", 513, groqHash)));
+    }
+  }
+
+  @Test
+  void groqContextRequiresTheLiteralOfficialBaseUrl() {
+    for (String url : List.of("http://api.groq.com/openai/v1", "https://api.groq.com:443/openai/v1",
+        "https://api.groq.com/openai/v1/", "https://api.groq.com/openai/v1?x=1",
+        "https://api.groq.com/openai/v1#fragment", "https://user@api.groq.com/openai/v1",
+        "https://api.groq.com.evil.invalid/openai/v1", "https://openrouter.ai/api/v1")) {
+      String groqHash = useGroq("openai/gpt-oss-120b", url, 131072, 512);
+      assertThrows(EconomicFailure.class, () -> quotes.candidateMaximum(deployment), url);
+      assertThrows(EconomicFailure.class, () -> quotes.envelope(course, List.of(ModelFunction.TUTOR)), url);
+      assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, chatBounds("hi", 512, groqHash)), url);
+    }
+  }
+
+  @Test
+  void groqContextRejectsOtherModelsLimitsBindingsAndPriceSources() {
+    String groqHash = useGroq("openai/gpt-oss-safeguard-20b", "https://api.groq.com/openai/v1", 131072, 512);
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, chatBounds("hi", 512, groqHash)));
+    useGroq("openai/gpt-oss-120b", "https://api.groq.com/openai/v1", 131071, 512);
+    assertThrows(EconomicFailure.class, () -> quotes.candidateMaximum(deployment));
+    useGroq("openai/gpt-oss-120b", "https://api.groq.com/openai/v1", 131073, 512);
+    assertThrows(EconomicFailure.class, () -> quotes.candidateMaximum(deployment));
+    String validHash = useGroq("openai/gpt-oss-120b", "https://api.groq.com/openai/v1", 131072, 512);
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, chatBounds("hi", 512, "b".repeat(64))));
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target,
+        new PriceSnapshot(price.inputPerThousandUsd(), price.outputPerThousandUsd(), "wrong-source", Instant.EPOCH),
+        chatBounds("hi", 512, validHash)));
+    when(deployments.credentialOf(deployment)).thenReturn(Optional.of(UUID.randomUUID()));
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, chatBounds("hi", 512, validHash)));
+    when(deployments.credentialOf(deployment)).thenReturn(Optional.of(credentialId));
+    when(deployments.byId(deployment)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(deployment, "openai-compatible", "different-model", "1", "ENABLED")));
+    assertThrows(EconomicFailure.class, () -> quotes.quote(target, price, chatBounds("hi", 512, validHash)));
+  }
+
+  private String useGroq(String model, String url, int maxInput, int maxOutput) {
+    var groqConfig = Map.of("baseUrl", url);
+    String groqHash = ProviderCostQuotes.configurationFingerprint(groqConfig);
+    var binding = new IndividualBudgetSettings.PriceBinding(deployment, credentialId, groqHash, source,
+        new IndividualBudgetSettings.TokenLimits(maxInput, maxOutput, IndividualBudgetSettings.TokenBound.MODEL_CONTEXT));
+    settings = new IndividualBudgetSettings(IndividualBudgetSettings.Mode.ENFORCE, BigDecimal.ONE, BigDecimal.ZERO,
+        new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic-activation", Set.of(course)), List.of(binding));
+    quotes = new ProviderCostQuotes(settings, prices, assignments, deployments, credentials);
+    target = new Target("openai-compatible", model, deployment, new CredentialAttribution(credentialId, "USER"));
+    when(credential.configuration()).thenReturn(groqConfig);
+    when(deployments.byId(deployment)).thenReturn(Optional.of(
+        new ModelDeploymentSummary(deployment, "openai-compatible", model, "1", "ENABLED")));
+    when(prices.findSnapshot(eq("openai-compatible"), eq(model), any())).thenReturn(Optional.of(price));
+    return groqHash;
+  }
+
+  private static ProviderCostQuotes.DispatchBounds chatBounds(String prompt, int output, String fingerprint) {
+    return new ProviderCostQuotes.DispatchBounds(prompt.getBytes(StandardCharsets.UTF_8).length + 128L,
+        output, fingerprint);
   }
 }

@@ -189,6 +189,8 @@ public final class GatewayPhysicalAccounting {
     private boolean callerFinished;
     /** Una observación métrica por despacho; refinamientos viven en SQL. */
     private boolean metricRecorded;
+    /** Una estimación no liquida un intento cotizado por contexto. */
+    private boolean requireReportedUsage;
     /** Capacidad lógica explícita o null en observación. */
     private final GatewayLogicalSession logical;
     /** Capacidad capturada antes de cruzar hilos, independiente de la función. */
@@ -250,8 +252,9 @@ public final class GatewayPhysicalAccounting {
           // ficticia.
           return durable(() -> providerCost.observeNonBillable(physical, request));
         }
-        var maximum = costQuotes.quote(attempt.target(), attempt.price(), bounds);
-        return durable(() -> providerCost.authorize(request, maximum));
+        var quote = costQuotes.quote(attempt.target(), attempt.price(), bounds);
+        requireReportedUsage = quote.requiresReportedUsage();
+        return durable(() -> providerCost.authorize(request, quote.maximumUsd()));
       } catch (EconomicFailure failure) {
         providerCost.reject(failure);
         throw failure;
@@ -264,7 +267,8 @@ public final class GatewayPhysicalAccounting {
     public synchronized void reply(ProviderReply reply, int estimatedInput) {
       var reported = reply.reportedUsage();
       usage = reported.inputTokens() == null && reported.outputTokens() == null
-          ? new TokenUsage(estimatedInput, GatewayUsageLog.estimateTokens(reply.text()), TokenUsage.Quality.ESTIMATED)
+          ? requireReportedUsage ? TokenUsage.unknown()
+              : new TokenUsage(estimatedInput, GatewayUsageLog.estimateTokens(reply.text()), TokenUsage.Quality.ESTIMATED)
           : new TokenUsage(reported.inputTokens(), reported.outputTokens(), TokenUsage.Quality.REPORTED);
       var outcome = callerFinished ? PhysicalEvidence.Outcome.TIMEOUT : PhysicalEvidence.Outcome.UNKNOWN;
       write(outcome);

@@ -53,7 +53,7 @@ class IndividualBudgetInvocationTest {
         UUID.randomUUID(),
         "a".repeat(64),
         "ai_model_price:" + UUID.randomUUID(),
-        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+        new IndividualBudgetSettings.TokenLimits(1000, 512, IndividualBudgetSettings.TokenBound.BYTE_BPE));
     when(budgets.settings()).thenReturn(new IndividualBudgetSettings(
         IndividualBudgetSettings.Mode.ENFORCE,
         BigDecimal.ONE,
