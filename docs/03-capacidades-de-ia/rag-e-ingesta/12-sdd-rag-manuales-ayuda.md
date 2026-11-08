@@ -211,11 +211,14 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
   lleva la anotación: `HelpAudienceResolver` exige cualquiera de los cuatro y responde 403 si no tiene ninguno
   (en `AUTHZ_MODE` activo y en el modo legacy). `PersonRoutePermissionsTest` lo registra como ruta
   autoautorizada.
-- **Embeddings de manuales de plataforma.** Un manual global no tiene organización y, desde #444, el modelo de
-  embeddings se resuelve por organización. La tarea de indexación fija la organización de
-  `llm.help.manuals.embedding-organization-id` (UUID, obligatorio; sin él cada subida termina en `FAILED`).
-  **Requisito:** el modelo de embeddings de esa organización debe ser el mismo (modelo y dimensión) que usan las
-  organizaciones al embeber la pregunta del chat; si difieren, la búsqueda semántica no es comparable.
+- **Embeddings de manuales de plataforma.** Los manuales son globales, pero el modelo de IA no se configura a
+  nivel plataforma: se configura por organización (`function_model_config`), y los cursos usan el de su
+  organización. Un manual global no tiene organización, así que la tarea de indexación fija la de
+  `llm.help.manuals.embedding-organization-id` (UUID, obligatorio; sin él cada subida termina en `FAILED`) con
+  `bindOrganization` y usa el mismo modelo de embeddings que los cursos. Esa organización debe ser una
+  organización técnica o de plataforma: pone el modelo, la key y los fondos del consumo de los manuales (la
+  llamada se atribuye a `AiCallDomain.PLATFORM`). Es el diseño vigente; no se crea configuración de IA de
+  plataforma.
 - **Tope de indexación.** Un PDF de más de 1000 páginas o un manual de más de 5000 bloques a vectorizar
   queda en `FAILED` con motivo claro, para acotar costo y tiempo del único hilo de indexación.
 
