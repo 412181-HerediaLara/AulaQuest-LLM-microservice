@@ -423,6 +423,15 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return claimNextQueued().map(Run::id);
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> organizationOfRun(UUID runId) {
+    return jdbc.queryForList("select coalesce(r.organization_id, c.organization_id) from llm.calibration_runs r"
+        + " left join llm.model_deployments d on d.id=r.model_deployment_id"
+        + " left join llm.provider_credentials c on c.id=d.credential_id where r.id=?", UUID.class, runId)
+        .stream().filter(java.util.Objects::nonNull).findFirst();
+  }
+
   /** Busca una corrida de un curso por id.
    * @param course curso propietario de la corrida.
    * @param id corrida a buscar.

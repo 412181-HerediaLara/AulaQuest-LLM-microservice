@@ -32,7 +32,8 @@ class PracticalInferenceWorkerTest {
   private final ExecuteInference execute = mock(ExecuteInference.class);
   private final ReconcileInference reconcile = mock(ReconcileInference.class);
   private final PracticalInferenceWorker worker = new PracticalInferenceWorker(operations, execute, reconcile,
-      new PracticalInferenceWorker.Batch(5, Duration.ofSeconds(60)), Clock.fixed(NOW, ZoneOffset.UTC));
+      new PracticalInferenceWorker.Batch(5, Duration.ofSeconds(60)), Clock.fixed(NOW, ZoneOffset.UTC),
+      ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
 
   private static InferenceKey key() {
     return new InferenceKey("practical-challenge-service", UUID.randomUUID(), UUID.randomUUID());
@@ -100,7 +101,8 @@ class PracticalInferenceWorkerTest {
 
   @Test
   void theSpringConstructorBuildsItsBatch() {
-    new PracticalInferenceWorker(operations, execute, reconcile, 3, Duration.ofSeconds(1)).dispatch();
+    new PracticalInferenceWorker(operations, execute, reconcile, 3, Duration.ofSeconds(1),
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows()).dispatch();
 
     verify(operations).claimRunnable(3, Duration.ofSeconds(1));
   }

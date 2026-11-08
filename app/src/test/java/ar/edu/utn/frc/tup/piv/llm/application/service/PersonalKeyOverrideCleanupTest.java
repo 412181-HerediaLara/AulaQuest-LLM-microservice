@@ -28,7 +28,8 @@ class PersonalKeyOverrideCleanupTest {
   private final PersonalKeyOverridePort overrides = mock(PersonalKeyOverridePort.class);
   private final CourseModelAssignmentService courses = mock(CourseModelAssignmentService.class);
   private final PersonalKeyActivationPort activations = mock(PersonalKeyActivationPort.class);
-  private final PersonalKeyOverrideCleanup cleanup = new PersonalKeyOverrideCleanup(overrides, courses, activations);
+  private final PersonalKeyOverrideCleanup cleanup = new PersonalKeyOverrideCleanup(overrides, courses, activations,
+      ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
 
   @Test
   void aTutorOverrideGoesBackToTheSystemAndBecomesTheTeachersTutorActivation() {

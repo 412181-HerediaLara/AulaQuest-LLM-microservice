@@ -104,7 +104,7 @@ class TeacherEvaluationReadIT extends AbstractIntegrationIT {
   @Test
   void aDeferredAttemptHasNoScoreButKeepsItsHistory() throws Exception {
     UUID incident = UUID.randomUUID();
-    jdbc.update("INSERT INTO llm.evaluator_incidents (id, reason_code) VALUES (?, 'PROVIDER_DOWN')", incident);
+    jdbc.update("INSERT INTO llm.evaluator_incidents (organization_id, id, reason_code) VALUES ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'PROVIDER_DOWN')", incident);
     UUID attempt = deferred(course, "DEFERRED", incident);
 
     JsonNode view = body(mvc.perform(teacher(detail(course, attempt))).andExpect(status().isOk()));
