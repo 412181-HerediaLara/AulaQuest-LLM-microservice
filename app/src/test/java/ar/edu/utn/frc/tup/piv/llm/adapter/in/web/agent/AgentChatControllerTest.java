@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -17,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentEnablementPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatSources;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import java.time.OffsetDateTime;
@@ -102,20 +104,42 @@ class AgentChatControllerTest {
   void theStudentAsksAndGetsTheSavedTurn() {
     signIn();
     UUID key = UUID.randomUUID();
-    when(chat.ask(eq(COURSE), any(), eq("¿Qué es una cola?"), eq(key))).thenReturn(new AgentChatPort.Turn(
+    when(chat.ask(eq(COURSE), any(), eq("¿Qué es una cola?"), isNull(), eq(key))).thenReturn(new AgentChatPort.Turn(
         message(AgentChatPort.STUDENT, "¿Qué es una cola?", null),
         message(AgentChatPort.AGENT, "Es FIFO.", "material")));
 
-    var turn = controller.ask(COURSE, key, new AgentChatController.Question("¿Qué es una cola?"));
+    var turn = controller.ask(COURSE, key, new AgentChatController.Question("¿Qué es una cola?", null));
 
     assertThat(turn.question().role()).isEqualTo("student");
     assertThat(turn.reply().text()).isEqualTo("Es FIFO.");
   }
 
   @Test
+  void theStudentListsTheSourcesAndAsksWithTheChosenOnes() {
+    signIn();
+    UUID doc = UUID.randomUUID();
+    when(chat.sources(eq(COURSE), any())).thenReturn(List.of(
+        new AgentChatSources.Source(doc, "Pilas.pdf", "Unidad 1"),
+        new AgentChatSources.Source(UUID.randomUUID(), "Anexo.pdf", null)));
+    when(chat.ask(eq(COURSE), any(), eq("¿Qué es una pila?"), eq(List.of(doc)), isNull())).thenReturn(
+        new AgentChatPort.Turn(message(AgentChatPort.STUDENT, "¿Qué es una pila?", null),
+            message(AgentChatPort.AGENT, "Es LIFO.", "material")));
+
+    var sources = controller.materials(COURSE);
+    var turn = controller.ask(COURSE, null, new AgentChatController.Question("¿Qué es una pila?", List.of(doc)));
+
+    assertThat(sources.items()).extracting(AgentChatController.SourceView::name).containsExactly("Pilas.pdf", "Anexo.pdf");
+    assertThat(sources.items().get(0).id()).isEqualTo(doc);
+    assertThat(sources.items().get(0).unit()).isEqualTo("Unidad 1");
+    assertThat(sources.items().get(1).unit()).isNull();
+    assertThat(turn.reply().text()).isEqualTo("Es LIFO.");
+    verify(courses, org.mockito.Mockito.times(2)).require(eq(COURSE), any(CallerIdentity.class));
+  }
+
+  @Test
   void theChatDoesNotAnswerWhenTheAgentIsOffTheCourseHasNoAiOrTheChatIsOff() {
     signIn();
-    var question = new AgentChatController.Question("hola");
+    var question = new AgentChatController.Question("hola", null);
     when(guard.allows(COURSE)).thenReturn(false);
     assertThatThrownBy(() -> controller.ask(COURSE, null, question))
         .isInstanceOfSatisfying(CodedException.class,
@@ -128,12 +152,12 @@ class AgentChatControllerTest {
 
     when(enablementPort.setting(COURSE)).thenReturn(Optional.empty());
     assertThat(controller(false).get(COURSE).available()).isFalse();
-    verify(chat, never()).ask(any(), any(), any(), any());
+    verify(chat, never()).ask(any(), any(), any(), any(), any());
   }
 
   @Test
   void onlyAPersonOpensTheChat() {
-    var question = new AgentChatController.Question("hola");
+    var question = new AgentChatController.Question("hola", null);
     assertThatThrownBy(() -> controller.get(COURSE)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.ask(COURSE, null, question)).isInstanceOf(CodedException.class);
     verify(chat, never()).history(any(), any());
@@ -146,6 +170,8 @@ class AgentChatControllerTest {
         .thenThrow(LlmErrorCode.LLM_STUDENT_NOT_ACTIVE.exception("no es alumno"));
 
     assertThatThrownBy(() -> controller.get(COURSE)).isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> controller.materials(COURSE)).isInstanceOf(CodedException.class);
     verify(chat, never()).history(any(), any());
+    verify(chat, never()).sources(any(), any());
   }
 }

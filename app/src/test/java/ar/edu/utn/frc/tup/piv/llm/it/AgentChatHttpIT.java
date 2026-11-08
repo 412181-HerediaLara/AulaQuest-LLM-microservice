@@ -40,8 +40,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 /** Chat 1 a 1 del agente de punta a punta con Postgres real (V212) y el modelo
  * fake: responde y guarda el turno, un reintento
  * con la misma clave devuelve lo mismo, y los cortes salen como problemas
- * RFC 7807 (400, 403, 409 y 429). Cursos no está levantado: el alumno queda
- * sin material y el agente contesta igual. */
+ * RFC 7807 (400, 403, 409, 422 y 429). Cursos no está levantado: el alumno
+ * queda sin material, el agente contesta igual sin fuentes elegidas y no
+ * arranca con ellas. */
 @DisplayName("Chat 1 a 1 del agente del curso")
 class AgentChatHttpIT extends AbstractIntegrationIT {
   @Autowired AgentChatService chat;
@@ -106,6 +107,33 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.messages.length()").value(2))
         .andExpect(jsonPath("$.messages[0].role").value("student"))
         .andExpect(jsonPath("$.messages[1].role").value("agent"));
+  }
+
+  private void noSourcesAndNothingCharged(List<UUID> chosen) throws Exception {
+    mvc.perform(post("/api/llm/courses/" + course + "/agent/chat/messages")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("text", "¿Qué es una pila?", "document_ids", chosen))))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_AGENT_CHAT_NO_SOURCES"));
+    mvc.perform(get("/api/llm/courses/" + course + "/agent/chat"))
+        .andExpect(jsonPath("$.remaining_questions").value(30))
+        .andExpect(jsonPath("$.messages.length()").value(0));
+  }
+
+  @Test
+  void withoutAChosenSourceTheAgentDoesNotStartAndNothingIsCharged() throws Exception {
+    mvc.perform(get("/api/llm/courses/" + course + "/agent/chat/materials"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(0));
+
+    noSourcesAndNothingCharged(List.of());
+  }
+
+  // Cada test es otro alumno: dos preguntas seguidas del mismo las corta el
+  // guardarraíl de frecuencia.
+  @Test
+  void aChosenSourceThatIsNoLongerAvailableIsLikeChoosingNone() throws Exception {
+    noSourcesAndNothingCharged(List.of(UUID.randomUUID()));
   }
 
   @Test

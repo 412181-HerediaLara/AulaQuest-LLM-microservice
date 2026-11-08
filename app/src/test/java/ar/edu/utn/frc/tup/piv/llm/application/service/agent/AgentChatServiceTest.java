@@ -11,9 +11,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TutorRagContextPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
@@ -44,10 +46,12 @@ class AgentChatServiceTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID STUDENT = UUID.randomUUID();
   private static final UUID DOC = UUID.randomUUID();
+  private static final UUID OTHER_DOC = UUID.randomUUID();
   private static final CallerIdentity ACTOR = CallerIdentity.ofUser(STUDENT, "req-1", "00-trace-01");
   private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-05T12:00:00Z"), ZoneOffset.UTC);
 
   private final StudentMaterialScope materials = mock(StudentMaterialScope.class);
+  private final RagActiveDocumentQueryPort documents = mock(RagActiveDocumentQueryPort.class);
   private final TutorRagContextPort ragContext = mock(TutorRagContextPort.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final RagQueryGuardrail guardrail = mock(RagQueryGuardrail.class);
@@ -63,7 +67,7 @@ class AgentChatServiceTest {
     when(chats.turn(any(), any(), any())).thenReturn(Optional.empty());
     when(chats.recent(any(), any(), anyInt())).thenReturn(List.of());
     when(chats.save(any(), any(), any())).thenAnswer(call -> saved(call.getArgument(2)));
-    service = new AgentChatService(materials, ragContext, models, chats,
+    service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
         new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, null), 1000L);
   }
 
@@ -239,7 +243,7 @@ class AgentChatServiceTest {
   @Test
   void theConfiguredAgentModelIsUsedAndANullResultCountsAsEmpty() {
     scope(Set.of());
-    service = new AgentChatService(materials, ragContext, models, chats,
+    service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
         new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, course -> ModelFunction.AGENT),
         1000L);
     when(models.invokeWithSystemKey(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
@@ -279,6 +283,108 @@ class AgentChatServiceTest {
     String base = AgentChatService.fingerprint(COURSE, STUDENT, key, "hola");
     assertThat(base).hasSize(64).isEqualTo(AgentChatService.fingerprint(COURSE, STUDENT, key, "hola"));
     assertThat(AgentChatService.fingerprint(COURSE, STUDENT, key, "chau")).isNotEqualTo(base);
+  }
+
+  private static ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument document(UUID id, String name) {
+    return new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument(
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument.Identity(id, COURSE, OffsetDateTime.now(CLOCK)),
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument.Metadata(name, 1, 1, 1, "vista"),
+        new ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument.Lifecycle(true));
+  }
+
+  private void twoSources() {
+    scope(Set.of(DOC, OTHER_DOC));
+    when(documents.findActiveByCourse(COURSE)).thenReturn(
+        List.of(document(OTHER_DOC, "colas.pdf"), document(DOC, "apunte.pdf")));
+  }
+
+  @Test
+  void theChosenSourcesNarrowTheSearchAndAreNamedButTheConversationStays() {
+    twoSources();
+    when(ragContext.contextFor(COURSE, "¿Qué es una pila?", Set.of(DOC))).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.Supported(List.of(chunk("Una pila es LIFO.")))));
+    UUID key = UUID.randomUUID();
+    var reply = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, "Una cola es FIFO.",
+        new AgentChatPort.MessageDetails("material", List.of(new AgentChatPort.Citation(OTHER_DOC, "colas.pdf", 1, "FIFO"))),
+        OffsetDateTime.now(CLOCK), key);
+    when(chats.recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES)).thenReturn(List.of(reply));
+    modelSays("[MATERIAL] Una pila saca primero lo último que entró.");
+
+    var turn = service.ask(COURSE, ACTOR, "¿Qué es una pila?", List.of(DOC, DOC), null);
+
+    assertThat(turn.reply().kind()).isEqualTo("material");
+    assertThat(turn.reply().citations()).extracting(AgentChatPort.Citation::documentId).containsExactly(DOC);
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithSystemKey(any(), anyString(), user.capture(), any(), any());
+    assertThat(user.getValue()).contains("<fuentes_elegidas>\napunte.pdf\n</fuentes_elegidas>")
+        .contains("Agente: Una cola es FIFO.");
+  }
+
+  @Test
+  void aRelatedQuestionTheChosenSourcesDoNotCoverIsAnsweredWithTheNotice() {
+    twoSources();
+    when(ragContext.contextFor(COURSE, "¿Qué es un árbol?", Set.of(DOC))).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 2), true, List.of()));
+    modelSays("[TEMA_DEL_CURSO] Un árbol es una estructura jerárquica de nodos.");
+
+    var turn = service.ask(COURSE, ACTOR, "¿Qué es un árbol?", List.of(DOC), null);
+
+    assertThat(turn.reply().kind()).isEqualTo("course_topic");
+    assertThat(turn.reply().content()).startsWith("Un árbol es una estructura")
+        .endsWith(AgentReply.OUTSIDE_MATERIAL_NOTICE);
+    assertThat(turn.reply().citations()).isEmpty();
+  }
+
+  @Test
+  void withoutAChosenSourceTheAgentDoesNotStart() {
+    twoSources();
+
+    for (List<UUID> chosen : List.of(List.<UUID>of(), List.of(UUID.randomUUID()))) {
+      assertThatThrownBy(() -> service.ask(COURSE, ACTOR, "¿Qué es una pila?", chosen, null))
+          .isInstanceOfSatisfying(CodedException.class,
+              error -> assertThat(error.code()).isEqualTo(CatalogCodes.LLM_AGENT_CHAT_NO_SOURCES));
+    }
+
+    verify(ragContext, never()).contextFor(any(), anyString(), any());
+    verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
+    verify(chats, never()).save(any(), any(), any());
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+  }
+
+  @Test
+  void theSourcesAreTheNamedAvailableDocumentsByUnitAndName() {
+    UUID loose = UUID.randomUUID();
+    UUID unnamed = UUID.randomUUID();
+    UUID hidden = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    when(materials.of(COURSE, STUDENT, ACTOR)).thenReturn(new StudentMaterialScope.Scope(
+        Set.of(DOC, OTHER_DOC, loose, unnamed, second),
+        new StudentSections.Units(List.of(new StudentSections.Unit(UUID.randomUUID(), "Unidad 1"),
+            new StudentSections.Unit(UUID.randomUUID(), "Unidad 2")), List.of(), Map.of()),
+        Map.of(DOC, "Unidad 2", OTHER_DOC, "Unidad 1", second, "Unidad 2")));
+    when(documents.findActiveByCourse(COURSE)).thenReturn(List.of(document(loose, " anexo.pdf "),
+        document(DOC, "Pilas.pdf"), document(unnamed, " "), document(hidden, "oculto.pdf"),
+        document(second, "arboles.pdf"), document(OTHER_DOC, "intro.pdf")));
+
+    assertThat(service.sources(COURSE, ACTOR)).containsExactly(
+        new AgentChatSources.Source(OTHER_DOC, "intro.pdf", "Unidad 1"),
+        new AgentChatSources.Source(second, "arboles.pdf", "Unidad 2"),
+        new AgentChatSources.Source(DOC, "Pilas.pdf", "Unidad 2"),
+        new AgentChatSources.Source(loose, "anexo.pdf", null));
+
+    scope(Set.of());
+    assertThat(service.sources(COURSE, ACTOR)).isEmpty();
+  }
+
+  @Test
+  void theFingerprintDependsOnTheChosenSourcesButNotOnTheirOrder() {
+    UUID key = UUID.randomUUID();
+    String all = AgentChatService.fingerprint(COURSE, STUDENT, key, "hola");
+    String chosen = AgentChatService.fingerprint(COURSE, STUDENT, key, "hola", List.of(DOC, OTHER_DOC));
+    assertThat(AgentChatService.fingerprint(COURSE, STUDENT, key, "hola", null)).isEqualTo(all);
+    assertThat(chosen).isNotEqualTo(all)
+        .isEqualTo(AgentChatService.fingerprint(COURSE, STUDENT, key, "hola", List.of(OTHER_DOC, DOC, DOC)));
+    assertThat(AgentChatService.fingerprint(COURSE, STUDENT, key, "hola", List.of(DOC))).isNotEqualTo(chosen);
   }
 
   @Test
