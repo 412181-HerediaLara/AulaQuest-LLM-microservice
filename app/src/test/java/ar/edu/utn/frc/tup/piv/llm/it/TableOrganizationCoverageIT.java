@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
  * silently, and an entry that gains the column or disappears fails too. */
 class TableOrganizationCoverageIT extends AbstractIntegrationIT {
 
-  private static final String PR3 = "PR 3, punto 1: columna propia (institucional)";
   private static final String PR4 = "PR 4, punto 1: columna propia (políticas)";
   private static final String VIA_CREDENTIAL = "Hereda de provider_credentials";
   private static final String VIA_DEPLOYMENT = "Hereda de model_deployments -> provider_credentials";
@@ -38,10 +37,6 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
 
   private static final Map<String, String> WITHOUT_ORGANIZATION = Map.ofEntries(
       // A. Columna propia pendiente
-      entry("institutional_calibration_profiles", PR3),
-      entry("evaluator_skills", PR3),
-      entry("evaluator_skill_catalog_tags", PR3),
-      entry("course_institutional_adoption", PR3),
       entry("rag_support_settings", PR4),
       entry("deferred_evaluation_policies", PR4),
       entry("moderation_policy_versions", PR4),

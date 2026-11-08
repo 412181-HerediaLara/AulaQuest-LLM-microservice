@@ -645,36 +645,41 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return Map.copyOf(averages);
   }
 
-  /** Obtiene el perfil de calibración institucional configurado.
+  /** Obtiene el perfil de calibración institucional de una organización.
+   * @param organization organización dueña del perfil.
    * @return el perfil configurado, si existe. */
-  public Optional<Profile> profile() {
+  public Optional<Profile> profile(UUID organization) {
     return jdbc
         .query(
             "select golden_set_version_id,rubric_version_id,configured_at from"
-                + " llm.institutional_calibration_profiles",
+                + " llm.institutional_calibration_profiles where organization_id=?",
             (rs, row) ->
                 new Profile(
                     rs.getObject("golden_set_version_id", UUID.class),
                     rs.getObject(RUBRIC_VERSION_ID, UUID.class),
-                    rs.getTimestamp("configured_at").toInstant()))
+                    rs.getTimestamp("configured_at").toInstant()),
+            organization)
         .stream()
         .findFirst();
   }
 
   /** Plantilla del perfil, con la fila bloqueada hasta el fin de la transacción.
+   * @param organization organización dueña del perfil.
    * @return la plantilla del perfil, si existe. */
-  public Optional<UUID> lockedProfileRubric() {
-    return jdbc.query("select rubric_version_id from llm.institutional_calibration_profiles for share",
-        (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class)).stream().findFirst();
+  public Optional<UUID> lockedProfileRubric(UUID organization) {
+    return jdbc.query("select rubric_version_id from llm.institutional_calibration_profiles"
+        + " where organization_id=? for share",
+        (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class), organization).stream().findFirst();
   }
 
   /** Configura el perfil de calibración institucional, validando que ambas
    * versiones sean institucionales y estén publicadas.
+   * @param organization organización dueña del perfil.
    * @param golden versión de golden set institucional a usar.
    * @param rubric versión de rúbrica institucional a usar.
    * @param actor usuario que configura el perfil.
    * @throws CodedException si alguna versión no es institucional (409) */
-  public void profile(UUID golden, UUID rubric, UUID actor) {
+  public void profile(UUID organization, UUID golden, UUID rubric, UUID actor) {
     Integer valid =
         jdbc.queryForObject(
             "select (exists(select 1 from llm.golden_set_versions v join llm.golden_set_families f"
@@ -692,10 +697,11 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     }
     jdbc.update(
         INSERT_INTO
-            + " llm.institutional_calibration_profiles(id,golden_set_version_id,rubric_version_id,configured_by_user_id)"
-            + " values(true,?,?,?) on conflict(id) do update set"
+            + " llm.institutional_calibration_profiles(organization_id,golden_set_version_id,rubric_version_id,"
+            + "configured_by_user_id) values(?,?,?,?) on conflict(organization_id) do update set"
             + " golden_set_version_id=excluded.golden_set_version_id,rubric_version_id=excluded.rubric_version_id,"
             + "configured_by_user_id=excluded.configured_by_user_id,configured_at=now()",
+        organization,
         golden,
         rubric,
         actor);
@@ -1003,17 +1009,22 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   /** Deja como perfil institucional la última corrida aprobada, salvo que
    * haya otra más nueva en cola o en curso: esa decide cuando termine. Se
    * reevalúa cada vez que una corrida cierra, así una aprobada que esperaba
-   * a otra más nueva se promueve si la más nueva falla o expira. */
+   * a otra más nueva se promueve si la más nueva falla o expira. Cada
+   * organización tiene su perfil: la de la corrida o, si no la guardó, la de
+   * su key (como {@link #organizationOfRun}). */
   private void promoteLatestPassedInstitutionalRun() {
     jdbc.update(
-        INSERT_INTO
-            + " llm.institutional_calibration_profiles(id,golden_set_version_id,rubric_version_id,"
-            + "configured_by_user_id) select true,r.golden_set_version_id,r.rubric_version_id,"
-            + "r.created_by_user_id from (select * from llm.calibration_runs where stage='PLATFORM'"
-            + " and course_id is null and state='PASSED' order by created_at desc limit 1) r"
-            + " where not exists(select 1 from llm.calibration_runs n where"
-            + " n.stage='PLATFORM' and n.course_id is null and n.created_at>r.created_at and n.state"
-            + " in ('QUEUED','RUNNING')) on conflict(id) do update set"
+        "with p as (select r.golden_set_version_id,r.rubric_version_id,r.created_by_user_id,r.state,"
+            + "r.created_at,coalesce(r.organization_id,c.organization_id) as org from llm.calibration_runs r"
+            + " left join llm.model_deployments d on d.id=r.model_deployment_id"
+            + " left join llm.provider_credentials c on c.id=d.credential_id"
+            + " where r.stage='PLATFORM' and r.course_id is null)"
+            + " insert into llm.institutional_calibration_profiles(organization_id,golden_set_version_id,"
+            + "rubric_version_id,configured_by_user_id) select distinct on (r.org) r.org,"
+            + "r.golden_set_version_id,r.rubric_version_id,r.created_by_user_id from p r"
+            + " where r.state='PASSED' and r.org is not null and not exists(select 1 from p n"
+            + " where n.org=r.org and n.created_at>r.created_at and n.state in ('QUEUED','RUNNING'))"
+            + " order by r.org,r.created_at desc on conflict(organization_id) do update set"
             + " golden_set_version_id=excluded.golden_set_version_id,"
             + "rubric_version_id=excluded.rubric_version_id,"
             + "configured_by_user_id=excluded.configured_by_user_id,configured_at=now() where"

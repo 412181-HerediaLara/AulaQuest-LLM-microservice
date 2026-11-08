@@ -139,7 +139,7 @@ public class VersionedSkillRepository
     jdbc.update("insert into llm.evaluator_skill_catalog_tags"
         + "(normalized_name,display_name,tag_type,created_by_user_id)"
         + " values (?,?,?::llm.skill_tag_type,?)"
-        + " on conflict(normalized_name) do update"
+        + " on conflict(organization_id,normalized_name) do update"
         + " set display_name=excluded.display_name,tag_type=excluded.tag_type",
         tag.name(), tag.displayName(), tag.type().name(), actorId);
     return jdbc.query("select tag_id,normalized_name,display_name,tag_type"

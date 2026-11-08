@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PlatformGoldenSetPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
@@ -49,12 +50,17 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
   private final JdbcTemplate jdbc;
   /** Lectores de casos y de JSON compartidos con el golden set de curso. */
   private final CourseGoldenSetRepository shared;
+  /** Organización del admin, dueña de lo que arma. */
+  private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio
-   * @param sharedParam repositorio de curso, por sus lectores de casos */
-  public PlatformGoldenSetRepository(JdbcTemplate jdbcParam, CourseGoldenSetRepository sharedParam) {
+   * @param sharedParam repositorio de curso, por sus lectores de casos
+   * @param organizationsParam organización del admin */
+  public PlatformGoldenSetRepository(JdbcTemplate jdbcParam, CourseGoldenSetRepository sharedParam,
+      OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.shared = sharedParam;
+    this.organizations = organizationsParam;
   }
 
   /** @return las versiones institucionales con sus casos, por nombre y versión */
@@ -87,8 +93,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
     UUID versionId = UUID.randomUUID();
     jdbc.update(
         "insert into llm.golden_set_families (id, scope, course_id, name, next_version,"
-            + " created_by_user_id) values (?, 'PLATFORM', null, ?, 2, ?)",
-        familyId, name, actorId);
+            + " created_by_user_id, organization_id) values (?, 'PLATFORM', null, ?, 2, ?, ?)",
+        familyId, name, actorId, organizations.organizationForWrite());
     jdbc.update(
         "insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)"
             + " values (?, ?, 1, 'DRAFT', ?)",

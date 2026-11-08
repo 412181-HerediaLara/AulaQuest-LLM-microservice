@@ -85,7 +85,7 @@ class CalibrationVerificationCharacterizationIT extends AbstractIntegrationIT {
     rubricVersion = UUID.randomUUID();
     jdbc.update(
         "insert into llm.rubric_families (id, scope, course_id, name, next_version,"
-            + " created_by_user_id) values (?, 'COURSE', ?, ?, 2, ?)",
+            + " created_by_user_id, organization_id) values (?, 'COURSE', ?, ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         rubricFamily,
         courseId,
         "R " + rubricFamily,
@@ -106,7 +106,7 @@ class CalibrationVerificationCharacterizationIT extends AbstractIntegrationIT {
     goldenVersion = UUID.randomUUID();
     jdbc.update(
         "insert into llm.golden_set_families (id, scope, course_id, name, next_version,"
-            + " created_by_user_id) values (?, 'COURSE', ?, ?, 2, ?)",
+            + " created_by_user_id, organization_id) values (?, 'COURSE', ?, ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         goldenFamily,
         courseId,
         "G " + goldenFamily,
@@ -154,8 +154,8 @@ class CalibrationVerificationCharacterizationIT extends AbstractIntegrationIT {
     UUID platformGoldenFamily = UUID.randomUUID();
     platformGoldenVersion = UUID.randomUUID();
     jdbc.update(
-        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id)"
-            + " values (?, 'PLATFORM', ?, 2, ?)",
+        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         platformGoldenFamily,
         "P " + platformGoldenFamily,
         TEACHER);

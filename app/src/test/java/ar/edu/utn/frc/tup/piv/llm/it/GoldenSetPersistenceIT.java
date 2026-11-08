@@ -48,8 +48,8 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
   private UUID platformVersion(String name, int versionNo, UUID familyId, int cases) {
     if (versionNo == 1) {
       jdbc.update(
-          "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id)"
-              + " values (?, 'PLATFORM', ?, 5, ?)",
+          "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id, organization_id)"
+              + " values (?, 'PLATFORM', ?, 5, ?, 'a0000000-0000-4000-8000-000000000001')",
           familyId,
           name,
           TEACHER);
@@ -101,6 +101,7 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
   @Test
   void draftLifecycleCasesPublishNextDraftAndSoftDelete() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     var draft = golden.createDraft(course, "Set A", TEACHER);
     assertThat(draft.state()).isEqualTo("DRAFT");
     assertThat(draft.version()).isEqualTo(1);
@@ -190,6 +191,7 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
   void copyOfPublishedPlatformVersionClonesCasesAndRejectsOtherVersions() throws Exception {
     UUID base = platformVersion("Institucional " + UUID.randomUUID(), 1, UUID.randomUUID(), 2);
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     var copy = golden.copyPublishedPlatformVersion(course, base, TEACHER).orElseThrow();
     assertThat(copy.state()).isEqualTo("DRAFT");
     assertThat(copy.basedOnVersionId()).isEqualTo(base);
@@ -206,6 +208,7 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
   @Test
   void importBatchFlowFromDraftToCommittedCases() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     var draft = golden.createDraft(course, "Import", TEACHER);
     golden.addDraftCase(course, draft.id(), input("Existente")).orElseThrow();
     UUID key = UUID.randomUUID();
@@ -297,6 +300,7 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
   @Test
   void claimReadyRefusesBatchesWithInvalidRows() throws Exception {
     UUID course = UUID.randomUUID();
+    ownCourse(course);
     var draft = golden.createDraft(course, "Import2", TEACHER);
     UUID key = UUID.randomUUID();
     JsonNode row = j("{\"a\":1}");
@@ -313,7 +317,9 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
     UUID v1 = platformVersion("Base " + family, 1, family, 1);
     UUID courseA = UUID.randomUUID();
     UUID courseB = UUID.randomUUID();
+    ownCourse(courseA);
     golden.copyPublishedPlatformVersion(courseA, v1, TEACHER).orElseThrow();
+    ownCourse(courseB);
     golden.copyPublishedPlatformVersion(courseB, v1, TEACHER).orElseThrow();
 
     assertThat(proposals.pendingForCourse(courseA)).isEmpty();
@@ -335,6 +341,7 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
 
     // Una vez que el curso ya copió la base v2, no se propone de nuevo.
     UUID courseC = UUID.randomUUID();
+    ownCourse(courseC);
     golden.copyPublishedPlatformVersion(courseC, v2, TEACHER).orElseThrow();
     UUID v3 = platformVersion("ignored", 3, family, 0);
     assertThat(proposals.createForPublishedBase(v3))

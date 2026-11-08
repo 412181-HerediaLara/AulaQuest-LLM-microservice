@@ -112,7 +112,7 @@ class CalibrationRepositoryCodedFailuresTest {
           assertThat(e.getMessage())
               .isEqualTo("El perfil institucional requiere versiones PLATFORM publicadas");
         });
-    assertThatThrownBy(() -> repository.profile(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()))
+    assertThatThrownBy(() -> repository.profile(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()))
         .isInstanceOfSatisfying(CodedException.class, e -> {
           assertThat(e.code()).isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED");
           assertThat(LlmErrorCode.statusOf(e).value()).isEqualTo(409);

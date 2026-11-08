@@ -209,8 +209,8 @@ class GoldenSetFlowIT extends AbstractIntegrationIT {
     UUID draft = UUID.randomUUID();
     String name = "Base IT " + family;
     jdbc.update(
-        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id)"
-            + " values (?, 'PLATFORM', ?, 3, ?)",
+        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', ?, 3, ?, 'a0000000-0000-4000-8000-000000000001')",
         family, name, TEACHER);
     jdbc.update(
         "insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id,"

@@ -501,7 +501,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         """
         insert into llm.evaluator_skill_catalog_tags (normalized_name, display_name, tag_type)
         values (lower(trim(?)), trim(?), ?::llm.skill_tag_type)
-        on conflict (normalized_name) do nothing
+        on conflict (organization_id, normalized_name) do nothing
         """,
         tag.trim(),
         tag.trim(),

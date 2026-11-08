@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -765,16 +766,16 @@ class CalibrationRunRepositoryCoverageTest {
     when(profileRs.getObject("golden_set_version_id", UUID.class)).thenReturn(golden);
     when(profileRs.getObject("rubric_version_id", UUID.class)).thenReturn(rubric);
     when(profileRs.getTimestamp("configured_at")).thenReturn(Timestamp.from(Instant.now()));
-    when(jdbc.query(contains("from llm.institutional_calibration_profiles"), any(RowMapper.class)))
+    when(jdbc.query(contains("from llm.institutional_calibration_profiles"), any(RowMapper.class), eq(TestOrganization.ID)))
         .thenAnswer(rows(profileRs, 1));
-    var profile = repository.profile();
+    var profile = repository.profile(TestOrganization.ID);
     assertThat(profile).isPresent();
     assertThat(profile.get().goldenSetVersionId()).isEqualTo(golden);
     assertThat(profile.get().rubricVersionId()).isEqualTo(rubric);
 
-    when(jdbc.query(contains("from llm.institutional_calibration_profiles"), any(RowMapper.class)))
+    when(jdbc.query(contains("from llm.institutional_calibration_profiles"), any(RowMapper.class), eq(TestOrganization.ID)))
         .thenReturn(List.of());
-    assertThat(repository.profile()).isEmpty();
+    assertThat(repository.profile(TestOrganization.ID)).isEmpty();
   }
 
   @Test
@@ -784,18 +785,18 @@ class CalibrationRunRepositoryCoverageTest {
     UUID golden = UUID.randomUUID(), rubric = UUID.randomUUID(), actor = UUID.randomUUID();
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric)))
         .thenReturn(null);
-    assertThatThrownBy(() -> repository.profile(golden, rubric, actor))
+    assertThatThrownBy(() -> repository.profile(TestOrganization.ID, golden, rubric, actor))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
             .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric))).thenReturn(0);
-    assertThatThrownBy(() -> repository.profile(golden, rubric, actor))
+    assertThatThrownBy(() -> repository.profile(TestOrganization.ID, golden, rubric, actor))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
             .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric))).thenReturn(1);
-    repository.profile(golden, rubric, actor);
-    verify(jdbc).update(anyString(), eq(golden), eq(rubric), eq(actor));
+    repository.profile(TestOrganization.ID, golden, rubric, actor);
+    verify(jdbc).update(anyString(), eq(TestOrganization.ID), eq(golden), eq(rubric), eq(actor));
   }
 
   @Test

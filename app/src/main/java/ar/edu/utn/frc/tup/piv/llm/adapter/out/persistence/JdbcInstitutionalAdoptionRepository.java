@@ -33,10 +33,13 @@ public class JdbcInstitutionalAdoptionRepository implements InstitutionalAdoptio
   @Override
   public void save(UUID courseId, Decision decision) {
     jdbc.update("insert into llm.course_institutional_adoption (course_id, rubric_version_id, decision,"
-        + " decided_by_user_id, curso_cohorte_id) values (?, ?, ?, ?, ?) on conflict (course_id, rubric_version_id)"
+        + " decided_by_user_id, curso_cohorte_id, organization_id) values (?, ?, ?, ?, ?,"
+        // La organización sale del registro del curso: un curso sin dueño conocido no decide.
+        + " (select o.organization_id from llm.course_organizations o where o.course_id = ?))"
+        + " on conflict (course_id, rubric_version_id)"
         + " do update set decision = excluded.decision, decided_by_user_id = excluded.decided_by_user_id,"
         + " decided_at = now()",
         courseId, decision.rubricVersionId(), decision.accepted() ? ACCEPTED : "REJECTED", decision.decidedBy(),
-        courseId);
+        courseId, courseId);
   }
 }

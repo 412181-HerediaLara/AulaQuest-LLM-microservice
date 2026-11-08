@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.api;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,7 +38,7 @@ class InstitutionalCalibrationControllerTest {
   private final ProviderCredentialRepository deployments = mock(ProviderCredentialRepository.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final InstitutionalCalibrationController controller =
-      new InstitutionalCalibrationController(runs, deployments, auth, mock(CalibrationAuditPort.class));
+      new InstitutionalCalibrationController(runs, deployments, auth, mock(CalibrationAuditPort.class), TestOrganization.scope());
   private final HttpHeaders headers = new HttpHeaders();
   private final UUID actor = UUID.randomUUID();
 
@@ -56,14 +57,14 @@ class InstitutionalCalibrationControllerTest {
   void profileReturnsConfiguredProfile() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     assertThat(controller.profile().goldenSetVersionId()).isEqualTo(p.goldenSetVersionId());
     assertThat(controller.profile().rubricVersionId()).isEqualTo(p.rubricVersionId());
   }
 
   @Test
   void profileFailsWhenNotConfigured() {
-    when(runs.profile()).thenReturn(Optional.empty());
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.profile())
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
             .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
@@ -72,7 +73,7 @@ class InstitutionalCalibrationControllerTest {
 
   @Test
   void readsUseTheReaderGuardAndWritesKeepTheAdminGuard() {
-    when(runs.profile()).thenReturn(Optional.empty());
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.empty());
     when(runs.listPlatform()).thenReturn(List.of());
     when(runs.byId(any())).thenReturn(Optional.empty());
 
@@ -92,7 +93,7 @@ class InstitutionalCalibrationControllerTest {
     var req =
         new InstitutionalCalibrationController.ProfileRequest(UUID.randomUUID(), UUID.randomUUID());
     controller.configure(req);
-    verify(runs).profile(req.goldenSetVersionId(), req.rubricVersionId(), actor);
+    verify(runs).profile(TestOrganization.ID, req.goldenSetVersionId(), req.rubricVersionId(), actor);
   }
 
   @Test
@@ -143,7 +144,7 @@ class InstitutionalCalibrationControllerTest {
   void createSavesPlatformRun() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     var d =
         new ProviderCredentialRepository.Deployment(
         new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-4"),
@@ -166,7 +167,7 @@ class InstitutionalCalibrationControllerTest {
   void createUsesTheChosenCandidateWithoutTouchingTheGlobalTarget() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     var chosen =
         new ProviderCredentialRepository.Deployment(
         new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-5"),
@@ -191,7 +192,7 @@ class InstitutionalCalibrationControllerTest {
   void createRejectsAModelThatIsNotACandidate() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     when(deployments.deployments()).thenReturn(List.of());
 
     assertThatThrownBy(() -> controller.create(UUID.randomUUID(),
@@ -205,7 +206,7 @@ class InstitutionalCalibrationControllerTest {
   void aRepeatedKeyWithAnotherChosenModelIsRejected() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     var chosen =
         new ProviderCredentialRepository.Deployment(
         new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-5"),
@@ -232,7 +233,7 @@ class InstitutionalCalibrationControllerTest {
 
   @Test
   void createFailsWithoutProfile() {
-    when(runs.profile()).thenReturn(Optional.empty());
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.create(UUID.randomUUID(), null))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
             .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
@@ -243,7 +244,7 @@ class InstitutionalCalibrationControllerTest {
   void createFailsWithoutTarget() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.create(UUID.randomUUID(), null))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
