@@ -92,4 +92,14 @@ class HelpAnswerComposerTest {
     assertThat(composer.groupIndex(features.subList(1, 3))).contains("En «Monitoreo» (12) podés consultar:")
         .contains("- 12.1 Consultar el Resumen").contains("- 12.2 Configurar umbrales");
   }
+
+  @Test
+  void groupsIndexTruncatesLongListsOfAreas() {
+    List<HelpFeatureRef> features = java.util.stream.IntStream.rangeClosed(1, 40)
+        .mapToObj(i -> new HelpFeatureRef(i, "Area " + i, i + ".1", "Funcionalidad " + i)).toList();
+
+    String reply = composer.groupsIndex(features);
+
+    assertThat(reply).contains("- 1. Area 1").contains("áreas más.").doesNotContain("- 40. Area 40");
+  }
 }

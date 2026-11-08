@@ -318,8 +318,6 @@ class HelpAdminManualChatTest {
             + " | " + reply.lines().findFirst().orElse(""));
       }
     }
-    System.out.println("PREGUNTAS SUELTAS: " + (SINGLE.length - failures.size()) + "/" + SINGLE.length);
-    failures.forEach(f -> System.out.println("  FALLA: " + f));
     assertThat(failures).isEmpty();
   }
 
@@ -369,7 +367,6 @@ class HelpAdminManualChatTest {
   void aVagueQuestionOffersTheCloseFeaturesInsteadOfGuessing() {
     String reply = ask(null, "alertas").reply();
 
-    System.out.println("RESPUESTA A 'alertas':\n" + reply);
     assertThat(reply).satisfiesAnyOf(
         r -> assertThat(r).contains("¿Cuál te interesa?"),
         r -> assertThat(feature(r)).isIn("12.2", "12.3", "12.4"));
@@ -412,8 +409,6 @@ class HelpAdminManualChatTest {
     double minInScope = java.util.Arrays.stream(SINGLE).mapToDouble(qa -> topSimilarity(qa[0])).min().orElseThrow();
     double maxOffTopic = OFF_TOPIC.stream().mapToDouble(HelpAdminManualChatTest::topSimilarity).max().orElseThrow();
 
-    System.out.printf("BRECHA LEXICAL: mínimo de las preguntas del manual = %.3f, máximo fuera de tema = %.3f%n",
-        minInScope, maxOffTopic);
     assertThat(minInScope).isGreaterThan(THRESHOLD);
     assertThat(maxOffTopic).isLessThan(THRESHOLD);
   }

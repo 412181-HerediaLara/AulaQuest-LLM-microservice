@@ -60,8 +60,7 @@ public class HelpPdfExtractor {
       for (int pageNum = 1; pageNum <= totalPages; pageNum++) {
         stripper.setStartPage(pageNum);
         stripper.setEndPage(pageNum);
-        String pageText = stripper.getText(document);
-        String cleaned = pageText != null ? pageText.trim() : "";
+        String cleaned = stripper.getText(document).trim();
         pages.add(new HelpExtractedPage(pageNum, cleaned));
         allText.append(cleaned);
       }

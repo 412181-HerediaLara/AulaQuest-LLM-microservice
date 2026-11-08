@@ -380,4 +380,13 @@ class HelpManualIngestionServiceTest {
 
     assertThat(seen.get()).isEqualTo("00-abc-def-01");
   }
+
+  @Test
+  void aFailureWithoutMessageStillRecordsAReason() {
+    when(manualParser.parse(pages)).thenThrow(new HelpPdfExtractionException(null));
+
+    ingestionService.submit(PDF, "m.pdf", student(), userId);
+
+    assertThat(failureReason()).isEqualTo("Error de indexación");
+  }
 }

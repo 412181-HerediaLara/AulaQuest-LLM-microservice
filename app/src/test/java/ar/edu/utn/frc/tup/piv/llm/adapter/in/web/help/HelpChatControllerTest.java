@@ -96,6 +96,10 @@ class HelpChatControllerTest {
     assertThatThrownBy(() -> controller.chat(chatRequest, request))
         .isInstanceOf(HelpAudienceForbiddenException.class);
 
+    when(request.getHeader(IdentityHeaders.USER_ID)).thenReturn("  ");
+    assertThatThrownBy(() -> controller.chat(chatRequest, request))
+        .isInstanceOf(HelpAudienceForbiddenException.class);
+
     when(request.getHeader(IdentityHeaders.USER_ID)).thenReturn("not-a-valid-uuid");
     assertThatThrownBy(() -> controller.chat(chatRequest, request))
         .isInstanceOf(HelpAudienceForbiddenException.class);

@@ -185,4 +185,20 @@ class HelpManualParserTest {
     assertThat(parser.parse(pages).get(0).blocks().get(HelpBlockType.PROCEDIMIENTO).lines()
         .filter(l -> l.contains("repetida")).count()).isEqualTo(3);
   }
+
+  @Test
+  void aNumberedLineAtTheVeryEndIsKeptAsContentInsteadOfOpeningAGroup() {
+    String text = """
+        12. Monitoreo
+        12.1 Consultar el Resumen general
+        2. Ubicación en la Interfaz
+        Ruta de Navegación Exacta: Menú lateral › «Resumen».
+        13. Cursos
+        """;
+
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, text)));
+
+    assertThat(features).extracting(HelpParsedFeature::featureNumber).containsExactly("12.1");
+    assertThat(features.get(0).blocks().get(HelpBlockType.UBICACION)).contains("13. Cursos");
+  }
 }
