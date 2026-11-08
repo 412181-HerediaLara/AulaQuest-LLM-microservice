@@ -454,7 +454,14 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
     var items = body(mvc.perform(GatewayHeaders.humanAs(TEACHER, "PROFESSOR").apply(get(MY_KEY_SPEND)))
         .andExpect(status().isOk())).path("items");
 
-    assertThat(items).singleElement().satisfies(item -> {
+    // Other ITs leave personal keys of the same teacher behind: look only at the one created here.
+    var own = new java.util.ArrayList<JsonNode>();
+    items.forEach(item -> {
+      if (personal.toString().equals(item.path("credential_id").asText())) {
+        own.add(item);
+      }
+    });
+    assertThat(own).singleElement().satisfies(item -> {
       assertThat(item.path("credential_id").asText()).isEqualTo(personal.toString());
       assertThat(new BigDecimal(item.path("period_spent_usd").asText())).isGreaterThanOrEqualTo(new BigDecimal("3"));
     });
