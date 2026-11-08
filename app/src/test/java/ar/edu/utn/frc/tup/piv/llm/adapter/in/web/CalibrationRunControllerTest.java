@@ -2,6 +2,15 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationReproducibilityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -269,6 +278,52 @@ class CalibrationRunControllerTest {
     assertThatThrownBy(() -> controller.create(UUID.randomUUID(), request, UUID.randomUUID()))
         .isInstanceOfSatisfying(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class,
             e -> assertThat(e.code()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED"));
+  }
+
+  @Test
+  void replayingAKeyWithAnotherDeploymentReturnsConflict() {
+    var runs = mock(CalibrationRunManagementPort.class);
+    var audit = mock(AuditRecordPort.class);
+    var artifacts = mock(CalibrationReproducibilityPort.class);
+    var snapshots = mock(CalibrationSkillProfileSnapshotService.class);
+    var goldenSets = mock(GoldenSetReferencePort.class);
+    var rubrics = mock(EffectiveRubricConfigurationPort.class);
+    UUID courseId = UUID.randomUUID();
+    UUID rubricId = UUID.randomUUID();
+    UUID goldenId = UUID.randomUUID();
+    UUID existingModel = UUID.randomUUID();
+    UUID chosenModel = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
+    var actor = new CallerIdentity("workbench", UUID.randomUUID(), null, null);
+    var existing = new CalibrationRunView(
+        new CalibrationRunView.Identity(UUID.randomUUID(), courseId, "COURSE"),
+        new CalibrationRunView.Progress("PASSED", 0),
+        new CalibrationRunView.Targets(rubricId, goldenId, existingModel),
+        new CalibrationRunView.Metrics(null, null),
+        new CalibrationRunView.Audit("MANUAL", java.time.Instant.now(), null, null, null, null));
+    when(goldenSets.countCases(goldenId)).thenReturn(3);
+    when(goldenSets.hasCompleteReferenceScores(eq(goldenId), anyList())).thenReturn(true);
+    when(rubrics.effectiveDimensions(rubricId)).thenReturn(List.of());
+    when(runs.createStability(eq(courseId), any(), eq(idempotencyKey), any(), anyList()))
+        .thenReturn(List.of(existing));
+    // El constructor no es público: se instancia el servicio real sin tocar main.
+    var service = (CalibrationRunService) org.springframework.beans.BeanUtils
+        .instantiateClass(CalibrationRunService.class.getDeclaredConstructors()[0],
+            runs, artifacts, audit, new ObjectMapper(), goldenSets, rubrics, snapshots);
+    var auth = mock(GoldenSetAuthorization.class);
+    var deployments = mock(ProviderCredentialRepository.class);
+    var controller = new CalibrationRunController(service, auth, mock(CourseAuthorization.class),
+        deployments, null, mock(CourseEvaluatorCalibrationService.class));
+    when(auth.requirePermittedUserOrService()).thenReturn(actor);
+    when(deployments.deployments()).thenReturn(List.of(candidate(chosenModel)));
+    var request = new CalibrationRunController.Request(rubricId, goldenId, chosenModel);
+
+    assertThatThrownBy(() -> controller.create(courseId, request, idempotencyKey))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED"));
+    verify(snapshots, never()).capture(any());
+    verify(runs, never()).bindEffectiveProfile(any(), any());
+    verify(audit, never()).record(any(), any(), any(), any(), any());
   }
 
   private static CalibrationRunView courseRun(UUID model) {
