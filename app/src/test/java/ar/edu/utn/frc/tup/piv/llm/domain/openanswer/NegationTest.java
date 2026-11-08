@@ -81,13 +81,99 @@ class NegationTest {
         Arguments.of(TermLanguage.PT, "Não só registra eventos", "registra"));
   }
 
+  // Revisión del PR #447: con una ventana de 3 palabras "servidor" quedaba afirmado.
   @Test
-  void theNegationReachesThreeWordsAndNoFurther() {
-    Negation.Polarity polarity = Negation.of("No elimina la redundancia de datos",
+  void theNegationReachesTheEndOfTheClause() {
+    Negation.Polarity polarity = Negation.of("La sesión, no, se guarda en el servidor",
         plain(TermLanguage.ES));
 
-    assertThat(polarity.negated()).containsExactlyInAnyOrder("elimina", "redundancia");
-    assertThat(polarity.affirmed()).containsExactly("datos");
+    assertThat(polarity.negated()).containsExactlyInAnyOrder("guarda", "servidor");
+    assertThat(polarity.affirmed()).containsExactly("sesion");
+  }
+
+  static Stream<Arguments> connectors() {
+    return Stream.of(
+        Arguments.of(TermLanguage.ES, "No guarda estado y usa un token", "estado"),
+        Arguments.of(TermLanguage.ES, "No guarda estado, pero usa un token", "estado"),
+        Arguments.of(TermLanguage.ES, "No guarda estado sino un token", "estado"),
+        Arguments.of(TermLanguage.EN, "It does not keep state and uses a token", "state"),
+        Arguments.of(TermLanguage.EN, "It does not keep state but a token", "state"),
+        Arguments.of(TermLanguage.PT, "Não guarda estado mas usa um token", "estado"));
+  }
+
+  // Un conector abre otra cláusula: lo que sigue ya no está negado.
+  @ParameterizedTest
+  @MethodSource("connectors")
+  void aConnectorEndsTheNegation(TermLanguage language, String text, String negatedTerm) {
+    Negation.Polarity polarity = Negation.of(text, plain(language));
+
+    assertThat(polarity.negated()).contains(negatedTerm).doesNotContain("token");
+    assertThat(polarity.affirmed()).contains("token");
+  }
+
+  static Stream<Arguments> negationsThatCloseTheClause() {
+    return Stream.of(
+        Arguments.of(TermLanguage.ES, "La sesión se guarda en el servidor jamás", "servidor"),
+        Arguments.of(TermLanguage.ES, "Las réplicas se usan para escribir, tampoco", "replicas"),
+        Arguments.of(TermLanguage.EN, "The session is stored on the server, never", "session"),
+        Arguments.of(TermLanguage.PT, "A sessão fica no servidor, nunca", "servidor"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("negationsThatCloseTheClause")
+  void aNegationThatClosesTheClauseNegatesWhatCameBefore(TermLanguage language, String text,
+      String term) {
+    Negation.Polarity polarity = Negation.of(text, plain(language));
+
+    assertThat(polarity.negated()).contains(term);
+    assertThat(polarity.affirmed()).isEmpty();
+  }
+
+  static Stream<Arguments> alternatives() {
+    return Stream.of(
+        Arguments.of(TermLanguage.ES, "Decide si la sesión se guarda o no", "sesion"),
+        Arguments.of(TermLanguage.EN, "It decides whether the session is stored or not", "session"),
+        Arguments.of(TermLanguage.PT, "Decide se a sessão fica ou não", "sessao"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("alternatives")
+  void anAlternativeAtTheEndIsNotANegation(TermLanguage language, String text, String term) {
+    Negation.Polarity polarity = Negation.of(text, plain(language));
+
+    assertThat(polarity.affirmed()).contains(term);
+    assertThat(polarity.negated()).isEmpty();
+  }
+
+  static Stream<Arguments> negatingWords() {
+    return Stream.of(
+        Arguments.of(TermLanguage.ES, "Es falso que la sesión se guarda en el servidor", "falso",
+            "servidor"),
+        Arguments.of(TermLanguage.ES, "Es incorrecta la idea de guardar la sesión", "incorrecta",
+            "sesion"),
+        Arguments.of(TermLanguage.EN, "The request lacks a token", "lacks", "token"),
+        Arguments.of(TermLanguage.EN, "It is false that the server keeps state", "false", "state"),
+        Arguments.of(TermLanguage.PT, "É falso que o servidor guarda o estado", "falso", "estado"));
+  }
+
+  // "Falso" niega lo que sigue y sigue siendo un término de la respuesta.
+  @ParameterizedTest
+  @MethodSource("negatingWords")
+  void aNegatingWordNegatesWhatFollowsAndIsATerm(TermLanguage language, String text,
+      String negatingWord, String term) {
+    Negation.Polarity polarity = Negation.of(text, plain(language));
+
+    assertThat(polarity.negated()).contains(term);
+    assertThat(polarity.affirmed()).contains(negatingWord).doesNotContain(term);
+  }
+
+  @Test
+  void aNegatingWordAtTheEndDoesNotNegateWhatCameBefore() {
+    Negation.Polarity polarity = Negation.of("Ese enfoque de caché es incorrecto",
+        plain(TermLanguage.ES));
+
+    assertThat(polarity.affirmed()).containsExactlyInAnyOrder("enfoque", "cache", "incorrecto");
+    assertThat(polarity.negated()).isEmpty();
   }
 
   @Test

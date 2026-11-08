@@ -200,6 +200,60 @@ class CoverageCorrectorTest {
     assertThat(theOpposite.missingTerms()).containsExactly("guarda", "estado");
   }
 
+  // Revisión del PR #447: respuestas que contradicen a la referencia, con el umbral de aceptación
+  // en 0,6 que usó el revisor. Ninguna sale correcta.
+  @ParameterizedTest
+  @MethodSource("contradictions")
+  void anAnswerThatContradictsTheReferenceIsNeverSuggestedCorrect(String answer) {
+    List<String> terms = List.of("sesion", "guarda", "servidor");
+    CoverageRules rules = CoverageRules.of(true, false, "La sesión se guarda en el servidor.",
+        List.of(), terms, TermAnalyzer.SPANISH);
+
+    var verdict = CoverageCorrector.correct(answer, terms, new CoverageTolerance(0.6, 0.3, 1),
+        TermAnalyzer.SPANISH, rules);
+
+    assertThat(verdict.correct()).isFalse();
+    assertThat(verdict.missingTerms()).contains("guarda", "servidor");
+  }
+
+  static Stream<String> contradictions() {
+    return Stream.of("La sesión no se guarda en el servidor", "La sesión se guarda en el servidor jamás",
+        "La sesión, no, se guarda en el servidor", "Es falso que la sesión se guarda en el servidor");
+  }
+
+  // Revisión del PR #447: la respuesta se lee con los negadores de su idioma y la referencia con los
+  // del suyo. Con idiomas distintos casi no hay raíces en común: la cobertura baja, no sube.
+  @Test
+  void anAnswerInAnotherLanguageIsReadWithItsOwnNegators() {
+    List<String> terms = List.of("sesion", "guarda", "servidor");
+    CoverageRules rules = CoverageRules.of(true, false, "La sesión se guarda en el servidor.",
+        List.of(), terms, TermAnalyzer.SPANISH);
+    TermAnalyzer english = new TermAnalyzer(TermLanguage.EN, LightStemmer.INSTANCE);
+
+    var negated = CoverageCorrector.correct("The session is not stored on the server", terms, TOLERANCE,
+        english, rules);
+    var affirmed = CoverageCorrector.correct("The session is stored on the server", terms, TOLERANCE,
+        english, rules);
+
+    assertThat(negated.correct()).isFalse();
+    assertThat(affirmed.correct()).isFalse();
+    assertThat(negated.coverage()).isLessThanOrEqualTo(affirmed.coverage());
+  }
+
+  // Revisión del PR #447: un antónimo con prefijo no es un error de tipeo del término.
+  @ParameterizedTest
+  @MethodSource("antonyms")
+  void anAntonymWithAPrefixIsNotATypo(String answer, String term) {
+    var verdict = CoverageCorrector.correct(answer, List.of(term, "servidor", "sesion"), TOLERANCE);
+
+    assertThat(verdict.missingTerms()).containsExactly(term);
+  }
+
+  static Stream<Arguments> antonyms() {
+    return Stream.of(Arguments.of("Un servidor stateless sin sesion", "stateful"),
+        Arguments.of("El token invalido del servidor y la sesion", "valido"));
+  }
+
   // Con peso, la cobertura es la suma de los pesos encontrados sobre la de todos.
   @Test
   void withWeightsTheCoverageIsTheShareOfTheWeights() {
