@@ -10,7 +10,7 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, para después de la PR de `f
 
 ## Regla vigente
 
-1. **Al cambiar el evaluador global de A a B** (el fijado y el aviso alcanzan solo a los cursos de la organización del admin que hace el cambio, vía `llm.course_organizations`; sin organización en el contexto rigen para toda la plataforma) se aplican los pasos siguientes en la misma transacción. Los caminos son el `PUT /model-assignments/evaluator` del admin y la promoción de un candidato que aprobó la calibración institucional, los dos por `ModelAssignmentService`.
+1. **Al cambiar el evaluador global de A a B** (el fijado y el aviso alcanzan solo a los cursos de la organización del admin que hace el cambio, vía `llm.course_organizations`) se aplican los pasos siguientes en la misma transacción. Los caminos son el `PUT /model-assignments/evaluator` del admin y la promoción de un candidato que aprobó la calibración institucional, los dos por `ModelAssignmentService`.
    - **a. Fijar A.** Se inserta `course_function_model_config(curso, 'evaluator', A, ACTIVE)` en cada curso que cumple dos condiciones: ya usa IA (tiene calibración activa o alguna nota publicada) y no tenía evaluador propio.
    - **b. Avisar.** Cada uno de esos cursos recibe un aviso con "tenés A, el admin eligió B".
    - **c. Un aviso pendiente pasa a ofrecer B.** Hay un solo cartel por curso. Si B es justo el modelo que el curso ya tiene, el aviso se cierra como `EXPIRED`.
@@ -52,4 +52,4 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, para después de la PR de `f
 ## Organizaciones
 
 - Con la V218 (modelos y fondos por organización) `function_model_config` tiene una fila por organización y función: el evaluador global es el de cada organización. El fijado y el aviso alcanzan a los cursos de la organización del admin, que son justo los que siguen ese global.
-- Sin organización en el contexto (procesos del sistema) rige toda la plataforma, como antes.
+- Sin organización en el contexto el cambio falla, como el resto de las escrituras del evaluador global (`organizationFilter()`): no se fija ni se avisa a cursos de otra organización con un modelo previo que no es el suyo.
