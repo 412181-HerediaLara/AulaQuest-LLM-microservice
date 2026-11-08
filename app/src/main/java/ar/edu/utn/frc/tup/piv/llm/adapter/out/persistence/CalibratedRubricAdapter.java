@@ -12,6 +12,8 @@ import org.springframework.stereotype.Repository;
 public class CalibratedRubricAdapter implements CalibratedRubricPort {
   /** Estado de una calibración aprobada. */
   private static final String PASSED = "PASSED";
+  /** Marca de la corrida calibrada con las instrucciones docentes. */
+  private static final String TEACHER_PROMPT_COLUMN = "teacher_prompt_calibrated";
   /** Acceso al esquema propio del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -45,7 +47,7 @@ public class CalibratedRubricAdapter implements CalibratedRubricPort {
                   + " where a.challenge_id = ? and a.course_id = ?",
               (rs, row) ->
                   PASSED.equals(rs.getString(1))
-                      ? Optional.of(new Run(rs.getObject(2, UUID.class), rs.getBoolean(3)))
+                      ? Optional.of(new Run(rs.getObject(2, UUID.class), rs.getBoolean(TEACHER_PROMPT_COLUMN)))
                       : Optional.<Run>empty(),
               challengeId,
               courseCohortId);
@@ -59,7 +61,7 @@ public class CalibratedRubricAdapter implements CalibratedRubricPort {
                 + " from llm.active_calibrations a"
                 + " join llm.calibration_runs r on r.id = a.calibration_run_id"
                 + " where a.course_id = ? and r.state::text = ?",
-            (rs, row) -> new Run(rs.getObject(1, UUID.class), rs.getBoolean(2)),
+            (rs, row) -> new Run(rs.getObject(1, UUID.class), rs.getBoolean(TEACHER_PROMPT_COLUMN)),
             courseCohortId,
             PASSED)
         .stream()

@@ -29,7 +29,7 @@ class CalibratedRubricAdapterTest {
   private void courseRun(boolean teacherPrompt) throws SQLException {
     ResultSet rs = mock(ResultSet.class);
     when(rs.getObject(1, UUID.class)).thenReturn(VERSION);
-    when(rs.getBoolean(2)).thenReturn(teacherPrompt);
+    when(rs.getBoolean("teacher_prompt_calibrated")).thenReturn(teacherPrompt);
     when(jdbc.query(contains("active_calibrations"), any(RowMapper.class), eq(COURSE), eq("PASSED")))
         .thenAnswer(call -> List.of(call.<RowMapper<?>>getArgument(1).mapRow(rs, 0)));
   }
@@ -38,7 +38,7 @@ class CalibratedRubricAdapterTest {
     ResultSet rs = mock(ResultSet.class);
     when(rs.getString(1)).thenReturn(state);
     when(rs.getObject(2, UUID.class)).thenReturn(VERSION);
-    when(rs.getBoolean(3)).thenReturn(teacherPrompt);
+    when(rs.getBoolean("teacher_prompt_calibrated")).thenReturn(teacherPrompt);
     when(jdbc.query(contains("challenge_calibration_assignments"), any(RowMapper.class),
         eq(CHALLENGE), eq(COURSE)))
         .thenAnswer(call -> List.of(call.<RowMapper<?>>getArgument(1).mapRow(rs, 0)));
