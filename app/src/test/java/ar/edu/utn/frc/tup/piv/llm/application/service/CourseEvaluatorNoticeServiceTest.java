@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.OfferedEvaluatorExpiredException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
@@ -24,6 +25,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.annotation.Transactional;
 
 class CourseEvaluatorNoticeServiceTest {
   private final CourseEvaluatorNoticePort notices = mock(CourseEvaluatorNoticePort.class);
@@ -110,5 +112,29 @@ class CourseEvaluatorNoticeServiceTest {
               error -> assertThat(error.code()).isEqualTo("VALIDATION_ERROR"));
     }
     verify(notices, never()).pending(any());
+  }
+
+  @Test
+  void onlyTheExpiredOfferKeepsItsClosingWhenTheDecisionFails() throws Exception {
+    var transactional = CourseEvaluatorNoticeService.class
+        .getMethod("decide", UUID.class, String.class, CallerIdentity.class)
+        .getAnnotation(Transactional.class);
+
+    // A failure while pinning the model must roll back the SWITCH claim.
+    assertThat(transactional.noRollbackFor()).containsExactly(OfferedEvaluatorExpiredException.class);
+  }
+
+  @Test
+  void aFailureWhilePinningTheModelIsNotAnExpiredOffer() {
+    var failure = new CodedException("CONFLICT", "boom");
+    when(notices.pending(course)).thenReturn(Optional.of(notice));
+    when(notices.resolve(notice.id(), "SWITCH", teacher)).thenReturn(true);
+    when(runs.candidates()).thenReturn(List.of(
+        new CalibrationDraftRunPort.Candidate(notice.offered().id(), "p", "c", "gpt-b", 1)));
+    org.mockito.Mockito.doThrow(failure).when(assignments).replace(any(), anyString(), any(), any());
+
+    assertThatThrownBy(() -> service.decide(course, "SWITCH", actor))
+        .isSameAs(failure)
+        .isNotInstanceOf(OfferedEvaluatorExpiredException.class);
   }
 }

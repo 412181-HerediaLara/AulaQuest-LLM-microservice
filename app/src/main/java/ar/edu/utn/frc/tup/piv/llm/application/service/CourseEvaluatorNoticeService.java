@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.OfferedEvaluatorExpiredException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
@@ -55,9 +56,10 @@ public class CourseEvaluatorNoticeService {
    * @param actor docente que responde
    * @return el aviso respondido
    * @throws CodedException 422 con otra decisión, 409 si el nuevo ya no es candidato */
-  // El 409 conserva el cierre EXPIRED: el aviso con un modelo que ya no sirve
-  // no vuelve a aparecer.
-  @Transactional(noRollbackFor = CodedException.class)
+  // Solo el 409 por modelo vencido conserva el cierre EXPIRED (el aviso con un modelo que
+  // ya no sirve no vuelve a aparecer); cualquier otra falla, p. ej. al fijar el modelo,
+  // revierte también el cierre del aviso.
+  @Transactional(noRollbackFor = OfferedEvaluatorExpiredException.class)
   public Notice decide(UUID courseId, String decision, CallerIdentity actor) {
     if (!KEEP.equals(decision) && !SWITCH.equals(decision)) {
       throw CatalogCodes.unprocessable("La decisión es KEEP o SWITCH", "decision",
@@ -85,7 +87,7 @@ public class CourseEvaluatorNoticeService {
     UUID offered = notice.offered().id();
     if (runs.candidates().stream().noneMatch(candidate -> offered.equals(candidate.id()))) {
       notices.resolve(notice.id(), "EXPIRED", actor.delegatedUserId());
-      throw new CodedException(CatalogCodes.LLM_CANDIDATE_NOT_ACTIVATABLE,
+      throw new OfferedEvaluatorExpiredException(
           "El modelo que eligió el administrador ya no se puede calibrar", Map.of("deploymentId", offered));
     }
   }

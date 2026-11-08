@@ -50,12 +50,12 @@ public class RubricVersionRepository
       + " or exists (select 1 from llm.active_calibrations a where a.calibration_run_id = r.id)"
       + " or exists (select 1 from llm.challenge_calibration_assignments c"
       + " where c.calibration_run_id = r.id)";
-  /** Instrucciones docentes (prompt crudo y prompt detallado aprobado, V172)
-   * que la versión siguiente hereda de la publicada: sin copiarlas, el
-   * evaluador perdía lo que escribió el docente al crear la nueva versión. */
-  private static final String TEACHER_PROMPT_COLUMNS = "user_prompt, detailed_prompt,"
-      + " detailed_prompt_origin, detailed_prompt_generator_version,"
-      + " detailed_prompt_approved_by, detailed_prompt_approved_at";
+  /** Instrucciones docentes que la versión siguiente hereda de la publicada:
+   * solo el prompt del docente. El detallado aprobado describe las dimensiones
+   * de la versión anterior y, si se copiara, taparía lo que el docente edite en
+   * la nueva (se lee {@code coalesce(detailed_prompt, user_prompt)}): se aprueba
+   * de nuevo en la versión nueva. */
+  private static final String TEACHER_PROMPT_COLUMNS = "user_prompt";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;

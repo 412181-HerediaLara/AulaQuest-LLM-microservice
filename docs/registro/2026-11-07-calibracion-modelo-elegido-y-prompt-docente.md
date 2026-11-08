@@ -40,8 +40,9 @@ Rama: `fix/calibracion-modelo-y-prompt-docente` (desde `develop`, con la PR #432
    - La corrección lee lo mismo que la calibración, el prompt detallado aprobado o, si no hay, el del docente, con el adaptador siempre activo
      `JdbcEvaluatorTeacherPromptStore`, y solo cuando la calibración vigente se hizo con esas instrucciones (ver «Efecto en datos existentes»).
    - El flag `detailed-prompt` sigue gobernando solo el PUT/GET del prompt detallado y su asistente.
-4. **Herencia del prompt.** La versión siguiente copia `user_prompt` y el prompt detallado aprobado, con su origen y su aprobación, desde la
-   versión publicada.
+4. **Herencia del prompt.** La versión siguiente copia solo `user_prompt`. El prompt detallado aprobado no se hereda: describe las
+   dimensiones de la versión anterior y, si se copiara, taparía lo que el docente edite en la nueva (la lectura es
+   `coalesce(detailed_prompt, user_prompt)`). Se vuelve a generar y aprobar en la versión nueva.
 
 ## Efecto en datos existentes
 
@@ -50,7 +51,7 @@ Rama: `fix/calibracion-modelo-y-prompt-docente` (desde `develop`, con la PR #432
 - **Calibraciones anteriores a este cambio** (marca en `false`): no vieron las instrucciones, así que siguen corrigiendo sin ellas, como
   hasta ahora, hasta que el docente las recalibre. No se invalidan ni se tocan.
 - **Calibraciones nuevas o recalibradas** (marca en `true`, el valor por defecto): corrigen con el prompt de su versión de rúbrica. Una
-  versión publicada es inmutable; si el docente cambia el prompt crea una versión nueva, que hereda el anterior y se calibra con el nuevo.
+  versión publicada es inmutable; si el docente cambia el prompt crea una versión nueva, que hereda el prompt del docente (no el detallado) y se calibra con el nuevo.
   Los desafíos asignados a la calibración vieja conservan el prompt viejo y los nuevos usan el nuevo.
 - Sin calibración vigente (rúbrica institucional configurada) no se agregan instrucciones, como antes.
 - El `profileHash` (`sha256(rúbrica + modelo)`) no cambia, así que no se invalida ninguna calibración activa.

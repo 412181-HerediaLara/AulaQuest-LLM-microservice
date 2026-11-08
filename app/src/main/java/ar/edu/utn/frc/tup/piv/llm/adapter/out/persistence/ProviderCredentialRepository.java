@@ -349,21 +349,24 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * candidato (p. ej. el sembrado de prueba) no sirve de modelo por defecto.
    * @return el evaluador en uso calibrable, si hay */
   public Optional<Deployment> activeCandidate() {
-    // Resolved inside the organization of the request: another organization's ACTIVE
-    // model must not hide this one's, nor be offered as its default.
-    String ofOrganization = " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
-        + " where d.candidate_slot is not null and d.candidate_archived_at is null"
-        + " and coalesce(c.organization_id,o.organization_id)=?";
-    UUID organization = organizations.organizationFilter();
+    // Dentro de la organización del request: el ACTIVE de otra no debe tapar el de esta
+    // ni ofrecerse como default. Sin organización (worker) rige toda la plataforma.
+    UUID organization = organizations.optionalOrganizationFilter().orElse(null);
+    String ofOrganization = organization == null
+        ? " where d.candidate_slot is not null and d.candidate_archived_at is null"
+        : " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
+            + " where d.candidate_slot is not null and d.candidate_archived_at is null"
+            + " and coalesce(c.organization_id,o.organization_id)=?";
+    Object[] args = organization == null ? new Object[0] : new Object[] {organization};
     return jdbc
         .query(deploymentSql() + ofOrganization + " and d.evaluator_state='ACTIVE' order by d.candidate_slot",
-            (rs, row) -> deploymentRow(rs), organization)
+            (rs, row) -> deploymentRow(rs), args)
         .stream()
         .findFirst()
         .or(() -> jdbc
             .query(deploymentSql() + " join llm.function_model_config f on f.model_deployment_id=d.id"
                     + ofOrganization + " and f.function='evaluator' and f.enabled order by d.candidate_slot",
-                (rs, row) -> deploymentRow(rs), organization)
+                (rs, row) -> deploymentRow(rs), args)
             .stream()
             .findFirst());
   }

@@ -101,6 +101,21 @@ class ProviderCredentialRepositoryTest {
   }
 
   @Test
+  void theEvaluatorInUseIsResolvedOnThePlatformWhenThereIsNoOrganizationInContext() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), new OrganizationScopeContext());
+    var inUse = new ProviderCredentialRepository.Deployment(
+        new ProviderCredentialRepository.DeploymentIdentity(
+            UUID.randomUUID(), UUID.randomUUID(), "fake", "fake", "fake-evaluator"),
+        new ProviderCredentialRepository.DeploymentStatus(
+            "ACTIVE", Instant.now(), 1, Instant.now(), java.util.Map.of()));
+    when(jdbc.query(contains("evaluator_state='ACTIVE'"), any(RowMapper.class)))
+        .thenReturn(java.util.List.of(inUse));
+
+    assertThat(repository.activeCandidate()).contains(inUse);
+  }
+
+  @Test
   void createPersistsAndLoadsBackTheCredential() {
     var jdbc = mock(JdbcTemplate.class);
     var scope = new OrganizationScopeContext();

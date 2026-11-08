@@ -115,7 +115,9 @@ public class ModelAssignmentService {
   }
 
   /** Borra la asignación global y sus respaldos. En AGENT vuelve a heredar del
-   * Tutor; en cualquier otra función la deja sin modelo.
+   * Tutor; en cualquier otra función la deja sin modelo. Solo la ruta del agente
+   * lo usa: el evaluador no se resetea, se reemplaza, y ese camino ya fija y avisa
+   * a los cursos con IA.
    * @param function función a resetear */
   @Transactional
   public void resetGlobal(ModelFunction function) {
