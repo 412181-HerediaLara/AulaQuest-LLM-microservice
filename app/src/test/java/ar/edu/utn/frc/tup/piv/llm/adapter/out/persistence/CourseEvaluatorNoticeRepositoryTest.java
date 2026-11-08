@@ -8,6 +8,7 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.sql.ResultSet;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -18,7 +19,8 @@ import org.springframework.jdbc.core.RowMapper;
 
 class CourseEvaluatorNoticeRepositoryTest {
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-  private final CourseEvaluatorNoticeRepository repository = new CourseEvaluatorNoticeRepository(jdbc);
+  private final OrganizationScopeContext scope = new OrganizationScopeContext();
+  private final CourseEvaluatorNoticeRepository repository = new CourseEvaluatorNoticeRepository(jdbc, scope);
 
   @Test
   void pinsOnlyCoursesThatUseAiAndFollowTheGlobalAndRefreshesPendingNotices() {
@@ -38,6 +40,26 @@ class CourseEvaluatorNoticeRepositoryTest {
     assertThat(pin.getValue())
         .contains("llm.active_calibrations", "llm.published_evaluations", "'ACTIVE'")
         .contains("not exists (select 1 from llm.course_function_model_config c");
+  }
+
+  @Test
+  void withAnOrganizationOnlyItsCoursesAreRefreshedExpiredAndPinned() {
+    UUID previous = UUID.randomUUID();
+    UUID next = UUID.randomUUID();
+    UUID admin = UUID.randomUUID();
+    UUID organization = UUID.randomUUID();
+    try (var binding = scope.bindOrganization(organization)) {
+      repository.pinAndNotify(previous, next, admin);
+    }
+
+    var refresh = org.mockito.ArgumentCaptor.forClass(String.class);
+    org.mockito.Mockito.verify(jdbc).update(refresh.capture(), eq(next), eq(admin), eq(organization));
+    var pin = org.mockito.ArgumentCaptor.forClass(String.class);
+    org.mockito.Mockito.verify(jdbc).update(
+        pin.capture(), eq(previous), eq(admin), eq(organization), eq(previous), eq(next), eq(admin));
+    org.mockito.Mockito.verify(jdbc).update(contains("offered_deployment_id = kept_deployment_id"), eq(organization));
+    assertThat(refresh.getValue()).contains("llm.course_organizations", "org.course_id = course_cohort_id");
+    assertThat(pin.getValue()).contains("llm.course_organizations", "org.course_id = u.course");
   }
 
   @Test

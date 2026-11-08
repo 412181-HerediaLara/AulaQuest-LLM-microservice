@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -18,12 +19,15 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
   private static final String PIN = "with pinned as (insert into llm.course_function_model_config"
       + " (course_cohort_id, function, model_deployment_id, activation_state, updated_by_user_id)"
       + " select u.course, 'evaluator', ?, 'ACTIVE', ? from (" + COURSES_USING_AI + ") u"
-      + " where u.course is not null and not exists (select 1 from llm.course_function_model_config c"
+      + " where u.course is not null%s and not exists (select 1 from llm.course_function_model_config c"
       + " where c.course_cohort_id = u.course and c.function = 'evaluator')"
       + " returning course_cohort_id)"
       + " insert into llm.course_evaluator_change_notices"
       + " (course_cohort_id, kept_deployment_id, offered_deployment_id, created_by_user_id)"
       + " select course_cohort_id, ?, ?, ? from pinned";
+  /** Limita a los cursos de la organización del admin que cambió el evaluador. */
+  private static final String OF_ORGANIZATION = " and exists (select 1 from llm.course_organizations org"
+      + " where org.course_id = %s and org.organization_id = ?)";
   /** Aviso pendiente con los nombres de ambos modelos. */
   private static final String PENDING_NOTICE = "select n.id, n.course_cohort_id, n.kept_deployment_id,"
       + " k.model_id as kept_model, n.offered_deployment_id, o.model_id as offered_model, n.created_at"
@@ -34,22 +38,43 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
 
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
+  /** Organización del admin que cambia el evaluador. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam acceso JDBC a la base propia del servicio */
-  public CourseEvaluatorNoticeRepository(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam acceso JDBC a la base propia del servicio
+   * @param organizationsParam organización del request */
+  public CourseEvaluatorNoticeRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** {@inheritDoc} */
   @Override
   public int pinAndNotify(UUID previous, UUID next, UUID actorId) {
+    // El admin cambia el evaluador de los cursos de su organización: los de otra no se
+    // fijan ni se avisan. Sin organización en el contexto rige toda la plataforma.
+    UUID organization = organizations.optionalOrganizationFilter().orElse(null);
+    boolean scoped = organization != null;
     // Un aviso sin responder pasa a ofrecer el nuevo: un solo cartel por curso.
     jdbc.update("update llm.course_evaluator_change_notices set offered_deployment_id = ?,"
-        + " created_at = now(), created_by_user_id = ? where resolved_at is null", next, actorId);
+        + " created_at = now(), created_by_user_id = ? where resolved_at is null"
+        + scope(scoped, "course_cohort_id"),
+        scoped ? new Object[] {next, actorId, organization} : new Object[] {next, actorId});
     // Si el nuevo es el que el curso ya tiene, no hay nada que ofrecer.
-    jdbc.update("update llm.course_evaluator_change_notices set resolved_at = now(), decision = 'EXPIRED'"
-        + " where resolved_at is null and offered_deployment_id = kept_deployment_id");
-    return jdbc.update(PIN, previous, actorId, previous, next, actorId);
+    String expire = "update llm.course_evaluator_change_notices set resolved_at = now(), decision = 'EXPIRED'"
+        + " where resolved_at is null and offered_deployment_id = kept_deployment_id";
+    if (scoped) {
+      jdbc.update(expire + scope(true, "course_cohort_id"), organization);
+    } else {
+      jdbc.update(expire);
+    }
+    return jdbc.update(PIN.formatted(scope(scoped, "u.course")),
+        scoped ? new Object[] {previous, actorId, organization, previous, next, actorId}
+            : new Object[] {previous, actorId, previous, next, actorId});
+  }
+
+  private static String scope(boolean scoped, String courseColumn) {
+    return scoped ? OF_ORGANIZATION.formatted(courseColumn) : "";
   }
 
   /** {@inheritDoc} */
