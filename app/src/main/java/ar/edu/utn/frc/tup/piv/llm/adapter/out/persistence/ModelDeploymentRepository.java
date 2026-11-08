@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EnabledModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -12,7 +13,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Persistencia de los despliegues de modelo habilitados por curso. */
+/** Persistencia de los despliegues de modelo habilitados por curso. Los modelos
+ * globales que se ofrecen son los de la organización de la llamada. */
 @Repository
 public class ModelDeploymentRepository
     implements ModelDeploymentPort, EnabledModelDeploymentPort {
@@ -25,9 +27,14 @@ public class ModelDeploymentRepository
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public ModelDeploymentRepository(JdbcTemplate jdbcParam) {
+  /** Organización de la llamada. */
+  private final OrganizationScopeContext organizations;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param organizationsParam organización de la llamada */
+  public ModelDeploymentRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** Lista los modelos desplegados habilitados.
@@ -40,9 +47,11 @@ public class ModelDeploymentRepository
               "select d.id, c.provider_key, d.model_id, d.model_version, d.state::text "
                   + "from llm.model_deployments d "
                   + "join llm.provider_credentials c on c.id = d.credential_id "
-                  + "where d.state = 'ENABLED' and c.scope = 'GLOBAL' order by c.provider_key, d.model_id",
+                  + "where d.state = 'ENABLED' and c.scope = 'GLOBAL' and c.organization_id = ?"
+                  + " order by c.provider_key, d.model_id",
               (rs, rowNum) ->
-                  summaryOf(rs));
+                  summaryOf(rs),
+              organizations.organizationFilter());
       if (!list.isEmpty()) {
         return list;
       }
@@ -63,10 +72,11 @@ public class ModelDeploymentRepository
         "select d.id, c.provider_key, d.model_id, d.model_version, d.state::text "
             + "from llm.model_deployments d join llm.provider_credentials c on c.id = d.credential_id "
             + "where d.state = 'ENABLED' and c.state = 'ACTIVE' and d.candidate_archived_at is null"
-            + " and (c.scope = 'GLOBAL' or c.course_cohort_id = ?) order by c.provider_key, d.model_id",
+            + " and (c.scope = 'GLOBAL' and c.organization_id = ? or c.course_cohort_id = ?)"
+            + " order by c.provider_key, d.model_id",
         (rs, rowNum) ->
             summaryOf(rs),
-        courseCohortId);
+        organizations.organizationFilter(), courseCohortId);
   }
 
   /** {@inheritDoc} Se guarda en memoria: la key de un modelo no cambia. */
@@ -105,7 +115,7 @@ public class ModelDeploymentRepository
             + " where d.state = 'ENABLED' and c.state = 'ACTIVE' and d.candidate_archived_at is null"
             // Decisión del 2026-10-21: las funciones del curso no usan keys
             // personales.
-            + " and (c.scope = 'GLOBAL' or c.course_cohort_id = ?)"
+            + " and (c.scope = 'GLOBAL' and c.organization_id = ? or c.course_cohort_id = ?)"
             + " order by c.provider_key, c.display_name, d.model_id",
         (rs, rowNum) -> new CourseModelOption(
             summaryOf(rs),
@@ -114,7 +124,7 @@ public class ModelDeploymentRepository
             rs.getString("display_name"),
             rs.getString("scope"),
             rs.getBoolean("mine")),
-        viewer, courseCohortId);
+        viewer, organizations.organizationFilter(), courseCohortId);
   }
 
   /** Resuelve un despliegue por id. Desde la V26

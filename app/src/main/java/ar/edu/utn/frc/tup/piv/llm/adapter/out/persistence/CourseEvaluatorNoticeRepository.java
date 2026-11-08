@@ -8,7 +8,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** JDBC de los avisos de cambio de evaluador (V218) y del modelo fijado en
+/** JDBC de los avisos de cambio de evaluador (V219) y del modelo fijado en
  * {@code course_function_model_config}. */
 @Repository
 public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePort {

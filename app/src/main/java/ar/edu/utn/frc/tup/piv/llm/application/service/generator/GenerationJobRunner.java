@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.RowOrganizationScope;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DraftProducerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GenerationRequestStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
@@ -60,40 +62,46 @@ public class GenerationJobRunner {
   /** Guarda que verifica si el curso tiene IA habilitada. */
   private final CourseAiGuard guard;
 
+  /** Organización de cada pedido mientras corre. */
+  private final RowOrganizationScope rows;
+
   /**
    * Crea el runner con guarda permisiva por defecto.
    *
    * @param storeParam cola de pedidos
    * @param producerParam productor del contenido
    * @param policyParam política de reintentos
+   * @param rowsParam organización de cada pedido
    */
   public GenerationJobRunner(
-      GenerationRequestStore storeParam, DraftProducerPort producerParam, RetryPolicy policyParam) {
+      GenerationRequestStore storeParam, DraftProducerPort producerParam, RetryPolicy policyParam,
+      RowOrganizationScope rowsParam) {
     this(
         storeParam,
         producerParam,
         policyParam,
-        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED));
+        new CourseAiGuard(id -> CourseAiMode.AI_ENABLED),
+        rowsParam);
   }
 
-  /**
-   * Crea el runner con guarda explícita.
-   *
+  /** Crea el runner con guarda explícita.
    * @param storeParam cola de pedidos
    * @param producerParam productor del contenido
    * @param policyParam política de reintentos
    * @param guardParam guarda que verifica el modo de IA del curso
-   */
+   * @param rowsParam organización de cada pedido */
   @Autowired
   public GenerationJobRunner(
       GenerationRequestStore storeParam,
       DraftProducerPort producerParam,
       RetryPolicy policyParam,
-      CourseAiGuard guardParam) {
+      CourseAiGuard guardParam,
+      RowOrganizationScope rowsParam) {
     this.store = storeParam;
     this.producer = producerParam;
     this.policy = policyParam;
     this.guard = guardParam;
+    this.rows = rowsParam;
   }
 
   /**
@@ -103,8 +111,18 @@ public class GenerationJobRunner {
    */
   public boolean runNext() {
     var claimed = store.claimNext(policy.maxRunning());
-    claimed.ifPresent(this::process);
+    claimed.ifPresent(this::processInItsOrganization);
     return claimed.isPresent();
+  }
+
+  // Corre en el hilo del scheduler: el modelo, la key y el tope son los de la
+  // organización del curso. Sin ella el pedido falla en vez de reintentar.
+  private void processInItsOrganization(GenerationRequest request) {
+    try {
+      rows.run(request.courseCohortId(), () -> process(request));
+    } catch (OrganizationScopeUnavailableException e) {
+      settled(request, store.fail(request.id(), request.state().attempts(), GENERATION_FAILED, GENERIC_DETAIL));
+    }
   }
 
   private void process(GenerationRequest request) {

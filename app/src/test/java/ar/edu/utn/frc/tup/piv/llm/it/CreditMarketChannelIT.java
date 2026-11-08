@@ -79,17 +79,20 @@ class CreditMarketChannelIT {
   @BeforeAll
   static void migrate() {
     POSTGRES.start();
-    Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+    Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").target("209").load().migrate();
     legacyUpgrade = new CreditMarketChannelIT();
     legacyUpgrade.seed();
     legacyPool = legacyUpgrade.provisionLegacy("0.10");
     legacyOrder = UUID.randomUUID().toString();
     legacyUpgrade.seedHistoricalReservation();
-    var upgrade = Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+    var upgrade = Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").load();
-    // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente) y V218 (avisos de evaluador), que no tocan la economía.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(8);
+    // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
+    // V218 (modelos y fondos por organización) y V219 (avisos de evaluador), que no tocan el Mercado de Créditos.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(9);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 

@@ -40,7 +40,7 @@ public class AiCallLogRepository implements AiCallLogPort {
    * pero no lo incorpora al presupuesto del sistema. Sin atribución conocida
    * no se inventa una exención. */
   private static final String USAGE_SINCE_SQL =
-      "select function_key, count(*) as calls,"
+      "select l.organization_id, function_key, count(*) as calls,"
           + " coalesce(sum(cost_usd), 0) as cost_usd"
           + " from llm.ai_call_log l where occurred_at >= ?"
           + " and (outcome in ('OK','VALID') or cost_usd > 0)"
@@ -48,7 +48,7 @@ public class AiCallLogRepository implements AiCallLogPort {
           + " and not exists (select 1 from llm.provider_credentials c"
           + " where c.id=l.credential_id and c.owner_user_id is not null)"
           + " and lower(btrim(provider)) <> 'onnx-local'"
-          + " group by function_key";
+          + " group by l.organization_id, function_key";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -99,7 +99,8 @@ public class AiCallLogRepository implements AiCallLogPort {
             new AiDailyUsage(
                 ModelFunction.valueOf(rs.getString("function_key")),
                 rs.getLong("calls"),
-                rs.getBigDecimal("cost_usd")),
+                rs.getBigDecimal("cost_usd"),
+                rs.getObject("organization_id", UUID.class)),
         Timestamp.from(since));
   }
 }

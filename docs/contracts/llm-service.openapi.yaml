@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 4.58.0 (aditivo)
 
-    Cambiar el evaluador global ya no cambia a los cursos que ya usan IA (calibración activa o alguna nota publicada) y lo seguían: quedan con el que venían usando y reciben un aviso único. Nuevos `GET /courses/{courseId}/evaluator-change-notice` (200 con el modelo que se mantiene y el que eligió el admin, o 204) y `POST /courses/{courseId}/evaluator-change-notice/decision` con `KEEP` (se queda) o `SWITCH` (el nuevo queda pendiente de la calibración del curso, que sigue corrigiendo con el anterior hasta activarla). 404 sin aviso pendiente, 409 `LLM_CANDIDATE_NOT_ACTIVATABLE` si el nuevo ya no es candidato de calibración (el aviso se cierra). Los cursos nuevos y los que ya tenían su propio evaluador no cambian. Migración V218.
+    Cambiar el evaluador global ya no cambia a los cursos que ya usan IA (calibración activa o alguna nota publicada) y lo seguían: quedan con el que venían usando y reciben un aviso único. Nuevos `GET /courses/{courseId}/evaluator-change-notice` (200 con el modelo que se mantiene y el que eligió el admin, o 204) y `POST /courses/{courseId}/evaluator-change-notice/decision` con `KEEP` (se queda) o `SWITCH` (el nuevo queda pendiente de la calibración del curso, que sigue corrigiendo con el anterior hasta activarla). 404 sin aviso pendiente, 409 `LLM_CANDIDATE_NOT_ACTIVATABLE` si el nuevo ya no es candidato de calibración (el aviso se cierra). Los cursos nuevos y los que ya tenían su propio evaluador no cambian. Migración V219.
 
     ## Cambios de la 4.57.0
 

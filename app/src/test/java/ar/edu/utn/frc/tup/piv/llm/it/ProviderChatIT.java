@@ -58,7 +58,7 @@ class ProviderChatIT extends AbstractIntegrationIT {
     server.start();
     var cred =
         models.create(
-            new ProviderCredentialRepository.NewCredential("openai-compatible", "local", java.util.Map.of(
+            new ProviderCredentialRepository.NewCredential("openai-compatible", "local-" + java.util.UUID.randomUUID(), java.util.Map.of(
                 "baseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"), crypto.encrypt("{\"apiKey\":\"sk-local-1234567\"}"), "sk-4567"), TEACHER);
     credentialId = cred.id();
     deploymentId = models.createCandidate(cred.id(), descriptorDeModelo("modelo-local"), 2).id();

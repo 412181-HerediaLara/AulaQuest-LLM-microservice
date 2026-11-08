@@ -358,8 +358,8 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
             TEACHER);
     var model = new ModelDescriptor(modelId, modelId, "test", CAPABILITIES, Map.of("runtime", "local-openai-compatible"));
     var deployment = credentials.createCandidate(credential.id(), model, 1);
-    jdbc.update("insert into llm.function_model_config (function, model_deployment_id, enabled, updated_at) "
-            + "values (?, ?, true, now()) on conflict (function) do update set "
+    jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled, updated_at) "
+            + "values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, ?, true, now()) on conflict (organization_id, function) do update set "
             + "model_deployment_id=excluded.model_deployment_id, enabled=true, updated_at=now()",
         function, deployment.id());
   }

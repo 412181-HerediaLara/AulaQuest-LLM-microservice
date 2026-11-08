@@ -22,6 +22,9 @@ EOF
 
 # La clave AES de credenciales es obligatoria (compose.yaml); si no viene del entorno o de .env, se genera una descartable.
 export LLM_CREDENTIALS_MASTER_KEY="${LLM_CREDENTIALS_MASTER_KEY:-$(openssl rand -base64 32)}"
+# V215 y los seeds de dev exigen organización; el smoke descarta su base, así que usa una efímera.
+export EXISTING_DATA_ORGANIZATION_ID="${EXISTING_DATA_ORGANIZATION_ID:-$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen)}"
+export DEV_ORGANIZATION_ID="${DEV_ORGANIZATION_ID:-$EXISTING_DATA_ORGANIZATION_ID}"
 # Garage acepta secretos RPC de 32 bytes hexadecimales. El smoke descarta sus volúmenes al salir, así
 # que genera valores efímeros sin requerir un .env de laboratorio.
 export GARAGE_RPC_SECRET="${GARAGE_RPC_SECRET:-$(openssl rand -hex 32)}"

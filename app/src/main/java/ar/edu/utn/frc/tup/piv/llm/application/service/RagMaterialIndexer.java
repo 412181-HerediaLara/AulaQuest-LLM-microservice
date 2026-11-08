@@ -80,6 +80,8 @@ public class RagMaterialIndexer {
   private final TransactionTemplate transactionTemplate;
   /** Auditoría de transiciones de versión (#3986), o {@code null} sin ella. */
   private final RagVersionAuditPort audit;
+  /** Organización del curso mientras se indexa (modelo y key suyos). */
+  private RowOrganizationScope rows;
 
   /** Post-proceso que escribe el indexador en la transacción del documento.
    * @param pageClassification clasifica y persiste las páginas
@@ -153,6 +155,13 @@ public class RagMaterialIndexer {
     this.transactionTemplate = new TransactionTemplate(transactionManagerParam);
   }
 
+  /** @param rowsParam organización del curso mientras se indexa; sin ella
+   *     (fixtures) se vectoriza en la del llamador */
+  @org.springframework.beans.factory.annotation.Autowired
+  void setRowOrganizationScope(RowOrganizationScope rowsParam) {
+    this.rows = rowsParam;
+  }
+
   /** @param job trabajo de ingesta reclamado
    * @param pages páginas del material, en orden
    * @return el documento indexado y la versión a reportar */
@@ -167,6 +176,15 @@ public class RagMaterialIndexer {
    * @param bytes contenido crudo del PDF, o {@code null} sin archivo
    * @return el documento indexado y la versión a reportar */
   public Indexed ingestText(RagIngestionJob job, List<ExtractedPage> pages, byte[] bytes) {
+    // El worker y los listeners pasan por acá: se fija una sola vez la
+    // organización del curso antes de vectorizar.
+    if (job.courseCohortId() == null || rows == null) {
+      return ingestInItsOrganization(job, pages, bytes);
+    }
+    return rows.call(null, job.courseCohortId(), () -> ingestInItsOrganization(job, pages, bytes));
+  }
+
+  private Indexed ingestInItsOrganization(RagIngestionJob job, List<ExtractedPage> pages, byte[] bytes) {
     UUID courseCohortId = job.courseCohortId();
     String contentId = job.contentId();
     int version = job.version();

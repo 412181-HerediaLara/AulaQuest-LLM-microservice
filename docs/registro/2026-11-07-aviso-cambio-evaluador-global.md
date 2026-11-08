@@ -1,7 +1,7 @@
 # Cambiar el evaluador global no pisa a los cursos que ya usan IA
 
 Fecha: 2026-11-07. Épica «#345 / G03 — Evaluador». Responsable: Lucas Quevedo Jaime.
-Rama: `feature/calibracion-aviso-cambio-evaluador`, para después de la PR de `fix/calibracion-modelo-y-prompt-docente`: la migración usa la V218 porque la V215 y la V217 ya están ocupadas.
+Rama: `feature/calibracion-aviso-cambio-evaluador`, para después de la PR de `fix/calibracion-modelo-y-prompt-docente`: la migración usa la V219 porque la V215, la V217 y la V218 ya están ocupadas.
 
 ## Qué pasaba
 
@@ -30,7 +30,7 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, para después de la PR de `f
 ## Contratos y datos
 
 - OpenAPI 4.58.0, aditivo: dos endpoints y el esquema `EvaluatorChangeNotice`.
-- Migración V218: tabla `course_evaluator_change_notices` con un único aviso pendiente por curso, garantizado por un índice único parcial.
+- Migración V219: tabla `course_evaluator_change_notices` con un único aviso pendiente por curso, garantizado por un índice único parcial.
 - Las filas de `course_function_model_config` las escribe la aplicación al cambiar el global. No es un `UPDATE` correctivo.
 
 ## Pruebas
@@ -49,8 +49,7 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, para después de la PR de `f
 - `CourseModelAssignmentRepositoryDeleteTest`: resetear el evaluador cierra el aviso; otras funciones no.
 - `CourseEvaluatorNoticeIT` (Postgres real): reset y siguiente cambio del global, aviso viejo refrescado, evaluador propio pendiente sin previo y decisión sobre una oferta refrescada.
 
-## Limitación conocida
+## Organizaciones
 
-- `function_model_config` tiene una sola fila por función (la clave primaria es `function`): el evaluador global es único para la plataforma, no por organización.
-- El fijado y el aviso alcanzan solo a los cursos de la organización del admin. Si hay más de una organización activa (`MULTI_ORG_MODE`), los cursos de otra pasan al modelo nuevo sin fijarse ni avisarse, como antes de este cambio.
-- Cerrarlo exige un evaluador global por organización: una tabla nueva (p. ej. `organization_function_model_config`) y que el Gateway resuelva el modelo según la organización del curso. Es una migración y un cambio de resolución para todas las llamadas, así que va en una PR aparte, cuando haya más de una organización usando IA.
+- Con la V218 (modelos y fondos por organización) `function_model_config` tiene una fila por organización y función: el evaluador global es el de cada organización. El fijado y el aviso alcanzan a los cursos de la organización del admin, que son justo los que siguen ese global.
+- Sin organización en el contexto (procesos del sistema) rige toda la plataforma, como antes.
