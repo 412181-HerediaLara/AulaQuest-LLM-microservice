@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualIngestionSe
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualTarget;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -72,7 +73,7 @@ public class HelpManualController {
       throw new HelpPdfValidationException("Debe proporcionar un archivo PDF");
     }
 
-    HelpAudience audience = HelpAudience.fromName(audienceParam);
+    HelpAudience audience = parseAudience(audienceParam);
     UUID uploadedBy = HumanPrincipalSupport.requireUser().delegatedUserId();
     String fileName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "manual.pdf";
 
@@ -107,9 +108,9 @@ public class HelpManualController {
 
     GatewayUserSupport.requireHumanAccount();
     HelpAudience audience = audienceParam != null && !audienceParam.isBlank()
-        ? HelpAudience.fromName(audienceParam) : null;
+        ? parseAudience(audienceParam) : null;
     HelpManualStatus status = statusParam != null && !statusParam.isBlank()
-        ? HelpManualStatus.fromName(statusParam) : null;
+        ? parseStatus(statusParam) : null;
 
     List<HelpManual> manuals = adminService.list(audience, status, null);
     List<HelpManualResponse> response = manuals.stream()
@@ -151,5 +152,22 @@ public class HelpManualController {
     GatewayUserSupport.requireHumanAccount();
     adminService.remove(id);
     return ResponseEntity.noContent().build();
+  }
+
+  // Un valor desconocido es un 400 del llamador, no un error interno.
+  private static HelpAudience parseAudience(String value) {
+    try {
+      return HelpAudience.fromName(value);
+    } catch (IllegalArgumentException e) {
+      throw new HelpInvalidParameterException("audience no reconocida: " + value);
+    }
+  }
+
+  private static HelpManualStatus parseStatus(String value) {
+    try {
+      return HelpManualStatus.fromName(value);
+    } catch (IllegalArgumentException e) {
+      throw new HelpInvalidParameterException("status no reconocido: " + value);
+    }
   }
 }

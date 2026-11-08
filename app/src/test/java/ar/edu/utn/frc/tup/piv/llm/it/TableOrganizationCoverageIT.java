@@ -51,6 +51,9 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("moderation_corpus_cases", PR4),
       entry("moderation_corpus_audit", PR4),
       entry("agent_chat_messages", PR4),
+      // B. Heredan de su padre
+      entry("help_manual_chunks", "Hereda de help_manuals"),
+      entry("help_chat_messages", "Hereda de help_chat_sessions"),
       // C. Decididas en el PR 2, punto 1
       entry("credit_lots", VIA_CREDIT_COHORT),
       entry("credit_postings", VIA_CREDIT_COHORT),

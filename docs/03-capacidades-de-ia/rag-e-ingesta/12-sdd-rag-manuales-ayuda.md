@@ -206,6 +206,16 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
 - **`curso_cohorte_id` en los chunks.** Excepción deliberada a la regla de partición por `curso_cohorte_id`:
   los manuales son un catálogo global de plataforma, sin curso ni cohorte, así que
   `help_manual_chunks` se particiona por manual, audiencia y estado.
+- **Autorización del chat.** `@RequirePermission` admite un solo código y el catálogo cerrado en #361 define
+  uno por audiencia (`llm.help-{student,professor,gestor,admin}.read`); no se crea un permiso común. El chat no
+  lleva la anotación: `HelpAudienceResolver` exige cualquiera de los cuatro y responde 403 si no tiene ninguno
+  (en `AUTHZ_MODE` activo y en el modo legacy). `PersonRoutePermissionsTest` lo registra como ruta
+  autoautorizada.
+- **Embeddings de manuales de plataforma.** Un manual global no tiene organización y, desde #444, el modelo de
+  embeddings se resuelve por organización. La tarea de indexación fija la organización de
+  `llm.help.manuals.embedding-organization-id` (UUID, obligatorio; sin él cada subida termina en `FAILED`).
+  **Requisito:** el modelo de embeddings de esa organización debe ser el mismo (modelo y dimensión) que usan las
+  organizaciones al embeber la pregunta del chat; si difieren, la búsqueda semántica no es comparable.
 - **Tope de indexación.** Un PDF de más de 1000 páginas o un manual de más de 5000 bloques a vectorizar
   queda en `FAILED` con motivo claro, para acotar costo y tiempo del único hilo de indexación.
 

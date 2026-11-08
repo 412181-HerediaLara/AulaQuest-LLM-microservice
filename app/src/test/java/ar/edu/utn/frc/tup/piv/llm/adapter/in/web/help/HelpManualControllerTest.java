@@ -152,4 +152,17 @@ class HelpManualControllerTest {
     assertThatThrownBy(() -> controller.uploadManual(file, "STUDENT", mock(HttpServletRequest.class)))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class);
   }
+
+  @Test
+  void anUnknownAudienceOrStatusIsABadRequestNotAServerError() {
+    assertThatThrownBy(() -> controller.listManuals("INVALID", null))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException.class)
+        .hasMessageContaining("audience");
+    assertThatThrownBy(() -> controller.listManuals(null, "XYZ"))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException.class)
+        .hasMessageContaining("status");
+    assertThatThrownBy(() -> controller.uploadManual(
+        new MockMultipartFile("file", "m.pdf", "application/pdf", new byte[] {1}), "NOPE", request))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException.class);
+  }
 }

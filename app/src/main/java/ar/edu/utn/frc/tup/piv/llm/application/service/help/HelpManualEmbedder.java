@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -47,21 +48,33 @@ public class HelpManualEmbedder {
   /** Plazo por lote. */
   private final long embeddingTimeoutMs;
 
+  /** Contexto donde se fija la organización de la tarea de indexación. */
+  private final OrganizationScopeContext organizations;
+
+  /** Organización dueña de la configuración de embeddings de los manuales de plataforma. */
+  private final String embeddingOrganizationId;
+
   /**
    * @param embeddingServiceParam servicio de embeddings
    * @param manualRepositoryParam repositorio de manuales
    * @param batchSizeParam tramos por llamada
    * @param embeddingTimeoutMsParam plazo por lote
+   * @param organizationsParam contexto de organización
+   * @param embeddingOrganizationIdParam organización cuya configuración de embeddings usan los manuales
    */
   public HelpManualEmbedder(
       EmbeddingInvocationService embeddingServiceParam,
       HelpManualRepositoryPort manualRepositoryParam,
       @Value("${llm.help.manuals.embedding-batch-size:32}") int batchSizeParam,
-      @Value("${llm.help.manuals.embedding-timeout-ms:15000}") long embeddingTimeoutMsParam) {
+      @Value("${llm.help.manuals.embedding-timeout-ms:15000}") long embeddingTimeoutMsParam,
+      OrganizationScopeContext organizationsParam,
+      @Value("${llm.help.manuals.embedding-organization-id:}") String embeddingOrganizationIdParam) {
     this.embeddingService = embeddingServiceParam;
     this.manualRepository = manualRepositoryParam;
     this.batchSize = batchSizeParam;
     this.embeddingTimeoutMs = embeddingTimeoutMsParam;
+    this.organizations = organizationsParam;
+    this.embeddingOrganizationId = embeddingOrganizationIdParam;
   }
 
   /**
@@ -87,12 +100,25 @@ public class HelpManualEmbedder {
     }
     List<float[]> vectors = new ArrayList<>(segments.size());
     AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.PLATFORM, null, userId);
-    for (int from = 0; from < segments.size(); from += batchSize) {
-      List<String> batch = segments.subList(from, Math.min(segments.size(), from + batchSize));
-      AiCallScope.with(attribution, () -> embedBatch(batch)).forEach(result -> vectors.add(result.vector()));
-      manualRepository.touchProgress(manualId, Instant.now());
+    // Un manual de plataforma no tiene organización: el modelo sale de la configurada para ayuda.
+    try (var ignored = organizations.bindOrganization(configuredOrganization())) {
+      for (int from = 0; from < segments.size(); from += batchSize) {
+        List<String> batch = segments.subList(from, Math.min(segments.size(), from + batchSize));
+        AiCallScope.with(attribution, () -> embedBatch(batch)).forEach(result -> vectors.add(result.vector()));
+        manualRepository.touchProgress(manualId, Instant.now());
+      }
     }
     return withVectors(rawChunks, owners, vectors);
+  }
+
+  private UUID configuredOrganization() {
+    try {
+      return UUID.fromString(embeddingOrganizationId.trim());
+    } catch (IllegalArgumentException e) {
+      throw new IllegalStateException(
+          "Falta configurar llm.help.manuals.embedding-organization-id (UUID de la organización"
+              + " dueña del modelo de embeddings de los manuales)", e);
+    }
   }
 
   private List<EmbeddingResult> embedBatch(List<String> batch) {

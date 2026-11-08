@@ -23,6 +23,15 @@ public class JdbcHelpManualChunkRepository implements HelpManualChunkRepositoryP
   /** Plantilla JDBC. */
   private final JdbcTemplate jdbc;
 
+  /** Un solo manual: el de la organización o, si no, el de plataforma (mismos parámetros que ACTIVE_SCOPE). */
+  private static final String PREFERRED_MANUAL = """
+      AND m.id = (
+        SELECT p.id FROM llm.help_manuals p
+        WHERE p.status = 'ACTIVE' AND p.audience = ?
+          AND (p.organization_id = ? OR p.organization_id IS NULL)
+        ORDER BY (p.organization_id IS NULL) LIMIT 1)
+      """;
+
   /** Condición común: manual activo de la audiencia, global o de la organización. */
   private static final String ACTIVE_SCOPE = """
       WHERE m.status = 'ACTIVE'
@@ -173,12 +182,12 @@ public class JdbcHelpManualChunkRepository implements HelpManualChunkRepositoryP
         SELECT c.group_number, c.group_title, c.feature_number, c.feature_title
         FROM llm.help_manual_chunks c
         JOIN llm.help_manuals m ON m.id = c.manual_id
-        """ + ACTIVE_SCOPE + (groupNumber == null ? "" : " AND c.group_number = ?")
+        """ + ACTIVE_SCOPE + PREFERRED_MANUAL + (groupNumber == null ? "" : " AND c.group_number = ?")
         + " GROUP BY c.group_number, c.group_title, c.feature_number, c.feature_title"
         + " ORDER BY MIN(c.chunk_index)";
     Object[] params = groupNumber == null
-        ? new Object[] {audiencia.name(), organizationId}
-        : new Object[] {audiencia.name(), organizationId, groupNumber};
+        ? new Object[] {audiencia.name(), organizationId, audiencia.name(), organizationId}
+        : new Object[] {audiencia.name(), organizationId, audiencia.name(), organizationId, groupNumber};
     return jdbc.query(sql, (rs, rowNum) -> new HelpFeatureRef(
         rs.getInt("group_number"), rs.getString("group_title"),
         rs.getString("feature_number"), rs.getString("feature_title")), params);

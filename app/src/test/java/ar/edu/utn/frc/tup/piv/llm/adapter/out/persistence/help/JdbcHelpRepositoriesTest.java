@@ -171,7 +171,7 @@ class JdbcHelpRepositoriesTest {
     repo.listFeatures(HelpAudience.STUDENT, featureOrg, null);
     repo.listFeatures(HelpAudience.STUDENT, featureOrg, 12);
     verify(jdbc).query(contains("c.group_number = ?"), any(RowMapper.class),
-        eq(new Object[] {"STUDENT", featureOrg, 12}));
+        eq(new Object[] {"STUDENT", featureOrg, "STUDENT", featureOrg, 12}));
 
     // deleteByManualId
     repo.deleteByManualId(manualId);

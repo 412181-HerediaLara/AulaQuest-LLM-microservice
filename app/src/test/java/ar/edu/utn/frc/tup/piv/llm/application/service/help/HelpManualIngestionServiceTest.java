@@ -73,7 +73,8 @@ class HelpManualIngestionServiceTest {
             .map(text -> new EmbeddingResult(new float[] {1f, 0f}, "p", "m")).toList());
 
     // Ejecutor directo: la indexación corre en el mismo hilo para poder verificarla.
-    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L);
+    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class),
+        "00000000-0000-4000-8000-000000000001");
     when(manualRepository.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     ingestionService = new HelpManualIngestionService(
         manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
@@ -333,7 +334,8 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void embeddingsAreRequestedInBatchesAndEachOneRecordsProgress() {
-    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 2, 15000L);
+    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 2, 15000L, mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class),
+        "00000000-0000-4000-8000-000000000001");
     ingestionService = new HelpManualIngestionService(
         manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
         mock(PlatformTransactionManager.class), Runnable::run);
@@ -417,5 +419,14 @@ class HelpManualIngestionServiceTest {
     ingestionService.submit(PDF, "m.pdf", student(), userId);
 
     assertThat(failureReason()).isEqualTo("Error de indexación");
+  }
+
+  @Test
+  void anIntegrityViolationThatIsNotADuplicateIsNotReportedAsAConflict() {
+    doThrow(new org.springframework.dao.DataIntegrityViolationException("value too long"))
+        .when(manualRepository).save(any(HelpManual.class));
+
+    assertThatThrownBy(() -> ingestionService.submit(PDF, "m.pdf", student(), userId))
+        .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
   }
 }

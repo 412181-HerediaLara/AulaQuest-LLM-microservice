@@ -182,7 +182,8 @@ class HelpAdminManualChatTest {
     InMemoryChunks chunks = new InMemoryChunks();
     store = chunks;
     embedder = lexical;
-    var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L);
+    var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L, mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class),
+        "00000000-0000-4000-8000-000000000001");
     when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     var ingestion = new HelpManualIngestionService(manuals, chunks,
         new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder, tm, Runnable::run);

@@ -22,7 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -211,7 +211,7 @@ public class HelpManualIngestionService {
         0, 0, pdfBytes, null, uploadedBy, Instant.now(), null);
     try {
       manualRepository.save(manual);
-    } catch (DataIntegrityViolationException e) {
+    } catch (DuplicateKeyException e) {
       throw new HelpManualConflictException(CONFLICT_MESSAGE, e);
     }
     // El intento fallido anterior se borra cuando el nuevo ya está registrado.
@@ -241,7 +241,7 @@ public class HelpManualIngestionService {
         chunkRepository.saveAll(chunks);
         manualRepository.updateCounts(manual.id(), pageCount, chunks.size());
       });
-    } catch (DataIntegrityViolationException e) {
+    } catch (DuplicateKeyException e) {
       throw new HelpManualConflictException(CONFLICT_MESSAGE, e);
     }
   }

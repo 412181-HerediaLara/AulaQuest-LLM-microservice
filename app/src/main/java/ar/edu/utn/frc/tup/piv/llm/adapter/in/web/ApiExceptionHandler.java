@@ -57,6 +57,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
@@ -219,6 +220,20 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(HelpManualConflictException.class)
   ProblemDetail helpManualConflict(HelpManualConflictException exception, HttpServletRequest request) {
     return problem(HttpStatus.CONFLICT, exception.getMessage(), LlmErrorCode.CONFLICT, request);
+  }
+
+  /**
+   * Parámetro de consulta de ayuda no reconocido: 400 Bad Request.
+   *
+   * @param exception parámetro inválido
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 400
+   */
+  @ExceptionHandler(HelpInvalidParameterException.class)
+  ProblemDetail helpInvalidParameter(HelpInvalidParameterException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(HttpStatus.BAD_REQUEST, exception.getMessage(), LlmErrorCode.VALIDATION_ERROR, request);
+    p.setProperty(PROP_ERROR, ERROR_VALIDATION);
+    return p;
   }
 
   /**
