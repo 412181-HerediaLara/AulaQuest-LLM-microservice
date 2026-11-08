@@ -6,13 +6,11 @@ import java.util.List;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.IntStream;
-import org.springframework.stereotype.Component;
 
 /**
  * Reconoce cuál de las opciones ofrecidas eligió la persona, sin IA.
  */
-@Component
-public class HelpOptionPicker {
+final class HelpOptionPicker {
 
   /** Palabras máximas de una respuesta corta ("la 2"). */
   private static final int MAX_SHORT_WORDS = 4;
@@ -26,13 +24,8 @@ public class HelpOptionPicker {
   /** Palabras de relleno al elegir una opción. */
   private static final Set<String> FILLER = Set.of("la", "el", "lo", "opcion", "numero", "n", "de", "esa", "ese", "quiero");
 
-  /** Constructor. */
-  public HelpOptionPicker() {
-    init();
-  }
-
-  private void init() {
-    // No-op constructor for PMD compliance
+  private HelpOptionPicker() {
+    // Utilitaria sin estado.
   }
 
   /**
@@ -43,7 +36,7 @@ public class HelpOptionPicker {
    * @param titles títulos de las opciones ofrecidas, en orden
    * @return posición elegida (desde 0), o vacío si no eligió ninguna
    */
-  public OptionalInt pickOption(String message, List<String> titles) {
+  public static OptionalInt pickOption(String message, List<String> titles) {
     List<String> tokens = Arrays.asList(HelpText.normalize(message).split(" "));
     if (titles.isEmpty() || tokens.get(0).isEmpty()) {
       return OptionalInt.empty();
@@ -52,7 +45,7 @@ public class HelpOptionPicker {
     return byPosition.isPresent() ? byPosition : byTitle(tokens, titles);
   }
 
-  private OptionalInt byPosition(List<String> tokens, int size) {
+  private static OptionalInt byPosition(List<String> tokens, int size) {
     if (tokens.size() > MAX_SHORT_WORDS || !tokens.stream().allMatch(t -> FILLER.contains(t) || ordinal(t, size) >= 0)) {
       return OptionalInt.empty();
     }
@@ -60,7 +53,7 @@ public class HelpOptionPicker {
   }
 
   // Posición (desde 0) que nombra la palabra, o -1.
-  private int ordinal(String token, int size) {
+  private static int ordinal(String token, int size) {
     int index = switch (token) {
       case "1", "primera", "primero", "1ra", "1ro" -> 0;
       case "2", "segunda", "segundo", "2da", "2do" -> 1;
@@ -71,7 +64,7 @@ public class HelpOptionPicker {
     return index < size ? index : -1;
   }
 
-  private OptionalInt byTitle(List<String> tokens, List<String> titles) {
+  private static OptionalInt byTitle(List<String> tokens, List<String> titles) {
     if (tokens.size() > MAX_TITLE_WORDS) {
       return OptionalInt.empty();
     }
@@ -82,7 +75,7 @@ public class HelpOptionPicker {
   }
 
   // Palabras del mensaje (de 4 letras o más) que aparecen en el título.
-  private int overlap(List<String> tokens, String title) {
+  private static int overlap(List<String> tokens, String title) {
     Set<String> titleWords = new HashSet<>(Arrays.asList(HelpText.normalize(title).split(" ")));
     return (int) tokens.stream().filter(t -> t.length() >= MIN_TITLE_WORD && titleWords.contains(t)).count();
   }

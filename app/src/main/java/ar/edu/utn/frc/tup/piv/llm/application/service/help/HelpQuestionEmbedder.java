@@ -20,19 +20,21 @@ public class HelpQuestionEmbedder {
   /** Logger. */
   private static final Logger LOG = LoggerFactory.getLogger(HelpQuestionEmbedder.class);
 
-  /** Timeout por defecto en ms. */
-  private static final long DEFAULT_TIMEOUT_MS = 8000L;
-
   /** Servicio de embeddings (AI Gateway). */
   private final EmbeddingInvocationService embeddingService;
 
   /** Timeout del embedding. */
-  @Value("${llm.help.chat.embedding-timeout-ms:8000}")
-  private long timeoutMs = DEFAULT_TIMEOUT_MS;
+  private final long timeoutMs;
 
-  /** @param embeddingServiceParam servicio de embeddings */
-  public HelpQuestionEmbedder(EmbeddingInvocationService embeddingServiceParam) {
+  /**
+   * @param embeddingServiceParam servicio de embeddings
+   * @param timeoutMsParam timeout del embedding
+   */
+  public HelpQuestionEmbedder(
+      EmbeddingInvocationService embeddingServiceParam,
+      @Value("${llm.help.chat.embedding-timeout-ms:8000}") long timeoutMsParam) {
     this.embeddingService = embeddingServiceParam;
+    this.timeoutMs = timeoutMsParam;
   }
 
   /**

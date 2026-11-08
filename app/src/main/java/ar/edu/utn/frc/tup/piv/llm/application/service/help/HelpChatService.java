@@ -12,7 +12,6 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -35,12 +34,6 @@ public class HelpChatService {
   /** Longitud máxima de mensaje. */
   private static final int MAX_MESSAGE_LENGTH = 2000;
 
-  /** Umbral de similitud default. */
-  private static final double DEFAULT_SIMILARITY_THRESHOLD = 0.35;
-
-  /** Cantidad de bloques que se piden a la búsqueda vectorial. */
-  private static final int DEFAULT_TOP_K = 10;
-
   /** Diferencia de similitud bajo la cual hay ambigüedad. */
   private static final double AMBIGUITY_MARGIN = 0.03;
 
@@ -59,9 +52,6 @@ public class HelpChatService {
   /** Una repregunta nombra a lo sumo una palabra de tema. */
   private static final int FOLLOW_UP_MAX_TOPICAL_WORDS = 1;
 
-  /** Largo máximo por defecto de una respuesta. */
-  private static final int DEFAULT_MAX_ANSWER_CHARS = 600;
-
   /** Ciclo de vida de las sesiones. */
   private final HelpChatSessions sessions;
 
@@ -71,26 +61,11 @@ public class HelpChatService {
   /** Embedding de la pregunta. */
   private final HelpQuestionEmbedder embedder;
 
-  /** Analizador de la pregunta. */
-  private final HelpQuestionAnalyzer analyzer;
-
-  /** Armador de respuestas. */
-  private final HelpAnswerComposer composer;
-
   /** Resuelve cortesía, «seguir» y la elección de una opción ofrecida. */
   private final HelpPendingResolver pendingResolver;
 
-  /** Largo máximo de una respuesta; el resto se ofrece con «seguir». */
-  @Value("${llm.help.chat.max-answer-chars:600}")
-  private int maxAnswerChars = DEFAULT_MAX_ANSWER_CHARS;
-
-  /** Umbral de similitud. */
-  @Value("${llm.help.chat.similarity-threshold:0.35}")
-  private double similarityThreshold = DEFAULT_SIMILARITY_THRESHOLD;
-
-  /** Cantidad de bloques recuperados. */
-  @Value("${llm.help.chat.top-k:10}")
-  private int topK = DEFAULT_TOP_K;
+  /** Ajustes del chat. */
+  private final HelpChatSettings settings;
 
   // Respuesta, funcionalidad a recordar (null conserva la anterior),
   // opciones ofrecidas, resto pendiente de una respuesta larga y si es
@@ -111,23 +86,20 @@ public class HelpChatService {
    * @param sessionsParam ciclo de vida de las sesiones
    * @param chunkRepositoryParam repositorio de fragmentos
    * @param embedderParam embedding de la pregunta
-   * @param analyzerParam analizador de la pregunta
-   * @param composerParam armador de respuestas
    * @param pendingResolverParam resuelve cortesía, «seguir» y opciones
+   * @param settingsParam ajustes del chat
    */
   public HelpChatService(
       HelpChatSessions sessionsParam,
       HelpManualChunkRepositoryPort chunkRepositoryParam,
       HelpQuestionEmbedder embedderParam,
-      HelpQuestionAnalyzer analyzerParam,
-      HelpAnswerComposer composerParam,
-      HelpPendingResolver pendingResolverParam) {
+      HelpPendingResolver pendingResolverParam,
+      HelpChatSettings settingsParam) {
     this.sessions = sessionsParam;
     this.chunkRepository = chunkRepositoryParam;
     this.embedder = embedderParam;
-    this.analyzer = analyzerParam;
-    this.composer = composerParam;
     this.pendingResolver = pendingResolverParam;
+    this.settings = settingsParam;
   }
 
   /**
@@ -182,7 +154,7 @@ public class HelpChatService {
   private Outcome answer(String message, HelpChatSession session) {
     HelpAudience audience = session.audience();
     UUID org = session.organizationId();
-    HelpQuestion question = analyzer.analyze(message);
+    HelpQuestion question = HelpQuestionAnalyzer.analyze(message);
 
     Optional<HelpPendingResolver.Resolved> pending = pendingResolver.resolve(message, session);
     if (pending.isPresent()) {
@@ -210,8 +182,8 @@ public class HelpChatService {
     if (vector.isEmpty()) {
       return new Outcome(UNAVAILABLE_MESSAGE, null, session.pendingOptions(), session.pendingContinuation());
     }
-    HelpFeatureRanking ranking = HelpFeatureRanking.of(chunkRepository.searchTopK(audience, org, vector.get(), topK));
-    boolean relevant = ranking.isRelevant(similarityThreshold);
+    HelpFeatureRanking ranking = HelpFeatureRanking.of(chunkRepository.searchTopK(audience, org, vector.get(), settings.topK()));
+    boolean relevant = ranking.isRelevant(settings.similarityThreshold());
     boolean keepsFeature = followUp && !(relevant && ranking.beatsClearly(session.lastFeatureNumber(), FOLLOW_UP_SWITCH_MARGIN));
     Optional<Outcome> previous = keepsFeature ? stay(message, question, session) : Optional.empty();
     if (previous.isPresent()) {
@@ -225,7 +197,7 @@ public class HelpChatService {
     if (outcome.index()) {
       return outcome;
     }
-    HelpPager.Page page = HelpPager.split(outcome.reply(), maxAnswerChars);
+    HelpPager.Page page = HelpPager.split(outcome.reply(), settings.maxAnswerChars());
     if (page.rest().isEmpty()) {
       return outcome;
     }
@@ -246,7 +218,7 @@ public class HelpChatService {
       return Optional.of(featureOutcome(typed, question, message));
     }
     return question.topicalWords() <= UNKNOWN_FEATURE_MAX_TOPICAL && groupExists(question.featureNumber(), audience, org)
-        ? Optional.of(new Outcome(composer.unknownFeature(question.featureNumber()), null)) : Optional.empty();
+        ? Optional.of(new Outcome(HelpAnswerComposer.unknownFeature(question.featureNumber()), null)) : Optional.empty();
   }
 
   // Un decimal suelto («0.35») no es funcionalidad si su grupo no existe.
@@ -265,9 +237,9 @@ public class HelpChatService {
     if (!relevant) {
       return new Outcome(OUT_OF_SCOPE_MESSAGE, null);
     }
-    List<HelpFeatureRef> options = ranking.closeCandidates(AMBIGUITY_MARGIN, similarityThreshold, MAX_OPTIONS);
+    List<HelpFeatureRef> options = ranking.closeCandidates(AMBIGUITY_MARGIN, settings.similarityThreshold(), MAX_OPTIONS);
     if (options.size() >= MIN_AMBIGUOUS) {
-      return new Outcome(composer.disambiguation(options), null,
+      return new Outcome(HelpAnswerComposer.disambiguation(options), null,
           options.stream().map(HelpFeatureRef::featureNumber).collect(Collectors.joining(",")), null);
     }
     List<HelpManualChunk> blocks = chunkRepository.findFeatureBlocks(audience, org, options.get(0).featureNumber());
@@ -294,11 +266,11 @@ public class HelpChatService {
       return new Outcome(OUT_OF_SCOPE_MESSAGE, null);
     }
     return new Outcome(
-        group == null ? composer.groupsIndex(features) : composer.groupIndex(features), null, null, null, true);
+        group == null ? HelpAnswerComposer.groupsIndex(features) : HelpAnswerComposer.groupIndex(features), null, null, null, true);
   }
 
   private Outcome featureOutcome(List<HelpManualChunk> blocks, HelpQuestion question, String message) {
     String number = blocks.get(0).section().featureNumber();
-    return new Outcome(composer.featureAnswer(blocks, question.block(), message), number);
+    return new Outcome(HelpAnswerComposer.featureAnswer(blocks, question.block(), message), number);
   }
 }

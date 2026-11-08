@@ -28,12 +28,6 @@ public class HelpManualEmbedder {
   /** Largo máximo de cada tramo que se vectoriza. */
   private static final int MAX_EMBEDDING_CHARS = 1500;
 
-  /** Tramos por llamada de embeddings. */
-  private static final int DEFAULT_BATCH_SIZE = 32;
-
-  /** Plazo por lote de embeddings. */
-  private static final long EMBEDDING_TIMEOUT_MS = 15000L;
-
   /** Intentos por lote. */
   private static final int BATCH_ATTEMPTS = 2;
 
@@ -44,21 +38,26 @@ public class HelpManualEmbedder {
   private final HelpManualRepositoryPort manualRepository;
 
   /** Tramos por llamada. */
-  @Value("${llm.help.manuals.embedding-batch-size:32}")
-  private int batchSize = DEFAULT_BATCH_SIZE;
+  private final int batchSize;
 
   /** Plazo por lote. */
-  @Value("${llm.help.manuals.embedding-timeout-ms:15000}")
-  private long embeddingTimeoutMs = EMBEDDING_TIMEOUT_MS;
+  private final long embeddingTimeoutMs;
 
   /**
    * @param embeddingServiceParam servicio de embeddings
    * @param manualRepositoryParam repositorio de manuales
+   * @param batchSizeParam tramos por llamada
+   * @param embeddingTimeoutMsParam plazo por lote
    */
   public HelpManualEmbedder(
-      EmbeddingInvocationService embeddingServiceParam, HelpManualRepositoryPort manualRepositoryParam) {
+      EmbeddingInvocationService embeddingServiceParam,
+      HelpManualRepositoryPort manualRepositoryParam,
+      @Value("${llm.help.manuals.embedding-batch-size:32}") int batchSizeParam,
+      @Value("${llm.help.manuals.embedding-timeout-ms:15000}") long embeddingTimeoutMsParam) {
     this.embeddingService = embeddingServiceParam;
     this.manualRepository = manualRepositoryParam;
+    this.batchSize = batchSizeParam;
+    this.embeddingTimeoutMs = embeddingTimeoutMsParam;
   }
 
   /**

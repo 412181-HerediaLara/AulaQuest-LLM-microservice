@@ -12,8 +12,6 @@ import org.junit.jupiter.api.Test;
 
 class HelpAnswerComposerTest {
 
-  private final HelpAnswerComposer composer = new HelpAnswerComposer();
-
   private static HelpManualChunk block(HelpBlockType type, String text) {
     return new HelpManualChunk(UUID.randomUUID(), UUID.randomUUID(), 1, type.ordinal(), text,
         new HelpSectionRef(12, "Monitoreo", "12.2", "Configurar umbrales", type), null);
@@ -27,7 +25,7 @@ class HelpAnswerComposerTest {
 
   @Test
   void completeAnswerShowsPurposeLocationAndSteps() {
-    String reply = composer.featureAnswer(blocks, null, "");
+    String reply = HelpAnswerComposer.featureAnswer(blocks, null, "");
 
     assertThat(reply).isEqualTo("Claro, te cuento sobre «Configurar umbrales» (12.2).\n\n"
         + "Cómo funciona:\nPropósito y Concepto: Fija el rango.\n\n"
@@ -38,14 +36,14 @@ class HelpAnswerComposerTest {
 
   @Test
   void stepsAnswerShowsLocationAndStepsWithoutThePurpose() {
-    String reply = composer.featureAnswer(blocks, HelpBlockType.PROCEDIMIENTO, "");
+    String reply = HelpAnswerComposer.featureAnswer(blocks, HelpBlockType.PROCEDIMIENTO, "");
 
     assertThat(reply).contains("Dónde encontrarlo:").contains("Paso a paso:").doesNotContain("Cómo funciona");
   }
 
   @Test
   void singleBlockAnswerShowsOnlyThatBlock() {
-    String reply = composer.featureAnswer(blocks, HelpBlockType.ERRORES, "");
+    String reply = HelpAnswerComposer.featureAnswer(blocks, HelpBlockType.ERRORES, "");
 
     assertThat(reply).contains("Errores comunes, límites y reversibilidad:\nReversibilidad: editable.")
         .doesNotContain("Paso a paso").endsWith("¿Querés ver otro apartado? Preguntame por los pasos, "
@@ -54,7 +52,7 @@ class HelpAnswerComposerTest {
 
   @Test
   void missingRequestedBlockSaysSo() {
-    String reply = composer.featureAnswer(List.of(block(HelpBlockType.LOGICA, "Texto sin propósito.")),
+    String reply = HelpAnswerComposer.featureAnswer(List.of(block(HelpBlockType.LOGICA, "Texto sin propósito.")),
         HelpBlockType.RESULTADO, "");
 
     assertThat(reply).contains("Este apartado no está detallado en el manual");
@@ -62,7 +60,7 @@ class HelpAnswerComposerTest {
 
   @Test
   void disambiguationListsTheOptionsWithTheirGroup() {
-    String reply = composer.disambiguation(List.of(
+    String reply = HelpAnswerComposer.disambiguation(List.of(
         new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"),
         new HelpFeatureRef(12, "Monitoreo", "12.4", "Enviar alerta manual")));
 
@@ -77,7 +75,7 @@ class HelpAnswerComposerTest {
         new HelpFeatureRef(12, "Monitoreo", "12.1", "Consultar el Resumen"),
         new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"));
 
-    assertThat(composer.groupsIndex(one)).contains("En «Monitoreo» (12) podés consultar:")
+    assertThat(HelpAnswerComposer.groupsIndex(one)).contains("En «Monitoreo» (12) podés consultar:")
         .contains("- 12.1 Consultar el Resumen").doesNotContain("áreas con ayuda disponible");
   }
 
@@ -88,8 +86,8 @@ class HelpAnswerComposerTest {
         new HelpFeatureRef(12, "Monitoreo", "12.1", "Consultar el Resumen"),
         new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"));
 
-    assertThat(composer.groupsIndex(features)).contains("- 12. Monitoreo").contains("- 13. Cursos");
-    assertThat(composer.groupIndex(features.subList(1, 3))).contains("En «Monitoreo» (12) podés consultar:")
+    assertThat(HelpAnswerComposer.groupsIndex(features)).contains("- 12. Monitoreo").contains("- 13. Cursos");
+    assertThat(HelpAnswerComposer.groupIndex(features.subList(1, 3))).contains("En «Monitoreo» (12) podés consultar:")
         .contains("- 12.1 Consultar el Resumen").contains("- 12.2 Configurar umbrales");
   }
 
@@ -98,7 +96,7 @@ class HelpAnswerComposerTest {
     List<HelpFeatureRef> features = java.util.stream.IntStream.rangeClosed(1, 40)
         .mapToObj(i -> new HelpFeatureRef(i, "Area " + i, i + ".1", "Funcionalidad " + i)).toList();
 
-    String reply = composer.groupsIndex(features);
+    String reply = HelpAnswerComposer.groupsIndex(features);
 
     assertThat(reply).contains("- 1. Area 1").contains("áreas más.").doesNotContain("- 40. Area 40");
   }

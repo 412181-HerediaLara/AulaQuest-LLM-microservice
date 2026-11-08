@@ -33,7 +33,7 @@ class HelpManualEmbedderEdgeTest {
   void setUp() {
     embeddingService = mock(EmbeddingInvocationService.class);
     manualRepository = mock(HelpManualRepositoryPort.class);
-    embedder = new HelpManualEmbedder(embeddingService, manualRepository);
+    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L);
   }
 
   private HelpManualChunk chunk(String content) {

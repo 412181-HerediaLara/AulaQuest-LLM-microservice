@@ -24,13 +24,8 @@ final class HelpBlockRenderer {
   /** Sangría de los ítems de una lista dentro de un paso. */
   private static final String ITEM_INDENT = "   - ";
 
-  /** Constructor. */
-  HelpBlockRenderer() {
-    init();
-  }
-
-  private void init() {
-    // No-op constructor for PMD compliance
+  private HelpBlockRenderer() {
+    // Utilitaria sin estado.
   }
 
   /**
@@ -56,7 +51,7 @@ final class HelpBlockRenderer {
    * @param lines líneas del apartado tal como salieron del PDF
    * @return texto listo para guardar
    */
-  String render(HelpBlockType type, List<String> lines) {
+  static String render(HelpBlockType type, List<String> lines) {
     List<Para> paragraphs = paragraphs(lines);
     if (type != HelpBlockType.PROCEDIMIENTO) {
       return paragraphs.stream().map(Para::text).collect(Collectors.joining("\n"));
@@ -88,7 +83,7 @@ final class HelpBlockRenderer {
 
   // Une las líneas cortadas en párrafos. Una línea corta que abre un párrafo y
   // no termina en puntuación es un subtítulo.
-  private List<Para> paragraphs(List<String> lines) {
+  private static List<Para> paragraphs(List<String> lines) {
     List<Para> result = new ArrayList<>();
     StringBuilder current = new StringBuilder();
     for (String line : lines) {
@@ -112,15 +107,15 @@ final class HelpBlockRenderer {
     return result;
   }
 
-  private boolean endsSentence(CharSequence text) {
+  private static boolean endsSentence(CharSequence text) {
     return TERMINATORS.indexOf(text.charAt(text.length() - 1)) >= 0;
   }
 
-  private boolean isSubheading(String line) {
+  private static boolean isSubheading(String line) {
     return line.length() <= SUBHEADING_MAX_CHARS && !endsSentence(line);
   }
 
-  private String numbered(int step, String text) {
+  private static String numbered(int step, String text) {
     return ALREADY_NUMBERED.matcher(text).matches() ? text : step + ". " + text;
   }
 }

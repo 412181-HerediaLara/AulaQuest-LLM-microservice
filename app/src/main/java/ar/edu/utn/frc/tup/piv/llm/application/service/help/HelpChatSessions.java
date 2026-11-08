@@ -23,9 +23,6 @@ public class HelpChatSessions {
   /** Logger. */
   private static final Logger LOG = LoggerFactory.getLogger(HelpChatSessions.class);
 
-  /** TTL default en minutos. */
-  private static final int DEFAULT_SESSION_TTL_MINUTES = 30;
-
   /** Repositorio de sesiones. */
   private final HelpChatSessionRepositoryPort sessionRepository;
 
@@ -33,17 +30,20 @@ public class HelpChatSessions {
   private final HelpChatMessageRepositoryPort messageRepository;
 
   /** TTL de inactividad. */
-  @Value("${llm.help.chat.session-ttl-minutes:30}")
-  private int sessionTtlMinutes = DEFAULT_SESSION_TTL_MINUTES;
+  private final int sessionTtlMinutes;
 
   /**
    * @param sessionRepositoryParam repositorio de sesiones
    * @param messageRepositoryParam repositorio de mensajes
+   * @param sessionTtlMinutesParam TTL de inactividad en minutos
    */
   public HelpChatSessions(
-      HelpChatSessionRepositoryPort sessionRepositoryParam, HelpChatMessageRepositoryPort messageRepositoryParam) {
+      HelpChatSessionRepositoryPort sessionRepositoryParam,
+      HelpChatMessageRepositoryPort messageRepositoryParam,
+      @Value("${llm.help.chat.session-ttl-minutes:30}") int sessionTtlMinutesParam) {
     this.sessionRepository = sessionRepositoryParam;
     this.messageRepository = messageRepositoryParam;
+    this.sessionTtlMinutes = sessionTtlMinutesParam;
   }
 
   /**

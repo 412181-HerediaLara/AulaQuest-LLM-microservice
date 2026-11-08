@@ -9,8 +9,6 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class HelpQuestionAnalyzerTest {
 
-  private final HelpQuestionAnalyzer analyzer = new HelpQuestionAnalyzer();
-
   @ParameterizedTest
   @CsvSource(delimiter = '|', value = {
       "¿Y si me da error?|ERRORES",
@@ -24,12 +22,12 @@ class HelpQuestionAnalyzerTest {
       "pasos para configurar alertas|PROCEDIMIENTO",
   })
   void picksTheRequestedBlock(String message, HelpBlockType expected) {
-    assertThat(analyzer.analyze(message).block()).isEqualTo(expected);
+    assertThat(HelpQuestionAnalyzer.analyze(message).block()).isEqualTo(expected);
   }
 
   @Test
   void noKeywordMeansNoRequestedBlock() {
-    HelpQuestion question = analyzer.analyze("umbrales de alerta");
+    HelpQuestion question = HelpQuestionAnalyzer.analyze("umbrales de alerta");
 
     assertThat(question.block()).isNull();
     assertThat(question.exploration()).isFalse();
@@ -45,19 +43,19 @@ class HelpQuestionAnalyzerTest {
       "¿Por dónde empiezo?",
   })
   void detectsExploration(String message) {
-    assertThat(analyzer.analyze(message).exploration()).isTrue();
+    assertThat(HelpQuestionAnalyzer.analyze(message).exploration()).isTrue();
   }
 
   @Test
   void extractsAFeatureNumberTypedByThePerson() {
-    assertThat(analyzer.analyze("la 12.2 por favor").featureNumber()).isEqualTo("12.2");
-    assertThat(analyzer.analyze("ver 3.10").featureNumber()).isEqualTo("3.10");
-    assertThat(analyzer.analyze("tengo 12 cursos").featureNumber()).isNull();
+    assertThat(HelpQuestionAnalyzer.analyze("la 12.2 por favor").featureNumber()).isEqualTo("12.2");
+    assertThat(HelpQuestionAnalyzer.analyze("ver 3.10").featureNumber()).isEqualTo("3.10");
+    assertThat(HelpQuestionAnalyzer.analyze("tengo 12 cursos").featureNumber()).isNull();
   }
 
   @Test
   void blankMessageHasNoWords() {
-    assertThat(analyzer.analyze("¿¡?!").topicalWords()).isZero();
+    assertThat(HelpQuestionAnalyzer.analyze("¿¡?!").topicalWords()).isZero();
   }
 
   @ParameterizedTest
@@ -70,6 +68,6 @@ class HelpQuestionAnalyzerTest {
       "¿Cómo elimino cursos?|1",
   })
   void countsOnlyTheWordsThatNameATopic(String message, int expected) {
-    assertThat(analyzer.analyze(message).topicalWords()).isEqualTo(expected);
+    assertThat(HelpQuestionAnalyzer.analyze(message).topicalWords()).isEqualTo(expected);
   }
 }

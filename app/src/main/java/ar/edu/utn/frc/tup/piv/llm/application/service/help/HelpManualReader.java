@@ -15,13 +15,24 @@ public class HelpManualReader {
   /** Lector de la estructura del manual. */
   private final HelpManualParser manualParser;
 
+  /** Límites de la carga. */
+  private final HelpManualLimits limits;
+
   /**
    * @param pdfExtractorParam extractor de páginas PDF
    * @param manualParserParam lector de la estructura del manual
+   * @param limitsParam límites de la carga
    */
-  public HelpManualReader(HelpPdfExtractor pdfExtractorParam, HelpManualParser manualParserParam) {
+  public HelpManualReader(
+      HelpPdfExtractor pdfExtractorParam, HelpManualParser manualParserParam, HelpManualLimits limitsParam) {
     this.pdfExtractor = pdfExtractorParam;
     this.manualParser = manualParserParam;
+    this.limits = limitsParam;
+  }
+
+  /** @return tamaño máximo del PDF, en bytes */
+  public long maxFileSizeBytes() {
+    return limits.maxFileSizeBytes();
   }
 
   /**

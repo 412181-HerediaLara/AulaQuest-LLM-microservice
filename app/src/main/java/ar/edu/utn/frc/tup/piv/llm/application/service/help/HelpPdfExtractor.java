@@ -26,13 +26,9 @@ public class HelpPdfExtractor {
   /** Longitud mínima. */
   private static final int PDF_HEADER_MIN_LENGTH = 4;
 
-  /** Constructor. */
-  public HelpPdfExtractor() {
-    init();
-  }
-
-  private void init() {
-    // No-op constructor for PMD compliance
+  /** Constructor sin estado. */
+  HelpPdfExtractor() {
+    // Sin colaboradores: la extracción solo usa PDFBox.
   }
 
   /** Extrae texto de páginas PDF.

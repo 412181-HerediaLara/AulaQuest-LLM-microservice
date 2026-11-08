@@ -8,13 +8,11 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.springframework.stereotype.Component;
 
 /**
  * Arma las respuestas del chat con plantillas fijas y el texto del manual, sin IA.
  */
-@Component
-public class HelpAnswerComposer {
+final class HelpAnswerComposer {
 
   /** Capacidad inicial de los mensajes armados. */
   private static final int INITIAL_CAPACITY = 1024;
@@ -25,13 +23,8 @@ public class HelpAnswerComposer {
   /** Máximo de líneas en un índice (las demás se buscan preguntando). */
   private static final int MAX_LIST_LINES = 10;
 
-  /** Constructor. */
-  public HelpAnswerComposer() {
-    init();
-  }
-
-  private void init() {
-    // No-op constructor for PMD compliance
+  private HelpAnswerComposer() {
+    // Utilitaria sin estado.
   }
 
   /**
@@ -42,7 +35,7 @@ public class HelpAnswerComposer {
    * @param seed pregunta, que decide la variante de las frases
    * @return texto listo para mostrar
    */
-  public String featureAnswer(List<HelpManualChunk> blocks, HelpBlockType requested, String seed) {
+  public static String featureAnswer(List<HelpManualChunk> blocks, HelpBlockType requested, String seed) {
     Map<HelpBlockType, String> byType = new EnumMap<>(HelpBlockType.class);
     blocks.forEach(chunk -> byType.put(chunk.section().blockType(), chunk.content()));
     var ref = blocks.get(0).section();
@@ -73,7 +66,7 @@ public class HelpAnswerComposer {
         .toString();
   }
 
-  private String opener(String seed, String title, String number) {
+  private static String opener(String seed, String title, String number) {
     String name = "«" + title + "» (" + number + ")";
     return HelpPhrases.pick(seed,
         "Claro, te cuento sobre " + name + ".",
@@ -81,7 +74,7 @@ public class HelpAnswerComposer {
         "Con gusto, esto es lo que necesitás saber de " + name + ".");
   }
 
-  private String closing(String seed, boolean full) {
+  private static String closing(String seed, boolean full) {
     return full
         ? HelpPhrases.pick(seed,
             "Si querés, preguntame por los errores comunes, qué esperar al terminar o cómo deshacerlo.",
@@ -97,7 +90,7 @@ public class HelpAnswerComposer {
    * @param featureNumber número escrito por la persona
    * @return texto listo para mostrar
    */
-  public String unknownFeature(String featureNumber) {
+  public static String unknownFeature(String featureNumber) {
     return "No encontré la funcionalidad " + featureNumber + " en el manual. Contame qué querés hacer o pedime "
         + "«qué puedo hacer» para ver las áreas disponibles.";
   }
@@ -108,7 +101,7 @@ public class HelpAnswerComposer {
    * @param options candidatas, de la más a la menos parecida
    * @return texto listo para mostrar
    */
-  public String disambiguation(List<HelpFeatureRef> options) {
+  public static String disambiguation(List<HelpFeatureRef> options) {
     StringBuilder out = new StringBuilder(INITIAL_CAPACITY)
         .append("Encontré varias funcionalidades que podrían ser lo que buscás. ¿Cuál te interesa?");
     int position = 1;
@@ -126,7 +119,7 @@ public class HelpAnswerComposer {
    * @param features funcionalidades del grupo
    * @return texto listo para mostrar
    */
-  public String groupIndex(List<HelpFeatureRef> features) {
+  public static String groupIndex(List<HelpFeatureRef> features) {
     HelpFeatureRef first = features.get(0);
     StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append("En «").append(first.groupTitle()).append("» (")
         .append(first.groupNumber()).append(") podés consultar:");
@@ -144,7 +137,7 @@ public class HelpAnswerComposer {
    * @param features todas las funcionalidades del manual
    * @return texto listo para mostrar
    */
-  public String groupsIndex(List<HelpFeatureRef> features) {
+  public static String groupsIndex(List<HelpFeatureRef> features) {
     Map<Integer, String> groups = new java.util.TreeMap<>();
     features.forEach(f -> groups.putIfAbsent(f.groupNumber(), f.groupTitle()));
     if (groups.size() == SINGLE_GROUP) {
@@ -160,7 +153,7 @@ public class HelpAnswerComposer {
         .toString();
   }
 
-  private String purpose(String logic) {
+  private static String purpose(String logic) {
     if (logic == null) {
       return null;
     }

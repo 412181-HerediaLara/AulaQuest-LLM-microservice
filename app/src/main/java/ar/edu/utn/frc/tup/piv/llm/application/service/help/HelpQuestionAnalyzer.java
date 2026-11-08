@@ -8,13 +8,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.springframework.stereotype.Component;
 
 /**
  * Entiende la pregunta con reglas de palabras clave: no usa ningún modelo.
  */
-@Component
-public class HelpQuestionAnalyzer {
+final class HelpQuestionAnalyzer {
 
   /** Clave de funcionalidad escrita en el mensaje. */
   private static final Pattern FEATURE_KEY = Pattern.compile("\\b(\\d{1,3}\\.\\d{1,3})\\b");
@@ -59,13 +57,8 @@ public class HelpQuestionAnalyzer {
   /** Verbo con pronombre pegado ("guardarlo", "enviarla"): no nombra un tema. */
   private static final Pattern CLITIC_VERB = Pattern.compile("\\w+(ar|er|ir)(lo|la|los|las|le|les|se|me)");
 
-  /** Constructor. */
-  public HelpQuestionAnalyzer() {
-    init();
-  }
-
-  private void init() {
-    // No-op constructor for PMD compliance
+  private HelpQuestionAnalyzer() {
+    // Utilitaria sin estado.
   }
 
   /**
@@ -74,7 +67,7 @@ public class HelpQuestionAnalyzer {
    * @param message texto de la persona usuaria
    * @return lo que se entendió
    */
-  public HelpQuestion analyze(String message) {
+  public static HelpQuestion analyze(String message) {
     String normalized = normalize(message);
     Matcher key = FEATURE_KEY.matcher(message);
     String featureNumber = key.find() ? key.group(1) : null;
@@ -89,7 +82,7 @@ public class HelpQuestionAnalyzer {
     return new HelpQuestion(exploration, block, featureNumber, topicalWords(normalized));
   }
 
-  private int topicalWords(String normalized) {
+  private static int topicalWords(String normalized) {
     int count = 0;
     for (String token : normalized.split("\\s+")) {
       if (!token.isBlank() && !isNoise(token)) {
@@ -99,7 +92,7 @@ public class HelpQuestionAnalyzer {
     return count;
   }
 
-  private boolean isNoise(String token) {
+  private static boolean isNoise(String token) {
     if (NOISE.contains(token) || CLITIC_VERB.matcher(token).matches()) {
       return true;
     }
@@ -111,7 +104,7 @@ public class HelpQuestionAnalyzer {
     return false;
   }
 
-  private String normalize(String message) {
+  private static String normalize(String message) {
     String plain = Normalizer.normalize(message, Normalizer.Form.NFD).replaceAll("\\p{M}", "");
     return plain.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9. ]", " ").replaceAll("\\s+", " ").trim();
   }

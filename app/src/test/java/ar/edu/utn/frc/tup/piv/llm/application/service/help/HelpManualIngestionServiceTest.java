@@ -73,10 +73,10 @@ class HelpManualIngestionServiceTest {
             .map(text -> new EmbeddingResult(new float[] {1f, 0f}, "p", "m")).toList());
 
     // Ejecutor directo: la indexación corre en el mismo hilo para poder verificarla.
-    embedder = new HelpManualEmbedder(embeddingService, manualRepository);
+    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L);
     when(manualRepository.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     ingestionService = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser), embedder,
+        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
         transactionManager, Runnable::run);
   }
 
@@ -112,7 +112,7 @@ class HelpManualIngestionServiceTest {
   void theResponseDoesNotWaitForTheIndexing() {
     java.util.concurrent.atomic.AtomicReference<Runnable> queued = new java.util.concurrent.atomic.AtomicReference<>();
     HelpManualIngestionService async = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser), embedder,
+        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
         mock(PlatformTransactionManager.class), queued::set);
 
     HelpManual accepted = async.submit(PDF, "manual.pdf", student(), userId);
@@ -127,7 +127,7 @@ class HelpManualIngestionServiceTest {
   void theAcceptedManualAndTheQueuedTaskDoNotRetainThePdf() {
     java.util.concurrent.atomic.AtomicReference<Runnable> queued = new java.util.concurrent.atomic.AtomicReference<>();
     HelpManualIngestionService async = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser), embedder,
+        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
         mock(PlatformTransactionManager.class), queued::set);
 
     HelpManual accepted = async.submit(PDF, "manual.pdf", student(), userId);
@@ -279,7 +279,7 @@ class HelpManualIngestionServiceTest {
   @Test
   void aRejectedTaskLeavesTheManualFailedInsteadOfIndexingForever() {
     HelpManualIngestionService rejecting = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser), embedder,
+        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
         mock(PlatformTransactionManager.class), task -> {
           throw new java.util.concurrent.RejectedExecutionException("apagando");
         });
@@ -333,7 +333,10 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void embeddingsAreRequestedInBatchesAndEachOneRecordsProgress() {
-    ReflectionTestUtils.setField(embedder, "batchSize", 2);
+    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 2, 15000L);
+    ingestionService = new HelpManualIngestionService(
+        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
+        mock(PlatformTransactionManager.class), Runnable::run);
     when(manualParser.parse(pages)).thenReturn(List.of(
         new HelpParsedFeature(12, "Monitoreo", "12.1", "Uno", 1, Map.of(
             HelpBlockType.LOGICA, "a", HelpBlockType.UBICACION, "b", HelpBlockType.PROCEDIMIENTO, "c",
@@ -393,7 +396,7 @@ class HelpManualIngestionServiceTest {
     java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newSingleThreadExecutor();
     try {
       HelpManualIngestionService async = new HelpManualIngestionService(
-          manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser), embedder,
+          manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
           mock(PlatformTransactionManager.class), other);
       async.submit(PDF, "m.pdf", student(), userId);
       other.shutdown();

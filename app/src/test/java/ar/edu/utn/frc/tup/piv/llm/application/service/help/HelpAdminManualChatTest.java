@@ -182,20 +182,15 @@ class HelpAdminManualChatTest {
     InMemoryChunks chunks = new InMemoryChunks();
     store = chunks;
     embedder = lexical;
-    var embedder = new HelpManualEmbedder(embeddings, manuals);
+    var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L);
     when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     var ingestion = new HelpManualIngestionService(manuals, chunks,
-        new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser()), embedder, tm, Runnable::run);
-    // El sustituto léxico aprende su vocabulario en cada llamada: un solo lote para que sea coherente.
-    ReflectionTestUtils.setField(embedder, "batchSize", 10_000);
+        new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder, tm, Runnable::run);
     ingestion.submit(HelpManualPdfFixture.pdf(HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
         new HelpManualTarget(HelpAudience.ADMIN, HelpScope.PLATFORM, null), USER);
 
-    chat = new HelpChatService(new HelpChatSessions(new InMemorySessions(), new InMemoryMessages()), chunks, new HelpQuestionEmbedder(embeddings),
-        new HelpQuestionAnalyzer(), new HelpAnswerComposer(),
-        new HelpPendingResolver(chunks, new HelpConversationCues(), new HelpOptionPicker()));
-    ReflectionTestUtils.setField(chat, "similarityThreshold", THRESHOLD);
-    ReflectionTestUtils.setField(chat, "topK", 10);
+    chat = new HelpChatService(new HelpChatSessions(new InMemorySessions(), new InMemoryMessages(), 30), chunks, new HelpQuestionEmbedder(embeddings, 8000L),
+        new HelpPendingResolver(chunks), new HelpChatSettings(600, THRESHOLD, 10));
     assertThat(chunks.chunks).hasSize(24 * 5);
   }
 

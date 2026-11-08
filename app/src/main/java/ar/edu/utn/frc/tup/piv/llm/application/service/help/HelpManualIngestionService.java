@@ -22,7 +22,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -34,9 +33,6 @@ public class HelpManualIngestionService {
 
   /** Logger. */
   private static final Logger LOG = LoggerFactory.getLogger(HelpManualIngestionService.class);
-
-  /** Tamaño máximo bytes. */
-  private static final long MAX_FILE_SIZE_BYTES = 26214400L;
 
   /** Largo máximo del nombre de archivo (columna file_name). */
   private static final int MAX_FILE_NAME_CHARS = 255;
@@ -86,9 +82,6 @@ public class HelpManualIngestionService {
 
 
   /** Tamaño máximo. */
-  @Value("${llm.help.manuals.max-file-size-bytes:26214400}")
-  private long maxFileSizeBytes = MAX_FILE_SIZE_BYTES;
-
   /**
    * @param manualRepositoryParam repositorio de manuales
    * @param chunkRepositoryParam repositorio de fragmentos
@@ -198,9 +191,9 @@ public class HelpManualIngestionService {
     if (pdfBytes == null || pdfBytes.length == 0) {
       throw new HelpPdfValidationException("El archivo PDF está vacío");
     }
-    if (pdfBytes.length > maxFileSizeBytes) {
+    if (pdfBytes.length > reader.maxFileSizeBytes()) {
       throw new HelpPdfTooLargeException(
-          "El archivo excede el tamaño máximo de " + (maxFileSizeBytes / BYTES_PER_MEGABYTE) + " MB");
+          "El archivo excede el tamaño máximo de " + (reader.maxFileSizeBytes() / BYTES_PER_MEGABYTE) + " MB");
     }
   }
 

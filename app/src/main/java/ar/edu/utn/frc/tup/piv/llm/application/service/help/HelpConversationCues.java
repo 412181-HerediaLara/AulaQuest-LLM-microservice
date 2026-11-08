@@ -5,14 +5,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
-import org.springframework.stereotype.Component;
 
 /**
  * Reconoce, sin IA, lo que no es una consulta al manual: saludos,
  * agradecimientos, despedidas y el pedido de seguir.
  */
-@Component
-public class HelpConversationCues {
+final class HelpConversationCues {
 
   /** Mensajes más largos que esto nunca son charla de cortesía. */
   private static final int MAX_SMALL_TALK_CHARS = 40;
@@ -58,13 +56,8 @@ public class HelpConversationCues {
   private static final Set<String> CONTINUE_KEY = words(
       "seguir segui sigue seguime continua continuar continuemos si dale ok okey mas resto adelante bueno claro");
 
-  /** Constructor. */
-  public HelpConversationCues() {
-    init();
-  }
-
-  private void init() {
-    // No-op constructor for PMD compliance
+  private HelpConversationCues() {
+    // Utilitaria sin estado.
   }
 
   /**
@@ -74,7 +67,7 @@ public class HelpConversationCues {
    * @param message mensaje de la persona
    * @return respuesta lista para mostrar, o vacío si es una consulta
    */
-  public Optional<String> smallTalk(String message) {
+  public static Optional<String> smallTalk(String message) {
     String text = HelpText.normalize(message);
     if (text.isEmpty() || text.length() > MAX_SMALL_TALK_CHARS) {
       return Optional.empty();
@@ -112,17 +105,17 @@ public class HelpConversationCues {
    * @param message mensaje de la persona
    * @return true si pide seguir con el resto de una respuesta larga
    */
-  public boolean wantsMore(String message) {
+  public static boolean wantsMore(String message) {
     List<String> tokens = Arrays.asList(HelpText.normalize(message).split(" "));
     return !tokens.get(0).isEmpty() && tokens.size() <= MAX_SHORT_WORDS
         && only(tokens, CONTINUE_WORDS) && any(tokens, CONTINUE_KEY);
   }
 
-  private boolean only(List<String> tokens, Set<String> allowed) {
+  private static boolean only(List<String> tokens, Set<String> allowed) {
     return allowed.containsAll(tokens);
   }
 
-  private boolean any(List<String> tokens, Set<String> keys) {
+  private static boolean any(List<String> tokens, Set<String> keys) {
     return tokens.stream().anyMatch(keys::contains);
   }
 

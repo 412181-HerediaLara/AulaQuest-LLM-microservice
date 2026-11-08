@@ -39,9 +39,6 @@ public class HelpManualParser {
   /** Fracción de páginas en que se repite una primera o última línea. */
   private static final double EDGE_SHARE = 0.6;
 
-  /** Armado de párrafos y pasos de cada apartado. */
-  private final HelpBlockRenderer renderer;
-
   /**
    * Línea de texto con su página de origen.
    *
@@ -87,9 +84,9 @@ public class HelpManualParser {
     private Optional<HelpBlockType> block = Optional.empty();
   }
 
-  /** Constructor. */
-  public HelpManualParser() {
-    this.renderer = new HelpBlockRenderer();
+  /** Constructor sin estado. */
+  HelpManualParser() {
+    // Sin colaboradores: el armado de apartados es estático.
   }
 
   /**
@@ -168,7 +165,7 @@ public class HelpManualParser {
   private HelpParsedFeature finish(Draft draft) {
     Map<HelpBlockType, String> blocks = new EnumMap<>(HelpBlockType.class);
     draft.lines.forEach((type, lines) -> {
-      String text = renderer.render(type, lines);
+      String text = HelpBlockRenderer.render(type, lines);
       if (!text.isBlank()) {
         blocks.put(type, text);
       }

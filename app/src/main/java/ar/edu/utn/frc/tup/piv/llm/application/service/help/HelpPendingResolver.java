@@ -20,26 +20,15 @@ public class HelpPendingResolver {
   /** Repositorio de fragmentos. */
   private final HelpManualChunkRepositoryPort chunkRepository;
 
-  /** Reconocedor de cortesía y de «seguir». */
-  private final HelpConversationCues cues;
-
-  /** Reconocedor de la opción elegida. */
-  private final HelpOptionPicker picker;
-
   // Resto de una respuesta larga, o bloques de la funcionalidad elegida.
   record Resolved(String continuation, List<HelpManualChunk> blocks) {
   }
 
   /**
    * @param chunkRepositoryParam repositorio de fragmentos
-   * @param cuesParam reconocedor de cortesía y de «seguir»
-   * @param pickerParam reconocedor de la opción elegida
    */
-  public HelpPendingResolver(
-      HelpManualChunkRepositoryPort chunkRepositoryParam, HelpConversationCues cuesParam, HelpOptionPicker pickerParam) {
+  public HelpPendingResolver(HelpManualChunkRepositoryPort chunkRepositoryParam) {
     this.chunkRepository = chunkRepositoryParam;
-    this.cues = cuesParam;
-    this.picker = pickerParam;
   }
 
   /**
@@ -47,7 +36,7 @@ public class HelpPendingResolver {
    * @return respuesta de cortesía si es solo un saludo, gracias o despedida
    */
   Optional<String> courtesy(String message) {
-    return cues.smallTalk(message);
+    return HelpConversationCues.smallTalk(message);
   }
 
   /**
@@ -56,7 +45,7 @@ public class HelpPendingResolver {
    * @return lo que se resuelve, o vacío si el mensaje es una pregunta nueva
    */
   Optional<Resolved> resolve(String message, HelpChatSession session) {
-    if (session.pendingContinuation() != null && cues.wantsMore(message)) {
+    if (session.pendingContinuation() != null && HelpConversationCues.wantsMore(message)) {
       return Optional.of(new Resolved(session.pendingContinuation(), List.of()));
     }
     if (session.pendingOptions() == null) {
@@ -71,7 +60,7 @@ public class HelpPendingResolver {
       return Optional.empty();
     }
     List<String> titles = offered.stream().map(blocks -> blocks.get(0).section().featureTitle()).toList();
-    OptionalInt chosen = picker.pickOption(message, titles);
+    OptionalInt chosen = HelpOptionPicker.pickOption(message, titles);
     return chosen.isPresent() ? Optional.of(new Resolved(null, offered.get(chosen.getAsInt()))) : Optional.empty();
   }
 }

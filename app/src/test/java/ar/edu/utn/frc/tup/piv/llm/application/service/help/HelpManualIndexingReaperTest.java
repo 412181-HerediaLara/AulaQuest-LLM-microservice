@@ -19,7 +19,7 @@ class HelpManualIndexingReaperTest {
   void failsIndexingsOlderThanTheTimeoutAndReportsHowMany() {
     HelpManualRepositoryPort repository = mock(HelpManualRepositoryPort.class);
     when(repository.failStaleIndexing(any(Instant.class), anyString())).thenReturn(2);
-    var reaper = new HelpManualIndexingReaper(repository);
+    var reaper = new HelpManualIndexingReaper(repository, 15);
 
     Instant before = Instant.now();
     int failed = reaper.failAbandonedIndexing();
@@ -34,6 +34,6 @@ class HelpManualIndexingReaperTest {
   void doesNothingWhenNoIndexingIsStale() {
     HelpManualRepositoryPort repository = mock(HelpManualRepositoryPort.class);
 
-    assertThat(new HelpManualIndexingReaper(repository).failAbandonedIndexing()).isZero();
+    assertThat(new HelpManualIndexingReaper(repository, 15).failAbandonedIndexing()).isZero();
   }
 }

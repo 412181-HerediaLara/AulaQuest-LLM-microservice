@@ -20,9 +20,6 @@ public class HelpManualIndexingReaper {
   /** Logger. */
   private static final Logger LOG = LoggerFactory.getLogger(HelpManualIndexingReaper.class);
 
-  /** Minutos sin avance para dar por abandonada una indexación. */
-  private static final int DEFAULT_TIMEOUT_MINUTES = 15;
-
   /** Motivo registrado en el manual. */
   private static final String REASON = "La indexación se detuvo sin avanzar (reinicio o demora excesiva)";
 
@@ -30,14 +27,17 @@ public class HelpManualIndexingReaper {
   private final HelpManualRepositoryPort manualRepository;
 
   /** Minutos sin avance. */
-  @Value("${llm.help.manuals.indexing-timeout-minutes:15}")
-  private int timeoutMinutes = DEFAULT_TIMEOUT_MINUTES;
+  private final int timeoutMinutes;
 
   /**
    * @param manualRepositoryParam repositorio de manuales
+   * @param timeoutMinutesParam minutos sin avance
    */
-  public HelpManualIndexingReaper(HelpManualRepositoryPort manualRepositoryParam) {
+  public HelpManualIndexingReaper(
+      HelpManualRepositoryPort manualRepositoryParam,
+      @Value("${llm.help.manuals.indexing-timeout-minutes:15}") int timeoutMinutesParam) {
     this.manualRepository = manualRepositoryParam;
+    this.timeoutMinutes = timeoutMinutesParam;
   }
 
   /**

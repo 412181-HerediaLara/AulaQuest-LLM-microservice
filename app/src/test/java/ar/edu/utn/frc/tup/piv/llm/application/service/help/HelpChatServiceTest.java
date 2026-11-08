@@ -55,9 +55,9 @@ class HelpChatServiceTest {
     messageRepository = mock(HelpChatMessageRepositoryPort.class);
     chunkRepository = mock(HelpManualChunkRepositoryPort.class);
     embeddingService = mock(EmbeddingInvocationService.class);
-    chatService = new HelpChatService(new HelpChatSessions(sessionRepository, messageRepository), chunkRepository,
-        new HelpQuestionEmbedder(embeddingService), new HelpQuestionAnalyzer(), new HelpAnswerComposer(),
-        new HelpPendingResolver(chunkRepository, new HelpConversationCues(), new HelpOptionPicker()));
+    chatService = new HelpChatService(new HelpChatSessions(sessionRepository, messageRepository, 30), chunkRepository,
+        new HelpQuestionEmbedder(embeddingService, 8000L),
+        new HelpPendingResolver(chunkRepository), new HelpChatSettings(600, 0.35, 10));
     when(embeddingService.embed(any(), any(Duration.class)))
         .thenReturn(new EmbeddingResult(VECTOR, "fake", "fake-model"));
   }
