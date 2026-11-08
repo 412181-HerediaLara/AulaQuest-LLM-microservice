@@ -50,53 +50,12 @@ class ModelAssignmentServiceTest {
   }
 
   @Test
-  void changingTheGlobalEvaluatorKeepsTheCoursesThatUseAiOnThePreviousOne() {
-    var configs = mock(FunctionModelAssignmentPort.class);
-    var candidates = mock(ModelAssignmentCandidatePort.class);
-    var notices = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.class);
-    var service = new ModelAssignmentService(configs, candidates, mock(ModelCandidateChainPort.class),
-        mock(ProviderAvailabilityPort.class), notices);
-    UUID previous = UUID.randomUUID();
-    UUID next = UUID.randomUUID();
-    UUID admin = UUID.randomUUID();
-    when(configs.findDeploymentId(ModelFunction.EVALUATOR)).thenReturn(java.util.Optional.of(previous));
-    when(candidates.lockDeployments(List.of(next)))
-        .thenReturn(List.of(deployment(next, "fake", "ENABLED", "ACTIVE")));
-
-    service.replaceSingle(ModelFunction.EVALUATOR, next, new CallerIdentity("admin", admin, null, null));
-
-    verify(notices).pinAndNotify(previous, next, admin);
-  }
-
-  @Test
-  void theSameEvaluatorAFirstOneOrAnotherFunctionNotifiesNoCourse() {
-    var configs = mock(FunctionModelAssignmentPort.class);
-    var candidates = mock(ModelAssignmentCandidatePort.class);
-    var notices = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.class);
-    var service = new ModelAssignmentService(configs, candidates, mock(ModelCandidateChainPort.class),
-        mock(ProviderAvailabilityPort.class), notices);
-    UUID model = UUID.randomUUID();
-    var actor = new CallerIdentity("admin", UUID.randomUUID(), null, null);
-    when(candidates.lockDeployments(List.of(model)))
-        .thenReturn(List.of(deployment(model, "fake", "ENABLED", "ACTIVE")));
-
-    service.replaceSingle(ModelFunction.EVALUATOR, model, actor);
-    when(configs.findDeploymentId(ModelFunction.EVALUATOR)).thenReturn(java.util.Optional.of(model));
-    service.replaceSingle(ModelFunction.EVALUATOR, model, actor);
-    when(configs.findDeploymentId(ModelFunction.MODERATOR)).thenReturn(java.util.Optional.of(UUID.randomUUID()));
-    service.replaceSingle(ModelFunction.MODERATOR, model, actor);
-
-    org.mockito.Mockito.verifyNoInteractions(notices);
-  }
-
-  @Test
   void legacyReplacementKeepsNonTutorAssignmentsOutsideCandidateEligibility() {
     var configs = mock(FunctionModelAssignmentPort.class);
     var candidates = mock(ModelAssignmentCandidatePort.class);
     var chains = mock(ModelCandidateChainPort.class);
     var providers = mock(ProviderAvailabilityPort.class);
-    var service = new ModelAssignmentService(configs, candidates, chains, providers,
-        org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.class));
+    var service = new ModelAssignmentService(configs, candidates, chains, providers);
     var deploymentId = UUID.randomUUID();
     var actor = new CallerIdentity("admin-service", null, "request-1", null);
     when(candidates.lockDeployments(List.of(deploymentId)))
@@ -541,8 +500,7 @@ class ModelAssignmentServiceTest {
     var providers = mock(ProviderAvailabilityPort.class);
     when(providers.isInstalled(anyString())).thenReturn(true);
     return new Fixture(configs, candidates, chains, providers,
-        new ModelAssignmentService(configs, candidates, chains, providers,
-        org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.class)));
+        new ModelAssignmentService(configs, candidates, chains, providers));
   }
 
   private static ModelAssignmentCandidatePort.AdminDeployment deployment(
@@ -570,8 +528,7 @@ class ModelAssignmentServiceTest {
   void loadStillMapsARealStorageFailureToThePersistenceException() {
     var chains = mock(ModelCandidateChainPort.class);
     var service = new ModelAssignmentService(mock(FunctionModelAssignmentPort.class),
-        mock(ModelAssignmentCandidatePort.class), chains, mock(ProviderAvailabilityPort.class),
-        mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.class));
+        mock(ModelAssignmentCandidatePort.class), chains, mock(ProviderAvailabilityPort.class));
     when(chains.loadRuntime(ModelFunction.GENERATOR)).thenThrow(new CannotGetJdbcConnectionException("down"));
 
     assertThatThrownBy(() -> service.load(ModelFunction.GENERATOR))
