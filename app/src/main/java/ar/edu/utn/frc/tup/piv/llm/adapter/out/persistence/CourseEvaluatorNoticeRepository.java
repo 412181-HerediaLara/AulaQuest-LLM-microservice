@@ -15,11 +15,13 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
   /** Cursos que ya usan IA: con calibración activa o alguna nota publicada. */
   private static final String COURSES_USING_AI = "select course_id as course from llm.active_calibrations"
       + " union select course_cohort_id from llm.published_evaluations";
-  /** Fija el anterior en los cursos sin evaluador propio y les abre el aviso. */
-  private static final String PIN = "with pinned as (insert into llm.course_function_model_config"
+  /** First half of the pin: fixes the global as previous for courses without their own. */
+  private static final String PIN_HEAD = "with pinned as (insert into llm.course_function_model_config"
       + " (course_cohort_id, function, model_deployment_id, activation_state, updated_by_user_id)"
       + " select u.course, 'evaluator', ?, 'ACTIVE', ? from (" + COURSES_USING_AI + ") u"
-      + " where u.course is not null%s and not exists (select 1 from llm.course_function_model_config c"
+      + " where u.course is not null";
+  /** Second half of the pin: opens or refreshes the notice of each fixed course. */
+  private static final String PIN_TAIL = " and not exists (select 1 from llm.course_function_model_config c"
       + " where c.course_cohort_id = u.course and c.function = 'evaluator')"
       + " returning course_cohort_id)"
       + " insert into llm.course_evaluator_change_notices"
@@ -29,15 +31,29 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
       + " kept_deployment_id = excluded.kept_deployment_id,"
       + " offered_deployment_id = excluded.offered_deployment_id,"
       + " created_at = now(), created_by_user_id = excluded.created_by_user_id";
+  /** Pin for the whole platform: every course without its own evaluator. */
+  private static final String PIN = PIN_HEAD + PIN_TAIL;
+  /** Pin restricted to the courses of the admin's organization. */
+  private static final String PIN_SCOPED = PIN_HEAD + ofOrganization("u.course") + PIN_TAIL;
   /** Un propio pendiente sin previo rige con el global: lo conserva. */
   private static final String KEEP_PREVIOUS = "update llm.course_function_model_config c"
       + " set previous_model_deployment_id = ? where c.function = 'evaluator'"
       + " and c.activation_state = 'PENDING_CALIBRATION' and c.previous_model_deployment_id is null"
-      + " and c.course_cohort_id in (" + COURSES_USING_AI
-      + ")%s";
-  /** Limita a los cursos de la organización del admin que cambió el evaluador. */
-  private static final String OF_ORGANIZATION = " and exists (select 1 from llm.course_organizations org"
-      + " where org.course_id = %s and org.organization_id = ?)";
+      + " and c.course_cohort_id in (" + COURSES_USING_AI + ")";
+  /** Keeps the previous evaluator only for the courses of the admin's organization. */
+  private static final String KEEP_PREVIOUS_SCOPED = KEEP_PREVIOUS + ofOrganization("c.course_cohort_id");
+  /** Refresh of the pending notices: the unanswered notice starts offering the new model. */
+  private static final String REFRESH_NOTICE = "update llm.course_evaluator_change_notices"
+      + " set offered_deployment_id = ?, created_at = now(), created_by_user_id = ?"
+      + " where resolved_at is null";
+  /** Refresh restricted to the pending notices of the admin's organization. */
+  private static final String REFRESH_NOTICE_SCOPED = REFRESH_NOTICE + ofOrganization("course_cohort_id");
+  /** Expiration of the notices whose offer no longer differs from the kept model. */
+  private static final String EXPIRE_NOTICE = "update llm.course_evaluator_change_notices"
+      + " set resolved_at = now(), decision = 'EXPIRED'"
+      + " where resolved_at is null and offered_deployment_id = kept_deployment_id";
+  /** Expiration restricted to the notices of the admin's organization. */
+  private static final String EXPIRE_NOTICE_SCOPED = EXPIRE_NOTICE + ofOrganization("course_cohort_id");
   /** Aviso pendiente con los nombres de ambos modelos. */
   private static final String PENDING_NOTICE = "select n.id, n.course_cohort_id, n.kept_deployment_id,"
       + " k.model_id as kept_model, n.offered_deployment_id, o.model_id as offered_model, n.created_at"
@@ -65,31 +81,31 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
     // fijan ni se avisan. Sin organización en el contexto rige toda la plataforma.
     // Dos cambios del global a la vez se encolan: el fijado y el aviso salen
     // de uno solo por vez y el modelo mantenido es determinista.
-    jdbc.execute("select pg_advisory_xact_lock(hashtext('course_evaluator_change_notices'))");
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        "course_evaluator_change_notices");
     UUID organization = organizations.optionalOrganizationFilter().orElse(null);
     boolean scoped = organization != null;
     // Un aviso sin responder pasa a ofrecer el nuevo: un solo cartel por curso.
-    jdbc.update("update llm.course_evaluator_change_notices set offered_deployment_id = ?,"
-        + " created_at = now(), created_by_user_id = ? where resolved_at is null"
-        + scope(scoped, "course_cohort_id"),
+    jdbc.update(scoped ? REFRESH_NOTICE_SCOPED : REFRESH_NOTICE,
         scoped ? new Object[] {next, actorId, organization} : new Object[] {next, actorId});
     // Si el nuevo es el que el curso ya tiene, no hay nada que ofrecer.
-    String expire = "update llm.course_evaluator_change_notices set resolved_at = now(), decision = 'EXPIRED'"
-        + " where resolved_at is null and offered_deployment_id = kept_deployment_id";
     if (scoped) {
-      jdbc.update(expire + scope(true, "course_cohort_id"), organization);
+      jdbc.update(EXPIRE_NOTICE_SCOPED, organization);
     } else {
-      jdbc.update(expire);
+      jdbc.update(EXPIRE_NOTICE);
     }
-    jdbc.update(KEEP_PREVIOUS.formatted(scope(scoped, "c.course_cohort_id")),
+    jdbc.update(scoped ? KEEP_PREVIOUS_SCOPED : KEEP_PREVIOUS,
         scoped ? new Object[] {previous, organization} : new Object[] {previous});
-    return jdbc.update(PIN.formatted(scope(scoped, "u.course")),
+    return jdbc.update(scoped ? PIN_SCOPED : PIN,
         scoped ? new Object[] {previous, actorId, organization, previous, next, actorId}
             : new Object[] {previous, actorId, previous, next, actorId});
   }
 
-  private static String scope(boolean scoped, String courseColumn) {
-    return scoped ? OF_ORGANIZATION.formatted(courseColumn) : "";
+  /** @param courseColumn column that references the course
+   * @return filter that keeps only the courses of the admin's organization */
+  private static String ofOrganization(String courseColumn) {
+    return " and exists (select 1 from llm.course_organizations org"
+        + " where org.course_id = " + courseColumn + " and org.organization_id = ?)";
   }
 
   /** {@inheritDoc} */
