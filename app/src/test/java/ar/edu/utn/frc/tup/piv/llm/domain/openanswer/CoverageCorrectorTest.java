@@ -161,6 +161,62 @@ class CoverageCorrectorTest {
         .isThrownBy(() -> CoverageCorrector.correct("respuesta", ISOLATION_TERMS, null));
   }
 
+  // Registro 2026-11-08: con la negación, un término que la referencia afirma no cuenta si la
+  // respuesta lo niega, y uno que la referencia niega cuenta solo negado.
+  @Test
+  void withTheNegationATermCountsOnlyWithThePolarityOfTheReference() {
+    List<String> terms = List.of("normalizar", "elimina", "redundancia", "evita", "anomalias");
+    CoverageRules rules = CoverageRules.of(true, false,
+        "Normalizar elimina la redundancia y evita anomalías.", List.of(), terms, TermAnalyzer.SPANISH);
+
+    var negated = CoverageCorrector.correct(
+        "Normalizar no elimina la redundancia ni evita anomalías de las tablas.", terms, TOLERANCE,
+        TermAnalyzer.SPANISH, rules);
+    var affirmed = CoverageCorrector.correct(
+        "Normalizar elimina la redundancia y evita anomalías de las tablas.", terms, TOLERANCE,
+        TermAnalyzer.SPANISH, rules);
+    var withoutNegation = CoverageCorrector.correct(
+        "Normalizar no elimina la redundancia ni evita anomalías de las tablas.", terms, TOLERANCE,
+        TermAnalyzer.SPANISH, CoverageRules.NONE);
+
+    assertThat(negated.matchedTerms()).containsExactly("normalizar");
+    assertThat(negated.reason()).isEqualTo(ReviewReason.NO_COVERAGE);
+    assertThat(affirmed.reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(withoutNegation.reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+  }
+
+  @Test
+  void aTermTheReferenceNegatesCountsOnlyWhenTheAnswerNegatesItToo() {
+    List<String> terms = List.of("servidor", "guarda", "estado", "token");
+    CoverageRules rules = CoverageRules.of(true, false, "El servidor no guarda estado y usa un token.",
+        List.of(), terms, TermAnalyzer.SPANISH);
+
+    var likeTheReference = CoverageCorrector.correct("El servidor no guarda estado; usa un token.", terms,
+        TOLERANCE, TermAnalyzer.SPANISH, rules);
+    var theOpposite = CoverageCorrector.correct("El servidor guarda estado; usa un token.", terms,
+        TOLERANCE, TermAnalyzer.SPANISH, rules);
+
+    assertThat(likeTheReference.coverage()).isEqualTo(1.0);
+    assertThat(theOpposite.missingTerms()).containsExactly("guarda", "estado");
+  }
+
+  // Con peso, la cobertura es la suma de los pesos encontrados sobre la de todos.
+  @Test
+  void withWeightsTheCoverageIsTheShareOfTheWeights() {
+    List<String> terms = List.of("transaccion", "aislamiento", "concurrentes");
+    CoverageRules rules = new CoverageRules(false, Negation.Polarity.NONE,
+        java.util.Map.of("transaccion", 1.0, "aislamiento", 3.0));
+
+    var verdict = CoverageCorrector.correct("El aislamiento de una transacción respecto de otras.",
+        terms, TOLERANCE, TermAnalyzer.SPANISH, rules);
+
+    assertThat(verdict.coverage()).isEqualTo(0.8);
+    assertThat(verdict.reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(rules.weightOf("concurrentes")).isEqualTo(1.0);
+    assertThatNullPointerException().isThrownBy(() -> CoverageCorrector.correct("respuesta", terms,
+        TOLERANCE, TermAnalyzer.SPANISH, null));
+  }
+
   // CA9: ninguna respuesta del camino sin IA sale sin revisión.
   @ParameterizedTest
   @MethodSource("everyKindOfAnswer")
