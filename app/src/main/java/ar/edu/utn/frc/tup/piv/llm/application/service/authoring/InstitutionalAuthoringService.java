@@ -79,8 +79,10 @@ public class InstitutionalAuthoringService {
     var checked = RubricBundleConfirmationService.check(request);
     calibration.requireCandidate(deploymentId);
     var bundle = checked.bundle();
+    var detailed = checked.prompt() == null ? null : new InstitutionalRubricPort.Detailed(
+        BundlePromptApprover.origin(checked.prompt(), bundle), UserPromptBuilder.TEMPLATE_VERSION);
     var content = new InstitutionalRubricPort.Content(checked.name(), checked.prompt(),
-        BundleResources.pack(checked.name(), bundle).dimensions());
+        BundleResources.pack(checked.name(), bundle).dimensions(), detailed);
     var saved = save(request.target(), content, actor);
     var run = calibrate(new Prepared(saved.id(), bundle.keys(), goldenSetName(saved),
         withModel(bundleHash(request, checked), deploymentId)),

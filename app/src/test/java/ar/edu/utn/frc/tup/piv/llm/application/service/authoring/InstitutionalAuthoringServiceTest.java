@@ -84,6 +84,21 @@ class InstitutionalAuthoringServiceTest {
         .thenReturn(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED"));
   }
 
+@Test
+  void aManualTemplateWithoutPromptApprovesNoDetailedPrompt() {
+    stubCalibration();
+    when(rubrics.createPublished(any(), eq(ACTOR.delegatedUserId())))
+        .thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+    var request = bundleRequest("MANUAL", "Institucional", null);
+
+    confirmBundle(new RubricBundleConfirmationService.Confirmation(request.courseId(), request.origin(),
+        request.target(), null, request.bundle(), request.idempotencyKey()), ACTOR);
+
+    var content = ArgumentCaptor.forClass(InstitutionalRubricPort.Content.class);
+    verify(rubrics).createPublished(content.capture(), eq(ACTOR.delegatedUserId()));
+    assertThat(content.getValue().detailed()).isNull();
+  }
+
   @Test
   void aNewTemplatePublishesEverythingAndStartsTheRunWithoutTouchingTheProfile() {
     stubCalibration();
@@ -99,6 +114,8 @@ class InstitutionalAuthoringServiceTest {
     verify(rubrics).createPublished(content.capture(), eq(ACTOR.delegatedUserId()));
     assertThat(content.getValue().name()).isEqualTo("Institucional");
     assertThat(content.getValue().dimensions()).extracting(d -> d.key()).isEqualTo(KEYS);
+    assertThat(content.getValue().detailed()).isEqualTo(
+        new InstitutionalRubricPort.Detailed("EDITED", UserPromptBuilder.TEMPLATE_VERSION));
     var order = inOrder(keys, goldenSets, calibration);
     order.verify(keys).lockKey(PlatformAuthoringScope.ID, KEY);
     order.verify(goldenSets).createPreparedDraft("Institucional", RUBRIC, KEYS, ACTOR);

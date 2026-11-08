@@ -606,4 +606,42 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
     assertThat(count("select count(*) from llm.rubric_families where name = ? and scope = 'PLATFORM'"
         + " and course_id is null and deleted_at is null", name)).isEqualTo(1);
   }
+
+  @Test
+  void theAcceptedPromptIsStoredAsTheApprovedDetailedPromptAndTheAdminReadsItBack() throws Exception {
+    ObjectNode request = (ObjectNode) BundleFixtures.MAPPER.readTree(
+        manual(unique("ConPrompt"), null, BundleFixtures.bundle(3)));
+    request.put("user_prompt", PROMPT);
+    var created = body(confirm(UUID.randomUUID().toString(), request.toString()).andExpect(status().isCreated()));
+    String rubric = created.path("rubric_version_id").asText();
+
+    var read = body(mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + rubric + "/detailed-prompt")))
+        .andExpect(status().isOk()));
+
+    assertThat(read.path("rubric_version_id").asText()).isEqualTo(rubric);
+    assertThat(read.path("detailed_prompt").asText()).isEqualTo(PROMPT);
+    assertThat(read.path("origin").asText()).isEqualTo("EDITED");
+    assertThat(read.path("approved_by_user_id").asText()).isEqualTo(TEACHER.toString());
+    assertThat(read.path("approved_at").asText()).isNotBlank();
+  }
+
+  @Test
+  void aTemplateWithoutAnApprovedPromptOrOutsideThePlatformIsNotFoundAndATeacherIsRefused() throws Exception {
+    var manualTemplate = publish(unique("SinPrompt"));
+    mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + manualTemplate.path("rubric_version_id").asText()
+        + "/detailed-prompt"))).andExpect(status().isNotFound());
+    UUID course = UUID.randomUUID();
+    UUID family = UUID.randomUUID();
+    UUID version = UUID.randomUUID();
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, next_version, created_by_user_id)"
+        + " values (?, 'COURSE', ?, 2, ?)", family, course, TEACHER);
+    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,"
+        + " created_by_user_id, detailed_prompt, detailed_prompt_origin, detailed_prompt_approved_at)"
+        + " values (?, ?, 1, 'Del curso', 'MODULAR_CUSTOM', 'crudo', ?, 'aprobado', 'EDITED', now())",
+        version, family, TEACHER);
+
+    mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + version + "/detailed-prompt"))).andExpect(status().isNotFound());
+    mvc.perform(asHumanTeacher(get(TEMPLATES + "/" + version + "/detailed-prompt"), course))
+        .andExpect(status().isForbidden());
+  }
 }

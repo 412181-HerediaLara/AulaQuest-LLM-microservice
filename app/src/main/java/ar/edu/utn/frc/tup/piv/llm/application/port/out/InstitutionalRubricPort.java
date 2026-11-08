@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -36,11 +37,21 @@ public interface InstitutionalRubricPort {
    * @return el nombre de la familia de una plantilla institucional publicada */
   Optional<String> publishedName(UUID versionId);
 
+  /** @param versionId versión institucional, en cualquier estado
+   * @return su prompt detallado aprobado, si lo tiene */
+  Optional<ApprovedDetailedPrompt> findDetailedPrompt(UUID versionId);
+
   /** Contenido de una versión.
    * @param name nombre; se ignora en la versión siguiente
    * @param userPrompt user prompt aceptado, o vacío
-   * @param dimensions dimensiones, en orden */
-  record Content(String name, String userPrompt, List<DimensionCustomInput> dimensions) { }
+   * @param dimensions dimensiones, en orden
+   * @param detailed prompt detallado que aprueba el admin, o {@code null} */
+  record Content(String name, String userPrompt, List<DimensionCustomInput> dimensions, Detailed detailed) { }
+
+  /** Origen del prompt detallado; quién y cuándo lo aprobó lo fija el guardado.
+   * @param origin GENERATED o EDITED
+   * @param generatorVersion plantilla del borrador de origen, o {@code null} */
+  record Detailed(String origin, String generatorVersion) { }
 
   /** Plantilla guardada.
    * @param id versión

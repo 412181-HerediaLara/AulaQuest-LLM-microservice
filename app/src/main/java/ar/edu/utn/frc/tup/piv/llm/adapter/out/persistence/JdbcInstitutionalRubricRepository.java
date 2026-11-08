@@ -2,7 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -60,7 +64,7 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
     int next = rubrics.reserveNextVersion(familyId);
     String name = jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, familyId);
     return Optional.of(publish(familyId, next,
-        new Content(name, content.userPrompt(), content.dimensions()), new Lineage(baseVersionId, actorId)));
+        new Content(name, content.userPrompt(), content.dimensions(), content.detailed()), new Lineage(baseVersionId, actorId)));
   }
 
   /** {@inheritDoc} */
@@ -89,12 +93,32 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
         String.class, versionId).stream().findFirst();
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public Optional<ApprovedDetailedPrompt> findDetailedPrompt(UUID versionId) {
+    return jdbc.query("select v.id, v.detailed_prompt, v.detailed_prompt_origin,"
+        + " v.detailed_prompt_generator_version, v.detailed_prompt_approved_by, v.detailed_prompt_approved_at"
+        + " from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id"
+        + " where v.id = ? and v.detailed_prompt is not null and" + PLATFORM_FAMILY,
+        (rs, row) -> new ApprovedDetailedPrompt(rs.getObject("id", UUID.class), rs.getString("detailed_prompt"),
+            rs.getString("detailed_prompt_origin"), rs.getString("detailed_prompt_generator_version"),
+            new ApprovedDetailedPrompt.Approval(rs.getObject("detailed_prompt_approved_by", UUID.class),
+                rs.getObject("detailed_prompt_approved_at", OffsetDateTime.class).toInstant())),
+        versionId).stream().findFirst();
+  }
+
   private Saved publish(UUID familyId, int version, Content content, Lineage lineage) {
     UUID id = UUID.randomUUID();
     String prompt = content.userPrompt() == null ? "" : content.userPrompt();
+    var detailed = content.detailed();
     jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,"
-        + " based_on_version_id, created_by_user_id) values (?, ?, ?, ?, 'MODULAR_CUSTOM', ?, ?, ?)",
-        id, familyId, version, content.name(), prompt, lineage.baseVersionId(), lineage.actorId());
+        + " based_on_version_id, created_by_user_id, detailed_prompt, detailed_prompt_origin,"
+        + " detailed_prompt_generator_version, detailed_prompt_approved_by, detailed_prompt_approved_at)"
+        + " values (?, ?, ?, ?, 'MODULAR_CUSTOM', ?, ?, ?, ?, ?, ?, ?, ?)",
+        id, familyId, version, content.name(), prompt, lineage.baseVersionId(), lineage.actorId(),
+        detailed == null ? null : prompt, detailed == null ? null : detailed.origin(),
+        detailed == null ? null : detailed.generatorVersion(), detailed == null ? null : lineage.actorId(),
+        detailed == null ? null : Timestamp.from(Instant.now()));
     rubrics.replaceChallengeCustomDimensions(id, content.dimensions());
     jdbc.update("update llm.rubric_version_v2 set state = 'PUBLISHED', published_at = now() where id = ?", id);
     return new Saved(id, content.name(), version);

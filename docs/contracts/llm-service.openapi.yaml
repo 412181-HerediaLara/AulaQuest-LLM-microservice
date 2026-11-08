@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.57.0
+  version: 4.59.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.59.0 (aditivo)
+
+    Nuevo `GET /admin/rubric-templates/{rubricVersionId}/detailed-prompt`, con la misma respuesta `RubricDetailedPrompt` que la ruta del curso, para que el admin vea al editar una plantilla institucional el prompt que aprobó. 404 si la plantilla no existe, no es institucional o no tiene prompt aprobado. Desde esta versión la confirmación institucional (`POST /admin/rubric-authoring/confirmations`) guarda además el `user_prompt` aceptado como prompt detallado aprobado (origen `GENERATED` si quedó igual a la plantilla, `EDITED` si no); las plantillas ya publicadas siguen sin prompt aprobado y responden 404. Mismo interruptor `llm.evaluation.detailed-prompt.enabled`.
 
     ## Cambios de la 4.57.0
 
@@ -810,6 +814,15 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
       responses: {'204': {description: Template retired}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/rubric-templates/{rubricVersionId}/detailed-prompt:
+    get:
+      x-scope: ADMIN (llm.rubric-template.read).
+      summary: Get the approved detailed prompt of an institutional rubric template
+      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Misma respuesta que `getRubricDetailedPrompt`. 404 si la versión no es de una plantilla institucional vigente o no tiene prompt aprobado.
+      operationId: getRubricTemplateDetailedPrompt
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
+      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{rubricVersionId}/publish:
     post:
       summary: Publish an institutional rubric template
