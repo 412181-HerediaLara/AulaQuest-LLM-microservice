@@ -2,6 +2,10 @@
 
 Esta guía cubre los cambios de presupuesto operativo del tutor, conciliación de consumo por organización, renovación del permiso de IA de la cohorte y precondiciones de calibración. Los contratos vigentes de HTTP y Kafka siguen en [docs/contracts](../contracts/).
 
+El [paquete de regresión operativa](regresion-llm/README.md) amplía los casos
+de tutor, calibración, evaluación, moderación y aislamiento con procedimientos
+de laboratorio y pruebas focalizadas.
+
 ## Preparar el entorno
 
 Usá una base de LLM y un broker descartables. Cargá una cohorte con dueño confirmado, un profesor miembro, un alumno y un administrador. Para comprobar el aislamiento, agregá otra organización y un profesor que no sea miembro. Los ejemplos de esta guía usan modelos simulados y material de prueba. Las identidades en las solicitudes deben salir del Gateway del laboratorio.
@@ -19,13 +23,13 @@ Guardá el commit, la fecha UTC, el rol, la ruta, el resultado y el delta en lla
 
 ## Presupuesto operativo del tutor
 
-La política activa de `TUTOR` es la última versión vigente de `gateway_budget_policies` para el período `UTC_DAY`. El gateway la lee al admitir cada llamada de plataforma. El reporte de uso del gateway muestra el mismo límite de llamadas y costo que consulta la admisión. Si todavía no existe una versión para el tutor, aplica el valor base del gateway.
+La política activa de `TUTOR` es la última versión vigente de `gateway_budget_policies` de la organización para el período `UTC_DAY`. El gateway la lee al admitir cada llamada de plataforma. El reporte de uso del gateway muestra el mismo límite de llamadas y costo que consulta la admisión. Si la organización no tiene una versión para el tutor, aplica el valor base del gateway.
 
 La versión nueva modifica el límite del día en curso. El consumo ya acumulado se conserva. Bajar el límite por debajo del consumo existente impide la siguiente invocación. Subirlo permite volver a admitir llamadas dentro del nuevo saldo.
 
 La decisión toma en cuenta las llamadas terminadas y las del tutor que están en curso en la misma instancia. El permiso se libera al terminar el intento de gateway, también ante errores, cortes de plazo o rechazo del circuito. Una llamada exitosa registra los tokens que informa el proveedor. La admisión compara el costo y los tokens ya registrados con sus límites. Una respuesta en curso puede superar el saldo restante de tokens o USD.
 
-Al iniciar, se reconstruye el acumulado del día UTC desde `ai_call_log`. El límite se vuelve a leer desde la política persistida. La coordinación de permisos concurrentes cubre una instancia de LLM. Para varios procesos, queda pendiente una reserva compartida antes de garantizar un tope agregado de llamadas simultáneas.
+Al iniciar, se reconstruye el acumulado del día UTC por organización y función desde `ai_call_log`. Si el proveedor informó solo uno de los componentes de tokens, se conserva ese valor conocido. El límite se vuelve a leer desde la política persistida de la organización. Los permisos en curso se mantienen separados por organización y período. La coordinación cubre una instancia de LLM. Para varios procesos, queda pendiente una reserva compartida antes de garantizar un tope agregado de llamadas simultáneas.
 
 ### Secuencia de reproducción
 
@@ -91,7 +95,6 @@ WHERE l.occurred_at >= :'from_utc'::timestamptz
   AND (:'include_non_ai'::boolean OR l.course_ai_enabled IS DISTINCT FROM false)
   AND (
        coalesce(l.organization_id, o.organization_id) = :'organization_id'::uuid
-
   )
 GROUP BY l.function_key, l.outcome
 ORDER BY l.function_key, l.outcome;

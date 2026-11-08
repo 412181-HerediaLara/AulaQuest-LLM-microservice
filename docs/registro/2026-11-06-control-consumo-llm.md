@@ -90,3 +90,43 @@ Los commits se copiaron a la rama local de GitHub Desktop. La publicación remot
 queda a cargo de una persona según `AGENTS.md`, sección 3.6. Que la pestaña
 Changes esté vacía significa que los cambios ya están guardados en commits;
 se consultan desde History en esta rama.
+
+## Ampliación de regresión e integración por organización
+
+La segunda ronda integra `develop` en `66dbb3a03`. La base separó
+presupuestos, credenciales y contadores por organización. La corrección
+del tutor conserva esa separación al consultar políticas vigentes,
+restaurar tokens y proteger el último permiso de la instancia.
+
+El permiso local captura el estado de la organización y del período
+en que se admitió. Cerrar un permiso antiguo o cerrarlo dos veces no
+libera una llamada distinta. Un error al consultar la política no se
+registra como agotamiento de presupuesto.
+
+En la reconstrucción SQL se suman los componentes de tokens por
+separado. Un componente ausente no descarta el otro y la suma se
+amplía antes de agregar valores enteros grandes. Se mantienen las
+exclusiones de credenciales personales y proveedores locales.
+
+La revisión de entradas de modelos encontró dos bordes adicionales:
+las propiedades JSON repetidas podían ocultar evidencia previa y el
+formato antiguo de calibración podía convertir un entero demasiado
+grande en un puntaje dentro del rango. Se validan las claves antes de
+interpretar resultados y se comprueba la capacidad del entero antes
+de convertirlo.
+
+| Área | Cobertura incorporada |
+|---|---|
+| Tutor web | Longitudes desde uno hasta cien mil en transporte local, Unicode, tipos, documentos, riesgo, campos sensibles y normalización de idioma. |
+| Tutor operativo | Política por organización, tokens, costo, permisos cruzados, cierre repetido, recuperación del circuito y medianoche UTC. |
+| Cursos | Fronteras de vigencia, precedencia de fallas y diferencia entre habilitar IA y permitir calibración. |
+| Calibración | Respuestas inválidas antes o después de otra respuesta, conciliación parcial, diagnóstico original y rechazo de enteros ambiguos. |
+| Evaluador | Tipos y rango de puntajes, perfil exacto, dimensiones, propiedades repetidas y formato de la respuesta. |
+| Moderación | Bordes de candidato y contexto, scope, contingencias y respuestas ambiguas del proveedor sobre HTTP local. |
+| Persistencia | Políticas y reconstrucción de uso por organización, coherencia de reportes y fronteras UTC. |
+
+El [paquete de regresión operativa](../06-operacion-calidad-y-pruebas/regresion-llm/README.md)
+describe la preparación de los fixtures, los procedimientos por rol y
+qué evidencia corresponde a cada capa. Los recorridos manuales que
+requieren un Gateway, Cursos y Backoffice reales se documentan como
+procedimientos reproducibles, no como resultados ya ejecutados.
