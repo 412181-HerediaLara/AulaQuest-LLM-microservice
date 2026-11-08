@@ -44,3 +44,9 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, apilada sobre `fix/calibraci
 - `CourseEvaluatorNoticeControllerTest`: 200, 204, decisión respondida y 404.
 - `PersonRoutePermissionsTest`: las dos rutas nuevas están en la matriz de roles. La decisión no admite solo lectura.
 - **Sin IT con Postgres:** Docker no estaba disponible. Las sentencias con CTE de escritura y el índice parcial solo se verificaron con mocks.
+
+## Limitación conocida
+
+- `function_model_config` tiene una sola fila por función (la clave primaria es `function`): el evaluador global es único para la plataforma, no por organización.
+- El fijado y el aviso alcanzan solo a los cursos de la organización del admin. Si hay más de una organización activa (`MULTI_ORG_MODE`), los cursos de otra pasan al modelo nuevo sin fijarse ni avisarse, como antes de este cambio.
+- Cerrarlo exige un evaluador global por organización: una tabla nueva (p. ej. `organization_function_model_config`) y que el Gateway resuelva el modelo según la organización del curso. Es una migración y un cambio de resolución para todas las llamadas, así que va en una PR aparte, cuando haya más de una organización usando IA.
