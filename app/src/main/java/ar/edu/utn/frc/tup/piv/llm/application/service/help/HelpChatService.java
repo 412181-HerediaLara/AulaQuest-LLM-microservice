@@ -224,7 +224,7 @@ public class HelpChatService {
         ? Optional.of(new Outcome(HelpAnswerComposer.unknownFeature(question.featureNumber()), null)) : Optional.empty();
   }
 
-  // Un decimal dentro de una frase («umbral 0.35») no es funcionalidad si su grupo no existe.
+  // Un decimal en una frase no es funcionalidad si su grupo no existe.
   private boolean groupExists(String featureNumber, HelpAudience audience, UUID org) {
     int group = Integer.parseInt(featureNumber.substring(0, featureNumber.indexOf('.')));
     return !chunkRepository.listFeatures(audience, org, group).isEmpty();
