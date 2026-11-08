@@ -128,4 +128,16 @@ class HelpManualEmbedderEdgeTest {
     assertThat(seen.get().domain()).isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain.PLATFORM);
     assertThat(seen.get().userId()).isEqualTo(uploader);
   }
+
+  @Test
+  void aManualOverTheSegmentCapFailsBeforeCallingTheProvider() {
+    List<HelpManualChunk> many = java.util.stream.IntStream.range(0, HelpManualEmbedder.MAX_SEGMENTS + 1)
+        .mapToObj(i -> chunk("texto"))
+        .toList();
+
+    assertThatThrownBy(() -> embedder.embed(manualId, UUID.randomUUID(), many))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException.class)
+        .hasMessageContaining("máximo");
+    verify(embeddingService, times(0)).embedBatch(anyList(), any(Duration.class));
+  }
 }

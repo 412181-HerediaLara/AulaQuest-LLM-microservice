@@ -65,6 +65,17 @@ class HelpPdfExtractorTest {
         .isInstanceOf(HelpPdfExtractionException.class);
   }
 
+  @Test
+  void extractPagesRejectsPdfOverThePageCap() throws IOException {
+    String[] texts = new String[HelpPdfExtractor.MAX_PAGES + 1];
+    java.util.Arrays.fill(texts, "x");
+    byte[] big = createPdfWithPages(texts);
+
+    assertThatThrownBy(() -> extractor.extractPages(big))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("páginas");
+  }
+
   private byte[] createPdfWithPages(String... pageTexts) throws IOException {
     try (PDDocument document = new PDDocument()) {
       var font = new PDType1Font(Standard14Fonts.FontName.HELVETICA);

@@ -231,7 +231,7 @@ class HelpManualIngestionServiceTest {
     ingestionService.submit(PDF, "m.pdf", student(), userId);
 
     verify(embeddingService, times(2)).embedBatch(anyList(), any(Duration.class));
-    assertThat(failureReason()).isEqualTo("Error indexando el manual: AI Gateway timeout");
+    assertThat(failureReason()).startsWith("Error interno al indexar").doesNotContain("AI Gateway timeout");
     verify(manualRepository, never()).deleteSuperseded(any(), any(), any());
   }
 
@@ -252,7 +252,7 @@ class HelpManualIngestionServiceTest {
 
     ingestionService.submit(PDF, "m.pdf", student(), userId);
 
-    assertThat(failureReason()).contains("menos embeddings");
+    assertThat(failureReason()).startsWith("Error interno al indexar");
   }
 
   @Test
@@ -304,7 +304,7 @@ class HelpManualIngestionServiceTest {
 
     ingestionService.submit(PDF, "m.pdf", student(), userId);
 
-    assertThat(failureReason()).startsWith("Error indexando el manual");
+    assertThat(failureReason()).startsWith("Error interno al indexar");
   }
 
   @Test
@@ -345,7 +345,7 @@ class HelpManualIngestionServiceTest {
     HelpManual accepted = ingestionService.submit(PDF, "m.pdf", student(), userId);
 
     verify(embeddingService, times(3)).embedBatch(anyList(), any(Duration.class));
-    verify(manualRepository, times(4)).touchProgress(eq(accepted.id()), any(Instant.class));
+    verify(manualRepository, times(5)).touchProgress(eq(accepted.id()), any(Instant.class));
   }
 
   @Test
@@ -382,7 +382,7 @@ class HelpManualIngestionServiceTest {
 
     ingestionService.submit(PDF, "m.pdf", student(), userId);
 
-    assertThat(failureReason()).startsWith("Error indexando el manual");
+    assertThat(failureReason()).startsWith("Error interno al indexar");
   }
 
   @Test

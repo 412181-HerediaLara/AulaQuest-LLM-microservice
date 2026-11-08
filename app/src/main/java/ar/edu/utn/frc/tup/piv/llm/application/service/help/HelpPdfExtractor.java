@@ -26,6 +26,9 @@ public class HelpPdfExtractor {
   /** Longitud mínima. */
   private static final int PDF_HEADER_MIN_LENGTH = 4;
 
+  /** Tope de páginas: acota el costo del único hilo de indexación. */
+  static final int MAX_PAGES = 1000;
+
   /** Constructor sin estado. */
   HelpPdfExtractor() {
     // Sin colaboradores: la extracción solo usa PDFBox.
@@ -51,6 +54,11 @@ public class HelpPdfExtractor {
       int totalPages = document.getNumberOfPages();
       if (totalPages == 0) {
         throw new HelpPdfExtractionException("El documento PDF no contiene páginas");
+      }
+
+      if (totalPages > MAX_PAGES) {
+        throw new HelpPdfValidationException(
+            "El PDF supera el máximo de " + MAX_PAGES + " páginas (tiene " + totalPages + ")");
       }
 
       PDFTextStripper stripper = new PDFTextStripper();

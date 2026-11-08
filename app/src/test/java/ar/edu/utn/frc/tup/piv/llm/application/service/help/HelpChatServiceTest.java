@@ -120,6 +120,18 @@ class HelpChatServiceTest {
   }
 
   @Test
+  void sessionOfAnotherAudienceIsNotFound() {
+    Instant now = Instant.now();
+    var other = new HelpChatSession(UUID.randomUUID(), organizationId, userId, HelpAudience.STUDENT,
+        now, now, now.plusSeconds(600), null, null, null);
+    when(sessionRepository.findByIdAndOrganizationAndUser(other.id(), organizationId, userId))
+        .thenReturn(Optional.of(other));
+
+    assertThatThrownBy(() -> chatService.chat(other.id(), "hola", caller))
+        .isInstanceOf(HelpChatSessionNotFoundException.class);
+  }
+
+  @Test
   void expiredSessionIsDeletedAndNotFound() {
     Instant past = Instant.now().minusSeconds(3600);
     var expired = new HelpChatSession(UUID.randomUUID(), organizationId, userId, audience,

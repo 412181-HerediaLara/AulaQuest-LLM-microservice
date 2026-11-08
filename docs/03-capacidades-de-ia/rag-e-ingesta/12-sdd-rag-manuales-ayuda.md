@@ -196,6 +196,19 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
 - No aplica prueba con token de servicio: no hay endpoints M2M. Se deja test que verifica que un
   token de servicio **no** puede usar estos endpoints.
 
+### 5.4 Decisiones de gobierno registradas (revisión del PR #437)
+
+- **Chat y organización.** El chat (`/v1/help/chat`) exige organización: `help_chat_sessions.organization_id`
+  es `NOT NULL` y el controller responde el error de organización si el Gateway no la envía. La audiencia
+  `ADMIN` del chat es la del administrador **de organización**; el administrador de plataforma
+  (`PLATFORM_SUPER_ADMIN`) gestiona los manuales (`/v1/help/manuals`, exento de organización) pero no usa
+  el chat. Si eso cambia, hará falta una migración (organización nula en sesiones ADMIN) y eximir la ruta.
+- **`curso_cohorte_id` en los chunks.** Excepción deliberada a la regla de partición por `curso_cohorte_id`:
+  los manuales son un catálogo global de plataforma, sin curso ni cohorte, así que
+  `help_manual_chunks` se particiona por manual, audiencia y estado.
+- **Tope de indexación.** Un PDF de más de 1000 páginas o un manual de más de 5000 bloques a vectorizar
+  queda en `FAILED` con motivo claro, para acotar costo y tiempo del único hilo de indexación.
+
 ## 6. Modelo de datos propuesto (texto para revisión, NO ejecutado)
 
 ```sql

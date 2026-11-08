@@ -93,6 +93,9 @@ public class HelpChatSessions {
     HelpChatSession session = sessionRepository
         .findByIdAndOrganizationAndUser(sessionId, caller.organizationId(), caller.userId())
         .orElseThrow(() -> new HelpChatSessionNotFoundException(sessionId));
+    if (session.audience() != caller.audience()) {
+      throw new HelpChatSessionNotFoundException(sessionId);
+    }
     if (session.isExpired(now)) {
       sessionRepository.deleteByIdAndOrganizationAndUser(sessionId, caller.organizationId(), caller.userId());
       throw new HelpChatSessionNotFoundException("La sesión ha expirado: " + sessionId);

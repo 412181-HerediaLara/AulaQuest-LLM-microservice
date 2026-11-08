@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +31,9 @@ public class HelpManualEmbedder {
 
   /** Intentos por lote. */
   private static final int BATCH_ATTEMPTS = 2;
+
+  /** Tope de segmentos a vectorizar por manual. */
+  static final int MAX_SEGMENTS = 5000;
 
   /** Servicio de embeddings. */
   private final EmbeddingInvocationService embeddingService;
@@ -76,6 +80,10 @@ public class HelpManualEmbedder {
         segments.add(segment);
         owners.add(i);
       }
+    }
+    if (segments.size() > MAX_SEGMENTS) {
+      throw new HelpPdfValidationException(
+          "El manual supera el máximo de " + MAX_SEGMENTS + " bloques a indexar (tiene " + segments.size() + ")");
     }
     List<float[]> vectors = new ArrayList<>(segments.size());
     AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.PLATFORM, null, userId);

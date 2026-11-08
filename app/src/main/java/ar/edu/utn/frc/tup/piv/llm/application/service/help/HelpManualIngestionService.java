@@ -64,6 +64,10 @@ public class HelpManualIngestionService {
   private static final String DISCARDED_MESSAGE =
       "La indexación fue descartada por falta de avance. Volvé a subir el manual.";
 
+  /** Motivo fijo para errores inesperados; el detalle queda solo en el log. */
+  private static final String UNEXPECTED_FAILURE_MESSAGE =
+      "Error interno al indexar; ver los logs con el id del manual ";
+
   /** Mensaje cuando el rol ya tiene una indexación en curso. */
   private static final String BUSY_MESSAGE =
       "Ya hay un manual indexándose para este rol. Esperá a que termine y volvé a subir.";
@@ -148,6 +152,8 @@ public class HelpManualIngestionService {
   private void index(HelpManual manual, AtomicReference<byte[]> pending) {
     UUID manualId = manual.id();
     try {
+      // El reloj del reaper corre desde que la tarea arranca, no desde que se encoló.
+      manualRepository.touchProgress(manualId, Instant.now());
       List<HelpExtractedPage> pages = extractPages(pending);
       manualRepository.updateCounts(manualId, pages.size(), 0);
       manualRepository.touchProgress(manualId, Instant.now());
@@ -159,7 +165,7 @@ public class HelpManualIngestionService {
       fail(manualId, e.getMessage());
     } catch (RuntimeException | OutOfMemoryError | StackOverflowError e) {
       LOG.error("Fallo la indexación del manual {}", manualId, e);
-      fail(manualId, "Error indexando el manual: " + e.getMessage());
+      fail(manualId, UNEXPECTED_FAILURE_MESSAGE + manualId);
     }
   }
 
