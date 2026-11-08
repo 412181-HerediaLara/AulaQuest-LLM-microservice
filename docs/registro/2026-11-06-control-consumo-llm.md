@@ -55,3 +55,38 @@ El ejecutor registra como evidencia cada respuesta recibida antes de parsearla. 
 | `RealCalibrationExecutorTest` | PAR-14 faltante se detecta antes del consumo. Una falla después del primer caso conserva el uso probado. |
 
 La [guía de verificación](../06-operacion-calidad-y-pruebas/07-verificacion-consumo-llm.md) describe la reproducción con roles, la conciliación de reportes y la configuración que necesita una corrida de calibración completa.
+
+## Cierre de verificación del 8 de noviembre de 2026
+
+La rama `fix/llm-consumption-hardening` incorpora `origin/develop` en
+`04a94f8b0` mediante el merge `596608bba`. El código validado está en
+`1e2385bd7`. El conflicto del reporte conserva el aislamiento introducido en
+develop: las llamadas sin curso requieren organización explícita y las filas
+históricas con curso solo se recuperan para el dueño confirmado.
+
+La integración también actualizó el auxiliar de inserción de la prueba histórica
+para enviar la organización, y el permiso del gateway usa `try (permit)` para
+liberarse tanto al responder como al fallar, sin omitir las reglas de calidad.
+
+| Control | Resultado |
+|---|---|
+| `git diff --check` | Sin errores. |
+| `mvn -o -B clean compile` | BUILD SUCCESS en los 11 módulos, desde una copia limpia del mismo commit. |
+| `mvn -o -B verify jacoco:report` | BUILD SUCCESS en los 11 módulos; duración 57 min 11 s. |
+| Pruebas unitarias de todos los módulos | 10.588 registradas, cero fallos y errores; 18 omitidas. |
+| Pruebas de integración de todos los módulos | 2.156 registradas, cero fallos y errores; 31 omitidas. |
+| Checkstyle y PMD | Aprobados sin modificar reglas ni exclusiones. |
+| JaCoCo de `app` | Líneas 96,11 %, instrucciones 96,46 %, ramas 86,06 %; controles configurados aprobados. |
+
+Entre los escenarios modificados pasaron `GatewayTutorBudgetPolicyTest` (5),
+`RealCalibrationExecutorTest` (33), `AiConsumptionPlatformRowsIT` (4),
+`GatewayBudgetConcurrencyIT` (12) y `TutorIdempotencyIT` (3). El tutor también
+pasó los 22 escenarios de `TutorEconomicBudgetIT`. Estos resultados verifican
+el backend local con dependencias de laboratorio; no equivalen a una nueva
+validación del frontend ni de todos los proveedores reales del despliegue.
+
+Los archivos generados por Maven permanecen fuera del historial del repositorio.
+Los commits se copiaron a la rama local de GitHub Desktop. La publicación remota
+queda a cargo de una persona según `AGENTS.md`, sección 3.6. Que la pestaña
+Changes esté vacía significa que los cambios ya están guardados en commits;
+se consultan desde History en esta rama.
