@@ -259,8 +259,7 @@ public class CalibrationDraftService {
     }
     CalibrationDraftRunPort.DeploymentTarget deployment = deploymentId != null
         ? requireCandidate(deploymentId)
-        : runDispatcher.courseEvaluator(courseId)
-            .or(runDispatcher::calibrationTarget)
+        : CalibrationModelDefault.of(runDispatcher, courseId)
             .orElseThrow(CalibrationRunAdmission::calibratedProviderUnavailable);
     CalibrationRunAdmission.requireCertifiedCapabilities(budget, draftId, deployment.id());
     int caseCount = runDispatcher.countCases(selection.goldenSetVersionId());

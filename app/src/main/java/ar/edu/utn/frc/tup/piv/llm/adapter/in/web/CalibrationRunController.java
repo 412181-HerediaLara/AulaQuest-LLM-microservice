@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAutho
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
@@ -198,24 +199,28 @@ public class CalibrationRunController {
     if (courseAiGuard != null) {
       courseAiGuard.requireCalibration(courseId, AiCallDomain.PLATFORM);
     }
+    // El modelo elegido manda; sin elección, lo que muestra "Modelos LLM": el
+    // evaluador del curso, el evaluador en uso y, sin ninguno, el candidato.
     UUID target =
-        courseEvaluator(courseId)
+        CalibrationCandidateChoice.of(this::candidateIds, request.deploymentId())
+            .or(() -> courseEvaluator(courseId))
+            .or(() -> deployments.activeCandidate().map(ProviderCredentialRepository.Deployment::id))
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
                     new CalibrationConflictException("CALIBRATION_MODEL_NOT_SELECTED",
                         "El administrador debe seleccionar un modelo candidato para calibrar"));
-    return ResponseEntity.accepted()
-        .body(
-            toRunResponse(
-                service.enqueue(
-                    new CalibrationRunService.EnqueueRequest(
-                        courseId,
-                        request.rubricVersionId(),
-                        request.goldenSetVersionId(),
-                        target,
-                        idempotencyKey,
-                        actor))));
+    var run =
+        service.enqueue(
+            new CalibrationRunService.EnqueueRequest(
+                courseId,
+                request.rubricVersionId(),
+                request.goldenSetVersionId(),
+                target,
+                idempotencyKey,
+                actor));
+    CalibrationCandidateChoice.requireSameModel(request.deploymentId(), run.modelDeploymentId());
+    return ResponseEntity.accepted().body(toRunResponse(run));
   }
 
   /** Rejects cancellation without changing the current run state.
@@ -261,6 +266,11 @@ public class CalibrationRunController {
    * @return el evaluador que eligió el curso, si lo eligió */
   private Optional<UUID> courseEvaluator(UUID courseId) {
     return courseEvaluators == null ? Optional.empty() : courseEvaluators.courseEvaluator(courseId);
+  }
+
+  /** @return ids de los candidatos de calibración vigentes */
+  private List<UUID> candidateIds() {
+    return deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList();
   }
 
   private CallerIdentity authorize(UUID courseId) {
@@ -337,12 +347,20 @@ public class CalibrationRunController {
     return groups.stream().map(CalibrationRunController::toStabilityGroupResponse).toList();
   }
 
-  /** The candidate deployment is server-selected; callers cannot override it.
-   * @param rubricVersionId versión de rúbrica a calibrar.
-   * @param goldenSetVersionId versión del golden set a calibrar. */
+  /** @param rubricVersionId versión de rúbrica a calibrar.
+   * @param goldenSetVersionId versión del golden set a calibrar.
+   * @param deploymentId candidato elegido; null usa el que rige por defecto. */
   public record Request(
       @JsonProperty("rubric_version_id") UUID rubricVersionId,
-      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId) { }
+      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
+      @JsonProperty("deployment_id") UUID deploymentId) {
+
+    /** @param rubricParam versión de rúbrica a calibrar.
+     * @param goldenSetParam versión del golden set a calibrar. */
+    public Request(UUID rubricParam, UUID goldenSetParam) {
+      this(rubricParam, goldenSetParam, null);
+    }
+  }
 
   /**
    * @param items corridas del curso.

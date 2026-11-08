@@ -32,6 +32,32 @@ class CalibrationEvaluationPromptsTest {
   }
 
   @Test
+  void standardRubricPromptCarriesTheTeacherInstructionsBeforeTheConversation() {
+    String teacher = "Priorizar autonomía.";
+    var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
+        mapper.createObjectNode(), Map.of(), Map.of());
+
+    String prompt = prompts.prompt("rubric", item, teacher);
+
+    assertThat(prompt).contains("rúbrica:\nrubric\n\nINSTRUCCIONES DOCENTE:\n" + teacher
+        + "\nConversación:");
+    assertThat(prompt).contains("cada unitId debe ser exactamente uno de [");
+  }
+
+  @Test
+  void standardRubricPromptWithoutTeacherInstructionsStaysAsBefore() {
+    var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
+        mapper.createObjectNode(), Map.of(), Map.of());
+
+    for (String teacher : new String[] {null, "", " \n\t"}) {
+      assertThat(prompts.prompt("rubric", item, teacher))
+          .isEqualTo(prompts.prompt("rubric", item))
+          .contains("rúbrica:\nrubric\nConversación:")
+          .doesNotContain("INSTRUCCIONES DOCENTE");
+    }
+  }
+
+  @Test
   void absentTeacherInstructionsAreOmittedFromBothPrompts() {
     var item = new CalibrationCase(UUID.randomUUID(), mapper.createArrayNode(),
         mapper.createObjectNode(), Map.of(), Map.of());

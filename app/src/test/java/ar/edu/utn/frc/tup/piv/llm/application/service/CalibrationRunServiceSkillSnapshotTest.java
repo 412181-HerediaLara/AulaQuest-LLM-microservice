@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -61,5 +62,42 @@ class CalibrationRunServiceSkillSnapshotTest {
     assertThat(result.id()).isEqualTo(runId);
     verify(snapshots).capture(any(CalibrationSkillProfileSnapshotService.CaptureCommand.class));
     verify(runs).bindEffectiveProfile(runId, profileId);
+  }
+
+  @Test
+  void replayingAKeyWithAnotherModelLeavesTheExistingRunUntouched() {
+    CalibrationRunManagementPort runs = mock(CalibrationRunManagementPort.class);
+    AuditRecordPort audit = mock(AuditRecordPort.class);
+    CalibrationReproducibilityPort artifacts = mock(CalibrationReproducibilityPort.class);
+    CalibrationSkillProfileSnapshotService snapshots = mock(CalibrationSkillProfileSnapshotService.class);
+    GoldenSetReferencePort goldenSets = mock(GoldenSetReferencePort.class);
+    EffectiveRubricConfigurationPort rubrics = mock(EffectiveRubricConfigurationPort.class);
+    UUID courseId = UUID.randomUUID();
+    UUID rubricId = UUID.randomUUID();
+    UUID goldenId = UUID.randomUUID();
+    UUID modelA = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), "request", "trace");
+    CalibrationRunView existing = new CalibrationRunView(
+        new CalibrationRunView.Identity(UUID.randomUUID(), courseId, "COURSE"),
+        new CalibrationRunView.Progress("PASSED", 0),
+        new CalibrationRunView.Targets(rubricId, goldenId, modelA),
+        new CalibrationRunView.Metrics(null, null),
+        new CalibrationRunView.Audit("MANUAL", Instant.now(), null, null, null, null));
+    when(goldenSets.countCases(goldenId)).thenReturn(3);
+    when(goldenSets.hasCompleteReferenceScores(eq(goldenId), anyList())).thenReturn(true);
+    when(rubrics.effectiveDimensions(rubricId)).thenReturn(List.of());
+    when(runs.createStability(eq(courseId), any(), eq(key), eq(actor.delegatedUserId()), anyList()))
+        .thenReturn(List.of(existing));
+    CalibrationRunService service = new CalibrationRunService(runs, artifacts, audit,
+        new ObjectMapper(), goldenSets, rubrics, snapshots);
+
+    var result = service.enqueue(new CalibrationRunService.EnqueueRequest(courseId, rubricId,
+        goldenId, UUID.randomUUID(), key, actor));
+
+    assertThat(result).isSameAs(existing);
+    verify(snapshots, never()).capture(any());
+    verify(runs, never()).bindEffectiveProfile(any(), any());
+    verify(audit, never()).record(any(), any(), any(), any(), any());
   }
 }

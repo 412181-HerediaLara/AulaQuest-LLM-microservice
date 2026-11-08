@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.55.0
+  version: 4.57.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.57.0
+
+    Baja lógica de rúbricas ya usadas. `DELETE /courses/{courseId}/rubric-packs/{versionId}` acepta ahora packs publicados o calibrados (antes solo borradores sin usos) y da de baja también los golden sets preparados solo para ese pack; responde 409 `LLM_RESOURCE_IN_USE` solo si una versión tiene una corrida en curso, activa en el curso o asignada a un desafío. Nuevo `DELETE /admin/rubric-templates/{rubricVersionId}` con la misma idea (409 si es la del perfil institucional o se está calibrando). Las rúbricas dadas de baja dejan de listarse; nada se borra físicamente (el índice de nombre de golden set cambia con la migración V215). El cambio en el DELETE de packs no es aditivo en sentido estricto: un pedido que antes daba 409 ahora da 204. Modelo por defecto de calibración (sin `deployment_id` y en `default_deployment_id` de `GET /courses/{courseId}/calibration-models`): el evaluador del curso y, si no tiene, el evaluador en uso de la plataforma si es candidato de calibración; el candidato queda solo como último recurso. Antes, sin evaluador propio, regía el candidato. En el lanzamiento institucional, sin candidato rige el evaluador en uso en lugar de 409.
+
+    ## Cambios de la 4.56.0 (aditivo)
+
+    El lanzamiento de una calibración acepta el modelo elegido: `deployment_id` opcional en el cuerpo de `POST /courses/{courseId}/calibrations` y en un cuerpo opcional nuevo de `POST /admin/institutional-calibration/runs`. Tiene que ser un candidato vigente (si no, 422 con `deployment_id` en `errors`). Sin él rige lo de antes: el evaluador del curso y luego el destino global (docente), o el destino global (admin). Elegir un modelo no cambia el destino global ni el evaluador del curso. Repetir una `Idempotency-Key` ya usada con otro `deployment_id` responde 409 `LLM_IDEMPOTENCY_KEY_REUSED` y no crea nada; sin `deployment_id` se repite como antes. La calibración con rúbrica estándar manda al modelo las instrucciones docentes de la versión (prompt detallado aprobado o, si no hay, el prompt del docente), como ya hacía la modular, y la corrección del intento usa esas mismas instrucciones solo cuando la calibración vigente se hizo con ellas (las calibraciones anteriores a este cambio siguen corrigiendo sin ellas hasta recalibrarse); la versión siguiente de una rúbrica hereda el prompt del docente, no el detallado aprobado, que se aprueba de nuevo. Sin cambios de eventos; la marca de la corrida requiere la migración V217.
 
     ## Cambios de la 4.55.0 (aditivo)
 
@@ -795,6 +803,13 @@ paths:
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IfMatch'}]
       requestBody: {$ref: '#/components/requestBodies/RubricInput'}
       responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Logically retire an institutional rubric template
+      description: Da de baja la familia de la plantilla aunque esté publicada; deja de listarse (también en `GET /rubric-templates`). Sus versiones y corridas quedan como estaban. 404 si el id no es una plantilla. 409 `LLM_RESOURCE_IN_USE` si es la del perfil institucional, si tiene una corrida en curso o si ya estaba de baja.
+      operationId: retireRubricTemplate
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
+      responses: {'204': {description: Template retired}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{rubricVersionId}/publish:
     post:
       summary: Publish an institutional rubric template
@@ -2052,10 +2067,12 @@ paths:
         - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
       responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
-      summary: Start an institutional calibration with the server-selected target
+      summary: Start an institutional calibration with the chosen candidate or the server-selected target
+      description: Sin cuerpo (o sin `deployment_id`) calibra con el candidato global y, si no hay, con el evaluador en uso. Con `deployment_id` calibra con ese candidato sin cambiar el destino global; un modelo que no es candidato da 422.
       operationId: createInstitutionalCalibrationRun
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {deployment_id: {type: string, format: uuid}}}}}}
       responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/runs/{runId}:
     get:
@@ -4888,11 +4905,12 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackInput'}}}}
       responses: {'200': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
-      summary: Logically retire an unused draft rubric pack
+      summary: Logically retire a course rubric pack and the test cases prepared only for it
+      description: Da de baja la familia aunque esté publicada o ya calibrada; deja de listarse y no se puede lanzar. Sus versiones, corridas y evaluaciones quedan como estaban. Los golden sets preparados para ella (`prepared_for_rubric_version_id`) que ninguna rúbrica vigente usa se dan de baja con ella. 409 `LLM_RESOURCE_IN_USE` si alguna versión tiene una corrida en curso, activa en el curso o asignada a un desafío, o si ya estaba de baja.
       operationId: retireCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Pack retired}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'204': {description: Pack retired}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}/publish:
     post:
       summary: Publish a configurable course rubric pack version
@@ -6282,7 +6300,7 @@ components:
     GoldenSetInput: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}, copy_from_base_version_id: {type: string, format: uuid}}}}}}
     GoldenSetCaseInput: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetCaseInput'}}}}
     ImportInput: {required: true, content: {application/json: {schema: {type: object, required: [golden_set_version_id, format, rows], properties: {golden_set_version_id: {type: string, format: uuid}, format: {type: string, enum: [JSON, CSV], description: 'Formato de origen informado por el cliente'}, rows: {type: array, minItems: 1, items: {$ref: '#/components/schemas/GoldenSetCaseInput'}}}}}}}
-    CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}}}}}}
+    CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, deployment_id: {type: string, format: uuid, description: "Candidato con el que calibrar (uno de GET /courses/{courseId}/calibration-models). Sin él rige el evaluador del curso y, si no tiene, el evaluador en uso de la plataforma si es candidato de calibración; el candidato global queda solo como último recurso. Un modelo que no es candidato da 422."}}}}}}
     ActivationInput: {required: true, content: {application/json: {schema: {type: object, required: [preview_token, challenge_ids], properties: {preview_token: {type: string}, challenge_ids: {type: array, items: {type: string, format: uuid}}}}}}}
   responses:
     AiDisabled:
