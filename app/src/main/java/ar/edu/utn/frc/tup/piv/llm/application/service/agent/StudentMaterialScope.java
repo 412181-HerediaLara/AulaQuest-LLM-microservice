@@ -106,6 +106,20 @@ public class StudentMaterialScope {
     return new Scope(documents, units, unitOfDocument(courseCohortId, documents, units));
   }
 
+  /** Documentos de secciones que el alumno no tiene disponibles. Excluye solo
+   * lo que Cursos deja cerrado; sin Cursos, toda sección cuenta como cerrada.
+   * @param courseCohortId cohorte
+   * @param studentId alumno
+   * @param caller identidad del llamador, para la trazabilidad hacia Cursos
+   * @return documentos activos que el alumno no debe recibir */
+  public Set<UUID> closedDocuments(UUID courseCohortId, UUID studentId, CallerIdentity caller) {
+    Instant now = clock.instant();
+    CourseSectionsPort.Structure structure = structure(courseCohortId, now);
+    Set<UUID> available = structure == null ? Set.of() : StudentSections.available(
+        structure.sections(), structure.restrictions(), groups(courseCohortId, studentId, caller), now);
+    return materials.closedDocuments(courseCohortId, available);
+  }
+
   private Set<UUID> groups(UUID courseCohortId, UUID studentId, CallerIdentity caller) {
     try {
       return roster.groupsOf(courseCohortId, studentId, caller);

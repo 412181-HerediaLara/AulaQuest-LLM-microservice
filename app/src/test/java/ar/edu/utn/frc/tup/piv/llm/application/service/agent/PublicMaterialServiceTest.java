@@ -88,4 +88,22 @@ class PublicMaterialServiceTest {
     assertThatThrownBy(() -> new PublicMaterialService(courses, materials, Duration.ZERO, clock))
         .isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void documentsOfClosedSectionsAreThoseLeftOutOfTheOpenOnes() {
+    when(courses.structure(COURSE)).thenReturn(new CourseSectionsPort.Structure(
+        List.of(new PublicSections.Section(OPEN, null, true, true)), Map.of()));
+    when(materials.closedDocuments(COURSE, Set.of(OPEN))).thenReturn(Set.of(DOCUMENT));
+
+    assertThat(service.closedDocumentsFor(COURSE)).containsExactly(DOCUMENT);
+  }
+
+  @Test
+  void withoutCoursesEverySectionCountsAsClosedForTheClosedDocuments() {
+    when(courses.structure(any())).thenThrow(new IllegalStateException("Courses caído"));
+
+    service.closedDocumentsFor(COURSE);
+
+    verify(materials).closedDocuments(COURSE, Set.of());
+  }
 }

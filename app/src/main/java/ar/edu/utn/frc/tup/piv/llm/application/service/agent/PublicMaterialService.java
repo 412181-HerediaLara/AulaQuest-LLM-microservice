@@ -71,6 +71,15 @@ public class PublicMaterialService {
     return materials.publicDocuments(courseCohortId, openSections(courseCohortId));
   }
 
+  /** Documentos de secciones cerradas: se usa donde no hay un alumno concreto
+   * (el generador del docente), así que solo cuentan las ventanas de fecha.
+   * Si Cursos no responde, ninguna sección cuenta como abierta.
+   * @param courseCohortId cohorte
+   * @return documentos activos que no deben usarse */
+  public Set<UUID> closedDocumentsFor(UUID courseCohortId) {
+    return materials.closedDocuments(courseCohortId, openSections(courseCohortId));
+  }
+
   private Set<UUID> openSections(UUID courseCohortId) {
     Instant now = clock.instant();
     Cached cached = cache.get(courseCohortId);

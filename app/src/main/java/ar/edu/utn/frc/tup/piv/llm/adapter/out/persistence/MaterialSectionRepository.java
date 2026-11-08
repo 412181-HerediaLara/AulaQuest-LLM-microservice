@@ -43,6 +43,36 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + "   where l.document_id = d.id and l.active = true"
           + "   and (s.course_section_id is null or s.course_section_id = any(?))))";
 
+  /** Enlace activo de un documento a la sección de su material. */
+  private static final String ACTIVE_LINK_SECTION =
+      " from llm.rag_material_documents l join llm.rag_material_sections s"
+          + " on s.course_cohort_id = l.course_cohort_id and s.content_id = l.content_id"
+          + " where l.document_id = d.id and l.active = true";
+
+  /** Igual, sin exigir que el material tenga sección registrada. */
+  private static final String ACTIVE_LINK_MAYBE_SECTION =
+      " from llm.rag_material_documents l left join llm.rag_material_sections s"
+          + " on s.course_cohort_id = l.course_cohort_id and s.content_id = l.content_id"
+          + " where l.document_id = d.id and l.active = true";
+
+  /** Documentos cuyo material está solo en secciones conocidas no disponibles. */
+  private static final String CLOSED_DOCUMENTS =
+      "select d.id from llm.rag_documents d where d.course_cohort_id = ?"
+          + " and d.active = true and ("
+          + "(exists (select 1" + ACTIVE_LINK_SECTION
+          + " and s.course_section_id is not null and not (s.course_section_id = any(?)))"
+          + " and not exists (select 1" + ACTIVE_LINK_MAYBE_SECTION
+          + " and (s.course_section_id is null or s.course_section_id = any(?))))"
+          + " or (not exists (select 1 from llm.rag_material_documents k"
+          + " where k.document_id = d.id)"
+          + " and exists (select 1 from llm.rag_material_sections s"
+          + " where s.course_cohort_id = d.course_cohort_id"
+          + " and s.content_id = d.content_id"
+          + " and s.course_section_id is not null and not (s.course_section_id = any(?)))))";
+
+  /** Índice del tercer parámetro de secciones de CLOSED_DOCUMENTS. */
+  private static final int CLOSED_UNLINKED_PARAMETER = 4;
+
   /** Índice del segundo parámetro de secciones de UNIT_SCOPE_DOCUMENTS. */
   private static final int LINKED_SECTIONS_PARAMETER = 3;
 
@@ -148,6 +178,23 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           statement.setArray(2, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
           statement.setArray(
               LINKED_SECTIONS_PARAMETER, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
+        },
+        (rs, n) -> rs.getObject("id", UUID.class)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> closedDocuments(UUID courseCohortId, Set<UUID> availableSections) {
+    Object[] sections = availableSections.toArray();
+    return new HashSet<>(jdbc.query(
+        CLOSED_DOCUMENTS,
+        statement -> {
+          statement.setObject(1, courseCohortId);
+          statement.setArray(2, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
+          statement.setArray(
+              LINKED_SECTIONS_PARAMETER, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
+          statement.setArray(
+              CLOSED_UNLINKED_PARAMETER, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
         },
         (rs, n) -> rs.getObject("id", UUID.class)));
   }
