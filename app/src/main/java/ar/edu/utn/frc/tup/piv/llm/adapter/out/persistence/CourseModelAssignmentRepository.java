@@ -95,9 +95,17 @@ public class CourseModelAssignmentRepository implements CourseModelAssignmentPor
    * @param function función en minúscula
    * @return si había una asignación del curso */
   @Override
+  @Transactional
   public boolean delete(UUID course, String function) {
-    return jdbc.update("delete from llm.course_function_model_config where course_cohort_id=? and function=?",
+    boolean deleted = jdbc.update(
+        "delete from llm.course_function_model_config where course_cohort_id=? and function=?",
         course, function) > 0;
+    if (deleted && "evaluator".equals(function)) {
+      // Vuelve al global: el aviso del cambio de evaluador ya no ofrece nada.
+      jdbc.update("update llm.course_evaluator_change_notices set resolved_at = now(), decision = 'EXPIRED'"
+          + " where course_cohort_id = ? and resolved_at is null", course);
+    }
+    return deleted;
   }
 
   /** Indicador "N cursos lo personalizan" de Modelos LLM.
