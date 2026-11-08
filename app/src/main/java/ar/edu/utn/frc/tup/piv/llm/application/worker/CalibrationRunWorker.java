@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.UUID;
 import org.slf4j.MDC;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -22,6 +23,8 @@ public class CalibrationRunWorker {
   private final CalibrationRunQueuePort runs;
   /** Ejecuta la corrida de calibración ya reclamada. */
   private final RealCalibrationExecutor executor;
+  /** Organización de la corrida mientras se ejecuta. */
+  private final OrganizationScopeContext organizations;
   // Una corrida puede esperar minutos a que el proveedor libere su cupo: en el
   // hilo único de @Scheduled frenaría el outbox y los demás workers.
   /** Hilo propio de las corridas. */
@@ -31,10 +34,13 @@ public class CalibrationRunWorker {
   private final AtomicBoolean busy = new AtomicBoolean();
 
   /** @param runsParam repositorio de corridas de calibración
-   * @param executorParam ejecutor de la corrida reclamada */
-  public CalibrationRunWorker(CalibrationRunQueuePort runsParam, RealCalibrationExecutor executorParam) {
+   * @param executorParam ejecutor de la corrida reclamada
+   * @param organizationsParam organización de la corrida */
+  public CalibrationRunWorker(CalibrationRunQueuePort runsParam, RealCalibrationExecutor executorParam,
+      OrganizationScopeContext organizationsParam) {
     this.runs = runsParam;
     this.executor = executorParam;
+    this.organizations = organizationsParam;
   }
 
   /** Pasa la próxima corrida al hilo propio, si no hay otra en curso. */
@@ -67,13 +73,27 @@ public class CalibrationRunWorker {
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY,
         TraceContext.newRoot());
     try {
-      executor.execute(runId);
+      executeInItsOrganization(runId);
     } finally {
       if (previous == null) {
         MDC.clear();
       } else {
         MDC.setContextMap(previous);
       }
+    }
+  }
+
+  // El evaluador, su key y el tope son los de la organización de la corrida.
+  // Sin una conocida corre sin organización: el ejecutor no encuentra modelo
+  // ni key que valga y la corrida termina FAILED, sin reintentarse.
+  private void executeInItsOrganization(UUID runId) {
+    var organization = runs.organizationOfRun(runId);
+    if (organization.isEmpty()) {
+      executor.execute(runId);
+      return;
+    }
+    try (var ignored = organizations.bindOrganization(organization.get())) {
+      executor.execute(runId);
     }
   }
 

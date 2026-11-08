@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore.EmbeddedChunk;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore.PendingChunk;
@@ -57,6 +58,8 @@ public class RagReindexService {
   private final CourseAiGuard guard;
   /** Reloj inyectable para vencimiento de exclusión en memoria. */
   private final Clock clock;
+  /** Organización de cada curso mientras se vectoriza. */
+  private final RowOrganizationScope rows;
   /** Cohortes sin IA detectadas recientemente y su instante de vencimiento. */
   private final ConcurrentMap<UUID, Instant> nonAiCohorts = new ConcurrentHashMap<>();
 
@@ -88,12 +91,28 @@ public class RagReindexService {
     this(storeParam, embeddingsParam, batchSizeParam, timeoutMs, guardParam, Clock.systemUTC());
   }
 
-  /** @param storeParam cola
+  /** @param storeParam cola (fixtures, sin organización por curso)
    * @param embeddingsParam embeddings
    * @param batchSizeParam lote
    * @param timeoutMs timeout
    * @param guardParam guarda
    * @param clockParam reloj */
+  public RagReindexService(
+      RagReindexStore storeParam,
+      EmbeddingInvocationService embeddingsParam,
+      int batchSizeParam,
+      long timeoutMs,
+      CourseAiGuard guardParam,
+      Clock clockParam) {
+    this(storeParam, embeddingsParam, new Settings(batchSizeParam, timeoutMs, clockParam), guardParam, null);
+  }
+
+  /** @param storeParam cola
+   * @param embeddingsParam embeddings
+   * @param batchSizeParam lote
+   * @param timeoutMs timeout
+   * @param guardParam guarda
+   * @param rowsParam organización de cada curso mientras se vectoriza */
   @Autowired
   public RagReindexService(
       RagReindexStore storeParam,
@@ -101,14 +120,26 @@ public class RagReindexService {
       @Value("${llm.rag.reindex.batch-size:32}") int batchSizeParam,
       @Value("${llm.rag.embedding-timeout-ms:8000}") long timeoutMs,
       CourseAiGuard guardParam,
-      Clock clockParam) {
+      RowOrganizationScope rowsParam) {
+    this(storeParam, embeddingsParam, new Settings(batchSizeParam, timeoutMs, Clock.systemUTC()), guardParam,
+        rowsParam);
+  }
+
+  private RagReindexService(RagReindexStore storeParam, EmbeddingInvocationService embeddingsParam,
+      Settings settings, CourseAiGuard guardParam, RowOrganizationScope rowsParam) {
     this.store = storeParam;
     this.embeddings = embeddingsParam;
-    this.batchSize = batchSizeParam;
-    this.timeout = Duration.ofMillis(timeoutMs);
+    this.batchSize = settings.batchSize();
+    this.timeout = Duration.ofMillis(settings.timeoutMs());
     this.guard = guardParam;
-    this.clock = clockParam != null ? clockParam : Clock.systemUTC();
+    this.clock = settings.clock() != null ? settings.clock() : Clock.systemUTC();
+    this.rows = rowsParam;
   }
+
+  /** @param batchSize fragmentos por lote
+   * @param timeoutMs timeout de embeddings
+   * @param clock reloj del TTL de cohortes sin IA */
+  private record Settings(int batchSize, long timeoutMs, Clock clock) { }
 
   /** Procesa un lote de reindexado excluyendo cohortes sin IA.
    * @return fragmentos actualizados en este lote */
@@ -153,8 +184,8 @@ public class RagReindexService {
       }
       try {
         // Se guarda por curso, mientras su claim sigue vigente.
-        updated += store.update(embed(course, chunks));
-      } catch (CourseAiDisabledException e) {
+        updated += updateInItsOrganization(course, chunks);
+      } catch (CourseAiDisabledException | OrganizationScopeUnavailableException e) {
         if (course != null) {
           nonAiCohorts.put(course, now.plus(NON_AI_COHORT_TTL));
         }
@@ -163,6 +194,14 @@ public class RagReindexService {
     }
     LOG.info("Reindexado RAG [lote={}, actualizados={}]", batch.size(), updated);
     return updated;
+  }
+
+  // El modelo de embeddings es el de la organización del curso.
+  private int updateInItsOrganization(UUID course, List<PendingChunk> chunks) {
+    if (course == null || rows == null) {
+      return store.update(embed(course, chunks));
+    }
+    return rows.call(null, course, () -> store.update(embed(course, chunks)));
   }
 
   private List<EmbeddedChunk> embed(UUID course, List<PendingChunk> chunks) {
