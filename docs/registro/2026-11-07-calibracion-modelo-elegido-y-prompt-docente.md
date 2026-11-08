@@ -38,22 +38,29 @@ Rama: `fix/calibracion-modelo-y-prompt-docente` (desde `develop`, con la PR #432
    - La calibración estándar agrega la sección `INSTRUCCIONES DOCENTE:` como la modular. Sin instrucciones, el prompt queda idéntico al de
      antes.
    - La corrección lee lo mismo que la calibración, el prompt detallado aprobado o, si no hay, el del docente, con el adaptador siempre activo
-     `JdbcEvaluatorTeacherPromptStore`.
+     `JdbcEvaluatorTeacherPromptStore`, y solo cuando la calibración vigente se hizo con esas instrucciones (ver «Efecto en datos existentes»).
    - El flag `detailed-prompt` sigue gobernando solo el PUT/GET del prompt detallado y su asistente.
 4. **Herencia del prompt.** La versión siguiente copia `user_prompt` y el prompt detallado aprobado, con su origen y su aprobación, desde la
    versión publicada.
 
 ## Efecto en datos existentes
 
-- Una rúbrica ya publicada que tenga prompt del docente se corrige con él desde que se despliegue este cambio.
-- Si es estándar y se calibró antes, esa calibración se hizo sin el prompt: conviene recalibrarla.
-- Las calibraciones activas siguen vigentes: el `profileHash` de la calibración es `sha256(rúbrica + modelo)` y **no incluye el prompt**, por lo que no se invalidan solas. Esos cursos pasan a corregirse con instrucciones que la calibración no vio; la decisión es **no invalidarlas automáticamente** (no hay `UPDATE` ni migración) y recalibrar las estándar con prompt docente. Incluir el prompt en el hash invalidaría de golpe todas las calibraciones activas y queda como decisión del equipo.
-- No hay migración ni `UPDATE`.
+- **Regla de la corrección.** El intento se corrige con las instrucciones docentes solo si la rúbrica con la que se evalúa es la de la
+  calibración vigente (del desafío o del curso) y esa corrida se hizo con ellas (`calibration_runs.teacher_prompt_calibrated`, V217).
+- **Calibraciones anteriores a este cambio** (marca en `false`): no vieron las instrucciones, así que siguen corrigiendo sin ellas, como
+  hasta ahora, hasta que el docente las recalibre. No se invalidan ni se tocan.
+- **Calibraciones nuevas o recalibradas** (marca en `true`, el valor por defecto): corrigen con el prompt de su versión de rúbrica. Una
+  versión publicada es inmutable; si el docente cambia el prompt crea una versión nueva, que hereda el anterior y se calibra con el nuevo.
+  Los desafíos asignados a la calibración vieja conservan el prompt viejo y los nuevos usan el nuevo.
+- Sin calibración vigente (rúbrica institucional configurada) no se agregan instrucciones, como antes.
+- El `profileHash` (`sha256(rúbrica + modelo)`) no cambia, así que no se invalida ninguna calibración activa.
 
-## Contratos
+## Contratos y datos
 
 - OpenAPI 4.56.0, aditivo: `deployment_id` en `CalibrationInput` y un cuerpo opcional en `createInstitutionalCalibrationRun`.
-- Sin cambios en AsyncAPI, migraciones ni dependencias.
+- **V217**, aditiva: `calibration_runs.teacher_prompt_calibrated BOOLEAN NOT NULL`. Las filas existentes quedan en `false`; las corridas
+  nuevas, en `true` (`DEFAULT`). Sin `UPDATE` ni borrados.
+- Sin cambios en AsyncAPI ni dependencias.
 
 ## Pruebas
 
@@ -64,5 +71,6 @@ Rama: `fix/calibracion-modelo-y-prompt-docente` (desde `develop`, con la PR #432
   - el modelo elegido manda y no se llama a `select-for-calibration`;
   - un modelo que no es candidato da 422;
   - una clave repetida con otro modelo da 409.
-- `EvaluationWithDetailedPromptIT` (actualizado a la regla nueva): sin prompt aprobado se corrige con el del docente; sin ninguno, el prompt
-  no cambia.
+- `EvaluationWithDetailedPromptIT` (actualizado a la regla nueva, con la calibración vigente sembrada): con la marca de V217, sin prompt
+  aprobado se corrige con el del docente; con una calibración anterior (marca en `false`) no entra ninguna instrucción; sin ningún prompt, el
+  prompt no cambia. Sin ejecutar: no hubo Docker ni gate en esta tanda.

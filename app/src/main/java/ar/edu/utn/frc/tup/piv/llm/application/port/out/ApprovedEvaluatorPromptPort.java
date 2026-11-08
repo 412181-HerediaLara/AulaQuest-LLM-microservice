@@ -4,8 +4,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** Instrucciones docentes de la versión de rúbrica con que se evalúa un
- * intento: el prompt detallado aprobado (V172) o, si no hay, el prompt del
- * docente; las mismas que usa la calibración. Solo lectura. */
+ * intento: el prompt detallado aprobado (V172) o, si no hay, el del docente.
+ * Se piden solo si la calibración vigente las usó. Solo lectura. */
 public interface ApprovedEvaluatorPromptPort {
 
   /** @param rubricVersionId versión de rúbrica aplicada al intento

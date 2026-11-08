@@ -97,7 +97,7 @@ public class AttemptEvaluationService {
   private final CalibratedRubricPort calibratedRubrics;
   /** Rúbrica calibrada del desafío o del curso; si no hay, la configurada. */
   private final EvaluationRubricChoice rubricChoice;
-  /** Instrucciones docentes de la rúbrica, las mismas que usa la calibración. */
+  /** Instrucciones docentes; solo si la calibración vigente las usó. */
   private final EvaluatorTeacherPrompt teacherPrompts;
   /** Claims durables; null solo en fixtures históricos. */
   private final EvaluationExecution execution;
@@ -378,18 +378,20 @@ public class AttemptEvaluationService {
 
   private EvaluationOutcome score(ClosedAttempt attempt, JsonNode usable, Instant start) {
     try {
-      UUID versionId =
-          rubricChoice.versionFor(attempt, calibratedRubrics, rubricVersionId, modularRubricsEnabled);
+      var choice =
+          rubricChoice.choose(attempt, calibratedRubrics, rubricVersionId, modularRubricsEnabled);
+      UUID versionId = choice.version();
       EffectiveRubric effectiveRubric;
       String teacherPrompt;
       try {
         effectiveRubric = resolveEffectiveRubric(versionId);
-        teacherPrompt = teacherPrompts.of(versionId);
+        teacherPrompt = rubricChoice.usesTeacherPrompt(attempt, calibratedRubrics, choice)
+            ? teacherPrompts.of(versionId) : "";
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + versionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
-      // El prompt aprobado por el docente va como en calibración, antes de las
-      // skills; sin instrucciones docentes, el prompt queda igual.
+      // Las instrucciones docentes van como en calibración, antes de las skills,
+      // solo si esa calibración las usó; si no, el prompt queda igual.
       var directives = skillDirectives.resolve(attempt.courseCohortId());
       var rubric =
           ExplainedEvaluatorPrompt.render(

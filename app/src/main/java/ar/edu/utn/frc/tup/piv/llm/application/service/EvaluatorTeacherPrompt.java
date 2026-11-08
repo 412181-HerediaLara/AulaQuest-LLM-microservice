@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.UUID;
 
 /** Instrucciones docentes para la evaluación real: la misma sección que usa
- * la calibración. Sin puerto no lee nada. */
+ * la calibración, que se pide solo si esa calibración las usó. Sin puerto no
+ * lee nada. */
 final class EvaluatorTeacherPrompt {
   /** Instrucciones por versión de rúbrica; null no agrega nada. */
   private final ApprovedEvaluatorPromptPort prompts;
