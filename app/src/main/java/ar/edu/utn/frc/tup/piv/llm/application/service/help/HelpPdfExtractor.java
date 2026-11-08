@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.IOUtils;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.stereotype.Component;
@@ -47,7 +49,9 @@ public class HelpPdfExtractor {
       throw new HelpPdfValidationException("El archivo provisto no tiene formato PDF válido (falta firma %PDF)");
     }
 
-    try (PDDocument document = Loader.loadPDF(pdfBytes)) {
+    // Streams decodificados a archivos temporales, no al heap.
+    try (PDDocument document = Loader.loadPDF(
+        new RandomAccessReadBuffer(pdfBytes), "", null, null, IOUtils.createTempFileOnlyStreamCache())) {
       int totalPages = document.getNumberOfPages();
       if (totalPages == 0) {
         throw new HelpPdfExtractionException("El documento PDF no contiene páginas");
@@ -55,17 +59,17 @@ public class HelpPdfExtractor {
 
       PDFTextStripper stripper = new PDFTextStripper();
       List<HelpExtractedPage> pages = new ArrayList<>(totalPages);
-      StringBuilder allText = new StringBuilder();
+      boolean hasText = false;
 
       for (int pageNum = 1; pageNum <= totalPages; pageNum++) {
         stripper.setStartPage(pageNum);
         stripper.setEndPage(pageNum);
         String cleaned = stripper.getText(document).trim();
         pages.add(new HelpExtractedPage(pageNum, cleaned));
-        allText.append(cleaned);
+        hasText |= !cleaned.isEmpty();
       }
 
-      if (allText.toString().isBlank()) {
+      if (!hasText) {
         throw new HelpPdfExtractionException("El PDF no contiene texto extraíble");
       }
 

@@ -124,6 +124,23 @@ class HelpManualIngestionServiceTest {
   }
 
   @Test
+  void theAcceptedManualAndTheQueuedTaskDoNotRetainThePdf() {
+    java.util.concurrent.atomic.AtomicReference<Runnable> queued = new java.util.concurrent.atomic.AtomicReference<>();
+    HelpManualIngestionService async = new HelpManualIngestionService(
+        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser), embedder,
+        mock(PlatformTransactionManager.class), queued::set);
+
+    HelpManual accepted = async.submit(PDF, "manual.pdf", student(), userId);
+
+    assertThat(accepted.pdfBytes()).isEmpty();
+    org.mockito.ArgumentCaptor<HelpManual> saved = org.mockito.ArgumentCaptor.forClass(HelpManual.class);
+    verify(manualRepository).save(saved.capture());
+    assertThat(saved.getValue().pdfBytes()).isEqualTo(PDF);
+    queued.get().run();
+    verify(pdfExtractor).extractPages(PDF);
+  }
+
+  @Test
   void submitRejectsEmptyBytes() {
     assertThatThrownBy(() -> ingestionService.submit(null, "manual.pdf", student(), userId))
         .isInstanceOf(HelpPdfValidationException.class);
@@ -133,11 +150,11 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void oversizedPdfIsRejectedWith413Semantics() {
-    byte[] huge = new byte[50 * 1024 * 1024 + 1];
+    byte[] huge = new byte[25 * 1024 * 1024 + 1];
 
     assertThatThrownBy(() -> ingestionService.submit(huge, "grande.pdf", student(), userId))
         .isInstanceOf(HelpPdfTooLargeException.class)
-        .hasMessageContaining("50 MB");
+        .hasMessageContaining("25 MB");
   }
 
   @Test

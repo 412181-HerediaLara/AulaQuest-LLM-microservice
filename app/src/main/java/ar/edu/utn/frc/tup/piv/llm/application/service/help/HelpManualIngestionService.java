@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -35,7 +36,7 @@ public class HelpManualIngestionService {
   private static final Logger LOG = LoggerFactory.getLogger(HelpManualIngestionService.class);
 
   /** Tamaño máximo bytes. */
-  private static final long MAX_FILE_SIZE_BYTES = 52428800L;
+  private static final long MAX_FILE_SIZE_BYTES = 26214400L;
 
   /** KB por MB. */
   private static final int BYTES_PER_MEGABYTE = 1_048_576;
@@ -82,7 +83,7 @@ public class HelpManualIngestionService {
 
 
   /** Tamaño máximo. */
-  @Value("${llm.help.manuals.max-file-size-bytes:52428800}")
+  @Value("${llm.help.manuals.max-file-size-bytes:26214400}")
   private long maxFileSizeBytes = MAX_FILE_SIZE_BYTES;
 
   /**
@@ -124,10 +125,11 @@ public class HelpManualIngestionService {
     if (manualRepository.existsIndexing(target.audience(), target.organizationId())) {
       throw new HelpManualConflictException(BUSY_MESSAGE);
     }
-    HelpManual manual = register(pdfBytes, fileName, target, uploadedBy);
+    HelpManual manual = withoutPdf(register(pdfBytes, fileName, target, uploadedBy));
+    AtomicReference<byte[]> pending = new AtomicReference<>(pdfBytes);
     Map<String, String> logContext = MDC.getCopyOfContextMap();
     try {
-      indexingExecutor.execute(() -> runWithContext(logContext, () -> index(manual, pdfBytes)));
+      indexingExecutor.execute(() -> runWithContext(logContext, () -> index(manual, pending)));
     } catch (RejectedExecutionException e) {
       fail(manual.id(), "No se pudo encolar la indexación: el servicio está deteniéndose");
       throw e;
@@ -148,10 +150,10 @@ public class HelpManualIngestionService {
   }
 
   // Indexa un manual registrado; un fallo lo deja en FAILED con su motivo.
-  private void index(HelpManual manual, byte[] pdfBytes) {
+  private void index(HelpManual manual, AtomicReference<byte[]> pending) {
     UUID manualId = manual.id();
     try {
-      List<HelpExtractedPage> pages = reader.pages(pdfBytes);
+      List<HelpExtractedPage> pages = extractPages(pending);
       manualRepository.updateCounts(manualId, pages.size(), 0);
       manualRepository.touchProgress(manualId, Instant.now());
       List<HelpManualChunk> rawChunks = parseOrFail(manualId, pages);
@@ -164,6 +166,20 @@ public class HelpManualIngestionService {
       LOG.error("Fallo la indexación del manual {}", manualId, e);
       fail(manualId, "Error indexando el manual: " + e.getMessage());
     }
+  }
+
+  // El PDF se suelta al extraer el texto, antes de los embeddings.
+  private List<HelpExtractedPage> extractPages(AtomicReference<byte[]> pending) {
+    return reader.pages(pending.getAndSet(null));
+  }
+
+  // Copia del manual sin los bytes del PDF.
+  private HelpManual withoutPdf(HelpManual manual) {
+    return new HelpManual(
+        manual.id(), manual.scope(), manual.organizationId(), manual.audience(), manual.version(),
+        manual.status(), manual.fileName(), manual.fileSizeBytes(), manual.pageCount(),
+        manual.chunkCount(), new byte[0], manual.failureReason(), manual.uploadedBy(),
+        manual.createdAt(), manual.activatedAt());
   }
 
   private void validateSize(byte[] pdfBytes) {

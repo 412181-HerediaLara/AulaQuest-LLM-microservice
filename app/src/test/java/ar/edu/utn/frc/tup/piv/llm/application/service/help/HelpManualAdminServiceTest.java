@@ -58,7 +58,7 @@ class HelpManualAdminServiceTest {
   @Test
   void removeDeletesAFailedManual() {
     UUID manualId = UUID.randomUUID();
-    when(repository.findById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.FAILED)));
+    when(repository.findSummaryById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.FAILED)));
 
     adminService.remove(manualId);
 
@@ -68,7 +68,7 @@ class HelpManualAdminServiceTest {
   @Test
   void removeDeletesALeftoverRetiredManual() {
     UUID manualId = UUID.randomUUID();
-    when(repository.findById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.RETIRED)));
+    when(repository.findSummaryById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.RETIRED)));
 
     adminService.remove(manualId);
 
@@ -78,7 +78,7 @@ class HelpManualAdminServiceTest {
   @Test
   void theActiveManualCannotBeRetiredBecauseUsersWouldBeLeftWithoutHelp() {
     UUID manualId = UUID.randomUUID();
-    when(repository.findById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.ACTIVE)));
+    when(repository.findSummaryById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.ACTIVE)));
 
     assertThatThrownBy(() -> adminService.remove(manualId))
         .isInstanceOf(HelpManualConflictException.class)
@@ -89,7 +89,7 @@ class HelpManualAdminServiceTest {
   @Test
   void aManualBeingIndexedCannotBeDeleted() {
     UUID manualId = UUID.randomUUID();
-    when(repository.findById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.INDEXING)));
+    when(repository.findSummaryById(manualId)).thenReturn(Optional.of(manualWith(manualId, HelpManualStatus.INDEXING)));
 
     assertThatThrownBy(() -> adminService.remove(manualId))
         .isInstanceOf(HelpManualConflictException.class)

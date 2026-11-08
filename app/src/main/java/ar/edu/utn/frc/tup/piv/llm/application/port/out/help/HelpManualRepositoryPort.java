@@ -30,6 +30,14 @@ public interface HelpManualRepositoryPort {
   Optional<HelpManual> findById(UUID id);
 
   /**
+   * Busca un manual por identificador, sin su PDF.
+   *
+   * @param id identificador único
+   * @return manual sin sus bytes, si existe
+   */
+  Optional<HelpManual> findSummaryById(UUID id);
+
+  /**
    * Obtiene la siguiente versión para audiencia y organización.
    *
    * @param audience audiencia

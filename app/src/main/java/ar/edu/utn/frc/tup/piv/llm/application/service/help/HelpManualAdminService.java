@@ -45,7 +45,7 @@ public class HelpManualAdminService {
    * @throws HelpManualConflictException si está activo o indexándose
    */
   public void remove(UUID manualId) {
-    HelpManual manual = manualRepository.findById(manualId)
+    HelpManual manual = manualRepository.findSummaryById(manualId)
         .orElseThrow(() -> new HelpManualNotFoundException(manualId));
     if (manual.status() == HelpManualStatus.ACTIVE) {
       throw new HelpManualConflictException(

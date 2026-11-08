@@ -101,6 +101,20 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
     }
   }
 
+  /** Busca un manual por id sin traer el PDF.
+   * @param id identificador único
+   * @return manual sin bytes si existe
+   */
+  @Override
+  public Optional<HelpManual> findSummaryById(UUID id) {
+    try {
+      return Optional.ofNullable(
+          jdbc.queryForObject(LIST_COLUMNS + " FROM llm.help_manuals WHERE id = ?", rowMapper, id));
+    } catch (EmptyResultDataAccessException e) {
+      return Optional.empty();
+    }
+  }
+
   /** Obtiene la siguiente versión correlativa.
    * @param audiencia audiencia
    * @param organizationId organización o null para plataforma

@@ -90,7 +90,7 @@ anterior:
 10. **Migración:** corre sobre base vacía (test de migración). No hay backfill, no hay
     `UPDATE ... SET organization_id`, no hay literal de organización ni de TUP. No se agrega
     seed de desarrollo, así que no aplica `dev_organization_id`.
-11. **Numeración:** la última migración vigente en `develop` es V214; la de este feature es **V215** (era V211, renumerada al traer `develop`). Como aún no
+11. **Numeración:** la última migración vigente en `develop` es V214 y #440 (que mergea antes) ocupa V215–V217; la de este feature es **V218** (era V211, renumerada al traer `develop`). Como aún no
     existe en `develop`, si cambia durante el PR se edita en el sitio (no se apilan migraciones).
 
 ## 5. Ajustes que impone la skill de permisos
@@ -199,7 +199,7 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
 ## 6. Modelo de datos propuesto (texto para revisión, NO ejecutado)
 
 ```sql
--- V215 (propuesta; ver §4.11). Esquema llm. Sin DEFAULT de organización, sin backfill, sin literales.
+-- V218 (propuesta; ver §4.11). Esquema llm. Sin DEFAULT de organización, sin backfill, sin literales.
 
 CREATE TABLE llm.help_manuals (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -274,7 +274,7 @@ Notas de diseño:
 - **Tablas separadas de `rag_documents`:** ese esquema exige `course_cohort_id NOT NULL`. Reutilizarlo obligaría a inventar una cohorte falsa (prohibido por AGENTS.md §3.2) y arriesgaría mezclar manuales con material de cursado.
 - **Mensajes heredan la organización de la sesión** (`requireViaParent`); se deja constancia de la decisión.
 - **Sin nueva función de modelo:** solo se usa la función `embedding` (vectores); no se usa `tutor` ni ninguna función generativa (decisión 16). No se toca el `CHECK` de `function_model_config`.
-- **Estructura del manual en `help_manual_chunks`** (agregada el 2026-11-07, V215 editada en el lugar porque aún no está en `develop`): `group_number`, `group_title`, `feature_number` (ej. `12.2`), `feature_title` y `block_type` (`LOGICA`, `UBICACION`, `PROCEDIMIENTO`, `RESULTADO`, `ERRORES`), más el índice `(manual_id, feature_number)`. `help_chat_sessions` suma `last_feature_number`. La numeración es **propia de cada manual**; la clave de una funcionalidad es `(manual_id, feature_number)`.
+- **Estructura del manual en `help_manual_chunks`** (agregada el 2026-11-07, V218 editada en el lugar porque aún no está en `develop`): `group_number`, `group_title`, `feature_number` (ej. `12.2`), `feature_title` y `block_type` (`LOGICA`, `UBICACION`, `PROCEDIMIENTO`, `RESULTADO`, `ERRORES`), más el índice `(manual_id, feature_number)`. `help_chat_sessions` suma `last_feature_number`. La numeración es **propia de cada manual**; la clave de una funcionalidad es `(manual_id, feature_number)`.
 - Tamaño máximo de PDF y de chunks: se parametriza con propiedades, con tope por defecto conservador (a definir en implementación).
 
 ## 7. API (cambia el contrato OpenAPI: requiere confirmación, AGENTS.md §3 "Consultar primero")
@@ -292,7 +292,7 @@ propagan `traceparent` y `X-Request-Id`.
 
 Errores esperables: 400 (mensaje vacío o demasiado largo, PDF inválido, audiencia desconocida),
 403 (sin permiso o rol no reconocido), 404 (sesión inexistente, ajena o de otra organización),
-409 (indexación en curso del mismo rol, o intento de retirar el manual activo), 413 (PDF demasiado grande, 50 MB), 5xx controlado (proveedor LLM caído). Sin stacktraces ni datos sensibles.
+409 (indexación en curso del mismo rol, o intento de retirar el manual activo), 413 (PDF demasiado grande, 25 MB), 5xx controlado (proveedor LLM caído). Sin stacktraces ni datos sensibles.
 
 ### 7.1 Definición de interfaces en Frontend (`2026-PIV-TPI-FE`) — Opción A
 
@@ -316,7 +316,7 @@ Se adopta exclusivamente la **Opción A** para las interfaces de usuario en el f
 Los manuales reales tienen 200 páginas o más (más de 1.000 bloques a vectorizar), así que la carga no espera
 la indexación: un pedido síncrono superaría el timeout del Gateway.
 
-1. **Pedido (síncrono, rápido):** validar permiso, identidad, audiencia, firma `%PDF` y tamaño (**50 MB**,
+1. **Pedido (síncrono, rápido):** validar permiso, identidad, audiencia, firma `%PDF` y tamaño (**25 MB**,
    `llm.help.manuals.max-file-size-bytes`). Si el rol ya tiene un manual en `INDEXING` → **409**. Se borra el
    intento `FAILED` anterior del rol, se crea la fila `INDEXING` con `version = max + 1` y se responde **202**.
 2. **En segundo plano** (un hilo dedicado, de a un manual por vez):
@@ -424,7 +424,7 @@ se muestran como línea propia y la numeración de los pasos **reinicia** despu�
 un paso** (línea que termina en «:» seguida de ítems que terminan en «;» y un último ítem con «.») se muestra como
 viñetas sin numerar. Los pasos se numeran en orden aunque el PDF haya perdido la numeración.
 
-Errores del pedido de carga: 400 (PDF vacío, sin firma `%PDF` o audiencia desconocida), **413** (supera 50 MB),
+Errores del pedido de carga: 400 (PDF vacío, sin firma `%PDF` o audiencia desconocida), **413** (supera 25 MB),
 **409** (el rol ya tiene una indexación en curso o compite por la versión). Los errores de contenido (PDF sin texto,
 sin estructura o con una funcionalidad repetida) ya no son un código HTTP: la carga se acepta y el manual termina en
 `FAILED` con su `failure_reason`. La carga exige la identidad del usuario (`X-User-Id`): sin ella se rechaza en vez
@@ -446,7 +446,7 @@ de registrar un autor inventado.
 | Día | Entrega |
 |---|---|
 | 0 | Aprobación del SDD, del SQL, del contrato y de §12. Registro de permisos en compose (PR de plataforma). |
-| 1 | Migración V215, dominio, repositorios JDBC, carga/versionado e indexación. |
+| 1 | Migración V218, dominio, repositorios JDBC, carga/versionado e indexación. |
 | 2 | Búsqueda filtrada, chat multi-turno, rechazo fuera de tema, job de vencimiento. |
 | 3 | Permisos, ProblemDetail, tests (éxito, 400, 403, 404, 5xx), matriz de permisos, cobertura ≥90%. |
 | 4 | Margen y gate completo (`git diff --check`, `clean compile`, `verify`, `jacoco:report`), contrato OpenAPI. |
@@ -479,7 +479,7 @@ controlamos: el PR de permisos en `tpi-system-compose` y el redeploy de Users de
 | D4 | TTL de inactividad (30 min) y cantidad de turnos de historial. | 30 min, últimos 6 turnos; configurables. |
 | D5 | ¿Función de modelo propia `help` o reutilizar `tutor`/`embedding`? | Reutilizar (sin tocar `function_model_config`). |
 | D6 | Limitación de tasa del chat. | Reusar el mecanismo común si existe; si no, límite simple por usuario. |
-| D7 | Tamaño máximo del PDF y de cada manual. | **50 MB** (manuales de 200+ páginas); configurable en `llm.help.manuals.max-file-size-bytes`. Ajustar con el peso real de los PDFs. |
+| D7 | Tamaño máximo del PDF y de cada manual. | **25 MB** (manuales de 200+ páginas); configurable en `llm.help.manuals.max-file-size-bytes`. Ajustar con el peso real de los PDFs. |
 | D8 | Cambio de contrato OpenAPI (nueva sección `help`, versión menor, solo agrega rutas). | Lo aprueba el usuario (AGENTS.md §3, «Consultar primero»). El contrato es de Tema 07, así que no requiere permiso de otro equipo; sí hay que **avisar** al equipo del frontend Angular (consume la API) y a quien mantiene el Gateway/compose (matriz de rutas y permisos). |
 
 ## 13. Riesgos
@@ -664,7 +664,7 @@ desarrolladas por el equipo de Tema 07 en el repositorio frontend compartido.
 > - En `FAILED` mostrar `failure_reason` (explica qué estructura falta o qué funcionalidad se repite). El manual
 >   anterior **sigue activo**; el intento fallido se borra con la próxima subida o con el botón "Descartar"
 >   (`DELETE`, solo para `FAILED`).
-> - Errores del pedido: `400` (no es un PDF), `413` (más de **50 MB**), `409` (ese rol ya tiene una indexación en
+> - Errores del pedido: `400` (no es un PDF), `413` (más de **25 MB**), `409` (ese rol ya tiene una indexación en
 >   curso: deshabilitar "Subir" mientras haya una fila `INDEXING` de la misma audiencia).
 >
 > **2. No hay versiones anteriores ni "reactivar".** Subir un PDF **reemplaza** al actual cuando termina de

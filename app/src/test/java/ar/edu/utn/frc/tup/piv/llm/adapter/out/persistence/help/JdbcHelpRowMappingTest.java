@@ -323,4 +323,33 @@ class JdbcHelpRowMappingTest {
     assertThat(repo.findActive(HelpAudience.ADMIN, null)).isEmpty();
     assertThat(repo.findActive(HelpAudience.ADMIN, UUID.randomUUID())).isEmpty();
   }
+
+  @Test
+  void findSummaryByIdReadsTheRowWithoutThePdfAndIsEmptyWhenMissing() throws SQLException {
+    var repo = new JdbcHelpManualRepository(jdbcReturning(manualRow(java.sql.Timestamp.from(NOW), java.sql.Timestamp.from(NOW))));
+
+    assertThat(repo.findSummaryById(UUID.randomUUID())).isPresent();
+
+    JdbcTemplate empty = mock(JdbcTemplate.class);
+    when(empty.queryForObject(anyString(), any(RowMapper.class), any(Object[].class)))
+        .thenThrow(new org.springframework.dao.EmptyResultDataAccessException(1));
+    assertThat(new JdbcHelpManualRepository(empty).findSummaryById(UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  void findFeatureBlocksKeepsOnlyTheFirstManualWhenTwoShareTheFeatureNumber() {
+    JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    HelpSectionRef section = new HelpSectionRef(12, "Monitoreo", "12.2", "Umbrales", HelpBlockType.PROCEDIMIENTO);
+    UUID organizationManual = UUID.randomUUID();
+    UUID platformManual = UUID.randomUUID();
+    HelpManualChunk own = new HelpManualChunk(UUID.randomUUID(), organizationManual, 1, 0, "propio", section, null);
+    HelpManualChunk ownNext = new HelpManualChunk(UUID.randomUUID(), organizationManual, 1, 1, "propio 2", section, null);
+    HelpManualChunk global = new HelpManualChunk(UUID.randomUUID(), platformManual, 1, 0, "global", section, null);
+    when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(own, ownNext, global));
+
+    List<HelpManualChunk> blocks =
+        new JdbcHelpManualChunkRepository(jdbc).findFeatureBlocks(HelpAudience.ADMIN, UUID.randomUUID(), "12.2");
+
+    assertThat(blocks).containsExactly(own, ownNext);
+  }
 }

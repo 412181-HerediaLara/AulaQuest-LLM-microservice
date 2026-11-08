@@ -191,7 +191,7 @@ class HelpAdminManualChatTest {
     ingestion.submit(HelpManualPdfFixture.pdf(HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
         new HelpManualTarget(HelpAudience.ADMIN, HelpScope.PLATFORM, null), USER);
 
-    chat = new HelpChatService(new HelpChatSessions(new InMemorySessions(), new InMemoryMessages()), chunks, embeddings,
+    chat = new HelpChatService(new HelpChatSessions(new InMemorySessions(), new InMemoryMessages()), chunks, new HelpQuestionEmbedder(embeddings),
         new HelpQuestionAnalyzer(), new HelpAnswerComposer(),
         new HelpPendingResolver(chunks, new HelpConversationCues(), new HelpOptionPicker()));
     ReflectionTestUtils.setField(chat, "similarityThreshold", THRESHOLD);

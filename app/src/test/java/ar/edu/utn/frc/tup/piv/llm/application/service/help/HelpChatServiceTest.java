@@ -56,7 +56,7 @@ class HelpChatServiceTest {
     chunkRepository = mock(HelpManualChunkRepositoryPort.class);
     embeddingService = mock(EmbeddingInvocationService.class);
     chatService = new HelpChatService(new HelpChatSessions(sessionRepository, messageRepository), chunkRepository,
-        embeddingService, new HelpQuestionAnalyzer(), new HelpAnswerComposer(),
+        new HelpQuestionEmbedder(embeddingService), new HelpQuestionAnalyzer(), new HelpAnswerComposer(),
         new HelpPendingResolver(chunkRepository, new HelpConversationCues(), new HelpOptionPicker()));
     when(embeddingService.embed(any(), any(Duration.class)))
         .thenReturn(new EmbeddingResult(VECTOR, "fake", "fake-model"));
@@ -278,12 +278,20 @@ class HelpChatServiceTest {
   }
 
   @Test
-  void missingEmbeddingFallsBackToTheRefusal() {
+  void missingEmbeddingAnswersWithTheControlledMessage() {
     when(embeddingService.embed(any(), any(Duration.class))).thenReturn(null);
-    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), isNull(), anyInt())).thenReturn(List.of());
 
     assertThat(chatService.chat(null, "¿cómo creo un umbral?", caller).reply())
-        .isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+        .isEqualTo(HelpChatService.UNAVAILABLE_MESSAGE);
+    verify(chunkRepository, never()).searchTopK(any(), any(), any(), anyInt());
+  }
+
+  @Test
+  void failingEmbeddingAnswersWithTheControlledMessageInsteadOfAnError() {
+    when(embeddingService.embed(any(), any(Duration.class))).thenThrow(new IllegalStateException("timeout"));
+
+    assertThat(chatService.chat(null, "¿cómo creo un umbral?", caller).reply())
+        .isEqualTo(HelpChatService.UNAVAILABLE_MESSAGE);
   }
 
   @Test

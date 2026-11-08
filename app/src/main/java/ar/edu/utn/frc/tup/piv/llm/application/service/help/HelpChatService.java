@@ -1,14 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
-import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSearchResult;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -31,6 +28,10 @@ public class HelpChatService {
       "Eso no lo encuentro en el manual de ayuda. Puedo ayudarte con el uso de la plataforma: contame qué"
           + " querés hacer, o pedime «qué puedo hacer» para ver los temas disponibles.";
 
+  /** Mensaje cuando el modelo de embeddings falla o expira. */
+  public static final String UNAVAILABLE_MESSAGE =
+      "Ahora no puedo buscar en el manual de ayuda. Probá de nuevo en unos instantes.";
+
   /** Longitud máxima de mensaje. */
   private static final int MAX_MESSAGE_LENGTH = 2000;
 
@@ -39,9 +40,6 @@ public class HelpChatService {
 
   /** Cantidad de bloques que se piden a la búsqueda vectorial. */
   private static final int DEFAULT_TOP_K = 10;
-
-  /** Timeout embeddings default ms. */
-  private static final long DEFAULT_EMBEDDING_TIMEOUT_MS = 8000L;
 
   /** Diferencia de similitud bajo la cual hay ambigüedad. */
   private static final double AMBIGUITY_MARGIN = 0.03;
@@ -70,8 +68,8 @@ public class HelpChatService {
   /** Repositorio de fragmentos. */
   private final HelpManualChunkRepositoryPort chunkRepository;
 
-  /** Servicio de embeddings. */
-  private final EmbeddingInvocationService embeddingService;
+  /** Embedding de la pregunta. */
+  private final HelpQuestionEmbedder embedder;
 
   /** Analizador de la pregunta. */
   private final HelpQuestionAnalyzer analyzer;
@@ -94,10 +92,6 @@ public class HelpChatService {
   @Value("${llm.help.chat.top-k:10}")
   private int topK = DEFAULT_TOP_K;
 
-  /** Timeout embeddings. */
-  @Value("${llm.help.chat.embedding-timeout-ms:8000}")
-  private long embeddingTimeoutMs = DEFAULT_EMBEDDING_TIMEOUT_MS;
-
   // Respuesta, funcionalidad a recordar (null conserva la anterior),
   // opciones ofrecidas, resto pendiente de una respuesta larga y si es
   // un índice, que no se corta.
@@ -116,7 +110,7 @@ public class HelpChatService {
   /**
    * @param sessionsParam ciclo de vida de las sesiones
    * @param chunkRepositoryParam repositorio de fragmentos
-   * @param embeddingServiceParam servicio de embeddings
+   * @param embedderParam embedding de la pregunta
    * @param analyzerParam analizador de la pregunta
    * @param composerParam armador de respuestas
    * @param pendingResolverParam resuelve cortesía, «seguir» y opciones
@@ -124,13 +118,13 @@ public class HelpChatService {
   public HelpChatService(
       HelpChatSessions sessionsParam,
       HelpManualChunkRepositoryPort chunkRepositoryParam,
-      EmbeddingInvocationService embeddingServiceParam,
+      HelpQuestionEmbedder embedderParam,
       HelpQuestionAnalyzer analyzerParam,
       HelpAnswerComposer composerParam,
       HelpPendingResolver pendingResolverParam) {
     this.sessions = sessionsParam;
     this.chunkRepository = chunkRepositoryParam;
-    this.embeddingService = embeddingServiceParam;
+    this.embedder = embedderParam;
     this.analyzer = analyzerParam;
     this.composer = composerParam;
     this.pendingResolver = pendingResolverParam;
@@ -159,8 +153,8 @@ public class HelpChatService {
         ? sessions.open(caller, now) : sessions.load(sessionId, caller, now);
 
     Outcome outcome = paged(answer(clean, session));
-    sessions.saveTurn(session.id(), clean, outcome.reply());
-    sessions.record(session.id(), now, outcome.featureNumber(), outcome.options(), outcome.continuation());
+    sessions.recordTurn(session.id(), now, new HelpChatTurn(
+        clean, outcome.reply(), outcome.featureNumber(), outcome.options(), outcome.continuation()));
     return new HelpChatResult(session.id(), outcome.reply());
   }
 
@@ -212,13 +206,16 @@ public class HelpChatService {
         return stay.get();
       }
     }
-    HelpFeatureRanking ranking = HelpFeatureRanking.of(search(message, audience, org));
+    Optional<float[]> vector = embedder.embed(message);
+    if (vector.isEmpty()) {
+      return new Outcome(UNAVAILABLE_MESSAGE, null, session.pendingOptions(), session.pendingContinuation());
+    }
+    HelpFeatureRanking ranking = HelpFeatureRanking.of(chunkRepository.searchTopK(audience, org, vector.get(), topK));
     boolean relevant = ranking.isRelevant(similarityThreshold);
-    if (followUp && (!relevant || !ranking.beatsClearly(session.lastFeatureNumber(), FOLLOW_UP_SWITCH_MARGIN))) {
-      Optional<Outcome> stay = stay(message, question, session);
-      if (stay.isPresent()) {
-        return stay.get();
-      }
+    boolean keepsFeature = followUp && !(relevant && ranking.beatsClearly(session.lastFeatureNumber(), FOLLOW_UP_SWITCH_MARGIN));
+    Optional<Outcome> previous = keepsFeature ? stay(message, question, session) : Optional.empty();
+    if (previous.isPresent()) {
+      return previous.get();
     }
     return routed(message, question, ranking, relevant, session);
   }
@@ -282,12 +279,6 @@ public class HelpChatService {
     List<HelpManualChunk> previous = chunkRepository.findFeatureBlocks(
         session.audience(), session.organizationId(), session.lastFeatureNumber());
     return previous.isEmpty() ? Optional.empty() : Optional.of(featureOutcome(previous, question, message));
-  }
-
-  private List<HelpSearchResult> search(String message, HelpAudience audience, UUID org) {
-    EmbeddingResult embedding = embeddingService.embed(message, Duration.ofMillis(embeddingTimeoutMs));
-    float[] vector = embedding != null ? embedding.vector() : null;
-    return chunkRepository.searchTopK(audience, org, vector, topK);
   }
 
   private Outcome explorationOutcome(HelpSearchResult best, HelpAudience audience, UUID org) {

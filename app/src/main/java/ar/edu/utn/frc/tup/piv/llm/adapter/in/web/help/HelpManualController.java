@@ -61,7 +61,7 @@ public class HelpManualController {
    */
   @RequirePermission(
       value = "llm.help-manual.write",
-      legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE, LegacyRoles.ADMIN_ROLE})
+      legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   public ResponseEntity<HelpManualResponse> uploadManual(
       @RequestParam("file") MultipartFile file,
@@ -100,7 +100,7 @@ public class HelpManualController {
    */
   @RequirePermission(
       value = "llm.help-manual.read",
-      legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE, LegacyRoles.ADMIN_ROLE})
+      legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
   @GetMapping
   public ResponseEntity<List<HelpManualResponse>> listManuals(
       @RequestParam(value = "audience", required = false) String audienceParam,
@@ -125,7 +125,7 @@ public class HelpManualController {
    */
   @RequirePermission(
       value = "llm.help-manual.read",
-      legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE, LegacyRoles.ADMIN_ROLE})
+      legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
   @GetMapping(value = "/{id}/file", produces = MediaType.APPLICATION_PDF_VALUE)
   public ResponseEntity<byte[]> previewManual(@PathVariable UUID id) {
     GatewayUserSupport.requireHumanAccount();
@@ -146,7 +146,7 @@ public class HelpManualController {
    */
   @RequirePermission(
       value = "llm.help-manual.write",
-      legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE, LegacyRoles.ADMIN_ROLE})
+      legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
   @DeleteMapping("/{id}")
   public ResponseEntity<Void> retireManual(@PathVariable UUID id) {
     GatewayUserSupport.requireHumanAccount();

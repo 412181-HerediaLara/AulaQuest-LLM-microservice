@@ -2532,7 +2532,7 @@ paths:
         funcionalidad repetida, embeddings), queda en `FAILED` con `failure_reason`, el manual
         actual sigue activo y el intento fallido se borra con la próxima subida. Se consulta el
         avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
-        Tamaño máximo 50 MB. `409` si ese rol ya tiene una indexación en curso.
+        Tamaño máximo 25 MB (`413` si lo supera). La falta de estructura o una funcionalidad repetida no responden `422`: la ingesta es asíncrona y el manual queda en `FAILED`. `409` si ese rol ya tiene una indexación en curso.
         Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
       operationId: uploadHelpManual
       security: [{gatewayUser: []}]

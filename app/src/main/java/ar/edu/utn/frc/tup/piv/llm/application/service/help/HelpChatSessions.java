@@ -12,6 +12,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Ciclo de vida de las sesiones del chat: abrir, cargar, renovar, cerrar.
@@ -55,6 +56,18 @@ public class HelpChatSessions {
   void saveTurn(UUID sessionId, String userText, String reply) {
     messageRepository.save(HelpChatMessage.user(sessionId, userText));
     messageRepository.save(HelpChatMessage.assistant(sessionId, reply));
+  }
+
+  /**
+   * Guarda el turno y el estado de la sesión en una transacción.
+   * @param sessionId sesión
+   * @param now instante actual
+   * @param turn turno a guardar
+   */
+  @Transactional
+  void recordTurn(UUID sessionId, Instant now, HelpChatTurn turn) {
+    saveTurn(sessionId, turn.userText(), turn.reply());
+    record(sessionId, now, turn.featureNumber(), turn.options(), turn.continuation());
   }
 
   /**

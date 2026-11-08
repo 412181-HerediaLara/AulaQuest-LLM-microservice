@@ -1,4 +1,4 @@
--- V215: RAG de manuales de la plataforma (chatbot de ayuda)
+-- V218: RAG de manuales de la plataforma (chatbot de ayuda)
 -- Tablas para manuales de ayuda en PDF, fragmentos vectorizados y sesiones de chat multi-turno.
 
 CREATE TABLE llm.help_manuals (

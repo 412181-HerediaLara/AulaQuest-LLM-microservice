@@ -145,11 +145,15 @@ public class JdbcHelpManualChunkRepository implements HelpManualChunkRepositoryP
                c.group_number, c.group_title, c.feature_number, c.feature_title, c.block_type
         FROM llm.help_manual_chunks c
         JOIN llm.help_manuals m ON m.id = c.manual_id
-        """ + ACTIVE_SCOPE + " AND c.feature_number = ? ORDER BY c.chunk_index";
-    return jdbc.query(sql, (rs, rowNum) -> new HelpManualChunk(
+        """ + ACTIVE_SCOPE + " AND c.feature_number = ?"
+        + " ORDER BY (m.organization_id IS NULL), c.manual_id, c.chunk_index";
+    List<HelpManualChunk> rows = jdbc.query(sql, (rs, rowNum) -> new HelpManualChunk(
         rs.getObject("id", UUID.class), rs.getObject("manual_id", UUID.class), rs.getInt("page_number"),
         rs.getInt("chunk_index"), rs.getString("content"), sectionMapper.mapRow(rs, rowNum), null),
         audiencia.name(), organizationId, featureNumber);
+    // Una funcionalidad pertenece a un solo manual.
+    return rows.isEmpty() ? rows : rows.stream()
+        .filter(chunk -> chunk.manualId().equals(rows.get(0).manualId())).toList();
   }
 
   /** Funcionalidades del manual activo.

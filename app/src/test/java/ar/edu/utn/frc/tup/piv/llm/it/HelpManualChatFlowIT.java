@@ -198,7 +198,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
 
   @Test
   void oversizedPdfIsRejectedWith413AndNothingIsStored() throws Exception {
-    byte[] huge = new byte[50 * 1024 * 1024 + 1];
+    byte[] huge = new byte[25 * 1024 * 1024 + 1];
     System.arraycopy("%PDF-1.4".getBytes(), 0, huge, 0, 8);
 
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
@@ -206,7 +206,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
                 .file(new MockMultipartFile("file", "enorme.pdf", "application/pdf", huge))
                 .param("audience", "STUDENT")))
         .andExpect(status().isPayloadTooLarge())
-        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("50 MB")));
+        .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("25 MB")));
 
     assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals", Integer.class)).isZero();
   }
