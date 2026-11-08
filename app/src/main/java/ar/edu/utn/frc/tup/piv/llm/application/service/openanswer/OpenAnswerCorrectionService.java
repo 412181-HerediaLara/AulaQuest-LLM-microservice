@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LanguageDetector;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LightStemmer;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermAnalyzer;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermLanguage;
@@ -26,6 +27,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
@@ -55,8 +57,8 @@ public class OpenAnswerCorrectionService {
   /** Versión de las reglas anteriores, si se vuelve a ellas. */
   static final String LEGACY_CORRECTOR_VERSION = "open-answer-no-ai-v1";
 
-  /** Versión con el idioma detectado (registro 2026-11-07): las reglas de
-   * v2 con las palabras vacías del idioma de cada texto. */
+  /** Versión con el idioma detectado (registros 2026-11-07): las reglas de
+   * v2 con las palabras vacías del idioma de cada texto y su raíz. */
   static final String LANGUAGE_CORRECTOR_VERSION = "open-answer-no-ai-v3";
 
   /** Versión del camino con IA: evaluación con la rúbrica del docente
@@ -73,8 +75,8 @@ public class OpenAnswerCorrectionService {
   /** El pedido no trae usuario: la clave es única por servicio que llama. */
   static final UUID NO_DELEGATED_USER = new UUID(0L, 0L);
 
-  /** Raíz de cada término: sin stemming hasta medir uno con el acervo. */
-  private static final TermStemmer STEMMER = TermStemmer.IDENTITY;
+  /** Raíz de cada término con la detección encendida: el stemmer propio (paso 3). */
+  private static final TermStemmer STEMMER = LightStemmer.INSTANCE;
 
   /** Detector de instrucciones dirigidas a un modelo en la respuesta. */
   private static final UntrustedTextScreen TEXT_SCREEN = new UntrustedTextScreen();
@@ -210,8 +212,10 @@ public class OpenAnswerCorrectionService {
     }
     List<String> keyTerms = KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
         valid.questionStatement(), rules, questionTerms);
+    // Se compara por raíz, pero el docente ve las palabras del material.
     CorrectionVerdict verdict = CoverageCorrector.correct(
-        valid.studentAnswer(), keyTerms, valid.tolerance(), answerTerms);
+        valid.studentAnswer(), keyTerms, valid.tolerance(), answerTerms)
+        .withTermsAs(questionTerms.surfaceForms(referenceTexts(valid, reference)));
     boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent()
         || TEXT_SCREEN.hasInstructionEvasion(valid.studentAnswer());
     AiCorrectionRefiner.AiRefinement withAi = aiRequested
@@ -231,6 +235,17 @@ public class OpenAnswerCorrectionService {
         correctorVersion(rules, detectLanguage), withAi.outcome(), null);
   }
 
+  // De dónde salen los términos clave: la respuesta modelo
+  // y después el material.
+  private static List<String> referenceTexts(ValidCorrection valid, ReferenceMaterial reference) {
+    List<String> texts = new ArrayList<>();
+    if (valid.referenceAnswer() != null) {
+      texts.add(valid.referenceAnswer());
+    }
+    texts.addAll(reference.fragments());
+    return texts;
+  }
+
   // El material nunca aporta más con respuesta modelo que sin ella.
   private KeyTermsRules keyTermsRules() {
     int max = properties.maxFragmentTerms();
@@ -240,7 +255,7 @@ public class OpenAnswerCorrectionService {
 
   // v1, v2 y v3 solo con sus valores; otra combinación lleva los suyos en la
   // versión, para no mezclar reglas distintas al auditar por versión. v3 es
-  // v2 con el idioma detectado.
+  // v2 con el idioma detectado y el stemmer.
   private static String correctorVersion(KeyTermsRules rules, boolean detect) {
     if (!detect && rules.equals(
         KeyTermsRules.legacy(rules.maxFragmentTerms(), rules.statementTermsFirst()))) {
