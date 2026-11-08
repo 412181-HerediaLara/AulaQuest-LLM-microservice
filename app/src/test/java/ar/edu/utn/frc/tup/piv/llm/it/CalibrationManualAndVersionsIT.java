@@ -49,6 +49,8 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
             + " values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
         credentialId, "manual-versions-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
     jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    // The default model is the evaluator in use before the calibration target: park any left by another IT.
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE' where evaluator_state='ACTIVE'");
     jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
             + " model_version, capabilities, evaluator_state, calibration_target) values (?, ?, 'fake', '1', ?,"
             + " 'provider-managed', cast(? as jsonb), 'CANDIDATE', true)",
@@ -255,7 +257,7 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theNextVersionDoesNotInheritTheApprovedPrompt() throws Exception {
+  void theNextVersionInheritsTheTeacherPromptButNotTheApprovedDetailedOne() throws Exception {
     UUID course = UUID.randomUUID();
     ObjectNode withPrompt = (ObjectNode) BundleFixtures.MAPPER.readTree(manual("Con prompt", null,
         BundleFixtures.bundle(3)));
@@ -267,8 +269,13 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
 
     var next = body(confirm(course, changed(null, base)).andExpect(status().isCreated()));
 
+    // Hereda el prompt del docente; el detallado aprobado describe la versión anterior y se aprueba de nuevo.
+    UUID nextId = UUID.fromString(next.path("rubric_version_id").asText());
+    assertThat(jdbc.queryForObject("select user_prompt from llm.rubric_version_v2 where id = ?", String.class,
+        nextId)).isEqualTo(jdbc.queryForObject("select user_prompt from llm.rubric_version_v2 where id = ?",
+            String.class, base));
     assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
-        UUID.fromString(next.path("rubric_version_id").asText()))).isNull();
+        nextId)).isNull();
   }
 
   @Test

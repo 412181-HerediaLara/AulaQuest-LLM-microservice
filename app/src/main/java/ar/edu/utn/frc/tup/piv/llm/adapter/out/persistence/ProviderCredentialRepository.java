@@ -344,6 +344,54 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             .findFirst());
   }
 
+  /** El evaluador en uso, solo si se puede calibrar: un candidato vigente de
+   * la organización. El de {@code function_model_config} sin lugar de
+   * candidato (p. ej. el sembrado de prueba) no sirve de modelo por defecto.
+   * @return el evaluador en uso calibrable, si hay */
+  public Optional<Deployment> activeCandidate() {
+    return activeCandidate(null);
+  }
+
+  /** Como {@link #activeCandidate()}; sin organización en el contexto (worker)
+   * toma la del curso, para no elegir el evaluador de otra organización.
+   * @param courseId curso del que se toma la organización, o null
+   * @return el evaluador en uso calibrable, si hay */
+  public Optional<Deployment> activeCandidate(UUID courseId) {
+    // El ACTIVE de otra organización no tapa el de esta;
+    // sin organización, toda la plataforma.
+    UUID organization = organizations.optionalOrganizationFilter().orElseGet(() -> organizationOf(courseId));
+    String ofOrganization = organization == null
+        ? " where d.candidate_slot is not null and d.candidate_archived_at is null"
+        : " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
+            + " where d.candidate_slot is not null and d.candidate_archived_at is null"
+            + " and coalesce(c.organization_id,o.organization_id)=?";
+    return deploymentsOf(
+            deploymentSql() + ofOrganization + " and d.evaluator_state='ACTIVE' order by d.candidate_slot",
+            organization)
+        .stream()
+        .findFirst()
+        .or(() -> deploymentsOf(
+                deploymentSql() + " join llm.function_model_config f on f.model_deployment_id=d.id"
+                    + ofOrganization + " and f.function='evaluator' and f.enabled order by d.candidate_slot",
+                organization)
+            .stream()
+            .findFirst());
+  }
+
+  private UUID organizationOf(UUID courseId) {
+    if (courseId == null) {
+      return null;
+    }
+    return jdbc.queryForList("select organization_id from llm.course_organizations where course_id = ?",
+        UUID.class, courseId).stream().findFirst().orElse(null);
+  }
+
+  private List<Deployment> deploymentsOf(String sql, UUID organization) {
+    return organization == null
+        ? jdbc.query(sql, (rs, row) -> deploymentRow(rs))
+        : jdbc.query(sql, (rs, row) -> deploymentRow(rs), organization);
+  }
+
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
    * @return el modelo objetivo, si hay alguno. */
   public Optional<Deployment> calibrationTarget() {

@@ -157,15 +157,83 @@ class InstitutionalCalibrationControllerTest {
             actor))
         .thenReturn(run);
 
-    var res = controller.create(key);
+    var res = controller.create(key, null);
     assertThat(res.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     assertThat(res.getBody().id()).isEqualTo(run.id());
   }
 
   @Test
+  void createUsesTheChosenCandidateWithoutTouchingTheGlobalTarget() {
+    var p =
+        new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
+    when(runs.profile()).thenReturn(Optional.of(p));
+    var chosen =
+        new ProviderCredentialRepository.Deployment(
+        new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-5"),
+        new ProviderCredentialRepository.DeploymentStatus("ACTIVE", Instant.now(), 2, Instant.now(), java.util.Map.of()));
+    when(deployments.deployments()).thenReturn(List.of(chosen));
+    var run = platformRun(chosen.id());
+    UUID key = UUID.randomUUID();
+    when(runs.createPlatform(
+            new CalibrationRunRepository.CalibrationTarget(p.rubricVersionId(), p.goldenSetVersionId(), chosen.id()),
+            key,
+            actor))
+        .thenReturn(run);
+
+    var res = controller.create(key, new InstitutionalCalibrationController.RunRequest(chosen.id()));
+
+    assertThat(res.getBody().id()).isEqualTo(run.id());
+    verify(deployments, org.mockito.Mockito.never()).calibrationTarget();
+    verify(deployments, org.mockito.Mockito.never()).selectForCalibration(any());
+  }
+
+  @Test
+  void createRejectsAModelThatIsNotACandidate() {
+    var p =
+        new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
+    when(runs.profile()).thenReturn(Optional.of(p));
+    when(deployments.deployments()).thenReturn(List.of());
+
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID(),
+            new InstitutionalCalibrationController.RunRequest(UUID.randomUUID())))
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.getMessage())
+            .isEqualTo("El modelo elegido no es un candidato de calibración"));
+    verify(runs, org.mockito.Mockito.never()).createPlatform(any(), any(), any());
+  }
+
+  @Test
+  void aRepeatedKeyWithAnotherChosenModelIsRejected() {
+    var p =
+        new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
+    when(runs.profile()).thenReturn(Optional.of(p));
+    var chosen =
+        new ProviderCredentialRepository.Deployment(
+        new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-5"),
+        new ProviderCredentialRepository.DeploymentStatus("ACTIVE", Instant.now(), 2, Instant.now(), java.util.Map.of()));
+    when(deployments.deployments()).thenReturn(List.of(chosen));
+    UUID key = UUID.randomUUID();
+    // La clave ya dejó una corrida con otro modelo: el repositorio la devuelve.
+    when(runs.createPlatform(any(), any(), any())).thenReturn(platformRun(UUID.randomUUID()));
+    var request = new InstitutionalCalibrationController.RunRequest(chosen.id());
+
+    assertThatThrownBy(() -> controller.create(key, request))
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code())
+            .isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED"));
+  }
+
+  private static CalibrationRunRepository.Run platformRun(UUID model) {
+    return new CalibrationRunRepository.Run(
+        new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), null, "PLATFORM"),
+        new CalibrationRunRepository.RunProgress("QUEUED", 0),
+        new CalibrationRunRepository.RunTargets(UUID.randomUUID(), UUID.randomUUID(), model),
+        new CalibrationRunRepository.RunMetrics(null, null),
+        new CalibrationRunRepository.RunAudit("MANUAL", Instant.now(), null, null, null, null));
+  }
+
+  @Test
   void createFailsWithoutProfile() {
     when(runs.profile()).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID(), null))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
             .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
         .hasMessage("Configure el perfil institucional antes de calibrar");
@@ -177,7 +245,7 @@ class InstitutionalCalibrationControllerTest {
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
     when(runs.profile()).thenReturn(Optional.of(p));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> controller.create(UUID.randomUUID()))
+    assertThatThrownBy(() -> controller.create(UUID.randomUUID(), null))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
             .isEqualTo("LLM_CALIBRATION_TARGET_NOT_SELECTED:409"))
         .hasMessage("Seleccione un modelo candidato para calibrar");
