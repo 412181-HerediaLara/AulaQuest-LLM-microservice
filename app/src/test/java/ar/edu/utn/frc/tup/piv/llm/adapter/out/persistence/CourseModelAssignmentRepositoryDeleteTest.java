@@ -8,13 +8,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class CourseModelAssignmentRepositoryDeleteTest {
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
-  private final CourseModelAssignmentRepository repository = new CourseModelAssignmentRepository(jdbc);
+  private final CourseModelAssignmentRepository repository = new CourseModelAssignmentRepository(jdbc, new OrganizationScopeContext());
   private final UUID course = UUID.randomUUID();
 
   @Test
