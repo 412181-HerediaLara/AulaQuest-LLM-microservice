@@ -17,9 +17,9 @@ public final class CalibrationModelDefault {
    * @return el modelo por defecto, si hay alguno */
   public static Optional<DeploymentTarget> of(CalibrationDraftRunPort runs, UUID courseId) {
     if (courseId == null) {
-      return runs.calibrationTarget().or(runs::activeEvaluator);
+      return runs.calibrationTarget().or(() -> runs.activeEvaluator(null));
     }
     // Sin el evaluador en uso (instalación nueva) queda el candidato.
-    return runs.courseEvaluator(courseId).or(runs::activeEvaluator).or(runs::calibrationTarget);
+    return runs.courseEvaluator(courseId).or(() -> runs.activeEvaluator(courseId)).or(runs::calibrationTarget);
   }
 }

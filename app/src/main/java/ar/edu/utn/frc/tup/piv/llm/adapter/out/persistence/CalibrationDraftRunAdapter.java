@@ -50,8 +50,8 @@ public final class CalibrationDraftRunAdapter implements CalibrationDraftRunPort
   }
 
   @Override
-  public Optional<DeploymentTarget> activeEvaluator() {
-    return deployments.activeCandidate().map(deployment -> new DeploymentTarget(deployment.id()));
+  public Optional<DeploymentTarget> activeEvaluator(UUID courseId) {
+    return deployments.activeCandidate(courseId).map(deployment -> new DeploymentTarget(deployment.id()));
   }
 
   @Override

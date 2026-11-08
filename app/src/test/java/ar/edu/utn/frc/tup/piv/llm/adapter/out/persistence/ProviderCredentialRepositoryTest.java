@@ -116,6 +116,25 @@ class ProviderCredentialRepositoryTest {
   }
 
   @Test
+  void aWorkerResolvesTheEvaluatorInUseInTheOrganizationOfTheCourse() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), new OrganizationScopeContext());
+    var course = UUID.randomUUID();
+    var organization = UUID.randomUUID();
+    var inUse = new ProviderCredentialRepository.Deployment(
+        new ProviderCredentialRepository.DeploymentIdentity(
+            UUID.randomUUID(), UUID.randomUUID(), "fake", "fake", "fake-evaluator"),
+        new ProviderCredentialRepository.DeploymentStatus(
+            "ACTIVE", Instant.now(), 1, Instant.now(), java.util.Map.of()));
+    when(jdbc.queryForList(contains("course_organizations"), eq(UUID.class), eq(course)))
+        .thenReturn(java.util.List.of(organization));
+    when(jdbc.query(contains("evaluator_state='ACTIVE'"), any(RowMapper.class), eq(organization)))
+        .thenReturn(java.util.List.of(inUse));
+
+    assertThat(repository.activeCandidate(course)).contains(inUse);
+  }
+
+  @Test
   void createPersistsAndLoadsBackTheCredential() {
     var jdbc = mock(JdbcTemplate.class);
     var scope = new OrganizationScopeContext();

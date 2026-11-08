@@ -25,12 +25,12 @@ class CalibrationModelDefaultTest {
     when(runs.courseEvaluator(course)).thenReturn(Optional.of(own));
 
     assertThat(CalibrationModelDefault.of(runs, course)).contains(own);
-    verify(runs, never()).activeEvaluator();
+    verify(runs, never()).activeEvaluator(any());
   }
 
   @Test
   void aCourseWithoutItsOwnUsesTheEvaluatorInUseNotTheCandidate() {
-    when(runs.activeEvaluator()).thenReturn(Optional.of(inUse));
+    when(runs.activeEvaluator(course)).thenReturn(Optional.of(inUse));
     when(runs.calibrationTarget()).thenReturn(Optional.of(candidate));
 
     assertThat(CalibrationModelDefault.of(runs, course)).contains(inUse);
@@ -46,7 +46,7 @@ class CalibrationModelDefaultTest {
   @Test
   void thePlatformCalibratesTheCandidateAndOtherwiseTheEvaluatorInUse() {
     when(runs.calibrationTarget()).thenReturn(Optional.of(candidate));
-    when(runs.activeEvaluator()).thenReturn(Optional.of(inUse));
+    when(runs.activeEvaluator(null)).thenReturn(Optional.of(inUse));
     assertThat(CalibrationModelDefault.of(runs, null)).contains(candidate);
 
     when(runs.calibrationTarget()).thenReturn(Optional.empty());

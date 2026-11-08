@@ -349,9 +349,17 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * candidato (p. ej. el sembrado de prueba) no sirve de modelo por defecto.
    * @return el evaluador en uso calibrable, si hay */
   public Optional<Deployment> activeCandidate() {
+    return activeCandidate(null);
+  }
+
+  /** Como {@link #activeCandidate()}; sin organización en el contexto (worker)
+   * toma la del curso, para no elegir el evaluador de otra organización.
+   * @param courseId curso del que se toma la organización, o null
+   * @return el evaluador en uso calibrable, si hay */
+  public Optional<Deployment> activeCandidate(UUID courseId) {
     // Dentro de la organización del request: el ACTIVE de otra no debe tapar el de esta
     // ni ofrecerse como default. Sin organización (worker) rige toda la plataforma.
-    UUID organization = organizations.optionalOrganizationFilter().orElse(null);
+    UUID organization = organizations.optionalOrganizationFilter().orElseGet(() -> organizationOf(courseId));
     String ofOrganization = organization == null
         ? " where d.candidate_slot is not null and d.candidate_archived_at is null"
         : " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
@@ -368,6 +376,14 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
                 organization)
             .stream()
             .findFirst());
+  }
+
+  private UUID organizationOf(UUID courseId) {
+    if (courseId == null) {
+      return null;
+    }
+    return jdbc.queryForList("select organization_id from llm.course_organizations where course_id = ?",
+        UUID.class, courseId).stream().findFirst().orElse(null);
   }
 
   private List<Deployment> deploymentsOf(String sql, UUID organization) {
