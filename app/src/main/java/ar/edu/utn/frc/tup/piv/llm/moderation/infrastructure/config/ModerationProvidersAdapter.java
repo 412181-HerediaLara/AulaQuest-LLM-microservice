@@ -77,7 +77,7 @@ public class ModerationProvidersAdapter implements ModerationProvidersPort {
   }
 
   private List<ModerationClassifierPort> ordered() {
-    return source.ordered().stream()
+    return source.all().stream()
         .map(c -> gateway == null || !(c instanceof MeteredClassifier) ? c : gateway.batch(c))
         .toList();
   }

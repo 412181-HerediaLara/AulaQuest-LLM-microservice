@@ -33,11 +33,13 @@ public class ModerationQueueConfig {
   }
 
   /** @param router router de los reintentos de la cola (más tiempo por proveedor)
+   * @param rows organización del curso de cada trabajo
    * @return clasificadores que usa el worker de la cola */
   @Bean
   public Classifiers moderationWorkerClassifiers(
-      @Qualifier("moderationWorkerRouter") RoundRobinModerationRouter router) {
-    return new Classifiers(router);
+      @Qualifier("moderationWorkerRouter") RoundRobinModerationRouter router,
+      ar.edu.utn.frc.tup.piv.llm.application.service.RowOrganizationScope rows) {
+    return new Classifiers(router, rows);
   }
 
   /** @param queue cola de re-moderación

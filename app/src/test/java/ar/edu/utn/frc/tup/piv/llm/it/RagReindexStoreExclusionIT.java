@@ -46,8 +46,8 @@ class RagReindexStoreExclusionIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void setUp() {
-    cohortWithoutAi = UUID.randomUUID();
-    cohortWithAi = UUID.randomUUID();
+    cohortWithoutAi = UUID.randomUUID(); ownCourse(cohortWithoutAi);
+    cohortWithAi = UUID.randomUUID(); ownCourse(cohortWithAi);
   }
 
   @AfterEach

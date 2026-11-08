@@ -29,7 +29,8 @@ class GatewayBudgetPropertiesTest {
 
   @Test
   void aDeclaredLimitReplacesTheDefaultAndTheRestKeepTheirs() {
-    GatewayBudget budget = new GatewayBudget(properties(Map.of("social-moderation", limit(7, "3"))));
+    GatewayBudget budget = new GatewayBudget(properties(Map.of("social-moderation", limit(7, "3"))),
+        new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
 
     assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION).limit())
         .isEqualTo(new GatewayBudget.Limit(7, new BigDecimal("3")));
@@ -79,7 +80,8 @@ class GatewayBudgetPropertiesTest {
         .withInitializer(new ConfigDataApplicationContextInitializer())
         .withUserConfiguration(Props.class)
         .run(context -> {
-          GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class));
+          GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class),
+        new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
 
           assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION).limit().maxCalls()).isEqualTo(100_000);
           assertThat(budget.snapshot(ModelFunction.SOCIAL_MODERATION_QUEUE).limit().maxCalls()).isEqualTo(100_000);
@@ -94,7 +96,8 @@ class GatewayBudgetPropertiesTest {
         .withInitializer(new ConfigDataApplicationContextInitializer())
         .withUserConfiguration(Props.class)
         .run(context -> {
-          GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class));
+          GatewayBudget budget = new GatewayBudget(context.getBean(GatewayBudgetProperties.class),
+        new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
 
           var limit = budget.snapshot(ModelFunction.OPEN_ANSWER_GRADER).limit();
           assertThat(limit.maxCalls()).isEqualTo(6_000);

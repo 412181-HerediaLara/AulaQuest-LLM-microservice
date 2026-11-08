@@ -38,6 +38,7 @@ class RagSupportPolicyDefaultMigrationIT {
             DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
       postgres.start();
       Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001"))
           .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
           .schemas("llm")
           .defaultSchema("llm")

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringRequestStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RowOrganizationScope;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import java.security.SecureRandom;
@@ -42,18 +44,22 @@ public class PracticalChangeSetJobRunner {
   private final AuthoringJobProperties properties;
   /** Jitter source, injectable in tests. */
   private final RandomGenerator random;
+  /** Organization of each request while it runs. */
+  private final RowOrganizationScope rows;
 
   /**
    * @param storeParam request queue
    * @param producerParam ChangeSet producer
    * @param propertiesParam limits and retries
+   * @param rowsParam organization of each request
    */
   @Autowired
   public PracticalChangeSetJobRunner(
       AuthoringRequestStore storeParam,
       AuthoringChangeSetProducer producerParam,
-      AuthoringJobProperties propertiesParam) {
-    this(storeParam, producerParam, propertiesParam, new SecureRandom());
+      AuthoringJobProperties propertiesParam,
+      RowOrganizationScope rowsParam) {
+    this(storeParam, producerParam, propertiesParam, rowsParam, new SecureRandom());
   }
 
   // Package constructor for deterministic jitter tests.
@@ -61,11 +67,13 @@ public class PracticalChangeSetJobRunner {
       AuthoringRequestStore storeParam,
       AuthoringChangeSetProducer producerParam,
       AuthoringJobProperties propertiesParam,
+      RowOrganizationScope rowsParam,
       RandomGenerator randomParam) {
     this.store = storeParam;
     this.producer = producerParam;
     this.properties = propertiesParam;
     this.random = randomParam;
+    this.rows = rowsParam;
   }
 
   /**
@@ -79,8 +87,18 @@ public class PracticalChangeSetJobRunner {
             properties.getOperationTimeout().plusMinutes(1),
             properties.getMaxConcurrentJobsPerCohort(),
             properties.maxAttempts());
-    claimed.ifPresent(this::process);
+    claimed.ifPresent(this::processInItsOrganization);
     return claimed.isPresent();
+  }
+
+  // Runs on the scheduler thread: the model, key and budget belong to the
+  // course's organization. Without it the request fails instead of retrying.
+  private void processInItsOrganization(AuthoringRequest request) {
+    try {
+      rows.run(request.courseCohortId(), () -> process(request));
+    } catch (OrganizationScopeUnavailableException e) {
+      settled(request, store.fail(request.id(), request.attempts(), AUTHORING_FAILED, GENERIC_DETAIL));
+    }
   }
 
   private void process(AuthoringRequest request) {

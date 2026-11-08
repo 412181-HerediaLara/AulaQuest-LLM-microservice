@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiDailyUsage;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.math.BigDecimal;
@@ -8,14 +9,17 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Presupuesto diario por función de IA (EP-02, restricción "presupuesto y
- * cuotas por función y por período"). MOCK: límites hardcodeados y contadores
+ * cuotas por función y por período"), por organización (M7): agotar el de una
+ * no frena a otra. MOCK: límites hardcodeados y contadores
  * en memoria (se pierden al reiniciar); el paso real es persistirlos y
  * editarlos por admin. Alerta por LOG al 80 % y al agotarse. */
 @Component
@@ -71,40 +75,44 @@ public class GatewayBudget {
   private static final int AGENT_MAX_CALLS = 2000;
   /** Tope diario de costo (USD) del agente cuando usa su función propia. */
   private static final BigDecimal AGENT_MAX_COST_USD = BigDecimal.valueOf(5);
-  /** Plantilla clonada por función para su contador de llamadas en cero. */
-  private static final int[] EMPTY_CALL_COUNTER = new int[1];
   /** Fracción del tope de costo a partir de la cual se alerta. */
   private static final BigDecimal COST_ALERT_RATIO = new BigDecimal("0.8");
   /** Reloj usado para determinar el período (día UTC) vigente; inyectable para
    * tests. */
   private final Clock clock;
-  /** Límite configurado por función. */
+  /** Organización de la llamada: cada una tiene sus propios contadores (M7). */
+  private final OrganizationScopeContext organizations;
+  /** Límite configurado por función, el mismo para cada organización. */
   private final Map<ModelFunction, Limit> limits = new EnumMap<>(ModelFunction.class);
-  /** Llamadas consumidas en el período vigente, por función (arreglo de 1 celda
-   * mutable). */
-  private final Map<ModelFunction, int[]> calls = new EnumMap<>(ModelFunction.class);
-  /** Costo (USD) consumido en el período vigente, por función (arreglo de 1
-   * celda mutable). */
-  private final Map<ModelFunction, BigDecimal> cost = new EnumMap<>(ModelFunction.class);
+  /** Llamadas consumidas en el período vigente, por organización y función. */
+  private final Map<BudgetKey, Integer> calls = new HashMap<>();
+  /** Costo (USD) consumido en el período vigente, por organización y función. */
+  private final Map<BudgetKey, BigDecimal> cost = new HashMap<>();
   /** Día UTC del período de contadores vigente; se resetea en {@link
    * #rollover()}. */
   private LocalDate period;
 
   /** Crea el presupuesto con los límites por defecto y el reloj del sistema en
-   * UTC. */
+   * UTC, sin organización: todo cuenta en un mismo contador (fixtures). */
   public GatewayBudget() {
     this(Clock.systemUTC());
   }
 
-  /** @param properties límites configurados que pisan los de por defecto */
+  /** @param properties límites configurados que pisan los de por defecto
+   * @param organizationsParam organización de la llamada */
   @Autowired
-  public GatewayBudget(GatewayBudgetProperties properties) {
-    this(Clock.systemUTC());
+  public GatewayBudget(GatewayBudgetProperties properties, OrganizationScopeContext organizationsParam) {
+    this(Clock.systemUTC(), organizationsParam);
     properties.overrides().forEach(limits::put);
   }
 
   GatewayBudget(Clock clockParam) {
+    this(clockParam, new OrganizationScopeContext());
+  }
+
+  GatewayBudget(Clock clockParam, OrganizationScopeContext organizationsParam) {
     this.clock = clockParam;
+    this.organizations = organizationsParam;
     this.period = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     limits.put(ModelFunction.TUTOR, new Limit(TUTOR_MAX_CALLS, TUTOR_MAX_COST_USD));
     limits.put(ModelFunction.EVALUATOR, new Limit(EVALUATOR_MAX_CALLS, EVALUATOR_MAX_COST_USD));
@@ -128,10 +136,6 @@ public class GatewayBudget {
         ModelFunction.PRACTICAL_GRADER,
         new Limit(PRACTICAL_GRADER_MAX_CALLS, PRACTICAL_GRADER_MAX_COST_USD));
     limits.put(ModelFunction.AGENT, new Limit(AGENT_MAX_CALLS, AGENT_MAX_COST_USD));
-    for (ModelFunction f : ModelFunction.values()) {
-      calls.put(f, EMPTY_CALL_COUNTER.clone());
-      cost.put(f, BigDecimal.ZERO);
-    }
   }
 
   /** Límite diario configurado para una función de IA.
@@ -148,6 +152,11 @@ public class GatewayBudget {
   public record Snapshot(
       ModelFunction function, LocalDate period, int calls, BigDecimal costUsd, Limit limit) { }
 
+  /** Contador de una función en una organización; {@code null} sin organización.
+   * @param organizationId organización de la llamada
+   * @param function función de IA */
+  private record BudgetKey(UUID organizationId, ModelFunction function) { }
+
   /** Sobrescribe el límite diario de una función (uso administrativo/pruebas).
    * @param function función de IA cuyo límite se cambia
    * @param limit nuevo límite a aplicar */
@@ -155,26 +164,30 @@ public class GatewayBudget {
     limits.put(function, limit);
   }
 
-  /** Falla si la función ya agotó su presupuesto del período.
+  /** Falla si la función ya agotó el presupuesto del período de la
+   * organización de la llamada.
    * @param function función de IA a verificar antes de invocar al proveedor
    * @throws BudgetExceededException si la función ya alcanzó su tope */
   public synchronized void check(ModelFunction function) {
-    // Los topes protegen la plata de la plataforma: la key personal y los
+    // Los topes protegen la plata de cada organización: la key personal y los
     // proveedores en proceso no cuentan.
     if (PersonalKeyCall.active() || LocalProviderCall.active()) {
       return;
     }
     rollover();
+    BudgetKey key = key(function);
     Limit limit = limits.get(function);
-    if (calls.get(function)[0] >= limit.maxCalls() || cost.get(function).compareTo(limit.maxCostUsd()) >= 0) {
-      LOG.error("ALERTA presupuesto agotado function={} period={}", function, period);
+    if (calls.getOrDefault(key, 0) >= limit.maxCalls()
+        || cost.getOrDefault(key, BigDecimal.ZERO).compareTo(limit.maxCostUsd()) >= 0) {
+      LOG.error("ALERTA presupuesto agotado function={} organization={} period={}",
+          function, key.organizationId(), period);
       throw new BudgetExceededException(
           function, "La función " + function.name().toLowerCase(java.util.Locale.ROOT) + " agotó su presupuesto diario");
     }
   }
 
-  /** Registra el consumo de una llamada ya realizada, actualizando contadores y
-   * emitiendo la alerta de 80% si corresponde.
+  /** Registra el consumo de una llamada ya realizada en la organización de la
+   * llamada, emitiendo la alerta de 80% si corresponde.
    * @param function función de IA que consumió presupuesto
    * @param costUsd costo (USD) de la llamada realizada */
   public synchronized void record(ModelFunction function, BigDecimal costUsd) {
@@ -182,44 +195,52 @@ public class GatewayBudget {
       return;
     }
     rollover();
-    calls.get(function)[0]++;
-    cost.merge(function, costUsd, BigDecimal::add);
+    BudgetKey key = key(function);
+    int used = calls.merge(key, 1, Integer::sum);
+    BigDecimal spent = cost.merge(key, costUsd, BigDecimal::add);
     Limit limit = limits.get(function);
-    if (calls.get(function)[0] == (int) Math.ceil(limit.maxCalls() * ALERT_RATIO)
-        || cost.get(function).compareTo(limit.maxCostUsd().multiply(COST_ALERT_RATIO)) >= 0) {
+    if (used == (int) Math.ceil(limit.maxCalls() * ALERT_RATIO)
+        || spent.compareTo(limit.maxCostUsd().multiply(COST_ALERT_RATIO)) >= 0) {
       LOG.warn(
-          "ALERTA presupuesto al 80% function={} calls={} costUsd={}",
-          function, calls.get(function)[0], cost.get(function));
+          "ALERTA presupuesto al 80% function={} organization={} calls={} costUsd={}",
+          function, key.organizationId(), used, spent);
     }
   }
 
   /** Reemplaza los contadores del período vigente por lo ya persistido.
-   * Las funciones que no aparecen quedan en cero.
-   * @param usage consumo acumulado del día por función */
+   * Lo que no aparece queda en cero.
+   * @param usage consumo acumulado del día por organización y función */
   public synchronized void restore(java.util.Collection<AiDailyUsage> usage) {
     rollover();
-    calls.values().forEach(a -> a[0] = 0);
-    cost.replaceAll((f, c) -> BigDecimal.ZERO);
-    for (AiDailyUsage item : usage) {
-      calls.get(item.function())[0] = (int) Math.min(item.calls(), Integer.MAX_VALUE);
-      cost.put(item.function(), item.costUsd());
-    }
+    calls.clear();
+    cost.clear();
+    usage.forEach(item -> {
+      BudgetKey key = new BudgetKey(item.organizationId(), item.function());
+      calls.put(key, (int) Math.min(item.calls(), Integer.MAX_VALUE));
+      cost.put(key, item.costUsd());
+    });
   }
 
   /** @param function función de IA a consultar
-   * @return estado actual del presupuesto de la función en el período */
+   * @return estado actual del presupuesto de la función en la organización de
+   *     la llamada */
   public synchronized Snapshot snapshot(ModelFunction function) {
     rollover();
-    return new Snapshot(
-        function, period, calls.get(function)[0], cost.get(function), limits.get(function));
+    BudgetKey key = key(function);
+    return new Snapshot(function, period, calls.getOrDefault(key, 0), cost.getOrDefault(key, BigDecimal.ZERO),
+        limits.get(function));
+  }
+
+  private BudgetKey key(ModelFunction function) {
+    return new BudgetKey(organizations.organizationId().orElse(null), function);
   }
 
   private void rollover() {
     LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     if (!today.equals(period)) {
       period = today;
-      calls.values().forEach(a -> a[0] = 0);
-      cost.replaceAll((f, c) -> BigDecimal.ZERO);
+      calls.clear();
+      cost.clear();
     }
   }
 }

@@ -55,7 +55,7 @@ class ProviderInvocationGatewayTest {
     when(registry.required(credential.providerKey())).thenReturn(adapter);
     when(secrets.resolve(any())).thenReturn(Map.of("apiKey", "synthetic-private"));
     when(adapter.invoke(any(), any())).thenReturn(new ProviderReply("valid", 1, 1, null));
-    var gateway = new ProviderInvocationGateway(registry, secrets, null, null, meters);
+    var gateway = new ProviderInvocationGateway(registry, secrets, null, null, meters, null);
     gateway.invoke(credential, new ProviderInvocation("model", "synthetic", null, Duration.ofSeconds(1)));
     for (String stage : List.of("credential", "preparation", "provider")) {
       assertThat(meters.get("llm.gateway.invocation.stage").tag("stage", stage).timer().count()).isEqualTo(1);

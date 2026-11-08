@@ -162,6 +162,7 @@ class PersonalKeyIT extends AbstractIntegrationIT {
   void theStartupCleanupMovesOldCourseOverridesToTheSystemAndKeepsTheKeyForTheTeacher() throws Exception {
     UUID teacher = UUID.randomUUID();
     UUID course = UUID.randomUUID();
+    ownCourse(course); // la limpieza corre en la organización de cada curso (PR 2)
     CURSOS_DEL_DOCENTE.add(course);
     String key = createKey(teacher);
     UUID tutorModel = UUID.fromString(register(teacher, key, PERSONAL_TUTOR));

@@ -181,8 +181,8 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
     UUID lastCohort = UUID.randomUUID();
     UUID adminId = UUID.randomUUID();
     jdbc.update("""
-        insert into llm.evaluator_incidents (id, reason_code, status, resolved_at)
-        values (?, ?, 'RESOLVED', now())
+        insert into llm.evaluator_incidents (organization_id, id, reason_code, status, resolved_at)
+        values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, ?, 'RESOLVED', now())
         """,
         incidentId, "MODEL_UNAVAILABLE");
     for (UUID cohortId : List.of(firstCohort, lastCohort)) {
@@ -266,8 +266,8 @@ class NotificationKafkaRecoveryIT extends AbstractIntegrationIT {
 
   private void seedAffectedIncident(UUID incidentId, UUID cohortId) {
     jdbc.update("""
-        insert into llm.evaluator_incidents (id, reason_code, status, resolved_at)
-        values (?, ?, 'RESOLVED', now())
+        insert into llm.evaluator_incidents (organization_id, id, reason_code, status, resolved_at)
+        values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, ?, 'RESOLVED', now())
         """, incidentId, "MODEL_UNAVAILABLE");
     jdbc.update("""
         insert into llm.deferred_evaluations
