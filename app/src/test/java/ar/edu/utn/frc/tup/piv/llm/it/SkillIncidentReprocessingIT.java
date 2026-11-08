@@ -284,8 +284,8 @@ class SkillIncidentReprocessingIT extends AbstractIntegrationIT {
   private UUID newIncident(String status) {
     UUID id = UUID.randomUUID();
     int inserted = jdbc.update(
-        "insert into llm.evaluator_incidents (id, status, reason_code, opened_at, resolved_at)"
-            + " values (?, ?, 'SKILL_INCIDENT', now(), case when ? = 'RESOLVED' then now() end)"
+        "insert into llm.evaluator_incidents (organization_id, id, status, reason_code, opened_at, resolved_at)"
+            + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, ?, 'SKILL_INCIDENT', now(), case when ? = 'RESOLVED' then now() end)"
             + " on conflict do nothing",
         id,
         status,

@@ -181,8 +181,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   public boolean inRequestOrganization(UUID id) {
     return Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from llm.provider_credentials c"
-            + " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
-            + " where c.id=? and coalesce(c.organization_id,o.organization_id)=?)",
+            + " where c.id=? and c.organization_id=?)",
         Boolean.class, id, organizations.organizationFilter()));
   }
 
@@ -196,7 +195,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             "select"
                 + " id,provider_key,display_name,public_configuration::text,encrypted_secrets,secret_nonce,"
                 + "secret_mask,state::text,created_at,secret_ref,secret_version,course_cohort_id,rotated_at,"
-                + "owner_user_id"
+                + "owner_user_id,organization_id"
                 + " from llm.provider_credentials where id=?",
             (rs, row) -> credentialOf(rs),
             id)
@@ -211,8 +210,10 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   public void disable(UUID id) {
     if (jdbc.update(
             "update llm.provider_credentials set state='DISABLED',replaced_at=now() where id=? and"
-                + " state='ACTIVE'",
-            id)
+                // Una key ajena se ve como inexistente; la personal no tiene
+                // organización y el servicio comprueba que sea de quien llama.
+                + " state='ACTIVE' and (scope='USER' or organization_id=?)",
+            id, organizations.organizationFilter())
         != EXPECTED_UPDATED_ROWS) {
       throw notActive(id);
     }
@@ -280,9 +281,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   public List<Deployment> deployments() {
     return jdbc.query(
         deploymentSql()
-            + " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
             + " where d.candidate_slot is not null and d.candidate_archived_at is null"
-            + " and coalesce(c.organization_id,o.organization_id)=? order by d.candidate_slot",
+            + " and c.organization_id=? order by d.candidate_slot",
         (rs, row) -> deploymentRow(rs),
         organizations.organizationFilter());
   }
@@ -301,10 +301,9 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     if (Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from llm.model_deployments d"
             + " left join llm.provider_credentials c on c.id=d.credential_id"
-            + " left join llm.course_organizations o on o.course_id=c.course_cohort_id where (" + held
-            + ") and coalesce(c.organization_id,o.organization_id) is distinct from"
-            + " (select coalesce(k.organization_id,ko.organization_id) from llm.provider_credentials k"
-            + " left join llm.course_organizations ko on ko.course_id=k.course_cohort_id where k.id="
+            + " where (" + held
+            + ") and c.organization_id is distinct from"
+            + " (select k.organization_id from llm.provider_credentials k where k.id="
             + credential + "))",
         Boolean.class, args))) {
       throw new CodedException(CatalogCodes.CONFLICT,
@@ -338,8 +337,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         .or(() -> jdbc
             .query(
                 deploymentSql() + " join llm.function_model_config f on f.model_deployment_id=d.id"
-                    + " where f.function='evaluator' and f.enabled",
-                (rs, row) -> deploymentRow(rs))
+                    + " where f.organization_id=? and f.function='evaluator' and f.enabled",
+                (rs, row) -> deploymentRow(rs), organizations.organizationFilter())
             .stream()
             .findFirst());
   }
@@ -569,7 +568,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     var rotatedAt = rs.getTimestamp("rotated_at");
     return new Credential(
         new CredentialIdentity(
-            rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name")),
+            rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name"),
+            rs.getObject("organization_id", UUID.class)),
         new CredentialSecrets(
             rs.getBytes("encrypted_secrets"),
             rs.getBytes("secret_nonce"),

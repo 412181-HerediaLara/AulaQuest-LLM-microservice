@@ -43,7 +43,7 @@ public class FakeFunctionDefaultsSeed implements ApplicationRunner {
   /** Contexto donde se fija la organización de lo sembrado. */
   private final OrganizationScopeContext organizations;
 
-  /** Organización dueña de lo sembrado: {@code DEV_ORGANIZATION_ID}, sin valor por defecto. */
+  /** Organización de lo sembrado: {@code DEV_ORGANIZATION_ID}, sin default. */
   private final UUID organizationId;
 
   /** @param jdbcParam acceso JDBC a la base propia del servicio.

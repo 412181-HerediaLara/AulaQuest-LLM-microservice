@@ -79,7 +79,7 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
         otherCourse, otherOrganization);
     ownKey = key("GLOBAL", null, TestOrganization.ID);
     otherKey = key("GLOBAL", null, otherOrganization);
-    // Course keys written before their own column was stamped: the course owner decides.
+    // Course keys get their course owner from the insert trigger (V215 forbids an empty one).
     ownCourseKey = key("COURSE", ownCourse, null);
     otherCourseKey = key("COURSE", otherCourse, null);
     otherDeployment = UUID.randomUUID();
@@ -559,10 +559,6 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
             + " course_cohort_id, organization_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave', ?,"
             + " 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?)",
         id, name, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, course, organization);
-    // The insert trigger copies the course owner; clear it to model a key written before that.
-    if (organization == null) {
-      jdbc.update("update llm.provider_credentials set organization_id = null where id = ?", id);
-    }
     keys.add(id);
     return id;
   }

@@ -193,9 +193,9 @@ class ProviderCredentialRepositoryTest {
     UUID own = UUID.randomUUID();
     UUID foreign = UUID.randomUUID();
     UUID organization = UUID.randomUUID();
-    when(jdbc.queryForObject(contains("coalesce(c.organization_id,o.organization_id)=?"), eq(Boolean.class),
+    when(jdbc.queryForObject(contains("c.organization_id=?)"), eq(Boolean.class),
         eq(own), eq(organization))).thenReturn(true);
-    when(jdbc.queryForObject(contains("coalesce(c.organization_id,o.organization_id)=?"), eq(Boolean.class),
+    when(jdbc.queryForObject(contains("c.organization_id=?)"), eq(Boolean.class),
         eq(foreign), eq(organization))).thenReturn(false);
 
     try (var ignored = scope.bindOrganization(organization)) {
@@ -272,13 +272,14 @@ class ProviderCredentialRepositoryTest {
   @Test
   void disableRequiresAnActiveCredential() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(),
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID id = UUID.randomUUID();
-    when(jdbc.update(contains("state='DISABLED'"), any(UUID.class))).thenReturn(1);
+    when(jdbc.update(contains("state='DISABLED'"), any(UUID.class), any(UUID.class))).thenReturn(1);
     repository.disable(id);
-    verify(jdbc).update(contains("state='DISABLED'"), eq(id));
+    verify(jdbc).update(contains("state='DISABLED'"), eq(id), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID));
 
-    when(jdbc.update(contains("state='DISABLED'"), any(UUID.class))).thenReturn(0);
+    when(jdbc.update(contains("state='DISABLED'"), any(UUID.class), any(UUID.class))).thenReturn(0);
     assertThatThrownBy(() -> repository.disable(id))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("LLM_CREDENTIAL_NOT_ACTIVE:409"))
         .hasMessageContaining("no está activa");
@@ -416,7 +417,7 @@ class ProviderCredentialRepositoryTest {
           when(r.getTimestamp("chat_verified_at")).thenReturn(null);
           when(r.getString("capabilities")).thenReturn("{}");
         };
-    when(jdbc.query(contains("coalesce(c.organization_id,o.organization_id)=?"), any(RowMapper.class),
+    when(jdbc.query(contains("and c.organization_id=? order by d.candidate_slot"), any(RowMapper.class),
         eq(organization))).thenAnswer(rowsOf(config));
     when(jdbc.query(contains("d.evaluator_state='ACTIVE'"), any(RowMapper.class)))
         .thenAnswer(rowsOf(config));
@@ -561,9 +562,10 @@ class ProviderCredentialRepositoryTest {
   @Test
   void codedFailuresCarryTheirParamsAndFieldErrors() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(),
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID id = UUID.randomUUID();
-    when(jdbc.update(contains("state='DISABLED'"), any(UUID.class))).thenReturn(0);
+    when(jdbc.update(contains("state='DISABLED'"), any(UUID.class), any(UUID.class))).thenReturn(0);
     when(jdbc.update(contains("evaluator_state='ACTIVE',calibration_target=true"), any(UUID.class)))
         .thenReturn(0);
 

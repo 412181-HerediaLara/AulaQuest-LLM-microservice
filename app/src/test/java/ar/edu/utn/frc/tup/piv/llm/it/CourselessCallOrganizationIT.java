@@ -110,9 +110,9 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
 
   @ParameterizedTest
   @EnumSource(Writer.class)
-  @DisplayName("Una key sin organización tampoco inventa una")
+  @DisplayName("Una key sin organización (personal, desde V215) tampoco inventa una")
   void aKeyWithoutOrganizationDoesNotInventOne(Writer writer) {
-    write(writer, PLATFORM, key("GLOBAL", null, null), null);
+    write(writer, PLATFORM, key("USER", null, null), null);
 
     assertThat(storedOrganization()).isNull();
     assertThat(reportedCalls(keyOwner)).isZero();
@@ -120,11 +120,13 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
 
   @ParameterizedTest
   @EnumSource(Writer.class)
-  @DisplayName("Una key de curso con la columna vacía es de la organización dueña del curso")
+  @DisplayName("Una key de curso es de la organización dueña del curso")
   void aCourseKeyWithEmptyColumnUsesTheCourseOwner(Writer writer) {
     UUID course = UUID.randomUUID();
-    UUID key = key("COURSE", course, null);
+    // Desde V215 una key de curso no puede quedar sin organización: el trigger
+    // le copia la del dueño del curso al crearla.
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", course, keyOwner);
+    UUID key = key("COURSE", course, null);
 
     write(writer, PLATFORM, key, null);
 
@@ -213,9 +215,10 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
             + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref, secret_version,"
-            + " course_cohort_id, organization_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave', ?,"
-            + " 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?)",
-        id, "Key " + id, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, course, organization);
+            + " course_cohort_id, organization_id, owner_user_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave', ?,"
+            + " 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?, ?)",
+        id, "Key " + id, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, course, organization,
+        "USER".equals(scope) ? TEACHER : null);
     return id;
   }
 }
