@@ -1,0 +1,30 @@
+# Prompt detallado aprobado de las plantillas institucionales
+
+Fecha: 2026-11-08. Épica «#345 / G03 — Evaluador». Responsable: Lucas Quevedo Jaime.
+
+## Qué pasaba
+
+El front del admin no podía precargar el prompt guardado de una plantilla de rúbrica. `GET /courses/{courseId}/rubrics/{versionId}/detailed-prompt` solo lee versiones de un curso, y las plantillas institucionales (familia `PLATFORM`, sin curso) no tenían ruta equivalente.
+
+Además, la confirmación institucional guardaba el prompt aceptado solo en `user_prompt` y nunca en `detailed_prompt`: ninguna plantilla tenía prompt aprobado ni origen.
+
+## Regla vigente
+
+1. **Sin migración.** Las columnas `detailed_prompt*` de V172 viven en `rubric_version_v2` y no dependen del alcance de la familia.
+2. **Lectura.** Nuevo `GET /admin/rubric-templates/{rubricVersionId}/detailed-prompt`, con la respuesta `RubricDetailedPrompt` del curso. Permiso `llm.rubric-template.read` (ADMIN), como el resto de la lectura de plantillas. 404 si la versión no es de una plantilla institucional vigente (de otro alcance o dada de baja) o no tiene prompt aprobado.
+3. **Escritura.** La confirmación institucional guarda en el mismo `INSERT` el `user_prompt` aceptado como prompt detallado: origen `GENERATED` si es idéntico al que arma la plantilla, `EDITED` si no; aprobó el admin que confirma, a la hora del servidor. Se hace en el alta porque una versión publicada es inmutable. A mano y sin prompt no se guarda ninguno.
+4. Las plantillas ya publicadas siguen sin prompt aprobado y responden 404. No se hizo ningún relleno retroactivo: habría que inventar origen y aprobación.
+5. Mismo interruptor que la ruta del curso: `llm.evaluation.detailed-prompt.enabled`.
+6. No se agregó el `PUT` análogo: el front solo necesitaba la lectura.
+
+## Contratos
+
+- OpenAPI 4.59.0 (aditivo). La 4.58.0 es de la PR 446, aún sin integrar; si esta PR se integra antes, el número queda con un salto.
+- Sin AsyncAPI, migraciones ni dependencias nuevas.
+
+## Pruebas
+
+- `RubricTemplateDetailedPromptControllerTest` y `InstitutionalDetailedPromptServiceTest`.
+- `InstitutionalAuthoringServiceTest`: el prompt aceptado viaja como prompt detallado y a mano sin prompt no viaja nada.
+- `InstitutionalRubricAuthoringIT` (Postgres): la confirmación guarda el prompt y el admin lo lee; 404 sin prompt o de un curso; 403 a un docente.
+- `develop-route-roles.tsv`: fila de la ruta nueva.
