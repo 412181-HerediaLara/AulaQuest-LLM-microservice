@@ -43,7 +43,7 @@ public class AttemptEvaluationServiceConfig {
    * @param skills directivas de las skills activas del curso
    * @param calibrated rúbrica de la calibración vigente
    * @param fromCalibration si la rúbrica sale de la calibración; apagado, null
-   * @param teacherPrompts prompt aprobado; sin bean (flag apagado), no se usa
+   * @param teacherPrompts instrucciones docentes por versión de rúbrica
    * @return de dónde sale el prompt de sistema del evaluador */
   @Bean
   public PromptSources attemptEvaluationPromptSources(

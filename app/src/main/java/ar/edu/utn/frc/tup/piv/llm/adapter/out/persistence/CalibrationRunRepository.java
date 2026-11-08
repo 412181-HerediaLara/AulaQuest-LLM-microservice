@@ -423,6 +423,15 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return claimNextQueued().map(Run::id);
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> organizationOfRun(UUID runId) {
+    return jdbc.queryForList("select coalesce(r.organization_id, c.organization_id) from llm.calibration_runs r"
+        + " left join llm.model_deployments d on d.id=r.model_deployment_id"
+        + " left join llm.provider_credentials c on c.id=d.credential_id where r.id=?", UUID.class, runId)
+        .stream().filter(java.util.Objects::nonNull).findFirst();
+  }
+
   /** Busca una corrida de un curso por id.
    * @param course curso propietario de la corrida.
    * @param id corrida a buscar.
@@ -577,6 +586,27 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   public List<Run> listPlatform() {
     return jdbc.query(
         base() + " where r.stage='PLATFORM' order by r.created_at desc", (rs, row) -> row(rs));
+  }
+
+  /** Lista una página de corridas institucionales, más recientes primero.
+   * @param limit cantidad máxima de corridas.
+   * @param offset corridas a saltear.
+   * @return la página pedida, con orden estable por fecha e id. */
+  public List<Run> listPlatform(int limit, long offset) {
+    return jdbc.query(
+        base() + " where r.stage='PLATFORM' order by r.created_at desc, r.id desc limit ? offset ?",
+        (rs, row) -> row(rs),
+        limit,
+        offset);
+  }
+
+  /** Cuenta las corridas de calibración institucional.
+   * @return total de corridas a nivel plataforma. */
+  public long countPlatform() {
+    Long total =
+        jdbc.queryForObject(
+            "select count(*) from llm.calibration_runs where stage='PLATFORM'", Long.class);
+    return total == null ? 0 : total;
   }
 
   /** Promedio de error por dimensión de una corrida (claves del JSON en

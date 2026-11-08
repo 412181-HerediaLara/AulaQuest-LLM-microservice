@@ -80,7 +80,7 @@ class OpenAnswerCorrectionFallbackIT extends AbstractOpenAnswerBudgetIT {
         .andExpect(jsonPath("$.matched_terms").isNotEmpty())
         .andExpect(jsonPath("$.missing_terms").isNotEmpty())
         .andExpect(jsonPath("$.suspect_answer").value(false))
-        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"))
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v3"))
         .andExpect(jsonPath("$.score").doesNotExist())
         .andExpect(jsonPath("$.justification").doesNotExist())
         .andExpect(jsonPath("$.criteria_scores").doesNotExist());

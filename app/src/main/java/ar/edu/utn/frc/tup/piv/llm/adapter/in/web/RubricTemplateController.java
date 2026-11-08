@@ -9,6 +9,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -132,6 +133,19 @@ public class RubricTemplateController {
     var created = templates.next(id, authorization.requirePermittedUserOrTemplateManager());
     return ResponseEntity.created(URI.create("/api/llm/admin/rubric-templates/" + created.id()))
         .body(RubricVersionResponse.from(created));
+  }
+
+  /** Da de baja una plantilla, aunque esté publicada: deja de listarse.
+   * @param id versión de la plantilla.
+   * @return 204, o 409 si la usa el perfil institucional o una corrida en curso. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_RUBRIC_TEMPLATE_WRITE,
+      legacyRoles = {ADMIN_ROLE},
+      serviceScopes = {SERVICE_SCOPE})
+  @DeleteMapping("/{id}")
+  public ResponseEntity<Void> retire(@PathVariable UUID id) {
+    templates.retire(id, authorization.requirePermittedUserOrTemplateManager());
+    return ResponseEntity.noContent().build();
   }
 
   /** @param items plantillas de rúbrica. */

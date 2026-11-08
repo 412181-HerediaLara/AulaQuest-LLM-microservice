@@ -50,11 +50,12 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
 
   private void row(String provider, UUID course, boolean aiEnabled, String cost) {
     jdbc.update(
-        "insert into llm.ai_call_log (occurred_at, function_key, provider, model, domain,"
+        "insert into llm.ai_call_log (occurred_at, organization_id, function_key, provider, model, domain,"
             + " course_cohort_id, course_ai_enabled, input_tokens, output_tokens, cost_usd,"
-            + " latency_ms, outcome, attempts) values (?, 'TUTOR', ?, 'm1', 'tutor', ?, ?, 100,"
+            + " latency_ms, outcome, attempts) values (?, ?, 'TUTOR', ?, 'm1', 'tutor', ?, ?, 100,"
             + " 40, ?, 1, 'OK', 1)",
         Timestamp.from(Instant.now()),
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID,
         provider,
         course,
         aiEnabled,
@@ -125,8 +126,8 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
 
     assertThat(columns)
         .containsExactly(
-            "amount_usd", "created_at", "created_by", "credential_id", "id", "movement", "provider_key",
-            "reason", "seq");
+            "amount_usd", "created_at", "created_by", "credential_id", "id", "movement", "organization_id",
+            "provider_key", "reason", "seq");
     assertThat(indexes).contains("ai_provider_funds_latest_idx", "ai_call_log_provider_time_idx",
         "ai_provider_funds_credential_latest_idx", "ai_call_log_credential_time_idx")
         .doesNotContain("ai_call_log_credential_idx", "ai_provider_funds_credential_movement_idx");
@@ -179,9 +180,10 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
             + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref,"
-            + " secret_version) values (?, ?, ?, '{}'::jsonb, 'No necesita clave',"
-            + " ?, 'ACTIVE', 'GLOBAL'::llm.provider_credential_scope, 'VAULT', ?, 1)",
-        id, provider, "Key " + id, TEACHER, "tpi/g03/llm-providers/it/" + id);
+            + " secret_version, organization_id) values (?, ?, ?, '{}'::jsonb, 'No necesita clave',"
+            + " ?, 'ACTIVE', 'GLOBAL'::llm.provider_credential_scope, 'VAULT', ?, 1, ?)",
+        id, provider, "Key " + id, TEACHER, "tpi/g03/llm-providers/it/" + id,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     fundsRepository.appendMovement(
         entry(provider, funded, Instant.now().minusSeconds(3600).toString()), id, FundsMovement.SET);
     jdbc.update(

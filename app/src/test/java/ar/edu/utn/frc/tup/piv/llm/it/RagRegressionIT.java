@@ -261,7 +261,8 @@ class RagRegressionIT extends AbstractIntegrationIT {
     assertThat(quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student)).isEqualTo(quotaBefore - 1);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
     verify(models).invokeWithActor(any(ModelFunction.class), anyString(), user.capture(), any(), any());
-    assertThat(user.getValue()).contains("no alcanza como fuente").doesNotContain("regresion-ajeno");
+    assertThat(user.getValue()).contains("Estado del material:")
+        .doesNotContain("alcanza como fuente para responder").doesNotContain("regresion-ajeno");
   }
 
   // ------------------------------------------------------------------ 3. Retirados

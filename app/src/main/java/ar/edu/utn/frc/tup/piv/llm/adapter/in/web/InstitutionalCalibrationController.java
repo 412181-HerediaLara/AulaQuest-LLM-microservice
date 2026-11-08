@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
@@ -21,10 +22,12 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,6 +40,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/institutional-calibration")
 public class InstitutionalCalibrationController {
+  /** Tope de corridas por página. */
+  private static final int MAX_PAGE_SIZE = 100;
   /** Scope de servicio que acepta el contrato de estas rutas. */
   private static final String SERVICE_SCOPE = "llm.institutional-calibration.manage";
 
@@ -99,30 +104,63 @@ public class InstitutionalCalibrationController {
   }
 
   /** Lista las corridas de calibración institucional (a nivel plataforma).
-   * @return página con las corridas institucionales. */
+   * Sin limit ni offset devuelve todas.
+   * @param limit cantidad máxima de corridas (1..100), opcional.
+   * @param offset corridas a saltear (&gt;= 0), opcional.
+   * @return página con las corridas institucionales y el total. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibrations.read",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @GetMapping("/runs")
-  public Page list() {
+  public Page list(
+      @RequestParam(required = false) Integer limit,
+      @RequestParam(required = false) Long offset) {
     authorization.requireInstitutionalReader();
-    return new Page(toRunResponses(runs.listPlatform()));
+    validatePaging(limit, offset);
+    List<Run> found =
+        limit == null && offset == null
+            ? runs.listPlatform()
+            : runs.listPlatform(
+                limit == null ? Integer.MAX_VALUE : limit, offset == null ? 0 : offset);
+    return new Page(toRunResponses(found), runs.countPlatform(), limit, offset);
   }
 
-  /** Encola una nueva corrida de calibración institucional contra el perfil y
-   * modelo candidato configurados.
+  /** @return ids de los candidatos de calibración vigentes */
+  private List<UUID> candidateIds() {
+    return deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList();
+  }
+
+  private static void validatePaging(Integer limit, Long offset) {
+    List<Map<String, Object>> errors = new ArrayList<>();
+    if (limit != null && (limit < 1 || limit > MAX_PAGE_SIZE)) {
+      errors.add(
+          ProblemDetailsFactory.validationError(
+              "limit", LlmErrorCode.VALIDATION_OUT_OF_RANGE, Map.of("min", 1, "max", MAX_PAGE_SIZE)));
+    }
+    if (offset != null && offset < 0) {
+      errors.add(
+          ProblemDetailsFactory.validationError(
+              "offset", LlmErrorCode.VALIDATION_OUT_OF_RANGE, Map.of("min", 0)));
+    }
+    if (!errors.isEmpty()) {
+      throw ProblemDetailsFactory.invalidFields("Paginación fuera de rango", errors);
+    }
+  }
+
+  /** Encola una corrida institucional contra el perfil configurado y el modelo
+   * elegido o, sin elección, el destino global (que no cambia).
    * @param key clave de idempotencia para evitar corridas duplicadas.
-   * @return 202 Accepted con la corrida encolada.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     si no hay perfil institucional (409) */
+   * @param request modelo elegido; sin cuerpo usa el destino global.
+   * @return 202 con la corrida; 409 sin perfil o modelo, 422 si no es candidato */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration-admin.write",
       legacyRoles = {ADMIN_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
-      @RequestHeader("Idempotency-Key") UUID key) {
+      @RequestHeader("Idempotency-Key") UUID key,
+      @RequestBody(required = false) RunRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
     var profile =
         runs.profile()
@@ -130,22 +168,28 @@ public class InstitutionalCalibrationController {
                 () ->
                     LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
                         "Configure el perfil institucional antes de calibrar"));
-    var target =
-        deployments
-            .calibrationTarget()
+    UUID target =
+        CalibrationCandidateChoice.of(this::candidateIds, request == null ? null : request.deploymentId())
+            .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
+            .or(() -> deployments.activeCandidate().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
                     LlmErrorCode.LLM_CALIBRATION_TARGET_NOT_SELECTED.exception(
                         "Seleccione un modelo candidato para calibrar"));
-    return ResponseEntity.accepted()
-        .body(
-            toRunResponse(
-                runs.createPlatform(
-                    new CalibrationRunRepository.CalibrationTarget(
-                        profile.rubricVersionId(), profile.goldenSetVersionId(), target.id()),
-                    key,
-                    actor.delegatedUserId())));
+    Run run =
+        runs.createPlatform(
+            new CalibrationRunRepository.CalibrationTarget(
+                profile.rubricVersionId(), profile.goldenSetVersionId(), target),
+            key,
+            actor.delegatedUserId());
+    CalibrationCandidateChoice.requireSameModel(
+        request == null ? null : request.deploymentId(), run.modelDeploymentId());
+    return ResponseEntity.accepted().body(toRunResponse(run));
   }
+
+  /** Cuerpo optativo del lanzamiento institucional.
+   * @param deploymentId candidato elegido; null usa el destino global. */
+  public record RunRequest(@JsonProperty("deployment_id") UUID deploymentId) { }
 
   /** Obtiene el detalle de una corrida de calibración institucional, con el
    * error por dimensión.
@@ -224,8 +268,15 @@ public class InstitutionalCalibrationController {
       @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
       @JsonProperty("rubric_version_id") UUID rubricVersionId) { }
 
-  /** @param items corridas de calibración institucional. */
-  public record Page(List<CalibrationRunResponse> items) { }
+  /** @param items corridas de la página pedida.
+   * @param total corridas institucionales en total
+   * @param limit límite pedido, o null si no se pidió
+   * @param offset desplazamiento pedido, o null si no se pidió */
+  public record Page(
+      List<CalibrationRunResponse> items,
+      long total,
+      @JsonInclude(JsonInclude.Include.ALWAYS) Integer limit,
+      @JsonInclude(JsonInclude.Include.ALWAYS) Long offset) { }
 
   /** @param run la corrida de calibración institucional.
    * @param dimensionErrors error de calibración por dimensión de rúbrica.

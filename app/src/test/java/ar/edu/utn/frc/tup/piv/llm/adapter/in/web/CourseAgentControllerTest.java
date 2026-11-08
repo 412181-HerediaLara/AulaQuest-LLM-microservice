@@ -168,4 +168,15 @@ class CourseAgentControllerTest {
     assertThatThrownBy(() -> controller.put(COURSE, request))
         .isInstanceOf(CodedException.class);
   }
+
+  @Test
+  void withMentionsOffTheChatAndTheForumsDoNotOfferTheAgent() {
+    signIn();
+    when(guard.allows(COURSE)).thenReturn(true);
+    when(enablementPort.isEnabled(COURSE)).thenReturn(true);
+    var mentionsOff = new CourseAgentController(
+        new AgentEnablementService(enablementPort, "per-course", false), authorization, courses, guard);
+
+    assertThat(mentionsOff.availability(COURSE).available()).isFalse();
+  }
 }

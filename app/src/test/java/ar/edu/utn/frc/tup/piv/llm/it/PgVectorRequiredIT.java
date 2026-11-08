@@ -73,6 +73,7 @@ class PgVectorRequiredIT {
   /** Lo mismo que arma Spring Boot, con el callback registrado. */
   private static Flyway flyway(PostgreSQLContainer<?> postgres) {
     return Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001"))
         .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
         .schemas("llm")
         .defaultSchema("llm")

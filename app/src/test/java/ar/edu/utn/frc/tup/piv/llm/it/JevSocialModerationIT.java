@@ -73,8 +73,8 @@ class JevSocialModerationIT extends AbstractIntegrationIT {
     }
     if (hadPreviousGlobalSocial && previousGlobalSocialDeployment != null) {
       jdbc.update(
-          "insert into llm.function_model_config (function, model_deployment_id, enabled, updated_at) "
-              + "values ('social_moderation', ?, true, now()) on conflict (function) do update set "
+          "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled, updated_at) "
+              + "values ('a0000000-0000-4000-8000-000000000001'::uuid, 'social_moderation', ?, true, now()) on conflict (organization_id, function) do update set "
               + "model_deployment_id = excluded.model_deployment_id, enabled = true, updated_at = now()",
           previousGlobalSocialDeployment);
     } else {
@@ -84,7 +84,7 @@ class JevSocialModerationIT extends AbstractIntegrationIT {
     if (previousBackups != null) {
       for (BackupRecord backup : previousBackups) {
         jdbc.update(
-            "insert into llm.function_model_backups (function, priority, model_deployment_id) values ('social_moderation', ?, ?)",
+            "insert into llm.function_model_backups (organization_id, function, priority, model_deployment_id) values ('a0000000-0000-4000-8000-000000000001'::uuid, 'social_moderation', ?, ?)",
             backup.priority(), backup.deploymentId());
       }
     }

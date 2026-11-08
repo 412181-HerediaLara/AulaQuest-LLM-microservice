@@ -39,8 +39,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 
-/** El prompt detallado que aprobó el docente entra al prompt de sistema de la
- * evaluación real, delimitado como en calibración; sin él, nada cambia. */
+/** Las instrucciones docentes entran al prompt de sistema de la evaluación real,
+ * delimitadas como en calibración, solo si la calibración vigente las usó; sin
+ * ellas, o con una calibración anterior a ese cambio, nada cambia. */
 class AttemptEvaluationTeacherPromptTest {
   private static final EvaluatorSkillDirectives NO_SKILLS =
       new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
@@ -61,6 +62,7 @@ class AttemptEvaluationTeacherPromptTest {
   private final RubricVersionRepository rubrics = mock(RubricVersionRepository.class);
   private final ApprovedEvaluatorPromptPort teacherPrompts =
       mock(ApprovedEvaluatorPromptPort.class);
+  private final CalibratedRubricPort calibrated = mock(CalibratedRubricPort.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
   private final AttemptEvaluationPublicationPort published =
       mock(AttemptEvaluationPublicationPort.class);
@@ -84,11 +86,21 @@ class AttemptEvaluationTeacherPromptTest {
             List.of(
                 new DimensionCustomInput("design", "Diseño", "a", null, BigDecimal.valueOf(60)),
                 new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(40))));
+    // Por defecto la calibración vigente es la de esta rúbrica y usó las
+    // instrucciones docentes; cada prueba cambia lo que necesite.
+    calibratedWith(true);
+  }
+
+  private void calibratedWith(boolean teacherPrompt) {
+    when(calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.of(version));
+    when(calibrated.usesTeacherPrompt(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(teacherPrompt);
   }
 
   private AttemptEvaluationService service(ApprovedEvaluatorPromptPort port) {
     return new AttemptEvaluationService(
-        new PromptSources(rubrics, NO_SKILLS, null, port),
+        new PromptSources(rubrics, NO_SKILLS, calibrated, port),
         models,
         published,
         mapper,
@@ -173,6 +185,50 @@ class AttemptEvaluationTeacherPromptTest {
 
     assertThat(sentSystemPrompt()).isEqualTo(baseline).doesNotContain("INSTRUCCIONES DOCENTE");
     verify(teacherPrompts).approvedPromptOf(version);
+  }
+
+  @Test
+  void aCalibrationDoneWithoutTheTeacherPromptIsGradedWithoutIt() {
+    when(teacherPrompts.approvedPromptOf(version)).thenReturn(Optional.of(APPROVED));
+    calibratedWith(false);
+    modelAnswers("Buen diseño del alumno");
+
+    var outcome = service(teacherPrompts).evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(sentSystemPrompt()).doesNotContain("INSTRUCCIONES DOCENTE", APPROVED);
+    verify(teacherPrompts, never()).approvedPromptOf(any());
+  }
+
+  @Test
+  void withoutAVigentCalibrationTheInstitutionalRubricGetsNoTeacherPrompt() {
+    when(teacherPrompts.approvedPromptOf(version)).thenReturn(Optional.of(APPROVED));
+    when(calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId()))
+        .thenReturn(Optional.empty());
+    modelAnswers("Buen diseño del alumno");
+
+    var outcome = service(teacherPrompts).evaluate(attempt);
+
+    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
+    assertThat(sentSystemPrompt()).doesNotContain("INSTRUCCIONES DOCENTE", APPROVED);
+    verify(teacherPrompts, never()).approvedPromptOf(any());
+  }
+
+  @Test
+  void whenTheCalibratedRubricIsReplacedByTheInstitutionalOneNoTeacherPromptIsUsed() {
+    UUID institutional = UUID.randomUUID();
+    when(rubrics.rubricKindOf(version)).thenReturn("MODULAR_CUSTOM");
+    var choice = new EvaluationRubricChoice(rubrics);
+
+    // Modulares apagadas: la calibrada cae en la institucional, que no se calibró.
+    var chosen = choice.choose(attempt, calibrated, institutional, false);
+
+    assertThat(chosen.version()).isEqualTo(institutional);
+    assertThat(choice.usesTeacherPrompt(attempt, calibrated, chosen)).isFalse();
+    var fromCalibration = choice.choose(attempt, calibrated, institutional, true);
+    assertThat(fromCalibration.version()).isEqualTo(version);
+    assertThat(choice.usesTeacherPrompt(attempt, calibrated, fromCalibration)).isTrue();
+    assertThat(choice.usesTeacherPrompt(attempt, null, fromCalibration)).isFalse();
   }
 
   @Test

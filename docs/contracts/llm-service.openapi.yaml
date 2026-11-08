@@ -1,10 +1,40 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.50.0
+  version: 4.57.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.57.0
+
+    Baja lógica de rúbricas ya usadas. `DELETE /courses/{courseId}/rubric-packs/{versionId}` acepta ahora packs publicados o calibrados (antes solo borradores sin usos) y da de baja también los golden sets preparados solo para ese pack; responde 409 `LLM_RESOURCE_IN_USE` solo si una versión tiene una corrida en curso, activa en el curso o asignada a un desafío. Nuevo `DELETE /admin/rubric-templates/{rubricVersionId}` con la misma idea (409 si es la del perfil institucional o se está calibrando). Las rúbricas dadas de baja dejan de listarse; nada se borra físicamente (el índice de nombre de golden set cambia con la migración V215). El cambio en el DELETE de packs no es aditivo en sentido estricto: un pedido que antes daba 409 ahora da 204. Modelo por defecto de calibración (sin `deployment_id` y en `default_deployment_id` de `GET /courses/{courseId}/calibration-models`): el evaluador del curso y, si no tiene, el evaluador en uso de la plataforma si es candidato de calibración; el candidato queda solo como último recurso. Antes, sin evaluador propio, regía el candidato. En el lanzamiento institucional, sin candidato rige el evaluador en uso en lugar de 409.
+
+    ## Cambios de la 4.56.0 (aditivo)
+
+    El lanzamiento de una calibración acepta el modelo elegido: `deployment_id` opcional en el cuerpo de `POST /courses/{courseId}/calibrations` y en un cuerpo opcional nuevo de `POST /admin/institutional-calibration/runs`. Tiene que ser un candidato vigente (si no, 422 con `deployment_id` en `errors`). Sin él rige lo de antes: el evaluador del curso y luego el destino global (docente), o el destino global (admin). Elegir un modelo no cambia el destino global ni el evaluador del curso. Repetir una `Idempotency-Key` ya usada con otro `deployment_id` responde 409 `LLM_IDEMPOTENCY_KEY_REUSED` y no crea nada; sin `deployment_id` se repite como antes. La calibración con rúbrica estándar manda al modelo las instrucciones docentes de la versión (prompt detallado aprobado o, si no hay, el prompt del docente), como ya hacía la modular, y la corrección del intento usa esas mismas instrucciones solo cuando la calibración vigente se hizo con ellas (las calibraciones anteriores a este cambio siguen corrigiendo sin ellas hasta recalibrarse); la versión siguiente de una rúbrica hereda el prompt del docente, no el detallado aprobado, que se aprueba de nuevo. Sin cambios de eventos; la marca de la corrida requiere la migración V217.
+
+    ## Cambios de la 4.55.0 (aditivo)
+
+    `POST /admin/provider-credentials/{credentialId}/discover-models`, `/test-model` y `/deployments` declaran `404`: una key inexistente o de otra organización responde el mismo 404, sin revelar cuál de las dos es. Antes una key inexistente respondía 409 `LLM_CREDENTIAL_NOT_ACTIVE`. Una key propia deshabilitada sigue respondiendo 409. Sin cambios en los cuerpos.
+
+    Las rutas de `/admin/evaluator-models/{deploymentId}` (`chat`, `chat/stream`, `activate`, `select-for-calibration`, `usage` y `DELETE`) declaran `404`: un candidato inexistente o de otra organización responde el mismo 404. Antes uno inexistente respondía 409 en `activate` y ceros en `usage`. `GET /admin/evaluator-models` y `GET /courses/{courseId}/calibration-models` listan solo los candidatos de la organización, así que un `deployment_id` ajeno responde el 422 ya declarado. `GET /admin/evaluator-models/active` y `/calibration-target` responden cuerpo nulo si el modelo es de otra organización. El evaluador vigente, el objetivo de calibración y los slots siguen siendo únicos para todas las organizaciones, pero ninguna puede pisar lo que otra tiene en uso: `POST /admin/provider-credentials/{credentialId}/deployments` en un slot ocupado por otra organización, y `activate` o `select-for-calibration` con el evaluador vigente o el objetivo de otra, responden 409 `CONFLICT` sin cambiar nada. Antes reemplazaban o archivaban el de la otra organización. `GET /admin/evaluator-models/events` envía el cambio de modelo activo solo a los suscriptores de la organización que lo activó.
+
+    ## Cambios de la 4.54.0 (aditivo)
+
+    Elección del modelo con el que se lanza la calibración (docente): nuevo `GET /courses/{courseId}/calibration-models` (candidatos no archivados y `default_deployment_id`: evaluador del curso, si no el objetivo global de calibración, si no `null`). `POST /courses/{courseId}/rubric-authoring/confirmations` y `POST /courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations` aceptan `deployment_id` (uuid, optativo): si viene y no es uno de esos candidatos responde 422 `VALIDATION_INVALID_VALUE` en el campo `deployment_id` y no crea nada; si no viene, rige lo de siempre. Casos de prueba nuevos con IA para una plantilla institucional (admin): `POST /admin/rubric-templates/{versionId}/golden-set-authoring/prompt-previews`, `/external-templates`, `/external-validations` y `/proposals` (202 + `GET /proposals/{proposalId}`), con los mismos cuerpos y respuestas que los del curso. `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` acepta ahora `origin` `AI_ASSISTED` y `EXTERNAL_AI` además de `MANUAL`. `POST /admin/rubric-authoring/confirmations` y `POST /admin/rubric-templates/{versionId}/golden-set-confirmations` aceptan también `deployment_id` (uuid, optativo, uno de los candidatos de `GET /admin/evaluator-models`; si no lo es, 422 `VALIDATION_INVALID_VALUE` en `deployment_id` y no se crea nada); sin él rige el objetivo global, como antes, y no hace falta seleccionarlo antes con `select-for-calibration`. Repetir una `Idempotency-Key` ya usada con otro `deployment_id` responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`, en las confirmaciones del curso y en las institucionales, en vez de devolver la corrida del primer pedido; sin `deployment_id` se repite como antes. Sin cambios de eventos. Los topes del contrato no cambian: `rubric_name` 160 y turnos de `RubricBundleCase.content` 2000; los de 30 y 300 caracteres son solo de la pantalla. El nombre de rúbrica o de golden set repetido (sin distinguir mayúsculas, tildes ni espacios) se rechaza con 409 al guardar, con un bloqueo por nombre que serializa los pedidos simultáneos, en las rúbricas de curso (alta, alta por bundle y renombre de borrador), las plantillas institucionales y los golden sets de curso (alta y copia de un golden set de plataforma). La base solo garantiza el nombre literal, y los golden sets de plataforma o institucionales se comparan solo sin distinguir mayúsculas y sin ese bloqueo: dos pedidos simultáneos con variantes del mismo nombre en esos casos pueden guardarse ambos.
+
+    ## Cambios de la 4.53.0 (aditivo)
+
+    Nuevo motivo terminal `REQUEST_TOO_LARGE` en `InferenceOperation.failure.reason` (`GET /v1/courses/{course_cohort_id}/inferences/{inference_id}` con `status: FAILED`): el pedido no entra en el deployment asignado a `PRACTICAL_GRADER`, porque el proveedor respondió HTTP 413 o un 400 `context_length_exceeded`, o porque el control previo vio `estimated_input_tokens + max_output_tokens > max_request_tokens` del deployment y no llamó al proveedor. Es determinístico para los mismos bytes y el mismo deployment: reenviar el mismo pedido (con otro `inference_id`) falla igual hasta recortar la entrada o hasta que un operador asigne un deployment con más límite. Nunca hay cobro (`cost.state: NOT_CHARGED`). `failure.detail` trae los números o un extracto saneado del error del proveedor (`type`, `code` y, solo para este motivo, el mensaje de tamaño; sin prompts, URLs, ids de cuenta ni keys), hasta 500 caracteres; es diagnóstico, no un contrato para parsear. Antes estos rechazos salían como `PROVIDER_ERROR`. Nuevo `PUT /admin/model-deployments/{deploymentId}/request-limit` (`max_request_tokens`, `null` lo quita) y migración V213 (columna `model_deployments.max_request_tokens`, sin backfill). En `ai_call_log.outcome` aparece `REQUEST_TOO_LARGE` (attempts 0 si lo frenó el control previo).
+
+    ## Cambios de la 4.52.0 (aditivo)
+
+    `GET /admin/institutional-calibration/runs` acepta `limit` (1..100) y `offset` (>= 0) opcionales y responde `InstitutionalCalibrationPage`: `items` más `total` (todas las corridas institucionales), `limit` y `offset` (null si no se pidieron). Sin ninguno de los dos devuelve todas las corridas, como antes. Un valor fuera de rango responde `400` con `error: validation_error`. `CalibrationPage` no cambia.
+
+    ## Cambios de la 4.51.0 (aditivo)
+
+    Chat 1 a 1 del agente del curso con cada alumno, para el widget de la vista del curso: `GET /courses/{courseId}/agent/chat` devuelve si responde, las preguntas que le quedan hoy al alumno y sus últimos mensajes; `POST /courses/{courseId}/agent/chat/messages` responde una pregunta solo con el material que el alumno tiene disponible para ver (unidades visibles, con sus fechas y grupos), con la key del sistema. Lo usa solo el alumno activo del curso, por sí mismo. El corte por cuota diaria es 429 `LLM_QUOTA_EXCEEDED` (`function: agent_chat`) y el de créditos 429 `LLM_AI_BALANCE_EXHAUSTED`; el chat apagado en el curso es 409 `LLM_AGENT_CHAT_UNAVAILABLE`. `GET /courses/{courseId}/agent/availability` responde false mientras las menciones al @agente estén apagadas (`llm.agent.mentions.enabled`, apagado por defecto): el agente deja el canal y los foros.
 
     ## Cambios de la 4.50.0 (aditivo)
 
@@ -773,6 +803,13 @@ paths:
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IfMatch'}]
       requestBody: {$ref: '#/components/requestBodies/RubricInput'}
       responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Logically retire an institutional rubric template
+      description: Da de baja la familia de la plantilla aunque esté publicada; deja de listarse (también en `GET /rubric-templates`). Sus versiones y corridas quedan como estaban. 404 si el id no es una plantilla. 409 `LLM_RESOURCE_IN_USE` si es la del perfil institucional, si tiene una corrida en curso o si ya estaba de baja.
+      operationId: retireRubricTemplate
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
+      responses: {'204': {description: Template retired}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{rubricVersionId}/publish:
     post:
       summary: Publish an institutional rubric template
@@ -1174,8 +1211,9 @@ paths:
         Sin `base_rubric_version_id` crea una rúbrica nueva (versión 1): 409 `LLM_RUBRIC_NAME_TAKEN` si el nombre
         ya existe y, solo con `origin` MANUAL, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`,
         `name` y `version` en `params`) si criterios y niveles son iguales a los de otra rúbrica guardada del curso.
-        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual, aunque no cambie
-        nada: 404 si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
+        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual; si criterios,
+        niveles y casos son iguales a los de la base responde 409 `LLM_RUBRIC_VERSION_UNCHANGED` y no crea nada: 404
+        si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
         golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
         `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
         La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
@@ -1190,7 +1228,7 @@ paths:
       summary: Casos de prueba nuevos para una rúbrica publicada - publica el golden set y encola la calibración
       description: >
         Síncrona y en una sola transacción. Crea un golden set preparado para las claves del pack, carga los casos,
-        lo publica y lanza la calibración. Por ahora solo `origin` MANUAL (otro origen responde 422). Valida los
+        lo publica y lanza la calibración. `origin` MANUAL, AI_ASSISTED (casos de `golden-set-authoring/proposals`) o EXTERNAL_AI (casos de `golden-set-authoring/external-validations`); otro valor responde 422. El origen queda en la metadata de cada caso. Valida los
         casos con las reglas del bundle (422 `RUBRIC_BUNDLE_INVALID`, un error por ruta en `errors`); 404 si el pack
         no es del curso, 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicado y 409
         `LLM_GOLDEN_SET_NAME_TAKEN` si el nombre ya existe. Exige `llm.rubric.write` y `llm.golden-set.write`.
@@ -1201,6 +1239,54 @@ paths:
       parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmationInput'}}}}
       responses: {'201': {description: Golden set publicado y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /admin/rubric-templates/{versionId}/golden-set-authoring/prompt-previews:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write)
+      summary: Casos de prueba nuevos de una plantilla institucional - arma, sin IA, el user prompt con la plantilla ya cargada
+      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Mismo cuerpo y respuesta que la ruta del curso, con el alcance de plataforma. Las dimensiones, los pesos y los tres niveles salen de la plantilla institucional de la ruta; el cuerpo es opcional. 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no es una plantilla institucional publicada. No guarda nada.
+      operationId: previewGoldenCasesUserPromptInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesPromptPreviewInput'}}}}
+      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/rubric-templates/{versionId}/golden-set-authoring/external-templates:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write)
+      summary: Casos de prueba nuevos de una plantilla institucional - instrucciones y plantilla JSON solo de casos para la IA externa
+      description: No gasta IA de la plataforma ni guarda nada. Mismo cuerpo y respuesta que la ruta del curso. La plantilla lleva `golden_cases` con las claves de la plantilla institucional de la ruta.
+      operationId: getGoldenCasesExternalTemplateInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalTemplateInput'}}}}
+      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/rubric-templates/{versionId}/golden-set-authoring/external-validations:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write)
+      summary: Casos de prueba nuevos de una plantilla institucional - valida sin guardar el JSON de casos que devolvió la IA externa
+      description: Mismas reglas que la ruta del curso, contra las claves de la plantilla institucional de la ruta. Siempre 200 si la plantilla es válida; los errores van con su ruta.
+      operationId: validateGoldenCasesExternalInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalValidationInput'}}}}
+      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/rubric-templates/{versionId}/golden-set-authoring/proposals:
+    post:
+      x-scope: ADMIN (llm.rubric-template.write)
+      summary: Casos de prueba nuevos de una plantilla institucional - encola la propuesta con la IA de la plataforma (202 + consulta)
+      description: Mismo cuerpo y respuesta que la ruta del curso. Las llamadas pasan por el AI Gateway a cargo del presupuesto de plataforma (llm.platform-ai, 429 `LLM_PLATFORM_BUDGET_EXCEEDED`; repetir la misma `Idempotency-Key` no gasta de nuevo). Un pedido activo por admin (409 `AUTHORING_JOB_ACTIVE`, salvo repetir la misma clave); cada admin ve solo los suyos. Se confirman con `golden-set-confirmations` y `origin` AI_ASSISTED.
+      operationId: requestGoldenCasesProposalInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalInput'}}}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}}
+  /admin/rubric-templates/{versionId}/golden-set-authoring/proposals/{proposalId}:
+    get:
+      x-scope: ADMIN (llm.rubric-template.write)
+      summary: Casos de prueba nuevos de una plantilla institucional - estado de una propuesta propia y, si terminó, los casos propuestos
+      operationId: getGoldenCasesProposalInstitutional
+      security: [{gatewayUser: []}]
+      parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/institutional-calibration/offer:
     get:
       summary: Calibración institucional vigente ofrecida al curso y su decisión
@@ -1297,8 +1383,9 @@ paths:
         Sin `base_rubric_version_id` crea una rúbrica nueva (versión 1): 409 `LLM_RUBRIC_NAME_TAKEN` si el nombre
         ya existe y, solo con `origin` MANUAL, 409 `LLM_RUBRIC_DUPLICATE_CONTENT` (con `family_id`, `rubric_version_id`,
         `name` y `version` en `params`) si criterios y niveles son iguales a los de otra rúbrica guardada del curso.
-        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual, aunque no cambie
-        nada: 404 si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
+        Con `base_rubric_version_id` guarda la versión siguiente de esa familia, con su nombre actual; si criterios,
+        niveles y casos son iguales a los de la base responde 409 `LLM_RUBRIC_VERSION_UNCHANGED` y no crea nada: 404
+        si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
         golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
         `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
         La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
@@ -1322,6 +1409,14 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/CalibrationInput'}
       responses: {'202': {$ref: '#/components/responses/CalibrationRun'}, '404': {$ref: '#/components/responses/CourseCohortNotFound'}, '409': {$ref: '#/components/responses/AiDisabled'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CalibrationDependencyUnavailable'}}
+  /courses/{courseId}/calibration-models:
+    get:
+      summary: Modelos con los que el docente puede lanzar la calibración del curso
+      description: Candidatos no archivados y el modelo que rige por defecto (`default_deployment_id`). Se elige uno con `deployment_id` al confirmar. Solo personas docentes del curso (permiso `llm.calibrations.read`).
+      operationId: listCalibrationModels
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Candidatos y modelo por defecto, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationModelPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/{runId}:
     get:
       summary: Get Calibration Run
@@ -1482,6 +1577,15 @@ paths:
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderModelRegistration'}}}}
       responses: {'400': {$ref: '#/components/responses/ModelNotRegistrable'}, '200': {description: Registered model, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/model-deployments/{deploymentId}/request-limit:
+    put:
+      summary: Set or clear the request size limit that the pre-call guard enforces for a platform deployment
+      description: 'max_request_tokens is the largest estimated input plus requested max output tokens a single request to this deployment may carry (for Groq on_demand, the per-minute token cap of the model). null means no limit is configured for the deployment and only the provider limit applies. Only ADMIN or the delegating service (scope llm.golden-set.manage); the change is logged with actor, previous and new value. Applies today to PRACTICAL_GRADER calls.'
+      operationId: replaceModelDeploymentRequestLimit
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelDeploymentRequestLimit'}}}}
+      responses: {'200': {description: Limit now in force, content: {application/json: {schema: {$ref: '#/components/schemas/ModelDeploymentRequestLimit'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /me/model-deployments/{deploymentId}:
     delete:
       summary: Remove a model of one of my keys that no function uses
@@ -1554,6 +1658,23 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Whether the agent answers, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAgentAvailability'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/chat:
+    get:
+      summary: 'The 1:1 chat of the student with the course agent'
+      description: 'Only the active student of the course, for themselves. Whether the agent answers in the course (the teacher did not turn it off, the course has AI and the chat is on), how many questions the student has left today and the last 50 messages, oldest first. Each course has its own chat.'
+      operationId: getAgentChat
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The chat of the student in the course, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChat'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/chat/messages:
+    post:
+      summary: 'Ask the course agent in the 1:1 chat'
+      description: 'Only the active student of the course, for themselves. The agent answers only with the course material the student has available to see (visible units whose dates and groups let them in; a unit that needs another one completed stays out), with the system key. The answer says where it comes from in kind and carries citations when it comes from the material. Idempotency-Key is optional: a retry with the same key returns the same turn without asking the model again, so a client cut by the Gateway can retry. 429 LLM_QUOTA_EXCEEDED when the student used the questions of the day (Retry-After) and 429 LLM_AI_BALANCE_EXHAUSTED when the course charges credits and the student has none left; 409 LLM_AGENT_CHAT_UNAVAILABLE when the agent does not answer in the course; 400 LLM_AGENT_GUARDRAIL_BLOCKED for a manipulation attempt.'
+      operationId: askAgentChat
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatQuestion'}}}}
+      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -1938,14 +2059,20 @@ paths:
   /admin/institutional-calibration/runs:
     get:
       summary: List institutional calibration runs
+      description: 'Paginación opcional por `limit` y `offset`. Sin ninguno de los dos devuelve todas las corridas. `total` cuenta todas las corridas institucionales, sin importar la página.'
       operationId: listInstitutionalCalibrationRuns
       security: [{gatewayUser: []}]
-      responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      parameters:
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
+      responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
     post:
-      summary: Start an institutional calibration with the server-selected target
+      summary: Start an institutional calibration with the chosen candidate or the server-selected target
+      description: Sin cuerpo (o sin `deployment_id`) calibra con el candidato global y, si no hay, con el evaluador en uso. Con `deployment_id` calibra con ese candidato sin cambiar el destino global; un modelo que no es candidato da 422.
       operationId: createInstitutionalCalibrationRun
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {deployment_id: {type: string, format: uuid}}}}}}
       responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/runs/{runId}:
     get:
@@ -2032,7 +2159,7 @@ paths:
       operationId: discoverProviderModels
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Modelos descubiertos, content: {application/json: {schema: {$ref: '#/components/schemas/ModelPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Modelos descubiertos, content: {application/json: {schema: {$ref: '#/components/schemas/ModelPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/test-model:
     post:
       summary: Invoke a short connectivity test for a model
@@ -2040,7 +2167,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelSelection'}}}}
-      responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'The model does not answer chat (a decision model such as Jev): LLM_DEPLOYMENT_KIND_MISMATCH; nothing is sent to the provider', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Resultado de prueba del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'The model does not answer chat (a decision model such as Jev): LLM_DEPLOYMENT_KIND_MISMATCH; nothing is sent to the provider', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/deployments:
     post:
       summary: Create an evaluator model candidate from a credential
@@ -2048,7 +2175,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: credentialId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModelSelection'}}}}
-      responses: {'200': {description: Despliegue creado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegue creado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models:
     get:
       summary: List evaluator model candidates
@@ -2082,7 +2209,7 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChatInput'}}}}
-      responses: {'200': {description: Respuesta del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Respuesta del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/ChatResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/chat/stream:
     post:
       summary: Stream an administrator test prompt to a candidate
@@ -2090,35 +2217,35 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ChatInput'}}}}
-      responses: {'200': {description: Server-Sent Events, content: {text/event-stream: {schema: {type: string}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Server-Sent Events, content: {text/event-stream: {schema: {type: string}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/activate:
     post:
       summary: Activate an evaluator candidate
       operationId: activateEvaluatorModel
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Despliegue activado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegue activado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/select-for-calibration:
     post:
       summary: Select a candidate as the calibration target
       operationId: selectEvaluatorModelForCalibration
       security: [{gatewayUser: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Despliegue seleccionado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegue seleccionado, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/usage:
     get:
       summary: Get evaluator model token usage
       operationId: getEvaluatorModelUsage
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: Uso del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/Usage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Uso del modelo, content: {application/json: {schema: {$ref: '#/components/schemas/Usage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}:
     delete:
       summary: Archive an evaluator model candidate
       operationId: archiveEvaluatorModel
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Candidate archived}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Candidate archived}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /model-assignments/{function}:
     get:
       summary: Get the deployment assigned to an internal LLM function
@@ -4608,11 +4735,12 @@ paths:
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackInput'}}}}
       responses: {'200': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     delete:
-      summary: Logically retire an unused draft rubric pack
+      summary: Logically retire a course rubric pack and the test cases prepared only for it
+      description: Da de baja la familia aunque esté publicada o ya calibrada; deja de listarse y no se puede lanzar. Sus versiones, corridas y evaluaciones quedan como estaban. Los golden sets preparados para ella (`prepared_for_rubric_version_id`) que ninguna rúbrica vigente usa se dan de baja con ella. 409 `LLM_RESOURCE_IN_USE` si alguna versión tiene una corrida en curso, activa en el curso o asignada a un desafío, o si ya estaba de baja.
       operationId: retireCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Pack retired}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'204': {description: Pack retired}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}/publish:
     post:
       summary: Publish a configurable course rubric pack version
@@ -6005,7 +6133,7 @@ components:
     GoldenSetInput: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}, copy_from_base_version_id: {type: string, format: uuid}}}}}}
     GoldenSetCaseInput: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetCaseInput'}}}}
     ImportInput: {required: true, content: {application/json: {schema: {type: object, required: [golden_set_version_id, format, rows], properties: {golden_set_version_id: {type: string, format: uuid}, format: {type: string, enum: [JSON, CSV], description: 'Formato de origen informado por el cliente'}, rows: {type: array, minItems: 1, items: {$ref: '#/components/schemas/GoldenSetCaseInput'}}}}}}}
-    CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}}}}}}
+    CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, deployment_id: {type: string, format: uuid, description: "Candidato con el que calibrar (uno de GET /courses/{courseId}/calibration-models). Sin él rige el evaluador del curso y, si no tiene, el evaluador en uso de la plataforma si es candidato de calibración; el candidato global queda solo como último recurso. Un modelo que no es candidato da 422."}}}}}}
     ActivationInput: {required: true, content: {application/json: {schema: {type: object, required: [preview_token, challenge_ids], properties: {preview_token: {type: string}, challenge_ids: {type: array, items: {type: string, format: uuid}}}}}}}
   responses:
     AiDisabled:
@@ -7111,6 +7239,7 @@ components:
         - LLM_DELEGATED_IDENTITY_INVALID
         - LLM_AGENT_GUARDRAIL_BLOCKED
         - LLM_AGENT_MENTION_IN_PROGRESS
+        - LLM_AGENT_CHAT_UNAVAILABLE
         - UNKNOWN_SKILL_KEY
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
@@ -7147,6 +7276,7 @@ components:
         - LLM_VERSION_SOURCE_NOT_PUBLISHED
         - LLM_RUBRIC_NAME_TAKEN
         - LLM_RUBRIC_DUPLICATE_CONTENT
+        - LLM_RUBRIC_VERSION_UNCHANGED
         - LLM_PLATFORM_BUDGET_EXCEEDED
         - LLM_INSTITUTIONAL_OFFER_STALE
         - LLM_GOLDEN_SET_NAME_TAKEN
@@ -7662,10 +7792,12 @@ components:
     RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}}}
     RubricAssistJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: en la validación previa {sufficient, missing[{dimension_key, reason}]}; en la propuesta, un RubricBundle', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {type: object, additionalProperties: true}}}
     RubricAuthoringLock: {type: object, required: [blocked, attempts_used], properties: {blocked: {type: boolean}, blocked_until: {type: string, format: date-time}, attempts_used: {type: integer}}}
-    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}}}
-    GoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], properties: {origin: {type: string, enum: [MANUAL]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}}}
+    RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración. En la confirmación institucional (admin) es uno de los items de GET /admin/evaluator-models y, sin él, rige el objetivo global de calibración'}}}
+    GoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una plantilla institucional publicada. AI_ASSISTED y EXTERNAL_AI llevan los casos de admin/rubric-templates/{versionId}/golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /admin/evaluator-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el objetivo global de calibración'}}}
     GoldenSetConfirmation: {type: object, required: [golden_set_version_id, calibration_run_id, state, links], properties: {golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
-    CourseGoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una rúbrica publicada del curso. AI_ASSISTED y EXTERNAL_AI llevan los casos de golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}}}
+    CourseGoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una rúbrica publicada del curso. AI_ASSISTED y EXTERNAL_AI llevan los casos de golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración'}}}
+    CalibrationModelPage: {type: object, required: [default_deployment_id, items], description: 'Modelos con los que el docente puede lanzar la calibración de su curso', properties: {default_deployment_id: {type: [string, 'null'], format: uuid, description: 'Modelo que rige si no se elige uno: el evaluador del curso; si no tiene, el objetivo global de calibración; si no hay, null'}, items: {type: array, description: 'Candidatos no archivados, en orden de slot', items: {$ref: '#/components/schemas/CalibrationModelItem'}}}}
+    CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, candidate_slot], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: integer}}}
     GoldenCasesBundle: {type: object, required: [schema_version, golden_cases], description: 'Casos de prueba de una rúbrica publicada, sin la rúbrica ni ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
     GoldenCasesPromptPreviewInput: {type: object, properties: {case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     GoldenCasesExternalTemplateInput: {type: object, required: [user_prompt], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}
@@ -7688,6 +7820,14 @@ components:
     GoldenSetUpdateProposal: {type: object, required: [id, course_id, base_version_id, base_version, base_case_count, detected_at], properties: {id: {type: string, format: uuid}, course_id: {type: string, format: uuid}, course_family_id: {type: string, format: uuid}, base_version_id: {type: string, format: uuid}, base_version: {type: integer}, base_case_count: {type: integer}, detected_at: {type: string, format: date-time}}}
     EligibleInteractionPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/EligibleInteraction'}}}}
     CalibrationPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}}}
+    InstitutionalCalibrationPage:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}
+        total: {type: integer, minimum: 0}
+        limit: {type: [integer, 'null'], description: Límite pedido; null si no se pidió}
+        offset: {type: [integer, 'null'], description: Desplazamiento pedido; null si no se pidió}
     AssignmentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ChallengeCalibrationAssignment'}}}}
     ModelAdapterPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelAdapter'}}}}
     PendingEvaluationPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/PendingEvaluation'}}}}
@@ -9083,6 +9223,42 @@ components:
       required: [enabled]
       properties:
         enabled: {type: boolean}
+    AgentChat:
+      type: object
+      required: [available, remaining_questions, messages]
+      properties:
+        available: {type: boolean, description: 'Whether the agent answers in the course'}
+        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
+        messages: {type: array, description: 'Last messages, oldest first', items: {$ref: '#/components/schemas/AgentChatMessage'}}
+    AgentChatQuestion:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 2000}
+    AgentChatTurn:
+      type: object
+      required: [question, reply]
+      properties:
+        question: {$ref: '#/components/schemas/AgentChatMessage'}
+        reply: {$ref: '#/components/schemas/AgentChatMessage'}
+    AgentChatMessage:
+      type: object
+      required: [id, role, text, citations, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        role: {type: string, enum: [student, agent]}
+        text: {type: string}
+        kind: {type: string, nullable: true, enum: [material, course_topic, small_talk, off_topic], description: 'Where the answer comes from: the material (with citations), a course topic the material does not cover (with the notice), small talk or something outside the course. Absent in a question'}
+        citations: {type: array, items: {$ref: '#/components/schemas/AgentChatCitation'}}
+        created_at: {type: string, format: date-time}
+    AgentChatCitation:
+      type: object
+      required: [document_id, document_name, page_number]
+      properties:
+        document_id: {type: string, format: uuid}
+        document_name: {type: string}
+        page_number: {type: integer}
+        excerpt: {type: string, nullable: true}
     CourseAgentAvailability:
       type: object
       required: [available]
@@ -10112,6 +10288,11 @@ components:
         effective_to: {type: string, format: date-time, nullable: true}
         changed_by_user_id: {type: string, format: uuid, nullable: true}
         reason: {type: string}
+    ModelDeploymentRequestLimit:
+      type: object
+      required: [max_request_tokens]
+      properties:
+        max_request_tokens: { type: [integer, 'null'], minimum: 1, description: 'Estimated input plus requested output tokens a single request may carry; null = no limit configured.' }
     InferenceMessage:
       type: object
       required: [role, content]
@@ -10166,8 +10347,11 @@ components:
           type: object
           required: [reason]
           properties:
-            reason: { type: string, enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR] }
-            detail: { type: string }
+            reason:
+              type: string
+              enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE]
+              description: 'REQUEST_TOO_LARGE (4.53.0): terminal and not retryable with the same bytes on the same deployment (provider HTTP 413, a 400 context_length_exceeded, or the pre-call max_request_tokens guard). Nothing was charged. Trim the input or wait for an operator to route the function to a larger deployment; PROVIDER_ERROR keeps its previous meaning.'
+            detail: { type: string, maxLength: 500, description: 'Diagnostic text without prompts or secrets; for REQUEST_TOO_LARGE it carries only the token counts (limit and requested) taken from the provider size message, never free provider text. Not meant to be parsed.' }
         output: { $ref: '#/components/schemas/InferenceOutput' }
         output_purged_at: { type: string, format: date-time }
         model:

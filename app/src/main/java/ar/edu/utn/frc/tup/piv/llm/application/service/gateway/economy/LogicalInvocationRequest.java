@@ -67,6 +67,16 @@ public record LogicalInvocationRequest(ModelFunction function, CallerIdentity ac
     return assistance(ModelFunction.TUTOR, "agent.mention", actorParam, attributionParam, key, fingerprint);
   }
 
+  /** @param actorParam alumno autenticado
+   * @param attributionParam alumno y cohorte verificados
+   * @param keyParam Idempotency-Key del turno
+   * @param fingerprint huella canónica del turno
+   * @return operación del chat del agente, nunca una mención reutilizada */
+  public static LogicalInvocationRequest agentChat(CallerIdentity actorParam, AiCallAttribution attributionParam,
+      UUID keyParam, String fingerprint) {
+    return assistance(ModelFunction.TUTOR, "agent.chat", actorParam, attributionParam, keyParam, fingerprint);
+  }
+
   private static LogicalInvocationRequest assistance(ModelFunction functionParam, String namespace,
       CallerIdentity actorParam, AiCallAttribution attributionParam, UUID keyParam, String fingerprint) {
     try {

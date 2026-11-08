@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
@@ -60,6 +61,8 @@ public class ProviderInvocationGateway {
   private final CredentialEconomicAvailability availability;
   /** Temporizadores sin etiquetas de usuario, credencial o endpoint. */
   private final MeterRegistry meters;
+  /** Organización de la llamada (M3); ausente solo en fixtures anteriores. */
+  private final OrganizationScopeContext organizations;
 
   /** Atajo con el puerto de secretos y sin observaciones de despliegue.
    * @param registryParam catálogo de adaptadores de proveedor instalados.
@@ -83,22 +86,25 @@ public class ProviderInvocationGateway {
    * @param availabilityParam disponibilidad por revisión */
   public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
       DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam) {
-    this(registryParam, secretStoreParam, observationsParam, availabilityParam, null);
+    this(registryParam, secretStoreParam, observationsParam, availabilityParam, null, null);
   }
 
   /** @param registryParam adapters
    * @param secretStoreParam secretos
    * @param observationsParam observaciones
    * @param availabilityParam disponibilidad
-   * @param metersParam métricas */
+   * @param metersParam métricas
+   * @param organizationsParam organización de la llamada */
   @Autowired
   public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
-      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam, MeterRegistry metersParam) {
+      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam, MeterRegistry metersParam,
+      OrganizationScopeContext organizationsParam) {
     this.registry = registryParam;
     this.secretStore = secretStoreParam;
     this.deploymentObservations = observationsParam;
     this.availability = availabilityParam;
     this.meters = metersParam;
+    this.organizations = organizationsParam;
   }
 
   /** Atajo con el almacén local (secretos cifrados con la clave maestra).
@@ -285,7 +291,7 @@ public class ProviderInvocationGateway {
     ProviderException provider = providerCause(failure);
     if (provider != null) {
       return new ProviderException(provider.code(), "El proveedor no pudo completar la operación",
-          null, provider.metadata());
+          null, provider.metadata(), withoutSecrets(ProviderException.diagnosticOf(failure), material));
     }
     ProviderFailure metadata = failureMetadata(failure);
     String code = metadata.httpStatus() == null
@@ -293,6 +299,17 @@ public class ProviderInvocationGateway {
             ? "PROVIDER_CONNECTION_FAILED" : "PROVIDER_INVOCATION_FAILED")
         : "PROVIDER_HTTP_" + metadata.httpStatus();
     return new ProviderException(code, "El proveedor no pudo completar la operación", null, metadata);
+  }
+
+  // Defense in depth over the adapter's excerpt: a diagnostic that still
+  // contains any secret of this credential is dropped, never redacted in place.
+  private static String withoutSecrets(String diagnostic, ProviderCredentialMaterial material) {
+    if (diagnostic == null || material == null) {
+      return diagnostic;
+    }
+    boolean leaks = material.secrets().values().stream()
+        .anyMatch(secret -> secret != null && !secret.isBlank() && diagnostic.contains(secret));
+    return leaks ? null : diagnostic;
   }
 
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {
@@ -342,7 +359,24 @@ public class ProviderInvocationGateway {
    * @return el material listo para invocar al proveedor.
    * @throws ProviderException si no se puede descifrar o deserializar */
   public ProviderCredentialMaterial material(ProviderCredentialPort.Credential credential) {
+    requireCallerOrganization(credential);
     return measured("credential", credential, () -> resolveMaterial(credential));
+  }
+
+  // M3: toda llamada normal a un proveedor pasa por acá, así que una key de
+  // otra organización se rechaza antes de leer su secreto, venga del
+  // principal, de un respaldo o del reemplazo de un curso. La personal la
+  // paga el docente y sigue a su dueño entre organizaciones (M11). Sin
+  // organización en la llamada no hay key que valga.
+  private void requireCallerOrganization(ProviderCredentialPort.Credential credential) {
+    if (organizations == null || "USER".equals(credential.scopeName())) {
+      return;
+    }
+    UUID owner = credential.organizationId();
+    if (owner == null || !organizations.organizationId().map(owner::equals).orElse(false)) {
+      throw new ProviderException("FOREIGN_CREDENTIAL", "La key no es de la organización de la llamada", null,
+          ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
+    }
   }
 
   private ProviderCredentialMaterial resolveMaterial(ProviderCredentialPort.Credential credential) {

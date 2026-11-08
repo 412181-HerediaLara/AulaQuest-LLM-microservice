@@ -1,3 +1,8 @@
+# La organización de test (TestOrganization.ID) es dueña de las filas previas a
+# V218 y de lo que siembran los seeds de dev y test.
+EXISTING_DATA_ORGANIZATION_ID: a0000000-0000-4000-8000-000000000001
+DEV_ORGANIZATION_ID: a0000000-0000-4000-8000-000000000001
+
 eureka:
   client:
     enabled: false
@@ -33,6 +38,10 @@ llm:
     # Las ITs del agente atienden todos los cursos, como antes del switch (2026-10-22);
     # las que prueban el switch fijan per-course.
     enablement-mode: all
+    # Las ITs de menciones siguen probando el @agente del canal y los foros,
+    # que en producción queda apagado por el chat 1 a 1 (llm.agent.mentions.enabled).
+    mentions:
+      enabled: true
     section-backfill:
       enabled: false
   calibrations:

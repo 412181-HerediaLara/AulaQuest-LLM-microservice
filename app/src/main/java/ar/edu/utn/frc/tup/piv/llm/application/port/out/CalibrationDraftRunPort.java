@@ -11,9 +11,17 @@ public interface CalibrationDraftRunPort {
   /** @return current deployment eligible for calibration */
   Optional<DeploymentTarget> calibrationTarget();
 
+  /** @param courseId course whose organization scopes the lookup, or null
+   * @return the evaluator in use (the main one in "Modelos LLM") of the
+   *     organization of the request or, without one, of the course */
+  Optional<DeploymentTarget> activeEvaluator(UUID courseId);
+
   /** @param courseId course scope
    * @return the evaluator the course chose (ADR-027, diseño §9.3) */
   Optional<DeploymentTarget> courseEvaluator(UUID courseId);
+
+  /** @return every non-archived candidate model, in slot order */
+  List<Candidate> candidates();
 
   /** @param goldenSetVersionId selected Golden Set
    * @return number of published cases */
@@ -55,6 +63,15 @@ public interface CalibrationDraftRunPort {
    * @param id deployment identifier
    */
   record DeploymentTarget(UUID id) { }
+
+  /** Candidate model a teacher may pick to calibrate with.
+   * @param id deployment identifier
+   * @param providerKey provider key
+   * @param credentialName visible credential name
+   * @param modelId model identifier at the provider
+   * @param candidateSlot candidate slot
+   */
+  record Candidate(UUID id, String providerKey, String credentialName, String modelId, Integer candidateSlot) { }
 
   /** Run resource selection.
    * @param rubricVersionId selected rubric

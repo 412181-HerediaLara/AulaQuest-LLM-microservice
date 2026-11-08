@@ -66,6 +66,7 @@ class ProviderCredentialAdminServiceTest {
   @BeforeEach
   void setUp() {
     service = service(List.of());
+    when(repository.inRequestOrganization(any())).thenReturn(true);
     // Sin lista fija salvo en los tests que la prueban.
     when(registry.required(any())).thenReturn(adapter);
     when(adapter.isRegistrable(any(), any())).thenReturn(true);
@@ -181,6 +182,57 @@ class ProviderCredentialAdminServiceTest {
 
     when(repository.get(ID)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.rotate(null, ID, Map.of(), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void aGlobalKeyOfAnotherOrganizationDoesNotExistForTheCaller() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(repository.inRequestOrganization(ID)).thenReturn(false);
+    var edit = new ProviderCredentialAdminService.CredentialEdit("Otro", null);
+
+    assertThatThrownBy(() -> service.update(null, ID, edit, ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk"), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.registerModel(null, ID, "claude", null)).isInstanceOf(ResourceNotFoundException.class);
+
+    verify(admin, never()).updateDetails(any(), any(), any(), any());
+    verify(admin, never()).rotate(any(), any(), any(), any());
+    verify(admin, never()).register(any(), any(), any(), any());
+    verify(secrets, never()).store(any(), any());
+    verify(secrets, never()).destroy(any());
+    verify(secrets, never()).resolve(any());
+    verify(repository, never()).disable(any());
+    verify(adapter, never()).discoverModels(any());
+  }
+
+  @Test
+  void aModelOfAnotherScopeAnswersLikeOneThatDoesNotExist() {
+    UUID deployment = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(admin.credentialOf(deployment)).thenReturn(ID);
+    when(repository.inRequestOrganization(ID)).thenReturn(false);
+
+    assertThatThrownBy(() -> service.removeModel(null, deployment))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El modelo no existe");
+    assertThatThrownBy(() -> service.removeModel(UUID.randomUUID(), deployment))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El modelo no existe");
+    assertThatThrownBy(() -> service.removeModel(null, UUID.randomUUID()))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El modelo no existe");
+
+    verify(repository, never()).archiveCandidate(any());
+  }
+
+  @Test
+  void courseAndPersonalKeysDoNotDependOnTheOrganizationCheck() {
+    UUID course = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", course);
+    when(repository.inRequestOrganization(ID)).thenReturn(false);
+    when(adapter.discoverModels(any())).thenReturn(List.of());
+
+    assertThat(service.testConnection(course, ID).models()).isEmpty();
+
+    verify(repository, never()).inRequestOrganization(any());
   }
 
   @Test
@@ -638,6 +690,43 @@ class ProviderCredentialAdminServiceTest {
 
     when(admin.credentialOf(model)).thenReturn(null);
     assertThatThrownBy(() -> service.removeModel(null, model)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void theRequestLimitIsSetOrClearedOnlyOnAnExistingGlobalDeployment() {
+    UUID model = UUID.randomUUID();
+    UUID actor = UUID.randomUUID();
+    stored("openai-compatible", Map.of(), "ACTIVE", null);
+    when(admin.credentialOf(model)).thenReturn(ID);
+    when(admin.replaceMaxRequestTokens(model, 7000))
+        .thenReturn(Optional.of(new ProviderCredentialAdminPort.PreviousRequestLimit(null)));
+    when(admin.replaceMaxRequestTokens(model, null))
+        .thenReturn(Optional.of(new ProviderCredentialAdminPort.PreviousRequestLimit(7000)));
+
+    assertThat(service.replaceRequestLimit(model, 7000, actor)).isEqualTo(7000);
+    assertThat(service.replaceRequestLimit(model, null, actor)).isNull();
+    verify(admin).replaceMaxRequestTokens(model, 7000);
+    verify(admin).replaceMaxRequestTokens(model, null);
+
+    assertThatThrownBy(() -> service.replaceRequestLimit(model, 0, actor)).isInstanceOf(IllegalArgumentException.class);
+    stored("openai-compatible", Map.of(), "ACTIVE", UUID.randomUUID());
+    assertThatThrownBy(() -> service.replaceRequestLimit(model, 7000, actor))
+        .isInstanceOf(ResourceNotFoundException.class);
+    when(admin.credentialOf(model)).thenReturn(null);
+    assertThatThrownBy(() -> service.replaceRequestLimit(model, 7000, actor))
+        .isInstanceOf(ResourceNotFoundException.class);
+    verify(admin, times(2)).replaceMaxRequestTokens(eq(model), any());
+  }
+
+  @Test
+  void aDeploymentThatDisappearsBeforeTheUpdateAnswersNotFound() {
+    UUID model = UUID.randomUUID();
+    stored("openai-compatible", Map.of(), "ACTIVE", null);
+    when(admin.credentialOf(model)).thenReturn(ID);
+    when(admin.replaceMaxRequestTokens(model, 7000)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.replaceRequestLimit(model, 7000, UUID.randomUUID()))
+        .isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test

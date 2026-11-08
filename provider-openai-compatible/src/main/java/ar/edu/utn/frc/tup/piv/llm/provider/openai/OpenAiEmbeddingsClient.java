@@ -60,11 +60,8 @@ final class OpenAiEmbeddingsClient {
       HttpResponse<String> response = http.send(httpRequest, HttpResponse.BodyHandlers.ofString());
       if (response.statusCode() < HTTP_SUCCESS_LOWER_BOUND
           || response.statusCode() >= HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE) {
-        throw new ProviderException(
-            "PROVIDER_HTTP_" + response.statusCode(),
-            "El proveedor de embeddings respondió HTTP " + response.statusCode(),
-            null,
-            OpenAiEconomicFailure.from(response.statusCode(), response.body(), json));
+        throw OpenAiErrorBody.exception(response.statusCode(), response.body(), json,
+            "El proveedor de embeddings respondió HTTP " + response.statusCode());
       }
       return fromResponse(json.readTree(response.body()), request.texts().size());
     } catch (IOException exception) {

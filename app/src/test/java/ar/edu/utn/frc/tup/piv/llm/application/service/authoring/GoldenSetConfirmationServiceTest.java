@@ -82,7 +82,7 @@ class GoldenSetConfirmationServiceTest {
     var run = mock(CalibrationDraftRun.class);
     when(run.id()).thenReturn(RUN);
     when(run.state()).thenReturn("QUEUED");
-    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR)).thenReturn(run);
+    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, null)).thenReturn(run);
   }
 
   @Test
@@ -100,7 +100,7 @@ class GoldenSetConfirmationServiceTest {
     order.verify(goldenSets).publish(COURSE, GOLDEN, ACTOR);
     order.verify(calibrations).create(eq(COURSE), eq(null), eq(GoldenSetConfirmationService.BASELINE),
         eq(new ResourceSelection(PACK, GOLDEN, null, List.of())), eq(ACTOR));
-    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR);
+    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, null);
     var added = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
     verify(goldenSets, times(3)).addCase(eq(COURSE), eq(GOLDEN), added.capture(), eq(ACTOR));
     assertThat(added.getValue().metadata().get("origin").asText()).isEqualTo("MANUAL");
@@ -155,6 +155,21 @@ class GoldenSetConfirmationServiceTest {
   }
 
   @Test
+  void theSameKeyWithAnotherModelIsRejectedAndWithTheSameModelReplays() {
+    UUID model = UUID.randomUUID();
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(
+        Optional.of(new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, true)));
+    when(lookup.deploymentOf(RUN)).thenReturn(Optional.of(model));
+
+    assertThat(service.confirm(request("MANUAL", "Casos nuevos", cases(3)), model, ACTOR))
+        .isEqualTo(new GoldenSetConfirmationService.Confirmed(GOLDEN, RUN, "RUNNING"));
+    assertThatThrownBy(() -> service.confirm(request("MANUAL", "Casos nuevos", cases(3)), UUID.randomUUID(), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    verifyNoInteractions(packs, goldenSets, calibrations, guard);
+  }
+
+  @Test
   void theAiOriginsAreAcceptedAndRecordedOnEveryCase() {
     for (String origin : List.of("AI_ASSISTED", "EXTERNAL_AI")) {
       stubHappyPath();
@@ -172,12 +187,52 @@ class GoldenSetConfirmationServiceTest {
   }
 
   @Test
-  void theInstitutionalRubricOfTheAdminStaysByHand() {
-    for (String origin : List.of("AI_ASSISTED", "EXTERNAL_AI", "OTHER")) {
-      assertThatThrownBy(() -> GoldenSetConfirmationService.checked(request(origin, "Casos", cases(3))))
-          .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.errors()).hasSize(1));
+  void theInstitutionalTemplateOfTheAdminAcceptsTheSameThreeOriginsAndRejectsOthers() {
+    assertThatThrownBy(() -> GoldenSetConfirmationService.checked(request("OTHER", "Casos", cases(3))))
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.errors()).hasSize(1));
+    for (String origin : List.of("MANUAL", "AI_ASSISTED", "EXTERNAL_AI")) {
+      assertThat(GoldenSetConfirmationService.checked(request(origin, " Casos ", cases(3)))).isEqualTo("Casos");
     }
-    assertThat(GoldenSetConfirmationService.checked(request("MANUAL", " Casos ", cases(3)))).isEqualTo("Casos");
+  }
+
+  @Test
+  void thePickedModelIsCheckedFirstAndCalibratesTheRun() {
+    stubHappyPath();
+    UUID model = UUID.randomUUID();
+    var queued = calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, null);
+    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, model)).thenReturn(queued);
+
+    var done = service.confirm(request("MANUAL", "Casos nuevos", cases(3)), model, ACTOR);
+
+    assertThat(done.calibrationRunId()).isEqualTo(RUN);
+    var order = inOrder(calibrations, goldenSets);
+    order.verify(calibrations).requireCandidate(model);
+    order.verify(goldenSets).createPreparedDraft(eq(COURSE), eq("Casos nuevos"), any(), eq(ACTOR));
+    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, model);
+  }
+
+  @Test
+  void aPickedModelThatIsNotACandidateCreatesNothing() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    UUID model = UUID.randomUUID();
+    when(calibrations.requireCandidate(model)).thenThrow(
+        CatalogCodes.unprocessable("no", "deployment_id", CatalogCodes.VALIDATION_INVALID_VALUE, java.util.Map.of()));
+
+    assertThatThrownBy(() -> service.confirm(request("MANUAL", "Casos nuevos", cases(3)), model, ACTOR))
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.errors()).hasSize(1));
+
+    verifyNoInteractions(packs, goldenSets, guard);
+    verify(calibrations, org.mockito.Mockito.never()).create(any(), any(), anyString(), any(), any());
+  }
+
+  @Test
+  void withoutAPickedModelTheRunIsStartedWithNone() {
+    stubHappyPath();
+
+    service.confirm(request("MANUAL", "Casos nuevos", cases(3)), ACTOR);
+
+    verify(calibrations, org.mockito.Mockito.never()).requireCandidate(any());
+    verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, null);
   }
 
   @Test

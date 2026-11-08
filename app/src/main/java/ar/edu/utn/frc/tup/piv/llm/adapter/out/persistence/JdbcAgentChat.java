@@ -1,0 +1,123 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/** {@link AgentChatPort} sobre {@code llm.agent_chat_messages} (V212). */
+@Repository
+public class JdbcAgentChat implements AgentChatPort {
+  /** Columnas que se leen de un mensaje. */
+  private static final String COLUMNS =
+      "id, role, content, reply_kind, citations::text as citations, created_at, request_key";
+  /** Últimos mensajes del alumno en el curso; en un mismo instante, la
+   * pregunta antes que la respuesta. */
+  private static final String RECENT_SQL = "select " + COLUMNS + " from llm.agent_chat_messages"
+      + " where course_cohort_id = ? and learner_id = ?"
+      + " order by created_at desc, (role = 'student') asc limit ?";
+  /** Las dos filas de un turno. */
+  private static final String TURN_SQL = "select " + COLUMNS + " from llm.agent_chat_messages"
+      + " where course_cohort_id = ? and learner_id = ? and request_key = ?";
+  /** Alta de un mensaje. */
+  private static final String INSERT = "insert into llm.agent_chat_messages (course_cohort_id,"
+      + " learner_id, role, content, reply_kind, citations, request_key, request_id, traceparent,"
+      + " created_at) values (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)";
+  /** Tipo de la lista de citas en JSON. */
+  private static final TypeReference<List<Citation>> CITATION_LIST = new TypeReference<>() { };
+
+  /** Acceso JDBC a la base propia del servicio. */
+  private final JdbcTemplate jdbc;
+  /** Serializador de las citas. */
+  private final ObjectMapper json;
+  /** Las dos filas del turno van juntas o no va ninguna. */
+  private final TransactionTemplate transactions;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio
+   * @param jsonParam serializador de las citas
+   * @param manager transacciones del datasource propio */
+  public JdbcAgentChat(JdbcTemplate jdbcParam, ObjectMapper jsonParam, PlatformTransactionManager manager) {
+    this.jdbc = jdbcParam;
+    this.json = jsonParam;
+    this.transactions = new TransactionTemplate(manager);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<Message> recent(UUID courseCohortId, UUID learnerId, int limit) {
+    List<Message> newestFirst = new ArrayList<>(
+        jdbc.query(RECENT_SQL, (rs, n) -> message(rs), courseCohortId, learnerId, limit));
+    Collections.reverse(newestFirst);
+    return List.copyOf(newestFirst);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<Turn> turn(UUID courseCohortId, UUID learnerId, UUID requestKey) {
+    Message question = null;
+    Message reply = null;
+    for (Message message : jdbc.query(TURN_SQL, (rs, n) -> message(rs), courseCohortId, learnerId, requestKey)) {
+      if (STUDENT.equals(message.role())) {
+        question = message;
+      } else {
+        reply = message;
+      }
+    }
+    return question == null || reply == null ? Optional.empty() : Optional.of(new Turn(question, reply));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Turn save(UUID courseCohortId, UUID learnerId, NewTurn turn) {
+    AgentChatPort.Answer answer = turn.answer();
+    String citations = citationsJson(answer.citations());
+    try {
+      transactions.executeWithoutResult(status -> {
+        jdbc.update(INSERT, courseCohortId, learnerId, STUDENT, turn.question(), null, "[]",
+            turn.requestKey(), turn.requestId(), turn.traceparent(), turn.askedAt());
+        jdbc.update(INSERT, courseCohortId, learnerId, AGENT, answer.text(), answer.kind(), citations,
+            turn.requestKey(), turn.requestId(), turn.traceparent(), answer.at());
+      });
+    } catch (DuplicateKeyException repeated) {
+      // Otro pedido con la misma clave guardó primero: manda el suyo.
+      return turn(courseCohortId, learnerId, turn.requestKey()).orElseThrow(() -> repeated);
+    }
+    return turn(courseCohortId, learnerId, turn.requestKey())
+        .orElseThrow(() -> new IllegalStateException("El turno recién guardado no se pudo leer"));
+  }
+
+  private Message message(ResultSet rs) throws SQLException {
+    return new Message(rs.getObject("id", UUID.class), rs.getString("role"), rs.getString("content"),
+        new MessageDetails(rs.getString("reply_kind"), citations(rs.getString("citations"))),
+        rs.getObject("created_at", OffsetDateTime.class), rs.getObject("request_key", UUID.class));
+  }
+
+  private List<Citation> citations(String jsonText) {
+    try {
+      return json.readValue(jsonText, CITATION_LIST);
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("No se pudieron leer las citas del chat", exception);
+    }
+  }
+
+  private String citationsJson(List<Citation> citations) {
+    try {
+      return json.writeValueAsString(citations);
+    } catch (JsonProcessingException exception) {
+      throw new IllegalStateException("No se pudieron serializar las citas del chat", exception);
+    }
+  }
+}

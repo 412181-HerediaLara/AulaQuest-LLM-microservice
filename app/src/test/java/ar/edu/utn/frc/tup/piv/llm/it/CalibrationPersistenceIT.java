@@ -64,9 +64,9 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     if (withCredential) {
       cred = UUID.randomUUID();
       jdbc.update(
-          "insert into llm.provider_credentials (id, provider_key, display_name,"
+          "insert into llm.provider_credentials (organization_id, id, provider_key, display_name,"
               + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
-              + " created_by_user_id) values (?, 'openai-compatible', 'x',"
+              + " created_by_user_id) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'openai-compatible', 'x-' || gen_random_uuid(),"
               + " cast('{\"baseUrl\":\"http://h/v1\"}' as jsonb), ?, ?, 'sk-1234', ?)",
           cred,
           new byte[] {1, 2},

@@ -41,7 +41,7 @@ public final class MentionAdmissionPolicy {
     if (courseAiGuard != null && !courseAiGuard.allows(course)) {
       return Decision.AI_DISABLED;
     }
-    if (enablement != null && !enablement.isEnabled(course)) {
+    if (enablement != null && !enablement.mentionsEnabled(course)) {
       return Decision.COURSE_DISABLED;
     }
     return Decision.ADMIT;

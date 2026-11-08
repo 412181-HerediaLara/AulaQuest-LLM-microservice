@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.RowOrganizationScope;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -49,21 +51,40 @@ public class AuthoringJobRunner {
 
   /** Cola de trabajos. */
   private final AuthoringJobStore store;
+  /** Organización de cada trabajo mientras corre. */
+  private final RowOrganizationScope rows;
   /** Tarea por tipo de trabajo. */
   private final Map<AuthoringJobKind, AuthoringTask> tasks = new EnumMap<>(AuthoringJobKind.class);
 
   /** @param storeParam cola de trabajos
-   * @param tasksParam tareas disponibles */
-  public AuthoringJobRunner(AuthoringJobStore storeParam, List<AuthoringTask> tasksParam) {
+   * @param tasksParam tareas disponibles
+   * @param rowsParam organización de cada trabajo */
+  public AuthoringJobRunner(AuthoringJobStore storeParam, List<AuthoringTask> tasksParam,
+      RowOrganizationScope rowsParam) {
     this.store = storeParam;
+    this.rows = rowsParam;
     tasksParam.forEach(task -> tasks.put(task.kind(), task));
   }
 
   /** @return si había un trabajo para correr */
   public boolean runNext() {
     var claimed = store.claimNext(LEASE, MAX_ATTEMPTS);
-    claimed.ifPresent(this::process);
+    claimed.ifPresent(this::processInItsOrganization);
     return claimed.isPresent();
+  }
+
+  // Corre en el hilo del scheduler: sin la organización del trabajo no hay
+  // modelo ni key que elegir, así que falla en vez de quedar reintentando.
+  private void processInItsOrganization(AuthoringJobStore.Claimed claimed) {
+    AuthoringJob job = claimed.job();
+    try {
+      rows.call(claimed.organizationId(), job.owner().courseCohortId(), () -> {
+        process(claimed);
+        return null;
+      });
+    } catch (OrganizationScopeUnavailableException e) {
+      settle(job, store.fail(job.id(), job.attempts(), AUTHORING_FAILED));
+    }
   }
 
   private void process(AuthoringJobStore.Claimed claimed) {

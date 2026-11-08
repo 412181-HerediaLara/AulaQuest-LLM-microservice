@@ -27,6 +27,8 @@ AdminRubricAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.confirm	llm.rubric-template.write	ADMIN
+AgentChatController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+AgentChatController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 AgentMentionController.handleMention	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 AiConsumptionController.declareFunds	llm.consumption.write	ADMIN
 AiConsumptionController.domain	llm.consumption.read	ADMIN
@@ -258,6 +260,7 @@ PersonalKeyController.list	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFES
 PersonalKeyController.probe	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ProviderCredentialAdminController.registerModel	llm.provider.write	ADMIN
 ProviderCredentialAdminController.removeModel	llm.provider.write	ADMIN
+ProviderCredentialAdminController.replaceRequestLimit	llm.provider.write	ADMIN
 ProviderCredentialAdminController.rotate	llm.provider.write	ADMIN
 ProviderCredentialAdminController.status	llm.provider.read	ADMIN
 ProviderCredentialAdminController.testExisting	llm.provider.write	ADMIN
@@ -317,6 +320,7 @@ RubricTemplateController.get	llm.rubric-template.read	ADMIN
 RubricTemplateController.list	llm.rubric-template.read	ADMIN
 RubricTemplateController.next	llm.rubric-template.write	ADMIN
 RubricTemplateController.publish	llm.rubric-template.write	ADMIN
+RubricTemplateController.retire	llm.rubric-template.write	ADMIN
 RubricTemplateController.update	llm.rubric-template.write	ADMIN
 ShadowRunController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ShadowRunController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -369,3 +373,9 @@ CreditFundingController.substitute	llm.budget-admin.write	ADMIN
 CreditEconomyController.fundingEconomy	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.ownRequests	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.limits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+AdminGoldenSetAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
+AdminGoldenSetAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
+AdminGoldenSetAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
+AdminGoldenSetAuthoringController.requestProposal	llm.rubric-template.write	ADMIN
+AdminGoldenSetAuthoringController.proposal	llm.rubric-template.write	ADMIN
+CalibrationModelController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

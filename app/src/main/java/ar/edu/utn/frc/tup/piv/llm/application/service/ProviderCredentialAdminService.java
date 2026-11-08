@@ -21,15 +21,20 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /** Mantenimiento de proveedores de la maqueta de Proveedores LLM (ADR-027):
  * editar, probar y rotar la key, quitar, modelos por proveedor y estado del Vault. */
 @Service
 public class ProviderCredentialAdminService {
+  /** Audit trail of operator changes to deployment limits; no secrets. */
+  private static final Logger LOG = LoggerFactory.getLogger(ProviderCredentialAdminService.class);
   /** Modelos registrados que admite cada proveedor. */
   static final int MAX_MODELS_PER_PROVIDER = 3;
 
@@ -39,6 +44,8 @@ public class ProviderCredentialAdminService {
   private static final int HTTP_UNPROCESSABLE = 422;
   /** Tipo de los modelos de embeddings. */
   private static final String EMBEDDING = "embedding";
+  /** Mensaje cuando el modelo indicado no existe. */
+  private static final String MODEL_NOT_FOUND = "El modelo no existe";
 
   /** Credenciales y modelos. */
   private final ProviderCredentialPort repository;
@@ -276,12 +283,33 @@ public class ProviderCredentialAdminService {
     removeModel(CredentialScope.course(course), deploymentId);
   }
 
-  private void removeModel(CredentialScope scope, UUID deploymentId) {
-    UUID credential = admin.credentialOf(deploymentId);
-    if (credential == null) {
-      throw new ResourceNotFoundException("El modelo no existe");
+  /** Sets or clears a global deployment's limit; logged with actor and values.
+   * @param deploymentId registered model
+   * @param maxRequestTokens positive limit in tokens, or {@code null} for none
+   * @param actor user who changes it, or {@code null} for a service
+   * @return the limit now in force, or {@code null} when none */
+  public Integer replaceRequestLimit(UUID deploymentId, Integer maxRequestTokens, UUID actor) {
+    if (maxRequestTokens != null && maxRequestTokens < 1) {
+      throw new IllegalArgumentException("max_request_tokens must be positive or null");
     }
-    owned(scope, credential);
+    credentialOfModel(CredentialScope.course(null), deploymentId);
+    var previous = admin.replaceMaxRequestTokens(deploymentId, maxRequestTokens)
+        .orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
+    LOG.info("Deployment {} max_request_tokens changed from {} to {} by {}",
+        deploymentId, previous.tokens(), maxRequestTokens, actor);
+    return maxRequestTokens;
+  }
+
+  // El modelo de otro alcance responde igual que uno que no existe.
+  private UUID credentialOfModel(CredentialScope scope, UUID deploymentId) {
+    UUID credential = admin.credentialOf(deploymentId);
+    Optional.ofNullable(credential).flatMap(id -> inScope(scope, id))
+        .orElseThrow(() -> new ResourceNotFoundException(MODEL_NOT_FOUND));
+    return credential;
+  }
+
+  private void removeModel(CredentialScope scope, UUID deploymentId) {
+    UUID credential = credentialOfModel(scope, deploymentId);
     var usages = admin.deploymentUsages(deploymentId);
     if (!usages.isEmpty()) {
       throw new CredentialInUseException("No se puede quitar un modelo que una función usa.", usages);
@@ -289,7 +317,7 @@ public class ProviderCredentialAdminService {
     // Archivado y sin usos: ya no se muestra, así que para el que lo pide no
     // existe.
     if (admin.liveModels(credential).stream().noneMatch(m -> m.id().equals(deploymentId))) {
-      throw new ResourceNotFoundException("El modelo no existe");
+      throw new ResourceNotFoundException(MODEL_NOT_FOUND);
     }
     repository.archiveCandidate(deploymentId);
   }
@@ -428,11 +456,16 @@ public class ProviderCredentialAdminService {
   }
 
   // ADR-027: global, cada curso y cada docente ("Mis keys") son alcances
-  // separados.
-  private Credential owned(CredentialScope scope, UUID id) {
+  // separados. El global es de una organización: la key de otra no existe para
+  // quien pide. El curso y el docente ya los acotó su autorización.
+  private Optional<Credential> inScope(CredentialScope scope, UUID id) {
     return repository.get(id)
         .filter(c -> scope.owns(c.courseCohortId(), c.ownerUserId()))
-        .orElseThrow(() -> new ResourceNotFoundException("El proveedor no existe"));
+        .filter(c -> !scope.organizationWide() || repository.inRequestOrganization(id));
+  }
+
+  private Credential owned(CredentialScope scope, UUID id) {
+    return inScope(scope, id).orElseThrow(() -> new ResourceNotFoundException("El proveedor no existe"));
   }
 
   private static CredentialView view(Credential c) {
