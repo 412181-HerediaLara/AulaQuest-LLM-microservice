@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -17,13 +18,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Adaptador JDBC de cuota agregada, bloqueada por función y día UTC. */
+/** Adaptador JDBC de cuota agregada, bloqueada por organización, función y día
+ * UTC (M7): agotar la de una organización no afecta a otra. La política vigente
+ * es la fila de la organización; sin fila rige la de {@code application.yml}
+ * (M5), y las escrituras van siempre a la fila de la organización. */
 @Repository
 public class GatewayBudgetRepository implements GatewayBudgetPort {
   /** Maximum length of an administrator's policy change reason. */
@@ -76,18 +80,35 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
   private final JdbcTemplate jdbc;
   /** Reloj para determinar período y marcas temporales. */
   private final Clock clock;
+  /** Organización de la llamada. */
+  private final OrganizationScopeContext organizations;
+  /** Política del evaluador para una organización que no cargó la suya. */
+  private final DefaultPolicy evaluatorDefault;
 
-  /** @param jdbcParam acceso JDBC del servicio. */
+  /** @param jdbcParam acceso JDBC del servicio.
+   * @param organizationsParam organización de la llamada
+   * @param maxCallsParam tope diario de llamadas por defecto del evaluador
+   * @param maxTokensParam tope diario de tokens por defecto del evaluador
+   * @param maxCostUsdParam tope diario de costo por defecto del evaluador */
   @org.springframework.beans.factory.annotation.Autowired
-  public GatewayBudgetRepository(JdbcTemplate jdbcParam) {
-    this(jdbcParam, Clock.systemUTC());
+  public GatewayBudgetRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam,
+      @Value("${llm.gateway.budget.evaluator.max-calls}") long maxCallsParam,
+      @Value("${llm.gateway.budget.evaluator.max-tokens}") long maxTokensParam,
+      @Value("${llm.gateway.budget.evaluator.max-cost-usd}") BigDecimal maxCostUsdParam) {
+    this(jdbcParam, organizationsParam, new DefaultPolicy(maxCallsParam, maxTokensParam, maxCostUsdParam),
+        Clock.systemUTC());
   }
 
   /** @param jdbcParam acceso JDBC del servicio.
+   * @param organizationsParam organización de la llamada
+   * @param evaluatorDefaultParam política del evaluador sin fila propia
    * @param clockParam reloj para pruebas de tiempo y expiración. */
-  public GatewayBudgetRepository(JdbcTemplate jdbcParam, Clock clockParam) {
+  public GatewayBudgetRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam,
+      DefaultPolicy evaluatorDefaultParam, Clock clockParam) {
     this.jdbc = Objects.requireNonNull(jdbcParam, "jdbcParam no puede ser null");
     this.clock = Objects.requireNonNull(clockParam, "clockParam no puede ser null");
+    this.organizations = Objects.requireNonNull(organizationsParam, "organizationsParam no puede ser null");
+    this.evaluatorDefault = Objects.requireNonNull(evaluatorDefaultParam, "evaluatorDefaultParam no puede ser null");
   }
 
   /** Reserva cuota bajo un lock agregado y una política vigente explícita.
@@ -102,8 +123,9 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
 
     LocalDate period = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     String function = request.function().name();
+    UUID organization = organizations.organizationFilter();
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
-        function + ":" + period);
+        organization + ":" + function + ":" + period);
     Instant now = Instant.now(clock);
     if (request.calibrationRunId() != null) {
       Optional<BudgetReservation> held = findByRunAndStatus(request.calibrationRunId(),
@@ -121,18 +143,8 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
         return consumed.get();
       }
     }
-    Policy policy;
-    try {
-      policy = jdbc.queryForObject(
-          "select max_calls, max_tokens, max_cost_usd from llm.gateway_budget_policies "
-              + "where function_key = ? and period_kind = 'UTC_DAY' and effective_to is null",
-          (rs, row) -> new Policy(rs.getLong(POLICY_CALLS_COLUMN), rs.getLong(POLICY_TOKENS_COLUMN),
-              rs.getDouble(POLICY_COST_COLUMN)), function);
-    } catch (EmptyResultDataAccessException missingPolicy) {
-      throw new EvaluatorUnavailableException(
-          "EVALUATOR_UNAVAILABLE: no existe política vigente de cuota para " + function,
-          missingPolicy);
-    }
+    Policy policy = currentPolicy(organization, function).orElseThrow(() -> new EvaluatorUnavailableException(
+        "EVALUATOR_UNAVAILABLE: no existe política vigente de cuota para " + function, null));
     var used = jdbc.queryForObject(
         "select coalesce(sum(case when status = 'CONSUMED' then consumed_calls else 0 end), 0), "
             + "coalesce(sum(case when status = 'HELD' then reserved_calls else 0 end), 0), "
@@ -140,11 +152,11 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
             + "coalesce(sum(case when status = 'HELD' then reserved_tokens else 0 end), 0), "
             + "coalesce(sum(case when status = 'CONSUMED' then consumed_cost_usd else 0 end), 0), "
             + "coalesce(sum(case when status = 'HELD' then reserved_cost_usd else 0 end), 0) "
-            + "from llm.gateway_budget_reservations where function_key = ? and period_start = ?",
+            + "from llm.gateway_budget_reservations where organization_id = ? and function_key = ? and period_start = ?",
         (rs, row) -> new UsageTotals(rs.getLong(TOTAL_CONSUMED_CALLS_COLUMN),
             rs.getLong(TOTAL_HELD_CALLS_COLUMN), rs.getLong(TOTAL_CONSUMED_TOKENS_COLUMN),
             rs.getLong(TOTAL_HELD_TOKENS_COLUMN), rs.getDouble(TOTAL_CONSUMED_COST_COLUMN),
-            rs.getDouble(TOTAL_HELD_COST_COLUMN)), function, period);
+            rs.getDouble(TOTAL_HELD_COST_COLUMN)), organization, function, period);
     if (used.calls() + request.calls() > policy.maxCalls()
         || used.tokens() + request.tokens() > policy.maxTokens()
         || used.costUsd() + request.costUsd() > policy.maxCostUsd()) {
@@ -155,10 +167,10 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
     Timestamp leaseUntilTimestamp = request.leaseUntil() != null ? Timestamp.from(request.leaseUntil()) : null;
     try {
       jdbc.update("insert into llm.gateway_budget_reservations "
-          + "(reservation_id,function_key,period_start,owner_user_id,calibration_run_id,course_cohort_id,"
+          + "(reservation_id,organization_id,function_key,period_start,owner_user_id,calibration_run_id,course_cohort_id,"
           + "reserved_calls,reserved_tokens,reserved_cost_usd,held_at,lease_until,request_id,traceparent) "
-          + "values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          id, function, period, request.ownerUserId(), request.calibrationRunId(), request.courseCohortId(),
+          + "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          id, organization, function, period, request.ownerUserId(), request.calibrationRunId(), request.courseCohortId(),
           request.calls(), request.tokens(), request.costUsd(), heldAtTimestamp, leaseUntilTimestamp,
           request.requestId(), request.traceparent());
     } catch (DuplicateKeyException duplicate) {
@@ -215,22 +227,25 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
         now, now);
   }
 
-  /** Lists policy history, most recent first.
-   * @return all stored policy versions */
+  /** Lists the policy history of the caller's organization, most recent first.
+   * @return the stored policy versions of that organization */
   @Override
   public List<GatewayBudgetPort.BudgetPolicyVersion> listPolicies() {
     return jdbc.query("select policy_id,function_key,period_kind,max_calls,max_tokens,max_cost_usd,"
         + "effective_from,effective_to,changed_by_user_id,reason from llm.gateway_budget_policies "
-        + "order by function_key,effective_from desc", (rs, row) -> new GatewayBudgetPort.BudgetPolicyVersion(
+        + "where organization_id=? order by function_key,effective_from desc",
+        (rs, row) -> new GatewayBudgetPort.BudgetPolicyVersion(
             rs.getObject("policy_id", UUID.class), rs.getString("function_key"), rs.getString("period_kind"),
             new GatewayBudgetPort.BudgetPolicyLimits(rs.getLong("max_calls"), rs.getLong("max_tokens"),
                 rs.getBigDecimal("max_cost_usd")),
             new GatewayBudgetPort.BudgetPolicyDates(rs.getTimestamp("effective_from").toInstant(),
                 Optional.ofNullable(rs.getTimestamp("effective_to")).map(Timestamp::toInstant).orElse(null)),
-            new GatewayBudgetPort.BudgetPolicyAudit(rs.getObject("changed_by_user_id", UUID.class), rs.getString("reason"))));
+            new GatewayBudgetPort.BudgetPolicyAudit(rs.getObject("changed_by_user_id", UUID.class), rs.getString("reason"))),
+        organizations.organizationFilter());
   }
 
-  /** Adds a current version and atomically closes the previous version.
+  /** Adds a current version for the caller's organization and atomically closes
+   * its previous version.
    * @param change policy values and administrator audit context
    * @return the newly persisted version */
   @Transactional
@@ -245,23 +260,25 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
         || change.trace() == null) {
       throw new IllegalArgumentException("Política de cuota inválida");
     }
+    UUID organization = organizations.organizationForWrite();
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
-        "gateway-budget-policy:" + change.functionKey());
+        "gateway-budget-policy:" + organization + ":" + change.functionKey());
     Instant effectiveFrom = Instant.now(clock);
     List<Timestamp> current = jdbc.query("select effective_from from llm.gateway_budget_policies "
-        + "where function_key=? and period_kind='UTC_DAY' and effective_to is null for update",
-        (rs, row) -> rs.getTimestamp(1), change.functionKey());
+        + "where organization_id=? and function_key=? and period_kind='UTC_DAY' and effective_to is null for update",
+        (rs, row) -> rs.getTimestamp(1), organization, change.functionKey());
     if (!current.isEmpty()) {
       if (!effectiveFrom.isAfter(current.getFirst().toInstant())) {
         effectiveFrom = current.getFirst().toInstant().plusNanos(POLICY_TIMESTAMP_INCREMENT_NANOS);
       }
-      jdbc.update("update llm.gateway_budget_policies set effective_to=? where function_key=? "
-          + "and period_kind='UTC_DAY' and effective_to is null", Timestamp.from(effectiveFrom), change.functionKey());
+      jdbc.update("update llm.gateway_budget_policies set effective_to=? where organization_id=? and function_key=? "
+          + "and period_kind='UTC_DAY' and effective_to is null", Timestamp.from(effectiveFrom), organization,
+          change.functionKey());
     }
     UUID policyId = UUID.randomUUID();
-    jdbc.update("insert into llm.gateway_budget_policies (policy_id,function_key,period_kind,max_calls,"
+    jdbc.update("insert into llm.gateway_budget_policies (policy_id,organization_id,function_key,period_kind,max_calls,"
         + "max_tokens,max_cost_usd,effective_from,changed_by_user_id,reason,request_id,traceparent) "
-        + "values (?,?,'UTC_DAY',?,?,?,?,?,?,?,?)", policyId, change.functionKey(),
+        + "values (?,?,?,'UTC_DAY',?,?,?,?,?,?,?,?)", policyId, organization, change.functionKey(),
         change.limits().maxCalls(), change.limits().maxTokens(), change.limits().maxCostUsd(),
         Timestamp.from(effectiveFrom), change.audit().actor(), change.audit().reason().trim(),
         change.trace().requestId(), change.trace().traceparent());
@@ -270,18 +287,20 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
         new GatewayBudgetPort.BudgetPolicyAudit(change.audit().actor(), change.audit().reason().trim()));
   }
 
-  /** Inserts a default policy only when no current version exists.
-   * @param functionKey limited model function
-   * @param maxCalls allowed daily calls
-   * @param maxTokens allowed daily tokens
-   * @param maxCostUsd allowed daily cost */
-  public void seedPolicy(String functionKey, long maxCalls, long maxTokens, BigDecimal maxCostUsd) {
-    jdbc.update("insert into llm.gateway_budget_policies (function_key,period_kind,max_calls,max_tokens,"
-        + "max_cost_usd,effective_from,reason) select ?,'UTC_DAY',?,?,?,now(),'application.yml default' "
-        + "where not exists (select 1 from llm.gateway_budget_policies where function_key=? "
-        + "and period_kind='UTC_DAY' and effective_to is null) "
-        + "on conflict (function_key,period_kind) where effective_to is null do nothing", functionKey, maxCalls, maxTokens,
-        maxCostUsd, functionKey);
+  // M5: la fila de la organización manda. Sin fila, el evaluador usa el valor
+  // de application.yml, el mismo para cada organización; las demás funciones
+  // siguen sin cuota hasta que un ADMIN cargue la suya, como antes.
+  private Optional<Policy> currentPolicy(UUID organization, String function) {
+    Optional<Policy> own = jdbc.query(
+        "select max_calls, max_tokens, max_cost_usd from llm.gateway_budget_policies "
+            + "where organization_id = ? and function_key = ? and period_kind = 'UTC_DAY' and effective_to is null",
+        (rs, row) -> new Policy(rs.getLong(POLICY_CALLS_COLUMN), rs.getLong(POLICY_TOKENS_COLUMN),
+            rs.getDouble(POLICY_COST_COLUMN)), organization, function).stream().findFirst();
+    if (own.isPresent() || !ModelFunction.EVALUATOR.name().equals(function)) {
+      return own;
+    }
+    return Optional.of(new Policy(evaluatorDefault.maxCalls(), evaluatorDefault.maxTokens(),
+        evaluatorDefault.maxCostUsd().doubleValue()));
   }
 
   private Optional<BudgetReservation> find(UUID id) {
@@ -316,6 +335,13 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
         rs.getInt(RESERVED_CALLS_COLUMN), rs.getLong(RESERVED_TOKENS_COLUMN),
         rs.getDouble(RESERVED_COST_COLUMN), rs.getTimestamp(HELD_AT_COLUMN).toInstant(),
         Optional.ofNullable(rs.getTimestamp(LEASE_UNTIL_COLUMN)).map(Timestamp::toInstant).orElse(null));
+  }
+
+  /** Tope diario del evaluador para una organización sin política propia.
+   * @param maxCalls llamadas por día
+   * @param maxTokens tokens por día
+   * @param maxCostUsd costo por día en USD */
+  public record DefaultPolicy(long maxCalls, long maxTokens, BigDecimal maxCostUsd) {
   }
 
   private record Policy(long maxCalls, long maxTokens, double maxCostUsd) {
