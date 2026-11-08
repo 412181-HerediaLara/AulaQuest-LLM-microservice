@@ -211,14 +211,13 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
   lleva la anotación: `HelpAudienceResolver` exige cualquiera de los cuatro y responde 403 si no tiene ninguno
   (en `AUTHZ_MODE` activo y en el modo legacy). `PersonRoutePermissionsTest` lo registra como ruta
   autoautorizada.
-- **Embeddings de manuales de plataforma.** Los manuales son globales, pero el modelo de IA no se configura a
-  nivel plataforma: se configura por organización (`function_model_config`), y los cursos usan el de su
-  organización. Un manual global no tiene organización, así que la tarea de indexación fija la de
+- **Embeddings de manuales de plataforma.** Los manuales son globales, pero la asignación de la función
+  `embedding` vive por organización (`function_model_config`) y los cursos usan la de su organización. El modelo
+  es `multilingual-e5-base` en proceso (ONNX local, ADR-023): sin proveedor externo, sin key y sin costo. Un
+  manual global no tiene organización, así que la tarea de indexación fija la de
   `llm.help.manuals.embedding-organization-id` (UUID, obligatorio; sin él cada subida termina en `FAILED`) con
-  `bindOrganization` y usa el mismo modelo de embeddings que los cursos. Esa organización debe ser una
-  organización técnica o de plataforma: pone el modelo, la key y los fondos del consumo de los manuales (la
-  llamada se atribuye a `AiCallDomain.PLATFORM`). Es el diseño vigente; no se crea configuración de IA de
-  plataforma.
+  `bindOrganization`. Basta con que esa organización tenga la función `embedding` asignada al ONNX local, igual
+  que los cursos; no hay configuración de IA de plataforma.
 - **Tope de indexación.** Un PDF de más de 1000 páginas o un manual de más de 5000 bloques a vectorizar
   queda en `FAILED` con motivo claro, para acotar costo y tiempo del único hilo de indexación.
 
