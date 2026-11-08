@@ -10,10 +10,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Estado local del tutor. Un permiso retiene su período y organización. */
 final class TutorBudgetState {
   /** Contadores del período actual; null identifica fixtures sin organización. */
-  private final Map<UUID, Slot> slots = new HashMap<>();
+  private final Map<UUID, Slot> slots;
 
   TutorBudgetState() {
-    // Los contadores de una organización se crean al registrar su primer uso.
+    slots = new HashMap<>();
   }
 
   synchronized int inFlight(ModelFunction function, UUID organization) {
