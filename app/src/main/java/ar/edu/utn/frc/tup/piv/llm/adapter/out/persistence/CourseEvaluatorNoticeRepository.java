@@ -15,7 +15,7 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
   /** Cursos que ya usan IA: con calibración activa o alguna nota publicada. */
   private static final String COURSES_USING_AI = "select course_id as course from llm.active_calibrations"
       + " union select course_cohort_id from llm.published_evaluations";
-  /** First half of the pin: fixes the global as previous for courses without their own. */
+  /** First half of the pin: previous model for courses without their own. */
   private static final String PIN_HEAD = "with pinned as (insert into llm.course_function_model_config"
       + " (course_cohort_id, function, model_deployment_id, activation_state, updated_by_user_id)"
       + " select u.course, 'evaluator', ?, 'ACTIVE', ? from (" + COURSES_USING_AI + ") u"
@@ -42,7 +42,7 @@ public class CourseEvaluatorNoticeRepository implements CourseEvaluatorNoticePor
       + " and c.course_cohort_id in (" + COURSES_USING_AI + ")";
   /** Keeps the previous evaluator only for the courses of the admin's organization. */
   private static final String KEEP_PREVIOUS_SCOPED = KEEP_PREVIOUS + ofOrganization("c.course_cohort_id");
-  /** Refresh of the pending notices: the unanswered notice starts offering the new model. */
+  /** Refresh of the pending notices: they now offer the new model. */
   private static final String REFRESH_NOTICE = "update llm.course_evaluator_change_notices"
       + " set offered_deployment_id = ?, created_at = now(), created_by_user_id = ?"
       + " where resolved_at is null";
