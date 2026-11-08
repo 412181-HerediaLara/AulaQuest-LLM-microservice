@@ -552,6 +552,31 @@ class ProviderCredentialRepositoryTest {
     verify(jdbc, never()).update(contains("update llm.model_deployments"), any(UUID.class));
   }
 
+
+  // Defense in depth behind the 409: what activate and select stop using is
+  // limited to the organization of the key that comes in.
+  @Test
+  void activatingOrSelectingOnlyReleasesModelsOfTheSameOrganization() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+    UUID id = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    when(jdbc.queryForList(contains("select credential_id from llm.model_deployments"), eq(UUID.class), eq(id)))
+        .thenReturn(java.util.List.of(key));
+    when(jdbc.update(contains("set evaluator_state='ACTIVE',calibration_target=true where id=?"), any(UUID.class)))
+        .thenReturn(1);
+    when(jdbc.update(contains("calibration_target=true where id=?"), any(UUID.class))).thenReturn(1);
+
+    repository.activate(id);
+    repository.selectForCalibration(id);
+
+    verify(jdbc).update(org.mockito.AdditionalMatchers.and(contains("(evaluator_state='ACTIVE' or calibration_target)"),
+        contains("c.organization_id is not distinct from")), eq(key));
+    verify(jdbc).update(org.mockito.AdditionalMatchers.and(contains("set calibration_target=false where calibration_target"),
+        contains("c.organization_id is not distinct from")), eq(key));
+    verify(jdbc, org.mockito.Mockito.times(2)).queryForObject(contains("where k.id=?))"), eq(Boolean.class),
+        eq(key));
+  }
   @Test
   void calibrationVerificationSqlUsesCoalesceToKeepAnEarlierDate() {
     var jdbc = mock(JdbcTemplate.class);
