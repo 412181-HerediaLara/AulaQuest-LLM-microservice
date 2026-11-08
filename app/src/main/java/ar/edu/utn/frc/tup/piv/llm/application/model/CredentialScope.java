@@ -10,9 +10,15 @@ import java.util.UUID;
  * @param ownerUserId docente dueño, o {@code null} */
 public record CredentialScope(UUID courseCohortId, UUID ownerUserId) {
 
-  /** @return el alcance global de la plataforma */
+  /** @return el alcance global: las keys sin curso ni dueño de una organización */
   public static CredentialScope global() {
     return new CredentialScope(null, null);
+  }
+
+  /** @return si alcanza a toda la organización,
+   * y no solo a un curso o a un docente */
+  public boolean organizationWide() {
+    return courseCohortId == null && ownerUserId == null;
   }
 
   /** @param course curso, o {@code null} para el alcance global

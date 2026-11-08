@@ -1,16 +1,36 @@
-# TEMPLATE ONLY. Intentionally invalid until all approved evidence is supplied.
-# Not imported by the repository or any default Compose stack.
-# No API key, endpoint configuration, production price, or user identifier belongs here.
+# TEMPLATE ONLY. Intentionally invalid until current deployments, credentials,
+# fingerprints and effective catalog rows are verified on llm-service.
+# Copy outside the repository; never mount this template or put secrets in it.
+# The roles below describe the historical chain, not the live candidate chain.
 llm:
   gateway:
     economy:
       individual:
         prices:
-          - deployment-id: "<approved-deployment-uuid>"
-            credential-id: "<effective-credential-uuid-not-the-secret>"
-            configuration-sha256: "<canonical-64-lowercase-hex-from-G03>"
-            price-source: "ai_model_price:<effective-approved-row-uuid>"
-            limits:
-              max-input-tokens: "<certified-input-bound>"
-              max-output-tokens: "<actual-explicit-output-bound>"
-              token-bound: BYTE_BPE
+          # Tutor principal; remove any role absent from the live chain.
+          - deployment-id: "<current-primary-deployment-uuid>"
+            credential-id: "<current-primary-credential-uuid>"
+            configuration-sha256: "<current-primary-canonical-fingerprint>"
+            price-source: "ai_model_price:<current-effective-primary-row-uuid>"
+            limits: &groq_context_limits
+              max-input-tokens: 131072
+              max-output-tokens: 512 # Only if the effective max_tokens is <= 512.
+              token-bound: MODEL_CONTEXT
+          # Tutor backup 1, if reachable.
+          - deployment-id: "<current-backup-1-deployment-uuid>"
+            credential-id: "<current-backup-1-credential-uuid>"
+            configuration-sha256: "<current-backup-1-canonical-fingerprint>"
+            price-source: "ai_model_price:<current-effective-backup-1-row-uuid>"
+            limits: *groq_context_limits
+          # Tutor backup 2, if reachable.
+          - deployment-id: "<current-backup-2-deployment-uuid>"
+            credential-id: "<current-backup-2-credential-uuid>"
+            configuration-sha256: "<current-backup-2-canonical-fingerprint>"
+            price-source: "ai_model_price:<current-effective-backup-2-row-uuid>"
+            limits: *groq_context_limits
+          # MODERATOR, if classifier is enabled and billable.
+          - deployment-id: "<current-moderator-deployment-uuid>"
+            credential-id: "<current-moderator-credential-uuid>"
+            configuration-sha256: "<current-moderator-canonical-fingerprint>"
+            price-source: "ai_model_price:<current-effective-moderator-row-uuid>"
+            limits: *groq_context_limits

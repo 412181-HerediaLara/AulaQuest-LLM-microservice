@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupPort;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,6 +29,14 @@ public class JdbcRubricConfirmationLookup implements RubricConfirmationLookupPor
   public void lockKey(UUID courseId, UUID idempotencyKey) {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", (RowCallbackHandler) rs -> { },
         "rubric-confirmation:" + courseId + ":" + idempotencyKey);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<UUID> deploymentOf(UUID runId) {
+    return jdbc.query("select model_deployment_id from llm.calibration_runs where id = ?",
+        (rs, row) -> rs.getObject("model_deployment_id", UUID.class), runId).stream().filter(Objects::nonNull)
+        .findFirst();
   }
 
   /** {@inheritDoc} */

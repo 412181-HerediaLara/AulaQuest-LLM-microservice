@@ -35,6 +35,14 @@ final class RubricContentPrint {
         .findFirst();
   }
 
+  /** @param base versión ya guardada
+   * @param bundle bundle validado
+   * @return si criterios y niveles son los mismos, sin claves ni orden */
+  static boolean sameContent(PackVersion base, RubricBundle bundle) {
+    return base.dimensions() != null && bundle.dimensions().stream().map(RubricContentPrint::line).sorted().toList()
+        .equals(base.dimensions().stream().map(RubricContentPrint::line).sorted().toList());
+  }
+
   private static String line(RubricDimensionSpec d) {
     String base = String.join(SEP, text(d.name()), text(d.description()), weight(d.weight()));
     return Stream.of(d.anchors().low(), d.anchors().medium(), d.anchors().high())

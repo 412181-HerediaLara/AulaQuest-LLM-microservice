@@ -132,7 +132,7 @@ class CreditResponseMapperTest {
   private static IndividualBudgetSettings settings(IndividualBudgetSettings.Mode mode) {
     UUID id = UUID.randomUUID();
     var binding = new IndividualBudgetSettings.PriceBinding(id, id, "0".repeat(64), "ai_model_price:" + id,
-        new IndividualBudgetSettings.TokenLimits(100, 10, "BYTE_BPE"));
+        new IndividualBudgetSettings.TokenLimits(100, 10, IndividualBudgetSettings.TokenBound.BYTE_BPE));
     return new IndividualBudgetSettings(mode, BigDecimal.ONE, BigDecimal.ZERO,
         new IndividualBudgetSettings.Activation(Instant.EPOCH, "synthetic", Set.of(COURSE)), List.of(binding));
   }

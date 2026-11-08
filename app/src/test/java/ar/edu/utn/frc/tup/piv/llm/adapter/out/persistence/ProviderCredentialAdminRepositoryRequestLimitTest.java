@@ -22,7 +22,8 @@ class ProviderCredentialAdminRepositoryRequestLimitTest {
 
   private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
   private final ProviderCredentialAdminRepository repository =
-      new ProviderCredentialAdminRepository(jdbc, new ObjectMapper());
+      new ProviderCredentialAdminRepository(
+          jdbc, new ObjectMapper(), new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
   private final UUID deployment = UUID.randomUUID();
 
   @SuppressWarnings("unchecked")

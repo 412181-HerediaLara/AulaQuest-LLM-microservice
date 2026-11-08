@@ -371,3 +371,9 @@ CreditFundingController.substitute	llm.budget-admin.write	ADMIN
 CreditEconomyController.fundingEconomy	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.ownRequests	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.limits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+AdminGoldenSetAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
+AdminGoldenSetAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
+AdminGoldenSetAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
+AdminGoldenSetAuthoringController.requestProposal	llm.rubric-template.write	ADMIN
+AdminGoldenSetAuthoringController.proposal	llm.rubric-template.write	ADMIN
+CalibrationModelController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

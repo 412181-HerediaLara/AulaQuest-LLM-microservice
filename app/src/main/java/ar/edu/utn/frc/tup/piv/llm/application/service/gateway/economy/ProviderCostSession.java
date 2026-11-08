@@ -83,8 +83,10 @@ public final class ProviderCostSession {
    * @return primera autorización */
   public boolean authorize(PhysicalAttemptPort.Request request, BigDecimal maximumUsd) {
     throwIfRejected();
+    // Acotar el plazo no cambia de quién es la llamada: sin la organización, el uso
+    // sin curso de este camino facturable quedaba fuera de los informes.
     var bounded = new PhysicalAttemptPort.Request(request.operation(), request.attempt(),
-        request.deadline().isAfter(deadline) ? deadline : request.deadline());
+        request.deadline().isAfter(deadline) ? deadline : request.deadline(), request.organizationId());
     try {
       return ledger.authorize(claim, bounded, EconomicMoney.nonNegative(maximumUsd));
     } catch (EconomicFailure failure) {
@@ -102,7 +104,7 @@ public final class ProviderCostSession {
     // Verifica claim/cierre con reloj DB, sin exigir dinero al cómputo local.
     ledger.capacity(claim);
     return physical.prepare(new PhysicalAttemptPort.Request(request.operation(), request.attempt(),
-        request.deadline().isAfter(deadline) ? deadline : request.deadline()));
+        request.deadline().isAfter(deadline) ? deadline : request.deadline(), request.organizationId()));
   }
 
   /** @param failure rechazo económico, no fallo del proveedor */

@@ -1,5 +1,7 @@
 # Matriz de precios y bindings de TUTOR
 
+Inventario histórico del 03/11: no copiar sus UUID, huellas ni estados como configuración actual. La [preparación de Créditos V1](cierre-creditos-v1.md) aplica `MODEL_CONTEXT` a Groq GPT-OSS y exige revalidar la cadena efectiva antes de activar ENFORCE.
+
 ## Evidencia y alcance
 
 Inventario SSH de solo lectura: 2026-11-03T21:56:01Z (18:56:01 Argentina), contrastes posteriores en la misma sesión. Imagen real ghcr.io/2026-p4-be/tpi-llm:develop-bb6c0db, ID sha256:dec6fc4b34268eebcc32baf352c269ea1530fd3c445987c6d60999ce8ff7e061. JAR SHA-256 aaa9194ce4116a4681163feefa3b14069ec03056ae08248c16175b9db4cc7c28. Fuentes del servidor: build-bb6c0db/app/src/main. El baseline anterior fix-280a939 ya no representa el servidor.

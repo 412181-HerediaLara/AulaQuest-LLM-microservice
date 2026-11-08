@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
@@ -45,6 +46,8 @@ public final class GatewayPhysicalAccounting {
   private final CourseAiModePort courseModes;
   /** Precios/cotas del modo por costo; no se consulta fuera de ese modo. */
   private final ProviderCostQuotes costQuotes;
+  /** Organización del llamador, o {@code null} si no hay fuente. */
+  private final OrganizationScopeContext organizations;
 
   /** @param physicalParam registro canónico
    * @param pricesParam snapshots vigentes
@@ -72,17 +75,26 @@ public final class GatewayPhysicalAccounting {
    * @param enabledParam observación durable
    * @param modesParam modo de cohorte
    * @param quotesParam cotización de admisión */
-  @Autowired
   public GatewayPhysicalAccounting(PhysicalAttemptPort physicalParam, AiModelPricePort pricesParam,
+      EconomicTelemetry telemetryParam, boolean enabledParam, CourseAiModePort modesParam,
+      ProviderCostQuotes quotesParam) {
+    this(physicalParam, pricesParam, telemetryParam, enabledParam, modesParam, quotesParam, null);
+  }
+
+  // Constructor que usa Spring: suma la organización del llamador. Es de paquete
+  // para no exceder los parámetros públicos.
+  @Autowired
+  GatewayPhysicalAccounting(PhysicalAttemptPort physicalParam, AiModelPricePort pricesParam,
       EconomicTelemetry telemetryParam,
       @Value("${llm.gateway.economy.observation-enabled:false}") boolean enabledParam,
-      CourseAiModePort modesParam, ProviderCostQuotes quotesParam) {
+      CourseAiModePort modesParam, ProviderCostQuotes quotesParam, OrganizationScopeContext organizationsParam) {
     physical = physicalParam;
     prices = pricesParam;
     telemetry = telemetryParam;
     observationActive = enabledParam;
     courseModes = modesParam;
     costQuotes = quotesParam;
+    organizations = organizationsParam;
   }
 
   /** @return habilitación técnica, independiente de charging-enabled */
@@ -177,10 +189,14 @@ public final class GatewayPhysicalAccounting {
     private boolean callerFinished;
     /** Una observación métrica por despacho; refinamientos viven en SQL. */
     private boolean metricRecorded;
+    /** Una estimación no liquida un intento cotizado por contexto. */
+    private boolean requireReportedUsage;
     /** Capacidad lógica explícita o null en observación. */
     private final GatewayLogicalSession logical;
     /** Capacidad capturada antes de cruzar hilos, independiente de la función. */
     private final ProviderCostSession providerCost = ProviderCostScope.current();
+    /** Capturada acá: el contexto no cruza al worker que prepara el despacho. */
+    private final UUID organization = organizations == null ? null : organizations.organizationId().orElse(null);
 
     private Session(PhysicalAttemptPort.Operation operationParam, int sequenceParam, Duration timeoutParam,
         GatewayLogicalSession logicalParam) {
@@ -223,9 +239,9 @@ public final class GatewayPhysicalAccounting {
     }
 
     private boolean authorize(EconomicLedgerPort.Attempt attempt, Instant deadline, ProviderCostQuotes.DispatchBounds bounds) {
+      var request = new PhysicalAttemptPort.Request(operation, attempt, deadline, organization);
       if (providerCost == null) {
-        return durable(() -> logical == null
-            ? physical.prepare(new PhysicalAttemptPort.Request(operation, attempt, deadline)) : logical.authorize(attempt));
+        return durable(() -> logical == null ? physical.prepare(request) : logical.authorize(attempt));
       }
       try {
         if (costQuotes == null || logical != null) {
@@ -234,10 +250,11 @@ public final class GatewayPhysicalAccounting {
         if (costQuotes.nonBillableLocal(attempt.target())) {
           // Hecho físico canónico, pero no una retención financiera con tarifa
           // ficticia.
-          return durable(() -> providerCost.observeNonBillable(physical, new PhysicalAttemptPort.Request(operation, attempt, deadline)));
+          return durable(() -> providerCost.observeNonBillable(physical, request));
         }
-        var maximum = costQuotes.quote(attempt.target(), attempt.price(), bounds);
-        return durable(() -> providerCost.authorize(new PhysicalAttemptPort.Request(operation, attempt, deadline), maximum));
+        var quote = costQuotes.quote(attempt.target(), attempt.price(), bounds);
+        requireReportedUsage = quote.requiresReportedUsage();
+        return durable(() -> providerCost.authorize(request, quote.maximumUsd()));
       } catch (EconomicFailure failure) {
         providerCost.reject(failure);
         throw failure;
@@ -250,7 +267,8 @@ public final class GatewayPhysicalAccounting {
     public synchronized void reply(ProviderReply reply, int estimatedInput) {
       var reported = reply.reportedUsage();
       usage = reported.inputTokens() == null && reported.outputTokens() == null
-          ? new TokenUsage(estimatedInput, GatewayUsageLog.estimateTokens(reply.text()), TokenUsage.Quality.ESTIMATED)
+          ? requireReportedUsage ? TokenUsage.unknown()
+              : new TokenUsage(estimatedInput, GatewayUsageLog.estimateTokens(reply.text()), TokenUsage.Quality.ESTIMATED)
           : new TokenUsage(reported.inputTokens(), reported.outputTokens(), TokenUsage.Quality.REPORTED);
       var outcome = callerFinished ? PhysicalEvidence.Outcome.TIMEOUT : PhysicalEvidence.Outcome.UNKNOWN;
       write(outcome);

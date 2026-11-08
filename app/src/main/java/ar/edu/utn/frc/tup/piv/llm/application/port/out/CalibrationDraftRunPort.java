@@ -15,6 +15,9 @@ public interface CalibrationDraftRunPort {
    * @return the evaluator the course chose (ADR-027, diseño §9.3) */
   Optional<DeploymentTarget> courseEvaluator(UUID courseId);
 
+  /** @return every non-archived candidate model, in slot order */
+  List<Candidate> candidates();
+
   /** @param goldenSetVersionId selected Golden Set
    * @return number of published cases */
   int countCases(UUID goldenSetVersionId);
@@ -55,6 +58,15 @@ public interface CalibrationDraftRunPort {
    * @param id deployment identifier
    */
   record DeploymentTarget(UUID id) { }
+
+  /** Candidate model a teacher may pick to calibrate with.
+   * @param id deployment identifier
+   * @param providerKey provider key
+   * @param credentialName visible credential name
+   * @param modelId model identifier at the provider
+   * @param candidateSlot candidate slot
+   */
+  record Candidate(UUID id, String providerKey, String credentialName, String modelId, Integer candidateSlot) { }
 
   /** Run resource selection.
    * @param rubricVersionId selected rubric

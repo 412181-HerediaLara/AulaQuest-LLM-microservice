@@ -70,7 +70,7 @@ La ruta M2M de interacciones usa el servicio confiable y el scope del tutor. El 
 
 ## Conciliar los reportes de consumo
 
-La organización guardada en una llamada conserva precedencia. Cuando el registro histórico carece de organización, los reportes agregados y por usuario consultan al dueño confirmado de su cohorte en `course_organizations`. Una fila histórica sigue sin aparecer si falta un dueño verificable. El reporte mantiene el tratamiento previo de las llamadas explícitamente sin cohorte. Las filas no se reescriben para resolver la lectura.
+La organización guardada en una llamada conserva precedencia. Cuando el registro histórico carece de organización, los reportes agregados y por usuario consultan al dueño confirmado de su cohorte en `course_organizations`. Una fila histórica sigue sin aparecer si falta un dueño verificable. Las llamadas sin cohorte se incluyen únicamente si tienen organización explícita. Las filas no se reescriben para resolver la lectura.
 
 Para conciliar una ventana, usá sus límites UTC y el mismo valor de `include_non_ai` en la API y en el SQL. El extremo superior es exclusivo. Esta consulta devuelve totales por función y resultado para la organización del reporte. Las variables deben cargarse con valores del laboratorio mediante `psql -v`.
 
@@ -91,7 +91,7 @@ WHERE l.occurred_at >= :'from_utc'::timestamptz
   AND (:'include_non_ai'::boolean OR l.course_ai_enabled IS DISTINCT FROM false)
   AND (
        coalesce(l.organization_id, o.organization_id) = :'organization_id'::uuid
-       OR (l.organization_id IS NULL AND l.course_cohort_id IS NULL)
+
   )
 GROUP BY l.function_key, l.outcome
 ORDER BY l.function_key, l.outcome;
@@ -110,7 +110,7 @@ Para investigar filas que siguen excluidas, filtrar por `course_cohort_id IS NOT
 | Histórica sin organización, cohorte verificada de A | Incluida desde que se conoce el dueño. |
 | Histórica sin organización, cohorte verificada de B | Excluida. |
 | Histórica sin organización y cohorte sin dueño conocido | Excluida. |
-| Sin cohorte y sin organización | Aplica la regla existente de consumo de plataforma. |
+| Sin cohorte y sin organización | Excluida de los reportes de organizaciones. |
 
 Al comparar un reporte por curso con uno de administrador, considerá el intervalo, la organización, los filtros de IA y la separación de llaves personales. El costo registrado y el débito financiero son datos distintos. La liquidación tiene sus propias banderas de activación y su propio libro.
 

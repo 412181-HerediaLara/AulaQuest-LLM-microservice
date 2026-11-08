@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricI
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricValidator.DimensionDefinition;
+import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -889,13 +891,35 @@ from llm.rubric_version_v2 v where v.id = ?
    * @return true si ya existe una familia activa con ese nombre
    */
   public boolean courseFamilyNameTaken(UUID courseId, String name) {
-    Boolean taken = jdbc.queryForObject(
+    return courseFamilyNameTaken(courseId, name, null);
+  }
+
+  /**
+   * Como {@link #courseFamilyNameTaken(UUID, String)} pero ignora una
+   * familia, para renombrar. Compara con {@link NameKey}.
+   * @param courseId curso propietario
+   * @param name nombre pedido
+   * @param excludeFamilyId familia que se renombra; null si es un alta
+   * @return true si otra familia activa del curso ya usa ese nombre
+   */
+  public boolean courseFamilyNameTaken(UUID courseId, String name, UUID excludeFamilyId) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "course-rubric:" + courseId + ":" + NameKey.of(name));
+    List<String> names = jdbc.query(
         """
-        select exists (select 1 from llm.rubric_families
-                       where course_id = ? and scope = 'COURSE' and deleted_at is null and name = ?)
+        select name from llm.rubric_families
+        where course_id = ? and scope = 'COURSE' and deleted_at is null
+          and (cast(? as uuid) is null or id <> cast(? as uuid))
         """,
-        Boolean.class, courseId, name);
-    return Boolean.TRUE.equals(taken);
+        (rs, row) -> rs.getString("name"), courseId, excludeFamilyId, excludeFamilyId);
+    return NameKey.anyMatches(names, name);
+  }
+
+  private void requireFreeCourseFamilyName(UUID courseId, String name, UUID excludeFamilyId) {
+    if (courseFamilyNameTaken(courseId, name, excludeFamilyId)) {
+      throw new CodedException(CatalogCodes.LLM_RUBRIC_NAME_TAKEN,
+          "Ya hay una rúbrica del curso con ese nombre", java.util.Map.<String, Object>of("name", name));
+    }
   }
 
   /**
@@ -925,6 +949,7 @@ from llm.rubric_version_v2 v where v.id = ?
    */
   public CoursePackVersion createCoursePack(
       UUID courseId, String name, List<DimensionCustomInput> dimensions, UUID actorId) {
+    requireFreeCourseFamilyName(courseId, name, null);
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     UniqueNameInsert.run(() -> jdbc.update(
@@ -954,6 +979,11 @@ from llm.rubric_version_v2 v where v.id = ?
       UUID courseId, UUID versionId, long revision, String name, List<DimensionCustomInput> dimensions) {
     if (!advanceCoursePackRevision(courseId, versionId, revision)) {
       return false;
+    }
+    List<UUID> family = jdbc.query("select family_id from llm.rubric_version_v2 where id = ?",
+        (rs, row) -> rs.getObject("family_id", UUID.class), versionId);
+    if (!family.isEmpty()) {
+      requireFreeCourseFamilyName(courseId, name, family.getFirst());
     }
     jdbc.update(
         """

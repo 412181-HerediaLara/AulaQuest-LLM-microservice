@@ -555,6 +555,22 @@ llm:
     reject-coverage: ${LLM_OPEN_ANSWER_REJECT_COVERAGE:0.3}
     max-edit-distance: ${LLM_OPEN_ANSWER_MAX_EDIT_DISTANCE:2}
     max-fragment-terms: ${LLM_OPEN_ANSWER_MAX_FRAGMENT_TERMS:10}
+    # Términos clave del camino sin IA (registro 2026-11-06, medido con el acervo léxico). Con
+    # respuesta modelo, el material no suma términos: los suyos diluían la cobertura y una
+    # respuesta completa salía parcial. Las palabras del enunciado no cuentan: repetir la
+    # pregunta no suma. Volver a 10 y false restituye las reglas anteriores sin recompilar.
+    # Con exclude-statement-terms en true, material.statement-terms-first no tiene efecto: el
+    # enunciado ya no cuenta, así que no se prioriza. corrector_version dice qué reglas corrieron:
+    # v2 con 0/true, v1 con 10/false, y v2-custom-m<N>-stmt|nostmt con otra combinación.
+    key-terms:
+      material-terms-with-reference: ${LLM_OPEN_ANSWER_MATERIAL_TERMS_WITH_REFERENCE:0}
+      exclude-statement-terms: ${LLM_OPEN_ANSWER_EXCLUDE_STATEMENT_TERMS:true}
+    # Idioma del camino sin IA (registro 2026-11-07): en true, detecta si la pregunta y la respuesta
+    # están en español, inglés o portugués (contando sus palabras vacías) y usa las palabras vacías
+    # de cada una; corrector_version pasa a v3. Apagado: sin stemmer no mejora el acervo léxico, y
+    # se mide encendido junto con el stemmer. En false todo se lee en español, como antes.
+    language:
+      detect: ${LLM_OPEN_ANSWER_DETECT_LANGUAGE:false}
     # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
     # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
     # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no

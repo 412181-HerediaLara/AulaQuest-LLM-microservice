@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -71,7 +74,10 @@ class OpenAnswerCorrectionIT extends AbstractGenerationIT {
         .andExpect(jsonPath("$.review_reason").value("FULL_COVERAGE"))
         .andExpect(jsonPath("$.correction_path").value("NO_AI"))
         .andExpect(jsonPath("$.reference_kind").value("GENERATOR_SOURCE"))
-        .andExpect(jsonPath("$.missing_terms").isEmpty());
+        // Registro 2026-11-06: las palabras del enunciado no cuentan, así que su lugar entre los
+        // términos del material lo ocupa "básicas", que la respuesta no usa. Sigue siendo correcta.
+        .andExpect(jsonPath("$.matched_terms", not(hasItem("pila"))))
+        .andExpect(jsonPath("$.missing_terms", contains("basicas")));
 
     // Solo las líneas de log de la aplicación (empiezan con la fecha): MockMvc imprime la petición
     // del propio test en la consola y eso no es un log del servicio.

@@ -13,17 +13,26 @@ import ar.edu.utn.frc.tup.piv.llm.domain.notification.NotificationRequest.Role;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventOutboxRelay;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
+import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer.RetryExhaustedNotificationListener;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.event.EventListener;
+import org.springframework.kafka.event.ListenerContainerIdleEvent;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.TestConstructor;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -50,6 +59,7 @@ import org.springframework.transaction.support.TransactionTemplate;
     "llm.provider.fake.enabled=true",
     "llm.consumption.async-persist=false",
     "llm.kafka.enabled=true",
+    "spring.kafka.listener.idle-event-interval=100ms",
     "llm.notifications.enabled=true",
     "llm.notifications.retry-backoff-ms=10",
     "llm.notifications.recipients-path=/api/users/recipients",
@@ -61,6 +71,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 })
 @EmbeddedKafka(partitions = 1, topics = {"llm.events", "practice-events", "moderation-events"})
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@Import(CorrelationNoHttpFlowIT.ListenerReadiness.class)
+@TestConstructor(autowireMode = TestConstructor.AutowireMode.ALL)
 class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
 
   /** Tiempo máximo de espera a que el listener consuma y notifique. */
@@ -80,19 +92,48 @@ class CorrelationNoHttpFlowIT extends AbstractIntegrationIT {
   /** Gestor de transacciones, para replicar la transacción de negocio del hecho. */
   @Autowired private PlatformTransactionManager transactionManager;
 
-  /** Registro de listeners: los de notificaciones leen {@code llm.events} desde
-   * {@code latest} (LLM-004), así que hay que esperar su asignación antes de producir. */
-  @org.springframework.beans.factory.annotation.Autowired
-  private org.springframework.kafka.config.KafkaListenerEndpointRegistry listenerRegistry;
+  /** Señal emitida en el hilo consumidor después de inicializar su posición. */
+  private final ListenerReadiness readiness;
 
+  /** Recibe la señal de arranque por constructor (AGENTS.md §4.B.2).
+   * @param readinessParam señal de posición inicial del listener de reintentos */
+  CorrelationNoHttpFlowIT(ListenerReadiness readinessParam) {
+    this.readiness = readinessParam;
+  }
+
+  /** Espera la posición inicial, no solo la asignación visible desde otro hilo. */
   @org.junit.jupiter.api.BeforeEach
-  void waitForTheLlmEventsListenersToBeAssigned() {
-    for (org.springframework.kafka.listener.MessageListenerContainer container
-        : listenerRegistry.getListenerContainers()) {
-      String[] topics = container.getContainerProperties().getTopics();
-      if (container.isRunning() && topics != null
-          && java.util.Arrays.asList(topics).contains(KafkaTopics.LLM_EVENTS)) {
-        org.springframework.kafka.test.utils.ContainerTestUtils.waitForAssignment(container, 1);
+  void waitForTheLlmEventsListenerPosition() throws InterruptedException {
+    assertThat(readiness.ready.await(WAIT_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS))
+        .as("el listener de reintentos inicializó su posición antes de publicar")
+        .isTrue();
+  }
+
+  /** Observa un poll vacío con partición asignada; conserva auto.offset.reset=latest.
+   * Solo sincroniza el grupo de reintentos porque es el único consumidor de
+   * {@code llm.events} que procesa {@code SCORE_DEFERRED_RETRY_EXHAUSTED}: si este IT
+   * pasa a verificar otro listener {@code latest} del tópico, hay que esperar también
+   * la posición de ese grupo o vuelve la carrera de publicar antes de inicializarla. */
+  @TestConfiguration(proxyBeanMethods = false)
+  static class ListenerReadiness {
+    /** Grupo del listener de reintentos, leído de su constante para no duplicar el literal. */
+    private static final String RETRY_EXHAUSTED_GROUP = (String) ReflectionTestUtils.getField(
+        RetryExhaustedNotificationListener.class, "CONSUMER_GROUP");
+
+    /** Barrera de inicio del único consumidor que produce los dos avisos esperados. */
+    private final CountDownLatch ready = new CountDownLatch(1);
+
+    /** Resuelve la posición desde el hilo consumidor antes de liberar al productor del test.
+     * @param event poll vacío del listener */
+    @EventListener
+    void onIdle(ListenerContainerIdleEvent event) {
+      if (ready.getCount() == 0) {
+        return;
+      }
+      if (RETRY_EXHAUSTED_GROUP.equals(event.getConsumer().groupMetadata().groupId())
+          && event.getTopicPartitions() != null && !event.getTopicPartitions().isEmpty()) {
+        event.getTopicPartitions().forEach(event.getConsumer()::position);
+        ready.countDown();
       }
     }
   }

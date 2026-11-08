@@ -478,6 +478,123 @@ class OpenAnswerCorrectionServiceTest {
     }
   }
 
+  // Registro 2026-11-06: con respuesta modelo el material no suma términos, así que una respuesta que
+  // la cubre sale correcta aunque no use las palabras del fragmento. Con las reglas anteriores salía
+  // parcial, y vuelven con la configuración de antes (y su versión).
+  @Test
+  void withAModelAnswerTheMaterialNoLongerDilutesTheCoverage() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("El aislamiento es una propiedad"
+            + " ACID que se implementa con bloqueos, versiones de filas y niveles como lectura confirmada"
+            + " o serializable, según el motor de base de datos elegido.")));
+    var answer = "Una transacción aislada no ve los cambios intermedios de otras concurrentes.";
+    var withModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        answer, "Una transacción aislada no ve cambios intermedios de otras concurrentes.", null, null,
+        RUBRIC, null, null, null);
+
+    var today = service.correct(withModel, KEY, CALLER);
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(10, false));
+    var before = service.correct(withModel, UUID.randomUUID(), CALLER);
+
+    assertThat(today.verdict().correct()).isTrue();
+    assertThat(today.correctorVersion()).isEqualTo("open-answer-no-ai-v2");
+    assertThat(before.verdict().correct()).isFalse();
+    assertThat(before.verdict().reason()).isEqualTo(ReviewReason.PARTIAL_COVERAGE);
+    assertThat(before.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.LEGACY_CORRECTOR_VERSION);
+  }
+
+  @Test
+  void aKeyTermsConfigurationWithoutValuesKeepsTheNewRules() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(null, null));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
+  // El material nunca aporta más con respuesta modelo que sin ella: un tope mayor que
+  // max-fragment-terms (10 acá) se recorta y, con el enunciado contando, son las reglas v1.
+  @Test
+  void aMaterialLimitAboveTheFragmentLimitIsCappedToIt() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(50, false));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.LEGACY_CORRECTOR_VERSION);
+  }
+
+  // Límite conocido (registro 2026-11-06): con material en 0, una respuesta modelo de tres términos
+  // es todo el denominador. Una oración de cuatro palabras la cubre entera: tres de contenido
+  // (MIN_ANSWER_TERMS) y una de enlace, sin la que sería una lista de términos y no saldría
+  // correcta. Fija el comportamiento de hoy: el paso de pesos tiene que cambiarlo a propósito.
+  @Test
+  void aVeryShortModelAnswerIsFullyCoveredByAFourWordSentence() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("El aislamiento se implementa con"
+            + " bloqueos, versiones de filas y niveles como lectura confirmada o serializable.")));
+    var shortModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        "Evita las lecturas sucias.", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null);
+    var wordList = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        "evita lecturas sucias", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null);
+
+    var result = service.correct(shortModel, KEY, CALLER);
+    var list = service.correct(wordList, UUID.randomUUID(), CALLER);
+
+    assertThat(list.verdict().reason()).isEqualTo(ReviewReason.PARTIAL_COVERAGE);
+    assertThat(result.verdict().correct()).isTrue();
+    assertThat(result.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(result.verdict().matchedTerms()).containsExactlyInAnyOrder("evita", "lecturas", "sucias");
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
+  // Registro 2026-11-07: con el idioma detectado, una pregunta en inglés no cuenta "the" ni "of" como
+  // términos clave. Sin detección (por defecto) se leen como español y cuentan.
+  @Test
+  void detectingTheLanguageDropsTheEnglishStopwordsAndMovesToV3() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("An index speeds up reads.")));
+    var english = new OpenAnswerCorrectionCommand(COURSE, "Why is an index useful?",
+        "It avoids a full scan of the whole table.", "The index avoids a full scan of the table.", null,
+        null, RUBRIC, null, null, null);
+
+    var spanish = service.correct(english, KEY, CALLER);
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    var detected = service.correct(english, UUID.randomUUID(), CALLER);
+    service.setLanguageProperties(null);
+    var off = service.correct(english, UUID.randomUUID(), CALLER);
+
+    assertThat(spanish.verdict().matchedTerms()).contains("the");
+    assertThat(spanish.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+    assertThat(detected.verdict().matchedTerms()).containsExactly("avoids", "full", "scan", "table");
+    assertThat(detected.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(detected.correctorVersion()).isEqualTo("open-answer-no-ai-v3");
+    assertThat(off.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
+  // Con detección, las reglas que no son las de v2 llevan sus valores sobre v3; y las de v1 también,
+  // porque v1 nunca detectó el idioma.
+  @Test
+  void withTheLanguageDetectedOtherRulesSayTheirValuesOverV3() {
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(10, false));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo("open-answer-no-ai-v3-custom-m10-stmt");
+  }
+
+  // Una combinación que no es ni v1 ni v2 lleva sus valores en la versión.
+  @Test
+  void aMixedConfigurationSaysItsValuesInTheVersion() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(5, true));
+    var partialMaterial = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(0, false));
+    var withStatement = service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
+
+    assertThat(partialMaterial.correctorVersion()).isEqualTo("open-answer-no-ai-v2-custom-m5-nostmt");
+    assertThat(withStatement.correctorVersion()).isEqualTo("open-answer-no-ai-v2-custom-m0-stmt");
+  }
+
   private static OpenAnswerCorrectionCommand command(
       String answer,
       OpenAnswerCorrectionCommand.Origin origin,

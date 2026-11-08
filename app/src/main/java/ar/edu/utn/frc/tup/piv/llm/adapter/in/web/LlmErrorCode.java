@@ -381,6 +381,8 @@ public enum LlmErrorCode {
   LLM_RUBRIC_NAME_TAKEN(HttpStatus.CONFLICT),
   /** Los criterios son iguales a los de otra rúbrica del curso. */
   LLM_RUBRIC_DUPLICATE_CONTENT(HttpStatus.CONFLICT),
+  /** La versión nueva repite criterios, niveles y casos de su base. */
+  LLM_RUBRIC_VERSION_UNCHANGED(HttpStatus.CONFLICT),
   /** Se agotó el presupuesto mensual de IA de la plataforma. */
   LLM_PLATFORM_BUDGET_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS),
   /** La versión institucional sobre la que se decide ya no es la vigente. */
