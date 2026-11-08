@@ -37,10 +37,10 @@ class FlywayUpgradePostgresTest {
   private static final UUID OTHER_ORGANIZATION = UUID.fromString("b0000000-0000-4000-8000-000000000002");
 
   @Test
-  void v215StopsWithTheMissingStepAndLeavesTheDatabaseAsItWas() throws Exception {
+  void v218StopsWithTheMissingStepAndLeavesTheDatabaseAsItWas() throws Exception {
     try (PostgreSQLContainer<?> postgres = pgvector()) {
       postgres.start();
-      flyway(postgres, "214").migrate();
+      flyway(postgres, "217").migrate();
       JdbcTemplate jdbc = jdbc(postgres);
 
       assertThatThrownBy(() -> flyway(postgres, null, "${EXISTING_DATA_ORGANIZATION_ID}").migrate())
@@ -57,15 +57,15 @@ class FlywayUpgradePostgresTest {
           .hasMessageContaining("mismo nombre en una organización");
 
       assertThat(flyway(postgres, null).info().current().getVersion())
-          .isEqualTo(MigrationVersion.fromVersion("214"));
+          .isEqualTo(MigrationVersion.fromVersion("217"));
     }
   }
 
   @Test
-  void v215AssignsEachExistingRowToItsOrganization() throws Exception {
+  void v218AssignsEachExistingRowToItsOrganization() throws Exception {
     try (PostgreSQLContainer<?> postgres = pgvector()) {
       postgres.start();
-      flyway(postgres, "214").migrate();
+      flyway(postgres, "217").migrate();
       JdbcTemplate jdbc = jdbc(postgres);
       UUID registered = UUID.randomUUID();
       jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)",

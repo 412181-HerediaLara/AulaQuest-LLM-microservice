@@ -131,7 +131,7 @@ class NameUniquenessTest {
     var jdbc = jdbcWithPlatformSource("Casos Básicos", "Casos Básicos");
     var repository = new CourseGoldenSetRepository(jdbc);
     when(jdbc.update(contains("golden_set_families"), any(Object[].class)))
-        .thenThrow(new DuplicateKeyException("golden_set_families_course_name_unique"));
+        .thenThrow(new DuplicateKeyException("golden_set_families_course_name_active_unique"));
 
     assertThatThrownBy(() -> repository.copyPublishedPlatformVersion(UUID.randomUUID(), UUID.randomUUID(),
         UUID.randomUUID()))

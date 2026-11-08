@@ -61,6 +61,14 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         .thenReturn(CalibrationPermission.ALLOWED);
   }
 
+  /** El evaluador y el objetivo de calibración son únicos y una organización no pisa el de otra:
+   * libera los que dejaron otros ITs para que activar acá no dé 409. */
+  @BeforeEach
+  void releaseEvaluatorLeftovers() {
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE', calibration_target=false"
+        + " where evaluator_state='ACTIVE' or calibration_target");
+  }
+
   /** El claim es global: drena corridas en cola de otros ITs para reclamar solo las propias. */
   @BeforeEach
   void drainCalibrationQueue() {

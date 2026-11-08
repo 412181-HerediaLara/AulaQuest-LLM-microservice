@@ -110,7 +110,7 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
 
   @ParameterizedTest
   @EnumSource(Writer.class)
-  @DisplayName("Una key sin organización (personal, desde V215) tampoco inventa una")
+  @DisplayName("Una key sin organización (personal, desde V218) tampoco inventa una")
   void aKeyWithoutOrganizationDoesNotInventOne(Writer writer) {
     write(writer, PLATFORM, key("USER", null, null), null);
 
@@ -123,7 +123,7 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
   @DisplayName("Una key de curso es de la organización dueña del curso")
   void aCourseKeyWithEmptyColumnUsesTheCourseOwner(Writer writer) {
     UUID course = UUID.randomUUID();
-    // Desde V215 una key de curso no puede quedar sin organización: el trigger
+    // Desde V218 una key de curso no puede quedar sin organización: el trigger
     // le copia la del dueño del curso al crearla.
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", course, keyOwner);
     UUID key = key("COURSE", course, null);

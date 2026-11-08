@@ -11,4 +11,14 @@ public interface CalibratedRubricPort {
    * @param courseCohortId curso/cohorte del intento
    * @return versión de rúbrica de la calibración vigente, si existe */
   Optional<UUID> rubricVersionOf(UUID challengeId, UUID courseCohortId);
+
+  /** Si la calibración vigente del desafío o del curso se hizo con las
+   * instrucciones docentes; las anteriores a ese cambio no las vieron y se
+   * corrigen sin ellas.
+   * @param challengeId desafío del intento, o null si el evento no lo trae
+   * @param courseCohortId curso/cohorte del intento
+   * @return true si la corrida vigente las usó al calibrar */
+  default boolean usesTeacherPrompt(UUID challengeId, UUID courseCohortId) {
+    return false;
+  }
 }
