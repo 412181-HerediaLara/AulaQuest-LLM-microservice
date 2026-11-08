@@ -90,7 +90,7 @@ anterior:
 10. **Migración:** corre sobre base vacía (test de migración). No hay backfill, no hay
     `UPDATE ... SET organization_id`, no hay literal de organización ni de TUP. No se agrega
     seed de desarrollo, así que no aplica `dev_organization_id`.
-11. **Numeración:** la última migración vigente en `develop` es V214 y #440 (que mergea antes) ocupa V215–V217; la de este feature es **V218** (era V211, renumerada al traer `develop`). Como aún no
+11. **Numeración:** la última migración vigente en `develop` es V214 y #440 (que mergea antes) ocupa V215–V217; la de este feature es **V220** (#444 y #446 ocupan V218 y V219 y mergean antes que esta PR) (era V211, renumerada al traer `develop`). Como aún no
     existe en `develop`, si cambia durante el PR se edita en el sitio (no se apilan migraciones).
 
 ## 5. Ajustes que impone la skill de permisos
@@ -213,7 +213,7 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
 ## 6. Modelo de datos propuesto (texto para revisión, NO ejecutado)
 
 ```sql
--- V218 (propuesta; ver §4.11). Esquema llm. Sin DEFAULT de organización, sin backfill, sin literales.
+-- V220 (propuesta; ver §4.11). Esquema llm. Sin DEFAULT de organización, sin backfill, sin literales.
 
 CREATE TABLE llm.help_manuals (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -288,7 +288,7 @@ Notas de diseño:
 - **Tablas separadas de `rag_documents`:** ese esquema exige `course_cohort_id NOT NULL`. Reutilizarlo obligaría a inventar una cohorte falsa (prohibido por AGENTS.md §3.2) y arriesgaría mezclar manuales con material de cursado.
 - **Mensajes heredan la organización de la sesión** (`requireViaParent`); se deja constancia de la decisión.
 - **Sin nueva función de modelo:** solo se usa la función `embedding` (vectores); no se usa `tutor` ni ninguna función generativa (decisión 16). No se toca el `CHECK` de `function_model_config`.
-- **Estructura del manual en `help_manual_chunks`** (agregada el 2026-11-07, V218 editada en el lugar porque aún no está en `develop`): `group_number`, `group_title`, `feature_number` (ej. `12.2`), `feature_title` y `block_type` (`LOGICA`, `UBICACION`, `PROCEDIMIENTO`, `RESULTADO`, `ERRORES`), más el índice `(manual_id, feature_number)`. `help_chat_sessions` suma `last_feature_number`. La numeración es **propia de cada manual**; la clave de una funcionalidad es `(manual_id, feature_number)`.
+- **Estructura del manual en `help_manual_chunks`** (agregada el 2026-11-07, V220 editada en el lugar porque aún no está en `develop`): `group_number`, `group_title`, `feature_number` (ej. `12.2`), `feature_title` y `block_type` (`LOGICA`, `UBICACION`, `PROCEDIMIENTO`, `RESULTADO`, `ERRORES`), más el índice `(manual_id, feature_number)`. `help_chat_sessions` suma `last_feature_number`. La numeración es **propia de cada manual**; la clave de una funcionalidad es `(manual_id, feature_number)`.
 - Tamaño máximo de PDF y de chunks: se parametriza con propiedades, con tope por defecto conservador (a definir en implementación).
 
 ## 7. API (cambia el contrato OpenAPI: requiere confirmación, AGENTS.md §3 "Consultar primero")
@@ -460,7 +460,7 @@ de registrar un autor inventado.
 | Día | Entrega |
 |---|---|
 | 0 | Aprobación del SDD, del SQL, del contrato y de §12. Registro de permisos en compose (PR de plataforma). |
-| 1 | Migración V218, dominio, repositorios JDBC, carga/versionado e indexación. |
+| 1 | Migración V220, dominio, repositorios JDBC, carga/versionado e indexación. |
 | 2 | Búsqueda filtrada, chat multi-turno, rechazo fuera de tema, job de vencimiento. |
 | 3 | Permisos, ProblemDetail, tests (éxito, 400, 403, 404, 5xx), matriz de permisos, cobertura ≥90%. |
 | 4 | Margen y gate completo (`git diff --check`, `clean compile`, `verify`, `jacoco:report`), contrato OpenAPI. |
