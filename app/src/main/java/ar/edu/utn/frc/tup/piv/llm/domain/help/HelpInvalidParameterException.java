@@ -14,4 +14,12 @@ public class HelpInvalidParameterException extends RuntimeException {
   public HelpInvalidParameterException(String message) {
     super(message);
   }
+
+  /**
+   * @param message mensaje para quien llama, sin datos internos
+   * @param cause valor que no se pudo interpretar
+   */
+  public HelpInvalidParameterException(String message, Throwable cause) {
+    super(message, cause);
+  }
 }

@@ -52,8 +52,8 @@ public class HelpChatController {
    * @param httpRequest petición HTTP para extraer headers de Gateway
    * @return respuesta con sessionId y texto
    */
-  // Sin @RequirePermission: la anotación admite un solo código y el catálogo (#361) define uno por
-  // audiencia. HelpAudienceResolver exige cualquiera de los cuatro llm.help-*.read (403 si no tiene).
+  // Sin @RequirePermission: admite un solo código y hay uno por audiencia.
+  // HelpAudienceResolver exige cualquiera de los cuatro (403 si no tiene).
   @PostMapping
   public ResponseEntity<HelpChatResponse> chat(
       @Valid @RequestBody HelpChatRequest request,

@@ -23,7 +23,7 @@ public class JdbcHelpManualChunkRepository implements HelpManualChunkRepositoryP
   /** Plantilla JDBC. */
   private final JdbcTemplate jdbc;
 
-  /** Un solo manual: el de la organización o, si no, el de plataforma (mismos parámetros que ACTIVE_SCOPE). */
+  /** Un solo manual: el de la organización o, si no, el de plataforma. */
   private static final String PREFERRED_MANUAL = """
       AND m.id = (
         SELECT p.id FROM llm.help_manuals p

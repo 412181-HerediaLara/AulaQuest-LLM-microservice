@@ -159,7 +159,7 @@ public class HelpManualController {
     try {
       return HelpAudience.fromName(value);
     } catch (IllegalArgumentException e) {
-      throw new HelpInvalidParameterException("audience no reconocida: " + value);
+      throw new HelpInvalidParameterException("audience no reconocida: " + value, e);
     }
   }
 
@@ -167,7 +167,7 @@ public class HelpManualController {
     try {
       return HelpManualStatus.fromName(value);
     } catch (IllegalArgumentException e) {
-      throw new HelpInvalidParameterException("status no reconocido: " + value);
+      throw new HelpInvalidParameterException("status no reconocido: " + value, e);
     }
   }
 }

@@ -51,7 +51,7 @@ public class HelpManualEmbedder {
   /** Contexto donde se fija la organización de la tarea de indexación. */
   private final OrganizationScopeContext organizations;
 
-  /** Organización dueña de la configuración de embeddings de los manuales de plataforma. */
+  /** Organización dueña del modelo de embeddings de los manuales. */
   private final String embeddingOrganizationId;
 
   /**
@@ -60,7 +60,7 @@ public class HelpManualEmbedder {
    * @param batchSizeParam tramos por llamada
    * @param embeddingTimeoutMsParam plazo por lote
    * @param organizationsParam contexto de organización
-   * @param embeddingOrganizationIdParam organización cuya configuración de embeddings usan los manuales
+   * @param embeddingOrganizationIdParam organización dueña del modelo de embeddings
    */
   public HelpManualEmbedder(
       EmbeddingInvocationService embeddingServiceParam,
@@ -100,7 +100,7 @@ public class HelpManualEmbedder {
     }
     List<float[]> vectors = new ArrayList<>(segments.size());
     AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.PLATFORM, null, userId);
-    // Un manual de plataforma no tiene organización: el modelo sale de la configurada para ayuda.
+    // Un manual de plataforma no tiene organización: usa la configurada.
     try (var ignored = organizations.bindOrganization(configuredOrganization())) {
       for (int from = 0; from < segments.size(); from += batchSize) {
         List<String> batch = segments.subList(from, Math.min(segments.size(), from + batchSize));

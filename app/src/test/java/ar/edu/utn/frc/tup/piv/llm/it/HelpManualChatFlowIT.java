@@ -42,7 +42,8 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
       "Busca la alerta con el campo Buscar alertas.",
   };
 
-  private final UUID organization = UUID.randomUUID();
+  // La organización de prueba tiene sembrada la configuración de embeddings que usa la pregunta del chat.
+  private final UUID organization = ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID;
   private final UUID otherOrganization = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
 
