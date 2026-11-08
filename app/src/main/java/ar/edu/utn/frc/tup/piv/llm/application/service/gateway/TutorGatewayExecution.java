@@ -144,10 +144,8 @@ final class TutorGatewayExecution {
       throw exhausted(spec, observer, operation);
     }
     var permit = admit(spec, ctx, observer);
-    try {
+    try (permit) {
       return invokeAdmitted(spec, ctx, observer, operation);
-    } finally {
-      permit.close();
     }
   }
 

@@ -53,11 +53,9 @@ final class LegacyGatewayExecution {
         new AtomicBoolean(), spec.attribution());
     requireTimeLeft(spec, deadline);
     var permit = executor.checkBudget(spec, ctx);
-    try {
+    try (permit) {
       executor.checkBreaker(spec, ctx);
       return runAttempts(spec, deadline, ctx);
-    } finally {
-      permit.close();
     }
   }
 

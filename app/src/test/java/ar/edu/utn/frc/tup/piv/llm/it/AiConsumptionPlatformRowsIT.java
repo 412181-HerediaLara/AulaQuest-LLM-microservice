@@ -53,9 +53,9 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
     UUID recovered = UUID.randomUUID();
     UUID foreign = UUID.randomUUID();
     UUID student = UUID.randomUUID();
-    jdbc.update(INSERT, Timestamp.from(AT), student, recovered, BigDecimal.ONE);
-    jdbc.update(INSERT, Timestamp.from(AT), student, foreign, BigDecimal.ONE);
-    call(UUID.randomUUID());
+    jdbc.update(INSERT, Timestamp.from(AT), student, recovered, BigDecimal.ONE, null);
+    jdbc.update(INSERT, Timestamp.from(AT), student, foreign, BigDecimal.ONE, null);
+    call(null, UUID.randomUUID(), null);
     assertThat(repository.totals(new ConsumptionFilter(DAY, DAY, false)).calls()).isZero();
 
     ownCourse(recovered);

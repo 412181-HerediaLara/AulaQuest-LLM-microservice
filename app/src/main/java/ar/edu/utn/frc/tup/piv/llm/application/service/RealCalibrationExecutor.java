@@ -274,7 +274,7 @@ public class RealCalibrationExecutor {
     return executeModularRubric(runId, execution, credential, settings, thresholds, measuredUsage);
   }
 
-  /** Evalúa la rúbrica con los umbrales y el uso de la corrida. */
+  // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
   private boolean executeStandardRubric(
       UUID runId,
       CalibrationRunExecution execution,
@@ -335,7 +335,7 @@ public class RealCalibrationExecutor {
             settings.settings(), Duration.ofSeconds(EVALUATION_TIMEOUT_SECONDS))));
   }
 
-  /** Evalúa la rúbrica con los umbrales y el uso de la corrida. */
+  // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
   private boolean executeModularRubric(
       UUID runId,
       CalibrationRunExecution execution,
