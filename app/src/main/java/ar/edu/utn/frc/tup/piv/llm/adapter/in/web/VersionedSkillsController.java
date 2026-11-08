@@ -578,6 +578,8 @@ public class VersionedSkillsController {
    * @param challengeId optional challenge
    * @param skillVersionId optional exact version
    * @param includeHistorical include legacy history
+   * @param limit page size (default 100, max 500)
+   * @param offset rows skipped, newest first
    * @return safe usage projections
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -588,11 +590,14 @@ public class VersionedSkillsController {
   public List<SkillUsageResponse> usage(@PathVariable UUID courseId,
       @RequestParam(name = "challenge_id", required = false) UUID challengeId,
       @RequestParam(name = "skill_version_id", required = false) UUID skillVersionId,
-      @RequestParam(name = "include_historical", defaultValue = "false") boolean includeHistorical) {
+      @RequestParam(name = "include_historical", defaultValue = "false") boolean includeHistorical,
+      @RequestParam(name = "limit", required = false) Integer limit,
+      @RequestParam(name = "offset", required = false) Integer offset) {
     CallerIdentity actor = actor();
     authorizeCourseRead(courseId, actor);
     return usageQuery.find(new SkillUsageQueryUseCase.UsageQuery(
-            courseId, challengeId, skillVersionId, includeHistorical, actor.delegatedUserId()))
+            courseId, challengeId, skillVersionId, includeHistorical, actor.delegatedUserId(),
+            limit, offset))
         .stream().map(view -> new SkillUsageResponse(view.skillVersionId(), view.courseId(),
             view.challengeId(), view.calibrationRunId(), view.attemptId(), view.usageKind(),
             view.snapshotHash(), view.usedAt())).toList();

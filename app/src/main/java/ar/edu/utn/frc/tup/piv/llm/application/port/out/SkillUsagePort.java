@@ -19,6 +19,19 @@ public interface SkillUsagePort {
     return List.of();
   }
 
+  /** @param courseId course/cohort partition key
+   * @param challengeId optional challenge filter
+   * @param skillVersionId optional exact-version filter
+   * @param includeHistorical whether LEGACY_UNKNOWN facts are included
+   * @param limit maximum rows returned
+   * @param offset rows skipped
+   * @return one newest-first page of persisted usage facts
+   */
+  default List<Usage> findUsage(UUID courseId, UUID challengeId, UUID skillVersionId,
+      boolean includeHistorical, int limit, int offset) {
+    return List.of();
+  }
+
   record Usage(
       UUID skillVersionId,
       UUID courseId,

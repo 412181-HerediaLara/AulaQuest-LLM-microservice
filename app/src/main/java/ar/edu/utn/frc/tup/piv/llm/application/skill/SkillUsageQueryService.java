@@ -46,8 +46,14 @@ public final class SkillUsageQueryService implements SkillUsageQueryUseCase {
     if (query == null || query.courseId() == null) {
       throw new SkillManagementService.SkillRequestInvalidException("El curso es obligatorio");
     }
+    int limit = query.limit() == null ? DEFAULT_LIMIT : query.limit();
+    int offset = query.offset() == null ? 0 : query.offset();
+    if (limit < 1 || limit > MAX_LIMIT || offset < 0) {
+      throw new SkillManagementService.SkillRequestInvalidException(
+          "limit debe estar entre 1 y " + MAX_LIMIT + " y offset debe ser >= 0");
+    }
     List<UsageView> durable = usages.findUsage(query.courseId(), query.challengeId(),
-            query.skillVersionId()).stream()
+            query.skillVersionId(), query.includeHistorical(), limit, offset).stream()
         .map(this::toView)
         .toList();
     return java.util.stream.Stream.concat(durable.stream(), recorded.stream())

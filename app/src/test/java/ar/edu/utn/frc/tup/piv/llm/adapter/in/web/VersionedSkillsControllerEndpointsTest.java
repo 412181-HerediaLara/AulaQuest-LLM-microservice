@@ -439,12 +439,14 @@ class VersionedSkillsControllerEndpointsTest {
     UUID course = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     when(usage.find(new SkillUsageQueryUseCase.UsageQuery(course, null, versionId, true,
-        actor.delegatedUserId()))).thenReturn(List.of(new SkillUsageQueryUseCase.UsageView(
+        actor.delegatedUserId(), 10, 20))).thenReturn(List.of(new SkillUsageQueryUseCase.UsageView(
             versionId, course, null, null, UUID.randomUUID(), "EVALUATION", HASH, Instant.now())));
 
     mvc.perform(get("/api/llm/courses/{course}/evaluator-skill-usage", course)
             .param("skill_version_id", versionId.toString())
-            .param("include_historical", "true"))
+            .param("include_historical", "true")
+            .param("limit", "10")
+            .param("offset", "20"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].usage_kind").value("EVALUATION"));
   }

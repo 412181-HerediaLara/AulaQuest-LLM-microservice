@@ -289,6 +289,11 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
           assertThat(usage.traceparent()).isEqualTo("trace-u");
         });
     assertThat(repository.findUsage(course, null, UUID.randomUUID())).isEmpty();
+    assertThat(repository.findUsage(course, null, null, true, 1, 0))
+        .extracting(Usage::usageKind).containsExactly("ATTACHMENT");
+    assertThat(repository.findUsage(course, null, null, true, 1, 1))
+        .extracting(Usage::usageKind).containsExactly("EVALUATION");
+    assertThat(repository.findUsage(course, null, null, true, 1, 2)).isEmpty();
   }
 
   @Test

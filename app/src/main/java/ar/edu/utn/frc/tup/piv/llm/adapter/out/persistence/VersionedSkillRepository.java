@@ -662,13 +662,21 @@ public class VersionedSkillRepository
   @Override
   public List<SkillUsagePort.Usage> findUsage(UUID courseId, UUID challengeId,
       UUID skillVersionId) {
+    return findUsage(courseId, challengeId, skillVersionId, true, Integer.MAX_VALUE, 0);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<SkillUsagePort.Usage> findUsage(UUID courseId, UUID challengeId,
+      UUID skillVersionId, boolean includeHistorical, int limit, int offset) {
     return jdbc.query(
         "select skill_version_id, course_id, challenge_id, calibration_run_id, attempt_id,"
             + " usage_kind, snapshot_hash, used_at, request_id, traceparent"
             + " from llm.evaluator_skill_usage_history where course_id = ?"
             + " and (cast(? as uuid) is null or challenge_id = cast(? as uuid))"
             + " and (cast(? as uuid) is null or skill_version_id = cast(? as uuid))"
-            + " order by used_at desc, usage_id desc",
+            + " and (? or usage_kind <> 'LEGACY_UNKNOWN')"
+            + " order by used_at desc, usage_id desc limit ? offset ?",
         (rs, row) -> new SkillUsagePort.Usage(
           rs.getObject(SKILL_VERSION_ID_COLUMN, UUID.class),
             rs.getObject("course_id", UUID.class),
@@ -680,7 +688,8 @@ public class VersionedSkillRepository
             instant(rs.getTimestamp("used_at")),
             rs.getString("request_id"),
             rs.getString("traceparent")),
-        courseId, challengeId, challengeId, skillVersionId, skillVersionId);
+        courseId, challengeId, challengeId, skillVersionId, skillVersionId,
+        includeHistorical, limit, offset);
   }
 
   private String versionSelect() {

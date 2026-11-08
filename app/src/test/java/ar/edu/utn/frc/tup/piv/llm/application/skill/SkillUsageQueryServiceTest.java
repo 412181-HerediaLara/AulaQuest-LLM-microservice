@@ -1,6 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.skill;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -19,12 +23,12 @@ class SkillUsageQueryServiceTest {
   void returnsDurableFactsWithRequestedFilters() {
     UUID courseId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
-    when(usages.findUsage(courseId, null, versionId)).thenReturn(List.of(new SkillUsagePort.Usage(
+    when(usages.findUsage(courseId, null, versionId, false, 100, 0)).thenReturn(List.of(new SkillUsagePort.Usage(
         versionId, courseId, null, null, null, "EVALUATION", "a".repeat(64), Instant.EPOCH,
         "request-1", "trace-1")));
 
     assertThat(service.find(new SkillUsageQueryUseCase.UsageQuery(
-        courseId, null, versionId, false, UUID.randomUUID())))
+        courseId, null, versionId, false, UUID.randomUUID(), null, null)))
         .singleElement().satisfies(view -> {
           assertThat(view.skillVersionId()).isEqualTo(versionId);
           assertThat(view.usageKind()).isEqualTo("EVALUATION");
@@ -35,14 +39,32 @@ class SkillUsageQueryServiceTest {
   void excludesLegacyFactsUnlessRequested() {
     UUID courseId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
-    when(usages.findUsage(courseId, null, null)).thenReturn(List.of(new SkillUsagePort.Usage(
+    when(usages.findUsage(eq(courseId), eq(null), eq(null), anyBoolean(), eq(100), eq(0))).thenReturn(List.of(new SkillUsagePort.Usage(
         versionId, courseId, null, null, null, "LEGACY_UNKNOWN", null, Instant.EPOCH,
         null, null)));
 
     var query = new SkillUsageQueryUseCase.UsageQuery(
-        courseId, null, null, false, UUID.randomUUID());
+        courseId, null, null, false, UUID.randomUUID(), null, null);
     assertThat(service.find(query)).isEmpty();
     assertThat(service.find(new SkillUsageQueryUseCase.UsageQuery(
-        courseId, null, null, true, UUID.randomUUID()))).hasSize(1);
+        courseId, null, null, true, UUID.randomUUID(), null, null))).hasSize(1);
+  }
+
+  @Test
+  void forwardsPageWindowToTheDurableSource() {
+    UUID courseId = UUID.randomUUID();
+    service.find(new SkillUsageQueryUseCase.UsageQuery(
+        courseId, null, null, true, UUID.randomUUID(), 25, 50));
+    verify(usages).findUsage(courseId, null, null, true, 25, 50);
+  }
+
+  @Test
+  void rejectsInvalidPageWindow() {
+    UUID courseId = UUID.randomUUID();
+    for (int[] bad : new int[][] {{0, 0}, {501, 0}, {10, -1}}) {
+      assertThatThrownBy(() -> service.find(new SkillUsageQueryUseCase.UsageQuery(
+          courseId, null, null, true, UUID.randomUUID(), bad[0], bad[1])))
+          .isInstanceOf(SkillManagementService.SkillRequestInvalidException.class);
+    }
   }
 }
