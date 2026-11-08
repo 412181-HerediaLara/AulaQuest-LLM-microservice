@@ -77,23 +77,27 @@ class ProviderCredentialRepositoryTest {
   }
 
   @Test
-  void theEvaluatorInUseIsADefaultOnlyWhenItIsACalibrationCandidate() {
-    var repository = org.mockito.Mockito.spy(
-        new ProviderCredentialRepository(mock(JdbcTemplate.class), new ObjectMapper(),
-            new OrganizationScopeContext()));
+  void theEvaluatorInUseIsADefaultOnlyWhenItIsACalibrationCandidateOfTheRequestOrganization() {
+    var jdbc = mock(JdbcTemplate.class);
+    var scope = new OrganizationScopeContext();
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), scope);
     var inUse = new ProviderCredentialRepository.Deployment(
         new ProviderCredentialRepository.DeploymentIdentity(
             UUID.randomUUID(), UUID.randomUUID(), "fake", "fake", "fake-evaluator"),
         new ProviderCredentialRepository.DeploymentStatus(
             "ACTIVE", Instant.now(), 1, Instant.now(), java.util.Map.of()));
-    org.mockito.Mockito.doReturn(java.util.Optional.of(inUse)).when(repository).active();
+    try (var binding = scope.bindOrganization(UUID.randomUUID())) {
+      when(jdbc.query(contains("evaluator_state='ACTIVE'"), any(RowMapper.class), any(UUID.class)))
+          .thenReturn(java.util.List.of(inUse));
+      assertThat(repository.activeCandidate()).contains(inUse);
 
-    org.mockito.Mockito.doReturn(java.util.List.of(inUse)).when(repository).deployments();
-    assertThat(repository.activeCandidate()).contains(inUse);
-
-    // El sembrado de function_model_config, sin lugar de candidato, no cuenta.
-    org.mockito.Mockito.doReturn(java.util.List.of()).when(repository).deployments();
-    assertThat(repository.activeCandidate()).isEmpty();
+      // The seeded function_model_config without a candidate slot of this organization does not count.
+      when(jdbc.query(contains("evaluator_state='ACTIVE'"), any(RowMapper.class), any(UUID.class)))
+          .thenReturn(java.util.List.of());
+      when(jdbc.query(contains("function_model_config"), any(RowMapper.class), any(UUID.class)))
+          .thenReturn(java.util.List.of());
+      assertThat(repository.activeCandidate()).isEmpty();
+    }
   }
 
   @Test

@@ -31,6 +31,8 @@ public class CourseRubricPackService {
   private static final int MAX_DIMENSION_LABEL_LENGTH = 160;
   /** Tipo de recurso que se informa en los conflictos del pack. */
   private static final String RESOURCE_TYPE = "rubricPack";
+  /** Detail of the 404 when the pack is not in the course. */
+  private static final String PACK_NOT_FOUND = "El pack de rúbrica no existe en el curso";
   /** Detalle de un Golden Set que no es publicado ni del curso. */
   private static final String GOLDEN_SET_NOT_PUBLISHED =
       "Seleccioná un Golden Set publicado del mismo curso";
@@ -90,7 +92,7 @@ public class CourseRubricPackService {
   public PackVersion get(UUID courseId, UUID versionId) {
     return rubrics.find(courseId, versionId)
         .map(CourseRubricPackService::toPackVersion)
-        .orElseThrow(() -> new ResourceNotFoundException("El pack de rúbrica no existe en el curso"));
+        .orElseThrow(() -> new ResourceNotFoundException(PACK_NOT_FOUND));
   }
 
   /**
@@ -143,7 +145,7 @@ public class CourseRubricPackService {
   public PackVersion publish(UUID courseId, UUID versionId, UUID goldenSetVersionId,
       CallerIdentity actor) {
     var pack = rubrics.find(courseId, versionId)
-        .orElseThrow(() -> new ResourceNotFoundException("El pack de rúbrica no existe en el curso"));
+        .orElseThrow(() -> new ResourceNotFoundException(PACK_NOT_FOUND));
     validateForPublication(pack.dimensions());
     var goldenSet = goldenSets.find(courseId, goldenSetVersionId)
         .filter(set -> "PUBLISHED".equals(set.state()))
@@ -176,7 +178,7 @@ public class CourseRubricPackService {
   public CourseGoldenSetVersion deriveGoldenSet(UUID courseId, UUID versionId,
       UUID goldenSetVersionId, CallerIdentity actor) {
     var pack = rubrics.find(courseId, versionId)
-        .orElseThrow(() -> new ResourceNotFoundException("El pack de rúbrica no existe en el curso"));
+        .orElseThrow(() -> new ResourceNotFoundException(PACK_NOT_FOUND));
     var goldenSet = goldenSets.find(courseId, goldenSetVersionId)
         .filter(set -> "PUBLISHED".equals(set.state()))
         .orElseThrow(() -> goldenSetNotPublished(goldenSetVersionId));
@@ -217,6 +219,8 @@ public class CourseRubricPackService {
    */
   @Transactional
   public void retire(UUID courseId, UUID versionId, CallerIdentity actor) {
+    rubrics.find(courseId, versionId)
+        .orElseThrow(() -> new ResourceNotFoundException(PACK_NOT_FOUND));
     if (!rubrics.retire(courseId, versionId, actor.delegatedUserId())) {
       throw CatalogCodes.resourceConflict(
           CatalogCodes.LLM_RESOURCE_IN_USE,

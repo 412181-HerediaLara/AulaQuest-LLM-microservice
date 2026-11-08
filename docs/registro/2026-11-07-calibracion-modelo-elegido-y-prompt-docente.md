@@ -47,6 +47,7 @@ Rama: `fix/calibracion-modelo-y-prompt-docente` (desde `develop`, con la PR #432
 
 - Una rúbrica ya publicada que tenga prompt del docente se corrige con él desde que se despliegue este cambio.
 - Si es estándar y se calibró antes, esa calibración se hizo sin el prompt: conviene recalibrarla.
+- Las calibraciones activas siguen vigentes: el `profileHash` de la calibración es `sha256(rúbrica + modelo)` y **no incluye el prompt**, por lo que no se invalidan solas. Esos cursos pasan a corregirse con instrucciones que la calibración no vio; la decisión es **no invalidarlas automáticamente** (no hay `UPDATE` ni migración) y recalibrar las estándar con prompt docente. Incluir el prompt en el hash invalidaría de golpe todas las calibraciones activas y queda como decisión del equipo.
 - No hay migración ni `UPDATE`.
 
 ## Contratos

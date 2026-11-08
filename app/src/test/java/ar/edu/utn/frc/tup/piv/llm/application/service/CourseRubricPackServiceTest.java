@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRubricPackPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRubricPackPort.PackVersion;
@@ -263,6 +264,7 @@ class CourseRubricPackServiceTest {
   @Test
   void aPackInUseIsNotRetired() {
     var repository = mock(CourseRubricPackPort.class);
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(mock(CourseRubricPackPort.PackVersion.class)));
     when(repository.retire(courseId, versionId, actor.delegatedUserId())).thenReturn(false);
     var service = service(repository, mock(GoldenSetRubricPackPort.class));
 
@@ -273,8 +275,19 @@ class CourseRubricPackServiceTest {
   }
 
   @Test
+  void aPackThatDoesNotExistInTheCourseIsNotFoundWhenRetired() {
+    var repository = mock(CourseRubricPackPort.class);
+    when(repository.find(courseId, versionId)).thenReturn(Optional.empty());
+    var service = service(repository, mock(GoldenSetRubricPackPort.class));
+
+    assertThrows(ResourceNotFoundException.class, () -> service.retire(courseId, versionId, actor));
+    verify(repository, org.mockito.Mockito.never()).retire(any(), any(), any());
+  }
+
+  @Test
   void retiresAPackThatIsNotInUse() {
     var repository = mock(CourseRubricPackPort.class);
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(mock(CourseRubricPackPort.PackVersion.class)));
     when(repository.retire(courseId, versionId, actor.delegatedUserId())).thenReturn(true);
     var service = service(repository, mock(GoldenSetRubricPackPort.class));
 

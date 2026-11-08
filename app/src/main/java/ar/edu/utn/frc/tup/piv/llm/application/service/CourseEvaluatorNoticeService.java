@@ -66,21 +66,32 @@ public class CourseEvaluatorNoticeService {
     Notice notice = notices.pending(courseId)
         .orElseThrow(() -> new ResourceNotFoundException("El curso no tiene un aviso sin responder"));
     if (SWITCH.equals(decision)) {
+      requireOfferedStillCalibratable(notice, actor);
+    }
+    // Claim first: with KEEP and SWITCH at the same time only one wins, so the
+    // course is never switched with the notice closed as KEEP.
+    if (!notices.resolve(notice.id(), decision, actor.delegatedUserId())) {
+      throw new CodedException(CatalogCodes.CONFLICT, "El aviso ya fue respondido", Map.of());
+    }
+    if (SWITCH.equals(decision)) {
       switchTo(notice, actor);
     }
-    notices.resolve(notice.id(), decision, actor.delegatedUserId());
     return notice;
   }
 
   // Igual que "Personalizar para este curso": el nuevo queda pendiente y el
   // curso sigue corrigiendo con el que tenía hasta que se active su calibración.
-  private void switchTo(Notice notice, CallerIdentity actor) {
+  private void requireOfferedStillCalibratable(Notice notice, CallerIdentity actor) {
     UUID offered = notice.offered().id();
     if (runs.candidates().stream().noneMatch(candidate -> offered.equals(candidate.id()))) {
       notices.resolve(notice.id(), "EXPIRED", actor.delegatedUserId());
       throw new CodedException(CatalogCodes.LLM_CANDIDATE_NOT_ACTIVATABLE,
           "El modelo que eligió el administrador ya no se puede calibrar", Map.of("deploymentId", offered));
     }
+  }
+
+  private void switchTo(Notice notice, CallerIdentity actor) {
+    UUID offered = notice.offered().id();
     assignments.replace(notice.courseId(), EVALUATOR,
         new CourseModelAssignmentPort.Assignment(offered, List.of(), "PENDING_CALIBRATION"),
         actor.delegatedUserId());

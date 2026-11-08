@@ -47,6 +47,7 @@ class CourseEvaluatorNoticeServiceTest {
   @Test
   void keepingClosesTheNoticeAndLeavesTheCourseModelAsItIs() {
     when(notices.pending(course)).thenReturn(Optional.of(notice));
+    when(notices.resolve(notice.id(), "KEEP", teacher)).thenReturn(true);
 
     assertThat(service.decide(course, "KEEP", actor)).isEqualTo(notice);
 
@@ -57,6 +58,7 @@ class CourseEvaluatorNoticeServiceTest {
   @Test
   void switchingLeavesTheNewModelPendingOfTheCourseCalibration() {
     when(notices.pending(course)).thenReturn(Optional.of(notice));
+    when(notices.resolve(notice.id(), "SWITCH", teacher)).thenReturn(true);
     when(runs.candidates()).thenReturn(List.of(new CalibrationDraftRunPort.Candidate(
         notice.offered().id(), "openai", "OpenAI", "gpt-b", 1)));
 
@@ -67,6 +69,19 @@ class CourseEvaluatorNoticeServiceTest {
     assertThat(assignment.getValue().principal()).isEqualTo(notice.offered().id());
     assertThat(assignment.getValue().activationState()).isEqualTo("PENDING_CALIBRATION");
     verify(notices).resolve(notice.id(), "SWITCH", teacher);
+  }
+
+  @Test
+  void aNoticeAnsweredByAnotherRequestFirstIsNotSwitched() {
+    when(notices.pending(course)).thenReturn(Optional.of(notice));
+    when(runs.candidates()).thenReturn(List.of(new CalibrationDraftRunPort.Candidate(
+        notice.offered().id(), "openai", "OpenAI", "gpt-b", 1)));
+    when(notices.resolve(notice.id(), "SWITCH", teacher)).thenReturn(false);
+
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.decide(course, "SWITCH", actor))
+        .isInstanceOf(CodedException.class);
+
+    verify(assignments, never()).replace(any(), anyString(), any(), any());
   }
 
   @Test

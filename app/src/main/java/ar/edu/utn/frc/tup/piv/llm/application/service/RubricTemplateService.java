@@ -115,9 +115,11 @@ public class RubricTemplateService {
   /** Da de baja una plantilla (y su familia), aunque esté publicada.
    * @param id versión de la plantilla
    * @param actor admin que la da de baja
-   * @throws CodedException 409 si la usa el perfil o una corrida en curso */
+   * @throws CodedException 409 si la usa el perfil o una corrida en curso
+   * @throws ResourceNotFoundException 404 si no es una plantilla */
   @Transactional
   public void retire(UUID id, CallerIdentity actor) {
+    rubrics.findTemplate(id).orElseThrow(() -> new ResourceNotFoundException("La plantilla no existe"));
     if (!rubrics.retireTemplate(id, actor.delegatedUserId())) {
       throw CatalogCodes.resourceConflict(
           CatalogCodes.LLM_RESOURCE_IN_USE,

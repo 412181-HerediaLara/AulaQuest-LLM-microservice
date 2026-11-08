@@ -50,6 +50,8 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   @Autowired AiConsumptionRepository consumption;
   @Autowired ProviderCredentialRepository credentials;
   @Autowired CalibrationCredentialPort calibrationCredentials;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository providerCredentials;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
   @Autowired TransactionTemplate transactions;
 
   private static final String CREDENTIALS = "/api/llm/admin/provider-credentials";
@@ -319,6 +321,26 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
 
     assertThat(jdbc.queryForObject("select evaluator_state::text from llm.model_deployments where id = ?",
         String.class, otherDeployment)).isEqualTo("ACTIVE");
+  }
+
+  // The evaluator in use that a course defaults to is resolved inside the request's
+  // organization: another organization's ACTIVE model neither hides nor replaces it.
+  @Test
+  void theDefaultEvaluatorInUseIsResolvedWithinTheRequestOrganization() throws Exception {
+    occupySlot(otherDeployment, CANDIDATE_SLOT);
+    jdbc.update("update llm.model_deployments set evaluator_state = 'CANDIDATE', calibration_target = false"
+        + " where evaluator_state = 'ACTIVE' or calibration_target");
+    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", otherDeployment);
+    UUID own = ownCandidate();
+
+    try (var binding = organizationScope.bindOrganization(TestOrganization.ID)) {
+      assertThat(providerCredentials.activeCandidate()).isEmpty();
+
+      jdbc.update("update llm.model_deployments set evaluator_state = 'CANDIDATE' where id = ?", otherDeployment);
+      jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", own);
+      assertThat(providerCredentials.activeCandidate()).hasValueSatisfying(
+          found -> assertThat(found.id()).isEqualTo(own));
+    }
   }
 
   // The check and the change run under one lock: a request that arrives while
