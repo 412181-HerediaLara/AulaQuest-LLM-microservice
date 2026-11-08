@@ -2,8 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.domain.openanswer;
 
 // Punto de enganche del stemmer del corrector sin IA (registro 2026-11-07):
 // lleva una palabra a su raíz según el idioma, para que "normalizar" y
-// "normalización" cuenten como el mismo término. Por ahora solo existe la
-// identidad; un stemmer real se mide antes con el acervo léxico.
+// "normalización" cuenten como el mismo término. La identidad no cambia nada;
+// LightStemmer es el propio del paso 3.
 /** Lleva una palabra normalizada a su raíz en un idioma. */
 @FunctionalInterface
 public interface TermStemmer {
