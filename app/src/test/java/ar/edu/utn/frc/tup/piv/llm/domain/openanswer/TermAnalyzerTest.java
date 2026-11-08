@@ -79,4 +79,33 @@ class TermAnalyzerTest {
     assertThat(CoverageCorrector.correct("avoids full scan table", terms, TOLERANCE, ENGLISH).reason())
         .isEqualTo(ReviewReason.PARTIAL_COVERAGE);
   }
+
+  // Se compara por raíz, pero el docente ve la primera palabra del material que la produjo.
+  @Test
+  void theTeacherSeesWordsAndNotStems() {
+    TermAnalyzer analyzer = new TermAnalyzer(TermLanguage.ES, LightStemmer.INSTANCE);
+    var forms = analyzer.surfaceForms(List.of("Las operaciones basicas", "la operacion basica"));
+    List<String> terms = KeyTerms.of(List.of("Las operaciones basicas"), null, null,
+        new KeyTermsRules(10, 0, false, false), analyzer);
+
+    CorrectionVerdict verdict = CoverageCorrector.correct(
+        "Explica la operacion de una pila", terms, TOLERANCE, analyzer).withTermsAs(forms);
+
+    assertThat(forms)
+        .containsEntry(LightStemmer.INSTANCE.stem("basica", TermLanguage.ES), "basicas")
+        .containsEntry(LightStemmer.INSTANCE.stem("operacion", TermLanguage.ES), "operaciones");
+    assertThat(verdict.matchedTerms()).containsExactly("operaciones");
+    assertThat(verdict.missingTerms()).containsExactly("basicas");
+    assertThat(TermAnalyzer.SPANISH.surfaceForms(List.of("las pilas")))
+        .containsExactly(java.util.Map.entry("pilas", "pilas"));
+  }
+
+  // Un término que no salió de esos textos se muestra tal cual.
+  @Test
+  void aTermWithoutAWordIsShownAsItIs() {
+    CorrectionVerdict verdict = new CorrectionVerdict(
+        true, true, ReviewReason.FULL_COVERAGE, 1.0, List.of("pil"), List.of());
+
+    assertThat(verdict.withTermsAs(java.util.Map.of()).matchedTerms()).containsExactly("pil");
+  }
 }

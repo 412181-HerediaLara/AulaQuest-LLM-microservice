@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.openanswer.corpus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermStemmer;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Case;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Kind;
 import ar.edu.utn.frc.tup.piv.llm.openanswer.corpus.LexicalCorpus.Language;
@@ -110,9 +111,9 @@ class LexicalCorpusReportTest {
         .isEqualTo(LexicalCorpusReport.DETECT_LANGUAGE);
   }
 
-  // Detectar el idioma (registro 2026-11-07) está apagado por defecto, pero se puede encender: aun así
-  // ninguna respuesta incorrecta tiene que salir correcta, en ningún set ni escenario. El español se
-  // corrige igual que sin detección.
+  // Detectar el idioma (registro 2026-11-07) está apagado por defecto, pero se puede encender: aun así,
+  // con el stemmer de producción, ninguna respuesta incorrecta tiene que salir correcta, en ningún set ni
+  // escenario. La detección sola, sin stemmer, corrige el español igual que antes.
   @Test
   void detectingTheLanguageNeverApprovesAnIncorrectAnswerAndKeepsSpanishAsItWas() {
     Map<String, Question> questions = LexicalCorpus.questions();
@@ -127,7 +128,8 @@ class LexicalCorpusReportTest {
           assertThat(detected).as(c.id() + " " + scenario).isNotEqualTo(Suggested.CORRECT);
         }
         if (question.language() == Language.ES) {
-          assertThat(detected).as(c.id() + " " + scenario).isEqualTo(
+          assertThat(LexicalCorpusReport.suggest(question, c.answer(), scenario, LexicalCorpusReport.RULES,
+              true, TermStemmer.IDENTITY)).as(c.id() + " " + scenario).isEqualTo(
               LexicalCorpusReport.suggest(question, c.answer(), scenario, LexicalCorpusReport.RULES, false));
         }
       }
