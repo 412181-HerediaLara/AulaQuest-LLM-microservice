@@ -375,10 +375,10 @@ CreditEconomyController.ownRequests	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESS
 CreditEconomyController.limits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 HelpChatController.chat	llm.help-student.read	ADMIN,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER,DOCENTE,STUDENT
 HelpChatController.closeSession	llm.help-student.read	ADMIN,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER,DOCENTE,STUDENT
-HelpManualController.listManuals	llm.help-manual.read	PLATFORM_SUPER_ADMIN,ADMIN
-HelpManualController.previewManual	llm.help-manual.read	PLATFORM_SUPER_ADMIN,ADMIN
-HelpManualController.uploadManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN,ADMIN
-HelpManualController.retireManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN,ADMIN
+HelpManualController.listManuals	llm.help-manual.read	PLATFORM_SUPER_ADMIN
+HelpManualController.previewManual	llm.help-manual.read	PLATFORM_SUPER_ADMIN
+HelpManualController.uploadManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN
+HelpManualController.retireManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 AdminGoldenSetAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
