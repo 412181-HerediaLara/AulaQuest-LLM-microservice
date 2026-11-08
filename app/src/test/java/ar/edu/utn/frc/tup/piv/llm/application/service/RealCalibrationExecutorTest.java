@@ -694,6 +694,117 @@ class RealCalibrationExecutorTest {
   }
 
   @Test
+  void firstMalformedResponseStillConsumesItsObservedTokens() {
+    var fixture = quotaFixture();
+    var classified = new java.util.concurrent.atomic.AtomicReference<Boolean>();
+    when(fixture.gateway().invoke(any(), any(), any()))
+        .thenReturn(new CalibrationProviderReply("{invalid", 23, 7, "fixture-fp", classified::set));
+
+    fixture.executor().execute(fixture.runId());
+
+    assertThat(classified).hasValue(false);
+    verify(fixture.budget()).consume(fixture.reservation().reservationId(),
+        new GatewayBudgetPort.Usage(1, 30, 0.01));
+    verify(fixture.budget(), never()).release(any());
+    verify(fixture.runs()).fail(eq(fixture.runId()), eq("MALFORMED_MODEL_RESPONSE"),
+        org.mockito.ArgumentMatchers.contains("caso 1 de 2"));
+    verify(fixture.runs(), never()).saveCase(any(), any(CalibrationRunRepository.Case.class), any(), any());
+    verify(fixture.runs(), never()).finish(any(), org.mockito.ArgumentMatchers.anyBoolean(), any(), anyInt());
+  }
+
+  @Test
+  void malformedSecondResponseSettlesBothRepliesWithoutPublishingSuccess() {
+    var fixture = quotaFixture();
+    when(fixture.gateway().invoke(any(), any(), any()))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 20, 5, "fixture-fp"))
+        .thenReturn(new CalibrationProviderReply("{invalid", 31, 4, "fixture-fp"));
+
+    fixture.executor().execute(fixture.runId());
+
+    var order = inOrder(fixture.budget(), fixture.runs());
+    order.verify(fixture.budget()).consume(fixture.reservation().reservationId(),
+        new GatewayBudgetPort.Usage(2, 60, 0.02));
+    order.verify(fixture.runs()).fail(eq(fixture.runId()), eq("MALFORMED_MODEL_RESPONSE"),
+        org.mockito.ArgumentMatchers.contains("caso 2 de 2"));
+    verify(fixture.runs(), times(1)).saveCase(eq(fixture.runId()),
+        any(CalibrationRunRepository.Case.class), any(), any());
+    verify(fixture.budget(), never()).release(any());
+    verify(fixture.runs(), never()).finish(any(), org.mockito.ArgumentMatchers.anyBoolean(), any(), anyInt());
+  }
+
+  @Test
+  void zeroTokensStillCountAReplyBeforeTheNextTransportFailure() {
+    var fixture = quotaFixture();
+    when(fixture.gateway().invoke(any(), any(), any()))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 0, 0, null))
+        .thenThrow(new IllegalStateException("synthetic transport failure"));
+
+    fixture.executor().execute(fixture.runId());
+
+    verify(fixture.budget()).consume(fixture.reservation().reservationId(),
+        new GatewayBudgetPort.Usage(1, 0, 0.01));
+    verify(fixture.budget(), never()).release(any());
+    verify(fixture.runs()).fail(eq(fixture.runId()), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+  }
+
+  @Test
+  void settlementFailureDoesNotReplaceTheOriginalCalibrationDiagnosis() {
+    var fixture = quotaFixture();
+    when(fixture.gateway().invoke(any(), any(), any()))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 20, 5, null))
+        .thenReturn(new CalibrationProviderReply("{invalid", 31, 4, null));
+    org.mockito.Mockito.doThrow(new IllegalStateException("synthetic quota storage failure"))
+        .when(fixture.budget()).consume(any(), any());
+
+    fixture.executor().execute(fixture.runId());
+
+    verify(fixture.budget()).consume(fixture.reservation().reservationId(),
+        new GatewayBudgetPort.Usage(2, 60, 0.02));
+    verify(fixture.runs()).fail(eq(fixture.runId()), eq("MALFORMED_MODEL_RESPONSE"),
+        org.mockito.ArgumentMatchers.contains("caso 2 de 2"));
+    verify(fixture.budget(), never()).release(any());
+  }
+
+  @Test
+  void aReleaseFailureStillRecordsTheRunFailureWhenNoReplyWasObserved() {
+    var fixture = quotaFixture();
+    when(fixture.gateway().invoke(any(), any(), any()))
+        .thenThrow(new IllegalStateException("synthetic provider failure before reply"));
+    org.mockito.Mockito.doThrow(new IllegalStateException("synthetic quota storage failure"))
+        .when(fixture.budget()).release(fixture.reservation().reservationId());
+
+    fixture.executor().execute(fixture.runId());
+
+    verify(fixture.budget()).release(fixture.reservation().reservationId());
+    verify(fixture.budget(), never()).consume(any(), any());
+    verify(fixture.runs()).fail(eq(fixture.runId()), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+  }
+
+  private QuotaFixture quotaFixture() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    var reservation = heldReservation(runId, execution.courseId());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(budget.reserve(any())).thenReturn(reservation);
+    return new QuotaFixture(runId, runs, gateway, budget, reservation,
+        executorWithBudget(runs, usage, gateway, budget));
+  }
+
+  private record QuotaFixture(
+      UUID runId,
+      CalibrationRunRepository runs,
+      CalibrationProviderPort gateway,
+      GatewayBudgetPort budget,
+      BudgetReservation reservation,
+      RealCalibrationExecutor executor) { }
+
+  @Test
   void executesCasesAndRecordsMetricsAndArtifacts() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);

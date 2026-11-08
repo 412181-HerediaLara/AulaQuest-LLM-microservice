@@ -530,7 +530,7 @@ public class GatewayExecutor {
   final GatewayBudget.Permit checkBudget(Spec<?> spec, CallContext ctx) {
     try {
       return budget.admit(ctx.function());
-    } catch (RuntimeException exception) {
+    } catch (ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException exception) {
       recordOutcome(ctx, spec.model(), 0, Outcome.BUDGET_EXCEEDED, spec.inputTokens(), 0, 0);
       throw exception;
     }

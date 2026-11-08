@@ -1,14 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.client;
 
+import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 
 /** Validates evidence before scalar coercion can change a verdict. */
 public final class ModerationResponseParser {
-  /** Trailing data must not silently replace a truncated provider response. */
-  private static final JsonMapper JSON = JsonMapper.builder()
+  /** Rejects ambiguous evidence before a repeated key can change a verdict. */
+  private static final JsonMapper JSON = JsonMapper.builder(JsonFactory.builder()
+      .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+      .disable(StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION).build())
       .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
 
   private ModerationResponseParser() { }
