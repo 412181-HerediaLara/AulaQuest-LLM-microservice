@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiDailyUsage;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.math.BigDecimal;
@@ -14,10 +15,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/** Presupuesto diario por función de IA (EP-02, restricción "presupuesto y
- * cuotas por función y por período"). MOCK: límites hardcodeados y contadores
- * en memoria (se pierden al reiniciar); el paso real es persistirlos y
- * editarlos por admin. Alerta por LOG al 80 % y al agotarse. */
+/** Presupuesto operativo diario por función. Los contadores se reconstruyen
+ * del registro de uso al arrancar. Tutor consulta su política vigente al
+ * admitir una llamada y conserva los valores base si aún no hay una versión. */
 @Component
 public class GatewayBudget {
   /** Logger para las alertas de presupuesto (80% y agotado). */
@@ -78,6 +78,12 @@ public class GatewayBudget {
   /** Reloj usado para determinar el período (día UTC) vigente; inyectable para
    * tests. */
   private final Clock clock;
+  /** Fuente de la política administrativa del tutor. */
+  private final GatewayBudgetPort policies;
+  /** Solicitudes del tutor admitidas que aún no terminaron en esta instancia. */
+  private int tutorInFlight;
+  /** Tokens del tutor consumidos en el día UTC vigente. */
+  private long tutorTokens;
   /** Límite configurado por función. */
   private final Map<ModelFunction, Limit> limits = new EnumMap<>(ModelFunction.class);
   /** Llamadas consumidas en el período vigente, por función (arreglo de 1 celda
@@ -97,14 +103,25 @@ public class GatewayBudget {
   }
 
   /** @param properties límites configurados que pisan los de por defecto */
-  @Autowired
   public GatewayBudget(GatewayBudgetProperties properties) {
-    this(Clock.systemUTC());
+    this(properties, null);
+  }
+
+  /** @param properties límites configurados
+   * @param policiesParam repositorio de políticas activas */
+  @Autowired
+  public GatewayBudget(GatewayBudgetProperties properties, GatewayBudgetPort policiesParam) {
+    this(Clock.systemUTC(), policiesParam);
     properties.overrides().forEach(limits::put);
   }
 
   GatewayBudget(Clock clockParam) {
+    this(clockParam, null);
+  }
+
+  GatewayBudget(Clock clockParam, GatewayBudgetPort policiesParam) {
     this.clock = clockParam;
+    this.policies = policiesParam;
     this.period = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     limits.put(ModelFunction.TUTOR, new Limit(TUTOR_MAX_CALLS, TUTOR_MAX_COST_USD));
     limits.put(ModelFunction.EVALUATOR, new Limit(EVALUATOR_MAX_CALLS, EVALUATOR_MAX_COST_USD));
@@ -164,25 +181,84 @@ public class GatewayBudget {
     if (PersonalKeyCall.active() || LocalProviderCall.active()) {
       return;
     }
+    var policy = tutorPolicy(function);
+    check(function, policy);
+  }
+
+  /** Reserva un lugar para la llamada del tutor.
+   * @param function función de la llamada
+   * @return permiso que se cierra al terminar la ejecución */
+  synchronized Permit admit(ModelFunction function) {
+    if (PersonalKeyCall.active() || LocalProviderCall.active()) {
+      return Permit.NOOP;
+    }
+    check(function, tutorPolicy(function));
+    if (function != ModelFunction.TUTOR) {
+      return Permit.NOOP;
+    }
+    tutorInFlight++;
+    return this::releaseTutor;
+  }
+
+  private synchronized void releaseTutor() {
+    tutorInFlight--;
+  }
+
+  private void check(ModelFunction function, GatewayBudgetPort.BudgetPolicyLimits policy) {
     rollover();
-    Limit limit = limits.get(function);
-    if (calls.get(function)[0] >= limit.maxCalls() || cost.get(function).compareTo(limit.maxCostUsd()) >= 0) {
+    Limit limit = effectiveLimit(function, policy);
+    long inFlight = function == ModelFunction.TUTOR ? tutorInFlight : 0;
+    boolean tokensExhausted = policy != null && tutorTokens >= policy.maxTokens();
+    if (calls.get(function)[0] + inFlight >= limit.maxCalls() || tokensExhausted
+        || cost.get(function).compareTo(limit.maxCostUsd()) >= 0) {
       LOG.error("ALERTA presupuesto agotado function={} period={}", function, period);
       throw new BudgetExceededException(
           function, "La función " + function.name().toLowerCase(java.util.Locale.ROOT) + " agotó su presupuesto diario");
     }
   }
 
+  private GatewayBudgetPort.BudgetPolicyLimits tutorPolicy(ModelFunction function) {
+    return function == ModelFunction.TUTOR && policies != null
+        ? policies.currentLimits(function).orElse(null)
+        : null;
+  }
+
+  private Limit effectiveLimit(ModelFunction function, GatewayBudgetPort.BudgetPolicyLimits policy) {
+    return policy == null ? limits.get(function)
+        : new Limit((int) Math.min(Integer.MAX_VALUE, policy.maxCalls()), policy.maxCostUsd());
+  }
+
+  /** Permiso que se libera aun si el proveedor o el breaker rechazan la llamada. */
+  @FunctionalInterface
+  interface Permit extends AutoCloseable {
+    /** Permiso sin reserva de concurrencia. */
+    Permit NOOP = () -> { };
+
+    @Override
+    void close();
+  }
+
   /** Registra el consumo de una llamada ya realizada, actualizando contadores y
    * emitiendo la alerta de 80% si corresponde.
    * @param function función de IA que consumió presupuesto
    * @param costUsd costo (USD) de la llamada realizada */
-  public synchronized void record(ModelFunction function, BigDecimal costUsd) {
+  public void record(ModelFunction function, BigDecimal costUsd) {
+    record(function, costUsd, 0);
+  }
+
+  /** Registra la llamada y los tokens informados por el proveedor.
+   * @param function función que consumió presupuesto
+   * @param costUsd costo de la llamada
+   * @param tokens tokens de entrada y salida */
+  synchronized void record(ModelFunction function, BigDecimal costUsd, long tokens) {
     if (PersonalKeyCall.active() || LocalProviderCall.active()) {
       return;
     }
     rollover();
     calls.get(function)[0]++;
+    if (function == ModelFunction.TUTOR) {
+      tutorTokens += tokens;
+    }
     cost.merge(function, costUsd, BigDecimal::add);
     Limit limit = limits.get(function);
     if (calls.get(function)[0] == (int) Math.ceil(limit.maxCalls() * ALERT_RATIO)
@@ -200,7 +276,11 @@ public class GatewayBudget {
     rollover();
     calls.values().forEach(a -> a[0] = 0);
     cost.replaceAll((f, c) -> BigDecimal.ZERO);
+    tutorTokens = 0;
     for (AiDailyUsage item : usage) {
+      if (item.function() == ModelFunction.TUTOR) {
+        tutorTokens = item.tokens();
+      }
       calls.get(item.function())[0] = (int) Math.min(item.calls(), Integer.MAX_VALUE);
       cost.put(item.function(), item.costUsd());
     }
@@ -211,13 +291,14 @@ public class GatewayBudget {
   public synchronized Snapshot snapshot(ModelFunction function) {
     rollover();
     return new Snapshot(
-        function, period, calls.get(function)[0], cost.get(function), limits.get(function));
+        function, period, calls.get(function)[0], cost.get(function), effectiveLimit(function, tutorPolicy(function)));
   }
 
   private void rollover() {
     LocalDate today = LocalDate.now(clock.withZone(ZoneOffset.UTC));
     if (!today.equals(period)) {
       period = today;
+      tutorTokens = 0;
       calls.values().forEach(a -> a[0] = 0);
       cost.replaceAll((f, c) -> BigDecimal.ZERO);
     }

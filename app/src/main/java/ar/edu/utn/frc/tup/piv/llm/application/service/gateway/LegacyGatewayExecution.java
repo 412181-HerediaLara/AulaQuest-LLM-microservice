@@ -52,9 +52,16 @@ final class LegacyGatewayExecution {
         new GatewayExecutor.Endpoint(provider, spec.credentialId()), spec.function(), System.nanoTime(),
         new AtomicBoolean(), spec.attribution());
     requireTimeLeft(spec, deadline);
-    executor.checkBudget(spec, ctx);
-    executor.checkBreaker(spec, ctx);
+    var permit = executor.checkBudget(spec, ctx);
+    try {
+      executor.checkBreaker(spec, ctx);
+      return runAttempts(spec, deadline, ctx);
+    } finally {
+      permit.close();
+    }
+  }
 
+  private <T> T runAttempts(Spec<T> spec, OperationDeadline deadline, CallContext ctx) {
     int maxAttempts = spec.retry() ? policy.maxAttempts() : 1;
     RuntimeException last = null;
     boolean timedOut = false;

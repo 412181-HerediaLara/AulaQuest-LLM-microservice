@@ -595,6 +595,34 @@ class RealCalibrationExecutorTest {
   }
 
   @Test
+  void missingPar14FailsBeforeReservingQuotaOrCallingTheProvider() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    var owners = mock(CourseOrganizationQueryPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    when(runs.execution(runId)).thenReturn(execution);
+    when(owners.find(execution.run().courseId())).thenReturn(Optional.of(ORG));
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    var port = runPort(runs);
+    var limits = new Par14Thresholds(null, owners);
+    var executor = new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+            mock(CalibrationEvaluatorSkillsPort.class), budget, limits),
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
+
+    executor.execute(runId);
+
+    verify(budget, never()).reserve(any());
+    verify(gateway, never()).invoke(any(), any(), any());
+    verify(runs).fail(eq(runId), eq("CALIBRATION_DEPENDENCY_UNAVAILABLE"),
+        org.mockito.ArgumentMatchers.contains("PAR-14"));
+  }
+
+  @Test
   void quotaRejectionFailsRunWithoutCallingProvider() {
     var runs = mock(CalibrationRunRepository.class);
     var usage = mock(ProviderCredentialRepository.class);
@@ -638,6 +666,31 @@ class RealCalibrationExecutorTest {
     var order = inOrder(budget, runs);
     order.verify(budget).release(reservation.reservationId());
     order.verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+  }
+
+  @Test
+  void consumesMeasuredUsageWhenALaterCalibrationCaseFails() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    var reservation = heldReservation(runId, execution.courseId());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(budget.reserve(any())).thenReturn(reservation);
+    when(gateway.invoke(any(), any(), any()))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"))
+        .thenThrow(new IllegalStateException("provider failure on second case"));
+
+    executorWithBudget(runs, usage, gateway, budget).execute(runId);
+
+    var order = inOrder(budget, runs);
+    order.verify(budget).consume(reservation.reservationId(), new GatewayBudgetPort.Usage(1, 15, 0.01));
+    order.verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+    verify(budget, never()).release(any());
   }
 
   @Test

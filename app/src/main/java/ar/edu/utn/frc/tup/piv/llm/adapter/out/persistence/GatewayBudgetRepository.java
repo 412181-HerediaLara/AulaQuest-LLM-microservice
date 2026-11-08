@@ -26,6 +26,11 @@ import org.springframework.transaction.annotation.Transactional;
 /** Adaptador JDBC de cuota agregada, bloqueada por función y día UTC. */
 @Repository
 public class GatewayBudgetRepository implements GatewayBudgetPort {
+  /** Límites de la política diaria vigente, compartidos por lectura y admisión. */
+  private static final String CURRENT_LIMITS_SQL =
+      "select max_calls, max_tokens, max_cost_usd from llm.gateway_budget_policies "
+          + "where function_key = ? and period_kind = 'UTC_DAY' and effective_to is null";
+
   /** Maximum length of an administrator's policy change reason. */
   private static final int MAX_POLICY_REASON_LENGTH = 500;
   /** Minimum timestamp increment if multiple policy versions share a clock instant. */
@@ -124,8 +129,7 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
     Policy policy;
     try {
       policy = jdbc.queryForObject(
-          "select max_calls, max_tokens, max_cost_usd from llm.gateway_budget_policies "
-              + "where function_key = ? and period_kind = 'UTC_DAY' and effective_to is null",
+          CURRENT_LIMITS_SQL,
           (rs, row) -> new Policy(rs.getLong(POLICY_CALLS_COLUMN), rs.getLong(POLICY_TOKENS_COLUMN),
               rs.getDouble(POLICY_COST_COLUMN)), function);
     } catch (EmptyResultDataAccessException missingPolicy) {
@@ -213,6 +217,16 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
         "update llm.gateway_budget_reservations set status='EXPIRED', finalized_at=? "
             + "where status='HELD' and lease_until is not null and lease_until < ?",
         now, now);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<BudgetPolicyLimits> currentLimits(ModelFunction function) {
+    return jdbc.query(
+        CURRENT_LIMITS_SQL,
+        (rs, row) -> new BudgetPolicyLimits(rs.getLong(POLICY_CALLS_COLUMN),
+            rs.getLong(POLICY_TOKENS_COLUMN), rs.getBigDecimal(POLICY_COST_COLUMN)),
+        function.name()).stream().findFirst();
   }
 
   /** Lists policy history, most recent first.

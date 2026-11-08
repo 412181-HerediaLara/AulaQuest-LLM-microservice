@@ -80,9 +80,13 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private final JdbcTemplate jdbc;
   /** Trusted tenant for reports; credential capacity remains platform-wide. */
   private final OrganizationScopeContext organizations;
-  /** Reports also count course-less usage, which has no organization. */
-  private static final String REPORT_FILTER =
-      " and (organization_id = ?::uuid or (organization_id is null and course_cohort_id is null))";
+  /** Historical usage may use the verified owner when the row has no organization. */
+  private static final String REPORT_ORGANIZATION =
+      "coalesce(organization_id, (select owner.organization_id from llm.course_organizations owner"
+          + " where owner.course_id = ai_call_log.course_cohort_id)) = ?::uuid";
+  /** Aggregate reports also count course-less platform usage. */
+  private static final String REPORT_FILTER = " and (" + REPORT_ORGANIZATION
+      + " or (organization_id is null and course_cohort_id is null))";
 
   /** Bound parameter, shared by report queries. */
   private static final String ORGANIZATION_FILTER =
@@ -334,7 +338,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) as tokens,"
         + " coalesce(sum(cost_usd), 0) as cost_usd"
         + " from llm.ai_call_log where user_id is not null and course_cohort_id is not null"
-        + (query.includeNonAi() ? "" : ONLY_AI) + ORGANIZATION_FILTER + course
+        + (query.includeNonAi() ? "" : ONLY_AI) + " and " + REPORT_ORGANIZATION + course
         + " group by user_id, course_cohort_id),"
         + " allocation as (select distinct on (course_cohort_id, student_id) course_cohort_id,"
         + " student_id as user_id, allocated_usd from llm.student_ai_allocation" + allocationCourse

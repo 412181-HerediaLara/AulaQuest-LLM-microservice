@@ -1,8 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
-import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
-import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.TutorInteractionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
@@ -29,9 +26,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/tutor")
 public class TutorInteractionController {
-  /** Scope de servicio que acepta el contrato de estas rutas. */
-  private static final String SERVICE_SCOPE = "llm.tutor.interact";
-
   /**
    * Valores válidos de {@code riskLevel} en la petición.
    */
@@ -70,10 +64,8 @@ public class TutorInteractionController {
    * @param idempotencyKey clave de idempotencia para evitar duplicados.
    * @param acceptLanguage idioma del alumno o de la plataforma.
    * @return la respuesta del tutor; un pedido inválido responde 422 */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
-      serviceScopes = {SERVICE_SCOPE})
+  // Operación exclusivamente M2M. La autorización del tutor conserva el 401
+  // del contrato para servicio o scope incorrecto.
   @PostMapping("/interactions")
   public TutorInteractionResponse create(
       @RequestBody Request body,

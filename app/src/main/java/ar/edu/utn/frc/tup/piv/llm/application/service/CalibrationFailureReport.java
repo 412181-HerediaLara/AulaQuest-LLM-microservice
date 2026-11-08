@@ -53,6 +53,10 @@ final class CalibrationFailureReport {
       return new Diagnostic("CALIBRATION_DEPENDENCY_UNAVAILABLE",
           "No se pudo confirmar el permiso de calibración con Cursos. Reintentá más tarde.");
     }
+    if (backofficeUnavailable(failure)) {
+      return new Diagnostic("CALIBRATION_DEPENDENCY_UNAVAILABLE",
+          "No se pudo leer la configuración de calibración (PAR-14) de Backoffice. Reintentá más tarde.");
+    }
     if (failure instanceof CourseCohortNotFoundException) {
       return new Diagnostic("COURSE_COHORT_NOT_FOUND",
           "La cohorte no existe o está dada de baja.");
@@ -96,6 +100,11 @@ final class CalibrationFailureReport {
         "CALIBRATION_EXECUTION_FAILED",
         "La calibración no pudo completarse. Revisá la configuración del modelo e intentá"
             + " nuevamente.");
+  }
+
+  private static boolean backofficeUnavailable(Exception failure) {
+    return failure instanceof CodedException coded && "SERVICE_UNAVAILABLE".equals(coded.code())
+        && "backoffice".equals(coded.params().get("dependency"));
   }
 
   /** Diagnóstico de una falla.

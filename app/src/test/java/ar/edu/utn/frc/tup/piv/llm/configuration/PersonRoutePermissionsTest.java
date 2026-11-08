@@ -76,7 +76,8 @@ class PersonRoutePermissionsTest {
    * {@code @RequirePermission} for service principals, so they carry none. */
   private static final Set<String> SERVICE_ONLY_ROUTES = Set.of(
       "AttemptEvaluationController.evaluation", "EvaluationAppealController.appeal",
-      "GatewayUsageController.usage", "GatewayUsageController.calls");
+      "GatewayUsageController.usage", "GatewayUsageController.calls",
+      "TutorInteractionController.create");
 
   /** Route -> code and the roles develop admitted on it. */
   private static final Map<String, Expected> EXPECTED = new HashMap<>();

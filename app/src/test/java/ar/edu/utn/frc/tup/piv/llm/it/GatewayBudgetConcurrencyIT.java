@@ -2,11 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.GatewayBudgetRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort.ReservationRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort.Usage;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -45,6 +48,9 @@ class GatewayBudgetConcurrencyIT extends AbstractIntegrationIT {
 
   @Autowired
   private GatewayBudgetRepository budgetRepository;
+
+  @Autowired
+  private GatewayBudget operationalBudget;
 
   private final List<UUID> createdReservations = new ArrayList<>();
   private final List<UUID> createdPolicies = new ArrayList<>();
@@ -115,6 +121,33 @@ class GatewayBudgetConcurrencyIT extends AbstractIntegrationIT {
         + "where function_key='EVALUATOR' and effective_to is null", Integer.class)).isEqualTo(1);
     assertThat(jdbc.queryForObject("select reason from llm.gateway_budget_policies where policy_id=?",
         String.class, version.policyId())).isEqualTo("Ajuste aprobado");
+  }
+
+  @Test
+  @DisplayName("La política guardada por HTTP se aplica al presupuesto operativo del tutor")
+  void administratorPolicyAppliesToTheOperationalTutorBudget() throws Exception {
+    insertPolicy("TUTOR", 5000, 200_000, 10.0);
+
+    var version = body(mvc.perform(put("/api/llm/admin/gateway/budget-policies/TUTOR")
+        .header("X-Principal-Type", "user")
+        .header("X-User-Id", TEACHER.toString())
+        .header("X-User-Roles", "ADMIN")
+        .header("X-Request-Id", UUID.randomUUID().toString())
+        .header("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+        .contentType("application/json")
+        .content("""
+            {
+              "max_calls": 0,
+              "max_tokens": 200000,
+              "max_cost_usd": 10,
+              "reason": "Bloqueo de consumo en la prueba de integración"
+            }
+            """)).andExpect(status().isOk()));
+
+    assertThat(version.path("max_calls").asLong(-1)).isZero();
+    assertThat(operationalBudget.snapshot(ModelFunction.TUTOR).limit().maxCalls()).isZero();
+    assertThatThrownBy(() -> operationalBudget.check(ModelFunction.TUTOR))
+        .isInstanceOf(BudgetExceededException.class);
   }
 
   @Test
