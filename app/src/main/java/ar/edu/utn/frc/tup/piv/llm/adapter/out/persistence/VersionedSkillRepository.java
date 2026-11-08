@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillAttachment;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -662,13 +663,14 @@ public class VersionedSkillRepository
   @Override
   public List<SkillUsagePort.Usage> findUsage(UUID courseId, UUID challengeId,
       UUID skillVersionId) {
-    return findUsage(courseId, challengeId, skillVersionId, true, Integer.MAX_VALUE, 0);
+    return findUsage(courseId, challengeId, skillVersionId, true,
+        new UsagePage(Integer.MAX_VALUE, 0));
   }
 
   /** {@inheritDoc} */
   @Override
   public List<SkillUsagePort.Usage> findUsage(UUID courseId, UUID challengeId,
-      UUID skillVersionId, boolean includeHistorical, int limit, int offset) {
+      UUID skillVersionId, boolean includeHistorical, UsagePage page) {
     return jdbc.query(
         "select skill_version_id, course_id, challenge_id, calibration_run_id, attempt_id,"
             + " usage_kind, snapshot_hash, used_at, request_id, traceparent"
@@ -689,7 +691,7 @@ public class VersionedSkillRepository
             rs.getString("request_id"),
             rs.getString("traceparent")),
         courseId, challengeId, challengeId, skillVersionId, skillVersionId,
-        includeHistorical, limit, offset);
+        includeHistorical, page.limit(), page.offset());
   }
 
   private String versionSelect() {

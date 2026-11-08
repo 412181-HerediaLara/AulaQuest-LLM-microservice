@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillCatalogTag;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -289,11 +290,11 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
           assertThat(usage.traceparent()).isEqualTo("trace-u");
         });
     assertThat(repository.findUsage(course, null, UUID.randomUUID())).isEmpty();
-    assertThat(repository.findUsage(course, null, null, true, 1, 0))
+    assertThat(repository.findUsage(course, null, null, true, new UsagePage(1, 0)))
         .extracting(Usage::usageKind).containsExactly("ATTACHMENT");
-    assertThat(repository.findUsage(course, null, null, true, 1, 1))
+    assertThat(repository.findUsage(course, null, null, true, new UsagePage(1, 1)))
         .extracting(Usage::usageKind).containsExactly("EVALUATION");
-    assertThat(repository.findUsage(course, null, null, true, 1, 2)).isEmpty();
+    assertThat(repository.findUsage(course, null, null, true, new UsagePage(1, 2))).isEmpty();
   }
 
   @Test

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.skill;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillUsageQueryUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillUsagePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -46,14 +47,13 @@ public final class SkillUsageQueryService implements SkillUsageQueryUseCase {
     if (query == null || query.courseId() == null) {
       throw new SkillManagementService.SkillRequestInvalidException("El curso es obligatorio");
     }
-    int limit = query.limit() == null ? DEFAULT_LIMIT : query.limit();
-    int offset = query.offset() == null ? 0 : query.offset();
-    if (limit < 1 || limit > MAX_LIMIT || offset < 0) {
+    UsagePage page = query.page() == null ? new UsagePage(null, null) : query.page();
+    if (!page.isValid()) {
       throw new SkillManagementService.SkillRequestInvalidException(
-          "limit debe estar entre 1 y " + MAX_LIMIT + " y offset debe ser >= 0");
+          "limit debe estar entre 1 y " + UsagePage.MAX_LIMIT + " y offset debe ser >= 0");
     }
     List<UsageView> durable = usages.findUsage(query.courseId(), query.challengeId(),
-            query.skillVersionId(), query.includeHistorical(), limit, offset).stream()
+            query.skillVersionId(), query.includeHistorical(), page).stream()
         .map(this::toView)
         .toList();
     return java.util.stream.Stream.concat(durable.stream(), recorded.stream())

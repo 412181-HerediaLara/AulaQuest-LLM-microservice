@@ -30,6 +30,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillCloneService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillTagService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillVisibilityService;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillCatalogTag;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContextBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
@@ -439,7 +440,7 @@ class VersionedSkillsControllerEndpointsTest {
     UUID course = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     when(usage.find(new SkillUsageQueryUseCase.UsageQuery(course, null, versionId, true,
-        actor.delegatedUserId(), 10, 20))).thenReturn(List.of(new SkillUsageQueryUseCase.UsageView(
+        actor.delegatedUserId(), new UsagePage(10, 20)))).thenReturn(List.of(new SkillUsageQueryUseCase.UsageView(
             versionId, course, null, null, UUID.randomUUID(), "EVALUATION", HASH, Instant.now())));
 
     mvc.perform(get("/api/llm/courses/{course}/evaluator-skill-usage", course)
