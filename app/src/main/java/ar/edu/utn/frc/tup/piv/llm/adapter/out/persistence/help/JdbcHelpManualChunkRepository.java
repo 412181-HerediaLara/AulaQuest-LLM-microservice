@@ -106,7 +106,11 @@ public class JdbcHelpManualChunkRepository implements HelpManualChunkRepositoryP
         JOIN llm.help_manuals m ON m.id = c.manual_id
         WHERE m.status = 'ACTIVE'
           AND m.audience = ?
-          AND (m.organization_id = ? OR m.organization_id IS NULL)
+          AND m.id = (
+            SELECT p.id FROM llm.help_manuals p
+            WHERE p.status = 'ACTIVE' AND p.audience = ?
+              AND (p.organization_id = ? OR p.organization_id IS NULL)
+            ORDER BY (p.organization_id IS NULL) LIMIT 1)
           AND c.embedding IS NOT NULL
         ORDER BY c.embedding OPERATOR(llm.<=>) ?
         LIMIT ?
@@ -116,6 +120,7 @@ public class JdbcHelpManualChunkRepository implements HelpManualChunkRepositoryP
         sql,
         searchRowMapper,
         pgVector,
+        audiencia.name(),
         audiencia.name(),
         organizationId,
         pgVector,

@@ -377,12 +377,12 @@ class HelpManualIngestionServiceTest {
   }
 
   @Test
-  void anErrorThatIsNotAnExceptionStillLeavesTheManualFailed() {
+  void aJvmErrorIsNotSwallowedAndTheReaperDiscardsTheManual() {
     when(manualParser.parse(pages)).thenThrow(new StackOverflowError());
 
-    ingestionService.submit(PDF, "m.pdf", student(), userId);
-
-    assertThat(failureReason()).startsWith("Error interno al indexar");
+    assertThatThrownBy(() -> ingestionService.submit(PDF, "m.pdf", student(), userId))
+        .isInstanceOf(StackOverflowError.class);
+    verify(manualRepository, never()).updateStatus(any(), eq(HelpManualStatus.FAILED), any(), any());
   }
 
   @Test

@@ -153,6 +153,7 @@ class JdbcHelpRepositoriesTest {
         any(RowMapper.class),
         any(PGvector.class),
         eq("STUDENT"),
+        eq("STUDENT"),
         any(UUID.class),
         any(PGvector.class),
         eq(5));

@@ -163,7 +163,7 @@ public class HelpManualIngestionService {
       LOG.info("Manual activado [id={}, aud={}, ver={}]", manualId, manual.audience(), manual.version());
     } catch (HelpManualConflictException | HelpPdfExtractionException | HelpPdfValidationException e) {
       fail(manualId, e.getMessage());
-    } catch (RuntimeException | OutOfMemoryError | StackOverflowError e) {
+    } catch (RuntimeException e) {
       LOG.error("Fallo la indexación del manual {}", manualId, e);
       fail(manualId, UNEXPECTED_FAILURE_MESSAGE + manualId);
     }

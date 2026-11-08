@@ -55,7 +55,7 @@ public class HelpChatController {
    * @return respuesta con sessionId y texto
    */
   @RequirePermission(
-      value = "llm.help-student.read",
+      value = "llm.help.read",
       legacyRoles = {
           LegacyRoles.STUDENT_ROLE, LegacyRoles.PROFESSOR_ROLE,
           LegacyRoles.PROFESSOR_READ_ONLY_ROLE, LegacyRoles.TEACHER_ROLE,
@@ -84,7 +84,7 @@ public class HelpChatController {
    * @return respuesta 204 No Content
    */
   @RequirePermission(
-      value = "llm.help-student.read",
+      value = "llm.help.read",
       legacyRoles = {
           LegacyRoles.STUDENT_ROLE, LegacyRoles.PROFESSOR_ROLE,
           LegacyRoles.PROFESSOR_READ_ONLY_ROLE, LegacyRoles.TEACHER_ROLE,

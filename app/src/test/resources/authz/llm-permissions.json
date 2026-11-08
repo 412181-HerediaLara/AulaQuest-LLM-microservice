@@ -194,6 +194,10 @@
       "scope": "organization"
     },
     {
+      "code": "llm.help.read",
+      "scope": "organization"
+    },
+    {
       "code": "llm.help-admin.read",
       "scope": "organization"
     },
