@@ -61,7 +61,7 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("calibration_required_resource_sync_batches",
           "PR 3: lote de sincronización del snapshot de Desafíos, sin datos de organización en la fila"),
       entry("moderation_provider_responses",
-          "PR 2, punto 6: caché por hash de contenido y configuración del clasificador"),
+          "Caché del score de un clasificador por hash de contenido y configuración: no guarda texto, organización ni key"),
       entry("llm_usage_records", VIA_DEPLOYMENT),
       entry("pending_evaluations", "Hereda de challenge_calibration_assignments"),
       // D. Heredan del padre (requireViaParent)

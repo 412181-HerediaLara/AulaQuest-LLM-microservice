@@ -37,23 +37,21 @@ class AdminRouteOrganizationCoverageTest {
   private static final String PR3_INSTITUTIONAL =
       "PR 3: contenido institucional (rúbricas, golden sets, calibración, skills) sin organización propia";
   private static final String PR4_POLICIES = "PR 4: políticas de plataforma sin organización propia";
-  private static final String PR2_MONEY = "PR 2, punto 5: topes y fondos compartidos";
 
   /** Handlers whose data is filtered by the caller's organization, with the IT that proves it. */
   private static final Map<String, String> ISOLATED = Map.ofEntries(
       entry("ProviderCredentialAdminController", "AdminProviderOrganizationIsolationIT"),
       entry("AiConsumptionController", "AdminProviderOrganizationIsolationIT"),
-      entry("AdminCalibrationDraftController", "AdministrativeOrganizationIsolationIT"));
+      entry("AdminCalibrationDraftController", "AdministrativeOrganizationIsolationIT"),
+      entry("ModelAssignmentController", "ModelOrganizationIsolationIT"),
+      entry("CourseModelAssignmentController#overrides", "ModelOrganizationIsolationIT"),
+      entry("GatewayUsageController", "ModelOrganizationIsolationIT"),
+      entry("AdminCreditController", "ModelOrganizationIsolationIT"),
+      entry("AiCredentialFundsController", "AdminProviderOrganizationIsolationIT"),
+      entry("ModerationProvidersAdminController", "ModelOrganizationIsolationIT"));
 
   /** Handlers still shared between organizations, each with the PR that closes it. */
   private static final Map<String, String> PENDING = Map.ofEntries(
-      entry("ModelAssignmentController", "PR 2, punto 4: una sola configuración de modelos por función"),
-      entry("CourseModelAssignmentController#overrides",
-          "PR 2, punto 4: lista los reemplazos de cursos de todas las organizaciones"),
-      entry("ModerationProvidersAdminController", "PR 2, punto 6: clasificadores de moderación compartidos"),
-      entry("GatewayUsageController", PR2_MONEY),
-      entry("AdminCreditController", PR2_MONEY),
-      entry("AiCredentialFundsController", PR2_MONEY),
       entry("ProviderCredentialController",
           "PR 3, punto 5: slots, evaluador vigente y objetivo de calibración siguen siendo uno solo"),
       entry("AdminGoldenSetController", PR3_INSTITUTIONAL),
