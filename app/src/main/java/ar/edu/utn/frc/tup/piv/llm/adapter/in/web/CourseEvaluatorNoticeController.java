@@ -66,7 +66,7 @@ public class CourseEvaluatorNoticeController {
     // El de solo lectura pasa la ruta; lo frena la escritura en el curso.
     CallerIdentity human = HumanPrincipalSupport.requireUser();
     var actor = courses.requireCourseEditor(courseId, () -> human);
-    return NoticeResponse.from(notices.decide(courseId, request == null ? null : request.decision(), actor));
+    return NoticeResponse.from(notices.decide(courseId, request.decision(), actor));
   }
 
   /** @param decision KEEP o SWITCH */

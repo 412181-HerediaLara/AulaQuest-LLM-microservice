@@ -10,7 +10,7 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, apilada sobre `fix/calibraci
 
 ## Regla vigente
 
-1. **Al cambiar el evaluador global de A a B** se aplican los pasos siguientes en la misma transacción. Los caminos son el `PUT /model-assignments/evaluator` del admin y la promoción de un candidato que aprobó la calibración institucional, los dos por `ModelAssignmentService`.
+1. **Al cambiar el evaluador global de A a B** (`function_model_config` es una configuración de toda la plataforma, sin organización: el cambio rige para los cursos de todas las organizaciones, por eso el fijado y el aviso tampoco se filtran por organización) se aplican los pasos siguientes en la misma transacción. Los caminos son el `PUT /model-assignments/evaluator` del admin y la promoción de un candidato que aprobó la calibración institucional, los dos por `ModelAssignmentService`.
    - **a. Fijar A.** Se inserta `course_function_model_config(curso, 'evaluator', A, ACTIVE)` en cada curso que cumple dos condiciones: ya usa IA (tiene calibración activa o alguna nota publicada) y no tenía evaluador propio.
    - **b. Avisar.** Cada uno de esos cursos recibe un aviso con "tenés A, el admin eligió B".
    - **c. Un aviso pendiente pasa a ofrecer B.** Hay un solo cartel por curso. Si B es justo el modelo que el curso ya tiene, el aviso se cierra como `EXPIRED`.
@@ -18,7 +18,7 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, apilada sobre `fix/calibraci
    - **No aplica** a la recuperación automática de proveedores (`ProviderRecoveryService`) ni al seed de desarrollo: no son decisiones del admin y no deben fijar cursos en un modelo caído.
 2. **El aviso** se lee con `GET /courses/{courseId}/evaluator-change-notice`. Puede verlo el docente del curso, también el de solo lectura.
 3. **La respuesta** es `POST .../decision` y la puede dar un docente con escritura en el curso.
-   - `KEEP`: el curso se queda con A.
+   - `KEEP`: el curso se queda con A. **Es permanente:** conserva su fila propia en `course_function_model_config` y ya no sigue al evaluador global; los próximos cambios del global no lo fijan ni le avisan de nuevo. Pasarlo a otro modelo después es decisión del ADMIN.
    - `SWITCH`: B queda como evaluador del curso **pendiente de calibración**, con A como anterior. Es el mismo mecanismo que "Personalizar para este curso" (V151): el curso sigue corrigiendo con A hasta activar una calibración con B, y el default de calibración ya es ese B pendiente.
    - Respuestas de error: 404 si no hay aviso; 409 `LLM_CANDIDATE_NOT_ACTIVATABLE` si B ya no es candidato de calibración, y en ese caso el aviso se cierra como `EXPIRED`; 422 si la decisión no es `KEEP` ni `SWITCH`.
 4. **Si el profe nunca responde**, el curso sigue con A y el cartel sigue visible.
