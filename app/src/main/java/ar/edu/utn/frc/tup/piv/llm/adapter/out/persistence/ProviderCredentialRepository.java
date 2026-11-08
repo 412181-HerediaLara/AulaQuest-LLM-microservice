@@ -357,18 +357,23 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         : " left join llm.course_organizations o on o.course_id=c.course_cohort_id"
             + " where d.candidate_slot is not null and d.candidate_archived_at is null"
             + " and coalesce(c.organization_id,o.organization_id)=?";
-    Object[] args = organization == null ? new Object[0] : new Object[] {organization};
-    return jdbc
-        .query(deploymentSql() + ofOrganization + " and d.evaluator_state='ACTIVE' order by d.candidate_slot",
-            (rs, row) -> deploymentRow(rs), args)
+    return deploymentsOf(
+            deploymentSql() + ofOrganization + " and d.evaluator_state='ACTIVE' order by d.candidate_slot",
+            organization)
         .stream()
         .findFirst()
-        .or(() -> jdbc
-            .query(deploymentSql() + " join llm.function_model_config f on f.model_deployment_id=d.id"
+        .or(() -> deploymentsOf(
+                deploymentSql() + " join llm.function_model_config f on f.model_deployment_id=d.id"
                     + ofOrganization + " and f.function='evaluator' and f.enabled order by d.candidate_slot",
-                (rs, row) -> deploymentRow(rs), args)
+                organization)
             .stream()
             .findFirst());
+  }
+
+  private List<Deployment> deploymentsOf(String sql, UUID organization) {
+    return organization == null
+        ? jdbc.query(sql, (rs, row) -> deploymentRow(rs))
+        : jdbc.query(sql, (rs, row) -> deploymentRow(rs), organization);
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
