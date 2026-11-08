@@ -6,16 +6,31 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicMoney;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.HashSet;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class IndividualBudgetSettingsTest {
+  @Test
+  void yamlTokenBoundNamesBindToTheTypedPolicy() {
+    var source = new MapConfigurationPropertySource(Map.of(
+        "limits.max-input-tokens", "131072",
+        "limits.max-output-tokens", "512",
+        "limits.token-bound", "MODEL_CONTEXT"));
+    var limits = new Binder(source).bind("limits", Bindable.of(IndividualBudgetSettings.TokenLimits.class))
+        .orElseThrow(() -> new AssertionError("No se enlazaron los límites"));
+    assertEquals(IndividualBudgetSettings.TokenBound.MODEL_CONTEXT, limits.tokenBound());
+  }
+
   @Test
   void activationCopiesItsCohortsAndTheMinimumFitsPersistentAllocationCapacity() {
     UUID course = UUID.randomUUID();
@@ -55,7 +70,7 @@ class IndividualBudgetSettingsTest {
         UUID.randomUUID(),
         "a".repeat(64),
         "ai_model_price:" + UUID.randomUUID(),
-        new IndividualBudgetSettings.TokenLimits(1000, 512, "BYTE_BPE"));
+        new IndividualBudgetSettings.TokenLimits(1000, 512, IndividualBudgetSettings.TokenBound.BYTE_BPE));
     var settings = new IndividualBudgetSettings(
         IndividualBudgetSettings.Mode.ENFORCE,
         new BigDecimal("0.5"),

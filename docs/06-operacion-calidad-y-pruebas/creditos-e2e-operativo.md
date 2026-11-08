@@ -1,5 +1,7 @@
 # Créditos: ejecución administrativa y preparación económica
 
+Para el cierre con `MODEL_CONTEXT`, catálogo, bindings, despliegue y secuencia Tutor, usar la [preparación vigente](preparacion-precios-enforce/cierre-creditos-v1.md). Los inventarios y la certificación `BYTE_BPE` de este documento reflejan el estado anterior a ese cambio; las rutas administrativas conservan su contrato.
+
 ## Base y estado acreditado
 
 Actualización de la ampliación #402, 2026-11-03. Último inventario acreditado:
