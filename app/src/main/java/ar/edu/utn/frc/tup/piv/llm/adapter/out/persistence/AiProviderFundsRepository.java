@@ -19,7 +19,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /** Fondos por proveedor ({@code llm.ai_provider_funds}), append-only. Cada carga
- * queda con la organización de la llamada y solo ella la ve. */
+ * queda con la organización de la llamada. Las de una key global o de curso
+ * solo las ve esa organización; las de una key personal siguen a la key en
+ * cualquier organización, porque su dueño es una persona. */
 @Repository
 public class AiProviderFundsRepository implements AiProviderFundsPort {
   /** Columnas de una carga de fondos. */
@@ -77,13 +79,17 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
       return Map.of();
     }
     UUID[] ids = credentialIds.toArray(UUID[]::new);
-    UUID organization = organizations.organizationFilter();
+    // El dueño de una key personal ya lo comprobó quien llama (balances).
+    UUID organization = organizations.optionalOrganizationFilter().orElse(null);
     Map<UUID, List<KeyFundsMovement>> movements = new LinkedHashMap<>();
     jdbc.query(
         connection -> {
           PreparedStatement statement = connection.prepareStatement(
-              "select " + COLUMNS + ", credential_id, movement from llm.ai_provider_funds"
-                  + " where credential_id = any(?) and organization_id = ? order by credential_id, seq");
+              "select f.id, f.provider_key, f.amount_usd, f.reason, f.created_by, f.created_at,"
+                  + " f.credential_id, f.movement from llm.ai_provider_funds f"
+                  + " join llm.provider_credentials c on c.id = f.credential_id"
+                  + " where f.credential_id = any(?) and (c.scope = 'USER' or f.organization_id = ?::uuid)"
+                  + " order by f.credential_id, f.seq");
           statement.setArray(1, connection.createArrayOf("uuid", ids));
           statement.setObject(2, organization);
           return statement;
