@@ -56,9 +56,9 @@ public class CourseEvaluatorNoticeService {
    * @param actor docente que responde
    * @return el aviso respondido
    * @throws CodedException 422 con otra decisión, 409 si el nuevo ya no es candidato */
-  // Solo el 409 por modelo vencido conserva el cierre EXPIRED (el aviso con un modelo que
-  // ya no sirve no vuelve a aparecer); cualquier otra falla, p. ej. al fijar el modelo,
-  // revierte también el cierre del aviso.
+  // Solo el 409 por modelo vencido conserva el cierre EXPIRED (el aviso con
+  // un modelo que ya no sirve no vuelve a aparecer); cualquier otra falla,
+  // p. ej. al fijar el modelo, revierte también el cierre del aviso.
   @Transactional(noRollbackFor = OfferedEvaluatorExpiredException.class)
   public Notice decide(UUID courseId, String decision, CallerIdentity actor) {
     if (!KEEP.equals(decision) && !SWITCH.equals(decision)) {
