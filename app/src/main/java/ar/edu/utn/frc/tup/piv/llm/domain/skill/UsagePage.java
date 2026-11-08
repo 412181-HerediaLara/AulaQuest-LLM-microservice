@@ -10,18 +10,21 @@ public record UsagePage(Integer limit, Integer offset) {
   /** Maximum page size accepted. */
   public static final int MAX_LIMIT = 500;
 
-  /** Applies defaults to omitted values.
-   * @param limit rows per page, or null for the default
-   * @param offset rows skipped, or null for 0
+  /** @return requested page size, or the default when omitted
    */
-  public UsagePage(Integer limit, Integer offset) {
-    this.limit = limit == null ? DEFAULT_LIMIT : limit;
-    this.offset = offset == null ? 0 : offset;
+  public int effectiveLimit() {
+    return limit == null ? DEFAULT_LIMIT : limit;
+  }
+
+  /** @return requested rows to skip, or 0 when omitted
+   */
+  public int effectiveOffset() {
+    return offset == null ? 0 : offset;
   }
 
   /** @return true when the window is within the accepted bounds
    */
   public boolean isValid() {
-    return limit >= 1 && limit <= MAX_LIMIT && offset >= 0;
+    return effectiveLimit() >= 1 && effectiveLimit() <= MAX_LIMIT && effectiveOffset() >= 0;
   }
 }

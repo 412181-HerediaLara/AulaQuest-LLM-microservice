@@ -691,7 +691,7 @@ public class VersionedSkillRepository
             rs.getString("request_id"),
             rs.getString("traceparent")),
         courseId, challengeId, challengeId, skillVersionId, skillVersionId,
-        includeHistorical, page.limit(), page.offset());
+        includeHistorical, page.effectiveLimit(), page.effectiveOffset());
   }
 
   private String versionSelect() {
