@@ -1,5 +1,7 @@
 # Preparación offline de catálogo y configuración
 
+Para Groq GPT-OSS en el cierre de Créditos V1, usar la [guía actual](../../docs/06-operacion-calidad-y-pruebas/preparacion-precios-enforce/cierre-creditos-v1.md) y `MODEL_CONTEXT`. Las referencias históricas a `BYTE_BPE` de abajo no son la cota aplicable a esos dos modelos.
+
 Esta PR entrega artefactos de revisión, sin un ejecutor de cargas sobre la BD compartida.
 `catalog.py` no importa subprocess, no se conecta a Docker/BD y no acepta `--apply`,
 `--expected-image` ni `--approval-reference`. Una etiqueta CLI no acredita autorización.
@@ -113,10 +115,11 @@ Las pruebas de regresión realizan esta combinación con Compose real y datos si
 ## Paquete de activación para autorización operativa separada
 
 La PR no activa ENFORCE ni ejecuta recreaciones. Antes de aprobar el diff final se requiere:
-catálogo verificado por el propietario de datos, política económica aprobada, BYTE_BPE y
-framing certificados por etapa, cuatro bindings exactos, imagen/JAR revalidados, cohorte
-única, asignación inicial respaldada, reservas/saldos coherentes y sin incertidumbres abandonadas.
-La evidencia de framing Groq sigue insuficiente; no se usa 131072 como cota financiera.
+catálogo verificado por el propietario de datos, política económica aprobada, `MODEL_CONTEXT`
+solo para los dos GPT-OSS y la URL canónica de Groq, bindings de cada candidato facturable,
+imagen/JAR revalidados, cohorte única, asignación inicial respaldada y saldos coherentes.
+La cota 131072 se usa como máximo financiero de entrada para inferencias aceptadas; los
+rechazos sin usage conservan la reserva incierta. Otros modelos necesitan su propia cota.
 
 | Variable | Fotografía previa | Valor a concretar y aprobar |
 |---|---|---|
