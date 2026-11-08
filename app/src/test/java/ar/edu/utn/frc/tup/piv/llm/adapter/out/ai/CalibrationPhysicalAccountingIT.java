@@ -54,7 +54,8 @@ class CalibrationPhysicalAccountingIT {
   @BeforeAll
   static void migrate() {
     DATABASE.start();
-    Flyway.configure().dataSource(DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword())
+    Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword())
         .schemas("llm").defaultSchema("llm").createSchemas(true).load().migrate();
   }
 
