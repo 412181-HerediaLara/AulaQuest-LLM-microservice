@@ -217,11 +217,14 @@ public class HelpChatService {
     if (!typed.isEmpty()) {
       return Optional.of(featureOutcome(typed, question, message));
     }
-    return question.topicalWords() <= UNKNOWN_FEATURE_MAX_TOPICAL && groupExists(question.featureNumber(), audience, org)
+    boolean onlyTheNumber = question.topicalWords() <= 1;
+    boolean unknown = onlyTheNumber
+        || question.topicalWords() <= UNKNOWN_FEATURE_MAX_TOPICAL && groupExists(question.featureNumber(), audience, org);
+    return unknown
         ? Optional.of(new Outcome(HelpAnswerComposer.unknownFeature(question.featureNumber()), null)) : Optional.empty();
   }
 
-  // Un decimal suelto («0.35») no es funcionalidad si su grupo no existe.
+  // Un decimal dentro de una frase («umbral 0.35») no es funcionalidad si su grupo no existe.
   private boolean groupExists(String featureNumber, HelpAudience audience, UUID org) {
     int group = Integer.parseInt(featureNumber.substring(0, featureNumber.indexOf('.')));
     return !chunkRepository.listFeatures(audience, org, group).isEmpty();

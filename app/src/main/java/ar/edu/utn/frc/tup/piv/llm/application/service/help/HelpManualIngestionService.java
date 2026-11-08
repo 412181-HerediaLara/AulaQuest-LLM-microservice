@@ -81,7 +81,6 @@ public class HelpManualIngestionService {
   private final Executor indexingExecutor;
 
 
-  /** Tamaño máximo. */
   /**
    * @param manualRepositoryParam repositorio de manuales
    * @param chunkRepositoryParam repositorio de fragmentos
