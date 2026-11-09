@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.provider.anthropic;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -50,6 +49,8 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API de Anthropic. */
   private final ObjectMapper json;
+  /** Translates invocations to the Messages API payload. */
+  private final AnthropicRequestFactory requests;
   /** Transporte HTTP sustituible para pruebas de respuestas del proveedor. */
   private final Function<HttpRequest, String> responseTransport;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
@@ -62,6 +63,7 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
 
   AnthropicProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
     this.json = jsonParam;
+    this.requests = new AnthropicRequestFactory(jsonParam);
     this.responseTransport = transport == null ? this::send : transport;
   }
 
@@ -111,20 +113,7 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
     validate(credential);
     try {
-      InferenceSettings settings = invocation.settings();
-      var payload = json.createObjectNode();
-      payload.put("model", invocation.modelId());
-      payload.put("max_tokens", settings.maxOutputTokens());
-      payload.putArray("messages").addObject().put("role", "user").put("content", invocation.prompt());
-      if (settings.temperature() != null) {
-        payload.put("temperature", settings.temperature());
-      }
-      if (settings.topP() != null) {
-        payload.put("top_p", settings.topP());
-      }
-      if (settings.topK() != null) {
-        payload.put("top_k", settings.topK());
-      }
+      var payload = requests.payload(invocation, false);
       HttpRequest request = HttpRequest.newBuilder(URI.create("https://api.anthropic.com/v1/messages"))
           .timeout(invocation.effectiveTimeout())
           .headers("x-api-key", credential.secret(API_KEY_FIELD), "anthropic-version", "2023-06-01",

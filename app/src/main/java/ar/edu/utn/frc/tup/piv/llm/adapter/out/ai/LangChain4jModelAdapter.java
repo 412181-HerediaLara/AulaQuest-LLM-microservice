@@ -164,6 +164,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       case STOP -> ModelRun.FinishReason.STOP;
       case LENGTH -> ModelRun.FinishReason.LENGTH;
       case BLOCKED -> ModelRun.FinishReason.CONTENT_FILTER;
+      case TOOL_USE -> ModelRun.FinishReason.STOP;
       case UNKNOWN -> null;
     };
   }
