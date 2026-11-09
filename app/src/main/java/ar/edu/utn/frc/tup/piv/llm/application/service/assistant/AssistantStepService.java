@@ -170,8 +170,21 @@ public class AssistantStepService {
    * @param completionTokens output tokens
    * @param latencyMs elapsed time
    * @param provider provider key
-   * @param model model id */
-  public record Usage(int promptTokens, int completionTokens, long latencyMs, String provider, String model) { }
+   * @param model model id
+   * @param cachedTokens input tokens served from the provider's prompt cache, or {@code null} */
+  public record Usage(int promptTokens, int completionTokens, long latencyMs, String provider, String model,
+      Integer cachedTokens) {
+    /** Usage without cache information.
+     * @param promptTokensParam input tokens
+     * @param completionTokensParam output tokens
+     * @param latencyMsParam elapsed time
+     * @param providerParam provider key
+     * @param modelParam model id */
+    public Usage(int promptTokensParam, int completionTokensParam, long latencyMsParam, String providerParam,
+        String modelParam) {
+      this(promptTokensParam, completionTokensParam, latencyMsParam, providerParam, modelParam, null);
+    }
+  }
 
   /** The answer of a step.
    * @param stepId public step id
@@ -411,7 +424,8 @@ public class AssistantStepService {
     String finish = finishReason(model, calls);
     long latency = Math.max(1L, (System.nanoTime() - started) / NANOS_PER_MILLI);
     var usage = new Usage(model.inputTokens() == null ? 0 : model.inputTokens(),
-        model.outputTokens() == null ? 0 : model.outputTokens(), latency, model.provider(), model.model());
+        model.outputTokens() == null ? 0 : model.outputTokens(), latency, model.provider(), model.model(),
+        model.completion().cachedTokens());
     return new Result(stepId, content, CodeFragments.of(content), calls, label, finish, usage);
   }
 
@@ -516,7 +530,7 @@ public class AssistantStepService {
     registry.stepEnded(stepUuid, new AssistantRegistryPort.StepEnd(status, result.intentLabel(),
         result.finishReason(), CodeFragments.hash(content), content.getBytes(StandardCharsets.UTF_8).length,
         result.codeFragments().size(), new AssistantRegistryPort.Usage(usage.promptTokens(), usage.completionTokens(),
-            null, Math.max(1L, (System.nanoTime() - started) / NANOS_PER_MILLI), usage.provider(), usage.model()),
+            usage.cachedTokens(), Math.max(1L, (System.nanoTime() - started) / NANOS_PER_MILLI), usage.provider(), usage.model()),
         promptVersion, tools));
   }
 

@@ -232,4 +232,22 @@ class AssistantStreamingTest {
     assertThat(String.join("", released)).contains("int x = 1;");
     assertThat(guard.hasEmitted()).isTrue();
   }
+
+  @Test
+  void theCacheHitOfTheProviderIsPersistedWithTheStep() {
+    org.mockito.Mockito.doAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(0);
+      conversation.streaming().listener().onTextDelta("Hello.\n");
+      return new ModelInvocationResult("Hello.\n", "anthropic", "claude", 100, 7).withCompletion(
+          new ModelInvocationResult.Completion(ModelRun.FinishReason.STOP, null, List.of(), 25));
+    }).when(models).invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class));
+
+    var result = service.stream(command(Assistance.ASSISTED, List.of(), null), actor, new Collector());
+
+    assertThat(result.usage().cachedTokens()).isEqualTo(25);
+    ArgumentCaptor<AssistantRegistryPort.StepEnd> end = ArgumentCaptor.forClass(AssistantRegistryPort.StepEnd.class);
+    verify(registry).stepEnded(any(), end.capture());
+    assertThat(end.getValue().usage().cachedTokens()).isEqualTo(25);
+    assertThat(end.getValue().usage().promptTokens()).isEqualTo(100);
+  }
 }

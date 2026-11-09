@@ -69,7 +69,7 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
 
     registry.stepEnded(step, new AssistantRegistryPort.StepEnd("COMPLETED", "asks_debug", "tool_calls",
         CodeFragments.hash("answer"), 6, 1,
-        new AssistantRegistryPort.Usage(11, 7, null, 250L, "anthropic", "claude"), "agent-v1",
+        new AssistantRegistryPort.Usage(11, 7, 9, 250L, "anthropic", "claude"), "agent-v1",
         List.of(new AssistantRegistryPort.ToolCallRow("call_1", "apply_patch", CodeFragments.hash("{}"), 2))));
 
     var row = jdbc.queryForMap("select * from llm.assistant_step where id = ?", step);
@@ -77,6 +77,7 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
     assertThat(row.get("intent_label")).isEqualTo("asks_debug");
     assertThat(row.get("response_hash")).isEqualTo(CodeFragments.hash("answer"));
     assertThat(row.get("prompt_tokens")).isEqualTo(11);
+    assertThat(row.get("cached_tokens")).isEqualTo(9);
     assertThat(row.get("organization_id")).isEqualTo(TestOrganization.ID);
     assertThat(jdbc.queryForObject("select count(*) from llm.assistant_tool_call where step_id = ?"
         + " and tool_name = 'apply_patch' and organization_id = ?", Integer.class, step, TestOrganization.ID))

@@ -12,6 +12,7 @@ import java.time.Instant;
  * @param courseAiEnabled si el curso usa IA; nulo si no hay curso
  * @param measure tokens, costo, latencia y resultado
  * @param trace identificadores de trazabilidad */
+@SuppressWarnings("PMD.CommentSize")
 public record AiCallEntry(
     Instant occurredAt,
     Call call,
@@ -53,14 +54,28 @@ public record AiCallEntry(
    * @param costUsd costo exacto en USD
    * @param latencyMs latencia observada
    * @param outcome resultado
-   * @param attempts intentos */
+   * @param attempts intentos
+   * @param cachedTokens input tokens served from the provider's prompt cache, or {@code null} */
   public record Measure(
       int inputTokens,
       int outputTokens,
       BigDecimal costUsd,
       long latencyMs,
       String outcome,
-      int attempts) { }
+      int attempts,
+      Integer cachedTokens) {
+    /** Measure of a call without cache information.
+     * @param inputTokensParam tokens de entrada
+     * @param outputTokensParam tokens de salida
+     * @param costUsdParam costo exacto en USD
+     * @param latencyMsParam latencia observada
+     * @param outcomeParam resultado
+     * @param attemptsParam intentos */
+    public Measure(int inputTokensParam, int outputTokensParam, BigDecimal costUsdParam, long latencyMsParam,
+        String outcomeParam, int attemptsParam) {
+      this(inputTokensParam, outputTokensParam, costUsdParam, latencyMsParam, outcomeParam, attemptsParam, null);
+    }
+  }
 
   /** Trazabilidad de la solicitud que origino la llamada.
    * @param requestId valor de {@code X-Request-Id}, o {@code null}

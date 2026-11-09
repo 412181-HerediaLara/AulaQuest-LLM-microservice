@@ -63,3 +63,6 @@ CREATE TABLE llm.assistant_tool_call (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX assistant_tool_call_step_idx ON llm.assistant_tool_call (step_id);
+
+-- Input tokens served from the provider prompt cache, as reported by the provider (null when unknown).
+ALTER TABLE llm.ai_call_log ADD COLUMN cached_tokens INTEGER CHECK (cached_tokens >= 0);

@@ -464,7 +464,8 @@ public class GatewayUsageLog {
                   exactCost,
                   call.metrics().latencyMs(),
                   call.metrics().outcome().name(),
-                  call.metrics().attempts()),
+                  call.metrics().attempts(),
+                  CachedTokensScope.take()),
               currentTrace()));
     } catch (RuntimeException exception) {
       // Es observabilidad: un fallo al persistir no rompe la llamada de IA.
