@@ -6427,7 +6427,7 @@ components:
       content: {application/problem+json: {schema: {type: object}}}
     Problem: {description: 'RFC 9457 Problem Details con las extensiones comunes: `code` (identificador estable), `params` (datos variables, puede ser `{}`), `errors` (lista de errores de validacion, `[]` si no aplica) y `timestamp` (ISO-8601 UTC). En las 403 de mutación sobre un curso cuya membresía respondió Cursos, `params.reason` (opcional, aditivo) explica el rechazo: `NO_COHORT_ROLE`, `COHORT_NOT_ACTIVE`, `NO_READ_PERMISSION`, `READ_ONLY_NO_WRITE` o `ROLE_NOT_AUTHORIZED`; las demás 403 no lo incluyen (ver la respuesta `CourseMutationForbidden`).'}
     CourseMutationForbidden:
-      description: '403 de mutación sobre un curso (requireCourseMutation). `params.reason` explica el rechazo cuando Cursos respondió la membresía.'
+      description: '403 de una operación de mutación sobre un curso. `params.reason` es opcional: solo viene cuando Cursos respondió la membresía; un 403 originado en otra regla (rol, política) no lo incluye.'
       content: {application/problem+json: {schema: {$ref: '#/components/schemas/CourseMutationForbiddenProblem'}, examples: {courseMutationForbidden: {summary: 403 por membresía sin permiso de escritura, value: {type: 'about:blank', title: Forbidden, status: 403, detail: El actor no tiene permisos de escritura en este curso, code: FORBIDDEN, params: {reason: READ_ONLY_NO_WRITE}, errors: [], timestamp: '2026-11-07T12:00:00Z'}}}}}
     RubricAuthoringBlocked: {description: 'Problem `EVALUATION_AUTHORING_BLOCKED` con `retry_after` (segundos) y `blocked_until` (ISO-8601)', headers: {Retry-After: {schema: {type: integer}}}}
     ModelNotRegistrable:

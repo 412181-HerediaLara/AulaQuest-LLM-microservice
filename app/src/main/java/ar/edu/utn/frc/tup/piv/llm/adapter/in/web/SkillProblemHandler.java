@@ -6,6 +6,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContentRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -19,6 +22,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice(assignableTypes = VersionedSkillsController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class SkillProblemHandler {
+  private static final List<String> EXPOSED_FORBIDDEN_PARAMS = List.of("reason", "courseId");
+
   /** Creates the RFC 7807 handler. */
   @Autowired
   public SkillProblemHandler() {
@@ -137,12 +142,20 @@ public final class SkillProblemHandler {
     return detail;
   }
 
-  /** Propaga {@code params} (p. ej. {@code reason}) del rechazo de Cursos.
+  /** Propaga solo {@code reason} y {@code courseId} del rechazo de Cursos; cualquier otro param
+   * queda fuera de la respuesta hasta que se decida exponerlo.
    * @param detail problema al que se agregan los params
    * @param cause falla codificada de origen */
   private static void withParams(ProblemDetail detail, CodedException cause) {
-    if (!cause.params().isEmpty()) {
-      detail.setProperty(ProblemDetailsFactory.PARAMS, cause.params());
+    Map<String, Object> exposed = new LinkedHashMap<>();
+    for (String key : EXPOSED_FORBIDDEN_PARAMS) {
+      Object value = cause.params().get(key);
+      if (value != null) {
+        exposed.put(key, value);
+      }
+    }
+    if (!exposed.isEmpty()) {
+      detail.setProperty(ProblemDetailsFactory.PARAMS, exposed);
     }
   }
 

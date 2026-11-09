@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService.SkillForbiddenException;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 
@@ -27,24 +29,31 @@ class SkillProblemHandlerCodedTest {
 
   @Test
   void forbiddenWrappingCodedCausePropagatesParamsReason() {
-    var cause = LlmErrorCode.FORBIDDEN.exception("sin rol", java.util.Map.of("reason", "NO_COHORT_ROLE"));
-    var wrapped = new ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService
-        .SkillForbiddenException("SKILL_FORBIDDEN", cause);
+    var cause = LlmErrorCode.FORBIDDEN.exception("sin rol", Map.of("reason", "NO_COHORT_ROLE"));
+    var wrapped = new SkillForbiddenException("SKILL_FORBIDDEN", cause);
 
     var viaWrapper = handler.forbidden(wrapped, request);
     var viaCoded = handler.coded(cause, request);
 
     assertThat(viaWrapper.getProperties()).containsEntry("code", "SKILL_FORBIDDEN")
-        .containsEntry("params", java.util.Map.of("reason", "NO_COHORT_ROLE"));
+        .containsEntry("params", Map.of("reason", "NO_COHORT_ROLE"));
     assertThat(viaCoded.getProperties())
-        .containsEntry("params", java.util.Map.of("reason", "NO_COHORT_ROLE"));
+        .containsEntry("params", Map.of("reason", "NO_COHORT_ROLE"));
   }
 
   @Test
   void forbiddenWithoutCodedCauseHasEmptyParams() {
-    var plain = new ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService
-        .SkillForbiddenException("SKILL_FORBIDDEN");
+    var plain = new SkillForbiddenException("SKILL_FORBIDDEN");
 
-    assertThat(handler.forbidden(plain, request).getProperties()).containsEntry("params", java.util.Map.of());
+    assertThat(handler.forbidden(plain, request).getProperties()).containsEntry("params", Map.of());
+  }
+
+  @Test
+  void forbiddenExposesOnlyReasonAndCourseIdFromParams() {
+    var cause = LlmErrorCode.FORBIDDEN.exception("sin rol",
+        Map.of("reason", "NO_COHORT_ROLE", "courseId", "c-1", "dependency", "courses"));
+
+    assertThat(handler.coded(cause, request).getProperties())
+        .containsEntry("params", Map.of("reason", "NO_COHORT_ROLE", "courseId", "c-1"));
   }
 }
