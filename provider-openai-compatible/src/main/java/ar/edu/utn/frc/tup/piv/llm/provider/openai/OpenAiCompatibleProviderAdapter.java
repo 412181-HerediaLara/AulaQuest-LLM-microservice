@@ -38,7 +38,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private static final String BASE_URL_FIELD = "baseUrl";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, true, true, true, true, false, true);
+      new ProviderCapabilities(true, true, true, true, true, true, false, true, true);
   /** Timeout de conexión para todas las llamadas HTTP al proveedor. */
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */

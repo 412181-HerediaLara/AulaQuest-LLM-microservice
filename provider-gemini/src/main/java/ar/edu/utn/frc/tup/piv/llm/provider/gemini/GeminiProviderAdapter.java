@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.provider.gemini;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ContentBlock;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -18,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -61,7 +63,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   /** Capacidades reales: descubre modelos, no implementa streaming real, pide
    * JSON con responseMimeType y acepta los parámetros de muestreo. */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, false, true, true, true, true, true, true);
+      new ProviderCapabilities(true, false, true, true, true, true, true, true, true);
   /** Dimensiones con las que se piden los embeddings: 768 (producto @768 de
    * ADR-023) para encajar con la columna `vector(768)` sin migrar.
    * `gemini-embedding-001` es 3072 nativo y admite este truncado. */
@@ -177,6 +179,9 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       InferenceSettings settings = invocation.settings();
       var payload = json.createObjectNode();
       addContents(payload, invocation);
+      if (!invocation.tools().isEmpty()) {
+        addTools(payload, invocation.tools());
+      }
       var generation = payload.putObject("generationConfig");
       generation.put("maxOutputTokens", settings.maxOutputTokens());
       if (settings.temperature() != null) {
@@ -214,7 +219,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   }
 
   /** Sends the system text as {@code systemInstruction} and the turns with the roles Gemini knows. */
-  private static void addContents(ObjectNode payload, ProviderInvocation invocation) {
+  private void addContents(ObjectNode payload, ProviderInvocation invocation) throws java.io.IOException {
     var contents = payload.putArray("contents");
     if (invocation.messages() == null) {
       contents.addObject().putArray("parts").addObject().put("text", invocation.prompt());
@@ -224,10 +229,43 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     if (!system.isBlank()) {
       payload.putObject("systemInstruction").putArray("parts").addObject().put("text", system);
     }
+    Map<String, String> toolNames = new java.util.HashMap<>();
     for (ChatMessage turn : invocation.turns()) {
+      turn.toolCalls().forEach(call -> toolNames.put(call.id(), call.name()));
       var content = contents.addObject();
       content.put("role", turn.role() == ChatMessage.Role.ASSISTANT ? "model" : "user");
-      content.putArray("parts").addObject().put("text", turn.text());
+      var parts = content.putArray("parts");
+      for (ContentBlock block : turn.content()) {
+        addPart(parts, block, toolNames);
+      }
+    }
+  }
+
+  private void addPart(com.fasterxml.jackson.databind.node.ArrayNode parts, ContentBlock block,
+      Map<String, String> toolNames) throws java.io.IOException {
+    switch (block) {
+      case ContentBlock.Text text -> parts.addObject().put("text", text.text());
+      case ContentBlock.ToolUse use -> {
+        var call = parts.addObject().putObject("functionCall");
+        call.put("name", use.call().name());
+        call.set("args", json.readTree(use.call().argumentsJson()));
+      }
+      case ContentBlock.ToolResult result -> {
+        var response = parts.addObject().putObject("functionResponse");
+        response.put("name", toolNames.getOrDefault(result.toolCallId(), result.toolCallId()));
+        response.putObject("response").put(result.error() ? "error" : "output", result.content());
+      }
+    }
+  }
+
+  private void addTools(ObjectNode payload, java.util.List<ToolDefinition> tools) throws java.io.IOException {
+    var declarations = payload.putArray("tools").addObject().putArray("functionDeclarations");
+    for (ToolDefinition tool : tools) {
+      var declaration = declarations.addObject().put("name", tool.name());
+      if (tool.description() != null) {
+        declaration.put("description", tool.description());
+      }
+      declaration.set("parametersJsonSchema", withoutSchemaKeyword(json.readTree(tool.parametersJsonSchema())));
     }
   }
 

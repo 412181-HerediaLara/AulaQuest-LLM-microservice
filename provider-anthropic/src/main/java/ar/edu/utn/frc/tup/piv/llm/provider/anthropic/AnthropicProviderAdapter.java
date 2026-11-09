@@ -38,7 +38,7 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
   private static final String API_KEY_FIELD = "apiKey";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, false, false, true, true, true, false);
+      new ProviderCapabilities(true, true, false, false, true, true, true, false, true);
   /** Timeout de conexión para todas las llamadas HTTP al proveedor. */
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */

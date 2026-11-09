@@ -2,22 +2,35 @@ package ar.edu.utn.frc.tup.piv.llm.provider.anthropic;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply.FinishReason;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Mapea evidencia HTTP sin convertir tokens ausentes en consumo conocido. */
 final class ChatReplyMapper {
   private ChatReplyMapper() { }
 
   static ProviderReply map(JsonNode response) {
-    String text = response.path("content").findValuesAsText("text").stream()
-        .collect(java.util.stream.Collectors.joining());
+    StringBuilder visible = new StringBuilder();
+    List<ToolCall> calls = new ArrayList<>();
+    for (JsonNode block : response.path("content")) {
+      String type = block.path("type").asText("text");
+      if ("tool_use".equals(type)) {
+        calls.add(new ToolCall(block.path("id").asText(null), block.path("name").asText(null),
+            block.path("input").isMissingNode() ? null : block.path("input").toString()));
+      } else if (block.hasNonNull("text")) {
+        visible.append(block.path("text").asText());
+      }
+    }
+    String text = visible.toString();
     JsonNode usage = response.path("usage");
     Integer input = reportedToken(usage, "input_tokens");
     Integer output = reportedToken(usage, "output_tokens");
     String fingerprint = normalized(response.path("model").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
         fingerprint, new ProviderReply.ReportedUsage(input, output),
-        finishReason(normalized(response.path("stop_reason").asText(null))));
+        finishReason(normalized(response.path("stop_reason").asText(null))), calls);
   }
 
   private static FinishReason finishReason(String reason) {
@@ -28,6 +41,7 @@ final class ChatReplyMapper {
       case "end_turn", "stop_sequence" -> FinishReason.STOP;
       case "max_tokens" -> FinishReason.LENGTH;
       case "refusal" -> FinishReason.BLOCKED;
+      case "tool_use" -> FinishReason.TOOL_USE;
       default -> FinishReason.UNKNOWN;
     };
   }

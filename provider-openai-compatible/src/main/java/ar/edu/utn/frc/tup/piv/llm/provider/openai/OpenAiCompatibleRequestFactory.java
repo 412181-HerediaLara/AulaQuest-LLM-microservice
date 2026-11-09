@@ -1,14 +1,19 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ContentBlock;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.net.URI;
 import java.net.http.HttpRequest;
+import java.util.List;
 import java.util.Locale;
 
 /** Construye solicitudes HTTP para chat OpenAI-compatible. */
@@ -52,6 +57,9 @@ final class OpenAiCompatibleRequestFactory {
     payload.put("model", invocation.modelId());
     payload.put("max_tokens", settings.maxOutputTokens());
     addMessages(payload, invocation);
+    if (!invocation.tools().isEmpty()) {
+      addTools(payload, invocation.tools());
+    }
     if (settings.temperature() != null) {
       payload.put("temperature", settings.temperature());
     }
@@ -100,8 +108,54 @@ final class OpenAiCompatibleRequestFactory {
       return;
     }
     for (ChatMessage message : invocation.messages()) {
-      messages.addObject().put(ROLE, message.role().name().toLowerCase(Locale.ROOT))
-          .put(CONTENT, message.text());
+      switch (message.role()) {
+        case TOOL -> addToolResults(messages, message);
+        case ASSISTANT -> addAssistant(messages, message);
+        default -> messages.addObject().put(ROLE, message.role().name().toLowerCase(Locale.ROOT))
+            .put(CONTENT, message.text());
+      }
+    }
+  }
+
+  private static void addToolResults(ArrayNode messages, ChatMessage message) {
+    for (ContentBlock block : message.content()) {
+      if (block instanceof ContentBlock.ToolResult result) {
+        messages.addObject().put(ROLE, "tool").put("tool_call_id", result.toolCallId())
+            .put(CONTENT, result.content());
+      }
+    }
+  }
+
+  private static void addAssistant(ArrayNode messages, ChatMessage message) {
+    ObjectNode node = messages.addObject().put(ROLE, "assistant");
+    var calls = message.toolCalls();
+    if (calls.isEmpty()) {
+      node.put(CONTENT, message.text());
+      return;
+    }
+    String text = message.text();
+    if (text.isBlank()) {
+      node.putNull(CONTENT);
+    } else {
+      node.put(CONTENT, text);
+    }
+    ArrayNode array = node.putArray("tool_calls");
+    for (ToolCall call : calls) {
+      ObjectNode function = array.addObject().put("id", call.id()).put("type", "function")
+          .putObject("function");
+      function.put("name", call.name()).put("arguments", call.argumentsJson());
+    }
+  }
+
+  private void addTools(ObjectNode payload, List<ToolDefinition> tools) throws JsonProcessingException {
+    ArrayNode array = payload.putArray("tools");
+    for (ToolDefinition tool : tools) {
+      ObjectNode function = array.addObject().put("type", "function").putObject("function");
+      function.put("name", tool.name());
+      if (tool.description() != null) {
+        function.put("description", tool.description());
+      }
+      function.set("parameters", json.readTree(tool.parametersJsonSchema()));
     }
   }
 }
