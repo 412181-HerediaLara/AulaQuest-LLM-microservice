@@ -28,13 +28,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillCatalogQueryService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillCloneService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextBudgetService;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillTagService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillVisibilityService;
-import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillCatalogTag;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContextBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
@@ -440,7 +441,8 @@ class VersionedSkillsControllerEndpointsTest {
     UUID course = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     when(usage.find(new SkillUsageQueryUseCase.UsageQuery(course, null, versionId, true,
-        actor.delegatedUserId(), new UsagePage(10, 20)))).thenReturn(List.of(new SkillUsageQueryUseCase.UsageView(
+        actor.delegatedUserId(), new UsagePage(10, 20))))
+        .thenReturn(List.of(new SkillUsageQueryUseCase.UsageView(
             versionId, course, null, null, UUID.randomUUID(), "EVALUATION", HASH, Instant.now())));
 
     mvc.perform(get("/api/llm/courses/{course}/evaluator-skill-usage", course)
@@ -450,6 +452,39 @@ class VersionedSkillsControllerEndpointsTest {
             .param("offset", "20"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].usage_kind").value("EVALUATION"));
+  }
+
+  @Test
+  void usageWithoutPageParamsAppliesTheDefaultWindow() throws Exception {
+    UUID course = UUID.randomUUID();
+    when(usage.find(new SkillUsageQueryUseCase.UsageQuery(course, null, null, false,
+        actor.delegatedUserId(), new UsagePage(null, null)))).thenReturn(List.of());
+
+    mvc.perform(get("/api/llm/courses/{course}/evaluator-skill-usage", course))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$").isEmpty());
+  }
+
+  @Test
+  void usageWithAnOutOfRangePageIsABadRequest() throws Exception {
+    UUID course = UUID.randomUUID();
+    when(usage.find(org.mockito.ArgumentMatchers.any()))
+        .thenThrow(new SkillManagementService.SkillRequestInvalidException("limit invalido"));
+
+    mvc.perform(get("/api/llm/courses/{course}/evaluator-skill-usage", course)
+            .param("limit", "501"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void usageWithANonNumericPageIsABadRequestAndNeverReachesTheUseCase() throws Exception {
+    UUID course = UUID.randomUUID();
+
+    mvc.perform(get("/api/llm/courses/{course}/evaluator-skill-usage", course)
+            .param("limit", "abc"))
+        .andExpect(status().isBadRequest());
+    org.mockito.Mockito.verify(usage, org.mockito.Mockito.never())
+        .find(org.mockito.ArgumentMatchers.any());
   }
 
   @Test

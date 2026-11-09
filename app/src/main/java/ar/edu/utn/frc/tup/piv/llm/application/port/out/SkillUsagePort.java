@@ -14,15 +14,6 @@ public interface SkillUsagePort {
   /** @param courseId course/cohort partition key
    * @param challengeId optional challenge filter
    * @param skillVersionId optional exact-version filter
-   * @return persisted usage facts in newest-first order
-   */
-  default List<Usage> findUsage(UUID courseId, UUID challengeId, UUID skillVersionId) {
-    return List.of();
-  }
-
-  /** @param courseId course/cohort partition key
-   * @param challengeId optional challenge filter
-   * @param skillVersionId optional exact-version filter
    * @param includeHistorical whether LEGACY_UNKNOWN facts are included
    * @param page newest-first page window
    * @return one newest-first page of persisted usage facts
