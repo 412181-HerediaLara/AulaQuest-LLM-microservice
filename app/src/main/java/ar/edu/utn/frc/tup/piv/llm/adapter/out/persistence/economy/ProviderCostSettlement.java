@@ -37,7 +37,8 @@ final class ProviderCostSettlement {
       return;
     }
     Evidence state = states.getFirst();
-    if (state.inputPrice() == null || state.outputPrice() == null || state.input() == null && state.output() == null) {
+    if (state.inputPrice() == null || state.outputPrice() == null || state.input() == null && state.output() == null
+        || resolvedAsInstitutionalLoss(state.operation())) {
       return;
     }
     BigDecimal target = component(state.input(), state.inputPrice()).add(component(state.output(), state.outputPrice()))
@@ -75,6 +76,13 @@ final class ProviderCostSettlement {
         sql.event(operation, "CONFIRMED", 1, "provider-cost-evidence");
       }
     }
+  }
+
+  // La evidencia tardía queda en ai_call_log como hecho físico, pero la institución ya asumió ese
+  // costo: el alumno no recibe un débito posterior a la resolución administrativa.
+  private boolean resolvedAsInstitutionalLoss(UUID operation) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from"
+        + " llm.gateway_economic_exposure_resolutions where operation_id = ?)", Boolean.class, operation));
   }
 
   private static BigDecimal component(Integer tokens, BigDecimal price) {

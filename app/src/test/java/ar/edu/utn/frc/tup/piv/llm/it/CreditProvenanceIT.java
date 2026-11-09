@@ -950,7 +950,8 @@ class CreditProvenanceIT {
         new ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings(null, null, null, null, null), audit);
     return org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
         new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseBudgetController(service, authorization, learners, courses),
-        new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.IndividualBudgetController(individual, authorization, courses, learners, administration))
+        new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.IndividualBudgetController(individual, authorization, courses, learners,
+            administration, new ar.edu.utn.frc.tup.piv.llm.application.service.ExposureResolutionService(ledger, audit)))
         .setControllerAdvice(new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler(),
             new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.AiConsumptionExceptionHandler()).build();
   }

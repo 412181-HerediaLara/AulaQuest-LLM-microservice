@@ -100,6 +100,7 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("gateway_economic_entries", VIA_ECONOMIC_ACCOUNT),
       entry("gateway_economic_attempt_balances", VIA_ECONOMIC_ACCOUNT),
       entry("gateway_economic_initializations", VIA_ECONOMIC_ACCOUNT),
+      entry("gateway_economic_exposure_resolutions", VIA_ECONOMIC_ACCOUNT),
       entry("golden_set_versions", VIA_GOLDEN_FAMILY),
       entry("golden_set_cases", VIA_GOLDEN_FAMILY),
       entry("golden_set_case_subcriterion_references", VIA_GOLDEN_FAMILY),

@@ -206,6 +206,7 @@ IndividualBudgetController.balance	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSO
 IndividualBudgetController.coursePool	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.credits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.mine	llm.my-budget.read	STUDENT
+IndividualBudgetController.resolveExposure	llm.budget-admin.write	ADMIN
 IndividualBudgetController.topUp	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.topUpBulkCredits	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.topUpCredits	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

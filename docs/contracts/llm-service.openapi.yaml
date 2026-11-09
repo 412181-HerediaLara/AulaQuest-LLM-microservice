@@ -4713,6 +4713,64 @@ paths:
         '409': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions:
+    post:
+      tags: [AI consumption]
+      summary: Liberar como pérdida institucional una retención PROVIDER_COST EXPOSED sin usage
+      description: |
+        Solo un ADMIN humano (permiso llm.budget-admin.write); ningún servicio. Cierra una operación
+        PROVIDER_COST que quedó EXPOSED sin conteos del proveedor (p. ej. timeout del clasificador) y libera
+        su reserva como pérdida o riesgo asumido por la institución. No crea consumo para el alumno ni
+        afirma que el proveedor no facturó: el intento físico y su incertidumbre se conservan, y la decisión
+        queda registrada una sola vez (actor, motivo, evidencia, correlación). Requiere request cerrada,
+        lease vencido, intentos terminales sin ningún conteo y la generación observada. Con usage conocido
+        corresponde liquidar la evidencia, no esta resolución. La misma Idempotency-Key devuelve la resolución
+        original (replay=true); otra decisión con la misma clave, o una segunda resolución, generan conflicto.
+      operationId: resolveAiBudgetExposure
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BudgetCourseId'}
+        - {name: operation_id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, expected_generation, reason, evidence_reference]
+              properties:
+                decision: {type: string, enum: [INSTITUTIONAL_LOSS]}
+                expected_generation: {type: integer, format: int64, minimum: 1}
+                reason: {type: string, minLength: 1, maxLength: 500}
+                evidence_reference: {type: string, minLength: 1, maxLength: 200}
+            example: {decision: INSTITUTIONAL_LOSS, expected_generation: 1, reason: 'Timeout del clasificador sin usage de Groq', evidence_reference: 'G03-ECON-2026-11-09-001'}
+      responses:
+        '200':
+          description: Resolución registrada; la original en replay
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, operation_id, decision, released_usd, released_credits, actor_user_id, reason, evidence_reference, created_at, replay]
+                properties:
+                  id: {type: string, format: uuid}
+                  operation_id: {type: string, format: uuid}
+                  decision: {type: string, enum: [INSTITUTIONAL_LOSS]}
+                  released_usd: {type: string, description: Reserva liberada sin crear consumo}
+                  released_credits: {type: string, description: Misma reserva en Créditos exactos (CREDITS_V1)}
+                  actor_user_id: {type: string, format: uuid}
+                  reason: {type: string}
+                  evidence_reference: {type: string}
+                  created_at: {type: string, format: date-time}
+                  replay: {type: boolean}
+        '400': {description: Cabecera Idempotency-Key ausente}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/ConsumptionProblem'}
+        '409': {description: 'Operación no resoluble (terminal, en vuelo, generación desactualizada, usage conocido) o conflicto idempotente', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '422': {$ref: '#/components/responses/ConsumptionProblem'}
+        '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/students/{student_id}/credits:
     get:
       tags: [AI consumption]

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ExposureResolutionPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.CreditLedgerJournal;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
@@ -34,7 +35,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Adapter interno. Cada comando confirma su transacción antes de retornar. */
 @Component
 public final class JdbcEconomicLedgerAdapter
-    implements EconomicLedgerPort, PhysicalAttemptPort, ProviderCostLedgerPort, IndividualBudgetPort {
+    implements EconomicLedgerPort, PhysicalAttemptPort, ProviderCostLedgerPort, IndividualBudgetPort, ExposureResolutionPort {
   /** Cota técnica de queries dentro de cada transacción económica. */
   private static final int TRANSACTION_TIMEOUT_SECONDS = 2;
   /** Transacciones propias; jamás se extienden alrededor de la red. */
@@ -63,6 +64,8 @@ public final class JdbcEconomicLedgerAdapter
   private final EconomicSql sql;
   /** Crédito sobre las asignaciones existentes. */
   private final IndividualBudgetCredits budgetCredits;
+  /** Resolución administrativa de exposiciones PROVIDER_COST sin usage. */
+  private final ProviderCostExposureResolutions exposures;
 
   /** @param jdbc base propia del servicio
    * @param manager coordinador de transacciones */
@@ -101,6 +104,13 @@ public final class JdbcEconomicLedgerAdapter
     this.costAttempts = new ProviderCostAttempts(jdbc, sql, costRequests, attempts, settlement);
     this.budgetCredits = new IndividualBudgetCredits(jdbc, sql, accounts, audit);
     this.bulkTopUps = new BulkCreditTopUps(manager, idempotencyParam, mapperParam, accounts, sql, budgetCredits);
+    this.exposures = new ProviderCostExposureResolutions(jdbc, sql, operations);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public ExposureResolutionPort.Resolution resolveExposure(ExposureResolutionPort.Command command) {
+    return write(() -> exposures.resolve(command));
   }
 
   /** {@inheritDoc} */
