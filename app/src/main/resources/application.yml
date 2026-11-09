@@ -711,6 +711,13 @@ llm:
       enabled: ${LLM_RAG_UNITSCOPE_ENABLED:false}
       # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
       sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
+    # Disponibilidad de secciones (apagado por defecto). Solo cuentan los documentos de secciones conocidas.
+    # - Tutor del alumno: excluye el material de las secciones que ese alumno no tiene disponibles
+    #   (fechas, grupo o completitud); si Cursos no responde, toda sección cuenta como cerrada.
+    # - Generador del docente: excluye solo las secciones cuya ventana de fechas ya terminó; una sección
+    #   futura o con condiciones de grupo sigue disponible, y si Cursos no responde no se excluye nada.
+    section-availability:
+      enabled: ${LLM_RAG_SECTION_AVAILABILITY_ENABLED:false}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.

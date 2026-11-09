@@ -144,6 +144,8 @@ public class TutorInteractionService {
   private CourseAiGuard courseAiGuard;
   /** Resolución de documentos seleccionados. */
   private final TutorMaterials tutorMaterials;
+  /** Exclusión de material de secciones cerradas, o {@code null}. */
+  private final TutorSectionAvailability sectionAvailability;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -217,9 +219,23 @@ public class TutorInteractionService {
 
   /** Políticas del turno y resolución de documentos seleccionados.
    * @param guards guardas del turno
-   * @param materials resolución de documentos */
+   * @param materials resolución de documentos
+   * @param availability exclusión de material de secciones cerradas, o {@code null} */
   @org.springframework.stereotype.Component
-  public record Policies(Guards guards, TutorMaterials materials) { }
+  public record Policies(
+      Guards guards, TutorMaterials materials,
+      @org.springframework.lang.Nullable TutorSectionAvailability availability) {
+    /** Sin exclusión de secciones cerradas.
+     * @param guardsParam guardas del turno
+     * @param materialsParam resolución de documentos */
+    public Policies(Guards guardsParam, TutorMaterials materialsParam) {
+      this(guardsParam, materialsParam, null);
+    }
+
+    /** Constructor que usa Spring. */
+    @Autowired
+    public Policies { }
+  }
 
   /** @param modelsParam modelo
    * @param bookkeeping idempotencia y auditoría
@@ -237,6 +253,7 @@ public class TutorInteractionService {
       Policies policies) {
     Guards guards = policies.guards();
     this.tutorMaterials = policies.materials();
+    this.sectionAvailability = policies.availability();
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
     economy = new TutorEconomicGate(guards, bookkeeping, modelsParam::hasPersonalKey);
     this.models = modelsParam;
@@ -411,9 +428,12 @@ public class TutorInteractionService {
       UUID interactionId, long arrived) {
     Set<UUID> resolved;
     try {
-      resolved = Optional.ofNullable(request.documentIds())
+      Set<UUID> chosen = Optional.ofNullable(request.documentIds())
           .map(ids -> tutorMaterials.resolve(request.courseCohortId(), request.courseSectionId(), ids))
           .orElse(null);
+      resolved = sectionAvailability == null ? chosen
+          : sectionAvailability.withoutClosedSections(
+              request.courseCohortId(), request.courseSectionId(), request.learnerId(), actor, chosen);
     } catch (RuntimeException ex) {
       idempotency.release(OPERATION, actor, idempotencyKey);
       throw ex;
