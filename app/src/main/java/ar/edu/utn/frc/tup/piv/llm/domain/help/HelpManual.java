@@ -1,0 +1,79 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.help;
+
+import java.time.Instant;
+import java.util.Objects;
+import java.util.UUID;
+
+// Manual de ayuda de la plataforma (inmutable). Componentes: id, alcance,
+// organización (null en plataforma), audiencia, versión, estado, datos del
+// archivo PDF y su contenido, motivo de fallo, autor y fechas.
+public record HelpManual(
+    UUID id,
+    HelpScope scope,
+    UUID organizationId,
+    HelpAudience audience,
+    int version,
+    HelpManualStatus status,
+    String fileName,
+    long fileSizeBytes,
+    int pageCount,
+    int chunkCount,
+    byte[] pdfBytes,
+    String failureReason,
+    UUID uploadedBy,
+    Instant createdAt,
+    Instant activatedAt) {
+
+  /** Versión mínima válida. */
+  private static final int MIN_VERSION = 1;
+
+  /**
+   * Valida invariantes defensivas del manual de ayuda.
+   */
+  public HelpManual {
+    Objects.requireNonNull(scope, "scope es obligatorio");
+    Objects.requireNonNull(audience, "audience es obligatoria");
+    Objects.requireNonNull(status, "status es obligatorio");
+    Objects.requireNonNull(fileName, "fileName es obligatorio");
+    Objects.requireNonNull(uploadedBy, "uploadedBy es obligatorio");
+    if (version < MIN_VERSION) {
+      throw new IllegalArgumentException("version debe ser >= 1");
+    }
+    if (scope == HelpScope.PLATFORM && organizationId != null) {
+      throw new IllegalArgumentException("Un manual de plataforma no debe tener organizationId");
+    }
+    if (scope == HelpScope.ORGANIZATION && organizationId == null) {
+      throw new IllegalArgumentException("Un manual de organización requiere organizationId");
+    }
+    if (fileSizeBytes < 0) {
+      throw new IllegalArgumentException("fileSizeBytes no puede ser negativo");
+    }
+  }
+
+  /**
+   * Crea una copia con el nuevo estado y motivo de fallo opcional.
+   *
+   * @param newStatus nuevo estado
+   * @param reason motivo de fallo (o null)
+   * @param activationTime instante de activación (o null)
+   * @return nueva instancia actualizada
+   */
+  public HelpManual withStatus(HelpManualStatus newStatus, String reason, Instant activationTime) {
+    return new HelpManual(
+        id,
+        scope,
+        organizationId,
+        audience,
+        version,
+        newStatus,
+        fileName,
+        fileSizeBytes,
+        pageCount,
+        chunkCount,
+        pdfBytes,
+        reason,
+        uploadedBy,
+        createdAt,
+        activationTime);
+  }
+}

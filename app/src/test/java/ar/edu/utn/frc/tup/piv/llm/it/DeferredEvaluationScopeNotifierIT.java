@@ -309,8 +309,8 @@ class DeferredEvaluationScopeNotifierIT extends AbstractIntegrationIT {
     UUID incidentId = UUID.randomUUID();
     openedIncidents.add(incidentId);
     jdbc.update(
-        "insert into llm.evaluator_incidents (id, status, reason_code, opened_at)"
-            + " values (?, 'OPEN', 'MODEL_UNAVAILABLE', now())",
+        "insert into llm.evaluator_incidents (organization_id, id, status, reason_code, opened_at)"
+            + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'OPEN', 'MODEL_UNAVAILABLE', now())",
         incidentId);
     UUID attemptId = newDeferredAttempt();
     jdbc.update(

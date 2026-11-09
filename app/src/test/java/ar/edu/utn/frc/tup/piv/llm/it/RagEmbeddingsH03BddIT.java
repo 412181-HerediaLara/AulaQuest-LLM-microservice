@@ -89,8 +89,8 @@ class RagEmbeddingsH03BddIT extends AbstractIntegrationIT {
     UUID deployment = UUID.nameUUIDFromBytes("bdd-h03-openai-deployment".getBytes());
     var encrypted = crypto.encrypt("{\"apiKey\":\"sk-simulada\"}");
     jdbc.update(
-        "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
-            + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state) values (?,"
+        "insert into llm.provider_credentials (organization_id, id, provider_key, display_name, public_configuration,"
+            + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?,"
             + " 'openai-compatible', 'simulado', ?::jsonb, ?, ?, 'sk-****', ?, 'ACTIVE') on conflict"
             + " (id) do update set public_configuration = excluded.public_configuration",
         credential,

@@ -28,6 +28,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 class FakeFunctionDefaultsSeedTest {
+  private static final UUID ORGANIZATION = UUID.fromString("a0000000-0000-4000-8000-000000000001");
+
 
   @Test
   void doesNothingWhenBothFunctionsAlreadyHaveAnAssignment() {
@@ -38,7 +40,7 @@ class FakeFunctionDefaultsSeedTest {
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(UUID.randomUUID(), true)));
     when(configs.find(ModelFunction.EVALUATOR))
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(UUID.randomUUID(), true)));
-    var seed = new FakeFunctionDefaultsSeed(jdbc, configs, crypto);
+    var seed = new FakeFunctionDefaultsSeed(jdbc, configs, crypto, new OrganizationScopeContext(), ORGANIZATION);
 
     seed.run(null);
 
@@ -55,12 +57,12 @@ class FakeFunctionDefaultsSeedTest {
     when(configs.find(any())).thenReturn(Optional.empty());
     when(crypto.encrypt("{}"))
         .thenReturn(new EncryptedSecretService.EncryptedSecret(new byte[] {1}, new byte[] {2}));
-    when(jdbc.query(contains("provider_credentials"), any(RowMapper.class), anyString()))
+    when(jdbc.query(contains("provider_credentials"), any(RowMapper.class), anyString(), eq(ORGANIZATION)))
         .thenReturn(List.of());
     when(jdbc.query(
             contains("model_deployments"), any(RowMapper.class), any(UUID.class), anyString()))
         .thenReturn(List.of());
-    var seed = new FakeFunctionDefaultsSeed(jdbc, configs, crypto);
+    var seed = new FakeFunctionDefaultsSeed(jdbc, configs, crypto, new OrganizationScopeContext(), ORGANIZATION);
 
     seed.run(null);
 
@@ -76,7 +78,8 @@ class FakeFunctionDefaultsSeedTest {
             any(byte[].class),
             any(byte[].class),
             anyString(),
-            any(UUID.class));
+            any(UUID.class),
+            eq(ORGANIZATION));
     verify(jdbc, times(1))
         .update(
             contains("insert into llm.model_deployments"),
@@ -122,12 +125,12 @@ class FakeFunctionDefaultsSeedTest {
     when(configs.find(ModelFunction.TUTOR)).thenReturn(Optional.empty());
     when(configs.find(ModelFunction.EVALUATOR))
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(UUID.randomUUID(), true)));
-    when(jdbc.query(contains("provider_credentials"), any(RowMapper.class), anyString()))
+    when(jdbc.query(contains("provider_credentials"), any(RowMapper.class), anyString(), eq(ORGANIZATION)))
         .thenAnswer(rows(r -> when(r.getObject(1, UUID.class)).thenReturn(credentialId)));
     when(jdbc.query(
             contains("model_deployments"), any(RowMapper.class), eq(credentialId), anyString()))
         .thenAnswer(rows(r -> when(r.getObject(1, UUID.class)).thenReturn(deploymentId)));
-    var seed = new FakeFunctionDefaultsSeed(jdbc, configs, crypto);
+    var seed = new FakeFunctionDefaultsSeed(jdbc, configs, crypto, new OrganizationScopeContext(), ORGANIZATION);
 
     seed.run(null);
 

@@ -22,22 +22,23 @@ import org.testcontainers.utility.DockerImageName;
 class GatewayEconomicUpgradeIT {
   @ParameterizedTest
   @CsvSource({
-      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
-      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
-      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
-      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
-      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
-      "164,165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
-      "165,166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
+      "152,153;154;156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
+      "154,156;157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
+      "156,157;158;159;160;161;163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
+      "161,163;164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
+      "163,164;165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
+      "164,165;166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
+      "165,166;167;169;170;171;172;175;176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
       // Base que aplicó V175 (PR #265) antes de que V176/V177 existieran: prod en el server 2.
-      "175,176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
-      "181,182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217",
-      "183,184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217"})
+      "175,176;177;178;179;180;181;182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
+      "181,182;183;184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220",
+      "183,184;185;186;187;188;189;190;191;192;193;194;195;196;197;198;199;200;201;202;203;204;205;206;207;208;209;210;211;212;213;214;215;217;218;219;220"})
   void upgradeFromIntegratedBaselinesPreservesHistoryAndAddsProviderCostMode(String baselineVersion, String expectedVersions) {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
       database.start();
-      var baseline = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+      var baseline = Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").createSchemas(true).target(baselineVersion).load();
       baseline.migrate();
       assertEquals(baselineVersion, baseline.info().current().getVersion().toString());
@@ -52,14 +53,15 @@ class GatewayEconomicUpgradeIT {
       jdbc.update("insert into llm.ai_call_log(id,occurred_at,function_key,provider,model,input_tokens,output_tokens,cost_usd,"
           + "latency_ms,outcome,attempts,request_id) values (?,clock_timestamp(),'TUTOR','synthetic','model',0,0,0,0,'OK',1,?)",
           id, "a".repeat(128));
-      var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+      var combined = Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
       assertFalse(combined.getConfiguration().isOutOfOrder());
       List<String> expected = List.of(expectedVersions.split(";"));
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("217", combined.info().current().getVersion().toString());
+      assertEquals("220", combined.info().current().getVersion().toString());
       // V204 los crea NOT VALID, V206 construye el índice y V207 valida los CHECK.
       assertEquals(List.of(true, true), jdbc.queryForList("select convalidated from pg_constraint"
           + " where conname in ('student_ai_allocation_source_check','student_ai_allocation_actor')"
@@ -102,7 +104,8 @@ class GatewayEconomicUpgradeIT {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
       database.start();
-      var baseline = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+      var baseline = Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").target("140").load();
       baseline.migrate();
       var jdbc = new JdbcTemplate(new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword()));
@@ -110,7 +113,8 @@ class GatewayEconomicUpgradeIT {
       int lastRank = jdbc.queryForObject("select max(installed_rank) from llm.flyway_schema_history", Integer.class);
       jdbc.update("insert into llm.agent_mentions(message_id,course_cohort_id,thread_id,outcome,mention_text)"
           + " values ('synthetic-legacy',?,'thread','abstained','original')", UUID.randomUUID());
-      var upgraded = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+      var upgraded = Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
       upgraded.migrate();
       upgraded.validate();
@@ -128,7 +132,8 @@ class GatewayEconomicUpgradeIT {
     try (var database = new PostgreSQLContainer<>(DockerImageName.parse("pgvector/pgvector:pg16")
         .asCompatibleSubstituteFor("postgres"))) {
       database.start();
-      var baseline = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+      var baseline = Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").createSchemas(true).target("145").load();
       baseline.migrate();
       var jdbc = new JdbcTemplate(new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword()));
@@ -154,7 +159,8 @@ class GatewayEconomicUpgradeIT {
       var expected = Map.of("credential_id", credential, "credential_scope", "COURSE", "input_tokens", 1,
           "output_tokens", 2, "cost_usd", new java.math.BigDecimal("0.10000000"));
 
-      var combined = Flyway.configure().dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
+      var combined = Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword())
           .schemas("llm").defaultSchema("llm").load();
       // V146-V148 (economía durable), V149-V152 (keys por curso, #205), V153-V154 (auditoría RAG EP-09),
       // V156 (origen rules del tutor sin IA, #209), V157 (capacidad de request_id), V158-V160 (dedup RAG)
@@ -170,12 +176,12 @@ class GatewayEconomicUpgradeIT {
       // V200 (distribución de un pedido de generación) y V201-V207 (economía de Créditos, ADR-031).
       // V208 (decisión de cada curso sobre la calibración institucional), V209 (huella del pedido de una corrida)
       // V210 (uploaded_by de la ingesta RAG), V211 (paquete fijo de Mercado), V212 (chat 1 a 1 del agente),
-      // V213 (REQUEST_TOO_LARGE y model_deployments.max_request_tokens) V214 (tipo de origen SECTION) V215 (nombre único solo entre golden sets vigentes) y V217 (marca del prompt docente en la corrida).
+      // V213 (REQUEST_TOO_LARGE y model_deployments.max_request_tokens) V214 (tipo de origen SECTION) V215 (nombre único solo entre golden sets vigentes), V217 (marca del prompt docente en la corrida) V218 (modelos y fondos por organización), V219 (avisos de cambio de evaluador) y V220 (manuales de ayuda y chat).
       List<String> expectedVersions = List.of("146", "147", "148", "149", "150", "151", "152", "153", "154",
           "156", "157", "158", "159", "160", "161", "163", "164", "165", "166", "167", "169", "170", "171", "172",
           "175", "176", "177", "178", "179", "180", "181", "182", "183", "184", "185",
           "186", "187", "188", "189", "190", "191", "192", "193", "194", "195", "196", "197", "198", "199", "200",
-          "201", "202", "203", "204", "205", "206", "207", "208", "209", "210", "211", "212", "213", "214", "215", "217");
+          "201", "202", "203", "204", "205", "206", "207", "208", "209", "210", "211", "212", "213", "214", "215", "217", "218", "219", "220");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();

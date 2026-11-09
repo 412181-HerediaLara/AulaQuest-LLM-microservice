@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -28,6 +29,112 @@ class FlywayUpgradePostgresTest {
 
   /** Migrations from V178 to {@link #COVERED}: the minimum a V177 database has to run. */
   private static final int COVERED_AFTER_V177 = 3;
+
+  /** Organization the deployment declares as owner of the rows without a course (TUP in production). */
+  private static final UUID EXISTING_DATA_ORGANIZATION = UUID.fromString("a0000000-0000-4000-8000-000000000001");
+
+  /** Another organization, owner of a registered course. */
+  private static final UUID OTHER_ORGANIZATION = UUID.fromString("b0000000-0000-4000-8000-000000000002");
+
+  @Test
+  void v218StopsWithTheMissingStepAndLeavesTheDatabaseAsItWas() throws Exception {
+    try (PostgreSQLContainer<?> postgres = pgvector()) {
+      postgres.start();
+      flyway(postgres, "217").migrate();
+      JdbcTemplate jdbc = jdbc(postgres);
+
+      assertThatThrownBy(() -> flyway(postgres, null, "${EXISTING_DATA_ORGANIZATION_ID}").migrate())
+          .hasMessageContaining("EXISTING_DATA_ORGANIZATION_ID no es un UUID");
+
+      UUID global = credential(jdbc, "GLOBAL", null, null, "Groq");
+      assertThatThrownBy(() -> flyway(postgres, null).migrate())
+          .hasMessageContaining("falta el UPDATE del paso 6 del PR 1");
+
+      jdbc.update("update llm.provider_credentials set organization_id = ? where id = ?",
+          EXISTING_DATA_ORGANIZATION, global);
+      credential(jdbc, "GLOBAL", null, EXISTING_DATA_ORGANIZATION, "groq");
+      assertThatThrownBy(() -> flyway(postgres, null).migrate())
+          .hasMessageContaining("mismo nombre en una organización");
+
+      assertThat(flyway(postgres, null).info().current().getVersion())
+          .isEqualTo(MigrationVersion.fromVersion("217"));
+    }
+  }
+
+  @Test
+  void v218AssignsEachExistingRowToItsOrganization() throws Exception {
+    try (PostgreSQLContainer<?> postgres = pgvector()) {
+      postgres.start();
+      flyway(postgres, "217").migrate();
+      JdbcTemplate jdbc = jdbc(postgres);
+      UUID registered = UUID.randomUUID();
+      jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)",
+          registered, OTHER_ORGANIZATION);
+      UUID global = credential(jdbc, "GLOBAL", null, EXISTING_DATA_ORGANIZATION, "Global");
+      UUID ownCourse = credential(jdbc, "COURSE", registered, null, "Curso");
+      jdbc.update("alter table llm.provider_credentials disable trigger fill_organization_id");
+      UUID unregistered = credential(jdbc, "COURSE", UUID.randomUUID(), null, "Sin registrar");
+      jdbc.update("alter table llm.provider_credentials enable trigger fill_organization_id");
+      UUID personal = jdbc.queryForObject(
+          "insert into llm.provider_credentials (provider_key, display_name, encrypted_secrets, secret_nonce,"
+              + " secret_mask, created_by_user_id, scope, owner_user_id) values ('fake', 'Mía', ?, ?, 'x', ?,"
+              + " 'USER', ?) returning id", UUID.class, new byte[] {0}, new byte[] {0}, UUID.randomUUID(),
+          UUID.randomUUID());
+      UUID deployment = UUID.randomUUID();
+      jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
+          + " model_version, capabilities) values (?, ?, 'fake', '1', 'm', '1', '{}'::jsonb)", deployment, global);
+      jdbc.update("insert into llm.function_model_config (function, model_deployment_id) values ('tutor', ?)",
+          deployment);
+      jdbc.update("insert into llm.function_model_backups (function, priority, model_deployment_id)"
+          + " values ('tutor', 1, ?)", deployment);
+      jdbc.update("insert into llm.ai_provider_funds (provider_key, amount_usd, reason, created_by, credential_id)"
+          + " values ('fake', 1, 'con key', ?, ?)", UUID.randomUUID(), ownCourse);
+      jdbc.update("insert into llm.ai_provider_funds (provider_key, amount_usd, reason, created_by)"
+          + " values ('fake', 1, 'sin key', ?)", UUID.randomUUID());
+      jdbc.update("insert into llm.gateway_budget_policies (function_key, max_calls, max_tokens, max_cost_usd,"
+          + " reason) values ('EVALUATOR', 1, 1, 1, 'seed')");
+      jdbc.update("insert into llm.evaluator_incidents (id, reason_code) values (?, 'TIMEOUT')", UUID.randomUUID());
+
+      flyway(postgres, null).migrate();
+
+      assertThat(organizationOf(jdbc, "provider_credentials", "id", global)).isEqualTo(EXISTING_DATA_ORGANIZATION);
+      assertThat(organizationOf(jdbc, "provider_credentials", "id", ownCourse)).isEqualTo(OTHER_ORGANIZATION);
+      assertThat(organizationOf(jdbc, "provider_credentials", "id", unregistered))
+          .isEqualTo(EXISTING_DATA_ORGANIZATION);
+      assertThat(organizationOf(jdbc, "provider_credentials", "id", personal)).isNull();
+      assertThat(jdbc.queryForList("select distinct organization_id from llm.function_model_config"
+          + " union select organization_id from llm.function_model_backups"
+          + " union select organization_id from llm.gateway_budget_policies"
+          + " union select organization_id from llm.evaluator_incidents", UUID.class))
+          .containsExactly(EXISTING_DATA_ORGANIZATION);
+      assertThat(jdbc.queryForList("select reason || '=' || organization_id from llm.ai_provider_funds",
+          String.class))
+          .containsExactlyInAnyOrder("con key=" + OTHER_ORGANIZATION, "sin key=" + EXISTING_DATA_ORGANIZATION);
+
+      jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id)"
+          + " values (?, 'tutor', ?)", OTHER_ORGANIZATION, deployment);
+      assertThatThrownBy(() -> credential(jdbc, "GLOBAL", null, null, "Otra"))
+          .hasMessageContaining("provider_credentials_organization_chk");
+    }
+  }
+
+  private static PostgreSQLContainer<?> pgvector() {
+    return new PostgreSQLContainer<>(
+        DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
+  }
+
+  private static UUID credential(JdbcTemplate jdbc, String scope, UUID course, UUID organization, String name) {
+    return jdbc.queryForObject(
+        "insert into llm.provider_credentials (provider_key, display_name, encrypted_secrets, secret_nonce,"
+            + " secret_mask, created_by_user_id, scope, course_cohort_id, organization_id)"
+            + " values ('fake', ?, ?, ?, 'x', ?, cast(? as llm.provider_credential_scope), ?, ?) returning id",
+        UUID.class, name, new byte[] {0}, new byte[] {0}, UUID.randomUUID(), scope, course, organization);
+  }
+
+  private static UUID organizationOf(JdbcTemplate jdbc, String table, String key, UUID id) {
+    return jdbc.queryForObject(
+        "select organization_id from llm." + table + " where " + key + " = ?", UUID.class, id);
+  }
 
   @Test
   void v178UpgradesAV169DatabaseWithAuthoringTablesAndConstraints() throws Exception {
@@ -131,9 +238,9 @@ class FlywayUpgradePostgresTest {
       }
 
       jdbc.update(
-          "insert into llm.function_model_config (function, model_deployment_id, enabled,"
-              + " updated_at) values ('authoring', ?, true, now())",
-          deployment);
+          "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
+              + " updated_at) values (?, 'authoring', ?, true, now())",
+          EXISTING_DATA_ORGANIZATION, deployment);
       jdbc.update(
           "insert into llm.course_function_model_config"
               + " (course_cohort_id, function, model_deployment_id)"
@@ -156,12 +263,13 @@ class FlywayUpgradePostgresTest {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name,"
             + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
-            + " created_by_user_id, state) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?,"
-            + " 'fake', ?, 'ACTIVE')",
+            + " created_by_user_id, state, scope, course_cohort_id) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?,"
+            + " 'fake', ?, 'ACTIVE', 'COURSE', ?)",
         credential,
         new byte[] {0},
         new byte[] {0},
-        teacher);
+        teacher,
+        cohort);
     jdbc.update(
         "insert into llm.model_deployments (id, credential_id, provider_key, adapter_version,"
             + " model_id, model_version, capabilities, evaluator_state) values (?, ?, 'fake',"
@@ -204,9 +312,14 @@ class FlywayUpgradePostgresTest {
   }
 
   private static Flyway flyway(PostgreSQLContainer<?> postgres, String target) {
+    return flyway(postgres, target, EXISTING_DATA_ORGANIZATION.toString());
+  }
+
+  private static Flyway flyway(PostgreSQLContainer<?> postgres, String target, String existingOrganization) {
     var configuration = Flyway.configure()
         .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-        .schemas("llm").defaultSchema("llm").createSchemas(true);
+        .schemas("llm").defaultSchema("llm").createSchemas(true)
+        .placeholders(Map.of("existing_data_organization_id", existingOrganization));
     if (target != null) {
       configuration.target(target);
     }

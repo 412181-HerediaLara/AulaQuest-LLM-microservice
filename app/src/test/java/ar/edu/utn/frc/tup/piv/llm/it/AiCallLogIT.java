@@ -44,6 +44,8 @@ class AiCallLogIT extends AbstractIntegrationIT {
   void clean() {
     jdbc.update("delete from llm.ai_call_log");
     jdbc.update("delete from llm.ai_model_price");
+    // La llamada con curso toma la organización del curso (V196): los topes van por organización.
+    ownCourse(COURSE);
   }
 
   private static AiCallEntry entry(
@@ -209,7 +211,7 @@ class AiCallLogIT extends AbstractIntegrationIT {
             new GatewayUsageLog.CallMetrics(50L, GatewayUsageLog.Outcome.PROVIDER_ERROR, 1000, 0, 1)),
         attribution);
 
-    var restarted = new GatewayBudget();
+    var restarted = new GatewayBudget(new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudgetProperties(), organizationScope);
     new GatewayBudgetRestorer(restarted, callLog).run(null);
 
     var tutor = restarted.snapshot(ModelFunction.TUTOR);
@@ -227,7 +229,7 @@ class AiCallLogIT extends AbstractIntegrationIT {
     callLog.save(entry(ModelFunction.TUTOR, attribution, "TIMEOUT", BigDecimal.ZERO));
     callLog.save(entry(ModelFunction.TUTOR, attribution, "PROVIDER_ERROR", BigDecimal.ZERO));
 
-    var restarted = new GatewayBudget();
+    var restarted = new GatewayBudget(new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudgetProperties(), organizationScope);
     new GatewayBudgetRestorer(restarted, callLog).run(null);
 
     var tutor = restarted.snapshot(ModelFunction.TUTOR);
@@ -246,14 +248,14 @@ class AiCallLogIT extends AbstractIntegrationIT {
         + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts) values"
         + " (now(),'TUTOR','acme','personal','tutor','USER',1,1,9,1,'VALID',1),"
         + " (now(),'EMBEDDING','ONNX-LOCAL','local','rag','GLOBAL',1,0,0,1,'OK',1)");
-    var before = new GatewayBudget();
+    var before = new GatewayBudget(new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudgetProperties(), organizationScope);
     before.record(ModelFunction.TUTOR, new BigDecimal("0.10"));
     before.record(ModelFunction.EVALUATOR, new BigDecimal("0.20"));
     ar.edu.utn.frc.tup.piv.llm.application.service.gateway.PersonalKeyCall.with(() -> {
       before.record(ModelFunction.TUTOR, new BigDecimal("9"));
       return null;
     });
-    var restarted = new GatewayBudget();
+    var restarted = new GatewayBudget(new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudgetProperties(), organizationScope);
     new GatewayBudgetRestorer(restarted, callLog).run(null);
     new GatewayBudgetRestorer(restarted, callLog).run(null);
 
@@ -275,12 +277,12 @@ class AiCallLogIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,credential_id,"
         + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
         + " values (now(),'TUTOR','fake','legacy-personal','tutor',?,1,1,9,1,'OK',1)", personal);
-    jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,"
+    jdbc.update("insert into llm.ai_call_log(organization_id,occurred_at,function_key,provider,model,domain,"
         + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
-        + " values (now(),'TUTOR','acme','unknown-price','unattributed',null,null,null,1,'VALID',1),"
-        + "(date_trunc('day',now() at time zone 'UTC') at time zone 'UTC' - interval '1 second',"
+        + " values ('a0000000-0000-4000-8000-000000000001'::uuid,now(),'TUTOR','acme','unknown-price','unattributed',null,null,null,1,'VALID',1),"
+        + "('a0000000-0000-4000-8000-000000000001'::uuid,date_trunc('day',now() at time zone 'UTC') at time zone 'UTC' - interval '1 second',"
         + "'TUTOR','acme','yesterday','tutor',1,1,2,1,'OK',1)");
-    var restarted = new GatewayBudget();
+    var restarted = new GatewayBudget(new ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudgetProperties(), organizationScope);
     new GatewayBudgetRestorer(restarted, callLog).run(null);
     assertThat(restarted.snapshot(ModelFunction.TUTOR).calls()).isEqualTo(1);
     assertThat(restarted.snapshot(ModelFunction.TUTOR).costUsd()).isZero();

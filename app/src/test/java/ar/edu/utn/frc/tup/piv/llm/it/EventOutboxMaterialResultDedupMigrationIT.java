@@ -35,6 +35,7 @@ class EventOutboxMaterialResultDedupMigrationIT {
 
       // Base en V97: event_outbox existe, sin el índice único parcial de V98.
       Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001"))
           .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
           .schemas("llm")
           .defaultSchema("llm")
@@ -73,6 +74,7 @@ class EventOutboxMaterialResultDedupMigrationIT {
 
       // Aplica V98 (sin target).
       Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001"))
           .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
           .schemas("llm")
           .defaultSchema("llm")

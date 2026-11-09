@@ -15,6 +15,10 @@ spring:
     schemas: llm
     default-schema: llm
     create-schemas: true
+    placeholders:
+      # V218: dueña de las filas escritas antes del aislamiento por organización
+      # (TUP en producción). Sin valor por defecto: sin la variable, Flyway falla.
+      existing_data_organization_id: ${EXISTING_DATA_ORGANIZATION_ID}
   jpa:
     open-in-view: false
     hibernate:
@@ -341,6 +345,13 @@ llm:
         onnx-toxicity-moderation-queue: 0.0
         fake: 0.0
         onnx-local: 0.0
+  help:
+    # Los manuales y la pregunta del chat se vectorizan siempre con el mismo modelo local (ADR-023),
+    # sin depender de la configuración de IA de ninguna organización.
+    embedding:
+      provider: ${LLM_HELP_EMBEDDING_PROVIDER:onnx-local}
+    manuals:
+      max-segments: ${LLM_HELP_MANUALS_MAX_SEGMENTS:5000}
   provider:
     groq:
       api-key: ${GROQ_API_KEY:}

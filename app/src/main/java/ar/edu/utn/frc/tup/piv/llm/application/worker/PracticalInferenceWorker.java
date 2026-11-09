@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.RowOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ExecuteInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ReconcileInference;
@@ -37,26 +38,30 @@ public class PracticalInferenceWorker {
   private final Batch batch;
   /** Reloj de la purga. */
   private final Clock clock;
+  /** Organización del curso de cada operación mientras avanza. */
+  private final RowOrganizationScope rows;
 
   /** @param operationsParam operaciones guardadas
    * @param executeParam ejecución
    * @param reconcileParam reconciliación
    * @param batchSize operaciones por ciclo
-   * @param backoff espera antes de volver a mirar una operación */
+   * @param backoff espera antes de volver a mirar una operación
+   * @param rowsParam organización del curso de cada operación */
   @Autowired
   public PracticalInferenceWorker(InferenceOperationRepository operationsParam, ExecuteInference executeParam,
       ReconcileInference reconcileParam, @Value("${llm.inference.practical.batch-size:10}") int batchSize,
-      @Value("${llm.inference.practical.retry-backoff:PT60S}") Duration backoff) {
-    this(operationsParam, executeParam, reconcileParam, new Batch(batchSize, backoff), Clock.systemUTC());
+      @Value("${llm.inference.practical.retry-backoff:PT60S}") Duration backoff, RowOrganizationScope rowsParam) {
+    this(operationsParam, executeParam, reconcileParam, new Batch(batchSize, backoff), Clock.systemUTC(), rowsParam);
   }
 
   PracticalInferenceWorker(InferenceOperationRepository operationsParam, ExecuteInference executeParam,
-      ReconcileInference reconcileParam, Batch batchParam, Clock clockParam) {
+      ReconcileInference reconcileParam, Batch batchParam, Clock clockParam, RowOrganizationScope rowsParam) {
     this.operations = operationsParam;
     this.execute = executeParam;
     this.reconciliation = reconcileParam;
     this.batch = batchParam;
     this.clock = clockParam;
+    this.rows = rowsParam;
   }
 
   /** Ejecuta lo aceptado o en espera cuyo turno llegó. */
@@ -91,7 +96,8 @@ public class PracticalInferenceWorker {
       String previousTraceparent = MDC.get(TraceContext.TRACEPARENT_MDC_KEY);
       try {
         operations.correlation(key).ifPresent(this::putCorrelation);
-        step.accept(key);
+        // El modelo y la key son los de la organización del curso.
+        rows.run(key.courseCohortId(), () -> step.accept(key));
       } catch (RuntimeException e) {
         LOG.warn("No se pudo avanzar la inferencia {}: {}", key.inferenceId(), e.getClass().getSimpleName());
       } finally {
