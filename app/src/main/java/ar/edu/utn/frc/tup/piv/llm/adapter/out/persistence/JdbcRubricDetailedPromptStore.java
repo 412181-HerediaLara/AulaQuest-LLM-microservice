@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricDetailedPromptPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import java.sql.Timestamp;
-import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -37,14 +36,9 @@ public class JdbcRubricDetailedPromptStore implements RubricDetailedPromptPort {
   /** {@inheritDoc}. */
   @Override
   public Optional<ApprovedDetailedPrompt> find(UUID courseId, UUID versionId) {
-    return jdbc.query("select v.id, v.detailed_prompt, v.detailed_prompt_origin, v.detailed_prompt_generator_version,"
-            + " v.detailed_prompt_approved_by, v.detailed_prompt_approved_at" + OF_COURSE
+    return jdbc.query("select " + ApprovedDetailedPromptRows.COLUMNS + OF_COURSE
             + " and v.detailed_prompt is not null",
-        (rs, row) -> new ApprovedDetailedPrompt(rs.getObject("id", UUID.class), rs.getString("detailed_prompt"),
-            rs.getString("detailed_prompt_origin"), rs.getString("detailed_prompt_generator_version"),
-            new ApprovedDetailedPrompt.Approval(rs.getObject("detailed_prompt_approved_by", UUID.class),
-                rs.getObject("detailed_prompt_approved_at", OffsetDateTime.class).toInstant())),
-        courseId, versionId).stream().findFirst();
+        ApprovedDetailedPromptRows::map, courseId, versionId).stream().findFirst();
   }
 
   /** {@inheritDoc}. */
