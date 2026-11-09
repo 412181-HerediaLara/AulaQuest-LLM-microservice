@@ -52,7 +52,7 @@ class RagSupportPolicyDefaultMigrationIT {
 
       String migration =
           new ClassPathResource(MIGRATION).getContentAsString(StandardCharsets.UTF_8)
-              // V220 reemplazó la clave id = 1 por la organización: se reejecuta la misma guarda sobre ella.
+              // V222 reemplazó la clave id = 1 por la organización: se reejecuta la misma guarda sobre ella.
               .replace("WHERE id = 1", "WHERE organization_id = 'a0000000-0000-4000-8000-000000000001'");
 
       // Caso feliz: base nueva, nadie editó la fila todavía.

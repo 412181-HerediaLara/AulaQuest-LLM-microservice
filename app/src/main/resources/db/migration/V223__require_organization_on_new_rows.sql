@@ -4,7 +4,7 @@
 -- Quedan fuera: el catálogo (NULL = contenido de la plataforma), provider_credentials (ya tiene su
 -- propio CHECK) y las tablas donde una fila sin organización es válida hoy: consumo, auditoría y
 -- eventos de plataforma, deployments y calibraciones PLATFORM, moderación fuera de un pedido y
--- evaluation_presets (las plantillas PUBLIC no tienen curso: su alcance entre organizaciones
+-- help_manuals (ya tiene su CHECK por alcance: PLATFORM sin organización), evaluation_presets (las plantillas PUBLIC no tienen curso: su alcance entre organizaciones
 -- queda como pregunta abierta).
 DO $$
 DECLARE
@@ -23,7 +23,7 @@ BEGIN
                                 'moderation_decisions', 'moderation_remoderation_queue',
                                 'evaluator_skill_clone_audits', 'evaluator_skill_usage_history',
                                 'evaluator_availability_snapshots', 'evaluation_profile_snapshots',
-                                'calibration_verification_windows', 'evaluation_presets')
+                                'calibration_verification_windows', 'evaluation_presets', 'help_manuals')
   LOOP
     EXECUTE format(
       'ALTER TABLE llm.%I ADD CONSTRAINT %I CHECK (organization_id IS NOT NULL) NOT VALID',

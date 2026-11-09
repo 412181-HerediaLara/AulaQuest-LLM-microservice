@@ -62,6 +62,8 @@ class WorkerOrganizationBindingCoverageTest {
       entry("SkillIncidentCloneListener", NOTIFIES),
       entry("ScoreModifierAppliedListener", "consumidor STUB inactivo (D-133): " + NO_MODEL),
       entry("ScoreResolvedNotificationListener", "consumidor STUB inactivo (D-133): " + NO_MODEL),
+      entry("HelpManualIndexingReaper", "marca FAILED los manuales sin avance: " + NO_MODEL),
+      entry("HelpSessionCleanupWorker", "borra sesiones de ayuda vencidas: " + NO_MODEL),
       entry("JwksRefreshJob", "refresca el JWKS: " + NO_MODEL),
       entry("LegacyCredentialSecretsMigration", "pasa secretos locales al Vault, sin invocar proveedores"),
       entry("MaterialSectionBackfillWorker", "completa secciones desde Cursos: " + NO_MODEL),

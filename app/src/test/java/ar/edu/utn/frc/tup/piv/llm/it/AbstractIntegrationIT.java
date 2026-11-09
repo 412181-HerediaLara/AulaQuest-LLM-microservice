@@ -30,6 +30,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     properties = {
       "llm.credentials.master-key=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
       "llm.scheduling.enabled=false",
+      // Los manuales y la pregunta de ayuda usan el proveedor determinístico en vez del ONNX local.
+      "llm.help.embedding.provider=fake",
       "app.jwks-refresh-ms=3600000",
       "spring.task.scheduling.enabled=false",
       // spring.task.scheduling.enabled no apaga @Scheduled: espaciamos los workers para que no le
@@ -128,7 +130,7 @@ public abstract class AbstractIntegrationIT {
   }
 
   /**
-   * Desde V221 una fila con curso sin dueño registrado se rechaza. Los ITs escriben filas de
+   * Desde V223 una fila con curso sin dueño registrado se rechaza. Los ITs escriben filas de
    * cursos al azar sin pasar por el evento de Cursos: este trigger, solo de test y anterior al
    * que llena la organización, registra el curso como propio de la organización de test.
    */

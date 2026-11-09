@@ -27,7 +27,7 @@ class RagOrganizationBackfillIT extends AbstractIntegrationIT {
 
   private static final String[] TABLES = {"rag_ingestion_jobs", "rag_material_sections"};
 
-  /** Recreates the pre-V221 state this migration test describes: rows that carry no organization. */
+  /** Recreates the pre-V223 state this migration test describes: rows that carry no organization. */
   @org.junit.jupiter.api.BeforeEach
   void allowRowsWithoutOrganization() {
     for (String table : TABLES) {

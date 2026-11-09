@@ -34,7 +34,7 @@ class OrganizationRequiredSchemaIT extends AbstractIntegrationIT {
             + "'audit_events','event_outbox','model_deployments','calibration_runs','calibration_policies',"
             + "'moderation_decisions','moderation_remoderation_queue','evaluator_skill_clone_audits',"
             + "'evaluator_skill_usage_history','evaluator_availability_snapshots','evaluation_profile_snapshots',"
-            + "'calibration_verification_windows','evaluation_presets')"
+            + "'calibration_verification_windows','evaluation_presets','help_manuals')"
             + " and not exists (select 1 from pg_constraint k where k.conrelid=('llm.'||c.table_name)::regclass"
             + " and k.contype='c' and pg_get_constraintdef(k.oid) like '%organization_id IS NOT NULL%')",
         String.class);

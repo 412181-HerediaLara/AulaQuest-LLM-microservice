@@ -29,6 +29,8 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
   private static final String VIA_PUBLISHED = "Hereda de published_evaluations";
   private static final String VIA_CREDIT_COHORT =
       "Hereda del curso: V201 la ata por (id, course_cohort_id) a credit_economy_cohorts, que tiene organization_id";
+  private static final String VIA_COURSE_ORGANIZATION =
+      "Hereda del curso: se filtra por llm.course_organizations (course_id -> organization_id)";
   /** Parent named by a "Hereda de a -> b" reason; the last table of the chain counts. */
   private static final Pattern INHERITS = Pattern.compile("^Hereda de ([a-z_]+(?: -> [a-z_]+)*)");
   private static final String GLOBAL ="Global (M12): no es dato de ninguna organización";
@@ -37,6 +39,9 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       // D. Heredan del padre (requireViaParent)
       entry("credit_lots", VIA_CREDIT_COHORT),
       entry("credit_postings", VIA_CREDIT_COHORT),
+      entry("course_evaluator_change_notices", VIA_COURSE_ORGANIZATION),
+      entry("help_manual_chunks", "Hereda de help_manuals"),
+      entry("help_chat_messages", "Hereda de help_chat_sessions"),
       entry("llm_usage_records", VIA_DEPLOYMENT),
       entry("pending_evaluations", "Hereda de challenge_calibration_assignments"),
       entry("credential_economic_availability", VIA_CREDENTIAL),
