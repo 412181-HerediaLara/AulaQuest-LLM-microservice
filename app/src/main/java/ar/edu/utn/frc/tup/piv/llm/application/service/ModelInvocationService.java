@@ -302,7 +302,8 @@ public class ModelInvocationService {
    * @param expectedScoreKeys claves de rúbrica esperadas, o {@code null}
    * @param outputCapOverride tope de tokens de salida, o {@code null}
    * @param decision pregunta de decisión tipada, o {@code null}
-   * @param systemKeyOnly si va siempre con la key del sistema */
+   * @param systemKeyOnly si va siempre con la key del sistema
+   * @param conversation conversation sent by native roles, or {@code null} */
   private record InvocationExtras(
       List<String> expectedScoreKeys,
       Integer outputCapOverride,
@@ -818,7 +819,8 @@ public class ModelInvocationService {
    * @param userPrompt contenido del usuario
    * @param timeout plazo de la invocación
    * @param expectedScoreKeys claves de la rúbrica, o {@code null}
-   * @param outputCapOverride tope de salida propio, o {@code null} */
+   * @param outputCapOverride tope de salida propio, o {@code null}
+   * @param conversation conversation sent by native roles, or {@code null} for one flattened prompt */
   private record TutorRequest(
       String systemPrompt, String userPrompt, Duration timeout,
       List<String> expectedScoreKeys, Integer outputCapOverride, AssistantConversation conversation) {

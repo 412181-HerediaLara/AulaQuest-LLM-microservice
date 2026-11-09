@@ -34,6 +34,7 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
         .orElseThrow(() -> new IllegalStateException("The assistant registry needs an organization"));
   }
 
+  /** Counts one step against the daily cap, atomically. */
   @Override
   @Transactional
   public boolean tryConsume(UUID learnerId, Assistance assistance, LocalDate day, int cap) {
@@ -45,6 +46,7 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
         organization, learnerId, assistance.name(), day, cap) == 1;
   }
 
+  /** Gives back a counted step that did not run. */
   @Override
   public void release(UUID learnerId, Assistance assistance, LocalDate day) {
     jdbc.update("UPDATE llm.assistant_usage_daily SET steps = steps - 1 WHERE organization_id = ?"
@@ -52,6 +54,7 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
         organization(), learnerId, assistance.name(), day);
   }
 
+  /** Finds the open turn of the attempt or starts a new one. */
   @Override
   @Transactional
   public UUID turnFor(TurnOwner owner, boolean startsNewTurn) {
@@ -72,6 +75,7 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
     return id;
   }
 
+  /** Records that a step started. */
   @Override
   public void stepStarted(UUID turnId, StepStart start) {
     jdbc.update("INSERT INTO llm.assistant_step (id, organization_id, turn_id, idempotency_key, status,"
@@ -79,6 +83,7 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
         turnId, start.idempotencyKey(), start.requestHash(), start.requestBytes());
   }
 
+  /** Records how a step ended, with its tool calls by hash. */
   @Override
   @Transactional
   public void stepEnded(UUID stepId, StepEnd end) {

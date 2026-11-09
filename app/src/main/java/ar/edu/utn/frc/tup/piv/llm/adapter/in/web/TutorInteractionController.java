@@ -166,8 +166,8 @@ public class TutorInteractionController {
     }
   }
 
-  /** The tutor serves the socratic level only; the other levels belong to the assistant endpoint.
-   * Unknown values fail closed. */
+  // The tutor serves the socratic level only; the other levels belong to the assistant endpoint.
+  // Unknown values fail closed.
   private static void validateAssistance(Request body) {
     if (body.assistance() != null
         && Assistance.parse(body.assistance()).filter(level -> level == Assistance.SOCRATIC_TUTOR).isEmpty()) {
@@ -176,7 +176,8 @@ public class TutorInteractionController {
     }
     if (body.hintStep() != null && !HintStep.isValid(body.hintStep())) {
       throw CatalogCodes.unprocessable("hint_step debe estar entre 1 y 4", "hint_step",
-          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", List.of(1, 2, 3, 4)));
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed",
+              List.of(HintStep.IDEA, HintStep.STRATEGY, HintStep.PSEUDOCODE, HintStep.SKELETON)));
     }
   }
 

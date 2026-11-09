@@ -7,11 +7,17 @@ import java.util.Locale;
 /** Maps what the classifier decided, and the words of the message, to the intent label of the contract:
  * asks_solution, asks_how_to, asks_explanation, asks_debug, off_topic or other. */
 final class IntentLabels {
+  /** asks solution. */
   static final String ASKS_SOLUTION = "asks_solution";
+  /** asks how to. */
   static final String ASKS_HOW_TO = "asks_how_to";
+  /** asks explanation. */
   static final String ASKS_EXPLANATION = "asks_explanation";
+  /** asks debug. */
   static final String ASKS_DEBUG = "asks_debug";
+  /** off topic. */
   static final String OFF_TOPIC = "off_topic";
+  /** other. */
   static final String OTHER = "other";
   /** Words that point to a failing program. */
   private static final List<String> DEBUG = List.of("error", "exception", "no compila", "no funciona", "falla",

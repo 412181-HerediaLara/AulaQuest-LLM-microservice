@@ -65,9 +65,21 @@ class AssistantStepServiceTest {
   }
 
   private AssistantStepService service(TutorIntentClassifier intent) {
-    var settings = new AssistantSettings(150, 300, 60, 1024, Duration.ofSeconds(30), 10, 2000, 100_000, 20, 2);
-    return new AssistantStepService(models, idempotency, new ObjectMapper(), registry, intent, null, settings,
-        inFlight, organizations, Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
+    var settings = new AssistantSettings();
+    settings.setStepTimeoutMs(Duration.ofSeconds(30).toMillis());
+    settings.setMaxBlockLines(10);
+    settings.setMaxContextChars(2000);
+    settings.setMaxRequestChars(100_000);
+    settings.setMaxMessages(20);
+    settings.setMaxToolCalls(2);
+    settings.setAssistedDailySteps(150);
+    settings.setAgentDailySteps(300);
+    settings.setSocraticDailySteps(60);
+    settings.setMaxOutputTokens(1024);
+    return new AssistantStepService(models,
+        new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
+        new AssistantStepService.Gates(intent, null, inFlight), settings, organizations,
+        Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
   }
 
   private ModelInvocationResult answer(String text, ToolCall... calls) {

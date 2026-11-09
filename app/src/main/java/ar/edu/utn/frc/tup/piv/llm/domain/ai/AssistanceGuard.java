@@ -75,7 +75,7 @@ public final class AssistanceGuard {
     return review.assistance().allowsCodeBlocks() ? NEUTRAL_RISK : review.riskLevel();
   }
 
-  /** @return the predicate of blocks the level lets through, or {@code null} when none */
+  // The predicate of blocks the level lets through, or null when none.
   private Predicate<FencedCode.Block> allowedBlocks(Review review) {
     if (review.assistance().allowsCodeBlocks()) {
       return block -> block.lines() <= maxBlockLines;

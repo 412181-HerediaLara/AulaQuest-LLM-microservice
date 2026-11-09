@@ -37,8 +37,11 @@ public class AssistantStepController {
   /** Characters sent in one {@code text_delta}. */
   private static final int DELTA_CHARS = 80;
 
+  /** service. */
   private final AssistantStepService service;
+  /** organizations. */
   private final OrganizationScopeContext organizations;
+  /** trusted service. */
   private final String trustedService;
 
   /** @param serviceParam step use case
