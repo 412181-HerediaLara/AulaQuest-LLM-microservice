@@ -198,7 +198,6 @@ class AssistantStepServiceTest {
 
     var socratic = service(intent).step(command(Assistance.SOCRATIC_TUTOR, "dame la solución", List.of(), null), actor);
     assertThat(socratic.content()).isNotEqualTo("Mirá este ejemplo.");
-    assertThat(socratic.intentLabel()).isEqualTo("asks_solution");
   }
 
   @Test

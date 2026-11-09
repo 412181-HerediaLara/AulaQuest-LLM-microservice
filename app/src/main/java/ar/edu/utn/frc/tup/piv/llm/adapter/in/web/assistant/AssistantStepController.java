@@ -103,7 +103,7 @@ public class AssistantStepController {
   @PreAuthorize("hasRole('MS') and hasAuthority('" + SCOPE + "')")
   @DeleteMapping("/{step_id}")
   public ResponseEntity<Void> cancel(@PathVariable("step_id") String stepId) {
-    GatewayIdentitySupport.requireServiceAndScope(trustedService, SCOPE);
+    GatewayIdentitySupport.requireServiceOnly(trustedService, SCOPE);
     return ResponseEntity.status(service.cancel(stepId) ? HttpStatus.NO_CONTENT : HttpStatus.NOT_FOUND).build();
   }
 

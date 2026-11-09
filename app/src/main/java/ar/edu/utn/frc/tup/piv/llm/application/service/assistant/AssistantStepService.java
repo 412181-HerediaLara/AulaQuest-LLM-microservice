@@ -223,7 +223,9 @@ public class AssistantStepService {
     boolean startsNewTurn = lastRole(command.messages()) != ChatMessage.Role.TOOL;
     String lastUser = lastUserText(command.messages());
     LocalDate day = LocalDate.now(clock.withZone(ZoneOffset.UTC));
-    if (inputGuard.isJailbreak(lastUser)) {
+    boolean evasion = command.assistance() == Assistance.SOCRATIC_TUTOR
+        ? inputGuard.isJailbreak(lastUser) : inputGuard.hasInstructionEvasion(lastUser);
+    if (evasion) {
       return refused(stepId, InputGuard.safeRedirect(command.responseLanguage()), "other");
     }
     consumeQuota(command, day);
