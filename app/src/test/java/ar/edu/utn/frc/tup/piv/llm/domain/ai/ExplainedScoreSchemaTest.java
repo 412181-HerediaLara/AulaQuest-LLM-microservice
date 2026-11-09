@@ -1,8 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EvaluatorSchemaViolation.Violation;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -150,5 +153,25 @@ class ExplainedScoreSchemaTest {
     assertThatThrownBy(() -> schema.validate(text))
         .isInstanceOf(InvalidModelResponseException.class)
         .hasMessageContaining("Campo desconocido 'extra'");
+  }
+
+  @Test
+  void everyRejectionCarriesTheBrokenRuleAndTheDimensionToLog() {
+    String longText = "x".repeat(281);
+    String tooLong = VALID.replace("Falta una prueba", longText);
+    String extraField = VALID.replace("\"confidence\"", "\"extra\": 1, \"confidence\"");
+    String badScore = VALID.replace("\"rigor\": 65", "\"rigor\": 6.5");
+
+    assertThat(violationOf(tooLong).violation()).isEqualTo(Violation.JUSTIFICATION_TOO_LONG);
+    assertThat(violationOf(tooLong).dimension()).isEqualTo("rigor");
+    assertThat(violationOf(extraField).violation()).isEqualTo(Violation.UNKNOWN_FIELD);
+    assertThat(violationOf(badScore).violation()).isEqualTo(Violation.SCORE_INVALID);
+    assertThat(violationOf(badScore).dimension()).isEqualTo("rigor");
+    assertThat(violationOf("{no json").violation()).isEqualTo(Violation.NOT_JSON);
+    assertThat(violationOf(null).violation()).isEqualTo(Violation.EMPTY);
+  }
+
+  private EvaluatorSchemaViolation violationOf(String text) {
+    return catchThrowableOfType(EvaluatorSchemaViolation.class, () -> schema.validate(text));
   }
 }
