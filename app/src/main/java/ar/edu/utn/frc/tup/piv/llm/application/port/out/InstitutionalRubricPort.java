@@ -38,9 +38,9 @@ public interface InstitutionalRubricPort {
    * @return el nombre de la familia de una plantilla institucional publicada */
   Optional<String> publishedName(UUID versionId);
 
-  /** @param versionId versión institucional, en cualquier estado
-   * @return su prompt detallado aprobado, si lo tiene */
-  Optional<ApprovedDetailedPrompt> findDetailedPrompt(UUID versionId);
+  /** @param versionId versión institucional vigente, en cualquier estado
+   * @return su prompt aprobado o, si no lo tiene, su user prompt no vacío */
+  Optional<PromptView> findPrompt(UUID versionId);
 
   /** Contenido de una versión.
    * @param name nombre; se ignora en la versión siguiente
@@ -48,6 +48,12 @@ public interface InstitutionalRubricPort {
    * @param dimensions dimensiones, en orden
    * @param detailed prompt detallado que aprueba el admin, o {@code null} */
   record Content(String name, String userPrompt, List<DimensionCustomInput> dimensions, Detailed detailed) { }
+
+  /** Prompt que se muestra al editar una plantilla.
+   * @param versionId versión de plantilla
+   * @param text prompt aprobado o, sin él, user prompt
+   * @param approved aprobación del texto, o {@code null} si es el user prompt */
+  record PromptView(UUID versionId, String text, ApprovedDetailedPrompt approved) { }
 
   /** Prompt detallado que aprueba el admin; quién lo aprueba es quien guarda.
    * @param origin GENERATED o EDITED

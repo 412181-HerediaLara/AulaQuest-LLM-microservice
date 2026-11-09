@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import java.sql.Timestamp;
 import java.util.List;
@@ -94,11 +93,18 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
 
   /** {@inheritDoc} */
   @Override
-  public Optional<ApprovedDetailedPrompt> findDetailedPrompt(UUID versionId) {
-    return jdbc.query("select " + ApprovedDetailedPromptRows.COLUMNS
+  public Optional<PromptView> findPrompt(UUID versionId) {
+    return jdbc.query("select " + ApprovedDetailedPromptRows.COLUMNS + ", v.user_prompt"
         + " from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id"
-        + " where v.id = ? and v.detailed_prompt is not null and" + PLATFORM_FAMILY,
-        ApprovedDetailedPromptRows::map, versionId).stream().findFirst();
+        + " where v.id = ? and" + PLATFORM_FAMILY, (rs, row) -> {
+          if (rs.getString("detailed_prompt") != null) {
+            var approved = ApprovedDetailedPromptRows.map(rs, row);
+            return Optional.of(new PromptView(approved.rubricVersionId(), approved.detailedPrompt(), approved));
+          }
+          String raw = rs.getString("user_prompt");
+          return raw == null || raw.isBlank() ? Optional.<PromptView>empty()
+              : Optional.of(new PromptView(rs.getObject("id", UUID.class), raw, null));
+        }, versionId).stream().flatMap(Optional::stream).findFirst();
   }
 
   private Saved publish(UUID familyId, int version, Content content, Lineage lineage) {

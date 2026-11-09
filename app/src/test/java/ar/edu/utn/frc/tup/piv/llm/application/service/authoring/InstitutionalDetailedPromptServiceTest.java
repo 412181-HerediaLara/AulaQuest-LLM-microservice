@@ -5,8 +5,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
-import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -20,11 +18,10 @@ class InstitutionalDetailedPromptServiceTest {
 
   @Test
   void itDelegatesToTheInstitutionalTemplates() {
-    var approved = new ApprovedDetailedPrompt(VERSION, "Evaluá así", ApprovedDetailedPrompt.GENERATED, "v1",
-        new ApprovedDetailedPrompt.Approval(null, Instant.EPOCH));
-    when(rubrics.findDetailedPrompt(VERSION)).thenReturn(Optional.of(approved));
+    var view = new InstitutionalRubricPort.PromptView(VERSION, "Evaluá así", null);
+    when(rubrics.findPrompt(VERSION)).thenReturn(Optional.of(view));
 
-    assertThat(service.find(VERSION)).contains(approved);
+    assertThat(service.find(VERSION)).contains(view);
     assertThat(service.find(UUID.randomUUID())).isEmpty();
   }
 }

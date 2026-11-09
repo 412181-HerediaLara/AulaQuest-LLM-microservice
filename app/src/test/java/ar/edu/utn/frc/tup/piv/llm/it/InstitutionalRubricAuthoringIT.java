@@ -621,9 +621,9 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
     assertThat(read.path("rubric_version_id").asText()).isEqualTo(rubric);
     assertThat(read.path("detailed_prompt").asText()).isEqualTo(PROMPT);
     assertThat(read.path("origin").asText()).isEqualTo("EDITED");
+    assertThat(read.path("source").asText()).isEqualTo("APPROVED");
     assertThat(read.path("approved_by_user_id").asText()).isEqualTo(TEACHER.toString());
     assertThat(read.path("approved_at").asText()).isNotBlank();
-    assertThat(read.path("generator_version").isMissingNode() || read.path("generator_version").isNull()).isTrue();
 
     jdbc.update("update llm.rubric_families set deleted_at = now(), deleted_by_user_id = ? where id ="
         + " (select family_id from llm.rubric_version_v2 where id = ?::uuid)", TEACHER, rubric);
@@ -631,7 +631,26 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aTemplateWithoutAnApprovedPromptOrOutsideThePlatformIsNotFoundAndATeacherIsRefused() throws Exception {
+  void aTemplateSavedBeforeApprovalExistedAnswersItsUserPromptWithoutApprovalData() throws Exception {
+    UUID family = UUID.randomUUID();
+    UUID version = UUID.randomUUID();
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id)"
+        + " values (?, 'PLATFORM', null, ?, 2, ?)", family, unique("Antigua"), TEACHER);
+    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,"
+        + " created_by_user_id) values (?, ?, 1, 'Antigua', 'MODULAR_CUSTOM', 'Prompt de antes', ?)",
+        version, family, TEACHER);
+
+    var read = body(mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + version + "/detailed-prompt")))
+        .andExpect(status().isOk()));
+
+    assertThat(read.path("detailed_prompt").asText()).isEqualTo("Prompt de antes");
+    assertThat(read.path("source").asText()).isEqualTo("USER_PROMPT");
+    assertThat(read.has("origin") && !read.path("origin").isNull()).isFalse();
+    assertThat(read.has("approved_at") && !read.path("approved_at").isNull()).isFalse();
+  }
+
+  @Test
+  void aTemplateWithoutAnyPromptOrOutsideThePlatformIsNotFoundAndATeacherIsRefused() throws Exception {
     var manualTemplate = publish(unique("SinPrompt"));
     mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + manualTemplate.path("rubric_version_id").asText()
         + "/detailed-prompt"))).andExpect(status().isNotFound());
