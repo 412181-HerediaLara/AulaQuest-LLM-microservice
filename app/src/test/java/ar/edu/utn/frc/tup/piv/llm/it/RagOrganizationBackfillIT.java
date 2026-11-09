@@ -25,12 +25,28 @@ class RagOrganizationBackfillIT extends AbstractIntegrationIT {
   private final String ownedContentId = "content-owned-" + UUID.randomUUID();
   private final String unownedContentId = "content-unowned-" + UUID.randomUUID();
 
+  private static final String[] TABLES = {"rag_ingestion_jobs", "rag_material_sections"};
+
+  /** Recreates the pre-V221 state this migration test describes: rows that carry no organization. */
+  @org.junit.jupiter.api.BeforeEach
+  void allowRowsWithoutOrganization() {
+    for (String table : TABLES) {
+      jdbc.execute("alter table llm." + table + " drop constraint " + table + "_organization_required");
+      jdbc.execute("alter table llm." + table + " disable trigger a_it_register_course");
+    }
+  }
+
   @AfterEach
   void cleanup() {
     jdbc.update("DELETE FROM llm.rag_ingestion_jobs WHERE id IN (?, ?)", ownedJobId, unownedJobId);
     jdbc.update("DELETE FROM llm.rag_material_sections WHERE course_cohort_id IN (?, ?)",
         ownedCourse, unownedCourse);
     jdbc.update("DELETE FROM llm.course_organizations WHERE course_id = ?", ownedCourse);
+    for (String table : TABLES) {
+      jdbc.execute("alter table llm." + table + " add constraint " + table
+          + "_organization_required check (organization_id is not null) not valid");
+      jdbc.execute("alter table llm." + table + " enable trigger a_it_register_course");
+    }
   }
 
   @Test

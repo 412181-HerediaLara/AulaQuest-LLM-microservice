@@ -47,6 +47,20 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
+  void adminRoutesWithoutOrganizationAreHiddenToo() throws ServletException, IOException {
+    var filter = new GatewayIdentityFilter();
+    for (String path : new String[] {"/api/llm/admin/rag/support-policy", "/api/llm/admin/evaluator-models"}) {
+      var response = new MockHttpServletResponse();
+      var chain = new MockFilterChain();
+
+      filter.doFilter(userRequest(path), response, chain);
+
+      assertThat(response.getStatus()).as(path).isEqualTo(404);
+      assertThat(chain.getRequest()).as(path).isNull();
+    }
+  }
+
+  @Test
   void permitsAValidOrganizationAndLeavesPublicRoutesOutsideTheRequirement()
       throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();
@@ -157,18 +171,6 @@ class GatewayIdentityOrganizationContextTest {
         .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
     assertThatThrownBy(() -> organizationScope.bindOrganization(null))
         .isInstanceOf(OrganizationScopeContext.OrganizationScopeUnavailableException.class);
-  }
-
-  @Test
-  void globalAdminRoutesStayPlatformLevelAndDoNotNeedAnOrganization()
-      throws ServletException, IOException {
-    var filter = new GatewayIdentityFilter();
-    var platform = userRequest("/api/llm/admin/consumption");
-    var chain = new MockFilterChain();
-
-    filter.doFilter(platform, new MockHttpServletResponse(), chain);
-
-    assertThat(chain.getRequest()).isSameAs(platform);
   }
 
   @Test

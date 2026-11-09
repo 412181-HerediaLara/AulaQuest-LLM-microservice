@@ -308,6 +308,8 @@ class FlywayUpgradePostgresTest {
           "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
               + " updated_at) values (?, 'authoring', ?, true, now())",
           EXISTING_DATA_ORGANIZATION, deployment);
+      jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+          + " on conflict do nothing", cohort, EXISTING_DATA_ORGANIZATION);
       jdbc.update(
           "insert into llm.course_function_model_config"
               + " (course_cohort_id, function, model_deployment_id)"

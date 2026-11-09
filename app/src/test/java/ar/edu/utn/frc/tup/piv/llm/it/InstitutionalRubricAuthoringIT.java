@@ -43,13 +43,19 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void certifiedCandidate() {
+    certifiedCandidateOf(UUID.fromString("a0000000-0000-4000-8000-000000000001"));
+  }
+
+  /** Cada organización califica con su propio modelo candidato. */
+  private void certifiedCandidateOf(UUID organization) {
     var encrypted = crypto.encrypt("{}");
     UUID credentialId = UUID.randomUUID();
     jdbc.update("insert into llm.provider_credentials (organization_id, id, provider_key, display_name, public_configuration,"
             + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state)"
-            + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
-        credentialId, "institutional-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
-    jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+            + " values (?, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
+        organization, credentialId, "institutional-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
+    jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target"
+        + " and credential_id in (select id from llm.provider_credentials where organization_id = ?)", organization);
     jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
             + " model_version, capabilities, evaluator_state, calibration_target) values (?, ?, 'fake', '1', ?,"
             + " 'provider-managed', cast(? as jsonb), 'CANDIDATE', true)",
@@ -611,6 +617,7 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   @Test
   void eachOrganizationHasItsOwnIdempotencyKeysAndTemplates() throws Exception {
     UUID other = UUID.randomUUID();
+    certifiedCandidateOf(other);
     String sameKey = UUID.randomUUID().toString();
     try {
       var mine = body(confirm(sameKey, manual(unique("Mía"), null, BundleFixtures.bundle(3)))

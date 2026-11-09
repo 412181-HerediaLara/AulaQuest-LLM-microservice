@@ -107,6 +107,44 @@ public abstract class AbstractIntegrationIT {
   }
 
   /**
+   * Desde V221 una fila con curso sin dueño registrado se rechaza. Los ITs escriben filas de
+   * cursos al azar sin pasar por el evento de Cursos: este trigger, solo de test y anterior al
+   * que llena la organización, registra el curso como propio de la organización de test.
+   */
+  @BeforeEach
+  void registerCoursesOnFirstWrite() {
+    if (jdbc.queryForObject("select to_regprocedure('llm.it_register_course()') is not null", Boolean.class)) {
+      return;
+    }
+    jdbc.execute("""
+        CREATE OR REPLACE FUNCTION llm.it_register_course() RETURNS trigger AS $$
+        DECLARE course_text TEXT;
+        BEGIN
+          course_text := to_jsonb(NEW) ->> TG_ARGV[0];
+          IF NEW.organization_id IS NULL AND course_text ~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' THEN
+            INSERT INTO llm.course_organizations (course_id, organization_id)
+            VALUES (course_text::uuid, '%s') ON CONFLICT (course_id) DO NOTHING;
+          END IF;
+          RETURN NEW;
+        END $$ LANGUAGE plpgsql
+        """.formatted(TestOrganization.ID));
+    jdbc.execute("""
+        DO $$
+        DECLARE rec RECORD;
+        BEGIN
+          FOR rec IN
+            SELECT t.tgrelid::regclass AS rel, convert_from(substring(t.tgargs FROM 1 FOR length(t.tgargs) - 1), 'UTF8') AS col
+              FROM pg_trigger t WHERE t.tgname = 'fill_organization_id' AND NOT t.tgisinternal
+          LOOP
+            EXECUTE format('DROP TRIGGER IF EXISTS a_it_register_course ON %s', rec.rel);
+            EXECUTE format('CREATE TRIGGER a_it_register_course BEFORE INSERT ON %s FOR EACH ROW'
+                           ' EXECUTE FUNCTION llm.it_register_course(%L)', rec.rel, rec.col);
+          END LOOP;
+        END $$
+        """);
+  }
+
+  /**
    * Registra el curso como propio de la organización de test, como hace el evento de Cursos.
    * @param courseId curso que el test usa
    */

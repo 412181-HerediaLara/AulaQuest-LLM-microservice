@@ -458,13 +458,13 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
 
   @Test
   void aCallerWithoutOrganizationSeesNothing() throws Exception {
-    mvc.perform(withoutOrganization(asHumanAdmin(get(CREDENTIALS)))).andExpect(status().isForbidden());
-    mvc.perform(withoutOrganization(asHumanAdmin(get(KEY_FUNDS)))).andExpect(status().isForbidden());
+    mvc.perform(withoutOrganization(asHumanAdmin(get(CREDENTIALS)))).andExpect(status().isNotFound());
+    mvc.perform(withoutOrganization(asHumanAdmin(get(KEY_FUNDS)))).andExpect(status().isNotFound());
     // The spend queries require an organization; only these routes reach them and they stop first.
     mvc.perform(withoutOrganization(asHumanAdmin(get("/api/llm/admin/consumption/providers"))))
-        .andExpect(status().isForbidden());
-    mvc.perform(withoutOrganization(asHumanAdmin(request("discover", ownKey)))).andExpect(status().isForbidden());
-    mvc.perform(withoutOrganization(asHumanAdmin(get(EVALUATORS)))).andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
+    mvc.perform(withoutOrganization(asHumanAdmin(request("discover", ownKey)))).andExpect(status().isNotFound());
+    mvc.perform(withoutOrganization(asHumanAdmin(get(EVALUATORS)))).andExpect(status().isNotFound());
   }
 
   @Test
@@ -515,7 +515,7 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   void aGlobalKeyCannotBeCreatedWithoutOrganization() throws Exception {
     String name = "Sin organizacion " + UUID.randomUUID();
     mvc.perform(withoutOrganization(asHumanAdmin(post(CREDENTIALS).content(newKey(name)))))
-        .andExpect(status().isForbidden());
+        .andExpect(status().isNotFound());
 
     assertThat(jdbc.queryForObject("select count(*) from llm.provider_credentials where display_name = ?",
         Integer.class, name)).isZero();

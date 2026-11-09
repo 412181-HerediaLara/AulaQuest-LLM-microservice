@@ -152,7 +152,8 @@ class HistoricalCalibrationReactivationConcurrencyIT extends AbstractIntegration
     try {
       Future<Outcome> reactivateFuture = executor.submit(() -> {
         startBarrier.await();
-        try {
+        try (var ignored = organizationScope.bindOrganization(
+            ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)) {
           ActiveCalibration active = reactivationService.reactivateHistoricalCalibration(
               courseId, historicalRunId, "Reactivación concurrente", teacherActor,
               new RequestContext("req-concurrent", "trace-concurrent"));
