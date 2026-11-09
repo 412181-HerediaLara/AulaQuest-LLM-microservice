@@ -263,7 +263,7 @@ where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DR
     var current = source.get();
     UUID versionId = UUID.randomUUID();
     UUID familyId = ownFamilyFor(current.familyId(), actorId);
-    int version = familyId.equals(current.familyId()) ? reserveNextVersion(familyId) : 1;
+    int version = reserveNextVersion(familyId);
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, name, based_on_version_id,"
             + " created_by_user_id) values (?, ?, ?, ?, ?, ?)",
@@ -286,22 +286,33 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
 
   /**
    * La familia donde sigue una plantilla: la misma si es de la organización;
-   *     si es de catálogo (sin organización y de solo lectura, M5), una
-   *     familia nueva de la organización.
+   *     si es de catálogo (M5), la que la organización ya derivó de ella
+   *     (de su mismo nombre) o una nueva. Quien llama reserva el número.
    * @param familyId familia de la plantilla base
    * @param actorId usuario que edita
    * @return la familia donde se crea la versión
    */
-  private UUID ownFamilyFor(UUID familyId, UUID actorId) {
+  public UUID ownFamilyFor(UUID familyId, UUID actorId) {
     UUID owner = jdbc.queryForObject("select organization_id from llm.rubric_families where id = ?",
         UUID.class, familyId);
     if (owner != null) {
       return familyId;
     }
+    UUID organization = organizations.organizationForWrite();
+    String name = jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, familyId);
+    // Dos pedidos simultáneos sobre el mismo catálogo no crean dos familias.
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "rubric-family-from-catalog:" + organization + ":" + name);
+    List<UUID> derived = jdbc.queryForList(
+        "select id from llm.rubric_families where scope = 'PLATFORM' and course_id is null"
+            + " and deleted_at is null and organization_id = ? and name = ? order by id limit 1",
+        UUID.class, organization, name);
+    if (!derived.isEmpty()) {
+      return derived.get(0);
+    }
     UUID own = UUID.randomUUID();
     jdbc.update("insert into llm.rubric_families (id, scope, name, next_version, created_by_user_id,"
-        + " organization_id) select ?, 'PLATFORM', name, 2, ?, ? from llm.rubric_families where id = ?",
-        own, actorId, organizations.organizationForWrite(), familyId);
+        + " organization_id) values (?, 'PLATFORM', ?, 1, ?, ?)", own, name, actorId, organization);
     return own;
   }
 

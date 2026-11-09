@@ -309,7 +309,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     String hash = (skill.contentHash() != null && !skill.contentHash().isBlank())
         ? skill.contentHash()
         : computeSha256(skill.systemInstruction());
-    jdbc.update(
+    int saved = jdbc.update(
         """
         insert into llm.evaluator_skills (
           skill_key, name, description, tool_type, system_instruction, enabled_by_default,
@@ -351,6 +351,10 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         skill.clonedFromVersion(),
         skill.isAuditFlagged(),
         organizations.organizationForWrite());
+    if (saved == 0) {
+      // La clave es de otra organización o del catálogo: no se pisa.
+      throw new CodedException(CatalogCodes.CONFLICT, "La clave de skill ya existe");
+    }
   }
 
   private boolean keyInUseAnywhere(String skillKey) {

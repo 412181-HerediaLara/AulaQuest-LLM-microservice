@@ -86,6 +86,28 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void editingTheCatalogTemplateTwiceKeepsOneFamilyOfTheOrganization() throws Exception {
+    UUID first = nextVersionOfTheCatalog();
+    UUID second = nextVersionOfTheCatalog();
+
+    var families = jdbc.queryForList("select distinct v.family_id from llm.rubric_version_v2 v where v.id in (?, ?)",
+        UUID.class, first, second);
+    assertThat(families).as("las dos versiones siguen en la misma familia").hasSize(1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.rubric_families f where f.scope = 'PLATFORM'"
+        + " and f.deleted_at is null and f.organization_id = ? and f.name = (select name from"
+        + " llm.rubric_families where id = ?)", Integer.class, TestOrganization.ID, CATALOG_FAMILY))
+        .as("una sola familia propia derivada del catálogo").isEqualTo(1);
+    assertThat(jdbc.queryForObject("select count(distinct version_no) from llm.rubric_version_v2 where id in (?, ?)",
+        Integer.class, first, second)).as("números de versión distintos").isEqualTo(2);
+  }
+
+  private UUID nextVersionOfTheCatalog() throws Exception {
+    var created = call(asHumanAdmin(post("/api/llm/admin/rubric-templates/" + CATALOG_TEMPLATE + "/next-version")));
+    assertThat(created.getStatus()).as(created.getContentAsString()).isEqualTo(201);
+    return UUID.fromString(json.readTree(created.getContentAsString()).path("id").asText());
+  }
+
+  @Test
   void anotherOrganizationsGoldenSetIsNotListedAndAnswersLikeAMissingOne() throws Exception {
     var list = call(asHumanAdmin(get("/api/llm/admin/golden-sets")));
     assertThat(list.getStatus()).isEqualTo(200);

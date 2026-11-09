@@ -40,6 +40,8 @@ class EvaluatorSkillRepositoryTest {
     jdbc = mock(JdbcTemplate.class);
     repository = new EvaluatorSkillRepository(jdbc,
         new SkillMarkdownSanitizer(SkillMarkdownSanitizer.defaultPolicy(4096)), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
+    // Un guardado que afecta una fila: la skill quedó escrita.
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
   }
 
   @Test
@@ -348,6 +350,14 @@ class EvaluatorSkillRepositoryTest {
 
     var emptyTag = repository.listCatalog(userId, "  ");
     assertThat(emptyTag).containsExactly(s1);
+  }
+
+  @Test
+  void saveSkill_failsInsteadOfPretendingWhenTheKeyBelongsToAnotherOrganizationOrTheCatalog() {
+    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
+    EvaluatorSkill taken = new EvaluatorSkill("taken", "N", "D", "T", "I", true);
+
+    assertThatThrownBy(() -> repository.saveSkill(taken)).isInstanceOf(CodedException.class);
   }
 
   @Test

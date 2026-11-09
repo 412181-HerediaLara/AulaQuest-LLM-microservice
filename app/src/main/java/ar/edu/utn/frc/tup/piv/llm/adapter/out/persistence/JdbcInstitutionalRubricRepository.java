@@ -64,21 +64,10 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
     if (family.isEmpty()) {
       return Optional.empty();
     }
-    UUID base = family.get(0);
-    String name = jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, base);
-    UUID owner = jdbc.queryForObject("select organization_id from llm.rubric_families where id = ?",
-        UUID.class, base);
-    if (owner == null) {
-      // Catálogo (M5): de solo lectura; la versión nueva nace en una familia
-      // de la organización.
-      UUID familyId = UUID.randomUUID();
-      jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id,"
-          + " organization_id) values (?, 'PLATFORM', null, ?, 2, ?, ?)", familyId, name, actorId,
-          organizations.organizationForWrite());
-      return Optional.of(publish(familyId, 1,
-          new Content(name, content.userPrompt(), content.dimensions()), new Lineage(baseVersionId, actorId)));
-    }
-    UUID familyId = base;
+    // Catálogo (M5): de solo lectura; la versión nueva sigue en la familia que
+    // la organización ya derivó de él, o en una nueva la primera vez.
+    UUID familyId = rubrics.ownFamilyFor(family.get(0), actorId);
+    String name = jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, familyId);
     int next = rubrics.reserveNextVersion(familyId);
     return Optional.of(publish(familyId, next,
         new Content(name, content.userPrompt(), content.dimensions()), new Lineage(baseVersionId, actorId)));

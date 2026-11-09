@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalAdoptionPort;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,15 +33,17 @@ public class JdbcInstitutionalAdoptionRepository implements InstitutionalAdoptio
   /** {@inheritDoc} */
   @Override
   public void save(UUID courseId, Decision decision) {
+    // La organización sale del registro del curso: un curso sin dueño conocido
+    // no decide, y lo dice con el 404 de siempre en vez de romper la restricción.
+    UUID organization = jdbc.queryForList(
+        "select organization_id from llm.course_organizations where course_id = ?", UUID.class, courseId)
+        .stream().findFirst().orElseThrow(() -> new ResourceNotFoundException("El curso no existe"));
     jdbc.update("insert into llm.course_institutional_adoption (course_id, rubric_version_id, decision,"
-        + " decided_by_user_id, curso_cohorte_id, organization_id) values (?, ?, ?, ?, ?,"
-        // La organización sale del registro del curso: un curso sin dueño
-        // conocido no decide.
-        + " (select o.organization_id from llm.course_organizations o where o.course_id = ?))"
+        + " decided_by_user_id, curso_cohorte_id, organization_id) values (?, ?, ?, ?, ?, ?)"
         + " on conflict (course_id, rubric_version_id)"
         + " do update set decision = excluded.decision, decided_by_user_id = excluded.decided_by_user_id,"
         + " decided_at = now()",
         courseId, decision.rubricVersionId(), decision.accepted() ? ACCEPTED : "REJECTED", decision.decidedBy(),
-        courseId, courseId);
+        courseId, organization);
   }
 }
