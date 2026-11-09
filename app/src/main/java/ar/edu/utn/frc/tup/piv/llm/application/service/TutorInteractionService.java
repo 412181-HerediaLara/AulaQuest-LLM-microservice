@@ -58,6 +58,7 @@ import org.springframework.stereotype.Service;
  * clasificador de intención (aviso fijo si no es legítimo) → prompt con
  * histórico reciente → modelo → guardarraíl de salida (oculta el código en
  * todos los niveles de `riskLevel`) → persiste ambos mensajes → auditoría. */
+@SuppressWarnings("PMD.CommentSize")
 @Service
 public class TutorInteractionService {
   /** Logger para las fallas de modelo/proveedor degradadas a "unavailable"

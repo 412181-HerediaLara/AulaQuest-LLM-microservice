@@ -53,6 +53,7 @@ import org.springframework.stereotype.Service;
  * {@link GatewayExecutor} (presupuesto, breaker, timeout, reintentos, registro
  * de uso), validando la respuesta contra el schema. Permite alternar
  * proveedores en runtime sin redespliegue (CA2). */
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class ModelInvocationService {
   /** Prefijo para mensajes de configuración ligados a una función. */

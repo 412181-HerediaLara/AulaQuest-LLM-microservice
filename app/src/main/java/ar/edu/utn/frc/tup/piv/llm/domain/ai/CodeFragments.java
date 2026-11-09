@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
 
 /** Fingerprints of the code blocks an answer hands to the student. Only fingerprints are kept by default:
  * the platform can tell later whether the student pasted a returned block without storing the block. */
+@SuppressWarnings("PMD.CommentSize")
 public final class CodeFragments {
   /** Prefix of every fingerprint. */
   public static final String PREFIX = "sha256:";

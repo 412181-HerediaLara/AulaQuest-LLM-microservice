@@ -27,9 +27,12 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * with the {@code llm.assistant.step} scope, reaches it; the organization comes from the gateway like every
  * other route. JSON by default; with {@code Accept: text/event-stream} the same step is delivered as events
  * {@code text_delta}, {@code tool_call}, {@code usage} and {@code end}. {@code DELETE /{step_id}} cancels it. */
+@SuppressWarnings("PMD.CommentSize")
 @RestController
 @RequestMapping("${app.api.private-path}/assistant/steps")
 public class AssistantStepController {
+  /** JSON key of the step id. */
+  static final String STEP_ID = "step_id";
   /** Scope of the caller. */
   static final String SCOPE = "llm.assistant.step";
   /** Time the event stream may stay open, in milliseconds. */
@@ -105,29 +108,29 @@ public class AssistantStepController {
    * @return 204 when a running step was signalled, 404 otherwise */
   @PreAuthorize("hasRole('MS') and hasAuthority('" + SCOPE + "')")
   @DeleteMapping("/{step_id}")
-  public ResponseEntity<Void> cancel(@PathVariable("step_id") String stepId) {
+  public ResponseEntity<Void> cancel(@PathVariable(STEP_ID) String stepId) {
     GatewayIdentitySupport.requireServiceOnly(trustedService, SCOPE);
     return ResponseEntity.status(service.cancel(stepId) ? HttpStatus.NO_CONTENT : HttpStatus.NOT_FOUND).build();
   }
 
   private void run(AssistantStepService.Command command, ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity actor,
       SseEmitter emitter) {
+    var live = new LiveEvents(emitter);
     try {
-      var result = service.step(command, actor, id -> send(emitter, "step", java.util.Map.of("step_id", id)));
+      var result = service.stream(command, actor, live);
       String id = result.stepId();
-      String content = result.content();
-      for (int from = 0; from < content.length(); from += DELTA_CHARS) {
-        send(emitter, "text_delta", java.util.Map.of("step_id", id,
-            "text", content.substring(from, Math.min(content.length(), from + DELTA_CHARS))));
+      if (!live.textSent) {
+        sendText(emitter, id, result.content());
       }
-      for (var call : result.toolCalls()) {
-        send(emitter, "tool_call", java.util.Map.of("step_id", id, "tool_call", AssistantStepDtos.Call.of(call),
-            "allowed", true));
+      if (!live.toolSent) {
+        for (var call : result.toolCalls()) {
+          sendToolCall(emitter, id, call);
+        }
       }
       var usage = result.usage();
-      send(emitter, "usage", java.util.Map.of("step_id", id, "prompt_tokens", usage.promptTokens(),
+      send(emitter, "usage", java.util.Map.of(STEP_ID, id, "prompt_tokens", usage.promptTokens(),
           "completion_tokens", usage.completionTokens()));
-      send(emitter, "end", java.util.Map.of("step_id", id, "finish_reason", result.finishReason(),
+      send(emitter, "end", java.util.Map.of(STEP_ID, id, "finish_reason", result.finishReason(),
           "code_fragments", result.codeFragments().stream().map(AssistantStepDtos.Fragment::of).toList()));
       emitter.complete();
     } catch (RuntimeException failure) {
@@ -136,10 +139,57 @@ public class AssistantStepController {
     }
   }
 
+  /** Forwards what the step releases while it runs. */
+  private static final class LiveEvents implements AssistantStepService.Events {
+    /** emitter. */
+    private final SseEmitter emitter;
+    /** step id. */
+    private String stepId;
+    /** text sent. */
+    private boolean textSent;
+    /** tool sent. */
+    private boolean toolSent;
+
+    LiveEvents(SseEmitter emitterParam) {
+      this.emitter = emitterParam;
+    }
+
+    @Override
+    public void started(String id) {
+      this.stepId = id;
+      send(emitter, "step", java.util.Map.of(STEP_ID, id));
+    }
+
+    @Override
+    public void textDelta(String text) {
+      textSent = true;
+      send(emitter, "text_delta", java.util.Map.of(STEP_ID, stepId, "text", text));
+    }
+
+    @Override
+    public void toolCall(ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall call) {
+      toolSent = true;
+      sendToolCall(emitter, stepId, call);
+    }
+  }
+
+  private static void sendText(SseEmitter emitter, String id, String content) {
+    for (int from = 0; from < content.length(); from += DELTA_CHARS) {
+      send(emitter, "text_delta", java.util.Map.of(STEP_ID, id,
+          "text", content.substring(from, Math.min(content.length(), from + DELTA_CHARS))));
+    }
+  }
+
+  private static void sendToolCall(SseEmitter emitter, String id,
+      ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall call) {
+    send(emitter, "tool_call", java.util.Map.of(STEP_ID, id, "tool_call", AssistantStepDtos.Call.of(call),
+        "allowed", true));
+  }
+
   private static void send(SseEmitter emitter, String event, Object data) {
     try {
       emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
-    } catch (IOException | IllegalStateException closed) {
+    } catch (IOException | IllegalStateException ignored) {
       // The client went away: the step still finishes and is recorded; nothing else to deliver.
     }
   }

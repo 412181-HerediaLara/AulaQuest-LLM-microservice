@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantStreaming;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -25,6 +26,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.SecretRedactor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -49,6 +52,7 @@ import org.springframework.stereotype.Service;
  * budget, the TUTOR model chain (breakers, fallback, ledger, {@code ai_call_log}) under the {@code assistant}
  * domain, and the output filter of the level. Student code reaches the provider in ASSISTED and AGENT; the
  * registry keeps hashes and sizes only (see the ADR on assistant data). */
+@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class AssistantStepService {
   /** log. */
@@ -195,6 +199,34 @@ public class AssistantStepService {
    * @param onStarted receives the public step id before the model is called
    * @return the answer */
   public Result step(Command command, CallerIdentity actor, java.util.function.Consumer<String> onStarted) {
+    return execute(command, actor, onStarted, null);
+  }
+
+  /** Receives a streamed step while it runs. Everything it gets has already passed the output filter. */
+  public interface Events {
+    /** @param stepId public id of the step, before the model is called */
+    void started(String stepId);
+
+    /** @param text next piece of filtered text */
+    void textDelta(String text);
+
+    /** @param call a complete tool call the caller may run */
+    void toolCall(ToolCall call);
+  }
+
+  /** Runs one step and streams it from the provider: prose goes out line by line, a fenced code block only
+   * after it closed and passed the filter, tool calls as they complete. The returned result holds the final
+   * answer (with usage); when nothing was streamed live (refusal, replay) the caller sends the content itself.
+   * @param command request
+   * @param actor authenticated caller
+   * @param events receives what is released while the step runs
+   * @return the final answer */
+  public Result stream(Command command, CallerIdentity actor, Events events) {
+    return execute(command, actor, events::started, events);
+  }
+
+  private Result execute(Command command, CallerIdentity actor, java.util.function.Consumer<String> onStarted,
+      Events live) {
     validate(command);
     String fingerprint = fingerprint(command);
     var replay = idempotency.replay(OPERATION, actor, command.idempotencyKey(), fingerprint);
@@ -203,7 +235,7 @@ public class AssistantStepService {
     }
     UUID stepUuid = UUID.randomUUID();
     try {
-      Result result = run(command, actor, stepUuid, fingerprint, onStarted);
+      Result result = run(command, actor, stepUuid, fingerprint, onStarted, live);
       idempotency.complete(OPERATION, actor, command.idempotencyKey(), stepUuid, mapper.valueToTree(result));
       return result;
     } catch (RuntimeException failure) {
@@ -244,7 +276,7 @@ public class AssistantStepService {
   }
 
   private Result run(Command command, CallerIdentity actor, UUID stepUuid, String fingerprint,
-      java.util.function.Consumer<String> onStarted) {
+      java.util.function.Consumer<String> onStarted, Events live) {
     String stepId = publicId(stepUuid);
     var context = command.context();
     boolean startsNewTurn = lastRole(command.messages()) != ChatMessage.Role.TOOL;
@@ -262,14 +294,22 @@ public class AssistantStepService {
       registry.stepStarted(turn, new AssistantRegistryPort.StepStart(stepUuid, command.idempotencyKey(),
           fingerprint, size(command)));
       onStarted.accept(stepId);
-      return answer(command, actor, stepUuid, stepId, lastUser);
+      return answer(command, actor, new Step(stepUuid, stepId, live), lastUser);
     } catch (RuntimeException failure) {
       registry.release(context.studentId(), command.assistance(), day);
       throw failure;
     }
   }
 
-  private Result answer(Command command, CallerIdentity actor, UUID stepUuid, String stepId, String lastUser) {
+  /** The step being answered and, when it streams, who receives the events.
+   * @param uuid internal id
+   * @param publicId id the client sees
+   * @param live receiver of the streamed events, or {@code null} */
+  private record Step(UUID uuid, String publicId, Events live) { }
+
+  private Result answer(Command command, CallerIdentity actor, Step step, String lastUser) {
+    UUID stepUuid = step.uuid();
+    String stepId = step.publicId();
     long started = System.nanoTime();
     var classification = classify(lastUser);
     String label = IntentLabels.of(classification, lastUser);
@@ -280,15 +320,29 @@ public class AssistantStepService {
     }
     var prompt = prompts.assistant(command.assistance());
     var conversation = conversation(command, prompt.system());
+    var control = new StreamControl();
+    AssistantStreamGuard streamGuard = null;
+    if (step.live() != null) {
+      streamGuard = new AssistantStreamGuard(new AssistanceGuard(settings.maxBlockLines()), new AssistanceGuard.Review(
+          command.assistance(), 1, command.expectedSolution(), "medium", lastUser, command.responseLanguage()),
+          step.live()::textDelta);
+      conversation = conversation.withStreaming(streaming(command, step.live(), streamGuard, control));
+    }
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, command.context().courseId(),
         command.context().studentId());
     UUID organization = organizations.organizationId().orElse(null);
-    inFlight.register(stepUuid, organization, command.context().studentId());
+    inFlight.register(stepUuid, organization, command.context().studentId(), step.live() == null ? null : control);
+    final var sent = conversation;
     try {
       ModelInvocationResult model = AiCallScope.with(attribution,
-          () -> invoke(command, actor, attribution, conversation));
+          () -> invoke(command, actor, attribution, sent));
+      if (streamGuard != null) {
+        streamGuard.finish();
+      }
       boolean cancelled = inFlight.isCancelled(stepUuid);
-      Result result = cancelled ? cancelledResult(stepId, label) : build(command, stepId, label, model, started);
+      String streamed = streamGuard == null ? null : streamGuard.emitted();
+      Result result = cancelled
+          ? cancelledResult(stepId, label) : build(command, stepId, label, model, started, streamed);
       end(stepUuid, cancelled ? "CANCELLED" : "COMPLETED", result, prompt.version(), started);
       return result;
     } catch (RuntimeException failure) {
@@ -316,10 +370,38 @@ public class AssistantStepService {
         () -> models.invokeAssistant(conversation, settings.stepTimeout(), settings.maxOutputTokens(), actor));
   }
 
-  private Result build(Command command, String stepId, String label, ModelInvocationResult model, long started) {
-    String text = model.text() == null ? "" : model.text();
+  private AssistantStreaming streaming(Command command, Events live, AssistantStreamGuard guard,
+      StreamControl control) {
+    Set<String> declared = command.tools().stream().map(ToolDefinition::name).collect(Collectors.toSet());
+    int[] sentCalls = {0};
+    var listener = new ProviderStreamListener() {
+      @Override
+      public void onTextDelta(String delta) {
+        guard.accept(delta);
+      }
+
+      @Override
+      public void onToolCall(ToolCall call) {
+        if (command.assistance().allowsTools() && declared.contains(call.name())
+            && sentCalls[0] < settings.maxToolCalls()) {
+          sentCalls[0]++;
+          live.toolCall(call);
+        }
+      }
+    };
+    Runnable attempt = () -> {
+      if (guard.hasEmitted() || sentCalls[0] > 0) {
+        throw new IllegalStateException("The stream already sent data: no second attempt");
+      }
+    };
+    return new AssistantStreaming(listener, control, attempt);
+  }
+
+  private Result build(Command command, String stepId, String label, ModelInvocationResult model, long started,
+      String streamed) {
+    String text = streamed != null ? streamed : model.text() == null ? "" : model.text();
     String content = text;
-    if (!text.isBlank()) {
+    if (streamed == null && !text.isBlank()) {
       var verdict = new AssistanceGuard(settings.maxBlockLines()).review(new AssistanceGuard.Review(
           command.assistance(), 1, command.expectedSolution(), "medium", lastUserText(command.messages()),
           command.responseLanguage()), text);

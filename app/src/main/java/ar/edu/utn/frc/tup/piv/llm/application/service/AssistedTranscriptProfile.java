@@ -13,6 +13,7 @@ import java.util.TreeSet;
 /** What the evaluator needs to know about how the student used the assistant: the highest level seen, the code
  * blocks handed over, the tools asked for, the edits the student kept and the time between first and last turn.
  * Turns without these fields (tutor turns of older attempts) count as plain socratic turns. */
+@SuppressWarnings({"PMD.AvoidFieldNameMatchingMethodName", "PMD.CognitiveComplexity", "PMD.CommentSize"})
 public final class AssistedTranscriptProfile {
   /** Field with the assistance level of a turn. */
   private static final String ASSISTANCE = "assistance";

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 
+@SuppressWarnings("PMD.UnusedAssignment")
 public record ModelInvocationResult(
     String text, String provider, String model, Integer inputTokens, Integer outputTokens,
     UUID deploymentId, String profileHash, UUID profileSnapshotId,

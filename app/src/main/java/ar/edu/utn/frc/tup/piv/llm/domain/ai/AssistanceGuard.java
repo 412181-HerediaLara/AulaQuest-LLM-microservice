@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 /** Output filter that depends on the assistance level. It wraps {@link OutputAntiLeakGuard}:
  * the expected solution is checked at every level, and what the level does not allow is
  * left to the base guard. Without allowed blocks it behaves exactly like the base guard. */
+@SuppressWarnings({"PMD.AvoidFieldNameMatchingMethodName", "PMD.CommentSize"})
 public final class AssistanceGuard {
   /** Default cap on the lines of one code block returned in ASSISTED and AGENT. */
   public static final int DEFAULT_MAX_BLOCK_LINES = 30;

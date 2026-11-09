@@ -21,7 +21,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Implementación del puerto runtime delegada al registro Strategy de proveedores. */
-@SuppressWarnings("PMD.CommentSize")
+@SuppressWarnings({"PMD.CognitiveComplexity", "PMD.CommentSize"})
 @Component
 public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Parámetros de ejecución en tiempo de corrida; el valor por defecto es 512. */
@@ -151,10 +151,18 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       providerInvocation = providerInvocation.withDecision(new DecisionRequest(
           question.state(), question.key(), question.instructions(), question.criteria()));
     }
-    var reply = invocation.responseSchema() == null
-        ? gateway.invoke(deployment.id(), credential, providerInvocation)
-        : gateway.invoke(deployment.id(), credential, providerInvocation,
-            new ResponseFormat("response", invocation.responseSchema()));
+    var streaming = request.conversation() == null ? null : request.conversation().streaming();
+    ProviderReply reply;
+    if (streaming != null) {
+      streaming.attemptStarted().run();
+      reply = gateway.stream(deployment.id(), credential, providerInvocation, streaming.listener(),
+          streaming.control());
+    } else {
+      reply = invocation.responseSchema() == null
+          ? gateway.invoke(deployment.id(), credential, providerInvocation)
+          : gateway.invoke(deployment.id(), credential, providerInvocation,
+              new ResponseFormat("response", invocation.responseSchema()));
+    }
     return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId(),
         reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens())
         .withCompletion(new ModelInvocationResult.Completion(

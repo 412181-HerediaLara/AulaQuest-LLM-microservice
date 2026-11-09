@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * the assistant share it, so unifying them later is a change of caller, not of prompts.
  * Level N1 (socratic, rung 1 or no rung) keeps the existing {@code system-v1/v2} files untouched,
  * so a request without {@code assistance} behaves exactly as before. */
+@SuppressWarnings({"PMD.AtLeastOneConstructor", "PMD.CommentSize"})
 public final class AssistancePromptCatalog {
   /** Version tag of the hint-ladder prompt, followed by the rung. */
   static final String LADDER_VERSION = "n2-s";

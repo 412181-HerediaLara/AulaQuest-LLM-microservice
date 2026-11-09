@@ -4,6 +4,7 @@ import java.util.regex.Pattern;
 
 /** Decides whether a code block is a skeleton with gaps: structure and signatures are
  * fine, but every statement has to be a hole the student fills in. */
+@SuppressWarnings("PMD.CommentSize")
 final class SkeletonCode {
   /** Marks a hole the student has to fill. */
   private static final Pattern GAP =
@@ -39,9 +40,7 @@ final class SkeletonCode {
   }
 
   private static boolean isStructure(String line) {
-    if (STRUCTURE_END.matcher(line).find()) {
-      return true;
-    }
-    return DECLARATION.matcher(line).find() && !line.stripTrailing().endsWith(TERMINATOR);
+    return STRUCTURE_END.matcher(line).find()
+        || DECLARATION.matcher(line).find() && !line.stripTrailing().endsWith(TERMINATOR);
   }
 }

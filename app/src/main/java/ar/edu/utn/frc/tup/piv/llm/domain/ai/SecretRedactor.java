@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 import java.util.regex.Pattern;
 
 /** Removes credentials from the workspace context before it is sent to a provider. */
+@SuppressWarnings("PMD.CommentSize")
 public final class SecretRedactor {
   /** Marker that replaces a removed secret. */
   public static final String MARKER = "[redacted]";

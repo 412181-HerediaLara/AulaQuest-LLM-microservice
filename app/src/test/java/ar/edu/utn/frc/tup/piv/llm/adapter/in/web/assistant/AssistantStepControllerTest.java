@@ -25,7 +25,6 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Consumer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -54,8 +53,11 @@ class AssistantStepControllerTest {
         List.of(new ToolCall("call_1", "apply_patch", "{\"path\":\"a\"}")), "asks_how_to", "tool_calls",
         new AssistantStepService.Usage(812, 96, 4210L, "anthropic", "claude"));
     when(service.step(any(), any())).thenReturn(result);
-    when(service.step(any(), any(), any())).thenAnswer(call -> {
-      call.<Consumer<String>>getArgument(2).accept(result.stepId());
+    when(service.stream(any(), any(), any())).thenAnswer(call -> {
+      AssistantStepService.Events events = call.getArgument(2);
+      events.started(result.stepId());
+      events.textDelta("Usá entrySet().");
+      events.toolCall(result.toolCalls().get(0));
       return result;
     });
     var controller = new AssistantStepController(service, organizations, TRUSTED);

@@ -6,6 +6,7 @@ import java.util.Locale;
 
 /** Maps what the classifier decided, and the words of the message, to the intent label of the contract:
  * asks_solution, asks_how_to, asks_explanation, asks_debug, off_topic or other. */
+@SuppressWarnings("PMD.CommentSize")
 final class IntentLabels {
   /** asks solution. */
   static final String ASKS_SOLUTION = "asks_solution";

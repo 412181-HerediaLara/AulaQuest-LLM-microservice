@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** El prompt del evaluador armado desde una rubrica y el parseo de su respuesta. */
+@SuppressWarnings("PMD.CommentSize")
 public final class EvaluatorPrompt {
   /** Capacidad inicial. */
   private static final int PROMPT_INITIAL_CAPACITY = 700;

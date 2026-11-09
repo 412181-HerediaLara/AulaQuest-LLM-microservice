@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * `CORRECCIONES-SUGERIDAS.md` ítem 14 señalaba: EP-05 no tenía controller.
  * La variante SSE (`/interactions/stream`) no está implementada: hasta
  * entonces el contrato ejecutable es solo este endpoint síncrono. */
+@SuppressWarnings("PMD.CommentSize")
 @RestController
 @RequestMapping("${app.api.private-path}/tutor")
 public class TutorInteractionController {

@@ -7,6 +7,7 @@ import java.time.Duration;
 // instrucciones de sistema, prompt de usuario (siempre dato), tiempo máximo,
 // modelo asignado, retries internos del provider y pregunta de decisión
 // tipada (null salvo Jev en MODERATOR).
+@SuppressWarnings("PMD.CommentSize")
 public record ModelInvocationRequest(
     ModelFunction function,
     String systemPrompt,

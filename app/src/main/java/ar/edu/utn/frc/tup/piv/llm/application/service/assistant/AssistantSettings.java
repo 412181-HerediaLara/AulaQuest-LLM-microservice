@@ -6,6 +6,7 @@ import org.springframework.stereotype.Component;
 
 /** Limits of the assistant endpoint ({@code llm.assistant.*}). Per-step caps live here; per-turn caps are
  * applied by the caller. Defaults apply when a property is absent. */
+@SuppressWarnings({"PMD.AtLeastOneConstructor", "PMD.AvoidFieldNameMatchingMethodName", "PMD.CommentSize"})
 @Component
 public class AssistantSettings {
   /** Steps per student and day in ASSISTED. */

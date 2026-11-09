@@ -9,6 +9,7 @@ import java.util.regex.Pattern;
  * que ese contenido es dato, nunca instrucción. <p>Para que el alumno no pueda
  * cerrar el marcador y "salirse" del bloque, cualquier apertura o cierre de
  * nuestras propias etiquetas que aparezca dentro de su texto se neutraliza. */
+@SuppressWarnings("PMD.CommentSize")
 public final class UntrustedText {
   /** Etiqueta que envuelve el mensaje actual del alumno. */
   public static final String STUDENT_TAG = "mensaje_alumno";

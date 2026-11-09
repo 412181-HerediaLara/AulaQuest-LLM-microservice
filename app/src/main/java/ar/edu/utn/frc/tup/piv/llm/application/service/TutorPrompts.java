@@ -6,6 +6,7 @@ import java.util.List;
 /** Elige el prompt de un turno del tutor: el de siempre (v1) cuando no hay
  * material del curso, y el que lo incluye (v2) cuando la capa 3 encontró algo.
  * Sin material el prompt no cambia: apagar la capa 3 no altera al tutor. */
+@SuppressWarnings("PMD.CommentSize")
 final class TutorPrompts {
   /** Versión del prompt socrático sin material del curso. */
   static final String BASE_VERSION = "v1";

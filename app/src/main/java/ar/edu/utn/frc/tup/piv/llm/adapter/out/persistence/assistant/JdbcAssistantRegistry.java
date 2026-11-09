@@ -12,6 +12,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 /** JDBC registry of assistant quotas, turns, steps and tool calls, scoped to the caller's organization. */
+@SuppressWarnings("PMD.CommentSize")
 @Repository
 public class JdbcAssistantRegistry implements AssistantRegistryPort {
   /** How long a turn stays open for follow-up steps (tool results), in minutes. */

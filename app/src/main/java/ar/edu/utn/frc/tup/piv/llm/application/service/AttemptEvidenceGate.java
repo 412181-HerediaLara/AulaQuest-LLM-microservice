@@ -13,6 +13,7 @@ import org.slf4j.LoggerFactory;
  * resuelto una sola vez, con nota o sin ella: un aviso repetido no publica
  * nada de nuevo. Sin evidencia (chat vacío o solo preguntas sin ayuda) lo
  * cierra con `SCORE_NOT_EVALUATED`, sin llamar al modelo. */
+@SuppressWarnings("PMD.CommentSize")
 final class AttemptEvidenceGate {
   /** Logger de los cierres sin nota. */
   private static final Logger LOG = LoggerFactory.getLogger(AttemptEvidenceGate.class);

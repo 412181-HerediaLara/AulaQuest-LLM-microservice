@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** Wire shapes of {@code /assistant/steps}. Every key is snake_case. */
+@SuppressWarnings({"PMD.CommentSize", "PMD.MissingStaticMethodInNonInstantiatableClass"})
 final class AssistantStepDtos {
   private AssistantStepDtos() { }
 

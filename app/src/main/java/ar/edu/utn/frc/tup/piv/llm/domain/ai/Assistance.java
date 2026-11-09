@@ -4,6 +4,7 @@ import java.util.Optional;
 
 /** Level of AI assistance a request is served at, frozen by the caller per attempt.
  * Order of strictness: {@link #SOCRATIC_TUTOR} &lt; {@link #ASSISTED} &lt; {@link #AGENT}. */
+@SuppressWarnings("PMD.CommentSize")
 public enum Assistance {
   /** Socratic tutor: guides with questions, never hands over code. */
   SOCRATIC_TUTOR,

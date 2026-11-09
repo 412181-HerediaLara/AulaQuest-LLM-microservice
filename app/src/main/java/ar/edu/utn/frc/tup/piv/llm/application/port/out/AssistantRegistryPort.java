@@ -7,6 +7,7 @@ import java.util.UUID;
 
 /** Persistence of the assistant: the daily quota per student and level, and the registry of turns, steps and
  * tool calls. The registry holds hashes and sizes, never the text of a prompt, an answer or a tool argument. */
+@SuppressWarnings("PMD.CommentSize")
 public interface AssistantRegistryPort {
   /** Who a turn belongs to.
    * @param attemptId attempt of the student
