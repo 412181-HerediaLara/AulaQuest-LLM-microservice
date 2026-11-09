@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.58.0
+  version: 4.59.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.59.0 (aditivo)
+
+    `GET /courses/{courseId}/calibration-models` lista ahora, en este orden y sin repetidos, el modelo asignado al curso como evaluador (activo o pendiente de calibración, aunque no sea candidato global), el evaluador en uso de la plataforma y los candidatos. Cada ítem trae `source` (`COURSE_ASSIGNED`, `PLATFORM_ACTIVE` o `CANDIDATE`); si un id aparece en más de un origen queda el de mayor prioridad. `candidate_slot` es null cuando el modelo no es candidato. `default_deployment_id` no cambia. El `deployment_id` de `POST /courses/{courseId}/calibrations`, de `rubric-authoring/confirmations` y de `rubric-packs/{versionId}/golden-set-confirmations` acepta cualquier id de ese listado; un id ajeno sigue dando 422 `VALIDATION_INVALID_VALUE`. Nuevo `GET /admin/institutional-calibration/runs/{runId}/metrics`, con el esquema de las métricas de un curso (`case_id`, `dimension`, `human_score`, `model_score`, `absolute_error`, `threshold`) y los mismos permisos que el detalle de la corrida; 404 si no existe o no es institucional. Sin migración.
 
     ## Cambios de la 4.58.0 (aditivo)
 
@@ -2102,6 +2106,13 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: runId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Corrida institucional y errores por dimensión, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalRunDetail'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /admin/institutional-calibration/runs/{runId}/metrics:
+    get:
+      summary: Read the case-by-case metrics of an institutional calibration run
+      operationId: readInstitutionalCalibrationMetrics
+      security: [{gatewayUser: []}]
+      parameters: [{name: runId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Metrics per case and dimension, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationMetricsResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/providers:
     get:
       summary: List installed LLM providers
@@ -7824,7 +7835,7 @@ components:
     GoldenSetConfirmation: {type: object, required: [golden_set_version_id, calibration_run_id, state, links], properties: {golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     CourseGoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una rúbrica publicada del curso. AI_ASSISTED y EXTERNAL_AI llevan los casos de golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración'}}}
     CalibrationModelPage: {type: object, required: [default_deployment_id, items], description: 'Modelos con los que el docente puede lanzar la calibración de su curso', properties: {default_deployment_id: {type: [string, 'null'], format: uuid, description: 'Modelo que rige si no se elige uno: el evaluador del curso; si no tiene, el objetivo global de calibración; si no hay, null'}, items: {type: array, description: 'Candidatos no archivados, en orden de slot', items: {$ref: '#/components/schemas/CalibrationModelItem'}}}}
-    CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, candidate_slot], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: integer}}}
+    CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, source], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: [integer, 'null'], description: 'Null si el modelo no es candidato global'}, source: {type: string, enum: [COURSE_ASSIGNED, PLATFORM_ACTIVE, CANDIDATE], description: 'Por qué se ofrece; si hay más de un origen queda el de mayor prioridad, en este orden'}}}
     GoldenCasesBundle: {type: object, required: [schema_version, golden_cases], description: 'Casos de prueba de una rúbrica publicada, sin la rúbrica ni ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
     GoldenCasesPromptPreviewInput: {type: object, properties: {case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     GoldenCasesExternalTemplateInput: {type: object, required: [user_prompt], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}

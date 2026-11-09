@@ -206,7 +206,7 @@ class GoldenSetConfirmationServiceTest {
 
     assertThat(done.calibrationRunId()).isEqualTo(RUN);
     var order = inOrder(calibrations, goldenSets);
-    order.verify(calibrations).requireCandidate(model);
+    order.verify(calibrations).requireCandidate(COURSE, model);
     order.verify(goldenSets).createPreparedDraft(eq(COURSE), eq("Casos nuevos"), any(), eq(ACTOR));
     order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, model);
   }
@@ -215,7 +215,7 @@ class GoldenSetConfirmationServiceTest {
   void aPickedModelThatIsNotACandidateCreatesNothing() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
     UUID model = UUID.randomUUID();
-    when(calibrations.requireCandidate(model)).thenThrow(
+    when(calibrations.requireCandidate(COURSE, model)).thenThrow(
         CatalogCodes.unprocessable("no", "deployment_id", CatalogCodes.VALIDATION_INVALID_VALUE, java.util.Map.of()));
 
     assertThatThrownBy(() -> service.confirm(request("MANUAL", "Casos nuevos", cases(3)), model, ACTOR))
@@ -231,7 +231,7 @@ class GoldenSetConfirmationServiceTest {
 
     service.confirm(request("MANUAL", "Casos nuevos", cases(3)), ACTOR);
 
-    verify(calibrations, org.mockito.Mockito.never()).requireCandidate(any());
+    verify(calibrations, org.mockito.Mockito.never()).requireCandidate(any(), any());
     verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, null);
   }
 

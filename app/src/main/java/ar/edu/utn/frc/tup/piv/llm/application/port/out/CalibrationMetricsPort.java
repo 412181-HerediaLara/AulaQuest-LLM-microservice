@@ -28,6 +28,12 @@ public interface CalibrationMetricsPort {
    */
   boolean belongsToCourse(UUID courseId, UUID runId);
 
+  /**
+   * @param runId calibration run
+   * @return whether it is an institutional (platform) run
+   */
+  boolean isPlatformRun(UUID runId);
+
   /** @param runId corrida de calibración
    * @param caseId caso del golden set
    * @param dimension clave de la dimensión
