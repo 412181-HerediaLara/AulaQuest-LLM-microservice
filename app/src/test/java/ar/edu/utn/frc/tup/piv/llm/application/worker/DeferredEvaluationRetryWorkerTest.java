@@ -92,6 +92,21 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
+  void aFailureReadingThePolicyOfOneRowDoesNotStopTheRestOfTheBatch() {
+    var second = entryIn("RETRY_PENDING", 0);
+    when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of(entry, second));
+    when(deferred.currentPolicy())
+        .thenThrow(new IllegalStateException("db caída"))
+        .thenReturn(new DeferredRetryConfiguration(5, Duration.ofMinutes(30), Duration.ofMinutes(240)));
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
+
+    worker.retryDue();
+
+    verify(evaluation).retry(any());
+    assertThat(scope.organizationId()).isEmpty();
+  }
+
+  @Test
   void aRetryThatEvaluatesTheAttemptLeavesTheRowAndTheIncidentToTheRecorder() {
     when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
 

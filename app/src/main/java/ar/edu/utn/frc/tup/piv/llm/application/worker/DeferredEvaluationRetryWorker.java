@@ -102,7 +102,7 @@ public class DeferredEvaluationRetryWorker {
     List<DeferredRetryEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize(), policy.lease()));
     if (due != null) {
-      due.forEach(this::retry);
+      due.forEach(this::retrySafely);
     }
     recorder.updateQueueCounts(deferred.countsByState());
   }
@@ -120,6 +120,16 @@ public class DeferredEvaluationRetryWorker {
           announceExhausted(released);
         }
       }
+    }
+  }
+
+  // Una fila que falla al prepararse queda RUNNING hasta el lease; las demás siguen.
+  private void retrySafely(DeferredRetryEntry entry) {
+    try {
+      retry(entry);
+    } catch (RuntimeException failure) {
+      LOG.error("No se pudo preparar el reintento de {} [tipo={}]", entry.attempt().attemptId(),
+          failure.getClass().getSimpleName());
     }
   }
 

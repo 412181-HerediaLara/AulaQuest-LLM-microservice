@@ -68,7 +68,7 @@ public class RecalibrationTriggerService implements RecalibrationScheduler.Recal
             + " from llm.active_calibrations a join llm.calibration_runs r on"
             + " r.id=a.calibration_run_id"
             // Solo los cursos de la organización dueña del modelo: la de otra no usa esa key.
-            + " where r.organization_id=(select c.organization_id from llm.model_deployments d"
+            + " where r.organization_id is not distinct from (select c.organization_id from llm.model_deployments d"
             + " join llm.provider_credentials c on c.id=d.credential_id where d.id=?)"
             + " and not exists(select 1 from llm.calibration_runs q"
             + " where q.course_id=r.course_id and q.model_deployment_id=? and"

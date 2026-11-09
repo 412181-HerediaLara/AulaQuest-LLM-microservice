@@ -147,7 +147,7 @@ cada commit original; al actualizar contra `develop` (que ya tenía `V219` y `V2
 - `V223` recorre las tablas de `llm` con `organization_id` nullable y les agrega el trigger
   `zz_require_organization_id` (`BEFORE INSERT OR UPDATE OF organization_id`), salvo las
   excepciones listadas en el SQL (catálogo, `provider_credentials`, consumo, auditoría, eventos,
-  deployments y calibraciones heredados, moderación fuera de un pedido, `help_manuals` y
+  deployments y calibraciones heredados, moderación fuera de un pedido (incidentes sin curso incluidos), `help_manuals` y
   `evaluation_presets`). Originalmente era un `CHECK ... NOT VALID`, pero Postgres lo evalúa en
   cada `UPDATE` (se probó): una fila vieja con NULL, como un incidente de moderación, no se habría
   podido purgar. El trigger no toca ni bloquea el historial.

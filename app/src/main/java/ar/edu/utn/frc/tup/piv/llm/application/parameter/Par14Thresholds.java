@@ -100,7 +100,7 @@ public class Par14Thresholds {
   /** @param organizationId organización del evento, o nulo para plataforma
    * @param value objeto con {@code average} y {@code dimension}, o su texto
    * @param version orden del evento: uno menor o igual no reemplaza
-   * @return si el valor quedó guardado */
+   * @return si el valor quedó guardado (el de plataforma solo hace releer) */
   public boolean update(UUID organizationId, JsonNode value, long version) {
     Thresholds parsed = parse(value);
     if (parsed == null) {
@@ -109,10 +109,12 @@ public class Par14Thresholds {
     }
     var fresh = new Versioned(parsed, version);
     if (organizationId == null) {
-      // El valor de plataforma solo cambia el efectivo de cada organización:
-      // se vuelve a leer.
+      // Se relee de Backoffice, que trae siempre el último valor.
       tenants.values().forEach(OrganizationState::invalidate);
-      return true;
+      if (source == null) {
+        LOG.warn("PAR-14 de plataforma {} sin lectura por HTTP: no se aplica", version);
+      }
+      return source != null;
     }
     OrganizationState state = tenants.computeIfAbsent(organizationId, id -> new OrganizationState());
     var kept = state.value.accumulateAndGet(fresh, Par14Thresholds::newer);

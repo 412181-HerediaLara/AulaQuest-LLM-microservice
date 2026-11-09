@@ -94,6 +94,40 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
     assertThat(recalibrationsOf(b.course(), a.deployment())).isZero();
   }
 
+  /** Un modelo heredado sin key no tiene organización: sus cursos sin dueño se recalibran y los de otra no. */
+  @Test
+  void aLegacyModelWithoutAKeyRecalibratesOnlyTheCoursesWithoutOrganization() {
+    var a = seed(orgA, null);
+    UUID legacy = UUID.randomUUID();
+    UUID unregistered = UUID.randomUUID();
+    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
+        + " model_version, capabilities, evaluator_state) select ?, null, 'fake', '1', ?, 'provider-managed',"
+        + " capabilities, 'CANDIDATE' from llm.model_deployments where id = ?", legacy, "legacy-" + legacy,
+        a.deployment());
+    jdbc.execute("alter table llm.calibration_runs disable trigger a_it_register_course");
+    jdbc.execute("alter table llm.active_calibrations disable trigger a_it_register_course");
+    jdbc.execute("alter table llm.active_calibrations disable trigger zz_require_organization_id");
+    try {
+      UUID run = UUID.randomUUID();
+      jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id, golden_set_version_id,"
+          + " model_deployment_id, state, reason, created_by_user_id, finished_at) select ?, ?, rubric_version_id,"
+          + " golden_set_version_id, model_deployment_id, 'PASSED', 'MANUAL', created_by_user_id, now()"
+          + " from llm.calibration_runs where id = ?", run, unregistered, a.run());
+      jdbc.update("insert into llm.active_calibrations (course_id, calibration_run_id, activated_by_user_id,"
+          + " activated_at) values (?, ?, ?, now())", unregistered, run, TEACHER);
+
+      recalibrations.enqueueForModelChange(legacy);
+
+      assertThat(recalibrationsOf(unregistered, legacy)).isEqualTo(1);
+      assertThat(recalibrationsOf(a.course(), legacy)).isZero();
+    } finally {
+      jdbc.update("delete from llm.active_calibrations where course_id = ?", unregistered);
+      jdbc.execute("alter table llm.active_calibrations enable trigger zz_require_organization_id");
+      jdbc.execute("alter table llm.active_calibrations enable trigger a_it_register_course");
+      jdbc.execute("alter table llm.calibration_runs enable trigger a_it_register_course");
+    }
+  }
+
   @Test
   void anotherOrganizationsActivationAnswersLikeOneThatDoesNotExist() throws Exception {
     var a = seed(orgA, null);

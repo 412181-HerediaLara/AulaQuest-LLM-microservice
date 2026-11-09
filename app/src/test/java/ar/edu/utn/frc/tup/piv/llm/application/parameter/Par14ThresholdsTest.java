@@ -85,6 +85,8 @@ class Par14ThresholdsTest {
       assertThat(par14.update(ORG, json(invalid), 1)).as(invalid).isFalse();
     }
     assertThat(par14.update(null, null, 1)).isFalse();
+    // Un valor de plataforma sin lectura por HTTP no tiene de dónde aplicarse: no se dice que quedó guardado.
+    assertThat(par14.update(null, json("{\"average\":5,\"dimension\":10}"), 2)).isFalse();
     assertThatThrownBy(par14::forInstitutionalRun)
         .isInstanceOf(CodedException.class)
         .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));

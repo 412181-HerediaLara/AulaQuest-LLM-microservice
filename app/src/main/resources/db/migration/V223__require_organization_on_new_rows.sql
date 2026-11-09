@@ -8,7 +8,7 @@
 -- llama zz_*, ya que los triggers BEFORE se ejecutan por orden alfabético.
 -- Quedan fuera: el catálogo (NULL = contenido de la plataforma), provider_credentials (ya tiene su
 -- propio CHECK) y las tablas donde una fila sin organización es válida hoy: consumo, auditoría y
--- eventos de plataforma, deployments y calibraciones PLATFORM, moderación fuera de un pedido y
+-- eventos de plataforma, deployments y calibraciones PLATFORM, moderación fuera de un pedido (incidentes sin curso incluidos) y
 -- help_manuals (ya tiene su CHECK por alcance: PLATFORM sin organización), evaluation_presets (las plantillas PUBLIC no tienen curso: su alcance entre organizaciones
 -- queda como pregunta abierta).
 CREATE FUNCTION llm.require_organization_id() RETURNS trigger AS $$
@@ -34,7 +34,7 @@ BEGIN
                                 'evaluator_skill_catalog_tags', 'evaluator_skill_attachments',
                                 'provider_credentials', 'ai_call_log', 'audit_events', 'event_outbox',
                                 'model_deployments', 'calibration_runs', 'calibration_policies',
-                                'moderation_decisions', 'moderation_remoderation_queue',
+                                'moderation_incidents', 'moderation_decisions', 'moderation_remoderation_queue',
                                 'evaluator_skill_clone_audits', 'evaluator_skill_usage_history',
                                 'evaluator_availability_snapshots', 'evaluation_profile_snapshots',
                                 'calibration_verification_windows', 'evaluation_presets', 'help_manuals')

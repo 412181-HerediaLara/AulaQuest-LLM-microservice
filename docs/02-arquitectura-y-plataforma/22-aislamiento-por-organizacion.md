@@ -211,7 +211,8 @@ Tablas con `organization_id` que **pueden** tener NULL en filas nuevas (fuera de
 - Deployments y calibraciones heredados: `model_deployments`, `calibration_runs`,
   `calibration_policies`, `calibration_verification_windows`, `evaluation_profile_snapshots`,
   `evaluator_availability_snapshots`.
-- Moderación fuera de un pedido: `moderation_decisions`, `moderation_remoderation_queue`.
+- Moderación fuera de un pedido: `moderation_decisions`, `moderation_remoderation_queue` y
+  `moderation_incidents` (un incidente sin curso, o de un curso sin registrar, queda sin organización).
 - `help_manuals` (su `CHECK` por alcance: `PLATFORM` sin organización) y `evaluation_presets`
   (las plantillas `PUBLIC` no tienen curso; ver pendientes).
 

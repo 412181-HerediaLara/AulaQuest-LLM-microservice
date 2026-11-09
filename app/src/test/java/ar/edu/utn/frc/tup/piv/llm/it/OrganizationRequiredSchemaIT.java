@@ -23,6 +23,21 @@ class OrganizationRequiredSchemaIT extends AbstractIntegrationIT {
     }
   }
 
+  /** Un incidente de moderación sin curso es válido: el trigger no puede rechazarlo (el pedido no se corta). */
+  @Test
+  void aModerationIncidentWithoutACourseKeepsNoOrganizationAndIsStored() {
+    UUID id = UUID.randomUUID();
+    try {
+      jdbc.update("insert into llm.moderation_incidents (id, user_id, course_id, status) values (?, 'u', null,"
+          + " 'CONFIRMED')", id);
+
+      assertThat(jdbc.queryForObject("select organization_id from llm.moderation_incidents where id = ?",
+          UUID.class, id)).isNull();
+    } finally {
+      jdbc.update("delete from llm.moderation_incidents where id = ?", id);
+    }
+  }
+
   @Test
   void everyOrganizationColumnIsRequiredExceptTheCatalog() {
     var unprotected = jdbc.queryForList(
@@ -32,7 +47,7 @@ class OrganizationRequiredSchemaIT extends AbstractIntegrationIT {
             + " and c.table_name not in ('rubric_families','evaluator_skills','evaluator_skill_catalog_courses',"
             + "'evaluator_skill_catalog_tags','evaluator_skill_attachments','provider_credentials','ai_call_log',"
             + "'audit_events','event_outbox','model_deployments','calibration_runs','calibration_policies',"
-            + "'moderation_decisions','moderation_remoderation_queue','evaluator_skill_clone_audits',"
+            + "'moderation_incidents','moderation_decisions','moderation_remoderation_queue','evaluator_skill_clone_audits',"
             + "'evaluator_skill_usage_history','evaluator_availability_snapshots','evaluation_profile_snapshots',"
             + "'calibration_verification_windows','evaluation_presets','help_manuals')"
             + " and not exists (select 1 from pg_trigger g where g.tgrelid=('llm.'||c.table_name)::regclass"
