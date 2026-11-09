@@ -130,6 +130,16 @@ public abstract class AbstractIntegrationIT {
   }
 
   /**
+   * El objetivo de calibración es uno por organización y la base se comparte entre las clases de
+   * un mismo proceso: un objetivo que dejó otro test (sin límites certificados, por ejemplo) le
+   * ganaría al que arma este. Cada test parte sin objetivo y siembra el suyo.
+   */
+  @BeforeEach
+  void startWithoutCalibrationTarget() {
+    jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+  }
+
+  /**
    * Desde V223 una fila con curso sin dueño registrado se rechaza. Los ITs escriben filas de
    * cursos al azar sin pasar por el evento de Cursos: este trigger, solo de test y anterior al
    * que llena la organización, registra el curso como propio de la organización de test.
