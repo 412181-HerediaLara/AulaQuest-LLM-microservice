@@ -3,11 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 class PgLexicalIndexAdapterTest {
 
@@ -25,6 +29,40 @@ class PgLexicalIndexAdapterTest {
         .isEmpty();
     assertThat(adapter.searchTopK(UUID.randomUUID(), List.of(UUID.randomUUID()), "consulta", 0))
         .isEmpty();
+  }
+
+  // Paso 6 del léxico: sin cohorte, documentos, términos o top-k no se consulta la base. Un
+  // enunciado que solo tiene signos tampoco llega a to_tsquery.
+  @Test
+  void anyTermSearchReturnsEmptyWhenTheInputsAreIncompleteOrHaveNoTerms() {
+    List<UUID> docs = List.of(UUID.randomUUID());
+    assertThat(adapter.searchAnyTermTopK(null, docs, "consulta", 5)).isEmpty();
+    assertThat(adapter.searchAnyTermTopK(UUID.randomUUID(), null, "consulta", 5)).isEmpty();
+    assertThat(adapter.searchAnyTermTopK(UUID.randomUUID(), List.of(), "consulta", 5)).isEmpty();
+    assertThat(adapter.searchAnyTermTopK(UUID.randomUUID(), docs, null, 5)).isEmpty();
+    assertThat(adapter.searchAnyTermTopK(UUID.randomUUID(), docs, "¿? & | ! :()", 5)).isEmpty();
+    assertThat(adapter.searchAnyTermTopK(UUID.randomUUID(), docs, "consulta", 0)).isEmpty();
+    verifyNoInteractions(jdbc);
+  }
+
+  // La consulta usa to_tsquery con los términos saneados unidos con OR, y el mismo aislamiento
+  // por cohorte y documento activo que searchTopK.
+  @Test
+  void anyTermSearchSendsTheSanitizedTermsJoinedWithOr() {
+    UUID cohort = UUID.randomUUID();
+    UUID doc = UUID.randomUUID();
+    ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<Object[]> params = ArgumentCaptor.forClass(Object[].class);
+    when(jdbc.query(sql.capture(), ArgumentMatchers.<RowMapper<Object>>any(), params.capture()))
+        .thenReturn(List.of());
+
+    assertThat(adapter.searchAnyTermTopK(cohort, List.of(doc), "¿Pila & (cola)?", 3)).isEmpty();
+
+    assertThat(sql.getValue())
+        .contains("to_tsquery('spanish', ?)")
+        .contains("d.active = true and d.course_cohort_id = ?")
+        .doesNotContain("plainto_tsquery");
+    assertThat(params.getValue()).containsExactly("pila | cola", cohort, doc, "pila | cola", 3);
   }
 
   @Test

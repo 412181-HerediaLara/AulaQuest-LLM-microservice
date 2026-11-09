@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.AnyTermQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalScoreNormalizer;
@@ -102,6 +103,46 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
     params.add(courseCohortId);
     params.addAll(documentIds);
     params.add(query);
+    params.add(topK);
+
+    return jdbc.query(
+        sql,
+        (rs, row) -> mapChunk(rs, LexicalScoreNormalizer.normalize(rs.getDouble("rank"))),
+        params.toArray());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<DocumentChunk> searchAnyTermTopK(
+      UUID courseCohortId, List<UUID> documentIds, String query, int topK) {
+    // Igual que searchTopK, pero con OR entre los términos: con un enunciado
+    // largo, exigir todas las palabras casi nunca encuentra nada.
+    String terms = AnyTermQuery.of(query);
+    if (courseCohortId == null
+        || documentIds == null
+        || documentIds.isEmpty()
+        || terms.isEmpty()
+        || topK <= 0) {
+      return Collections.emptyList();
+    }
+    // Los términos ya vienen saneados (solo letras y dígitos unidos con |):
+    // to_tsquery no puede fallar por la sintaxis del enunciado.
+    String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
+    String sql =
+        "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
+            + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
+            + " ts_rank_cd(c.content_tsv, to_tsquery('spanish', ?)) as rank from"
+            + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and"
+            + " d.active = true and d.course_cohort_id = ? where c.document_id in ("
+            + inSql
+            + ") and c.content_tsv @@ to_tsquery('spanish', ?)"
+            + " order by rank desc, c.document_id, c.chunk_index limit ?";
+
+    List<Object> params = new ArrayList<>();
+    params.add(terms);
+    params.add(courseCohortId);
+    params.addAll(documentIds);
+    params.add(terms);
     params.add(topK);
 
     return jdbc.query(
