@@ -11,12 +11,21 @@ public interface CalibrationDraftRunPort {
   /** @return current deployment eligible for calibration */
   Optional<DeploymentTarget> calibrationTarget();
 
+  /** @param courseId course whose organization scopes the lookup, or null
+   * @return the evaluator in use (the main one in "Modelos LLM") of the
+   *     organization of the request or, without one, of the course */
+  Optional<DeploymentTarget> activeEvaluator(UUID courseId);
+
   /** @param courseId course scope
    * @return the evaluator the course chose (ADR-027, diseño §9.3) */
   Optional<DeploymentTarget> courseEvaluator(UUID courseId);
 
   /** @return every non-archived candidate model, in slot order */
   List<Candidate> candidates();
+
+  /** @param deploymentId deployment to read, candidate or not
+   * @return the model with its provider data, if it exists */
+  Optional<Candidate> deployment(UUID deploymentId);
 
   /** @param goldenSetVersionId selected Golden Set
    * @return number of published cases */

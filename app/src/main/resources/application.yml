@@ -15,6 +15,10 @@ spring:
     schemas: llm
     default-schema: llm
     create-schemas: true
+    placeholders:
+      # V218: dueña de las filas escritas antes del aislamiento por organización
+      # (TUP en producción). Sin valor por defecto: sin la variable, Flyway falla.
+      existing_data_organization_id: ${EXISTING_DATA_ORGANIZATION_ID}
   jpa:
     open-in-view: false
     hibernate:
@@ -341,6 +345,13 @@ llm:
         onnx-toxicity-moderation-queue: 0.0
         fake: 0.0
         onnx-local: 0.0
+  help:
+    # Los manuales y la pregunta del chat se vectorizan siempre con el mismo modelo local (ADR-023),
+    # sin depender de la configuración de IA de ninguna organización.
+    embedding:
+      provider: ${LLM_HELP_EMBEDDING_PROVIDER:onnx-local}
+    manuals:
+      max-segments: ${LLM_HELP_MANUALS_MAX_SEGMENTS:5000}
   provider:
     groq:
       api-key: ${GROQ_API_KEY:}
@@ -572,6 +583,16 @@ llm:
     # acuerdo en el examen del acervo léxico. En false todo se lee en español y sin stemmer, como v2.
     language:
       detect: ${LLM_OPEN_ANSWER_DETECT_LANGUAGE:true}
+    # Cobertura del camino sin IA (registro 2026-11-08, paso 5). negation: un término que sigue a una
+    # negación en la misma cláusula ("no elimina la redundancia"; la puntuación fuerte y los
+    # conectores "y", "pero", "sino" la cortan) cuenta solo si la respuesta modelo también lo niega;
+    # encendida por defecto: en el acervo léxico las negadas dejan de quedar parciales.
+    # term-weights: con respuesta modelo, cada término pesa por su rareza en la pregunta; apagado,
+    # porque bajó el acuerdo. corrector_version es v4 con la detección y la negación; otra combinación
+    # suma -neg o -weighted a la versión.
+    coverage:
+      negation: ${LLM_OPEN_ANSWER_NEGATION:true}
+      term-weights: ${LLM_OPEN_ANSWER_TERM_WEIGHTS:false}
     # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
     # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
     # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no

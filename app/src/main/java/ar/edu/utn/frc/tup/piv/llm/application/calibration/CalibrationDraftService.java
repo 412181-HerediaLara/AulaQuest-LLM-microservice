@@ -258,9 +258,8 @@ public class CalibrationDraftService {
       throw draftIncomplete();
     }
     CalibrationDraftRunPort.DeploymentTarget deployment = deploymentId != null
-        ? requireCandidate(deploymentId)
-        : runDispatcher.courseEvaluator(courseId)
-            .or(runDispatcher::calibrationTarget)
+        ? requireCandidate(courseId, deploymentId)
+        : CalibrationModelDefault.of(runDispatcher, courseId)
             .orElseThrow(CalibrationRunAdmission::calibratedProviderUnavailable);
     CalibrationRunAdmission.requireCertifiedCapabilities(budget, draftId, deployment.id());
     int caseCount = runDispatcher.countCases(selection.goldenSetVersionId());
@@ -293,13 +292,13 @@ public class CalibrationDraftService {
     return run;
   }
 
-  /** Checks that a model picked by the teacher is a live candidate.
+  /** Checks that the course offers the model the teacher picked.
+   * @param courseId course scope
    * @param deploymentId picked deployment
    * @return the picked deployment
-   * @throws CodedException 422 when it is not a non-archived candidate */
-  public CalibrationDraftRunPort.DeploymentTarget requireCandidate(UUID deploymentId) {
-    boolean known = runDispatcher.candidates().stream().anyMatch(c -> deploymentId.equals(c.id()));
-    if (!known) {
+   * @throws CodedException 422 when the course does not offer it */
+  public CalibrationDraftRunPort.DeploymentTarget requireCandidate(UUID courseId, UUID deploymentId) {
+    if (!new CalibrationModelChoicesService(runDispatcher).choices(courseId).offers(deploymentId)) {
       throw CatalogCodes.unprocessable("El modelo elegido no es un candidato de calibración", "deployment_id",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
     }

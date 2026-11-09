@@ -18,7 +18,10 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Fondos por proveedor ({@code llm.ai_provider_funds}), append-only. */
+/** Fondos por proveedor ({@code llm.ai_provider_funds}), append-only. Cada carga
+ * queda con la organización de la llamada. Las de una key global o de curso
+ * solo las ve esa organización; las de una key personal siguen a la key en
+ * cualquier organización, porque su dueño es una persona. */
 @Repository
 public class AiProviderFundsRepository implements AiProviderFundsPort {
   /** Columnas de una carga de fondos. */
@@ -42,20 +45,22 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
   @Override
   public void append(ProviderFundsEntry entry) {
     jdbc.update(
-        "insert into llm.ai_provider_funds (" + COLUMNS + ") values (?, ?, ?, ?, ?, ?)",
+        "insert into llm.ai_provider_funds (" + COLUMNS + ", organization_id) values (?, ?, ?, ?, ?, ?, ?)",
         entry.id(),
         entry.providerKey(),
         entry.amountUsd(),
         entry.reason(),
         entry.createdBy(),
-        Timestamp.from(entry.createdAt()));
+        Timestamp.from(entry.createdAt()),
+        organizations.organizationForWrite());
   }
 
   /** {@inheritDoc} */
   @Override
   public void appendMovement(ProviderFundsEntry entry, UUID credentialId, FundsMovement movement) {
     jdbc.update(
-        "insert into llm.ai_provider_funds (" + COLUMNS + ", credential_id, movement) values (?, ?, ?, ?, ?, ?, ?, ?)",
+        "insert into llm.ai_provider_funds (" + COLUMNS + ", credential_id, movement, organization_id)"
+            + " values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         entry.id(),
         entry.providerKey(),
         entry.amountUsd(),
@@ -63,7 +68,8 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
         entry.createdBy(),
         Timestamp.from(entry.createdAt()),
         credentialId,
-        movement.name());
+        movement.name(),
+        organizations.organizationForWrite());
   }
 
   /** {@inheritDoc} */
@@ -73,13 +79,19 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
       return Map.of();
     }
     UUID[] ids = credentialIds.toArray(UUID[]::new);
+    // El dueño de una key personal ya lo comprobó quien llama (balances).
+    UUID organization = organizations.optionalOrganizationFilter().orElse(null);
     Map<UUID, List<KeyFundsMovement>> movements = new LinkedHashMap<>();
     jdbc.query(
         connection -> {
           PreparedStatement statement = connection.prepareStatement(
-              "select " + COLUMNS + ", credential_id, movement from llm.ai_provider_funds"
-                  + " where credential_id = any(?) order by credential_id, seq");
+              "select f.id, f.provider_key, f.amount_usd, f.reason, f.created_by, f.created_at,"
+                  + " f.credential_id, f.movement from llm.ai_provider_funds f"
+                  + " join llm.provider_credentials c on c.id = f.credential_id"
+                  + " where f.credential_id = any(?) and (c.scope = 'USER' or f.organization_id = ?::uuid)"
+                  + " order by f.credential_id, f.seq");
           statement.setArray(1, connection.createArrayOf("uuid", ids));
+          statement.setObject(2, organization);
           return statement;
         },
         rs -> {
@@ -89,18 +101,17 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
     return movements;
   }
 
-  /** Global and course keys of the request's organization (a course key without
-   * its own column takes its course's owner) plus the personal keys, which the
-   * caller still filters by owner. Without an organization only personal keys.
+  /** Global and course keys of the request's organization plus the personal
+   * keys, which the caller still filters by owner. Without an organization only
+   * personal keys.
    * @return active keys, oldest first */
   @Override
   public List<FundedKey> keys() {
     return jdbc.query(
         "select c.id, c.provider_key, c.display_name, c.scope, c.course_cohort_id, c.owner_user_id"
             + " from llm.provider_credentials c"
-            + " left join llm.course_organizations o on o.course_id = c.course_cohort_id"
             + " where c.state = 'ACTIVE'"
-            + " and (c.scope = 'USER' or coalesce(c.organization_id, o.organization_id) = ?::uuid)"
+            + " and (c.scope = 'USER' or c.organization_id = ?::uuid)"
             + " order by c.created_at, c.id",
         (rs, row) -> fundedKey(rs),
         organizations.optionalOrganizationFilter().orElse(null));

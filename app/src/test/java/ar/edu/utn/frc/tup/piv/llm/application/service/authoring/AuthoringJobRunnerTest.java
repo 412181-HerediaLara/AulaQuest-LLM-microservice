@@ -42,7 +42,7 @@ class AuthoringJobRunnerTest {
 
   AuthoringJobRunnerTest() {
     when(task.kind()).thenReturn(AuthoringJobKind.PROMPT_DRAFT);
-    runner = new AuthoringJobRunner(store, List.of(task));
+    runner = new AuthoringJobRunner(store, List.of(task), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
   }
 
   private void claim(AuthoringJobKind kind, int attempts) {

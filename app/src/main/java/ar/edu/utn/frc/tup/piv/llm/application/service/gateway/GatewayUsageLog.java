@@ -89,8 +89,10 @@ public class GatewayUsageLog {
    * @param at instante de finalización
    * @param function función invocada
    * @param provider proveedor usado
-   * @param model modelo usado */
-  public record CallRecordIdentity(Instant at, ModelFunction function, String provider, String model) { }
+   * @param model modelo usado
+   * @param organizationId organización de la llamada, o {@code null} */
+  public record CallRecordIdentity(
+      Instant at, ModelFunction function, String provider, String model, UUID organizationId) { }
 
   /** @param latencyMs latencia observada
    * @param outcome resultado de la llamada
@@ -388,7 +390,8 @@ public class GatewayUsageLog {
                 Instant.now(),
                 call.identity().function(),
                 call.identity().provider(),
-                call.identity().model()),
+                call.identity().model(),
+                currentOrganization()),
             new CallRecordMetrics(
                 call.metrics().latencyMs(),
                 call.metrics().outcome(),
@@ -509,17 +512,30 @@ public class GatewayUsageLog {
    * @return las últimas {@code limit} llamadas registradas, de más antigua */
   public List<CallRecord> recent(int limit) {
     synchronized (records) {
-      var all = new ArrayList<>(records);
+      // Solo las llamadas de la organización de quien consulta.
+      var all = records.stream().filter(this::ofCurrentOrganization).toList();
       return all.subList(Math.max(0, all.size() - limit), all.size());
     }
   }
 
-  /** @return uso agregado por función de IA sobre las llamadas actualmente */
+  private UUID currentOrganization() {
+    return organizations == null ? null : organizations.organizationId().orElse(null);
+  }
+
+  private boolean ofCurrentOrganization(CallRecord record) {
+    return java.util.Objects.equals(record.identity().organizationId(), currentOrganization());
+  }
+
+  /** @return uso agregado por función de IA de la organización de quien consulta */
   public List<Summary> summary() {
     Map<ModelFunction, List<CallRecord>> by = new EnumMap<>(ModelFunction.class);
     synchronized (records) {
       records.forEach(
-          r -> by.computeIfAbsent(r.identity().function(), k -> new ArrayList<>()).add(r));
+          r -> {
+            if (ofCurrentOrganization(r)) {
+              by.computeIfAbsent(r.identity().function(), k -> new ArrayList<>()).add(r);
+            }
+          });
     }
     return by.entrySet().stream()
         .map(

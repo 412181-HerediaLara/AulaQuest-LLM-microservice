@@ -55,12 +55,13 @@ public interface CourseRubricPackPort {
    */
   Optional<PackVersion> createNext(UUID courseId, UUID versionId, UUID actorId);
 
-  /** @param courseId course owner
+  /** Logical retirement of the family and of the test cases prepared only for it.
+   * @param courseId course owner
    * @param versionId family member to retire
    * @param actorId retiree
-   * @return whether retirement succeeded
+   * @return false when it is not the course's, already retired or in use
    */
-  boolean retireUnused(UUID courseId, UUID versionId, UUID actorId);
+  boolean retire(UUID courseId, UUID versionId, UUID actorId);
 
   record PackVersion(UUID id, UUID familyId, int version, String name, String state,
       long revision, List<DimensionCustomInput> dimensions) { }

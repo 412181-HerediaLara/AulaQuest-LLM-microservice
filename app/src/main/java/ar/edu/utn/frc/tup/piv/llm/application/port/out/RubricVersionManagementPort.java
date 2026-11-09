@@ -72,4 +72,9 @@ public interface RubricVersionManagementPort {
    * @param actorId requesting user
    * @return next draft when available */
   Optional<RubricVersion> createNextTemplateDraft(UUID publishedVersionId, UUID actorId);
+  /** Logical retirement of a template family; its versions stay as they are.
+   * @param versionId member of the template family
+   * @param actorId retiring admin
+   * @return false when it is not a template, already retired or in use */
+  boolean retireTemplate(UUID versionId, UUID actorId);
 }

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.GroqSafeguardAdapter;
+import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.OpenAiModerationAdapter;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPort;
 import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.classifier.AssignedModerationClassifiers;
 import java.util.Comparator;
@@ -26,6 +28,8 @@ public class ModerationClassifierSource {
   private final Supplier<Optional<List<ModerationClassifierPort>>> assigned;
   /** Registrados ya ordenados; no cambian después de arrancar. */
   private volatile List<ModerationClassifierPort> sortedRegistered;
+  /** Si el respaldo del chat puede usar los que cobran con la key de plataforma. */
+  private boolean platformKeyFallback = true;
 
   /** @param registeredParam clasificadores registrados por configuración
    * @param routingParam modo, orden y timeouts del ruteo
@@ -38,6 +42,11 @@ public class ModerationClassifierSource {
     this(() -> registeredParam.stream().toList(), routingParam, () -> Optional
         .ofNullable(assignedParam.getIfAvailable())
         .flatMap(AssignedModerationClassifiers::current));
+    // P1: con la asignación por organización, el respaldo del chat no usa los
+    // clasificadores que cobran con la key de plataforma del entorno: una
+    // organización sin keys propias modera solo con los gratuitos
+    // (onnx-toxicity). Sin el AI Gateway no hay asignación y rigen todos.
+    this.platformKeyFallback = assignedParam.getIfAvailable() == null;
   }
 
   private ModerationClassifierSource(
@@ -74,7 +83,20 @@ public class ModerationClassifierSource {
    * extensión.
    * @return los clasificadores vigentes, en orden de prioridad */
   public List<ModerationClassifierPort> ordered() {
+    return assigned.get().orElseGet(this::fallbackInOrder);
+  }
+
+  /** Para administrar y calibrar la política: incluye los que el respaldo del
+   * chat deja afuera por P1. No pensado para extensión.
+   * @return los asignados, o todos los registrados en orden de prioridad */
+  public List<ModerationClassifierPort> all() {
     return assigned.get().orElseGet(this::registeredInOrder);
+  }
+
+  private List<ModerationClassifierPort> fallbackInOrder() {
+    List<ModerationClassifierPort> sorted = registeredInOrder();
+    return platformKeyFallback ? sorted
+        : sorted.stream().filter(classifier -> !paidWithPlatformKey(classifier)).toList();
   }
 
   /** No pensado para extensión.
@@ -96,6 +118,10 @@ public class ModerationClassifierSource {
       sortedRegistered = sorted;
     }
     return sorted;
+  }
+
+  private static boolean paidWithPlatformKey(ModerationClassifierPort classifier) {
+    return classifier instanceof GroqSafeguardAdapter || classifier instanceof OpenAiModerationAdapter;
   }
 
   private static int rank(List<String> order, String provider) {

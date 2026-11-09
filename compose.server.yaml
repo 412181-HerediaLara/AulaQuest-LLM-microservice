@@ -76,6 +76,8 @@ services:
       DB_USER: "${DB_USER:?Set DB_USER in .env}"
       DB_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in .env}"
       LLM_CREDENTIALS_MASTER_KEY: "${LLM_CREDENTIALS_MASTER_KEY:?Set LLM_CREDENTIALS_MASTER_KEY in .env}"
+      # V215: organización dueña de los datos previos al aislamiento (TUP). Definir antes de desplegar.
+      EXISTING_DATA_ORGANIZATION_ID: "${EXISTING_DATA_ORGANIZATION_ID:?Set EXISTING_DATA_ORGANIZATION_ID in .env}"
       LLM_CREDENTIALS_STORE: vault
       LLM_CREDENTIALS_CACHE_TTL: "${LLM_CREDENTIALS_CACHE_TTL:-PT5M}"
       # ADR-027: todas las API keys van al Vault de la plataforma (FQDN: "tpi-vault" a secas no resuelve

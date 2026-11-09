@@ -42,7 +42,7 @@ class RubricVersionAllocationConcurrencyIT extends AbstractIntegrationIT {
   void theNextVersionEditorAndTheConfirmationReserveDistinctIncreasingNumbersOnTheSameFamily() throws Exception {
     var transaction = new TransactionTemplate(transactionManager);
     var content = new Content("Concurrent " + UUID.randomUUID(), "Evaluate the student's reasoning.",
-        List.of(dimension("autonomy", "Autonomy", 60), dimension("clarity", "Clarity", 40)));
+        List.of(dimension("autonomy", "Autonomy", 60), dimension("clarity", "Clarity", 40)), null);
     var base = transaction.execute(status -> confirmation.createPublished(content, TEACHER));
     UUID familyId = jdbc.queryForObject("select family_id from llm.rubric_version_v2 where id = ?", UUID.class, base.id());
     assertThat(base.version()).isEqualTo(1);

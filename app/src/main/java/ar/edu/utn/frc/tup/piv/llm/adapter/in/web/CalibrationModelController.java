@@ -52,21 +52,23 @@ public class CalibrationModelController {
   }
 
   /** @param defaultDeploymentId modelo que rige sin elección, o null
-   * @param items candidatos no archivados */
+   * @param items modelo del curso, evaluador en uso y candidatos, sin repetidos */
   public record ModelPage(@JsonProperty("default_deployment_id") UUID defaultDeploymentId, List<ModelItem> items) { }
 
   /** @param id modelo desplegado
    * @param providerKey proveedor
    * @param credentialName nombre visible de la credencial
    * @param modelId modelo en el proveedor
-   * @param candidateSlot lugar entre los candidatos */
+   * @param candidateSlot lugar entre los candidatos, o null si no lo es
+   * @param source por qué se ofrece: COURSE_ASSIGNED, PLATFORM_ACTIVE o CANDIDATE */
   public record ModelItem(UUID id, @JsonProperty("provider_key") String providerKey,
       @JsonProperty("credential_name") String credentialName, @JsonProperty("model_id") String modelId,
-      @JsonProperty("candidate_slot") Integer candidateSlot) {
+      @JsonProperty("candidate_slot") Integer candidateSlot,
+      @JsonProperty("source") CalibrationModelChoicesService.Source source) {
 
     static ModelItem from(CalibrationModelChoicesService.Model model) {
       return new ModelItem(model.id(), model.providerKey(), model.credentialName(), model.modelId(),
-          model.candidateSlot());
+          model.candidateSlot(), model.source());
     }
   }
 }

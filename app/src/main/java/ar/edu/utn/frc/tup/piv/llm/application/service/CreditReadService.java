@@ -4,6 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditLoggingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditCallQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
@@ -32,17 +35,26 @@ public final class CreditReadService {
   private final ActiveStudentCheck students;
   /** Auditoría de información personal administrativa. */
   private final AuditLoggingPort audit;
+  /** Organización de quien consulta. */
+  private final OrganizationScopeContext organizations;
+  /** Dueño de cada curso. */
+  private final CourseOrganizationQueryPort courses;
 
   /** @param queriesParam lecturas financieras
    * @param callsParam lecturas físicas
    * @param memberships autoridad de Courses
-   * @param auditParam auditoría */
+   * @param auditParam auditoría
+   * @param organizationsParam organización de quien consulta
+   * @param coursesParam dueño de cada curso */
   public CreditReadService(CreditQueryPort queriesParam, CreditCallQueryPort callsParam,
-      CourseMembershipPort memberships, AuditLoggingPort auditParam) {
+      CourseMembershipPort memberships, AuditLoggingPort auditParam, OrganizationScopeContext organizationsParam,
+      CourseOrganizationQueryPort coursesParam) {
     queries = queriesParam;
     calls = callsParam;
     students = new ActiveStudentCheck(memberships);
     audit = auditParam;
+    organizations = organizationsParam;
+    courses = coursesParam;
   }
 
   /** @param course cohorte
@@ -77,6 +89,7 @@ public final class CreditReadService {
    * @param actor autoridad ya validada
    * @return snapshot auditado */
   public CreditReadModel.Summary administrative(CreditReadModel.Account account, ConsumptionFilter period, CallerIdentity actor) {
+    requireOwnCourse(account.course());
     var result = queries.summary(account, period);
     auditAccount(account, actor, "AI_CREDITS_VIEWED");
     return result;
@@ -86,6 +99,7 @@ public final class CreditReadService {
    * @param actor autoridad
    * @return página auditada */
   public CreditReadModel.History administrativeHistory(CreditHistoryQuery query, CallerIdentity actor) {
+    requireOwnCourse(query.course());
     var result = queries.history(query);
     auditAccount(new CreditReadModel.Account(query.course(), query.student()), actor, "AI_CREDIT_HISTORY_VIEWED");
     return result;
@@ -99,6 +113,15 @@ public final class CreditReadService {
     record("AI_CREDIT_CALLS_VIEWED", "ai-physical-calls", CALLS_RESOURCE, actor,
         "{\"filter_count\":" + query.filters().size() + "}");
     return result;
+  }
+
+  // El curso llega por query: uno de otra organización responde el mismo 404
+  // que uno inexistente, antes de leer nada.
+  private void requireOwnCourse(UUID course) {
+    UUID caller = organizations.organizationFilter();
+    if (!courses.find(course).map(caller::equals).orElse(false)) {
+      throw new OrganizationScopeUnavailableException();
+    }
   }
 
   private void auditAccount(CreditReadModel.Account account, CallerIdentity actor, String action) {

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorIncidentRepository;
@@ -78,7 +79,11 @@ class EvaluatorIncidentIT extends AbstractIntegrationIT {
   void concurrentOpeningsLeaveASingleOpenIncident() throws Exception {
     List<Callable<Optional<EvaluatorIncident>>> tasks = new ArrayList<>();
     for (int i = 0; i < THREADS; i++) {
-      tasks.add(() -> incidents.openIncidentIfNone(REASON, null));
+      tasks.add(() -> {
+        try (var bound = organizationScope.bindOrganization(TestOrganization.ID)) {
+          return incidents.openIncidentIfNone(REASON, null);
+        }
+      });
     }
     ExecutorService pool = Executors.newFixedThreadPool(THREADS);
     int created;

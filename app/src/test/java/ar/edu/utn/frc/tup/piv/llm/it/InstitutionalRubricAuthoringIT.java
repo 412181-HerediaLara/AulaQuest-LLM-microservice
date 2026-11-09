@@ -44,9 +44,9 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   void certifiedCandidate() {
     var encrypted = crypto.encrypt("{}");
     UUID credentialId = UUID.randomUUID();
-    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+    jdbc.update("insert into llm.provider_credentials (organization_id, id, provider_key, display_name, public_configuration,"
             + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state)"
-            + " values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
+            + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
         credentialId, "institutional-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
     jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
     jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
@@ -605,5 +605,67 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
     }
     assertThat(count("select count(*) from llm.rubric_families where name = ? and scope = 'PLATFORM'"
         + " and course_id is null and deleted_at is null", name)).isEqualTo(1);
+  }
+
+  @Test
+  void theAcceptedPromptIsStoredAsTheApprovedDetailedPromptAndTheAdminReadsItBack() throws Exception {
+    ObjectNode request = (ObjectNode) BundleFixtures.MAPPER.readTree(
+        manual(unique("ConPrompt"), null, BundleFixtures.bundle(3)));
+    request.put("user_prompt", PROMPT);
+    var created = body(confirm(UUID.randomUUID().toString(), request.toString()).andExpect(status().isCreated()));
+    String rubric = created.path("rubric_version_id").asText();
+
+    var read = body(mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + rubric + "/detailed-prompt")))
+        .andExpect(status().isOk()));
+
+    assertThat(read.path("rubric_version_id").asText()).isEqualTo(rubric);
+    assertThat(read.path("detailed_prompt").asText()).isEqualTo(PROMPT);
+    assertThat(read.path("origin").asText()).isEqualTo("EDITED");
+    assertThat(read.path("source").asText()).isEqualTo("APPROVED");
+    assertThat(read.path("approved_by_user_id").asText()).isEqualTo(TEACHER.toString());
+    assertThat(read.path("approved_at").asText()).isNotBlank();
+
+    jdbc.update("update llm.rubric_families set deleted_at = now(), deleted_by_user_id = ? where id ="
+        + " (select family_id from llm.rubric_version_v2 where id = ?::uuid)", TEACHER, rubric);
+    mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + rubric + "/detailed-prompt"))).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void aTemplateSavedBeforeApprovalExistedAnswersItsUserPromptWithoutApprovalData() throws Exception {
+    UUID family = UUID.randomUUID();
+    UUID version = UUID.randomUUID();
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id)"
+        + " values (?, 'PLATFORM', null, ?, 2, ?)", family, unique("Antigua"), TEACHER);
+    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,"
+        + " created_by_user_id) values (?, ?, 1, 'Antigua', 'MODULAR_CUSTOM', 'Prompt de antes', ?)",
+        version, family, TEACHER);
+
+    var read = body(mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + version + "/detailed-prompt")))
+        .andExpect(status().isOk()));
+
+    assertThat(read.path("detailed_prompt").asText()).isEqualTo("Prompt de antes");
+    assertThat(read.path("source").asText()).isEqualTo("USER_PROMPT");
+    assertThat(read.has("origin") && !read.path("origin").isNull()).isFalse();
+    assertThat(read.has("approved_at") && !read.path("approved_at").isNull()).isFalse();
+  }
+
+  @Test
+  void aTemplateWithoutAnyPromptOrOutsideThePlatformIsNotFoundAndATeacherIsRefused() throws Exception {
+    var manualTemplate = publish(unique("SinPrompt"));
+    mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + manualTemplate.path("rubric_version_id").asText()
+        + "/detailed-prompt"))).andExpect(status().isNotFound());
+    UUID course = UUID.randomUUID();
+    UUID family = UUID.randomUUID();
+    UUID version = UUID.randomUUID();
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, next_version, created_by_user_id)"
+        + " values (?, 'COURSE', ?, 2, ?)", family, course, TEACHER);
+    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,"
+        + " created_by_user_id, detailed_prompt, detailed_prompt_origin, detailed_prompt_approved_at)"
+        + " values (?, ?, 1, 'Del curso', 'MODULAR_CUSTOM', 'crudo', ?, 'aprobado', 'EDITED', now())",
+        version, family, TEACHER);
+
+    mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + version + "/detailed-prompt"))).andExpect(status().isNotFound());
+    mvc.perform(asHumanTeacher(get(TEMPLATES + "/" + version + "/detailed-prompt"), course))
+        .andExpect(status().isForbidden());
   }
 }

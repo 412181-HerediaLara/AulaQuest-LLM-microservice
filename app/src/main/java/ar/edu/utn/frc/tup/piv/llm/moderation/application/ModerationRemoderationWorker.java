@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.RowOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -22,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationRemoderationQ
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.UUID;
 import java.util.List;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -76,8 +78,34 @@ public class ModerationRemoderationWorker {
   /** Respaldo determinista sin IA. */
   private FallbackModerationPort fallback;
 
-  /** @param router Round Robin de proveedores; ya devuelve la severidad aplicada */
-  public record Classifiers(RoundRobinModerationRouter router) { }
+  /** @param router Round Robin de proveedores; ya devuelve la severidad aplicada
+   * @param rows organización del curso de cada trabajo, o {@code null} en fixtures */
+  public record Classifiers(RoundRobinModerationRouter router, RowOrganizationScope rows) {
+    /** Sin organización por trabajo (fixtures).
+     * @param routerParam Round Robin de proveedores */
+    public Classifiers(RoundRobinModerationRouter routerParam) {
+      this(routerParam, null);
+    }
+
+    // Corre en el scheduler, sin request: el trabajo se clasifica con los
+    // clasificadores y las keys de la organización de su curso. Si el curso
+    // no tiene dueño conocido, rigen solo los gratuitos del respaldo (P1).
+    boolean inCourseOrganization(String courseId, java.util.function.Supplier<Boolean> work) {
+      UUID course = courseOf(courseId);
+      if (rows == null || rows.organizationOf(null, course).isEmpty()) {
+        return work.get();
+      }
+      return rows.call(null, course, work);
+    }
+
+    private static UUID courseOf(String courseId) {
+      try {
+        return courseId == null ? null : UUID.fromString(courseId.trim());
+      } catch (IllegalArgumentException notAUuid) {
+        return null;
+      }
+    }
+  }
 
   /** @param queue cola de re-moderación
    * @param decisions decisiones append-only
@@ -203,7 +231,7 @@ public class ModerationRemoderationWorker {
     java.util.Map<String, String> previous = MDC.getCopyOfContextMap();
     try {
       restoreCorrelation(item);
-      return ProviderCostScope.with(null, () -> process(item));
+      return classifiers.inCourseOrganization(item.courseId(), () -> ProviderCostScope.with(null, () -> process(item)));
     } catch (RuntimeException e) {
       LOG.error(
           "Re-moderación falló para message_id='{}': {}",

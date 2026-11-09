@@ -58,8 +58,8 @@ public final class CourseRubricPackAdapter implements CourseRubricPackPort {
   }
 
   @Override
-  public boolean retireUnused(UUID courseId, UUID versionId, UUID actorId) {
-    return rubrics.retireUnusedCoursePack(courseId, versionId, actorId);
+  public boolean retire(UUID courseId, UUID versionId, UUID actorId) {
+    return rubrics.retireCoursePack(courseId, versionId, actorId);
   }
 
   private static PackVersion toModel(RubricVersionRepository.CoursePackVersion version) {

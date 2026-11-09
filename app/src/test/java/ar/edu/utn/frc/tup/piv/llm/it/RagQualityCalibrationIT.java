@@ -86,8 +86,8 @@ class RagQualityCalibrationIT extends AbstractIntegrationIT {
     UUID credential = UUID.nameUUIDFromBytes("it-onnx-credential".getBytes(StandardCharsets.UTF_8));
     UUID deployment = UUID.nameUUIDFromBytes("it-onnx-deployment".getBytes(StandardCharsets.UTF_8));
     jdbc.update(
-        "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
-            + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state) values (?,"
+        "insert into llm.provider_credentials (organization_id, id, provider_key, display_name, public_configuration,"
+            + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?,"
             + " 'onnx-local', 'onnx-local', '{}'::jsonb, ?, ?, 'local', ?, 'ACTIVE') on conflict (id) do"
             + " nothing",
         credential,
@@ -101,8 +101,8 @@ class RagQualityCalibrationIT extends AbstractIntegrationIT {
         deployment,
         credential);
     jdbc.update(
-        "insert into llm.function_model_config (function, model_deployment_id, enabled, updated_at)"
-            + " values ('embedding', ?, true, now()) on conflict (function) do update set"
+        "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled, updated_at)"
+            + " values ('a0000000-0000-4000-8000-000000000001'::uuid, 'embedding', ?, true, now()) on conflict (organization_id, function) do update set"
             + " model_deployment_id = excluded.model_deployment_id, enabled = true, updated_at = now()",
         deployment);
   }
