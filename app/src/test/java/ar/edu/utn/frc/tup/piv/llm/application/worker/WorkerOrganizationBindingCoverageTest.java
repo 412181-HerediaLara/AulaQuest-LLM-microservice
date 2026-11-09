@@ -48,7 +48,8 @@ class WorkerOrganizationBindingCoverageTest {
   private static final Map<String, String> WITHOUT_ORGANIZATION = Map.ofEntries(
       entry("ActivePolicyRefreshJob", "recarga en memoria la política de moderación activa (PR 4): " + NO_MODEL),
       entry("AgentMentionRetentionWorker", "borra menciones vencidas: " + NO_MODEL),
-      entry("CalibrationExpirationWorker", "vence calibraciones por tiempo: " + NO_MODEL),
+      entry("CalibrationExpirationWorker",
+          "vence calibraciones por tiempo con los días de la organización de cada corrida (WorkerOrganizationIsolationIT): " + NO_MODEL),
       entry("CalibrationVerificationWorker", "registra ventanas de verificación: " + NO_MODEL),
       entry("CourseAiToggledListener", "invalida la caché del modo de IA del curso: " + NO_MODEL),
       entry("DeploymentCapabilityRefreshWorker",
@@ -75,7 +76,9 @@ class WorkerOrganizationBindingCoverageTest {
       entry("RagHeartbeatScheduler", "renueva leases: " + NO_MODEL),
       entry("RagIngestionObservationWorker", "observa cierres de ingesta: " + NO_MODEL),
       entry("RagMetrics", "publica métricas: " + NO_MODEL),
-      entry("RecalibrationScheduler", "encola corridas; cada una fija su organización en CalibrationRunWorker"));
+      entry("RecalibrationScheduler",
+          "encola corridas solo de los cursos de la organización dueña del modelo (WorkerOrganizationIsolationIT); "
+              + "cada una fija su organización en CalibrationRunWorker"));
 
   @Test
   void everyClassRunningOutsideARequestBindsItsRowsOrganization() {
