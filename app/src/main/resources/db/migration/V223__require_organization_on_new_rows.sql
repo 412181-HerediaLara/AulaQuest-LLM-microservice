@@ -1,11 +1,25 @@
--- Punto 8 del PR 3: toda fila nueva trae organización. NOT VALID exige la regla en INSERT y
--- UPDATE sin revisar el historial (filas de cursos que nunca se registraron pueden tener NULL);
--- se valida con VALIDATE CONSTRAINT cuando ese historial se limpie.
+-- Punto 8 del PR 3: toda fila nueva trae organización.
+-- Se exige con un trigger y no con un CHECK ... NOT VALID: Postgres evalúa un CHECK NOT VALID en cada
+-- UPDATE, así que una fila vieja con organización NULL (de un curso que nunca se registró) dejaría de
+-- poder actualizarse, por ejemplo al purgar un incidente de moderación. El trigger solo actúa en un
+-- INSERT o cuando un UPDATE cambia organization_id: las filas viejas siguen actualizándose y no hay
+-- constraint que validar después.
+-- Corre después de fill_organization_id (V196), que completa la columna desde el curso: por eso se
+-- llama zz_*, ya que los triggers BEFORE se ejecutan por orden alfabético.
 -- Quedan fuera: el catálogo (NULL = contenido de la plataforma), provider_credentials (ya tiene su
 -- propio CHECK) y las tablas donde una fila sin organización es válida hoy: consumo, auditoría y
 -- eventos de plataforma, deployments y calibraciones PLATFORM, moderación fuera de un pedido y
 -- help_manuals (ya tiene su CHECK por alcance: PLATFORM sin organización), evaluation_presets (las plantillas PUBLIC no tienen curso: su alcance entre organizaciones
 -- queda como pregunta abierta).
+CREATE FUNCTION llm.require_organization_id() RETURNS trigger AS $$
+BEGIN
+  IF NEW.organization_id IS NULL THEN
+    RAISE EXCEPTION 'organization_id es obligatorio en %.%', TG_TABLE_SCHEMA, TG_TABLE_NAME
+      USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
+END $$ LANGUAGE plpgsql;
+
 DO $$
 DECLARE
   t text;
@@ -26,7 +40,7 @@ BEGIN
                                 'calibration_verification_windows', 'evaluation_presets', 'help_manuals')
   LOOP
     EXECUTE format(
-      'ALTER TABLE llm.%I ADD CONSTRAINT %I CHECK (organization_id IS NOT NULL) NOT VALID',
-      t, t || '_organization_required');
+      'CREATE TRIGGER zz_require_organization_id BEFORE INSERT OR UPDATE OF organization_id ON llm.%I'
+      || ' FOR EACH ROW EXECUTE FUNCTION llm.require_organization_id()', t);
   END LOOP;
 END $$;

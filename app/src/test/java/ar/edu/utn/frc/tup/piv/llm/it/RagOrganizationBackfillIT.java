@@ -31,7 +31,7 @@ class RagOrganizationBackfillIT extends AbstractIntegrationIT {
   @org.junit.jupiter.api.BeforeEach
   void allowRowsWithoutOrganization() {
     for (String table : TABLES) {
-      jdbc.execute("alter table llm." + table + " drop constraint " + table + "_organization_required");
+      jdbc.execute("alter table llm." + table + " disable trigger zz_require_organization_id");
       jdbc.execute("alter table llm." + table + " disable trigger a_it_register_course");
     }
   }
@@ -43,8 +43,7 @@ class RagOrganizationBackfillIT extends AbstractIntegrationIT {
         ownedCourse, unownedCourse);
     jdbc.update("DELETE FROM llm.course_organizations WHERE course_id = ?", ownedCourse);
     for (String table : TABLES) {
-      jdbc.execute("alter table llm." + table + " add constraint " + table
-          + "_organization_required check (organization_id is not null) not valid");
+      jdbc.execute("alter table llm." + table + " enable trigger zz_require_organization_id");
       jdbc.execute("alter table llm." + table + " enable trigger a_it_register_course");
     }
   }

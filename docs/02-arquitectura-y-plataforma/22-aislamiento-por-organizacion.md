@@ -80,10 +80,14 @@ En la base:
 
 - `V196` agregó `organization_id` a toda tabla con curso y el trigger `fill_organization_id`, que
   completa la columna desde `course_organizations` cuando viene NULL.
-- `V223` agrega `CHECK (organization_id IS NOT NULL) NOT VALID` (restricción
-  `<tabla>_organization_required`) a las tablas con organización, salvo las excepciones de la
-  sección 6. **Una fila nueva de un curso que no está en `course_organizations` falla** en lugar
-  de quedar con NULL.
+- `V223` agrega a las tablas con organización el trigger `zz_require_organization_id`
+  (`BEFORE INSERT OR UPDATE OF organization_id`), salvo las excepciones de la sección 6. **Una fila
+  nueva de un curso que no está en `course_organizations` falla** en lugar de quedar con NULL.
+  Es un trigger y no un `CHECK ... NOT VALID` porque Postgres evalúa un `CHECK NOT VALID` en cada
+  `UPDATE`: una fila vieja con NULL dejaría de poder actualizarse (por ejemplo, al purgarla). Corre
+  después de `fill_organization_id`, que completa la columna desde el curso (los triggers `BEFORE`
+  van por orden alfabético, de ahí el prefijo `zz_`). Las filas viejas con NULL siguen
+  actualizándose; lo que no se puede es ponerles NULL a propósito.
 
 ## 4. Decisiones del modelo (M1 a M12)
 
@@ -240,7 +244,7 @@ registra en `course_organizations`, solo en tests, el curso de cada fila nueva (
 | `V218__organization_owns_models_and_funds` | 2 | `organization_id NOT NULL` en configuración de modelos, respaldos, fallbacks, auditoría de cambio de proveedor, incidentes del evaluador, topes y fondos; `CHECK` y nombre único por organización en `provider_credentials` |
 | `V221__organization_owns_institutional_content` | 3 | Perfil, skills, etiquetas, adopción por curso, familias de rúbricas y de golden sets |
 | `V222__organization_owns_evaluator_models_and_policies` | 3 | `organization_id` en `model_deployments` con su trigger, índices únicos del evaluador por organización, políticas de RAG, reintentos, retención, moderación (política, golden, corpus), chat del agente e idempotencia del benchmark |
-| `V223__require_organization_on_new_rows` | 3 | `CHECK ... NOT VALID` en las tablas con organización, salvo las excepciones de la sección 6 |
+| `V223__require_organization_on_new_rows` | 3 | Trigger `zz_require_organization_id` en las tablas con organización, salvo las excepciones de la sección 6 |
 
 Reglas de las migraciones:
 
@@ -273,7 +277,7 @@ está vacía, el servicio no arranca. En producción (`prod`) no se lee.
 |---|---|
 | Prueba manual con un ADMIN de cada organización por el gateway real | Pendiente (PR 3, punto 11) |
 | Vault real | Falta comprobar que `team-g03` no devuelva 403 en `.../orgs/*` |
-| `VALIDATE CONSTRAINT` de `*_organization_required` | Cuando se limpie el historial con NULL |
+| Filas viejas con `organization_id` NULL (cursos que nunca se registraron) | Siguen existiendo y se pueden actualizar. Si se quieren eliminar, hay que asignarlas a mano; no hay una restricción que validar |
 | `evaluation_presets` `PUBLIC` | Decidir si son de una organización o se comparten |
 | `enqueueForCourseModelChange` | No está acotado a la organización |
 | Consumidores Kafka y moderación de fondo | Pueden correr sin organización: la moderación usa el `application.yml` |

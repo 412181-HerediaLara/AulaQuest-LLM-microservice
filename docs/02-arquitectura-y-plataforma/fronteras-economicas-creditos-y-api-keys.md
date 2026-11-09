@@ -172,8 +172,8 @@ declarados, las credenciales y el costo físico. Reglas que reemplazan cualquier
   queda con la organización del curso donde se usó.
 - El historial de consumo no se reescribe: una fila registrada sin organización queda como se
   registró y no se informa a ninguna organización.
-- Las filas nuevas llevan siempre organización (restricción `*_organization_required`, creada
-  `NOT VALID`: no revisa el historial). Quedan fuera el catálogo y las tablas de consumo,
+- Las filas nuevas llevan siempre organización (trigger `zz_require_organization_id`, que no
+  toca las filas viejas con NULL). Quedan fuera el catálogo y las tablas de consumo,
   auditoría y eventos que pueden registrarse sin organización.
 - `ai_model_price` y `model_adapters` siguen siendo globales: no son dato de nadie.
 

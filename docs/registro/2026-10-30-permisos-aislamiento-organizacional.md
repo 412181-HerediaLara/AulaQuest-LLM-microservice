@@ -86,7 +86,7 @@ del servidor no se modifican.
   obligatoriedad restantes de eventos globales/notificaciones siguen pendientes con H07/H10.
 - H09: BLOQUEADO POR COORDINACIÓN: confirmar servicio/ruta/audience/scope del listado de
   Desafíos y del directorio de destinatarios. No se inventan contratos ni se cambia un token.
-- H10: RESUELTO en el PR 3 (2026-11) para filas nuevas: V223 agrega CHECK (organization_id IS NOT NULL) NOT VALID a las tablas con organización, salvo catálogo y tablas que pueden registrar sin organización; el historial con NULL queda pendiente de VALIDATE CONSTRAINT. Texto original: V192–V197 permiten filas sin organización. No se
+- H10: RESUELTO en el PR 3 (2026-11) para filas nuevas: V223 agrega a las tablas con organización un trigger que rechaza un INSERT sin organización, salvo catálogo y tablas que pueden registrar sin organización; el historial con NULL no se toca ni se bloquea. Texto original: V192–V197 permiten filas sin organización. No se
   editan migraciones históricas, hace backfill, crea TUP ni agrega NOT NULL indiscriminado.
 - H12: DIFERIDO JUSTIFICADAMENTE: el responder del starter conserva status/detail/error,
   pero no todas las extensiones comunes. No se demostró un bloqueo frontend que autorice

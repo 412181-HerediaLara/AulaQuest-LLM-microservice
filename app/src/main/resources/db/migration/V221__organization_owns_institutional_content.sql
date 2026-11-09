@@ -66,3 +66,18 @@ UPDATE llm.golden_set_families f
          '${existing_data_organization_id}'::uuid)
  WHERE f.organization_id IS NULL;
 ALTER TABLE llm.golden_set_families ALTER COLUMN organization_id SET NOT NULL;
+
+-- 6. Trabajos de autoría institucional: el dueño era el curso simbólico 0000...; ahora es la organización.
+UPDATE llm.evaluator_authoring_jobs
+   SET course_cohort_id = '${existing_data_organization_id}'::uuid,
+       organization_id = coalesce(organization_id, '${existing_data_organization_id}'::uuid)
+ WHERE course_cohort_id = '00000000-0000-0000-0000-000000000000';
+
+-- 7. Corridas institucionales sin organización: la de la key de su modelo; si no, TUP (sección 4.4).
+UPDATE llm.calibration_runs r
+   SET organization_id = coalesce(
+         (SELECT c.organization_id FROM llm.model_deployments d
+            JOIN llm.provider_credentials c ON c.id = d.credential_id
+           WHERE d.id = r.model_deployment_id),
+         '${existing_data_organization_id}'::uuid)
+ WHERE r.stage = 'PLATFORM' AND r.course_id IS NULL AND r.organization_id IS NULL;

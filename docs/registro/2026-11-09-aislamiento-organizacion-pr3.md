@@ -60,6 +60,9 @@ cada commit original; al actualizar contra `develop` (que ya tenía `V219` y `V2
 - Las corridas institucionales guardan la organización de quien las encola. Las bases de golden set
   que copia un curso y sus propuestas de actualización se limitan a la organización del curso.
 - Se corrigió el `ON CONFLICT` de etiquetas, que había quedado sin restricción única.
+- `V221` también reasigna lo que dependía del dueño simbólico de plataforma: los trabajos de autoría con
+  el curso `00000000-…` pasan a la organización de los datos existentes, y las corridas institucionales
+  sin organización toman la de la key de su modelo (o la de los datos existentes).
 - Clases: `RubricVersionRepository`, `JdbcInstitutionalRubricRepository`, `PlatformGoldenSetRepository`,
   `CourseGoldenSetRepository`, `GoldenSetUpdateProposalRepository`, `CalibrationRunRepository`,
   `InstitutionalCalibrationAdapter`, `InstitutionalCalibrationController`, `EvaluatorSkillRepository`,
@@ -141,11 +144,13 @@ cada commit original; al actualizar contra `develop` (que ya tenía `V219` y `V2
 
 - Se quitó `GatewayIdentityFilter.isPlatformRoute` (M6): `/admin/**` sin organización responde 404.
   Solo `/v1/help/manuals` sigue sin pedir organización (manuales de la plataforma).
-- `V223` recorre las tablas de `llm` con `organization_id` nullable y les agrega
-  `CHECK (organization_id IS NOT NULL) NOT VALID` (`<tabla>_organization_required`), salvo las
+- `V223` recorre las tablas de `llm` con `organization_id` nullable y les agrega el trigger
+  `zz_require_organization_id` (`BEFORE INSERT OR UPDATE OF organization_id`), salvo las
   excepciones listadas en el SQL (catálogo, `provider_credentials`, consumo, auditoría, eventos,
   deployments y calibraciones heredados, moderación fuera de un pedido, `help_manuals` y
-  `evaluation_presets`). `NOT VALID` no revisa el historial con NULL, así que no frena el despliegue.
+  `evaluation_presets`). Originalmente era un `CHECK ... NOT VALID`, pero Postgres lo evalúa en
+  cada `UPDATE` (se probó): una fila vieja con NULL, como un incidente de moderación, no se habría
+  podido purgar. El trigger no toca ni bloquea el historial.
 - Cierra H06 y H10 del [registro de permisos del 2026-10-30](2026-10-30-permisos-aislamiento-organizacional.md).
 
 ### 9. Vault (`a3ba6`, M10)
@@ -245,6 +250,6 @@ Con un ADMIN de TUP y uno de UBP, por el gateway real:
 - **Dos migraciones en un archivo.** El evaluador (punto 5) y las políticas (punto 6) quedaron en
   `V222` porque nacieron antes del merge.
 - **Pendientes** (detalle en [arquitectura 22, sección 9](../02-arquitectura-y-plataforma/22-aislamiento-por-organizacion.md#9-pendientes-y-límites-conocidos)):
-  prueba manual; Vault real; `VALIDATE CONSTRAINT`; alcance de `evaluation_presets` `PUBLIC`;
+  prueba manual; Vault real; alcance de `evaluation_presets` `PUBLIC`;
   `enqueueForCourseModelChange`; procesos de fondo sin organización; seeds de laboratorio con dos
   organizaciones; ajuste del frontend.

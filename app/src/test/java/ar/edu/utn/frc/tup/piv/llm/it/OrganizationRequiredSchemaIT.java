@@ -35,9 +35,31 @@ class OrganizationRequiredSchemaIT extends AbstractIntegrationIT {
             + "'moderation_decisions','moderation_remoderation_queue','evaluator_skill_clone_audits',"
             + "'evaluator_skill_usage_history','evaluator_availability_snapshots','evaluation_profile_snapshots',"
             + "'calibration_verification_windows','evaluation_presets','help_manuals')"
-            + " and not exists (select 1 from pg_constraint k where k.conrelid=('llm.'||c.table_name)::regclass"
-            + " and k.contype='c' and pg_get_constraintdef(k.oid) like '%organization_id IS NOT NULL%')",
+            + " and not exists (select 1 from pg_trigger g where g.tgrelid=('llm.'||c.table_name)::regclass"
+            + " and g.tgname='zz_require_organization_id' and not g.tgisinternal)",
         String.class);
     assertThat(unprotected).isEmpty();
+  }
+
+  /** Un CHECK NOT VALID habría rechazado este UPDATE: la fila vieja no se podría purgar ni actualizar. */
+  @Test
+  void aLegacyRowWithoutOrganizationStillUpdatesButCannotBeGivenANullOrganization() {
+    UUID course = UUID.randomUUID();
+    jdbc.execute("alter table llm.course_agent_settings disable trigger a_it_register_course");
+    jdbc.execute("alter table llm.course_agent_settings disable trigger zz_require_organization_id");
+    try {
+      jdbc.update("insert into llm.course_agent_settings (course_cohort_id) values (?)", course);
+    } finally {
+      jdbc.execute("alter table llm.course_agent_settings enable trigger zz_require_organization_id");
+      jdbc.execute("alter table llm.course_agent_settings enable trigger a_it_register_course");
+    }
+    try {
+      assertThat(jdbc.update("update llm.course_agent_settings set course_cohort_id = course_cohort_id"
+          + " where course_cohort_id = ?", course)).isEqualTo(1);
+      assertThatThrownBy(() -> jdbc.update("update llm.course_agent_settings set organization_id = null"
+          + " where course_cohort_id = ?", course)).isInstanceOf(DataAccessException.class);
+    } finally {
+      jdbc.update("delete from llm.course_agent_settings where course_cohort_id = ?", course);
+    }
   }
 }

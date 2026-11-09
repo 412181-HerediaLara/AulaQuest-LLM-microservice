@@ -140,8 +140,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
         .extracting(check -> check.get("conname"))
         .containsExactly(
             "agent_mentions_context_type_check", "agent_mentions_economic_error_check",
-            "agent_mentions_fingerprint_format", "agent_mentions_organization_required",
-            "agent_mentions_outcome_check",
+            "agent_mentions_fingerprint_format", "agent_mentions_outcome_check",
             "agent_mentions_reply_only_when_answered", "agent_mentions_source_check");
     assertThat(checks.stream().filter(check -> "agent_mentions_outcome_check".equals(check.get("conname"))))
         .singleElement().satisfies(check -> assertThat((String) check.get("def"))
