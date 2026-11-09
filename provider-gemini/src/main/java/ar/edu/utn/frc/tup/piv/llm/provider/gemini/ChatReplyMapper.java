@@ -5,7 +5,10 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply.FinishReason;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /** Mapea evidencia HTTP sin convertir tokens ausentes en consumo conocido. */
@@ -22,11 +25,12 @@ final class ChatReplyMapper {
     // respuesta.
     JsonNode candidate = response.path("candidates").path(0);
     String text = visibleText(candidate);
-    FinishReason finish = finishReason(candidate);
+    List<ToolCall> calls = toolCalls(candidate);
+    FinishReason finish = calls.isEmpty() ? finishReason(candidate) : FinishReason.TOOL_USE;
     // Un corte por SAFETY/RECITATION puede traer texto parcial: no se
     // entrega truncado. Un MAX_TOKENS sin texto (todo fue razonamiento)
     // sí sale, como LENGTH, para que se facture y se diagnostique.
-    if (blockedCandidate(candidate) || (text.isBlank() && finish != FinishReason.LENGTH)) {
+    if (blockedCandidate(candidate) || (text.isBlank() && calls.isEmpty() && finish != FinishReason.LENGTH)) {
       throw blockedOrEmpty(response, candidate);
     }
     JsonNode usage = response.path("usageMetadata");
@@ -35,7 +39,8 @@ final class ChatReplyMapper {
     Integer output = billableOutput(reportedToken(usage, "candidatesTokenCount"), reasoning);
     String fingerprint = normalized(response.path("modelVersion").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
-        fingerprint, new ProviderReply.ReportedUsage(input, output, reasoning), finish);
+        fingerprint, new ProviderReply.ReportedUsage(input, output, reasoning,
+            reportedToken(usage, "cachedContentTokenCount"), null), finish, calls);
   }
 
   // Gemini cobra el razonamiento como salida pero no lo cuenta en
@@ -58,6 +63,20 @@ final class ChatReplyMapper {
       case "MAX_TOKENS" -> FinishReason.LENGTH;
       default -> FinishReason.UNKNOWN;
     };
+  }
+
+  // Gemini returns calls whole and without ids: they are numbered in order.
+  private static List<ToolCall> toolCalls(JsonNode candidate) {
+    List<ToolCall> calls = new ArrayList<>();
+    for (JsonNode part : candidate.path("content").path("parts")) {
+      JsonNode call = part.path("functionCall");
+      if (call.isObject()) {
+        String id = call.hasNonNull("id") ? call.path("id").asText() : "call_" + calls.size();
+        calls.add(new ToolCall(id, call.path("name").asText(null),
+            call.path("args").isMissingNode() ? null : call.path("args").toString()));
+      }
+    }
+    return calls;
   }
 
   private static String visibleText(JsonNode candidate) {

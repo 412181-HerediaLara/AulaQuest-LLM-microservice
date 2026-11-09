@@ -37,7 +37,8 @@ class AnthropicFinishReasonTest {
 
   @Test
   void anUnmappedOrMissingStopReasonIsUnknown() {
-    assertThat(finishOf("tool_use")).isEqualTo(FinishReason.UNKNOWN);
+    assertThat(finishOf("pause_turn")).isEqualTo(FinishReason.UNKNOWN);
+    assertThat(finishOf("tool_use")).isEqualTo(FinishReason.TOOL_USE);
     assertThat(finishOf(null)).isEqualTo(FinishReason.UNKNOWN);
   }
 }

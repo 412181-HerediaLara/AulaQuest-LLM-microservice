@@ -9,19 +9,32 @@ import java.util.List;
  * @param reportedUsage conteos originales, incluidos los nulos
  * @param finishReason por qué terminó la generación, normalizado
  * @param toolCalls tools the model asked to run; empty when it asked for none */
+@SuppressWarnings("PMD.CommentSize")
 public record ProviderReply(String text, int inputTokens, int outputTokens,
     String providerFingerprint, ReportedUsage reportedUsage, FinishReason finishReason,
     List<ToolCall> toolCalls) {
   /** Uso original del SDK sin convertir ausencia en cero.
    * @param inputTokens entrada informada
    * @param outputTokens salida facturable, razonamiento incluido
-   * @param reasoningTokens parte de la salida que fue razonamiento */
-  public record ReportedUsage(Integer inputTokens, Integer outputTokens, Integer reasoningTokens) {
+   * @param reasoningTokens parte de la salida que fue razonamiento
+   * @param cacheReadTokens part of the input served from the provider's prompt cache, or {@code null}
+   * @param cacheWriteTokens part of the input written to the prompt cache, or {@code null} */
+  public record ReportedUsage(Integer inputTokens, Integer outputTokens, Integer reasoningTokens,
+      Integer cacheReadTokens, Integer cacheWriteTokens) {
     /** Rechaza conteos negativos en la frontera SDK. */
     public ReportedUsage {
-      if (negative(inputTokens) || negative(outputTokens) || negative(reasoningTokens)) {
+      if (negative(inputTokens) || negative(outputTokens) || negative(reasoningTokens)
+          || negative(cacheReadTokens) || negative(cacheWriteTokens)) {
         throw new IllegalArgumentException("Usage reportado inválido");
       }
+    }
+
+    /** Constructor for providers that report reasoning but no cache counts.
+     * @param inputParam entrada informada
+     * @param outputParam salida informada
+     * @param reasoningParam razonamiento informado */
+    public ReportedUsage(Integer inputParam, Integer outputParam, Integer reasoningParam) {
+      this(inputParam, outputParam, reasoningParam, null, null);
     }
 
     /** Constructor compatible para proveedores que no informan razonamiento.
@@ -51,6 +64,7 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
   }
 
   /** Mantiene coherentes la vista legacy y los conteos originales. */
+  @SuppressWarnings("PMD.UnusedAssignment")
   public ProviderReply {
     if (reportedUsage == null) {
       reportedUsage = new ReportedUsage(null, null);

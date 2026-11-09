@@ -150,7 +150,8 @@ public final class OpenAiModelCatalog {
         false,
         false,
         base.topK(),
-        base.providerFingerprint());
+        base.providerFingerprint(),
+        base.tools());
   }
 
   /** @param baseUrl URL base de la credencial

@@ -1,10 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.gemini;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.HttpStreamTransport;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.JdkHttpStreamTransport;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -17,7 +18,11 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.SseStreaming;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -61,7 +66,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   /** Capacidades reales: descubre modelos, no implementa streaming real, pide
    * JSON con responseMimeType y acepta los parámetros de muestreo. */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, false, true, true, true, true, true, true);
+      new ProviderCapabilities(true, true, true, true, true, true, true, true, true);
   /** Dimensiones con las que se piden los embeddings: 768 (producto @768 de
    * ADR-023) para encajar con la columna `vector(768)` sin migrar.
    * `gemini-embedding-001` es 3072 nativo y admite este truncado. */
@@ -75,16 +80,22 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final int MODEL_DISCOVERY_TIMEOUT_SECONDS = 20;
   /** Método de generación que anuncia el catálogo de Gemini. */
   private static final String GENERATE_CONTENT = "generateContent";
+  /** Streaming variant of the generation method. */
+  private static final String STREAM_GENERATE_CONTENT = "streamGenerateContent";
   /** Límite inferior (inclusive) del rango de códigos HTTP considerados éxito. */
   private static final int HTTP_SUCCESS_LOWER_BOUND = 200;
   /** Límite superior (exclusivo) del rango de códigos HTTP considerados éxito. */
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API de Gemini. */
   private final ObjectMapper json;
+  /** Translates invocations to the generateContent payload. */
+  private final GeminiRequestFactory requests;
   /** Transporte HTTP sustituible para pruebas de respuestas del proveedor. */
   private final Function<HttpRequest, String> responseTransport;
   /** Modelos de chat habilitados para descubrir y registrar. */
   private final java.util.Set<String> allowedModels;
+  /** Opens the streaming calls; replaceable in tests. */
+  private final HttpStreamTransport streamTransport;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
@@ -99,7 +110,19 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
 
   GeminiProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport,
       java.util.Set<String> allowedModelsParam) {
+    this(jsonParam, transport, allowedModelsParam, null);
+  }
+
+  GeminiProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport,
+      java.util.Set<String> allowedModelsParam, HttpStreamTransport streamingTransport) {
     this.json = jsonParam;
+    this.requests = new GeminiRequestFactory(jsonParam);
+    this.streamTransport = streamingTransport == null
+        ? new JdkHttpStreamTransport(http,
+            (status, body) -> new ProviderException("PROVIDER_HTTP_" + status,
+                "El proveedor respondió HTTP " + status, null, ProviderFailure.http(status)),
+            "No se pudo conectar con Gemini")
+        : streamingTransport;
     this.responseTransport = transport == null ? this::send : transport;
     this.allowedModels = allowedModelsParam;
   }
@@ -174,71 +197,42 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       ProviderCredentialMaterial credential, ProviderInvocation invocation, ResponseFormat format) {
     validate(credential);
     try {
-      InferenceSettings settings = invocation.settings();
-      var payload = json.createObjectNode();
-      addContents(payload, invocation);
-      var generation = payload.putObject("generationConfig");
-      generation.put("maxOutputTokens", settings.maxOutputTokens());
-      if (settings.temperature() != null) {
-        generation.put("temperature", settings.temperature());
-      }
-      if (settings.topP() != null) {
-        generation.put("topP", settings.topP());
-      }
-      if (settings.topK() != null) {
-        generation.put("topK", settings.topK());
-      }
-      if (settings.seed() != null) {
-        generation.put("seed", settings.seed());
-      }
-      if (settings.structuredJson()) {
-        generation.put("responseMimeType", "application/json");
-      }
-      if (format != null) {
-        // responseJsonSchema y no responseSchema: ese es el subconjunto
-        // OpenAPI de Google y rechaza additionalProperties.
-        generation.put("responseMimeType", "application/json");
-        generation.set("responseJsonSchema", withoutSchemaKeyword(json.readTree(format.jsonSchema())));
-      }
-      String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
-      HttpRequest request = HttpRequest.newBuilder(
-          URI.create(API_BASE_URL + "/models/" + model + ":" + GENERATE_CONTENT))
-          .timeout(invocation.effectiveTimeout())
-          .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
-          .header("Content-Type", "application/json")
-          .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
+      HttpRequest request = generateRequest(credential, invocation, format, false, invocation.effectiveTimeout());
       return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)));
     } catch (Exception exception) {
       throw translateFailure(exception);
     }
   }
 
-  /** Sends the system text as {@code systemInstruction} and the turns with the roles Gemini knows. */
-  private static void addContents(ObjectNode payload, ProviderInvocation invocation) {
-    var contents = payload.putArray("contents");
-    if (invocation.messages() == null) {
-      contents.addObject().putArray("parts").addObject().put("text", invocation.prompt());
-      return;
-    }
-    String system = invocation.systemText();
-    if (!system.isBlank()) {
-      payload.putObject("systemInstruction").putArray("parts").addObject().put("text", system);
-    }
-    for (ChatMessage turn : invocation.turns()) {
-      var content = contents.addObject();
-      content.put("role", turn.role() == ChatMessage.Role.ASSISTANT ? "model" : "user");
-      content.putArray("parts").addObject().put("text", turn.text());
+  @Override
+  @SuppressWarnings("PMD.AvoidRethrowingException")
+  public ProviderReply stream(ProviderCredentialMaterial credential, ProviderInvocation invocation,
+      ProviderStreamListener listener, StreamControl control) {
+    validate(credential);
+    try {
+      Duration deadline = invocation.effectiveTimeout();
+      HttpRequest request = generateRequest(credential, invocation, null, true, deadline);
+      return SseStreaming.run(streamTransport, request, deadline, control, listener,
+          new GeminiStreamParser(json));
+    } catch (StreamCancelledException | InvocationDeadlineExceededException stopped) {
+      throw stopped;
+    } catch (Exception exception) {
+      throw translateFailure(exception);
     }
   }
 
-  /** @param schema esquema parseado del llamador
-   * @return el mismo esquema sin la clave {@code $schema}, que Gemini no admite */
-  private static JsonNode withoutSchemaKeyword(JsonNode schema) {
-    if (schema instanceof com.fasterxml.jackson.databind.node.ObjectNode object) {
-      object.remove("$schema");
-    }
-    return schema;
+  private HttpRequest generateRequest(ProviderCredentialMaterial credential, ProviderInvocation invocation,
+      ResponseFormat format, boolean stream, Duration timeout) throws java.io.IOException {
+    ObjectNode payload = requests.payload(invocation, format);
+    String model = URLEncoder.encode(invocation.modelId(), StandardCharsets.UTF_8);
+    String method = stream ? STREAM_GENERATE_CONTENT + "?alt=sse" : GENERATE_CONTENT;
+    return HttpRequest.newBuilder(URI.create(API_BASE_URL + "/models/" + model + ":" + method))
+        .timeout(timeout)
+        .header(API_KEY_HEADER, credential.secret(API_KEY_FIELD))
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
   }
+
 
   /** Conserva la clasificación HTTP de send(); normaliza solo lo demás.
    * @param exception fallo capturado durante la invocación
