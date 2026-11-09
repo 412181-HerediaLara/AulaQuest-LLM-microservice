@@ -75,7 +75,7 @@ class InstitutionalCalibrationControllerTest {
   void readsUseTheReaderGuardAndWritesKeepTheAdminGuard() {
     when(runs.profile(TestOrganization.ID)).thenReturn(Optional.empty());
     when(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).thenReturn(List.of());
-    when(runs.byId(any())).thenReturn(Optional.empty());
+    when(runs.platformById(any(), any())).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.profile()).isInstanceOf(CodedException.class);
     controller.list(null, null);
@@ -262,8 +262,7 @@ class InstitutionalCalibrationControllerTest {
         new CalibrationRunRepository.RunTargets(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
         new CalibrationRunRepository.RunMetrics(null, null),
         new CalibrationRunRepository.RunAudit(null, null, null, null, null, null));
-    when(runs.byId(runId)).thenReturn(Optional.of(run));
-    when(runs.organizationOfRun(runId)).thenReturn(Optional.of(TestOrganization.ID));
+    when(runs.platformById(TestOrganization.ID, runId)).thenReturn(Optional.of(run));
     var errors =
         java.util.Map.of(
             ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension.AUTONOMY,

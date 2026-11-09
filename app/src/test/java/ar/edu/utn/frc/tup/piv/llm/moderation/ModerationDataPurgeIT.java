@@ -298,11 +298,11 @@ class ModerationDataPurgeIT {
           mock(SpringDataModerationIncidentRepository.class);
       // Incidentes de un curso sin dueña registrada: rigen los valores por defecto.
       when(repo.findOrganizationsWithUnpurged()).thenReturn(java.util.List.of(ORG));
-      when(repo.findUnpurgedBefore(any(OffsetDateTime.class), any()))
+      when(repo.findUnpurgedBefore(any(), any(OffsetDateTime.class), any()))
           .thenAnswer(
               inv -> {
-                OffsetDateTime cutoff = inv.getArgument(0);
-                String status = inv.getArgument(1);
+                OffsetDateTime cutoff = inv.getArgument(1);
+                String status = inv.getArgument(2);
                 return map.values().stream()
                     .filter(e -> e.getPurgedAt() == null)
                     .filter(

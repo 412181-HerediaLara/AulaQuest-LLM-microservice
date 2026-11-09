@@ -1,7 +1,6 @@
 -- PR 3 del aislamiento por organización, punto 5: el evaluador es por organización.
 -- model_deployments no tenía organización propia (la tomaba de su key). Se guarda en la fila
 -- para poder indexar por ella. Nunca hay un UUID de organización escrito acá.
--- (El punto 6 agrega a este mismo archivo las políticas, antes de mergear.)
 
 -- 1. Columna, rellenada con la organización de la key de cada deployment.
 ALTER TABLE llm.model_deployments ADD COLUMN organization_id UUID;

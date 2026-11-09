@@ -338,8 +338,7 @@ class AdminControllersCoverageTest {
             runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class), TestOrganization.scope());
     UUID runId = UUID.randomUUID();
     var theRun = run();
-    when(runs.organizationOfRun(runId)).thenReturn(Optional.of(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID));
-    when(runs.byId(runId))
+    when(runs.platformById(TestOrganization.ID, runId))
         .thenReturn(
             Optional.of(
                 new CalibrationRunRepository.Run(
@@ -389,8 +388,7 @@ class AdminControllersCoverageTest {
   }
 
   private static void stubPlatformRun(CalibrationRunRepository runs, UUID runId, String state) {
-    when(runs.organizationOfRun(runId)).thenReturn(Optional.of(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID));
-    when(runs.byId(runId)).thenReturn(Optional.of(new CalibrationRunRepository.Run(
+    when(runs.platformById(TestOrganization.ID, runId)).thenReturn(Optional.of(new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(runId, null, "PLATFORM"),
         new CalibrationRunRepository.RunProgress(state, 100),
         new CalibrationRunRepository.RunTargets(null, null, null),

@@ -494,6 +494,16 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return jdbc.query(base() + " where r.id=?", (rs, row) -> row(rs), id).stream().findFirst();
   }
 
+  /** Busca una corrida institucional de una organización: la de otra
+   * organización no se encuentra, igual que la inexistente.
+   * @param organization organización que calibra
+   * @param id identificador de la corrida
+   * @return la corrida, si es institucional y de esa organización */
+  public Optional<Run> platformById(UUID organization, UUID id) {
+    return jdbc.query(base() + " where r.id=? and r.stage='PLATFORM' and " + RUN_ORGANIZATION + "=?",
+        (rs, row) -> row(rs), id, organization).stream().findFirst();
+  }
+
   /**
    * Finds runs for a course and maps them to history summaries.
    * @param courseId curso a consultar.

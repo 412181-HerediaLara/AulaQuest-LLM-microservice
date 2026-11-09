@@ -54,17 +54,21 @@ public interface SpringDataModerationIncidentRepository
   @Query("SELECT DISTINCT i.organizationId FROM ModerationIncidentEntity i WHERE i.purgedAt IS NULL")
   java.util.List<UUID> findOrganizationsWithUnpurged();
 
-  /** @param cutoff instante de corte: solo incidentes creados en o antes
+  /** @param organizationId organización, o {@code null} para los sin dueña
+   * @param cutoff instante de corte: solo incidentes creados en o antes
    * @param status estado por el que filtrar, o {@code null} para cualquier
-   * @return los incidentes no purgados anteriores al cutoff, con el estado */
+   * @return los no purgados de esa organización anteriores al cutoff */
   @Query(
       """
           SELECT i FROM ModerationIncidentEntity i
           WHERE i.purgedAt IS NULL
           AND i.createdAt <= :cutoff
           AND (:status IS NULL OR i.status = :status)
+          AND (i.organizationId = :organizationId
+            OR (i.organizationId IS NULL AND :organizationId IS NULL))
       """)
   java.util.List<ModerationIncidentEntity> findUnpurgedBefore(
+      @Param("organizationId") UUID organizationId,
       @Param("cutoff") java.time.OffsetDateTime cutoff, @Param("status") String status);
 
   /** @param cutoff instante de corte: solo incidentes creados en o antes

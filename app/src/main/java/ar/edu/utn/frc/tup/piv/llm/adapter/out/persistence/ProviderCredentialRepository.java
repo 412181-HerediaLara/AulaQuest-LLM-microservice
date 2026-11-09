@@ -468,7 +468,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Activa un modelo candidato como el evaluador vigente, desactivando el
    * anterior.
    * @param id modelo candidato a activar.
-   * @throws@throws CodedException si el candidato no cumple los requisitos (409) */
+   * @throws CodedException si el candidato no cumple los requisitos (409) */
   // En una transacción para que el bloqueo cubra los dos UPDATE, también
   // cuando la llama la promoción por calibración.
   @Transactional

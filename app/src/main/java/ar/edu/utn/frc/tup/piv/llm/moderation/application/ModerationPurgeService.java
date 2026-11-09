@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.SpringDa
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -141,19 +140,17 @@ public class ModerationPurgeService {
     OffsetDateTime pendingCutoff =
         now.minusDays(resolveRetentionDays(organization, "PENDING_REVIEW", defaultUnresolvedTimeoutDays));
     // CONFIRMED o BLOCK vencidos según la política de BLOCK; REVERSED (falsos
-    // positivos) con retención
-    // extendida para calibración; PENDING_REVIEW sin resolver tras su timeout.
-    addOwned(organization, incidentRepository.findUnpurgedBefore(blockCutoff, "CONFIRMED"), candidateIds);
-    addOwned(organization, incidentRepository.findUnpurgedBefore(blockCutoff, "BLOCK"), candidateIds);
-    addOwned(organization, incidentRepository.findUnpurgedBefore(reversedCutoff, "REVERSED"), candidateIds);
-    addOwned(organization, incidentRepository.findUnpurgedBefore(pendingCutoff, "PENDING_REVIEW"), candidateIds);
+    // positivos) con retención extendida para calibración; PENDING_REVIEW sin
+    // resolver tras su timeout. La consulta ya trae solo los de la organización.
+    add(incidentRepository.findUnpurgedBefore(organization, blockCutoff, "CONFIRMED"), candidateIds);
+    add(incidentRepository.findUnpurgedBefore(organization, blockCutoff, "BLOCK"), candidateIds);
+    add(incidentRepository.findUnpurgedBefore(organization, reversedCutoff, "REVERSED"), candidateIds);
+    add(incidentRepository.findUnpurgedBefore(organization, pendingCutoff, "PENDING_REVIEW"), candidateIds);
   }
 
-  private static void addOwned(UUID organization, List<ModerationIncidentEntity> incidents, Set<UUID> into) {
+  private static void add(List<ModerationIncidentEntity> incidents, Set<UUID> into) {
     for (ModerationIncidentEntity incident : incidents) {
-      if (Objects.equals(incident.getOrganizationId(), organization)) {
-        into.add(incident.getId());
-      }
+      into.add(incident.getId());
     }
   }
 

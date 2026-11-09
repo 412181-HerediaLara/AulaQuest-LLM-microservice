@@ -20,9 +20,7 @@ public interface SkillVersionPort {
    * @return si la clave está tomada en todo el servicio, también por otra
    *     organización
    */
-  default boolean keyInUse(String skillKey) {
-    return findArtifact(skillKey).isPresent();
-  }
+  boolean keyInUse(String skillKey);
 
   /** @param skillVersionId immutable version identifier
    * @return version when present

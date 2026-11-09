@@ -212,11 +212,8 @@ public class InstitutionalCalibrationController {
   public RunDetail get(@PathVariable UUID runId) {
     authorization.requireInstitutionalReader();
     var run =
-        runs.byId(runId)
-            .filter(r -> "PLATFORM".equals(r.stage()))
-            // La de otra organización responde el mismo 404 que la inexistente.
-            .filter(r -> runs.organizationOfRun(r.id())
-                .filter(organizations.organizationFilter()::equals).isPresent())
+        // La de otra organización responde el mismo 404 que la inexistente.
+        runs.platformById(organizations.organizationFilter(), runId)
             .orElseThrow(() -> new ResourceNotFoundException("La corrida institucional no existe"));
     return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId), promotionOf(run));
   }
