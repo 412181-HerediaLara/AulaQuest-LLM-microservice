@@ -47,4 +47,21 @@ class AnyTermQueryTest {
         .collect(Collectors.joining(" "));
     assertThat(AnyTermQuery.of(longText).split(" \\| ")).hasSize(AnyTermQuery.MAX_TERMS);
   }
+
+  // Revisión del PR #456: con más de 32 términos distintos se quedan los primeros 32, en orden.
+  // Los repetidos no ocupan lugar, así que un término del final solo se pierde si antes hay 32
+  // distintos (un enunciado de unas 50 palabras de contenido).
+  @Test
+  void beyondTheCapTheFirstDistinctTermsAreKept() {
+    String longText = IntStream.range(0, 40).mapToObj(i -> "palabra" + i)
+        .collect(Collectors.joining(" ")) + " pila";
+    String repeated = "pila ".repeat(40) + "cola";
+
+    assertThat(AnyTermQuery.of(longText))
+        .startsWith("palabra0 | palabra1 | ")
+        .endsWith("| palabra31")
+        .doesNotContain("palabra32")
+        .doesNotContain("pila");
+    assertThat(AnyTermQuery.of(repeated)).isEqualTo("pila | cola");
+  }
 }

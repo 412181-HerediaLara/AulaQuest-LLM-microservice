@@ -65,6 +65,14 @@ class PgLexicalIndexAdapterTest {
     assertThat(params.getValue()).containsExactly("pila | cola", cohort, doc, "pila | cola", 3);
   }
 
+  // Revisión del PR #456: el adaptador de producción sobrescribe la búsqueda nueva; si no, el
+  // default del puerto exigiría todos los términos aunque el interruptor esté encendido.
+  @Test
+  void thePostgresAdapterOverridesTheAnyTermSearch() throws NoSuchMethodException {
+    assertThat(PgLexicalIndexAdapter.class.getMethod("searchAnyTermTopK", UUID.class, List.class,
+        String.class, int.class).getDeclaringClass()).isEqualTo(PgLexicalIndexAdapter.class);
+  }
+
   @Test
   void indexAndDeleteAreNoOpsForTheGeneratedColumn() {
     // Bajo la Opción B del ADR-025 el artefacto léxico es una columna generada.

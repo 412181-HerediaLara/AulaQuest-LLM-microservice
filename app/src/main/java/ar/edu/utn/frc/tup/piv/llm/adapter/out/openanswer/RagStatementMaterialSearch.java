@@ -120,6 +120,14 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
     List<DocumentChunk> chunks = properties.anyTermLexicalSearch()
         ? lexicalSearch.searchAnyTermTopK(courseCohortId, active, statement, properties.topK())
         : lexicalSearch.searchTopK(courseCohortId, active, statement, properties.topK());
+    // Qué búsqueda corrió y en qué implementación: si una no sobrescribe
+    // searchAnyTermTopK, el default exige todos los términos aunque el
+    // interruptor esté encendido. Sin el enunciado.
+    if (LOG.isDebugEnabled()) {
+      LOG.debug("Búsqueda léxica por enunciado: {} en {}, {} fragmentos",
+          properties.anyTermLexicalSearch() ? "cualquier término" : "todos los términos",
+          lexicalSearch.getClass().getSimpleName(), chunks == null ? 0 : chunks.size());
+    }
     return texts(chunks, properties.lexicalMinScore());
   }
 
