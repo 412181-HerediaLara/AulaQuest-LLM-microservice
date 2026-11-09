@@ -83,6 +83,7 @@ class ProviderCostExposureResolutionIT {
   private static final BigDecimal TUTOR_MAX = new BigDecimal("0.3");
   private JdbcTemplate jdbc;
   private UUID course;
+  private UUID organization;
   private UUID student;
   private EconomicAccount account;
   private JdbcEconomicLedgerAdapter first;
@@ -107,7 +108,7 @@ class ProviderCostExposureResolutionIT {
   void economicFixture() {
     jdbc = new JdbcTemplate(new DriverManagerDataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
     course = UUID.randomUUID();
-    UUID organization = UUID.randomUUID();
+    organization = UUID.randomUUID();
     student = UUID.randomUUID();
     organizationBinding = new OrganizationScopeContext().bindOrganization(organization);
     account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
@@ -126,7 +127,7 @@ class ProviderCostExposureResolutionIT {
 
   @AfterEach
   void clearOrganizationScope() {
-    organizationBinding.close();
+    releaseThreadOrganization();
   }
 
   // ---------------------------------------------------------------- el problema confirmado
@@ -304,18 +305,21 @@ class ProviderCostExposureResolutionIT {
         new TokenUsage(30, null, TokenUsage.Quality.REPORTED)));
     first.finish(admission.claim());
     expire(moderator.operation().id());
-    assertReason(EconomicFailure.Reason.OPERATION_CLOSED,
+    assertReason(EconomicFailure.Reason.INVALID_EVIDENCE,
         () -> first.resolveExposure(command(moderator.operation().id(), UUID.randomUUID(), "x")));
     assertEquals(0, resolutions(moderator.operation().id()));
   }
 
   @Test
-  void staleGenerationWrongCohortAndTerminalOperationsAreRejected() {
+  void staleGenerationWrongCohortOtherOrganizationAndTerminalOperationsAreRejected() {
     var timedOut = moderatorTimeout();
-    assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> first.resolveExposure(new ExposureResolutionPort.Command(course,
-        timedOut.operation(), 2, "x", "ticket", UUID.randomUUID(), ADMIN, "req", "trace")));
+    assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> first.resolveExposure(new ExposureResolutionPort.Command(
+        organization, course, timedOut.operation(), 2, "x", "ticket", UUID.randomUUID(), ADMIN, "req", "trace")));
     assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION, () -> first.resolveExposure(new ExposureResolutionPort.Command(
-        UUID.randomUUID(), timedOut.operation(), 1, "x", "ticket", UUID.randomUUID(), ADMIN, "req", "trace")));
+        organization, UUID.randomUUID(), timedOut.operation(), 1, "x", "ticket", UUID.randomUUID(), ADMIN, "req", "trace")));
+    // Un ADMIN de otra organización que conozca el operation_id no la ve.
+    assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION, () -> first.resolveExposure(new ExposureResolutionPort.Command(
+        UUID.randomUUID(), course, timedOut.operation(), 1, "x", "ticket", UUID.randomUUID(), ADMIN, "req", "trace")));
     assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION,
         () -> first.resolveExposure(command(UUID.randomUUID(), UUID.randomUUID(), "x")));
     // Una operación ya liquidada con evidencia no es resoluble.
@@ -345,10 +349,42 @@ class ProviderCostExposureResolutionIT {
     assertEquals("RELEASED", state(timedOut.operation()));
     UUID accountId = jdbc.queryForObject("select account_id from llm.gateway_economic_operations where id = ?",
         UUID.class, timedOut.operation());
+    // Respaldo en base: un débito posterior a la resolución se rechaza aunque alguien saltee el código.
     assertThrows(DataAccessException.class, () -> jdbc.update("insert into llm.gateway_economic_entries"
         + "(account_id, attempt_id, evidence_reference, delta_usd, cost_quality) values (?, ?, 'forced', 0.1, 'CALCULATED')",
         accountId, timedOut.attempt()));
     trackingMatches();
+  }
+
+  @Test
+  void lateEvidenceRacingTheResolutionNeverEndsAsDebitPlusRelease() throws Exception {
+    for (int round = 0; round < 6; round++) {
+      var timedOut = moderatorTimeout();
+      var outcomes = race(
+          () -> outcome(first, command(timedOut.operation(), UUID.randomUUID(), "Carrera " + timedOut.operation())),
+          () -> {
+            second.record(timedOut.attempt(), evidence(PhysicalEvidence.Outcome.TIMEOUT,
+                new TokenUsage(120, 40, TokenUsage.Quality.REPORTED)));
+            return "RECORDED";
+          });
+      int resolved = resolutions(timedOut.operation());
+      int debits = entries(timedOut.attempt());
+      BigDecimal held = jdbc.queryForObject("select held_usd from llm.gateway_economic_attempt_balances where attempt_id = ?",
+          BigDecimal.class, timedOut.attempt());
+      if (resolved == 1) {
+        // Ganó la resolución: la evidencia queda como hecho, sin débito ni nueva retención.
+        assertEquals("RESOLVED", outcomes.getFirst());
+        assertEquals(0, debits);
+        assertEquals(0, held.signum());
+        assertEquals("RELEASED", state(timedOut.operation()));
+      } else {
+        // Ganó la evidencia: se liquida el costo real (la operación se confirma) y la resolución se rechaza.
+        assertTrue(Set.of("OPERATION_CLOSED", "INVALID_EVIDENCE").contains(outcomes.getFirst()), outcomes.getFirst());
+        assertEquals(1, debits);
+        assertEquals("CONFIRMED", state(timedOut.operation()));
+      }
+      trackingMatches();
+    }
   }
 
   // ---------------------------------------------------------------- contrato HTTP
@@ -357,13 +393,22 @@ class ProviderCostExposureResolutionIT {
   void httpContractResolvesReplaysAndRejectsWithProblemDetails() throws Exception {
     var timedOut = moderatorTimeout();
     var mvc = mvc();
+    releaseThreadOrganization();
     String path = "/api/llm/courses/" + course + "/ai-budget/exposures/" + timedOut.operation() + "/resolutions";
     String body = "{\"decision\":\"INSTITUTIONAL_LOSS\",\"expected_generation\":1,\"reason\":\"Timeout del clasificador\","
         + "\"evidence_reference\":\"G03-ECON-001\"}";
     String key = UUID.randomUUID().toString();
     asAdmin();
     try {
+      // Sin organización afirmada por el Gateway no se puede probar la pertenencia: 404.
       mvc.perform(post(path).header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isNotFound());
+      // ADMIN de otra organización: 404, sin revelar la operación.
+      mvc.perform(admin(post(path), UUID.randomUUID()).header("Idempotency-Key", UUID.randomUUID().toString())
+              .contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isNotFound());
+      mvc.perform(admin(post(path), organization).header("Idempotency-Key", key)
+              .contentType(MediaType.APPLICATION_JSON).content(body))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.operation_id").value(timedOut.operation().toString()))
           .andExpect(jsonPath("$.decision").value("INSTITUTIONAL_LOSS"))
@@ -371,29 +416,73 @@ class ProviderCostExposureResolutionIT {
           .andExpect(jsonPath("$.released_credits").value("40000.000"))
           .andExpect(jsonPath("$.actor_user_id").value(ADMIN.toString()))
           .andExpect(jsonPath("$.replay").value(false));
-      mvc.perform(post(path).header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON).content(body))
-          .andExpect(status().isOk()).andExpect(jsonPath("$.replay").value(true));
-      mvc.perform(post(path).header("Idempotency-Key", UUID.randomUUID().toString())
+      mvc.perform(admin(post(path), organization).header("Idempotency-Key", key)
               .contentType(MediaType.APPLICATION_JSON).content(body))
-          .andExpect(status().isConflict());
-      mvc.perform(post("/api/llm/courses/" + UUID.randomUUID() + "/ai-budget/exposures/" + timedOut.operation()
-              + "/resolutions").header("Idempotency-Key", UUID.randomUUID().toString())
+          .andExpect(status().isOk()).andExpect(jsonPath("$.replay").value(true));
+      mvc.perform(admin(post(path), organization).header("Idempotency-Key", key)
+              .contentType(MediaType.APPLICATION_JSON).content(body.replace("Timeout del clasificador", "Otro motivo")))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.params.reason").value("IDEMPOTENCY_CONFLICT"));
+      mvc.perform(admin(post(path), organization).header("Idempotency-Key", UUID.randomUUID().toString())
+              .contentType(MediaType.APPLICATION_JSON).content(body))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.params.reason").value("NOT_EXPOSED"))
+          .andExpect(jsonPath("$.detail").value("La operación no está EXPOSED, ya fue resuelta o no retiene saldo"));
+      mvc.perform(admin(post("/api/llm/courses/" + UUID.randomUUID() + "/ai-budget/exposures/" + timedOut.operation()
+              + "/resolutions"), organization).header("Idempotency-Key", UUID.randomUUID().toString())
               .contentType(MediaType.APPLICATION_JSON).content(body))
           .andExpect(status().isNotFound());
-      mvc.perform(post(path).header("Idempotency-Key", UUID.randomUUID().toString()).contentType(MediaType.APPLICATION_JSON)
-              .content(body.replace("INSTITUTIONAL_LOSS", "ZERO_COST")))
+      mvc.perform(admin(post(path), organization).header("Idempotency-Key", UUID.randomUUID().toString())
+              .contentType(MediaType.APPLICATION_JSON).content(body.replace("INSTITUTIONAL_LOSS", "ZERO_COST")))
           .andExpect(status().isUnprocessableEntity());
-      // Decisión original y replay quedan auditados con el actor humano.
-      assertEquals(2, jdbc.queryForObject("select count(*) from llm.audit_events where action = ? and resource_id = ?"
+      // La decisión queda auditada una sola vez, en la misma transacción; el replay no vuelve a auditar.
+      assertEquals(1, jdbc.queryForObject("select count(*) from llm.audit_events where action = ? and resource_id = ?"
           + " and actor_user_id = ?", Integer.class, "economy.exposure.institutional-loss", timedOut.operation(), ADMIN));
     } finally {
       SecurityContextHolder.clearContext();
     }
     // Sin principal humano (p. ej. un servicio) la ruta no decide pérdidas institucionales.
-    mvc.perform(post(path).header("Idempotency-Key", UUID.randomUUID().toString())
+    mvc.perform(admin(post(path), organization).header("Idempotency-Key", UUID.randomUUID().toString())
             .contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isUnauthorized());
     assertEquals(1, resolutions(timedOut.operation()));
+  }
+
+  @Test
+  void httpConflictsExplainWhyTheOperationIsNotResolvableYet() throws Exception {
+    var admission = first.begin(costRequest(MODERATOR_MAX));
+    var moderator = costAttempt(ModelFunction.MODERATOR, 1);
+    first.authorize(admission.claim(), moderator, MODERATOR_MAX);
+    first.record(moderator.attempt().id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    String path = "/api/llm/courses/" + course + "/ai-budget/exposures/" + moderator.operation().id() + "/resolutions";
+    String body = "{\"decision\":\"INSTITUTIONAL_LOSS\",\"expected_generation\":%d,\"reason\":\"r\",\"evidence_reference\":\"e\"}";
+    var mvc = mvc();
+    releaseThreadOrganization();
+    asAdmin();
+    try {
+      mvc.perform(admin(post(path), organization).header("Idempotency-Key", UUID.randomUUID().toString())
+              .contentType(MediaType.APPLICATION_JSON).content(body.formatted(1)))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.params.reason").value("IN_FLIGHT"));
+      first.finish(admission.claim());
+      expire(moderator.operation().id());
+      mvc.perform(admin(post(path), organization).header("Idempotency-Key", UUID.randomUUID().toString())
+              .contentType(MediaType.APPLICATION_JSON).content(body.formatted(7)))
+          .andExpect(status().isConflict()).andExpect(jsonPath("$.params.reason").value("STALE_GENERATION"));
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+    assertEquals("EXPOSED", state(moderator.operation().id()));
+  }
+
+  private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder admin(
+      org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request, UUID organizationId) {
+    return request.header("X-Principal-Type", "user").header("X-Organization-Id", organizationId.toString());
+  }
+
+  // En HTTP la organización sale del header del Gateway, como en producción, no del hilo del fixture.
+  private void releaseThreadOrganization() {
+    if (organizationBinding != null) {
+      organizationBinding.close();
+      organizationBinding = null;
+    }
   }
 
   private MockMvc mvc() {
@@ -403,7 +492,7 @@ class ProviderCostExposureResolutionIT {
         new IndividualBudgetSettings(null, null, null, null, null), audit);
     var controller = new IndividualBudgetController(individual, mock(GoldenSetAuthorization.class),
         mock(CourseAuthorization.class), mock(TutorGatewayAuthorization.class), mock(OrganizationAdministration.class),
-        new ExposureResolutionService(ledger, audit));
+        new ExposureResolutionService(ledger), new OrganizationScopeContext());
     return MockMvcBuilders.standaloneSetup(controller)
         .setControllerAdvice(new ApiExceptionHandler(), new AiConsumptionExceptionHandler()).build();
   }
@@ -430,7 +519,7 @@ class ProviderCostExposureResolutionIT {
   }
 
   private ExposureResolutionPort.Command command(UUID operation, UUID key, String reason) {
-    return new ExposureResolutionPort.Command(course, operation, 1, reason, "TICKET-G03-1", key, ADMIN,
+    return new ExposureResolutionPort.Command(organization, course, operation, 1, reason, "TICKET-G03-1", key, ADMIN,
         "admin-request", "00-22222222222222222222222222222222-2222222222222222-01");
   }
 

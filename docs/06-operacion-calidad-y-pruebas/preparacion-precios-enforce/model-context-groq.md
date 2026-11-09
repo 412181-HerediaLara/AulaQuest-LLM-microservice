@@ -12,15 +12,17 @@ El worker `GatewayEconomicRecoveryWorker`, si `recovery-enabled=true`, revisa po
 
 El único cierre automático de esa retención es recibir evidencia posterior con ambos conteos facturables: `record` liquida el cargo real, devuelve el sobrante y confirma la operación. El replay de la solicitud no reenvía la llamada. `EconomicRecovery.reconcile` solo acepta operaciones `FIXED` y la recuperación automática nunca libera dinero `EXPOSED`; no se debe liberar la reserva por tiempo, HTTP 400/413 o ausencia de respuesta. Varias fallas pueden agotar el saldo disponible del alumno aunque no se haya confirmado un débito.
 
-### Resolución administrativa (V221)
+### Resolución administrativa (V224)
 
-Desde V221, un ADMIN humano (permiso `llm.budget-admin.write`, ningún servicio) puede cerrar una operación `PROVIDER_COST` que quedó `EXPOSED` sin conteos con `POST /api/llm/courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions` (`Idempotency-Key` obligatoria; body `decision=INSTITUTIONAL_LOSS`, `expected_generation`, `reason`, `evidence_reference`). La decisión:
+Desde V224, un ADMIN humano (permiso `llm.budget-admin.write`, ningún servicio) puede cerrar una operación `PROVIDER_COST` que quedó `EXPOSED` sin conteos con `POST /api/llm/courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions` (`Idempotency-Key` obligatoria; body `decision=INSTITUTIONAL_LOSS`, `expected_generation`, `reason`, `evidence_reference`). La decisión:
 
 - libera la retención como **pérdida o riesgo asumido por la institución**: no crea consumo para el alumno ni afirma que el proveedor no facturó;
 - exige request cerrada, lease vencido, todos los intentos en estado terminal (`OBSERVED`/`UNKNOWN`), ningún conteo conocido y la generación observada; con usage conocido corresponde liquidar la evidencia;
-- queda registrada una sola vez en `llm.gateway_economic_exposure_resolutions` (append-only: actor, motivo, evidencia, correlación, importe liberado), con evento `INSTITUTIONAL_LOSS_RESOLVED`, cierre `RELEASED` con referencia `institutional-loss:<id>` y auditoría `economy.exposure.institutional-loss`;
-- conserva intacto el intento físico (`ai_call_log`) y su incertidumbre; una evidencia tardía se registra como hecho, pero nunca genera un débito posterior al alumno (guarda en código y trigger en base);
-- es idempotente (misma clave → misma resolución, `replay=true`) y concurrente-segura (una sola resolución por operación); la proyección TRACKING/MANAGED y `credit_positions_match` se mantienen.
+- queda registrada una sola vez en `llm.gateway_economic_exposure_resolutions` (append-only: actor, motivo, evidencia, correlación, importe liberado), con evento `INSTITUTIONAL_LOSS_RESOLVED`, cierre `RELEASED` con referencia `institutional-loss:<id>` y auditoría `economy.exposure.institutional-loss` en la misma transacción que libera el dinero;
+- conserva intacto el intento físico (`ai_call_log`) y su incertidumbre; una evidencia tardía se registra como hecho, pero nunca genera un débito posterior al alumno (guarda en código y trigger en base limitado a débitos, `delta_usd > 0`);
+- verifica que la cohorte sea de la organización del ADMIN (`X-Organization-Id`); otra organización recibe 404;
+- es idempotente (misma clave → misma resolución, `replay=true`, sin volver a auditar) y concurrente-segura (una sola resolución por operación; la evidencia tardía y la resolución se serializan con el lock del balance del intento); la proyección TRACKING/MANAGED y `credit_positions_match` se mantienen;
+- los rechazos 409 informan `params.reason`: `NOT_EXPOSED`, `STALE_GENERATION`, `IN_FLIGHT`, `USAGE_KNOWN` o `IDEMPOTENCY_CONFLICT`.
 
 Antes de usarla, el responsable operativo de `llm-service` debe identificar el intento y contrastarlo con la evidencia de facturación disponible del proveedor; la referencia de esa revisión va en `evidence_reference`.
 

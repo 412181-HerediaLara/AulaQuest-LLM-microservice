@@ -1,4 +1,5 @@
--- V221: resolución administrativa de operaciones PROVIDER_COST que quedaron EXPOSED sin usage.
+-- V224: resolución administrativa de operaciones PROVIDER_COST que quedaron EXPOSED sin usage.
+-- (V221–V223 están reservadas por feature/ai-policy-levels y feature/llm-org-institucional-politicas.)
 --
 -- Un despacho facturable que termina por timeout (u otro fallo posterior a la autorización) sin
 -- conteos del proveedor deja la operación EXPOSED y su reserva retenida sin cierre posible: el
@@ -51,10 +52,12 @@ CREATE TRIGGER gateway_exposure_resolution_owner_guard BEFORE INSERT
   FOR EACH ROW EXECUTE FUNCTION llm.gateway_exposure_resolution_owner_guard();
 
 -- Defensa en profundidad: una evidencia tardía de un intento cuya operación ya fue resuelta como
--- pérdida institucional nunca genera un débito posterior al alumno.
+-- pérdida institucional nunca genera un débito posterior al alumno. Solo bloquea débitos
+-- (delta_usd > 0): una reversión o corrección futura sigue siendo posible. La carrera con la
+-- evidencia se resuelve en código (lock del balance antes de liquidar); esto es el respaldo.
 CREATE FUNCTION llm.gateway_entry_after_resolution_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  IF EXISTS (
+  IF NEW.delta_usd > 0 AND EXISTS (
     SELECT 1 FROM llm.ai_call_log l
     JOIN llm.gateway_economic_exposure_resolutions r ON r.operation_id = l.economic_operation_id
     WHERE l.id = NEW.attempt_id

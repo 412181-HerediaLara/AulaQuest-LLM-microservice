@@ -104,7 +104,7 @@ public final class JdbcEconomicLedgerAdapter
     this.costAttempts = new ProviderCostAttempts(jdbc, sql, costRequests, attempts, settlement);
     this.budgetCredits = new IndividualBudgetCredits(jdbc, sql, accounts, audit);
     this.bulkTopUps = new BulkCreditTopUps(manager, idempotencyParam, mapperParam, accounts, sql, budgetCredits);
-    this.exposures = new ProviderCostExposureResolutions(jdbc, sql, operations);
+    this.exposures = new ProviderCostExposureResolutions(jdbc, sql, operations, audit);
   }
 
   /** {@inheritDoc} */

@@ -951,7 +951,8 @@ class CreditProvenanceIT {
     return org.springframework.test.web.servlet.setup.MockMvcBuilders.standaloneSetup(
         new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.CourseBudgetController(service, authorization, learners, courses),
         new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.IndividualBudgetController(individual, authorization, courses, learners,
-            administration, new ar.edu.utn.frc.tup.piv.llm.application.service.ExposureResolutionService(ledger, audit)))
+            administration, new ar.edu.utn.frc.tup.piv.llm.application.service.ExposureResolutionService(ledger),
+            new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()))
         .setControllerAdvice(new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler(),
             new ar.edu.utn.frc.tup.piv.llm.adapter.in.web.AiConsumptionExceptionHandler()).build();
   }

@@ -4767,8 +4767,15 @@ paths:
         '400': {description: Cabecera Idempotency-Key ausente}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
-        '404': {$ref: '#/components/responses/ConsumptionProblem'}
-        '409': {description: 'Operación no resoluble (terminal, en vuelo, generación desactualizada, usage conocido) o conflicto idempotente', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '404': {description: 'La operación no existe en esa cohorte, la cohorte no es de la organización del ADMIN (X-Organization-Id) o no hay organización afirmada', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '409':
+          description: |
+            Operación no resoluble todavía o conflicto idempotente. params.reason indica la causa:
+            NOT_EXPOSED (no está EXPOSED, ya fue resuelta o no retiene saldo), STALE_GENERATION
+            (expected_generation desactualizada), IN_FLIGHT (request abierta, lease vigente o intento sin
+            evidencia), USAGE_KNOWN (hay usage reportado: corresponde liquidar) o IDEMPOTENCY_CONFLICT
+            (la clave identifica otra resolución).
+          content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-budget/students/{student_id}/credits:

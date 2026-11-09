@@ -27,6 +27,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
@@ -99,22 +100,29 @@ public class IndividualBudgetController {
    * Resolución administrativa de retenciones expuestas.
    */
   private final ExposureResolutionService exposures;
+  /**
+   * Organización afirmada por el Gateway para el llamador.
+   */
+  private final OrganizationScopeContext organizations;
 
   /** @param serviceParam casos de uso
    * @param authorizationParam validación de identidad
    * @param coursesParam permisos de cohorte
    * @param learnersParam delegación existente
    * @param administrationParam administración de la organización, por permiso
-   * @param exposuresParam resolución de retenciones PROVIDER_COST sin usage */
+   * @param exposuresParam resolución de retenciones PROVIDER_COST sin usage
+   * @param organizationsParam organización del llamador */
   public IndividualBudgetController(IndividualBudgetService serviceParam, GoldenSetAuthorization authorizationParam,
       CourseAuthorization coursesParam, TutorGatewayAuthorization learnersParam,
-      OrganizationAdministration administrationParam, ExposureResolutionService exposuresParam) {
+      OrganizationAdministration administrationParam, ExposureResolutionService exposuresParam,
+      OrganizationScopeContext organizationsParam) {
     service = serviceParam;
     authorization = authorizationParam;
     courses = coursesParam;
     learners = learnersParam;
     administration = administrationParam;
     exposures = exposuresParam;
+    organizations = organizationsParam;
   }
 
   /** Libera, como pérdida asumida por la institución, la retención de una operación PROVIDER_COST
@@ -136,17 +144,16 @@ public class IndividualBudgetController {
     UUID operation = uuid("operation_id", operationId);
     UUID command = uuid(IDEMPOTENCY_KEY, key);
     CallerIdentity actor = HumanPrincipalSupport.requireUser();
+    // Sin organización afirmada no hay forma de probar que la cohorte es del ADMIN: 404, como otra organización.
+    UUID organization = organizations.organizationId().orElseThrow(ExposureResolutionErrors::notFound);
     if (body == null || !ExposureResolutionPort.INSTITUTIONAL_LOSS.equals(body.decision())) {
       throw new InvalidConsumptionParameterException("decision", "decision debe ser INSTITUTIONAL_LOSS", null);
     }
     try {
-      return ExposureResolutionResponse.from(exposures.resolve(new ExposureResolutionService.Input(course, operation,
-          body.expectedGeneration(), body.reason(), body.evidenceReference(), command), actor));
+      return ExposureResolutionResponse.from(exposures.resolve(new ExposureResolutionService.Input(organization, course,
+          operation, body.expectedGeneration(), body.reason(), body.evidenceReference(), command), actor));
     } catch (EconomicFailure failure) {
-      if (failure.reason() == EconomicFailure.Reason.MISSING_CONFIGURATION) {
-        throw LlmErrorCode.NOT_FOUND.exception("La operación económica no existe en esta cohorte");
-      }
-      throw failure;
+      throw ExposureResolutionErrors.of(failure);
     }
   }
 

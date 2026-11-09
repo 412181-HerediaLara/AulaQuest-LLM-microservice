@@ -1,0 +1,53 @@
+# 2026-11-09 — Resolución administrativa de retenciones PROVIDER_COST EXPOSED sin usage
+
+## Contexto
+
+En la primera prueba económica real de Créditos V1 (cohorte Aso prueba, 2026-11-09 19:13Z) el
+clasificador Moderator despachó a Groq y terminó por timeout (1520 ms, límite 1500) sin `usage`.
+La operación `c2e883fb-0510-45e0-946a-2c50fb591c01` quedó `EXPOSED`, su intento `OBSERVED`, y
+998,4 Créditos del alumno retenidos sin cierre posible:
+
+- `GatewayEconomicRecoveryWorker` nunca resuelve dinero EXPOSED y no selecciona intentos `OBSERVED`.
+- `ProviderCostSettlement` solo cierra con ambos conteos.
+- `EconomicRecovery.reconcile` solo acepta operaciones `FIXED`.
+
+Con ~3,7 % de timeouts del clasificador (14 días, 11/297), estas retenciones agotan saldos sin
+consumo confirmado. Al registrar el timeout aparecía además `DataAccessResourceFailureException`
+("I/O error occurred while sending to the backend") porque el hilo cancelado seguía interrumpido.
+
+## Decisión
+
+1. Resolución **explícita, administrativa y auditable**, nunca automática:
+   `POST /api/llm/courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions`,
+   solo ADMIN humano (`llm.budget-admin.write`) de la organización dueña de la cohorte, con
+   `Idempotency-Key`. Única decisión: `INSTITUTIONAL_LOSS`.
+2. La resolución **libera la retención como pérdida/riesgo asumido por la institución**: no crea
+   consumo para el alumno ni afirma que el proveedor no facturó. El intento físico, sus eventos y su
+   incertidumbre se conservan; la decisión queda una sola vez con actor, motivo, evidencia y
+   correlación, y se audita en la misma transacción.
+3. Con usage conocido corresponde liquidar la evidencia (camino existente), no esta resolución.
+   Una evidencia tardía posterior a la resolución queda como hecho físico, sin débito.
+4. La escritura de evidencia física corre sin el flag de interrupción del hilo cancelado.
+
+## Cambios de persistencia y contrato
+
+- Migración **V224** `gateway_exposure_resolutions` (aditiva, sin backfill). Se numeró V224 porque
+  V221–V223 ya están tomadas en `feature/ai-policy-levels` (V221) y
+  `feature/llm-org-institucional-politicas` (V221–V223); si alguna de esas ramas entra después,
+  no choca con esta.
+- OpenAPI: una ruta nueva (aditiva). Ninguna ruta existente cambia.
+
+## Aprobación (CLAUDE.md §3)
+
+- **Pedido y aprobación del alcance** (migración Flyway posterior a V220 y punto de entrada
+  administrativo en `/api/llm/**`): `412785-Tejerina-Ridder` (G03), 2026-11-09, al pedir de forma
+  explícita implementar el mecanismo "incluyendo una migración Flyway posterior a V220 si realmente
+  hace falta" y reutilizando los mecanismos administrativos existentes.
+- **Aprobación de merge**: pendiente de la review de la PR #457 contra `develop`.
+
+## Pendientes
+
+- Resolver la operación histórica `c2e883fb…` con este mecanismo una vez desplegado.
+- Ajustar el timeout del clasificador (propuesta 2000 ms dentro de los 6000 ms del Tutor) para
+  reducir la frecuencia de estas retenciones.
+- Coordinar el orden de merge de migraciones con los dueños de las ramas que usan V221–V223.
