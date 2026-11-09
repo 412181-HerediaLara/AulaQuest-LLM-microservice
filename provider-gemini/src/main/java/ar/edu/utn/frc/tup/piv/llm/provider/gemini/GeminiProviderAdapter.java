@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.gemini;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
@@ -19,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.langchain4j.data.embedding.Embedding;
 import dev.langchain4j.data.segment.TextSegment;
 import dev.langchain4j.exception.AuthenticationException;
@@ -174,8 +176,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     try {
       InferenceSettings settings = invocation.settings();
       var payload = json.createObjectNode();
-      payload.putArray("contents").addObject().putArray("parts").addObject()
-          .put("text", invocation.prompt());
+      addContents(payload, invocation);
       var generation = payload.putObject("generationConfig");
       generation.put("maxOutputTokens", settings.maxOutputTokens());
       if (settings.temperature() != null) {
@@ -209,6 +210,24 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)));
     } catch (Exception exception) {
       throw translateFailure(exception);
+    }
+  }
+
+  /** Sends the system text as {@code systemInstruction} and the turns with the roles Gemini knows. */
+  private static void addContents(ObjectNode payload, ProviderInvocation invocation) {
+    var contents = payload.putArray("contents");
+    if (invocation.messages() == null) {
+      contents.addObject().putArray("parts").addObject().put("text", invocation.prompt());
+      return;
+    }
+    String system = invocation.systemText();
+    if (!system.isBlank()) {
+      payload.putObject("systemInstruction").putArray("parts").addObject().put("text", system);
+    }
+    for (ChatMessage turn : invocation.turns()) {
+      var content = contents.addObject();
+      content.put("role", turn.role() == ChatMessage.Role.ASSISTANT ? "model" : "user");
+      content.putArray("parts").addObject().put("text", turn.text());
     }
   }
 

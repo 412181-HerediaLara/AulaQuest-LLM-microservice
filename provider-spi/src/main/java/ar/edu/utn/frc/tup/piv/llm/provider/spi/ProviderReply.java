@@ -1,13 +1,17 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
+import java.util.List;
+
 /** @param text contenido devuelto, con conteos parciales o ausentes explícitos
  * @param inputTokens vista legacy, cero cuando falta
  * @param outputTokens vista legacy, cero cuando falta
  * @param providerFingerprint huella del proveedor
  * @param reportedUsage conteos originales, incluidos los nulos
- * @param finishReason por qué terminó la generación, normalizado */
+ * @param finishReason por qué terminó la generación, normalizado
+ * @param toolCalls tools the model asked to run; empty when it asked for none */
 public record ProviderReply(String text, int inputTokens, int outputTokens,
-    String providerFingerprint, ReportedUsage reportedUsage, FinishReason finishReason) {
+    String providerFingerprint, ReportedUsage reportedUsage, FinishReason finishReason,
+    List<ToolCall> toolCalls) {
   /** Uso original del SDK sin convertir ausencia en cero.
    * @param inputTokens entrada informada
    * @param outputTokens salida facturable, razonamiento incluido
@@ -40,6 +44,8 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
     LENGTH,
     /** La cortó un filtro de contenido del proveedor. */
     BLOCKED,
+    /** The model stopped to ask the caller to run one or more tools. */
+    TOOL_USE,
     /** El proveedor no lo informó o no tiene equivalente. */
     UNKNOWN
   }
@@ -52,11 +58,24 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
     if (finishReason == null) {
       finishReason = FinishReason.UNKNOWN;
     }
+    toolCalls = toolCalls == null ? List.of() : List.copyOf(toolCalls);
     int expectedInput = reportedUsage.inputTokens() == null ? 0 : reportedUsage.inputTokens();
     int expectedOutput = reportedUsage.outputTokens() == null ? 0 : reportedUsage.outputTokens();
     if (inputTokens != expectedInput || outputTokens != expectedOutput) {
       throw new IllegalArgumentException("Vistas de usage inconsistentes");
     }
+  }
+
+  /** Constructor for replies that carry no tool calls.
+   * @param textParam respuesta
+   * @param inputParam entrada
+   * @param outputParam salida
+   * @param fingerprintParam huella
+   * @param usageParam conteos originales
+   * @param finishParam motivo de fin */
+  public ProviderReply(String textParam, int inputParam, int outputParam, String fingerprintParam,
+      ReportedUsage usageParam, FinishReason finishParam) {
+    this(textParam, inputParam, outputParam, fingerprintParam, usageParam, finishParam, List.of());
   }
 
   /** Constructor compatible para adapters que no informan el motivo de fin.
