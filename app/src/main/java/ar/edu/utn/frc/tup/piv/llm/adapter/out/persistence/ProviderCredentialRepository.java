@@ -98,6 +98,15 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         actor);
   }
 
+  /**
+   * @return organización del pedido en curso, para la ruta de una key nueva en
+   *     el Vault
+   */
+  @Override
+  public Optional<UUID> organizationForNewSecret() {
+    return organizations.optionalOrganizationFilter();
+  }
+
   /** Alta con los secretos ya guardados: en el Vault, o cifrados (ADR-027).
    * @param input id reservado, curso, datos y referencia al secreto
    * @param actor usuario que crea la credencial
