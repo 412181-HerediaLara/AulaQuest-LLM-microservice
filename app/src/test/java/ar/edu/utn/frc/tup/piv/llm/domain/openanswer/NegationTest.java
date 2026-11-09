@@ -167,6 +167,22 @@ class NegationTest {
     assertThat(polarity.affirmed()).contains(negatingWord).doesNotContain(term);
   }
 
+  // Revisión del PR #447: "falso positivo" y "falsos positivos" niegan igual, así un término de
+  // la referencia en plural se cruza con el de la respuesta en singular.
+  @Test
+  void aNegatingWordNegatesTheSameInSingularAndPlural() {
+    TermAnalyzer spanish = new TermAnalyzer(TermLanguage.ES, LightStemmer.INSTANCE);
+
+    Negation.Polarity singular = Negation.of("Un falso positivo de la alarma", spanish);
+    Negation.Polarity plural = Negation.of("Los falsos positivos de las alarmas", spanish);
+
+    assertThat(plural.negated()).isEqualTo(singular.negated()).contains("posit", "alarm");
+    assertThat(Negation.of("Respuestas incorrectas sobre el estado", plain(TermLanguage.ES)).negated())
+        .contains("estado");
+    assertThat(Negation.of("Respostas incorretas sobre o estado", plain(TermLanguage.PT)).negated())
+        .contains("estado");
+  }
+
   @Test
   void aNegatingWordAtTheEndDoesNotNegateWhatCameBefore() {
     Negation.Polarity polarity = Negation.of("Ese enfoque de caché es incorrecto",

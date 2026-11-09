@@ -34,12 +34,15 @@ public final class Negation {
       TermLanguage.EN, Set.of("not", "no", "never", "without", "cannot"),
       TermLanguage.PT, Set.of("nao", "nunca", "sem", "nem", "jamais"));
 
-  /** Palabras con contenido que niegan lo que sigue ("es falso que…"). Las
+  /** Palabras con contenido que niegan lo que sigue ("es falso que…"), con
+   * sus plurales: "falso positivo" y "falsos positivos" se leen igual. Las
    * de evitar o impedir no están: en práctica bajaban el acuerdo. */
   private static final Map<TermLanguage, Set<String>> NEGATING_WORDS = Map.of(
-      TermLanguage.ES, Set.of("falso", "falsa", "incorrecto", "incorrecta"),
+      TermLanguage.ES, Set.of("falso", "falsa", "falsos", "falsas", "incorrecto", "incorrecta",
+          "incorrectos", "incorrectas"),
       TermLanguage.EN, Set.of("false", "incorrect", "lack", "lacks"),
-      TermLanguage.PT, Set.of("falso", "falsa", "incorreto", "incorreta"));
+      TermLanguage.PT, Set.of("falso", "falsa", "falsos", "falsas", "incorreto", "incorreta",
+          "incorretos", "incorretas"));
 
   /** Lo que, justo después, vuelve falsa a la negación: "no solo",
    * "sin embargo", "not only", "não apenas". */

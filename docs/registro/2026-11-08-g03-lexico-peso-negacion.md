@@ -73,8 +73,10 @@ Cambios, medidos solo en práctica:
 1. **Hasta el fin de la cláusula.** Todo lo que sigue a la negación queda negado hasta el próximo corte.
 2. **Una negación que cierra la cláusula niega lo anterior** ("se guarda jamás"), salvo que sea una opción: "o no",
    "or not", "ou não".
-3. **"Falso", "incorrecto" y "lacks"** (y sus formas en cada idioma) niegan lo que sigue y siguen contando como
-   término. Si van al final ("ese enfoque es incorrecto") no niegan nada.
+3. **"Falso", "incorrecto" y "lacks"** (y sus formas en cada idioma, con los plurales) niegan lo que sigue y siguen
+   contando como término. Si van al final ("ese enfoque es incorrecto") no niegan nada. Los plurales se sumaron en
+   la segunda revisión: sin ellos, "falso positivo" negaba `positiv` y "falsos positivos" no, y el término no se
+   cruzaba. En el acervo no cambia nada.
 4. **Los conectores abren otra cláusula.** Español: `y`, `e`, `pero`, `sino`, `mientras`. Inglés: `and`, `but`,
    `whereas`, `however`. Portugués: `e`, `mas`, `porém`. En "no guarda estado y usa un token", `token` queda
    afirmado.
@@ -163,7 +165,9 @@ con las cuatro variantes finales.
   negación es una idea para otro paso, que tendría que medirse con un examen nuevo (`exam-set-v2.jsonl`).
 - Solo material, las correctas sugeridas como incorrectas suben 17 → 18 en práctica y 21 → 23 en el examen.
 - Un conector corta la negación aunque coordine sustantivos: en "no elimina la redundancia y las anomalías",
-  `anomalias` queda afirmado.
+  `anomalias` queda afirmado. Cortar solo con los adversativos ("pero", "sino", "but", "mas") da el mismo acuerdo en
+  práctica (54 / 38), pero deja 22 correctas sugeridas como incorrectas con solo material en lugar de 21; se
+  mantienen "y / e / and".
 - Solo material, las correctas sugeridas como incorrectas quedan en 21 en práctica (eran 17 con v3) y 22 en el
   examen: sin respuesta modelo el léxico es más estricto.
 - Costo: una pasada más sobre las palabras de la respuesta y de la referencia; sin dependencias.

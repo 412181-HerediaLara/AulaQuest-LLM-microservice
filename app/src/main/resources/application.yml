@@ -572,9 +572,10 @@ llm:
     # acuerdo en el examen del acervo léxico. En false todo se lee en español y sin stemmer, como v2.
     language:
       detect: ${LLM_OPEN_ANSWER_DETECT_LANGUAGE:true}
-    # Cobertura del camino sin IA (registro 2026-11-08, paso 5). negation: un término con una negación
-    # de 1 a 3 palabras antes ("no elimina la redundancia") cuenta solo si la respuesta modelo también
-    # lo niega; encendida por defecto: en el acervo léxico las negadas dejan de quedar parciales.
+    # Cobertura del camino sin IA (registro 2026-11-08, paso 5). negation: un término que sigue a una
+    # negación en la misma cláusula ("no elimina la redundancia"; la puntuación fuerte y los
+    # conectores "y", "pero", "sino" la cortan) cuenta solo si la respuesta modelo también lo niega;
+    # encendida por defecto: en el acervo léxico las negadas dejan de quedar parciales.
     # term-weights: con respuesta modelo, cada término pesa por su rareza en la pregunta; apagado,
     # porque bajó el acuerdo. corrector_version es v4 con la detección y la negación; otra combinación
     # suma -neg o -weighted a la versión.
