@@ -198,11 +198,11 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
 
 ### 5.4 Decisiones de gobierno registradas (revisión del PR #437)
 
-- **Chat y organización.** El chat (`/v1/help/chat`) exige organización: `help_chat_sessions.organization_id`
-  es `NOT NULL` y el controller responde el error de organización si el Gateway no la envía. La audiencia
-  `ADMIN` del chat es la del administrador **de organización**; el administrador de plataforma
-  (`PLATFORM_SUPER_ADMIN`) gestiona los manuales (`/v1/help/manuals`, exento de organización) pero no usa
-  el chat. Si eso cambia, hará falta una migración (organización nula en sesiones ADMIN) y eximir la ruta.
+- **Quién usa qué (decisión de producto).** El administrador de plataforma (`PLATFORM_SUPER_ADMIN`) solo
+  carga, edita y elimina manuales (`/v1/help/manuals`, exento de organización); **no usa el chat**. El chat
+  (`/v1/help/chat`) lo usan las personas de una organización: alumnos, docentes, gestores y administradores de
+  organización (audiencia `ADMIN`). Por eso el chat exige organización (`help_chat_sessions.organization_id`
+  es `NOT NULL`) y no hay sesiones sin organización ni caso de uso que las requiera.
 - **`curso_cohorte_id` en los chunks.** Excepción deliberada a la regla de partición por `curso_cohorte_id`:
   los manuales son un catálogo global de plataforma, sin curso ni cohorte, así que
   `help_manual_chunks` se particiona por manual, audiencia y estado.
