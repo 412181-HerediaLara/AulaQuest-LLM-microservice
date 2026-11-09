@@ -117,8 +117,8 @@ class AgentMentionLogIT extends AbstractIntegrationIT {
   @Test
   void economicSuspensionIsSharedAndReopeningIsFencedAndAuditedAtomically() {
     UUID credential = UUID.randomUUID();
-    jdbc.update("insert into llm.provider_credentials(id,provider_key,display_name,secret_mask,created_by_user_id,"
-        + " scope,secret_source,secret_ref,secret_version) values (?,'openai-compatible','synthetic','mask',?,'GLOBAL','VAULT','synthetic/only',1)",
+    jdbc.update("insert into llm.provider_credentials(organization_id, id,provider_key,display_name,secret_mask,created_by_user_id,"
+        + " scope,secret_source,secret_ref,secret_version) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?,'openai-compatible','synthetic-' || gen_random_uuid(),'mask',?,'GLOBAL','VAULT','synthetic/only',1)",
         credential, TEACHER);
     var key = new ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort.Key(credential, "a".repeat(64));
     var otherReplica = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcCredentialEconomicAvailability(jdbc,

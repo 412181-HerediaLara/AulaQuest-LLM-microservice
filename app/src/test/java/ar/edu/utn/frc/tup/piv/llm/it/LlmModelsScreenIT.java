@@ -51,8 +51,8 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
   }
 
   private void assign(String function, UUID deployment) {
-    jdbc.update("insert into llm.function_model_config(function,model_deployment_id,enabled,updated_at)"
-        + " values(?,?,true,now()) on conflict(function) do update set"
+    jdbc.update("insert into llm.function_model_config(organization_id, function,model_deployment_id,enabled,updated_at)"
+        + " values('a0000000-0000-4000-8000-000000000001'::uuid, ?,?,true,now()) on conflict(organization_id,function) do update set"
         + " model_deployment_id=excluded.model_deployment_id,enabled=true", function, deployment);
   }
 
@@ -78,7 +78,7 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
     UUID pending = modelOfANewCredential("fake-evaluator");
     jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id,"
         + "activation_state,previous_model_deployment_id) values(?,'evaluator',?,'PENDING_CALIBRATION',?)",
-        UUID.randomUUID(), pending, previous);
+        ownedCourse(), pending, previous);
 
     archiveAsCandidate(previous);
 
@@ -143,7 +143,7 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
     UUID pending = modelOfANewCredential("fake-evaluator");
     jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id,"
         + "activation_state,previous_model_deployment_id) values(?,'evaluator',?,'PENDING_CALIBRATION',?)",
-        UUID.randomUUID(), pending, previous);
+        ownedCourse(), pending, previous);
 
     mvc.perform(admin(delete(BASE + "/model-deployments/" + previous))).andExpect(status().isConflict());
     assertThat(listedModels()).contains(previous.toString());
@@ -155,7 +155,7 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
     UUID pending = modelOfANewCredential("fake-evaluator");
     jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id,"
         + "activation_state,previous_model_deployment_id) values(?,'evaluator',?,'PENDING_CALIBRATION',?)",
-        UUID.randomUUID(), pending, previous);
+        ownedCourse(), pending, previous);
     UUID credential = jdbc.queryForObject(
         "select credential_id from llm.model_deployments where id=?", UUID.class, previous);
 
@@ -193,5 +193,12 @@ class LlmModelsScreenIT extends AbstractIntegrationIT {
     assign("evaluator", configured);
 
     assertThat(body(get(BASE + "/evaluator-models/active")).path("id").asText()).isEqualTo(active.toString());
+  }
+
+  // Un curso con asignación siempre está registrado en su organización (PR 2).
+  private UUID ownedCourse() {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    return course;
   }
 }

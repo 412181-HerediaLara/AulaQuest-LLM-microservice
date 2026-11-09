@@ -55,16 +55,21 @@ public class AiCredentialFundsService {
   /** Reloj UTC. */
   private final Clock clock;
 
+  /** Nombres configurados que se muestran por proveedor en Backoffice. */
+  private final ProviderNames names;
+
   /** @param fundsParam fondos declarados
    * @param queriesParam consumo registrado
    * @param bookkeepingParam idempotencia y auditoría
-   * @param clockParam reloj UTC */
+   * @param clockParam reloj UTC
+   * @param namesParam nombres configurados de proveedores */
   public AiCredentialFundsService(AiProviderFundsPort fundsParam, AiConsumptionQueryPort queriesParam,
-      FundsBookkeeping bookkeepingParam, Clock clockParam) {
+      FundsBookkeeping bookkeepingParam, Clock clockParam, ProviderNames namesParam) {
     this.funds = fundsParam;
     this.queries = queriesParam;
     this.bookkeeping = bookkeepingParam;
     this.clock = clockParam;
+    this.names = namesParam;
   }
 
   /** @param includeNonAi si cuenta el consumo de cursos sin IA
@@ -84,6 +89,24 @@ public class AiCredentialFundsService {
     return balances.stream()
         .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
         .toList();
+  }
+
+  /** @param filter período del gasto
+   * @param page página desde cero; si supera el total, la última
+   * @param size filas por página, 1 a 100
+   * @param query nombre de key, proveedor o protocolo; vacío, todas
+   * @param sort columna y dirección, ej. remaining-desc
+   * @return página de claves del admin con el total de ítems */
+  public CredentialPage credentialsInPeriod(ConsumptionFilter filter, int page, int size, String query,
+      String sort) {
+    var request = CredentialPageRequest.of(page, size, query, sort);
+    List<CredentialBalance> balances = balances(KeyAccess.admin(), filter.includeNonAi(),
+        funds.keys(request.query(), names.keysMatching(request.query())));
+    List<UUID> ids = balances.stream().map(CredentialBalance::credentialId).toList();
+    Map<UUID, BigDecimal> spent = queries.spentInPeriod(filter, ids).byCredential();
+    return request.apply(balances.stream()
+        .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
+        .toList());
   }
 
   /** Las keys personales de un docente con lo que gastaron en el período, en
@@ -107,7 +130,11 @@ public class AiCredentialFundsService {
    * @param includeNonAi si cuenta el consumo de cursos sin IA
    * @return el saldo de cada key activa que permite el acceso */
   public List<CredentialBalance> balances(KeyAccess access, boolean includeNonAi) {
-    List<FundedKey> keys = funds.keys().stream().filter(access::allows).toList();
+    return balances(access, includeNonAi, funds.keys());
+  }
+
+  private List<CredentialBalance> balances(KeyAccess access, boolean includeNonAi, List<FundedKey> candidates) {
+    List<FundedKey> keys = candidates.stream().filter(access::allows).toList();
     if (keys.isEmpty()) {
       return List.of();
     }
@@ -317,6 +344,12 @@ public class AiCredentialFundsService {
   /** @param balance saldo de la key
    * @param periodSpentUsd lo que gastó la key en el período pedido */
   public record KeySpend(CredentialBalance balance, BigDecimal periodSpentUsd) { }
+
+  /** @param items filas de la pagina
+   * @param number pagina base cero
+   * @param size filas por pagina
+   * @param totalItems total luego de filtrar */
+  public record CredentialPage(List<KeySpend> items, int number, int size, long totalItems) { }
 
   /** @param key key
    * @param funds saldo cargado y desde cuándo se cuenta el consumo

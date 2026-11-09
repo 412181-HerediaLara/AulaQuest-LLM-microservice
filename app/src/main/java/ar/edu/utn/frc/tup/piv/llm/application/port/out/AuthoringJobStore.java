@@ -93,8 +93,16 @@ public interface AuthoringJobStore {
   record Enqueued(UUID id, boolean sameRequest) { }
 
   /** @param job trabajo tomado
-   * @param trace traza del pedido original */
-  record Claimed(AuthoringJob job, Trace trace) { }
+   * @param trace traza del pedido original
+   * @param organizationId organización guardada en la fila, o {@code null} */
+  record Claimed(AuthoringJob job, Trace trace, UUID organizationId) {
+    /** Sin organización guardada: la toma del curso.
+     * @param jobParam trabajo tomado
+     * @param traceParam traza del pedido original */
+    public Claimed(AuthoringJob jobParam, Trace traceParam) {
+      this(jobParam, traceParam, null);
+    }
+  }
 
   /** @param job trabajo terminado
    * @param finishedAt cuándo terminó */

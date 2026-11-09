@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import java.util.function.Supplier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
@@ -85,7 +86,8 @@ public final class AiCallScope {
     AiCallAttribution attribution = current();
     boolean calibrationAuthoring = isCalibrationAuthoring();
     var trace = MDC.getCopyOfContextMap();
-    Supplier<T> physical = ProviderCostScope.propagate(ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body)));
+    Supplier<T> physical = OrganizationScopeContext.propagateCurrent(
+        ProviderCostScope.propagate(ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body))));
     return () -> {
       var previous = MDC.getCopyOfContextMap();
       Boolean previousCalibration = CALIBRATION_AUTHORING.get();

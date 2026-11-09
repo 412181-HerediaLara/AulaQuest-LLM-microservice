@@ -38,8 +38,8 @@ y no se puede mergear (CA4).
 
 El JWT lo valida el API Gateway. El servicio construye la autenticación **solo** desde los headers
 `X-*` del Gateway (`GatewayIdentityFilter`). El puerto del servicio no se publica. El Bearer sin
-firma solo se lee si `app.security.trust-unsigned-bearer=true` (desarrollo/tests; por defecto
-`false`).
+firma solo se lee si `app.security.trust-unsigned-bearer=true` (por defecto `false`).
+En el arranque completo, activar el bypass requiere el perfil `dev` y excluye `prod`.
 
 ### 4. Variables de entorno admitidas
 
@@ -54,7 +54,10 @@ Toda variable nueva debe agregarse acá y a `.env.example` en el mismo PR; la re
 | `GATEWAY_URL` | `http://api-gateway:8080` | Llamadas micro-a-micro |
 | `APP_CLIENT_ID` / `APP_CLIENT_SECRET` | `llm-service` / vacío | Credenciales M2M |
 | `JWKS_URL` / `JWKS_REFRESH_MS` | users-service / 300000 | Estado del JWKS |
-| `TRUST_UNSIGNED_BEARER` | `false` | Solo dev/tests (ver §3) |
+| `TRUST_UNSIGNED_BEARER` | `false` | Solo con el perfil `dev` activo y `prod` ausente (ver §3) |
+| `APP_HTTP_CONNECT_TIMEOUT_MS` / `APP_HTTP_READ_TIMEOUT_MS` | `1500` / `3000` | Límites de conexión y lectura para clientes HTTP sin transporte propio |
+| `LLM_KAFKA_OUTBOX_SEND_TIMEOUT_MS` | `5000` | Espera del relay por la confirmación de Kafka, después de retornar `send` |
+| `KAFKA_PRODUCER_MAX_BLOCK_MS` / `KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS` / `KAFKA_PRODUCER_REQUEST_TIMEOUT_MS` | `1500` / `5000` / `3000` | Límites del productor para metadatos y buffer, entrega y petición al broker |
 | `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_BASE_URL` | vacío / ver `.env.example` | Proveedor LLM |
 | `LLM_MODERATION_CONTEXTUAL_URL` / `_API_KEY` / `_MODEL` | — | Clasificador contextual de moderación |
 | `KAFKA_BOOTSTRAP` / `LLM_KAFKA_ENABLED` / `LLM_KAFKA_OUTBOX_POLL_MS` | `event-bus:29092` / `false` / `2000` | Broker Kafka; el relay y los consumidores solo corren con `LLM_KAFKA_ENABLED=true` (ver ADR-002) |

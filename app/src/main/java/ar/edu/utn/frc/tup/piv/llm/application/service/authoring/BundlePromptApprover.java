@@ -36,15 +36,23 @@ public class BundlePromptApprover {
    * @param bundle bundle validado
    * @param actor docente que confirma */
   public void approve(UUID courseId, UUID packId, String prompt, RubricBundle bundle, CallerIdentity actor) {
-    List<DimensionDraft> drafts = bundle.dimensions().stream()
-        .map(d -> new DimensionDraft(d.key(), d.name(), d.weight(), d.description())).toList();
-    String origin = UserPromptBuilder.untouched(prompt, drafts, bundle.goldenCases().size())
-        ? ApprovedDetailedPrompt.GENERATED : ApprovedDetailedPrompt.EDITED;
+    String origin = origin(prompt, bundle);
     var approved = new ApprovedDetailedPrompt(packId, prompt, origin, UserPromptBuilder.TEMPLATE_VERSION,
         new ApprovedDetailedPrompt.Approval(actor.delegatedUserId(), Instant.now(clock)));
     if (!prompts.approve(courseId, approved)) {
       throw CatalogCodes.resourceConflict(CatalogCodes.LLM_RESOURCE_NOT_DRAFT,
           "La rúbrica dejó de estar en borrador", "rubric");
     }
+  }
+
+  /** {@code GENERATED} si quedó igual a la plantilla; {@code EDITED} si no.
+   * @param prompt user prompt aceptado
+   * @param bundle bundle validado
+   * @return origen del prompt detallado */
+  static String origin(String prompt, RubricBundle bundle) {
+    List<DimensionDraft> drafts = bundle.dimensions().stream()
+        .map(d -> new DimensionDraft(d.key(), d.name(), d.weight(), d.description())).toList();
+    return UserPromptBuilder.untouched(prompt, drafts, bundle.goldenCases().size())
+        ? ApprovedDetailedPrompt.GENERATED : ApprovedDetailedPrompt.EDITED;
   }
 }

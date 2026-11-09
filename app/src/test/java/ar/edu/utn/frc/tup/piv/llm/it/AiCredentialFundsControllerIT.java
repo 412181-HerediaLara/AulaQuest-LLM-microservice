@@ -152,12 +152,46 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
     var body = body(mvc.perform(admin(get(CREDENTIALS))).andExpect(status().isOk()));
 
+    assertThat(body.has("page")).isFalse();
     assertThat(ids(body)).contains(global.toString(), course.toString()).doesNotContain(mine.toString());
     var key = item(body, global);
     assertThat(key.get("scope").asText()).isEqualTo("GLOBAL");
     assertThat(key.get("consumed_usd").asText()).isEqualTo("2.5000");
     assertThat(key.get("since").isNull()).isTrue();
     assertThat(item(body, course).get("course_cohort_id").asText()).isEqualTo(COURSE.toString());
+  }
+
+  @Test
+  @DisplayName("GET: busca y pagina en servidor, mantiene el total y el orden solicitado")
+  void credentialsCanBeSearchedSortedAndPaged() throws Exception {
+    UUID second = extraKey("GLOBAL", null);
+    String marker = "pr1397-" + UUID.randomUUID();
+    jdbc.update("update llm.provider_credentials set display_name = ? where id = ?", marker + "-A", global);
+    jdbc.update("update llm.provider_credentials set display_name = ? where id = ?", marker + "-B", second);
+
+    var firstPage = body(mvc.perform(admin(get(CREDENTIALS).param("q", marker)
+            .param("page", "0").param("size", "1").param("sort", "key-desc")))
+        .andExpect(status().isOk()));
+
+    var result = body(mvc.perform(admin(get(CREDENTIALS).param("q", marker)
+            .param("page", "1").param("size", "1").param("sort", "key-desc")))
+        .andExpect(status().isOk()));
+
+    assertThat(result.get("items").size()).isEqualTo(1);
+    assertThat(result.get("page").get("number").asInt()).isEqualTo(1);
+    assertThat(result.get("page").get("size").asInt()).isEqualTo(1);
+    assertThat(result.get("page").get("total_items").asLong()).isEqualTo(2);
+    assertThat(result.get("page").get("total_pages").asLong()).isEqualTo(2);
+    assertThat(ids(firstPage)).doesNotContain(ids(result).getFirst());
+  }
+
+  @Test
+  @DisplayName("GET paginado: rechaza un sort desconocido y un page size fuera del limite")
+  void pagedCredentialsValidateSortAndPageSize() throws Exception {
+    mvc.perform(admin(get(CREDENTIALS).param("page", "0").param("size", "101")))
+        .andExpect(status().isUnprocessableEntity());
+    mvc.perform(admin(get(CREDENTIALS).param("sort", "secret-asc")))
+        .andExpect(status().isUnprocessableEntity());
   }
 
   @Test
@@ -321,6 +355,41 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
     assertThat(card.get("funds").get("remaining_usd").asText()).isEqualTo("4.5000");
     mvc.perform(user(UUID.randomUUID(), "PROFESSOR", put(funds)).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
         .content(body("3"))).andExpect(status().isNotFound());
+  }
+
+  @Test
+  @DisplayName("La key personal conserva su saldo, su corrección y su consumo al cambiar de organización")
+  void aPersonalKeyKeepsItsFundsWhenTheTeacherSwitchesOrganization() throws Exception {
+    UUID otherOrganization = UUID.randomUUID();
+    String funds = "/api/llm/me/provider-credentials/" + mine + "/funds";
+    callAt(mine, "7.00000000", Instant.now().minusSeconds(3600));
+    mvc.perform(inOrganization(TestOrganization.ID, put(funds)).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+        .content(body("3"))).andExpect(status().isOk());
+    mvc.perform(inOrganization(otherOrganization, post(funds + "/top-ups"))
+        .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString()).content(body("2"))).andExpect(status().isCreated());
+    call(mine, "0.50000000");
+
+    var here = item(body(mvc.perform(inOrganization(TestOrganization.ID, get("/api/llm/me/provider-credentials")))
+        .andExpect(status().isOk())), mine).get("funds");
+    var there = item(body(mvc.perform(inOrganization(otherOrganization, get("/api/llm/me/provider-credentials")))
+        .andExpect(status().isOk())), mine).get("funds");
+
+    assertThat(here.get("funded_usd").asText()).isEqualTo("5.0000");
+    assertThat(here.get("remaining_usd").asText()).isEqualTo("4.5000");
+    assertThat(here.get("since").asText()).isNotBlank();
+    assertThat(there).isEqualTo(here);
+    // La key global sigue siendo solo de su organización.
+    mvc.perform(declare(global, "10", "saldo de la organización")).andExpect(status().isOk());
+    var foreign = body(mvc.perform(user(UUID.randomUUID(), "ADMIN", get(CREDENTIALS))
+        .header("X-Organization-Id", otherOrganization.toString())).andExpect(status().isOk()));
+    assertThat(ids(foreign)).doesNotContain(global.toString());
+    mvc.perform(user(UUID.randomUUID(), "PROFESSOR", post(funds + "/top-ups")).header("X-Organization-Id",
+        otherOrganization.toString()).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString()).content(body("1")))
+        .andExpect(status().isNotFound());
+  }
+
+  private static MockHttpServletRequestBuilder inOrganization(UUID organization, MockHttpServletRequestBuilder request) {
+    return user(TEACHER, "PROFESSOR", request).header("X-Organization-Id", organization.toString());
   }
 
   @Test

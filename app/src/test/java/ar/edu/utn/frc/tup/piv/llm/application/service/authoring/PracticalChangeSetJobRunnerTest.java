@@ -53,7 +53,7 @@ class PracticalChangeSetJobRunnerTest {
                 changeSet(), "{}", "sha", UUID.randomUUID(), "fake", "model"));
     when(store.markReady(any(), anyInt(), any())).thenReturn(true);
 
-    assertThat(new PracticalChangeSetJobRunner(store, producer, properties, random).runNext()).isTrue();
+    assertThat(new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random).runNext()).isTrue();
 
     verify(store).failExhausted(3);
     var ready = ArgumentCaptor.forClass(AuthoringRequestStore.ReadyChangeSet.class);
@@ -73,7 +73,7 @@ class PracticalChangeSetJobRunnerTest {
         .thenThrow(new AuthoringFailureException("PROVIDER_UNAVAILABLE", "down", true));
     when(store.retryLater(any(), anyInt(), any(), any(), any())).thenReturn(true);
 
-    var runner = new PracticalChangeSetJobRunner(store, producer, properties, random);
+    var runner = new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random);
     runner.runNext();
 
     verify(store).retryLater(eq(id), eq(1), eq(Duration.ofSeconds(1)),
@@ -89,7 +89,7 @@ class PracticalChangeSetJobRunnerTest {
         .thenThrow(new AuthoringFailureException("PROVIDER_TIMEOUT", "timeout", true));
     when(store.fail(any(), anyInt(), any(), any())).thenReturn(true);
 
-    new PracticalChangeSetJobRunner(store, producer, properties, random).runNext();
+    new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random).runNext();
 
     verify(store).fail(eq(id), eq(3), eq("ATTEMPTS_EXHAUSTED"), any());
     verify(store, never()).retryLater(any(), anyInt(), any(), any(), any());
@@ -103,7 +103,7 @@ class PracticalChangeSetJobRunnerTest {
         .thenThrow(new AuthoringFailureException("INVALID_CHANGE_SET", "invalid", false));
     when(store.fail(any(), anyInt(), any(), any())).thenReturn(true);
 
-    new PracticalChangeSetJobRunner(store, producer, properties, random).runNext();
+    new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random).runNext();
 
     verify(store).fail(eq(id), eq(1), eq("INVALID_CHANGE_SET"), eq("invalid"));
     verify(store, never()).retryLater(any(), anyInt(), any(), any(), any());
@@ -114,7 +114,7 @@ class PracticalChangeSetJobRunnerTest {
     when(store.failExhausted(3)).thenReturn(1);
     when(store.claimNext(any(), eq(3), eq(3))).thenReturn(Optional.empty());
 
-    assertThat(new PracticalChangeSetJobRunner(store, producer, properties, random).runNext()).isFalse();
+    assertThat(new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random).runNext()).isFalse();
 
     verify(store).failExhausted(3);
     verify(producer, never()).produce(any(), any());
@@ -126,7 +126,7 @@ class PracticalChangeSetJobRunnerTest {
     when(store.claimNext(any(), eq(3), eq(3))).thenReturn(Optional.of(request));
     when(store.fail(any(), anyInt(), any(), any())).thenReturn(true);
 
-    new PracticalChangeSetJobRunner(store, producer, properties, random).runNext();
+    new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random).runNext();
 
     verify(store).fail(eq(id), eq(4), eq("ATTEMPTS_EXHAUSTED"), any());
     verify(producer, never()).produce(any(), any());
@@ -139,7 +139,7 @@ class PracticalChangeSetJobRunnerTest {
     when(producer.produce(eq(request), any())).thenThrow(new IllegalStateException("boom"));
     when(store.fail(any(), anyInt(), any(), any())).thenReturn(true);
 
-    new PracticalChangeSetJobRunner(store, producer, properties, random).runNext();
+    new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random).runNext();
 
     verify(store).fail(eq(id), eq(1), eq("AUTHORING_FAILED"), any());
     verify(store, never()).retryLater(any(), anyInt(), any(), any(), any());
@@ -148,7 +148,7 @@ class PracticalChangeSetJobRunnerTest {
   @Test
   void backoffWithoutJitterIsTheBoundedDelay() {
     properties.setRetryJitter(false);
-    var runner = new PracticalChangeSetJobRunner(store, producer, properties, random);
+    var runner = new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random);
 
     assertThat(runner.delayAfter(2)).isEqualTo(Duration.ofSeconds(2));
     assertThat(runner.delayAfter(10)).isEqualTo(Duration.ofSeconds(4));
@@ -156,7 +156,7 @@ class PracticalChangeSetJobRunnerTest {
 
   @Test
   void backoffGrowsAndNeverExceedsTheConfiguredMaximum() {
-    var runner = new PracticalChangeSetJobRunner(store, producer, properties, random);
+    var runner = new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random);
 
     assertThat(runner.delayAfter(1)).isEqualTo(Duration.ofSeconds(1));
     assertThat(runner.delayAfter(2)).isEqualTo(Duration.ofSeconds(2));
@@ -166,7 +166,7 @@ class PracticalChangeSetJobRunnerTest {
 
   @Test
   void backoffAddsDeterministicNonZeroJitterAndStillRespectsTheCap() {
-    var runner = new PracticalChangeSetJobRunner(store, producer, properties, random);
+    var runner = new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random);
     when(random.nextLong(501L)).thenReturn(500L);
 
     assertThat(runner.delayAfter(1)).isEqualTo(Duration.ofMillis(1_500));

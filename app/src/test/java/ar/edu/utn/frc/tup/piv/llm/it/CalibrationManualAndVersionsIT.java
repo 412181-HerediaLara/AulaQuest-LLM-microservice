@@ -44,9 +44,9 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   private void seedCertifiedCalibrationTarget() {
     var encrypted = crypto.encrypt("{}");
     UUID credentialId = UUID.randomUUID();
-    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+    jdbc.update("insert into llm.provider_credentials (organization_id, id, provider_key, display_name, public_configuration,"
             + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state)"
-            + " values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
+            + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
         credentialId, "manual-versions-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
     jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
     // The default model is the evaluator in use before the calibration target: park any left by another IT.
@@ -326,8 +326,8 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
     par14.update(null, limits, System.currentTimeMillis());
     par14.update(TestOrganization.ID, limits, System.currentTimeMillis());
     jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
-    jdbc.update("insert into llm.gateway_budget_policies (policy_id, function_key, period_kind, max_calls, max_tokens,"
-        + " max_cost_usd, reason) values (?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Calibration IT')",
+    jdbc.update("insert into llm.gateway_budget_policies (organization_id, policy_id, function_key, period_kind, max_calls, max_tokens,"
+        + " max_cost_usd, reason) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Calibration IT')",
         UUID.randomUUID());
     jdbc.update("update llm.model_deployments set model_id = ? where calibration_target", "fake-evaluator-valid");
     var queued = runs.claimNextQueued();

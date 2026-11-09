@@ -126,8 +126,8 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
 
     assertThat(columns)
         .containsExactly(
-            "amount_usd", "created_at", "created_by", "credential_id", "id", "movement", "provider_key",
-            "reason", "seq");
+            "amount_usd", "created_at", "created_by", "credential_id", "id", "movement", "organization_id",
+            "provider_key", "reason", "seq");
     assertThat(indexes).contains("ai_provider_funds_latest_idx", "ai_call_log_provider_time_idx",
         "ai_provider_funds_credential_latest_idx", "ai_call_log_credential_time_idx")
         .doesNotContain("ai_call_log_credential_idx", "ai_provider_funds_credential_movement_idx");
