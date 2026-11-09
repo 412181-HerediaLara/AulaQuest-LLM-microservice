@@ -57,7 +57,8 @@ class AiCredentialFundsServiceTest {
   private final AiConsumptionQueryPort queries = mock(AiConsumptionQueryPort.class);
   private final FundsBookkeeping bookkeeping = mock(FundsBookkeeping.class);
   private final AiCredentialFundsService service =
-      new AiCredentialFundsService(funds, queries, bookkeeping, Clock.fixed(NOW, ZoneOffset.UTC));
+      new AiCredentialFundsService(funds, queries, bookkeeping, Clock.fixed(NOW, ZoneOffset.UTC),
+          new ProviderNames("openai-compatible=OpenAI,groq=Groq"));
   private final CallerIdentity actor = CallerIdentity.ofUser(ADMIN, "req", null);
 
   @Test
@@ -270,5 +271,100 @@ class AiCredentialFundsServiceTest {
     assertThat(keys.get(0).balance().consumedUsd()).isEqualByComparingTo("9");
     assertThat(keys.get(1).periodSpentUsd()).isEqualByComparingTo("0");
     assertThat(keys.get(2).periodSpentUsd()).isEqualByComparingTo("0");
+  }
+
+  @Test
+  void aNegativePageIsRejected() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+
+    assertThatThrownBy(() -> service.credentialsInPeriod(filter, -1, 10, "", "key-asc"))
+        .isInstanceOf(InvalidConsumptionParameterException.class).hasMessageContaining("page");
+  }
+
+  @Test
+  void aPageSizeOutOfRangeIsRejected() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+
+    assertThatThrownBy(() -> service.credentialsInPeriod(filter, 0, 0, "", "key-asc"))
+        .isInstanceOf(InvalidConsumptionParameterException.class).hasMessageContaining("size");
+    assertThatThrownBy(() -> service.credentialsInPeriod(filter, 0, 101, "", "key-asc"))
+        .isInstanceOf(InvalidConsumptionParameterException.class).hasMessageContaining("size");
+  }
+
+  @Test
+  void aQueryTooLongIsRejected() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+
+    assertThatThrownBy(() -> service.credentialsInPeriod(filter, 0, 10, "x".repeat(201), "key-asc"))
+        .isInstanceOf(InvalidConsumptionParameterException.class).hasMessageContaining("q");
+  }
+
+  @Test
+  void anUnknownSortIsRejected() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+
+    assertThatThrownBy(() -> service.credentialsInPeriod(filter, 0, 10, "", "secret-asc"))
+        .isInstanceOf(InvalidConsumptionParameterException.class).hasMessageContaining("sort");
+  }
+
+  @Test
+  void pagedCredentialsReturnTheRequestedPageSizeAndTotal() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+    when(funds.keys(anyString(), anyList())).thenReturn(List.of(GROQ_A, GROQ_B, COURSE_KEY));
+    when(queries.spentInPeriod(eq(filter), anyList()))
+        .thenReturn(new PeriodSpend(Map.of(GROQ_A.id(), new BigDecimal("1.25")), Map.of()));
+
+    var page = service.credentialsInPeriod(filter, 0, 2, "", "key-asc");
+
+    assertThat(page.number()).isEqualTo(0);
+    assertThat(page.size()).isEqualTo(2);
+    assertThat(page.totalItems()).isEqualTo(3);
+    assertThat(page.items()).hasSize(2);
+    assertThat(page.items()).extracting(s -> s.balance().displayName()).containsExactly("Groq A", "Groq B");
+  }
+
+  @Test
+  void pagedCredentialsClampToTheLastPageWhenTheRequestedPageExceedsTheTotal() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+    when(funds.keys(anyString(), anyList())).thenReturn(List.of(GROQ_A));
+    when(queries.spentInPeriod(eq(filter), anyList()))
+        .thenReturn(new PeriodSpend(Map.of(), Map.of()));
+
+    var page = service.credentialsInPeriod(filter, 5, 1, "", "key-asc");
+
+    // Solo hay un ítem y size 1, por tanto la única página válida es la 0.
+    assertThat(page.number()).isEqualTo(0);
+    assertThat(page.items()).hasSize(1);
+    assertThat(page.totalItems()).isEqualTo(1);
+  }
+
+  @Test
+  void searchByQueryFiltersKeysByDisplayNameCaseInsensitive() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+    when(funds.keys("GROQ", List.of("groq"))).thenReturn(List.of(GROQ_A, GROQ_B));
+    when(queries.spentInPeriod(eq(filter), anyList()))
+        .thenReturn(new PeriodSpend(Map.of(), Map.of()));
+
+    var page = service.credentialsInPeriod(filter, 0, 10, "GROQ", "key-asc");
+
+    assertThat(page.items()).hasSize(2);
+    assertThat(page.items()).extracting(s -> s.balance().displayName()).containsExactly("Groq A", "Groq B");
+  }
+
+  @Test
+  void orderingByPeriodSpentDescPutsTheHighestFirst() {
+    var filter = new ConsumptionFilter(LocalDate.parse("2026-10-01"), LocalDate.parse("2026-10-23"), false);
+    when(funds.keys(anyString(), anyList())).thenReturn(List.of(GROQ_A, GROQ_B, COURSE_KEY));
+    when(queries.spentInPeriod(eq(filter), anyList()))
+        .thenReturn(new PeriodSpend(
+            Map.of(GROQ_A.id(), new BigDecimal("1.25"), GROQ_B.id(), new BigDecimal("0.7")),
+            Map.of()));
+
+    var page = service.credentialsInPeriod(filter, 0, 10, "", "periodSpent-desc");
+
+    assertThat(page.items()).hasSize(3);
+    assertThat(page.items().get(0).periodSpentUsd()).isEqualByComparingTo("1.25");
+    assertThat(page.items().get(1).periodSpentUsd()).isEqualByComparingTo("0.7");
+    assertThat(page.items().get(2).periodSpentUsd()).isEqualByComparingTo("0");
   }
 }
