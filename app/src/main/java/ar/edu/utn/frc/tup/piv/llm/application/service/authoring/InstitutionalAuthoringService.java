@@ -190,7 +190,7 @@ public class InstitutionalAuthoringService {
     }
   }
 
-  // La plantilla solo se informa si el texto es el suyo o si el bundle salió de un flujo asistido.
+  // La plantilla solo se informa si el texto es el suyo o el flujo fue asistido.
   private InstitutionalRubricPort.Detailed detailed(String requestOrigin, RubricBundleConfirmationService.Checked checked) {
     if (checked.prompt() == null) {
       return null;

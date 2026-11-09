@@ -123,7 +123,7 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
     return new Saved(id, content.name(), version);
   }
 
-  /** Columnas del prompt detallado de una versión nueva; todas nulas si no se aprueba.
+  /** Columnas del prompt detallado de una versión; nulas si no se aprueba.
    * @param prompt texto aprobado
    * @param origin GENERATED o EDITED
    * @param generatorVersion plantilla de origen, o {@code null}

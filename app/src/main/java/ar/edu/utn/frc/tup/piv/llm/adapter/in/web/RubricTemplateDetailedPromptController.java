@@ -55,7 +55,7 @@ public class RubricTemplateDetailedPromptController {
 
   /** @param rubricVersionId versión de plantilla
    * @param detailedPrompt texto a mostrar
-   * @param source APPROVED si es el prompt aprobado, USER_PROMPT si es el guardado sin aprobación
+   * @param source APPROVED, o USER_PROMPT si se guardó sin aprobación
    * @param origin GENERATED o EDITED, solo si está aprobado
    * @param approvedBy quién lo aprobó, o {@code null}
    * @param approvedAt cuándo se aprobó, solo si está aprobado */
