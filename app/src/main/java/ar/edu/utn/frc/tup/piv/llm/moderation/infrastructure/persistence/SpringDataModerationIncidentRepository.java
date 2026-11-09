@@ -47,6 +47,13 @@ public interface SpringDataModerationIncidentRepository
   long countByCourseIdAndStatusFilter(
       @Param("courseId") String courseId, @Param("status") String status);
 
+  /**
+   * @return las organizaciones con incidentes sin purgar; incluye {@code null}
+   *     para los sin dueña
+   */
+  @Query("SELECT DISTINCT i.organizationId FROM ModerationIncidentEntity i WHERE i.purgedAt IS NULL")
+  java.util.List<UUID> findOrganizationsWithUnpurged();
+
   /** @param cutoff instante de corte: solo incidentes creados en o antes
    * @param status estado por el que filtrar, o {@code null} para cualquier
    * @return los incidentes no purgados anteriores al cutoff, con el estado */

@@ -20,7 +20,10 @@ public class RagSupportSettingsRepository implements SupportPolicyPort, RagSuppo
           + " updated_by_user_id"
           + " from llm.rag_support_settings where organization_id = ?";
 
-  /** Valores de una organización que nunca guardó los suyos (calibración #3999, V145). */
+  /**
+   * Valores de una organización que nunca guardó los suyos (calibración
+   *     #3999, V145).
+   */
   private static final RagSupportSettings DEFAULTS =
       new RagSupportSettings(new SupportPolicy(0.818, 8, 2), false, null, null);
 

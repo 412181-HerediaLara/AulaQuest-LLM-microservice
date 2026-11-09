@@ -40,6 +40,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * Preservación idéntica de las métricas estadísticas agregadas.
  */
 class ModerationDataPurgeIT {
+  private static final UUID ORG = UUID.randomUUID();
+
 
   private InMemoryIncidentStore incidentStore;
   private InMemoryAppealStore appealStore;
@@ -59,7 +61,7 @@ class ModerationDataPurgeIT {
 
     SpringDataModerationRetentionPolicyRepository policyRepository =
         mock(SpringDataModerationRetentionPolicyRepository.class);
-    when(policyRepository.findByIncidentType("BLOCK_CONFIRMED"))
+    when(policyRepository.findByOrganizationIdAndIncidentType(ORG, "BLOCK_CONFIRMED"))
         .thenReturn(
             Optional.of(
                 new ModerationRetentionPolicyEntity(
@@ -68,7 +70,7 @@ class ModerationDataPurgeIT {
                     "DEFAULT",
                     30,
                     new ModerationRetentionPolicyEntity.Audit(OffsetDateTime.now(), "SYSTEM", 1L))));
-    when(policyRepository.findByIncidentType("BLOCK_REVERSED"))
+    when(policyRepository.findByOrganizationIdAndIncidentType(ORG, "BLOCK_REVERSED"))
         .thenReturn(
             Optional.of(
                 new ModerationRetentionPolicyEntity(
@@ -77,7 +79,7 @@ class ModerationDataPurgeIT {
                     "DEFAULT",
                     90,
                     new ModerationRetentionPolicyEntity.Audit(OffsetDateTime.now(), "SYSTEM", 1L))));
-    when(policyRepository.findByIncidentType("PENDING_REVIEW"))
+    when(policyRepository.findByOrganizationIdAndIncidentType(ORG, "PENDING_REVIEW"))
         .thenReturn(
             Optional.of(
                 new ModerationRetentionPolicyEntity(
@@ -246,8 +248,7 @@ class ModerationDataPurgeIT {
     private final ConcurrentHashMap<UUID, ModerationIncidentEntity> map = new ConcurrentHashMap<>();
 
     public void save(ModerationIncident inc) {
-      map.put(
-          inc.getId(),
+      var entity =
           new ModerationIncidentEntity(
               inc.getId(),
               new ModerationIncidentEntity.IncidentContext(
@@ -255,7 +256,9 @@ class ModerationDataPurgeIT {
               inc.getStatus(),
               inc.getReasonCode(),
               inc.getMessagePreview(),
-              inc.getCreatedAt()));
+              inc.getCreatedAt());
+      entity.setOrganizationId(ORG);
+      map.put(inc.getId(), entity);
     }
 
     public Optional<ModerationIncident> findById(UUID id) {
@@ -293,6 +296,8 @@ class ModerationDataPurgeIT {
     public SpringDataModerationIncidentRepository springDataRepository() {
       SpringDataModerationIncidentRepository repo =
           mock(SpringDataModerationIncidentRepository.class);
+      // Incidentes de un curso sin dueña registrada: rigen los valores por defecto.
+      when(repo.findOrganizationsWithUnpurged()).thenReturn(java.util.List.of(ORG));
       when(repo.findUnpurgedBefore(any(OffsetDateTime.class), any()))
           .thenAnswer(
               inv -> {

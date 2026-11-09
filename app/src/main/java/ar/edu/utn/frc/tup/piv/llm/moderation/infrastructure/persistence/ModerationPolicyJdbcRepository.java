@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyActivation;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRecord;
@@ -11,6 +12,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -56,10 +58,19 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
   /** Lectura de activaciones. */
   private static final String SELECT_ACTIVATIONS =
       "select " + ACTIVATION_COLUMNS + " from llm.moderation_policy_activations ";
+  /** La última activación de cada organización. */
+  private static final String SELECT_ACTIVE_BY_ORGANIZATION = "select a.organization_id as owner, " + VERSION_COLUMNS + """
+      from (select distinct on (organization_id) organization_id, policy_version
+              from llm.moderation_policy_activations order by organization_id, seq desc) a
+      join llm.moderation_policy_versions v
+        on v.organization_id = a.organization_id and v.version = a.policy_version
+      """;
   /** Versión de la última activación. */
   private static final String SELECT_ACTIVE = "select " + VERSION_COLUMNS + """
       from llm.moderation_policy_activations a
-      join llm.moderation_policy_versions v on v.version = a.policy_version
+      join llm.moderation_policy_versions v
+        on v.organization_id = a.organization_id and v.version = a.policy_version
+      where a.organization_id = ?
       order by a.seq desc limit 1
       """;
 
@@ -67,22 +78,29 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
   private final JdbcTemplate jdbc;
   /** Lectura y escritura de JSON. */
   private final ObjectMapper mapper;
+  /** Organización del pedido. */
+  private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam acceso a la base
-   * @param mapperParam lector y escritor de JSON */
-  public ModerationPolicyJdbcRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+   * @param mapperParam lector y escritor de JSON
+   * @param organizationsParam organización del pedido */
+  public ModerationPolicyJdbcRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam,
+      OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.organizations = organizationsParam;
   }
 
   /** Toma el candado de escritura. No pensado para extensión.
    * @return el número de la próxima versión */
   @Override
   public int lockForWrite() {
-    jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", LOCK_KEY);
+    UUID organization = organizations.organizationForWrite();
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", LOCK_KEY + ":" + organization);
     Integer last =
         jdbc.queryForObject(
-            "select coalesce(max(version), 0) from llm.moderation_policy_versions", Integer.class);
+            "select coalesce(max(version), 0) from llm.moderation_policy_versions"
+                + " where organization_id = ?", Integer.class, organization);
     return (last == null ? 0 : last) + 1;
   }
 
@@ -93,8 +111,8 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
     return jdbc
         .queryForList(
             "select policy_version from llm.moderation_policy_activations"
-                + " order by seq desc limit 1",
-            Integer.class)
+                + " where organization_id = ? order by seq desc limit 1",
+            Integer.class, organizations.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -104,10 +122,21 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
   @Override
   public Optional<PolicyVersion> active() {
     return jdbc
-        .query(SELECT_ACTIVE, (rs, row) -> toRecord(rs))
+        .query(SELECT_ACTIVE, (rs, row) -> toRecord(rs), organizations.organizationFilter())
         .stream()
         .findFirst()
         .map(PolicyRecord::policy);
+  }
+
+  /** Lo que recarga cada instancia. No pensado para extensión.
+   * @return la versión activa de cada organización que activó una */
+  @Override
+  public Map<UUID, PolicyVersion> activeByOrganization() {
+    Map<UUID, PolicyVersion> active = new HashMap<>();
+    jdbc.query(SELECT_ACTIVE_BY_ORGANIZATION, rs -> {
+      active.put(rs.getObject("owner", UUID.class), toRecord(rs).policy());
+    });
+    return active;
   }
 
   /** Guarda una versión. No pensado para extensión.
@@ -116,11 +145,11 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
   public void save(PolicyRecord record) {
     PolicyRecord.Corpus corpus = record.corpus();
     jdbc.update("""
-        insert into llm.moderation_policy_versions (version, policy_hash, corpus_policy,
+        insert into llm.moderation_policy_versions (organization_id, version, policy_hash, corpus_policy,
           provider_thresholds, provider_categories, category_map, golden_version,
           parent_version, reason, actor)
-        values (?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?)
-        """, record.version(), corpus.hash(), write(corpus.policy()),
+        values (?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, ?, ?)
+        """, organizations.organizationForWrite(), record.version(), corpus.hash(), write(corpus.policy()),
         write(record.policy().thresholds()), write(record.policy().categories()),
         write(corpus.categoryMap()), corpus.goldenVersion(), record.origin().parentVersion(),
         record.origin().reason(), record.origin().actor());
@@ -132,7 +161,8 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
   @Override
   public Optional<PolicyRecord> find(int version) {
     return jdbc
-        .query(SELECT_VERSIONS + "where v.version = ?", (rs, row) -> toRecord(rs), version)
+        .query(SELECT_VERSIONS + "where v.organization_id = ? and v.version = ?", (rs, row) -> toRecord(rs),
+            organizations.organizationFilter(), version)
         .stream()
         .findFirst();
   }
@@ -141,7 +171,8 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
    * @return de la más nueva a la más vieja */
   @Override
   public List<PolicyRecord> versions() {
-    return jdbc.query(SELECT_VERSIONS + "order by v.version desc", (rs, row) -> toRecord(rs));
+    return jdbc.query(SELECT_VERSIONS + "where v.organization_id = ? order by v.version desc",
+        (rs, row) -> toRecord(rs), organizations.organizationFilter());
   }
 
   /** Registra una activación. No pensado para extensión.
@@ -155,12 +186,12 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
       PolicyActivation.Provenance provenance,
       String idempotencyKey) {
     return jdbc.queryForObject("""
-        insert into llm.moderation_policy_activations (policy_version, previous_version,
+        insert into llm.moderation_policy_activations (organization_id, policy_version, previous_version,
           action, actor, reason, exception_reason, idempotency_key)
-        values (?, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?, ?, ?)
         returning
         """ + ACTIVATION_COLUMNS, (rs, row) -> toActivation(rs),
-        change.policyVersion(), change.previousVersion(), change.action().name(),
+        organizations.organizationForWrite(), change.policyVersion(), change.previousVersion(), change.action().name(),
         provenance.actor(), provenance.reason(), provenance.exceptionReason(), idempotencyKey);
   }
 
@@ -171,9 +202,9 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
   public Optional<PolicyActivation> activationByKey(String idempotencyKey) {
     return jdbc
         .query(
-            SELECT_ACTIVATIONS + "where idempotency_key = ?",
+            SELECT_ACTIVATIONS + "where organization_id = ? and idempotency_key = ?",
             (rs, row) -> toActivation(rs),
-            idempotencyKey)
+            organizations.organizationFilter(), idempotencyKey)
         .stream()
         .findFirst();
   }
@@ -182,7 +213,8 @@ public class ModerationPolicyJdbcRepository implements ModerationPolicyPort {
    * @return de la más nueva a la más vieja */
   @Override
   public List<PolicyActivation> activations() {
-    return jdbc.query(SELECT_ACTIVATIONS + "order by seq desc", (rs, row) -> toActivation(rs));
+    return jdbc.query(SELECT_ACTIVATIONS + "where organization_id = ? order by seq desc",
+        (rs, row) -> toActivation(rs), organizations.organizationFilter());
   }
 
   private PolicyRecord toRecord(ResultSet rs) throws SQLException {

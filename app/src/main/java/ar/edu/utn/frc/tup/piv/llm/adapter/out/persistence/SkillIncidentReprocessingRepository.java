@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -21,10 +22,11 @@ public class SkillIncidentReprocessingRepository implements SkillIncidentReproce
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
   /** Organización del pedido: el incidente, la skill y el intento son los de ella. */
-  private final ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizations;
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public SkillIncidentReprocessingRepository(JdbcTemplate jdbcParam, ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationsParam) {
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param organizationsParam organización del pedido */
+  public SkillIncidentReprocessingRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.organizations = organizationsParam;
   }

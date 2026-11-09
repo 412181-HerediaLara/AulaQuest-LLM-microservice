@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
@@ -47,20 +48,20 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
 
     /** Inserta un caso; si ya existe no devuelve nada. */
     private static final String INSERT_CASE = """
-            insert into llm.moderation_corpus_cases (case_ref, dataset,
+            insert into llm.moderation_corpus_cases (organization_id, case_ref, dataset,
               candidate, candidate_normalized, context, category,
               expected_severity, expected_block, doubtful, notes,
               second_annotation)
-            values (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
-            on conflict (dataset, case_ref) do nothing
+            values (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
+            on conflict (organization_id, dataset, case_ref) do nothing
             returning id
             """;
 
     /** Registra la semilla de un caso en la auditoría. */
     private static final String INSERT_AUDIT = """
-            insert into llm.moderation_corpus_audit (corpus_version, action,
+            insert into llm.moderation_corpus_audit (organization_id, corpus_version, action,
               case_id, case_ref, dataset, reason, after_data)
-            values (?, 'SEED', ?, ?, ?, ?, ?::jsonb)
+            values (?, ?, 'SEED', ?, ?, ?, ?, ?::jsonb)
             """;
 
     /** Acceso a la base. */
@@ -72,15 +73,24 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
     /** Caso y auditoría de la semilla se guardan juntos o no se guardan. */
     private final TransactionTemplate transaction;
 
-    /**
-     * Crea la semilla.
-     *
+    /** Organización a la que pertenece lo que se siembra. */
+    private final OrganizationScopeContext organizations;
+
+    /** Organización sembrada: {@code DEV_ORGANIZATION_ID}, sin default. */
+    private final UUID seedOrganization;
+
+    /** Crea la semilla.
      * @param jdbcParam acceso a la base
      * @param mapperParam lector de JSON
      * @param txManager administrador de transacciones
-     */
+     * @param organizationsParam contexto de organización
+     * @param seedOrganizationParam organización que recibe la semilla */
     public ModerationCorpusSeeder(JdbcTemplate jdbcParam,
-            ObjectMapper mapperParam, PlatformTransactionManager txManager) {
+            ObjectMapper mapperParam, PlatformTransactionManager txManager,
+            OrganizationScopeContext organizationsParam,
+            @Value("${DEV_ORGANIZATION_ID}") UUID seedOrganizationParam) {
+        this.organizations = organizationsParam;
+        this.seedOrganization = seedOrganizationParam;
         this.jdbc = jdbcParam;
         this.mapper = mapperParam;
         this.transaction = new TransactionTemplate(txManager);
@@ -93,14 +103,12 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
      */
     @Override
     public void run(ApplicationArguments args) {
-        if (OrganizationScopeContext.current().isEmpty()) {
-            LOG.info("Moderation corpus seed skipped: no organization in scope");
-            return;
+        try (var ignored = organizations.bindOrganization(seedOrganization)) {
+            int calibration = seed("CALIBRATION", "calibration-set.jsonl");
+            int golden = seed("GOLDEN", "golden-set.jsonl");
+            LOG.info("Moderation corpus seed v{}: {} calibration and {} golden "
+                    + "cases inserted", SEED_VERSION, calibration, golden);
         }
-        int calibration = seed("CALIBRATION", "calibration-set.jsonl");
-        int golden = seed("GOLDEN", "golden-set.jsonl");
-        LOG.info("Moderation corpus seed v{}: {} calibration and {} golden "
-                + "cases inserted", SEED_VERSION, calibration, golden);
     }
 
     /**
@@ -126,7 +134,7 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
         JsonNode row = parse(line);
         String ref = row.get("id").asText();
         String candidate = row.get("candidate").asText();
-        List<UUID> ids = jdbc.queryForList(INSERT_CASE, UUID.class, ref,
+        List<UUID> ids = jdbc.queryForList(INSERT_CASE, UUID.class, organizations.organizationForWrite(), ref,
                 dataset, candidate, CorpusOverlap.normalize(candidate),
                 row.get("context").toString(), row.get("category").asText(),
                 row.get("expected_severity").asText(),
@@ -137,7 +145,7 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
             backfillSecondAnnotation(dataset, ref, row);
             return 0;
         }
-        jdbc.update(INSERT_AUDIT, SEED_VERSION, ids.get(0), ref, dataset,
+        jdbc.update(INSERT_AUDIT, organizations.organizationForWrite(), SEED_VERSION, ids.get(0), ref, dataset,
                 SEED_REASON, line);
         return 1;
     }
@@ -153,9 +161,9 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
             jdbc.update("""
                     update llm.moderation_corpus_cases
                     set second_annotation = ?
-                    where dataset = ? and case_ref = ?
+                    where organization_id = ? and dataset = ? and case_ref = ?
                       and second_annotation is null
-                    """, second, dataset, ref);
+                    """, second, organizations.organizationForWrite(), dataset, ref);
         }
     }
 

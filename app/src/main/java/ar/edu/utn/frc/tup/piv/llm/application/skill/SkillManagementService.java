@@ -284,8 +284,8 @@ public class SkillManagementService implements SkillManagementUseCase {
   private String availableKey(CreateCommand command) {
     String base = normalizedKey(command.skillKey(), command.name());
     if (skillVersions.findArtifact(base).isEmpty()) {
-      // La clave es única en todo el servicio: si es de otra organización no se dice que existe,
-      // se genera una libre que no revela nada.
+      // La clave es única en todo el servicio: si es de otra organización no
+      // se dice que existe, se genera una libre que no revela nada.
       return skillVersions.keyInUse(base) ? hiddenKey(base) : base;
     }
     if (!blank(command.skillKey())) {
@@ -307,7 +307,7 @@ public class SkillManagementService implements SkillManagementUseCase {
         ? base.substring(0, MAX_KEY_LENGTH - HIDDEN_SUFFIX_LENGTH - 1) : base;
     String candidate;
     do {
-      candidate = stem + "-" + java.util.UUID.randomUUID().toString().substring(0, HIDDEN_SUFFIX_LENGTH);
+      candidate = stem + "-" + UUID.randomUUID().toString().substring(0, HIDDEN_SUFFIX_LENGTH);
     } while (skillVersions.keyInUse(candidate));
     return candidate;
   }

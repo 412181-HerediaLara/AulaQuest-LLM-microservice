@@ -46,7 +46,7 @@ class WorkerOrganizationBindingCoverageTest {
 
   /** Classes that never choose a model, key, budget or funds of an organization. */
   private static final Map<String, String> WITHOUT_ORGANIZATION = Map.ofEntries(
-      entry("ActivePolicyRefreshJob", "recarga en memoria la política de moderación activa (PR 4): " + NO_MODEL),
+      entry("ActivePolicyRefreshJob", "recarga en memoria la política de moderación activa de cada organización: " + NO_MODEL),
       entry("AgentMentionRetentionWorker", "borra menciones vencidas: " + NO_MODEL),
       entry("CalibrationExpirationWorker",
           "vence calibraciones por tiempo con los días de la organización de cada corrida (WorkerOrganizationIsolationIT): " + NO_MODEL),

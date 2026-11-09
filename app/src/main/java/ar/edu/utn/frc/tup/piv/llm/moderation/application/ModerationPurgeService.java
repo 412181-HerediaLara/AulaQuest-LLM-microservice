@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence.SpringDa
 import java.time.OffsetDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -90,43 +91,13 @@ public class ModerationPurgeService {
     long startTime = System.currentTimeMillis();
     OffsetDateTime now = referenceTime != null ? referenceTime : OffsetDateTime.now();
 
-    int blockConfirmedDays = resolveRetentionDays("BLOCK_CONFIRMED", defaultRetentionDays);
-    int blockReversedDays = resolveRetentionDays("BLOCK_REVERSED", defaultReversedDays);
-    int pendingTimeoutDays = resolveRetentionDays("PENDING_REVIEW", defaultUnresolvedTimeoutDays);
-
-    OffsetDateTime blockCutoff = now.minusDays(blockConfirmedDays);
-    OffsetDateTime reversedCutoff = now.minusDays(blockReversedDays);
-    OffsetDateTime pendingCutoff = now.minusDays(pendingTimeoutDays);
     OffsetDateTime defaultCutoff = now.minusDays(defaultRetentionDays);
 
     Set<UUID> candidateIds = new HashSet<>();
-
-    // 1. Incidentes CONFIRMED o BLOCK vencidos según política de BLOCK
-    List<ModerationIncidentEntity> confirmedIncidents =
-        incidentRepository.findUnpurgedBefore(blockCutoff, "CONFIRMED");
-    for (ModerationIncidentEntity i : confirmedIncidents) {
-      candidateIds.add(i.getId());
-    }
-    List<ModerationIncidentEntity> blockIncidents =
-        incidentRepository.findUnpurgedBefore(blockCutoff, "BLOCK");
-    for (ModerationIncidentEntity i : blockIncidents) {
-      candidateIds.add(i.getId());
-    }
-
-    // 2. Incidentes REVERSED (falsos positivos) con política de retención
-    // extendida para calibración
-    List<ModerationIncidentEntity> reversedIncidents =
-        incidentRepository.findUnpurgedBefore(reversedCutoff, "REVERSED");
-    for (ModerationIncidentEntity i : reversedIncidents) {
-      candidateIds.add(i.getId());
-    }
-
-    // 3. Incidentes PENDING_REVIEW con timeout de expiración vencido sin
-    // resolución
-    List<ModerationIncidentEntity> timedOutPending =
-        incidentRepository.findUnpurgedBefore(pendingCutoff, "PENDING_REVIEW");
-    for (ModerationIncidentEntity i : timedOutPending) {
-      candidateIds.add(i.getId());
+    // Cada organización retiene según su política; sin política propia
+    // rigen los valores por defecto.
+    for (UUID organization : incidentRepository.findOrganizationsWithUnpurged()) {
+      collectExpired(organization, now, candidateIds);
     }
 
     int incidentsPurged = 0;
@@ -164,9 +135,34 @@ public class ModerationPurgeService {
         incidentsPurged, appealsPurged, resolutionsPurged, decisionsPurged, now);
   }
 
-  private int resolveRetentionDays(String incidentType, int fallback) {
+  private void collectExpired(UUID organization, OffsetDateTime now, Set<UUID> candidateIds) {
+    OffsetDateTime blockCutoff = now.minusDays(resolveRetentionDays(organization, "BLOCK_CONFIRMED", defaultRetentionDays));
+    OffsetDateTime reversedCutoff = now.minusDays(resolveRetentionDays(organization, "BLOCK_REVERSED", defaultReversedDays));
+    OffsetDateTime pendingCutoff =
+        now.minusDays(resolveRetentionDays(organization, "PENDING_REVIEW", defaultUnresolvedTimeoutDays));
+    // CONFIRMED o BLOCK vencidos según la política de BLOCK; REVERSED (falsos
+    // positivos) con retención
+    // extendida para calibración; PENDING_REVIEW sin resolver tras su timeout.
+    addOwned(organization, incidentRepository.findUnpurgedBefore(blockCutoff, "CONFIRMED"), candidateIds);
+    addOwned(organization, incidentRepository.findUnpurgedBefore(blockCutoff, "BLOCK"), candidateIds);
+    addOwned(organization, incidentRepository.findUnpurgedBefore(reversedCutoff, "REVERSED"), candidateIds);
+    addOwned(organization, incidentRepository.findUnpurgedBefore(pendingCutoff, "PENDING_REVIEW"), candidateIds);
+  }
+
+  private static void addOwned(UUID organization, List<ModerationIncidentEntity> incidents, Set<UUID> into) {
+    for (ModerationIncidentEntity incident : incidents) {
+      if (Objects.equals(incident.getOrganizationId(), organization)) {
+        into.add(incident.getId());
+      }
+    }
+  }
+
+  private int resolveRetentionDays(UUID organization, String incidentType, int fallback) {
+    if (organization == null) {
+      return fallback;
+    }
     return retentionPolicyRepository
-        .findByIncidentType(incidentType)
+        .findByOrganizationIdAndIncidentType(organization, incidentType)
         .map(ModerationRetentionPolicyEntity::getRetentionDays)
         .orElse(fallback);
   }

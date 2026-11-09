@@ -56,14 +56,19 @@ public class VersionedSkillRepository
   private static final int TAG_DISPLAY = 3;
   /** Tag type column. */
   private static final int TAG_TYPE = 4;
-  /** Joins the skill of artifact {@code a} only when it is the caller's or catalog content
-   * (parameter: the organization). */
+  /**
+   * Joins the skill of artifact {@code a} only when it is the caller's or
+   *     catalog content (parameter: the organization).
+   */
   private static final String SKILL_IN_SCOPE = " join llm.evaluator_skills s_scope"
       + " on s_scope.skill_key = a.skill_key"
       + " and (s_scope.organization_id = ? or s_scope.organization_id is null)";
   /** JDBC access to the service-owned schema. */
   private final JdbcTemplate jdbc;
-  /** Caller's organization: it sees its own skills and the catalog, and writes only its own. */
+  /**
+   * Caller's organization: it sees its own skills and the catalog, and writes
+   *     only its own.
+   */
   private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam JDBC access to the service-owned schema
@@ -147,8 +152,8 @@ public class VersionedSkillRepository
   @Override
   @Transactional
   public SkillCatalogTag upsertTag(SkillCatalogTag tag, UUID actorId) {
-    // A tag always belongs to the organization that writes it, CENTRAL or not: the catalog
-    // (no organization, M5) is read-only.
+    // A tag always belongs to the organization that writes it, CENTRAL or not:
+    // the catalog (no organization, M5) is read-only.
     UUID owner = organizations.organizationForWrite();
     jdbc.update("insert into llm.evaluator_skill_catalog_tags"
         + "(normalized_name,display_name,tag_type,created_by_user_id,organization_id)"

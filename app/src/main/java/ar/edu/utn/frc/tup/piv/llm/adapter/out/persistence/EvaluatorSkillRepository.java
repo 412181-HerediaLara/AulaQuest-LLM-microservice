@@ -54,7 +54,10 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
   /** Largo del sufijo aleatorio de una clave que otra organización ya tiene. */
   private static final int HIDDEN_SUFFIX_LENGTH = 6;
 
-  /** Skills que un curso puede ver: las de catálogo y las de su organización (parámetro: el curso). */
+  /**
+   * Skills que un curso puede ver: las de catálogo y las de su organización
+   *     (parámetro: el curso).
+   */
   private static final String COURSE_SKILL_SCOPE = """
         (s.organization_id is null or s.organization_id =
           (select o.organization_id from llm.course_organizations o where o.course_id = ?))
@@ -66,7 +69,10 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
   /** Shared content policy applied before legacy clone persistence. */
   private final SkillMarkdownSanitizer sanitizer;
 
-  /** Organización de la llamada: ve sus skills y las de catálogo, escribe solo las suyas. */
+  /**
+   * Organización de la llamada: ve sus skills y las de catálogo, escribe solo
+   *     las suyas.
+   */
   private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
@@ -387,7 +393,8 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
           Map.of("targetKey", targetKey));
     }
 
-    // La clave es única en todo el servicio: si la tiene otra organización no se avisa, se usa una libre.
+    // La clave es única en todo el servicio: si la tiene otra organización no
+    // se avisa, se usa una libre.
     String cloneKey = keyInUseAnywhere(targetKey) ? hiddenKey(targetKey) : targetKey;
     var sanitized = sanitizer.sanitize(origin.systemInstruction());
     EvaluatorSkill clone = new EvaluatorSkill(

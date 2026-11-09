@@ -73,6 +73,8 @@ class ModerationEvidencePurgeJobTest {
     logAppender.start();
     serviceLogger.addAppender(logAppender);
 
+    // Un incidente sin dueña registrada se purga con los valores por defecto.
+    when(incidentRepository.findOrganizationsWithUnpurged()).thenReturn(Collections.singletonList(null));
     // Mock default de políticas
     when(policyRepository.findByIncidentType("BLOCK_CONFIRMED"))
         .thenReturn(
@@ -266,5 +268,44 @@ class ModerationEvidencePurgeJobTest {
     ModerationPurgeService.PurgeExecutionSummary summary = purgeService.purgeExpiredEvidence();
 
     assertThat(summary).isNotNull();
+  }
+
+
+  @Test
+  @DisplayName("Cada organización retiene según su política: la de la otra no se purga")
+  void eachOrganizationPurgesWithItsOwnRetention() {
+    OffsetDateTime now = OffsetDateTime.now();
+    UUID orgA = UUID.randomUUID();
+    UUID orgB = UUID.randomUUID();
+    ModerationIncidentEntity ofA = incidentOf(orgA, now.minusDays(5));
+    ModerationIncidentEntity ofB = incidentOf(orgB, now.minusDays(5));
+    when(incidentRepository.findOrganizationsWithUnpurged()).thenReturn(List.of(orgA, orgB));
+    when(policyRepository.findByOrganizationIdAndIncidentType(orgA, "BLOCK_CONFIRMED"))
+        .thenReturn(Optional.of(policy(now, 1)));
+    when(policyRepository.findByOrganizationIdAndIncidentType(orgB, "BLOCK_CONFIRMED"))
+        .thenReturn(Optional.of(policy(now, 30)));
+    // La organización A retiene un día: su corte alcanza a ambos incidentes de 5 días; el de B, 30 días.
+    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("CONFIRMED")))
+        .thenAnswer(inv -> ((OffsetDateTime) inv.getArgument(0)).isAfter(now.minusDays(2))
+            ? List.of(ofA, ofB) : List.of());
+    when(incidentRepository.purgeIncidentsByIds(any(), any())).thenReturn(1);
+
+    purgeService.purgeExpiredEvidence(now);
+
+    ArgumentCaptor<java.util.Collection<UUID>> purged = ArgumentCaptor.forClass(java.util.Collection.class);
+    verify(incidentRepository).purgeIncidentsByIds(purged.capture(), any());
+    assertThat(purged.getValue()).containsExactly(ofA.getId());
+  }
+
+  private static ModerationRetentionPolicyEntity policy(OffsetDateTime now, int days) {
+    return new ModerationRetentionPolicyEntity(UUID.randomUUID(), "BLOCK_CONFIRMED", "DEFAULT", days,
+        new ModerationRetentionPolicyEntity.Audit(now, "SYSTEM", 1L));
+  }
+
+  private static ModerationIncidentEntity incidentOf(UUID organization, OffsetDateTime createdAt) {
+    ModerationIncidentEntity incident = new ModerationIncidentEntity(UUID.randomUUID(),
+        new ModerationIncidentEntity.IncidentContext("m", "u", "c"), "CONFIRMED", "SPAM", "x", createdAt);
+    incident.setOrganizationId(organization);
+    return incident;
   }
 }

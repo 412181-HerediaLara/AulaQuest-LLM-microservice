@@ -144,3 +144,8 @@ UPDATE llm.agent_chat_messages m
 CREATE INDEX agent_chat_messages_org_idx ON llm.agent_chat_messages (organization_id, course_cohort_id);
 CREATE TRIGGER fill_organization_id BEFORE INSERT ON llm.agent_chat_messages
   FOR EACH ROW EXECUTE FUNCTION llm.fill_organization_id('course_cohort_id');
+
+-- 7. Benchmark RAG: la clave de idempotencia de una corrida es única por organización.
+DROP INDEX llm.rag_benchmark_runs_idempotency_key_idx;
+CREATE UNIQUE INDEX rag_benchmark_runs_idempotency_key_idx
+  ON llm.rag_benchmark_runs (organization_id, idempotency_key) WHERE idempotency_key IS NOT NULL;

@@ -43,7 +43,10 @@ public class Par14Thresholds {
 
   /** Estado por organización; nunca se comparte entre organizaciones. */
   private final Map<UUID, OrganizationState> tenants = new ConcurrentHashMap<>();
-  /** Organización de la corrida institucional, que el worker fija; nulo si no hay contexto. */
+  /**
+   * Organización de la corrida institucional, que el worker fija; nulo si no
+   *     hay contexto.
+   */
   private final OrganizationScopeContext organizations;
   /** De dónde se lee por HTTP, o nulo si solo se usan eventos. */
   private final ParameterSourcePort source;
@@ -106,7 +109,8 @@ public class Par14Thresholds {
     }
     var fresh = new Versioned(parsed, version);
     if (organizationId == null) {
-      // El valor de plataforma solo cambia el efectivo de cada organización: se vuelve a leer.
+      // El valor de plataforma solo cambia el efectivo de cada organización:
+      // se vuelve a leer.
       tenants.values().forEach(OrganizationState::invalidate);
       return true;
     }

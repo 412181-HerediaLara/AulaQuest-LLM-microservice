@@ -3,9 +3,12 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.UUID;
 
-/** Dueño de lo que el admin arma para su institución: trabajos, bloqueo y gasto de IA.
- * Es la organización de la llamada, que ocupa el lugar del curso en esas filas; ningún
- * curso real usa el id de una organización. Reemplaza al curso simbólico de plataforma. */
+/**
+ * Dueño de lo que el admin arma para su institución: trabajos, bloqueo y
+ *     gasto de IA. Es la organización de la llamada, que ocupa el lugar del
+ *     curso en esas filas; ningún curso real usa el id de una organización.
+ *     Reemplaza al curso simbólico de plataforma.
+ */
 public final class InstitutionalOwner {
   private InstitutionalOwner() {
   }

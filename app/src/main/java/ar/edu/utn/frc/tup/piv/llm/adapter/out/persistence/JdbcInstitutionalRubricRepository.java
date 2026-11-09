@@ -69,7 +69,8 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
     UUID owner = jdbc.queryForObject("select organization_id from llm.rubric_families where id = ?",
         UUID.class, base);
     if (owner == null) {
-      // Catálogo (M5): de solo lectura; la versión nueva nace en una familia de la organización.
+      // Catálogo (M5): de solo lectura; la versión nueva nace en una familia
+      // de la organización.
       UUID familyId = UUID.randomUUID();
       jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id,"
           + " organization_id) values (?, 'PLATFORM', null, ?, 2, ?, ?)", familyId, name, actorId,

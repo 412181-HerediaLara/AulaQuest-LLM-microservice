@@ -126,9 +126,12 @@ from llm.golden_set_cases where golden_set_version_id = ? order by case_order
     return Optional.of(new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, base.id()));
   }
 
-  /** Versiones publicadas del Golden Set base de la organización del curso, para elegir cuál copiar.
+  /**
+   * Versiones publicadas del Golden Set base de la organización del curso,
+   *     para elegir cuál copiar.
    * @param courseId curso que copia
-   * @return versiones base publicadas, por nombre y de la más nueva */
+   * @return versiones base publicadas, por nombre y de la más nueva
+   */
   @Override
   public List<BaseGoldenSetVersion> listPublishedPlatformVersions(UUID courseId) {
     return jdbc.query(

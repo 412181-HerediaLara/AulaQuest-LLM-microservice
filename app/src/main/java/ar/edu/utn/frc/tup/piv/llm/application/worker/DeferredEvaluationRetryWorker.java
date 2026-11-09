@@ -94,7 +94,6 @@ public class DeferredEvaluationRetryWorker {
       fixedDelayString = "${llm.evaluation.deferred-retry.delay-ms:60000}",
       initialDelayString = "${llm.evaluation.deferred-retry.initial-delay-ms:60000}")
   public void retryDue() {
-    var persistedPolicy = deferred.currentPolicy();
     transactions.executeWithoutResult(status -> releaseStale());
     // Vuelven a la cola los que esperaban una bolsa que ya tiene saldo.
     recorder.resumeBudgetParked(policy.batchSize());
@@ -103,7 +102,7 @@ public class DeferredEvaluationRetryWorker {
     List<DeferredRetryEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize(), policy.lease()));
     if (due != null) {
-      due.forEach(entry -> retry(entry, persistedPolicy));
+      due.forEach(this::retry);
     }
     recorder.updateQueueCounts(deferred.countsByState());
   }
@@ -124,15 +123,15 @@ public class DeferredEvaluationRetryWorker {
     }
   }
 
-  private void retry(
-      DeferredRetryEntry entry,
-      DeferredRetryConfiguration persistedPolicy) {
+  private void retry(DeferredRetryEntry entry) {
     var previousContext = MDC.getCopyOfContextMap();
     // Cada reintento es una operación propia: X-Request-Id y traceparent
     // nuevos.
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, UUID.randomUUID().toString());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, TraceContext.newRoot());
     try (var ignored = organizationScope.bindOrganization(entry.organizationId())) {
+      // Cada organización tiene su política de reintentos.
+      var persistedPolicy = deferred.currentPolicy();
       try {
         retryClaimed(entry);
       } catch (CalibrationNotAssignedException unassigned) {

@@ -33,9 +33,15 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   private static final int EXPECTED_UPDATED_ROWS = 1;
   /** Estado HTTP histórico de la validación del slot (422, no el 400 del catálogo). */
   private static final int HTTP_UNPROCESSABLE = 422;
-  /** Prefijo del bloqueo que ordena altas, activaciones y selecciones de evaluador de una organización. */
+  /**
+   * Prefijo del bloqueo que ordena altas, activaciones y selecciones de
+   *     evaluador de una organización.
+   */
   private static final String EVALUATOR_LOCK = "llm:evaluator-slots:";
-  /** Lo que pertenece a la misma organización que el modelo del parámetro (nulo incluido). */
+  /**
+   * Lo que pertenece a la misma organización que el modelo del parámetro
+   *     (nulo incluido).
+   */
   private static final String OF_THE_DEPLOYMENTS_ORGANIZATION =
       " and organization_id is not distinct from (select k.organization_id from llm.model_deployments k where k.id=?)";
 
@@ -246,7 +252,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     if (credential.ownerUserId() != null) {
       throw personalKeyNotCalibrable(credentialId);
     }
-    // Los slots son de la organización de la key: solo se archiva al candidato propio del mismo slot.
+    // Los slots son de la organización de la key: solo se archiva al candidato
+    // propio del mismo slot.
     UUID organization = jdbc.queryForObject(
         "select organization_id from llm.provider_credentials where id=?", UUID.class, credentialId);
     lockEvaluators(organization);
@@ -286,13 +293,15 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         organizations.organizationFilter());
   }
 
-  // Altas, activaciones y selecciones de una misma organización se ordenan con un bloqueo por
-  // organización, en la transacción del llamador (también la promoción por calibración).
+  // Altas, activaciones y selecciones de una misma organización se ordenan con
+  // un bloqueo por organización, en la transacción del llamador (también la
+  // promoción por calibración).
   private void lockEvaluators(UUID organizationId) {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, EVALUATOR_LOCK + organizationId);
   }
 
-  // Vacío si el modelo no existe; si existe, su organización (que puede ser nula en los heredados).
+  // Vacío si el modelo no existe; si existe, su organización (que puede ser
+  // nula en los heredados).
   private Optional<Optional<UUID>> organizationOfDeployment(UUID deployment) {
     return jdbc.query("select organization_id from llm.model_deployments where id=?",
         (rs, row) -> Optional.ofNullable(rs.getObject(1, UUID.class)), deployment).stream().findFirst();
@@ -344,7 +353,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * @param courseId curso del que se toma la organización, o null
    * @return el evaluador en uso calibrable, si hay */
   public Optional<Deployment> activeCandidate(UUID courseId) {
-    // El ACTIVE de otra organización no tapa el de esta; sin organización conocida, ninguno.
+    // El ACTIVE de otra organización no tapa el de esta; sin organización
+    // conocida, ninguno.
     UUID organization = organizations.optionalOrganizationFilter().orElseGet(() -> organizationOf(courseId));
     if (organization == null) {
       return Optional.empty();
@@ -415,7 +425,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   // elegido.
   @Transactional
   public void selectForCalibration(UUID id) {
-    // Cada organización tiene su propio objetivo: solo se reemplaza el de la organización del modelo.
+    // Cada organización tiene su propio objetivo: solo se reemplaza el de la
+    // organización del modelo.
     var organization = organizationOfDeployment(id).orElseThrow(() -> candidateNotFound(id,
         "El modelo candidato no existe o está deshabilitado, o no ocupa una tarjeta de candidato"));
     lockEvaluators(organization.orElse(null));
@@ -449,10 +460,12 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * anterior.
    * @param id modelo candidato a activar.
    * @throws@throws CodedException si el candidato no cumple los requisitos (409) */
-  // En una transacción para que el bloqueo cubra los dos UPDATE, también cuando la llama la promoción por calibración.
+  // En una transacción para que el bloqueo cubra los dos UPDATE, también
+  // cuando la llama la promoción por calibración.
   @Transactional
   public void activate(UUID id) {
-    // Cada organización tiene su evaluador y objetivo: solo se reemplazan los de la organización del modelo.
+    // Cada organización tiene su evaluador y objetivo: solo se reemplazan los
+    // de la organización del modelo.
     var organization = organizationOfDeployment(id).orElseThrow(() -> new CodedException(
         CatalogCodes.LLM_CANDIDATE_NOT_ACTIVATABLE,
         "El candidato debe responder correctamente en el chat antes de activarse",

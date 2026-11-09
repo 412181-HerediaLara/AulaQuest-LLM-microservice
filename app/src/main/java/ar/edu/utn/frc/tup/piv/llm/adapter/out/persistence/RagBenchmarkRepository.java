@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagBenchmarkRun;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagBenchmarkPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagCaseResult;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -43,9 +44,14 @@ public class RagBenchmarkRepository implements RagBenchmarkPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagBenchmarkRepository(JdbcTemplate jdbcParam) {
+  /** Organización del pedido. */
+  private final OrganizationScopeContext organizations;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param organizationsParam organización del pedido */
+  public RagBenchmarkRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** @param item caso de prueba a persistir
@@ -84,9 +90,9 @@ public class RagBenchmarkRepository implements RagBenchmarkPort {
   public Optional<RagBenchmarkCase> findCaseById(UUID id) {
     return jdbc
         .query(
-            SELECT + CASE_COLUMNS + " from llm.rag_benchmark_cases where id = ?",
+            SELECT + CASE_COLUMNS + " from llm.rag_benchmark_cases where id = ? and organization_id = ?",
             (rs, rowNum) -> caseRow(rs),
-            id)
+            id, organizations.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -145,9 +151,9 @@ public class RagBenchmarkRepository implements RagBenchmarkPort {
   public Optional<RagBenchmarkRun> findRunById(UUID id) {
     return jdbc
         .query(
-            SELECT + RUN_COLUMNS + " from llm.rag_benchmark_runs where id = ?",
+            SELECT + RUN_COLUMNS + " from llm.rag_benchmark_runs where id = ? and organization_id = ?",
             (rs, rowNum) -> runRow(rs),
-            id)
+            id, organizations.organizationFilter())
         .stream()
         .findFirst()
         .map(this::withDetails);
@@ -162,9 +168,10 @@ public class RagBenchmarkRepository implements RagBenchmarkPort {
     }
     return jdbc
         .query(
-            SELECT + RUN_COLUMNS + " from llm.rag_benchmark_runs where idempotency_key = ?",
+            SELECT + RUN_COLUMNS + " from llm.rag_benchmark_runs where idempotency_key = ?"
+                + " and organization_id = ?",
             (rs, rowNum) -> runRow(rs),
-            idempotencyKey)
+            idempotencyKey, organizations.organizationFilter())
         .stream()
         .findFirst()
         .map(this::withDetails);

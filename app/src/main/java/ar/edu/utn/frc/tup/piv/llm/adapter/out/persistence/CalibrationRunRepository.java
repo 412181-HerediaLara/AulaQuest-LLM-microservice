@@ -53,7 +53,10 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   /** Capacidad inicial del texto acumulado de la rúbrica (5 dimensiones típicas). */
   private static final int RUBRIC_TEXT_INITIAL_CAPACITY = 512;
 
-  /** Organización de una corrida (alias r): la que guardó o, si no la guardó, la de su key. */
+  /**
+   * Organización de una corrida (alias r): la que guardó o, si no la guardó,
+   *     la de su key.
+   */
   private static final String RUN_ORGANIZATION = "coalesce(r.organization_id,(select c.organization_id"
       + " from llm.model_deployments d join llm.provider_credentials c on c.id=d.credential_id"
       + " where d.id=r.model_deployment_id))";
@@ -700,12 +703,11 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class), organization).stream().findFirst();
   }
 
-  /** Configura el perfil de calibración institucional, validando que ambas
-   * versiones sean institucionales y estén publicadas.
-   * @param organization organización dueña del perfil.
-   * @param golden versión de golden set institucional a usar.
-   * @param rubric versión de rúbrica institucional a usar.
-   * @param actor usuario que configura el perfil.
+  /** Configura el perfil institucional (versiones publicadas e institucionales).
+   * @param organization organización dueña del perfil
+   * @param golden versión de golden set a usar
+   * @param rubric versión de rúbrica a usar
+   * @param actor usuario que lo configura
    * @throws CodedException si alguna versión no es institucional (409) */
   public void profile(UUID organization, UUID golden, UUID rubric, UUID actor) {
     Integer valid =

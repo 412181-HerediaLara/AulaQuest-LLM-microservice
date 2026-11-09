@@ -96,11 +96,14 @@ public class RubricTemplateService {
     }
   }
 
-  /** @param id id de la plantilla publicada a partir de la cual crear la nueva
+  /**
+   * @param id id de la plantilla publicada a partir de la cual crear la nueva
    * @param actor admin que crea la nueva versión
    * @return la nueva plantilla en borrador
    * @throws CodedException si {@code id} no está publicada
-   * @throws ResourceNotFoundException 404 si no es una plantilla de la organización ni de catálogo */
+   * @throws ResourceNotFoundException 404 si no es una plantilla de la
+   *     organización ni de catálogo
+   */
   @Transactional
   public RubricDraftService.RubricVersion next(UUID id, CallerIdentity actor) {
     rubrics.findTemplate(id).orElseThrow(() -> new ResourceNotFoundException("La plantilla no existe"));

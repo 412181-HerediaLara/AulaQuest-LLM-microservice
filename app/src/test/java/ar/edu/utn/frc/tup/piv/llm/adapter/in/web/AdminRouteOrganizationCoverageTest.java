@@ -33,7 +33,6 @@ class AdminRouteOrganizationCoverageTest {
   private static final String BASE_PACKAGE = "ar.edu.utn.frc.tup.piv.llm";
   private static final String IT_PACKAGE = BASE_PACKAGE + ".it.";
   private static final List<String> ADMIN_PREFIXES = List.of("/api/llm/admin/", "/api/llm/model-assignments");
-  private static final String PR4_POLICIES = "PR 4: políticas de plataforma sin organización propia";
 
   /** Handlers whose data is filtered by the caller's organization, with the IT that proves it. */
   private static final Map<String, String> ISOLATED = Map.ofEntries(
@@ -55,17 +54,17 @@ class AdminRouteOrganizationCoverageTest {
       entry("AdminRubricAuthoringController", "InstitutionalRubricAuthoringIT"),
       entry("ProviderCredentialController", "AdminProviderOrganizationIsolationIT"),
       entry("CalibrationManualVerificationController", "WorkerOrganizationIsolationIT"),
-      entry("SkillIncidentReprocessingController", "InstitutionalOrganizationIsolationIT"));
+      entry("SkillIncidentReprocessingController", "InstitutionalOrganizationIsolationIT"),
+      entry("ModerationCorpusAdminController", "PolicyOrganizationIsolationIT"),
+      entry("ModerationGoldenAdminController", "PolicyOrganizationIsolationIT"),
+      entry("ModerationPolicyAdminController", "PolicyOrganizationIsolationIT"),
+      entry("ModerationPolicyCalibrationController", "PolicyOrganizationIsolationIT"),
+      entry("RagBenchmarkController", "PolicyOrganizationIsolationIT"),
+      entry("RagSupportPolicyController", "PolicyOrganizationIsolationIT"),
+      entry("CourseBudgetController", "PolicyOrganizationIsolationIT"));
 
-  /** Handlers still shared between organizations, each with the PR that closes it. */
-  private static final Map<String, String> PENDING = Map.ofEntries(
-      entry("ModerationCorpusAdminController", PR4_POLICIES),
-      entry("ModerationGoldenAdminController", PR4_POLICIES),
-      entry("ModerationPolicyAdminController", PR4_POLICIES),
-      entry("ModerationPolicyCalibrationController", PR4_POLICIES),
-      entry("RagBenchmarkController", PR4_POLICIES),
-      entry("RagSupportPolicyController", PR4_POLICIES),
-      entry("CourseBudgetController", "PR 4, punto 2: revisar el presupuesto del curso"),
+  /** Handlers that are the same for every organization, by design, each with its reason. */
+  private static final Map<String, String> GLOBAL = Map.ofEntries(
       entry("ModelDeploymentController#listAdapters", "Global por diseño (M12): model_adapters no es de nadie"));
 
   private static final Set<String> HANDLERS = new TreeSet<>();
@@ -102,10 +101,10 @@ class AdminRouteOrganizationCoverageTest {
   }
 
   @Test
-  void everyAdminRouteIsIsolatedOrPendingWithItsPr() {
+  void everyAdminRouteIsIsolatedOrGlobalWithItsReason() {
     List<String> unclassified = HANDLERS.stream().filter(handler -> classification(handler) == null).toList();
     assertThat(unclassified)
-        .as("ruta ADMIN sin control de organización ni PR que la cierre")
+        .as("ruta ADMIN sin control de organización ni razón para ser global")
         .isEmpty();
   }
 
@@ -113,7 +112,7 @@ class AdminRouteOrganizationCoverageTest {
   void everyEntryStillNamesAnAdminRoute() {
     HANDLERS.forEach(AdminRouteOrganizationCoverageTest::classification);
     Set<String> listed = new HashSet<>(ISOLATED.keySet());
-    listed.addAll(PENDING.keySet());
+    listed.addAll(GLOBAL.keySet());
     assertThat(MATCHED).as("entradas que ya no corresponden a una ruta ADMIN")
         .containsExactlyInAnyOrderElementsOf(listed);
   }
@@ -125,13 +124,13 @@ class AdminRouteOrganizationCoverageTest {
 
   @Test
   void noHandlerIsBothIsolatedAndPending() {
-    assertThat(ISOLATED.keySet()).doesNotContainAnyElementsOf(PENDING.keySet());
+    assertThat(ISOLATED.keySet()).doesNotContainAnyElementsOf(GLOBAL.keySet());
   }
 
   private static String classification(String handler) {
     String controller = handler.substring(0, handler.indexOf('#'));
     for (String key : List.of(handler, controller)) {
-      String found = ISOLATED.containsKey(key) ? ISOLATED.get(key) : PENDING.get(key);
+      String found = ISOLATED.containsKey(key) ? ISOLATED.get(key) : GLOBAL.get(key);
       if (found != null) {
         MATCHED.add(key);
         return found;

@@ -445,8 +445,10 @@ public class RealCalibrationExecutor {
     return new MalformedCaseResponseException(caseNumber, total, cause);
   }
 
-  /** PAR-14 de una corrida: la institucional no tiene curso y lee el de su organización;
-   * las demás lo leen de la organización dueña de su curso.
+  /**
+   * PAR-14 de una corrida: la institucional no tiene curso y lee el de su
+   *     organización; las demás lo leen de la organización dueña de su
+   *     curso.
    * @param execution corrida ya ejecutada
    * @return los umbrales con los que se juzga la corrida
    */

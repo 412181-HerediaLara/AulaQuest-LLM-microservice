@@ -15,8 +15,11 @@ public interface SkillVersionPort {
    */
   Optional<SkillArtifact> findArtifact(String skillKey);
 
-  /** @param skillKey clave de la skill
-   * @return si la clave está tomada en todo el servicio, también por otra organización */
+  /**
+   * @param skillKey clave de la skill
+   * @return si la clave está tomada en todo el servicio, también por otra
+   *     organización
+   */
   default boolean keyInUse(String skillKey) {
     return findArtifact(skillKey).isPresent();
   }

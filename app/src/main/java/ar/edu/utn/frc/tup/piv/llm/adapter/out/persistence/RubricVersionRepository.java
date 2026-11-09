@@ -64,7 +64,10 @@ public class RubricVersionRepository
   /** Serializa/deserializa las anclas de dimensión. */
   private final ObjectMapper mapper;
 
-  /** Organización de la llamada: las plantillas institucionales son suyas o de catálogo. */
+  /**
+   * Organización de la llamada: las plantillas institucionales son suyas o de
+   *     catálogo.
+   */
   private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
@@ -281,11 +284,14 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
         versionRow(versionId, familyId, version, current.name(), STATE_DRAFT, 1, null));
   }
 
-  /** La familia donde sigue una plantilla: la misma si es de la organización; si es de
-   * catálogo (sin organización y de solo lectura, M5), una familia nueva de la organización.
+  /**
+   * La familia donde sigue una plantilla: la misma si es de la organización;
+   *     si es de catálogo (sin organización y de solo lectura, M5), una
+   *     familia nueva de la organización.
    * @param familyId familia de la plantilla base
    * @param actorId usuario que edita
-   * @return la familia donde se crea la versión */
+   * @return la familia donde se crea la versión
+   */
   private UUID ownFamilyFor(UUID familyId, UUID actorId) {
     UUID owner = jdbc.queryForObject("select organization_id from llm.rubric_families where id = ?",
         UUID.class, familyId);
