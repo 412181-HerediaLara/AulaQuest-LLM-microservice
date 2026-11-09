@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -20,6 +22,8 @@ public final class AssistedTranscriptProfile {
   private static final String TOOL_CALLS = "tool_calls";
   /** Field of a tool call that tells whether the student kept the edit. */
   private static final String KEPT = "kept";
+  /** Key of the evaluator context that carries the profile. */
+  public static final String CONTEXT_KEY = "assisted_usage";
   /** Field with the instant of a turn. */
   private static final String AT = "at";
 
@@ -124,6 +128,25 @@ public final class AssistedTranscriptProfile {
   /** @return time between the first and the last timed turn */
   public Duration span() {
     return span;
+  }
+
+  /** @return the profile as evaluator context (snake_case keys), or an empty object when the student never
+   *     used more than the socratic tutor, so tutor-only prompts stay as they were */
+  public ObjectNode asContext() {
+    ObjectNode context = JsonNodeFactory.instance.objectNode();
+    if (!usedCodeAssistance()) {
+      return context;
+    }
+    ObjectNode usage = context.putObject(CONTEXT_KEY);
+    usage.put("highest_level", highest.name());
+    usage.put("turns", turns);
+    usage.put("code_blocks_returned", codeBlocks);
+    usage.put("tool_calls", toolCalls);
+    usage.put("kept_edits", keptEdits);
+    usage.put("span_seconds", span.toSeconds());
+    var names = usage.putArray("tool_names");
+    toolNames.forEach(names::add);
+    return context;
   }
 
   /** @return whether the student used the assistant beyond the socratic tutor */
