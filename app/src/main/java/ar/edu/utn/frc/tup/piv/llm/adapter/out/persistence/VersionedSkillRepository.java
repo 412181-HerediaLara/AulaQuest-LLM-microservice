@@ -277,6 +277,13 @@ public class VersionedSkillRepository
 
   /** {@inheritDoc} */
   @Override
+  public boolean keyInUse(String skillKey) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.evaluator_skills where skill_key = ?)", Boolean.class, skillKey));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public Optional<SkillArtifact> findArtifactByVersion(UUID skillVersionId) {
     return jdbc.query(
             "select a.artifact_id, a.skill_key, a.artifact_type, a.created_at"

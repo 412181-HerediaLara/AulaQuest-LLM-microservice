@@ -94,6 +94,25 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
     assertThat(recalibrationsOf(b.course(), a.deployment())).isZero();
   }
 
+  @Test
+  void anotherOrganizationsActivationAnswersLikeOneThatDoesNotExist() throws Exception {
+    var a = seed(orgA, null);
+    var b = seed(orgB, null);
+
+    int foreign = status(orgA, b.run());
+    int missing = status(orgA, UUID.randomUUID());
+
+    assertThat(foreign).isEqualTo(missing);
+    assertThat(status(orgA, a.run())).isNotEqualTo(foreign);
+  }
+
+  private int status(UUID organization, UUID activation) throws Exception {
+    return mvc.perform(asHumanAdminOf(organization, org.springframework.test.web.servlet.request
+            .MockMvcRequestBuilders.post("/api/llm/admin/calibration-activations/" + activation + "/verifications")
+            .header("Idempotency-Key", UUID.randomUUID().toString()).header("X-Request-Id", "it-" + activation)
+            .content("{\"reason\":\"Revisión manual\"}"))).andReturn().getResponse().getStatus();
+  }
+
   private int recalibrationsOf(UUID course, UUID deployment) {
     Integer total = jdbc.queryForObject("select count(*) from llm.calibration_runs where course_id = ?"
         + " and model_deployment_id = ? and reason = 'MODEL_CHANGED'", Integer.class, course, deployment);

@@ -33,7 +33,6 @@ class AdminRouteOrganizationCoverageTest {
   private static final String BASE_PACKAGE = "ar.edu.utn.frc.tup.piv.llm";
   private static final String IT_PACKAGE = BASE_PACKAGE + ".it.";
   private static final List<String> ADMIN_PREFIXES = List.of("/api/llm/admin/", "/api/llm/model-assignments");
-  private static final String PR3_REVIEW = "PR 3, punto 5: revisión puntual del alcance de la ruta";
   private static final String PR4_POLICIES = "PR 4: políticas de plataforma sin organización propia";
 
   /** Handlers whose data is filtered by the caller's organization, with the IT that proves it. */
@@ -53,14 +52,13 @@ class AdminRouteOrganizationCoverageTest {
       entry("AdminGoldenSetAuthoringController", "InstitutionalRubricAuthoringIT"),
       entry("AdminGoldenSetConfirmationController", "InstitutionalRubricAuthoringIT"),
       entry("AdminRubricAssistController", "InstitutionalRubricAuthoringIT"),
-      entry("AdminRubricAuthoringController", "InstitutionalRubricAuthoringIT"));
+      entry("AdminRubricAuthoringController", "InstitutionalRubricAuthoringIT"),
+      entry("ProviderCredentialController", "AdminProviderOrganizationIsolationIT"),
+      entry("CalibrationManualVerificationController", "WorkerOrganizationIsolationIT"),
+      entry("SkillIncidentReprocessingController", "InstitutionalOrganizationIsolationIT"));
 
   /** Handlers still shared between organizations, each with the PR that closes it. */
   private static final Map<String, String> PENDING = Map.ofEntries(
-      entry("ProviderCredentialController",
-          "PR 3, punto 5: slots, evaluador vigente y objetivo de calibración siguen siendo uno solo"),
-      entry("CalibrationManualVerificationController", PR3_REVIEW),
-      entry("SkillIncidentReprocessingController", PR3_REVIEW),
       entry("ModerationCorpusAdminController", PR4_POLICIES),
       entry("ModerationGoldenAdminController", PR4_POLICIES),
       entry("ModerationPolicyAdminController", PR4_POLICIES),

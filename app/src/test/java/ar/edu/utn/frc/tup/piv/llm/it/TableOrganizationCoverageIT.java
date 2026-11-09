@@ -16,7 +16,7 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
 
   private static final String PR4 = "PR 4, punto 1: columna propia (políticas)";
   private static final String VIA_CREDENTIAL = "Hereda de provider_credentials";
-  private static final String VIA_DEPLOYMENT = "Hereda de model_deployments -> provider_credentials";
+  private static final String VIA_DEPLOYMENT = "Hereda de model_deployments";
   private static final String VIA_CALIBRATION_RUN = "Hereda de calibration_runs";
   private static final String VIA_CALIBRATION_DRAFT = "Hereda de calibration_drafts";
   private static final String VIA_REQUIRED_RESOURCE = "Hereda de calibration_required_resources";
@@ -60,7 +60,6 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("llm_usage_records", VIA_DEPLOYMENT),
       entry("pending_evaluations", "Hereda de challenge_calibration_assignments"),
       // D. Heredan del padre (requireViaParent)
-      entry("model_deployments", VIA_CREDENTIAL),
       entry("credential_economic_availability", VIA_CREDENTIAL),
       entry("model_deployment_fingerprint_observations", VIA_DEPLOYMENT),
       entry("calibration_case_results", VIA_CALIBRATION_RUN),

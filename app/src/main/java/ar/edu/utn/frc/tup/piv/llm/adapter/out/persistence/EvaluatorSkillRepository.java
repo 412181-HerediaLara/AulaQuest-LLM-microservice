@@ -49,6 +49,10 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
 
   /** Columna skill_key compartida en mapeos JDBC. */
   private static final String COLUMN_SKILL_KEY = "skill_key";
+  /** Largo de la clave que se conserva al agregar el sufijo (la columna admite 64). */
+  private static final int HIDDEN_STEM_LENGTH = 56;
+  /** Largo del sufijo aleatorio de una clave que otra organización ya tiene. */
+  private static final int HIDDEN_SUFFIX_LENGTH = 6;
 
   /** Skills que un curso puede ver: las de catálogo y las de su organización (parámetro: el curso). */
   private static final String COURSE_SKILL_SCOPE = """
@@ -343,6 +347,20 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         organizations.organizationForWrite());
   }
 
+  private boolean keyInUseAnywhere(String skillKey) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.evaluator_skills where skill_key = ?)", Boolean.class, skillKey));
+  }
+
+  private String hiddenKey(String base) {
+    String candidate;
+    do {
+      String stem = base.length() > HIDDEN_STEM_LENGTH ? base.substring(0, HIDDEN_STEM_LENGTH) : base;
+      candidate = stem + "-" + UUID.randomUUID().toString().substring(0, HIDDEN_SUFFIX_LENGTH);
+    } while (keyInUseAnywhere(candidate));
+    return candidate;
+  }
+
   /** Clona una skill pública como copia privada del usuario destino (D-120).
    * @param originKey clave de la skill origen.
    * @param targetKey nueva clave de la skill clonada.
@@ -369,9 +387,11 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
           Map.of("targetKey", targetKey));
     }
 
+    // La clave es única en todo el servicio: si la tiene otra organización no se avisa, se usa una libre.
+    String cloneKey = keyInUseAnywhere(targetKey) ? hiddenKey(targetKey) : targetKey;
     var sanitized = sanitizer.sanitize(origin.systemInstruction());
     EvaluatorSkill clone = new EvaluatorSkill(
-        targetKey,
+        cloneKey,
         targetName != null && !targetName.isBlank() ? targetName : origin.name() + " (Copia)",
         origin.description(),
         origin.toolType(),
@@ -399,7 +419,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
             Map.of("skillKey", originKey)).withHttpStatus(HTTP_CONFLICT));
     UUID targetArtifactId = UUID.randomUUID();
     jdbc.update("insert into llm.evaluator_skill_artifacts (artifact_id,skill_key,artifact_type) "
-        + "values (?,?,'MARKDOWN')", targetArtifactId, targetKey);
+        + "values (?,?,'MARKDOWN')", targetArtifactId, cloneKey);
     UUID targetVersionId = UUID.randomUUID();
     jdbc.update("insert into llm.evaluator_skill_versions (skill_version_id,artifact_id,version_number,"
         + "content_markdown,content_hash,state,created_by_user_id,created_at,source_skill_version_id) "

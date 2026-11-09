@@ -103,6 +103,7 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
       jdbc.update("delete from llm.model_deployments where id = ?", deployment);
     }
     for (UUID key : keys) {
+      jdbc.update("delete from llm.model_deployments where credential_id = ?", key);
       jdbc.update("delete from llm.ai_provider_funds where credential_id = ?", key);
       jdbc.update("delete from llm.provider_credentials where id = ?", key);
     }
@@ -270,57 +271,62 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
     mvc.perform(asHumanAdmin(delete(EVALUATORS + "/" + own))).andExpect(status().isOk());
   }
 
-  // Until PR 3 the slots, the active evaluator and the calibration target are
-  // shared by every organization: what another one uses is neither archived
-  // nor replaced, the request answers 409 and changes nothing.
+  // Each organization has its own slots, active evaluator and calibration target: what another
+  // one holds is neither archived, replaced nor a reason to refuse.
   @Test
-  void aSlotHeldByAnotherOrganizationIsNotTaken() throws Exception {
+  void bothOrganizationsMayHoldTheSameSlot() throws Exception {
     occupySlot(otherDeployment, CANDIDATE_SLOT);
 
     mvc.perform(asHumanAdmin(post(CREDENTIALS + "/" + ownKey + "/deployments"))
         .content("{\"model_id\":\"fake-own\",\"slot\":" + CANDIDATE_SLOT + "}"))
-        .andExpect(status().isConflict());
+        .andExpect(status().is2xxSuccessful());
 
     assertThat(jdbc.queryForObject("select candidate_slot from llm.model_deployments where id = ?"
         + " and candidate_archived_at is null", Integer.class, otherDeployment)).isEqualTo(CANDIDATE_SLOT);
-    assertThat(jdbc.queryForObject("select count(*) from llm.model_deployments where credential_id = ?",
-        Integer.class, ownKey)).isZero();
+    assertThat(jdbc.queryForObject("select count(*) from llm.model_deployments where credential_id = ?"
+        + " and candidate_slot = ? and candidate_archived_at is null", Integer.class, ownKey, CANDIDATE_SLOT))
+        .isOne();
   }
 
   @Test
-  void theActiveEvaluatorOfAnotherOrganizationIsNotReplaced() throws Exception {
+  void eachOrganizationHasItsOwnActiveEvaluatorAndCalibrationTarget() throws Exception {
     occupySlot(otherDeployment, CANDIDATE_SLOT);
-    jdbc.update("update llm.model_deployments set evaluator_state = 'CANDIDATE' where evaluator_state = 'ACTIVE'");
-    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", otherDeployment);
+    jdbc.update("update llm.model_deployments set evaluator_state = 'CANDIDATE', calibration_target = false"
+        + " where (evaluator_state = 'ACTIVE' or calibration_target) and organization_id = ?",
+        TestOrganization.ID);
+    jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE', calibration_target = true"
+        + " where id = ?", otherDeployment);
     UUID own = ownCandidate();
     jdbc.update("update llm.model_deployments set chat_verified_at = now() where id = ?", own);
 
-    mvc.perform(asHumanAdmin(post(EVALUATORS + "/" + own + "/activate"))).andExpect(status().isConflict());
+    mvc.perform(asHumanAdmin(post(EVALUATORS + "/" + own + "/activate"))).andExpect(status().isOk());
     mvc.perform(asHumanAdmin(post(EVALUATORS + "/" + own + "/select-for-calibration")))
-        .andExpect(status().isConflict());
+        .andExpect(status().isOk());
 
-    assertThat(jdbc.queryForObject("select evaluator_state::text from llm.model_deployments where id = ?",
-        String.class, otherDeployment)).isEqualTo("ACTIVE");
-    assertThat(jdbc.queryForObject("select evaluator_state = 'CANDIDATE' and not calibration_target"
+    assertThat(jdbc.queryForObject("select evaluator_state = 'ACTIVE' and calibration_target"
+        + " from llm.model_deployments where id = ?", Boolean.class, otherDeployment)).isTrue();
+    assertThat(jdbc.queryForObject("select evaluator_state = 'ACTIVE' and calibration_target"
         + " from llm.model_deployments where id = ?", Boolean.class, own)).isTrue();
   }
 
-  // A passed calibration promotes through the same activation, from a worker
-  // with no organization in context: it must not replace another one's either.
+  // A passed calibration promotes through the same activation, from a worker with no organization
+  // in context: it replaces only the evaluator of the organization that owns the model.
   @Test
-  void aCalibrationPromotionDoesNotReplaceAnotherOrganizationsEvaluator() {
+  void aCalibrationPromotionOnlyReplacesTheEvaluatorOfItsOwnOrganization() {
     occupySlot(otherDeployment, CANDIDATE_SLOT);
     jdbc.update("update llm.model_deployments set evaluator_state = 'CANDIDATE', calibration_target = false"
-        + " where evaluator_state = 'ACTIVE' or calibration_target");
+        + " where (evaluator_state = 'ACTIVE' or calibration_target) and organization_id = ?",
+        TestOrganization.ID);
     jdbc.update("update llm.model_deployments set evaluator_state = 'ACTIVE' where id = ?", otherDeployment);
     UUID own = ownCandidate();
     jdbc.update("update llm.model_deployments set chat_verified_at = now() where id = ?", own);
 
-    assertThatThrownBy(() -> calibrationCredentials.activate(own)).isInstanceOfSatisfying(CodedException.class,
-        failure -> assertThat(failure.code()).isEqualTo("CONFLICT"));
+    calibrationCredentials.activate(own);
 
     assertThat(jdbc.queryForObject("select evaluator_state::text from llm.model_deployments where id = ?",
         String.class, otherDeployment)).isEqualTo("ACTIVE");
+    assertThat(jdbc.queryForObject("select evaluator_state::text from llm.model_deployments where id = ?",
+        String.class, own)).isEqualTo("ACTIVE");
   }
 
   // The evaluator in use that a course defaults to is resolved inside the request's
@@ -343,18 +349,17 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
     }
   }
 
-  // The check and the change run under one lock: a request that arrives while
-  // another organization is taking the slot waits, then sees it and answers
-  // 409 instead of archiving what was just created.
+  // Claims of the same organization still run one at a time under a lock keyed by the organization:
+  // a request that arrives while another is taking the slot waits and then takes it.
   @Test
-  void aConcurrentClaimOfTheSameSlotWaitsAndDoesNotArchiveIt() throws Exception {
+  void aConcurrentClaimOfTheSameSlotWaitsForTheOrganizationsLock() throws Exception {
     var held = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     ExecutorService pool = Executors.newFixedThreadPool(2);
     try {
       Future<?> foreign = pool.submit(() -> transactions.executeWithoutResult(status -> {
-        jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, "llm:evaluator-slots");
-        occupySlot(otherDeployment, CANDIDATE_SLOT);
+        jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+            "llm:evaluator-slots:" + TestOrganization.ID);
         held.countDown();
         awaitQuietly(release);
       }));
@@ -368,13 +373,14 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
       release.countDown();
       foreign.get(10, TimeUnit.SECONDS);
 
-      assertThatThrownBy(() -> own.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(CodedException.class);
+      own.get(10, TimeUnit.SECONDS);
     } finally {
       release.countDown();
       pool.shutdownNow();
     }
-    assertThat(jdbc.queryForObject("select candidate_slot from llm.model_deployments where id = ?"
-        + " and candidate_archived_at is null", Integer.class, otherDeployment)).isEqualTo(CANDIDATE_SLOT);
+    assertThat(jdbc.queryForObject("select count(*) from llm.model_deployments where credential_id = ?"
+        + " and candidate_slot = ? and candidate_archived_at is null", Integer.class, ownKey, CANDIDATE_SLOT))
+        .isOne();
   }
 
   private static void awaitQuietly(CountDownLatch latch) {
@@ -388,12 +394,13 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
   @Test
   void theCalibrationTargetOfAnotherOrganizationIsNotReplaced() throws Exception {
     occupySlot(otherDeployment, CANDIDATE_SLOT);
-    jdbc.update("update llm.model_deployments set calibration_target = false where calibration_target");
+    jdbc.update("update llm.model_deployments set calibration_target = false where calibration_target"
+        + " and organization_id = ?", TestOrganization.ID);
     jdbc.update("update llm.model_deployments set calibration_target = true where id = ?", otherDeployment);
     UUID own = ownCandidate();
 
     mvc.perform(asHumanAdmin(post(EVALUATORS + "/" + own + "/select-for-calibration")))
-        .andExpect(status().isConflict());
+        .andExpect(status().isOk());
 
     assertThat(jdbc.queryForObject("select calibration_target from llm.model_deployments where id = ?",
         Boolean.class, otherDeployment)).isTrue();
@@ -412,10 +419,13 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
     };
   }
 
-  /** The slots are still shared between organizations, so whoever holds it is archived first. */
+  /** Whoever of the same organization holds the slot is archived first. */
   private void occupySlot(UUID deployment, int slot) {
     jdbc.update("update llm.model_deployments set candidate_archived_at = now(), candidate_slot = null,"
-        + " calibration_target = false where candidate_slot = ? and candidate_archived_at is null", slot);
+        + " calibration_target = false where candidate_slot = ? and candidate_archived_at is null"
+        + " and credential_id in (select c.id from llm.provider_credentials c where c.organization_id ="
+        + " (select k.organization_id from llm.provider_credentials k join llm.model_deployments d"
+        + " on d.credential_id = k.id where d.id = ?))", slot, deployment);
     jdbc.update("update llm.model_deployments set candidate_slot = ? where id = ?", slot, deployment);
   }
 

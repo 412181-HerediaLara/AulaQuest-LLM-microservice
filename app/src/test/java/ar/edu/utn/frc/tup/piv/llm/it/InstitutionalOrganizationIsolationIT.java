@@ -23,6 +23,8 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
 
   @org.springframework.beans.factory.annotation.Autowired
   ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository skills;
+  @org.springframework.beans.factory.annotation.Autowired
+  ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SkillIncidentReprocessingRepository reprocessing;
 
   private final UUID other = UUID.randomUUID();
   private final UUID otherRubricFamily = UUID.randomUUID();
@@ -119,6 +121,37 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
       assertThat(skills.allKeysExist(java.util.List.of(key))).isFalse();
     } finally {
       jdbc.update("delete from llm.evaluator_skills where skill_key = ?", key);
+    }
+  }
+
+  @Test
+  void aSkillKeyOfAnotherOrganizationIsNeitherRevealedNorOverwritten() {
+    String key = "ajena-" + other.toString().substring(0, 8);
+    jdbc.update("insert into llm.evaluator_skills (skill_key, name, description, tool_type, system_instruction,"
+        + " organization_id) values (?, 'Ajena', 'd', 'STATIC_ANALYSIS', 'i', ?)", key, other);
+    try {
+      var cloned = skills.cloneSkill("code_quality", key, "Copia", TEACHER);
+
+      assertThat(cloned.skillKey()).isNotEqualTo(key).startsWith(key);
+      assertThat(jdbc.queryForObject("select name from llm.evaluator_skills where skill_key = ?", String.class, key))
+          .isEqualTo("Ajena");
+      assertThat(skills.findByKey(cloned.skillKey())).isPresent();
+    } finally {
+      jdbc.update("delete from llm.evaluator_skill_clone_audits where actor_user_id = ?", TEACHER);
+    }
+  }
+
+  @Test
+  void anotherOrganizationsIncidentIsInvisibleToTheReprocessing() {
+    UUID incident = UUID.randomUUID();
+    jdbc.update("insert into llm.evaluator_incidents (organization_id, id, status, reason_code, resolved_at)"
+        + " values (?, ?, 'RESOLVED', 'SKILL_INCIDENT', now())", other, incident);
+    try {
+      assertThat(reprocessing.findIncident(incident)).isEmpty();
+      jdbc.update("update llm.evaluator_incidents set organization_id = ? where id = ?", TestOrganization.ID, incident);
+      assertThat(reprocessing.findIncident(incident)).isPresent();
+    } finally {
+      jdbc.update("delete from llm.evaluator_incidents where id = ?", incident);
     }
   }
 
