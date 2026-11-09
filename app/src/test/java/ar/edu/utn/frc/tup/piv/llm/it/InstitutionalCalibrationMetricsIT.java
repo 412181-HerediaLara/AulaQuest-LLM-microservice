@@ -24,6 +24,10 @@ class InstitutionalCalibrationMetricsIT extends AbstractIntegrationIT {
 
   /** Corrida terminada con un caso: humano 80, modelo 70 en una dimensión. */
   private UUID run(String stage) {
+    return run(stage, UUID.randomUUID());
+  }
+
+  private UUID run(String stage, UUID course) {
     UUID family = UUID.randomUUID();
     UUID rubric = UUID.randomUUID();
     UUID goldenFamily = UUID.randomUUID();
@@ -32,7 +36,6 @@ class InstitutionalCalibrationMetricsIT extends AbstractIntegrationIT {
     UUID run = UUID.randomUUID();
     UUID model = UUID.randomUUID();
     UUID adapter = UUID.randomUUID();
-    UUID course = UUID.randomUUID();
     jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id)"
         + " values (?, ?, ?, ?, ?)",
         family, stage, "PLATFORM".equals(stage) ? null : course, "RF-" + family, TEACHER);
@@ -82,6 +85,16 @@ class InstitutionalCalibrationMetricsIT extends AbstractIntegrationIT {
   void aMissingOrNonInstitutionalRunIsNotFound() throws Exception {
     mvc.perform(asHumanAdmin(get(METRICS, UUID.randomUUID()))).andExpect(status().isNotFound());
     mvc.perform(asHumanAdmin(get(METRICS, run("COURSE")))).andExpect(status().isNotFound());
+  }
+
+  @Test
+  void aRunOfACourseOfAnotherOrganizationIsNotFound() throws Exception {
+    UUID foreignCourse = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)",
+        foreignCourse, UUID.randomUUID());
+    UUID foreignRun = run("COURSE", foreignCourse);
+
+    mvc.perform(asHumanAdmin(get(METRICS, foreignRun))).andExpect(status().isNotFound());
   }
 
   @Test

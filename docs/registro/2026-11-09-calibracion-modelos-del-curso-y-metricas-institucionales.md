@@ -31,4 +31,4 @@ Rama: `feature/calibracion-modelos-curso-y-metricas-institucionales` (desde `dev
 
 - **Sin migración.** Las notas por caso y dimensión de las corridas institucionales ya están en `calibration_case_results`; no hizo falta tocar la base.
 - El puerto `CalibrationDraftRunPort` suma `deployment(id)` para leer proveedor y modelo de uno que no es candidato.
-- Contrato: `llm-service.openapi.yaml` 4.59.0, solo aditivo.
+- Contrato: `llm-service.openapi.yaml` 4.60.0, solo aditivo.
