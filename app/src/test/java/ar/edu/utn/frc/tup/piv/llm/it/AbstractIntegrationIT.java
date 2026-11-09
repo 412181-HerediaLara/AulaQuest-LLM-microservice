@@ -30,8 +30,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     properties = {
       "llm.credentials.master-key=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
       "llm.scheduling.enabled=false",
-      // Los manuales de ayuda (catálogo de plataforma) toman el modelo de embeddings de esta organización.
-      "llm.help.manuals.embedding-organization-id=a0000000-0000-4000-8000-000000000001",
+      // Los manuales y la pregunta de ayuda usan el proveedor determinístico en vez del ONNX local.
+      "llm.help.embedding.provider=fake",
       "app.jwks-refresh-ms=3600000",
       "spring.task.scheduling.enabled=false",
       // spring.task.scheduling.enabled no apaga @Scheduled: espaciamos los workers para que no le

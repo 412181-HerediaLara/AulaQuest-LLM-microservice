@@ -10,7 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
@@ -24,17 +24,16 @@ import org.junit.jupiter.api.Test;
 /** Casos de borde de {@link HelpManualEmbedder}: respuestas incompletas, vectores nulos y textos largos. */
 class HelpManualEmbedderEdgeTest {
 
-  private EmbeddingInvocationService embeddingService;
+  private FixedModelEmbeddingService embeddingService;
   private HelpManualRepositoryPort manualRepository;
   private HelpManualEmbedder embedder;
   private final UUID manualId = UUID.randomUUID();
 
   @BeforeEach
   void setUp() {
-    embeddingService = mock(EmbeddingInvocationService.class);
+    embeddingService = mock(FixedModelEmbeddingService.class);
     manualRepository = mock(HelpManualRepositoryPort.class);
-    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class),
-        "00000000-0000-4000-8000-000000000001");
+    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, 5000);
   }
 
   private HelpManualChunk chunk(String content) {
@@ -132,37 +131,13 @@ class HelpManualEmbedderEdgeTest {
 
   @Test
   void aManualOverTheSegmentCapFailsBeforeCallingTheProvider() {
-    List<HelpManualChunk> many = java.util.stream.IntStream.range(0, HelpManualEmbedder.MAX_SEGMENTS + 1)
-        .mapToObj(i -> chunk("texto"))
-        .toList();
+    var capped = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L,
+        2);
+    List<HelpManualChunk> many = List.of(chunk("a"), chunk("b"), chunk("c"));
 
-    assertThatThrownBy(() -> embedder.embed(manualId, UUID.randomUUID(), many))
+    assertThatThrownBy(() -> capped.embed(manualId, UUID.randomUUID(), many))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException.class)
         .hasMessageContaining("máximo");
     verify(embeddingService, times(0)).embedBatch(anyList(), any(Duration.class));
-  }
-
-  @Test
-  void embeddingsRunBoundToTheConfiguredOrganization() {
-    var organizations = mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class);
-    var bound = UUID.fromString("00000000-0000-4000-8000-000000000001");
-    var configured = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, organizations,
-        " " + bound + " ");
-    when(embeddingService.embedBatch(anyList(), any(Duration.class)))
-        .thenReturn(List.of(new ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult(new float[] {1f}, "p", "m", 1)));
-
-    configured.embed(manualId, UUID.randomUUID(), List.of(chunk("texto")));
-
-    verify(organizations).bindOrganization(bound);
-  }
-
-  @Test
-  void withoutAConfiguredOrganizationTheIndexingFailsWithAClearMessage() {
-    var unconfigured = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L,
-        mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class), "");
-
-    assertThatThrownBy(() -> unconfigured.embed(manualId, UUID.randomUUID(), List.of(chunk("texto"))))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("llm.help.manuals.embedding-organization-id");
   }
 }

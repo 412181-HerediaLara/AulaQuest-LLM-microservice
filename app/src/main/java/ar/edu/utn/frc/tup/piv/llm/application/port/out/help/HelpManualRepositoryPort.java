@@ -128,7 +128,8 @@ public interface HelpManualRepositoryPort {
   List<HelpManual> findAll(HelpAudience audience, HelpManualStatus status, UUID organizationId);
 
   /**
-   * Marca como FAILED las indexaciones que dejaron de avanzar.
+   * Marca como FAILED las indexaciones que dejaron de avanzar. Si otra
+   * avanzó desde el corte, las demás esperan su turno y no se tocan.
    *
    * @param cutoff se afectan las que no avanzaron desde este instante
    * @param reason motivo de fallo

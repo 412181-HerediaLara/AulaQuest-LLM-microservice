@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
-import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -21,7 +21,7 @@ public class HelpQuestionEmbedder {
   private static final Logger LOG = LoggerFactory.getLogger(HelpQuestionEmbedder.class);
 
   /** Servicio de embeddings (AI Gateway). */
-  private final EmbeddingInvocationService embeddingService;
+  private final FixedModelEmbeddingService embeddingService;
 
   /** Timeout del embedding. */
   private final long timeoutMs;
@@ -31,7 +31,7 @@ public class HelpQuestionEmbedder {
    * @param timeoutMsParam timeout del embedding
    */
   public HelpQuestionEmbedder(
-      EmbeddingInvocationService embeddingServiceParam,
+      FixedModelEmbeddingService embeddingServiceParam,
       @Value("${llm.help.chat.embedding-timeout-ms:8000}") long timeoutMsParam) {
     this.embeddingService = embeddingServiceParam;
     this.timeoutMs = timeoutMsParam;
@@ -46,7 +46,7 @@ public class HelpQuestionEmbedder {
     try {
       EmbeddingResult embedding = AiCallScope.with(
           new AiCallAttribution(AiCallDomain.PLATFORM, null, userId),
-          () -> embeddingService.embed(message, Duration.ofMillis(timeoutMs)));
+          () -> embeddingService.embedQuery(message, Duration.ofMillis(timeoutMs)));
       return Optional.ofNullable(embedding == null ? null : embedding.vector());
     } catch (RuntimeException e) {
       LOG.warn("No se pudo calcular el embedding de la pregunta de ayuda: {}", e.getClass().getSimpleName());

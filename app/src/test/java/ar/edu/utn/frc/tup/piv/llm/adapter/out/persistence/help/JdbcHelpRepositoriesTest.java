@@ -122,7 +122,8 @@ class JdbcHelpRepositoriesTest {
     // failStaleIndexing
     Instant cutoff = Instant.now();
     repo.failStaleIndexing(cutoff, "abandonada");
-    verify(jdbc).update(contains("status = 'INDEXING' AND progress_at < ?"), eq("abandonada"), any(Timestamp.class));
+    verify(jdbc).update(contains("status = 'INDEXING' AND progress_at < ?"), eq("abandonada"),
+        any(Timestamp.class), any(Timestamp.class));
 
     // findAll
     when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(manual));

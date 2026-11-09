@@ -1,9 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -33,11 +32,8 @@ public class HelpManualEmbedder {
   /** Intentos por lote. */
   private static final int BATCH_ATTEMPTS = 2;
 
-  /** Tope de segmentos a vectorizar por manual. */
-  static final int MAX_SEGMENTS = 5000;
-
   /** Servicio de embeddings. */
-  private final EmbeddingInvocationService embeddingService;
+  private final FixedModelEmbeddingService embeddingService;
 
   /** Repositorio de manuales, para anotar el avance. */
   private final HelpManualRepositoryPort manualRepository;
@@ -48,33 +44,27 @@ public class HelpManualEmbedder {
   /** Plazo por lote. */
   private final long embeddingTimeoutMs;
 
-  /** Contexto donde se fija la organización de la tarea de indexación. */
-  private final OrganizationScopeContext organizations;
-
-  /** Organización dueña del modelo de embeddings de los manuales. */
-  private final String embeddingOrganizationId;
+  /** Tope de bloques a vectorizar por manual. */
+  private final int maxSegments;
 
   /**
-   * @param embeddingServiceParam servicio de embeddings
-   * @param manualRepositoryParam repositorio de manuales
+   * @param embeddingServiceParam embeddings
+   * @param manualRepositoryParam manuales
    * @param batchSizeParam tramos por llamada
    * @param embeddingTimeoutMsParam plazo por lote
-   * @param organizationsParam contexto de organización
-   * @param embeddingOrganizationIdParam organización dueña del modelo de embeddings
+   * @param maxSegmentsParam tope de bloques
    */
   public HelpManualEmbedder(
-      EmbeddingInvocationService embeddingServiceParam,
+      FixedModelEmbeddingService embeddingServiceParam,
       HelpManualRepositoryPort manualRepositoryParam,
       @Value("${llm.help.manuals.embedding-batch-size:32}") int batchSizeParam,
       @Value("${llm.help.manuals.embedding-timeout-ms:15000}") long embeddingTimeoutMsParam,
-      OrganizationScopeContext organizationsParam,
-      @Value("${llm.help.manuals.embedding-organization-id:}") String embeddingOrganizationIdParam) {
+      @Value("${llm.help.manuals.max-segments}") int maxSegmentsParam) {
     this.embeddingService = embeddingServiceParam;
     this.manualRepository = manualRepositoryParam;
     this.batchSize = batchSizeParam;
     this.embeddingTimeoutMs = embeddingTimeoutMsParam;
-    this.organizations = organizationsParam;
-    this.embeddingOrganizationId = embeddingOrganizationIdParam;
+    this.maxSegments = maxSegmentsParam;
   }
 
   /**
@@ -94,31 +84,18 @@ public class HelpManualEmbedder {
         owners.add(i);
       }
     }
-    if (segments.size() > MAX_SEGMENTS) {
+    if (segments.size() > maxSegments) {
       throw new HelpPdfValidationException(
-          "El manual supera el máximo de " + MAX_SEGMENTS + " bloques a indexar (tiene " + segments.size() + ")");
+          "El manual supera el máximo de " + maxSegments + " bloques a indexar (tiene " + segments.size() + ")");
     }
     List<float[]> vectors = new ArrayList<>(segments.size());
     AiCallAttribution attribution = new AiCallAttribution(AiCallDomain.PLATFORM, null, userId);
-    // Un manual de plataforma no tiene organización: usa la configurada.
-    try (var ignored = organizations.bindOrganization(configuredOrganization())) {
-      for (int from = 0; from < segments.size(); from += batchSize) {
-        List<String> batch = segments.subList(from, Math.min(segments.size(), from + batchSize));
-        AiCallScope.with(attribution, () -> embedBatch(batch)).forEach(result -> vectors.add(result.vector()));
-        manualRepository.touchProgress(manualId, Instant.now());
-      }
+    for (int from = 0; from < segments.size(); from += batchSize) {
+      List<String> batch = segments.subList(from, Math.min(segments.size(), from + batchSize));
+      AiCallScope.with(attribution, () -> embedBatch(batch)).forEach(result -> vectors.add(result.vector()));
+      manualRepository.touchProgress(manualId, Instant.now());
     }
     return withVectors(rawChunks, owners, vectors);
-  }
-
-  private UUID configuredOrganization() {
-    try {
-      return UUID.fromString(embeddingOrganizationId.trim());
-    } catch (IllegalArgumentException e) {
-      throw new IllegalStateException(
-          "Falta configurar llm.help.manuals.embedding-organization-id (UUID de la organización"
-              + " dueña del modelo de embeddings de los manuales)", e);
-    }
   }
 
   private List<EmbeddingResult> embedBatch(List<String> batch) {

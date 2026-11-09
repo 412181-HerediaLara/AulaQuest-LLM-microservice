@@ -10,7 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatMessageRepos
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatSessionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatMessage;
@@ -159,13 +159,13 @@ class HelpAdminManualChatTest {
   @BeforeAll
   static void ingestTheRealManualAndBuildTheChat() throws Exception {
     Lexical lexical = new Lexical();
-    EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
+    FixedModelEmbeddingService embeddings = mock(FixedModelEmbeddingService.class);
     when(embeddings.embedBatch(anyList(), any(Duration.class))).thenAnswer(call -> {
       List<String> texts = call.getArgument(0);
       lexical.learn(texts);
       return texts.stream().map(t -> new EmbeddingResult(lexical.vector(t), "lex", "lex")).toList();
     });
-    when(embeddings.embed(any(), any(Duration.class)))
+    when(embeddings.embedQuery(any(), any(Duration.class)))
         .thenAnswer(call -> new EmbeddingResult(lexical.vector(call.getArgument(0)), "lex", "lex"));
 
     HelpManualRepositoryPort manuals = mock(HelpManualRepositoryPort.class);
@@ -182,8 +182,7 @@ class HelpAdminManualChatTest {
     InMemoryChunks chunks = new InMemoryChunks();
     store = chunks;
     embedder = lexical;
-    var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L, mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class),
-        "00000000-0000-4000-8000-000000000001");
+    var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L, 5000);
     when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     var ingestion = new HelpManualIngestionService(manuals, chunks,
         new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder, tm, Runnable::run);

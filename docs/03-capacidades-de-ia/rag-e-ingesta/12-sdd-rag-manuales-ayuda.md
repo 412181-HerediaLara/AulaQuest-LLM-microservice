@@ -211,14 +211,14 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
   lleva la anotación: `HelpAudienceResolver` exige cualquiera de los cuatro y responde 403 si no tiene ninguno
   (en `AUTHZ_MODE` activo y en el modo legacy). `PersonRoutePermissionsTest` lo registra como ruta
   autoautorizada.
-- **Embeddings de manuales de plataforma.** Los manuales son globales, pero la asignación de la función
-  `embedding` vive por organización (`function_model_config`) y los cursos usan la de su organización. El modelo
-  es `multilingual-e5-base` en proceso (ONNX local, ADR-023): sin proveedor externo, sin key y sin costo. Un
-  manual global no tiene organización, así que la tarea de indexación fija la de
-  `llm.help.manuals.embedding-organization-id` (UUID, obligatorio; sin él cada subida termina en `FAILED`) con
-  `bindOrganization`. Basta con que esa organización tenga la función `embedding` asignada al ONNX local, igual
-  que los cursos; no hay configuración de IA de plataforma.
-- **Tope de indexación.** Un PDF de más de 1000 páginas o un manual de más de 5000 bloques a vectorizar
+- **Embeddings de manuales y de la pregunta.** El manual es global y no depende de la configuración de IA de
+  ninguna organización: tanto la indexación como la pregunta del chat vectorizan siempre con el mismo modelo
+  local del servidor (`multilingual-e5-base` en proceso, ONNX local, ADR-023; sin proveedor externo, key ni
+  costo), a través del AI Gateway (`FixedModelEmbeddingService`). Proveedor y modelo salen de configuración
+  (`llm.help.embedding.provider`, `llm.provider.onnx-local.model-id`); no hay organización ni UUID configurado.
+- **Reaper.** Un solo hilo indexa. El reaper no falla un manual que espera su turno mientras otra indexación
+  avanzó dentro del plazo; solo falla las indexaciones cuando ninguna avanza.
+- **Tope de indexación.** Un PDF de más de 1000 páginas o un manual de más bloques que `llm.help.manuals.max-segments` (5000 por defecto)
   queda en `FAILED` con motivo claro, para acotar costo y tiempo del único hilo de indexación.
 
 ## 6. Modelo de datos propuesto (texto para revisión, NO ejecutado)

@@ -275,8 +275,11 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
    */
   @Override
   public int failStaleIndexing(Instant cutoff, String reason) {
+    // Un solo hilo indexa: si otra avanzó desde el corte, las demás esperan.
     String sql = "UPDATE llm.help_manuals SET status = 'FAILED', failure_reason = ? "
-        + "WHERE status = 'INDEXING' AND progress_at < ?";
-    return jdbc.update(sql, reason, Timestamp.from(cutoff));
+        + "WHERE status = 'INDEXING' AND progress_at < ? "
+        + "AND NOT EXISTS (SELECT 1 FROM llm.help_manuals r WHERE r.status = 'INDEXING' AND r.progress_at >= ?)";
+    Timestamp limit = Timestamp.from(cutoff);
+    return jdbc.update(sql, reason, limit, limit);
   }
 }

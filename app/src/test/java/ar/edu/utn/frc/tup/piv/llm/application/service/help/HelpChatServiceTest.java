@@ -14,7 +14,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatMessageRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatSessionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
@@ -41,7 +41,7 @@ class HelpChatServiceTest {
   private HelpChatSessionRepositoryPort sessionRepository;
   private HelpChatMessageRepositoryPort messageRepository;
   private HelpManualChunkRepositoryPort chunkRepository;
-  private EmbeddingInvocationService embeddingService;
+  private FixedModelEmbeddingService embeddingService;
   private HelpChatService chatService;
 
   private final UUID organizationId = UUID.randomUUID();
@@ -54,11 +54,11 @@ class HelpChatServiceTest {
     sessionRepository = mock(HelpChatSessionRepositoryPort.class);
     messageRepository = mock(HelpChatMessageRepositoryPort.class);
     chunkRepository = mock(HelpManualChunkRepositoryPort.class);
-    embeddingService = mock(EmbeddingInvocationService.class);
+    embeddingService = mock(FixedModelEmbeddingService.class);
     chatService = new HelpChatService(new HelpChatSessions(sessionRepository, messageRepository, 30), chunkRepository,
         new HelpQuestionEmbedder(embeddingService, 8000L),
         new HelpPendingResolver(chunkRepository), new HelpChatSettings(600, 0.35, 10));
-    when(embeddingService.embed(any(), any(Duration.class)))
+    when(embeddingService.embedQuery(any(), any(Duration.class)))
         .thenReturn(new EmbeddingResult(VECTOR, "fake", "fake-model"));
   }
 
@@ -182,7 +182,7 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(session.id(), "¿Y si me da error?", caller);
 
     assertThat(result.reply()).contains("Errores comunes, límites y reversibilidad:\n«Ya existe un umbral");
-    verify(embeddingService, never()).embed(any(), any(Duration.class));
+    verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -192,7 +192,7 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(null, "la 12.2", caller);
 
     assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
-    verify(embeddingService, never()).embed(any(), any(Duration.class));
+    verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -204,7 +204,7 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(null, "mostrame la 12.99", caller);
 
     assertThat(result.reply()).contains("No encontré la funcionalidad 12.99 en el manual");
-    verify(embeddingService, never()).embed(any(), any(Duration.class));
+    verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -216,7 +216,7 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(null, "¿cómo cambio el umbral a 0.35?", caller);
 
     assertThat(result.reply()).doesNotContain("No encontré la funcionalidad");
-    verify(embeddingService).embed(any(), any(Duration.class));
+    verify(embeddingService).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -227,7 +227,7 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(null, "cómo configuro los umbrales de alerta de la versión 99.9", caller);
 
     assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
-    verify(embeddingService).embed(any(), any(Duration.class));
+    verify(embeddingService).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -305,7 +305,7 @@ class HelpChatServiceTest {
 
   @Test
   void missingEmbeddingAnswersWithTheControlledMessage() {
-    when(embeddingService.embed(any(), any(Duration.class))).thenReturn(null);
+    when(embeddingService.embedQuery(any(), any(Duration.class))).thenReturn(null);
 
     assertThat(chatService.chat(null, "¿cómo creo un umbral?", caller).reply())
         .isEqualTo(HelpChatService.UNAVAILABLE_MESSAGE);
@@ -314,7 +314,7 @@ class HelpChatServiceTest {
 
   @Test
   void failingEmbeddingAnswersWithTheControlledMessageInsteadOfAnError() {
-    when(embeddingService.embed(any(), any(Duration.class))).thenThrow(new IllegalStateException("timeout"));
+    when(embeddingService.embedQuery(any(), any(Duration.class))).thenThrow(new IllegalStateException("timeout"));
 
     assertThat(chatService.chat(null, "¿cómo creo un umbral?", caller).reply())
         .isEqualTo(HelpChatService.UNAVAILABLE_MESSAGE);
@@ -407,7 +407,7 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(null, "¡Hola!", caller);
 
     assertThat(result.reply()).isNotBlank().isNotEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
-    verify(embeddingService, never()).embed(any(), any(Duration.class));
+    verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -447,7 +447,7 @@ class HelpChatServiceTest {
 
     assertThat(result.reply()).isEqualTo("39. Último paso.\n40. Fin.");
     verify(sessionRepository).updatePending(session.id(), null, null);
-    verify(embeddingService, never()).embed(any(), any(Duration.class));
+    verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -484,7 +484,7 @@ class HelpChatServiceTest {
     assertThat(second.reply()).contains("«Enviar una alerta manual» (12.4)");
     verify(sessionRepository).updateActivity(any(), any(), any(), eq("12.4"));
     verify(sessionRepository).updatePending(session.id(), null, null);
-    verify(embeddingService, never()).embed(any(), any(Duration.class));
+    verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -564,7 +564,7 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(null, "no se que es esto del filtro", caller);
 
     assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
-    verify(embeddingService).embed(any(), any(Duration.class));
+    verify(embeddingService).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -581,7 +581,7 @@ class HelpChatServiceTest {
   void theQuestionEmbeddingIsAttributedToThePlatformAndTheAsker() {
     java.util.concurrent.atomic.AtomicReference<ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution> seen =
         new java.util.concurrent.atomic.AtomicReference<>();
-    when(embeddingService.embed(any(), any(Duration.class))).thenAnswer(call -> {
+    when(embeddingService.embedQuery(any(), any(Duration.class))).thenAnswer(call -> {
       seen.set(ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope.current());
       return new EmbeddingResult(VECTOR, "fake", "fake-model");
     });

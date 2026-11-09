@@ -16,7 +16,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
@@ -49,7 +49,7 @@ class HelpManualIngestionServiceTest {
   private HelpManualChunkRepositoryPort chunkRepository;
   private HelpPdfExtractor pdfExtractor;
   private HelpManualParser manualParser;
-  private EmbeddingInvocationService embeddingService;
+  private FixedModelEmbeddingService embeddingService;
   private HelpManualEmbedder embedder;
   private HelpManualIngestionService ingestionService;
 
@@ -62,7 +62,7 @@ class HelpManualIngestionServiceTest {
     chunkRepository = mock(HelpManualChunkRepositoryPort.class);
     pdfExtractor = mock(HelpPdfExtractor.class);
     manualParser = mock(HelpManualParser.class);
-    embeddingService = mock(EmbeddingInvocationService.class);
+    embeddingService = mock(FixedModelEmbeddingService.class);
     PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     when(manualRepository.nextVersion(any(), any())).thenReturn(1);
@@ -73,8 +73,7 @@ class HelpManualIngestionServiceTest {
             .map(text -> new EmbeddingResult(new float[] {1f, 0f}, "p", "m")).toList());
 
     // Ejecutor directo: la indexación corre en el mismo hilo para poder verificarla.
-    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class),
-        "00000000-0000-4000-8000-000000000001");
+    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, 5000);
     when(manualRepository.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     ingestionService = new HelpManualIngestionService(
         manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
@@ -334,8 +333,7 @@ class HelpManualIngestionServiceTest {
 
   @Test
   void embeddingsAreRequestedInBatchesAndEachOneRecordsProgress() {
-    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 2, 15000L, mock(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.class),
-        "00000000-0000-4000-8000-000000000001");
+    embedder = new HelpManualEmbedder(embeddingService, manualRepository, 2, 15000L, 5000);
     ingestionService = new HelpManualIngestionService(
         manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
         mock(PlatformTransactionManager.class), Runnable::run);
