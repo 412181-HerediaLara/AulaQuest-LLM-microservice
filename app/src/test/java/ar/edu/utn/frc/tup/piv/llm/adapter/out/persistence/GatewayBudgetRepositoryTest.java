@@ -29,7 +29,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
@@ -40,21 +39,24 @@ class GatewayBudgetRepositoryTest {
   private GatewayBudgetRepository repository;
   private final Instant now = Instant.parse("2026-10-06T12:00:00Z");
 
+  private static final UUID ORGANIZATION = ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID;
+
   @BeforeEach
   void setUp() {
     jdbc = mock(JdbcTemplate.class);
     fixedClock = Clock.fixed(now, ZoneOffset.UTC);
-    repository = new GatewayBudgetRepository(jdbc, fixedClock);
+    repository = new GatewayBudgetRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope(),
+        new GatewayBudgetRepository.DefaultPolicy(1000L, 2_000_000L, new java.math.BigDecimal("20.00")), fixedClock);
   }
 
   @Test
   void reserve_throwsWhenMissingPolicy() {
     when(jdbc.queryForObject(anyString(), eq(Long.class), anyString())).thenReturn(1L);
-    when(jdbc.queryForObject(contains("gateway_budget_policies"), any(RowMapper.class), eq("EVALUATOR")))
-        .thenThrow(new EmptyResultDataAccessException(1));
+    when(jdbc.query(contains("gateway_budget_policies"), any(RowMapper.class), eq(ORGANIZATION), eq("TUTOR")))
+        .thenReturn(java.util.List.of());
 
     ReservationRequest request = new ReservationRequest(
-        ModelFunction.EVALUATOR,
+        ModelFunction.TUTOR,
         null,
         null,
         UUID.randomUUID(),
@@ -68,6 +70,24 @@ class GatewayBudgetRepositoryTest {
     assertThatThrownBy(() -> repository.reserve(request))
         .isInstanceOf(EvaluatorUnavailableException.class)
         .hasMessageContaining("no existe política vigente");
+  }
+
+  @Test
+  void reserve_appliesTheConfiguredDefaultWhenTheOrganizationHasNoEvaluatorPolicy() {
+    when(jdbc.query(contains("gateway_budget_policies"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR")))
+        .thenReturn(java.util.List.of());
+    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR"),
+        any(LocalDate.class))).thenAnswer(inv -> {
+          RowMapper<?> mapper = inv.getArgument(1);
+          ResultSet rs = mock(ResultSet.class);
+          when(rs.getLong(1)).thenReturn(1000L);
+          return mapper.mapRow(rs, 1);
+        });
+    ReservationRequest request = new ReservationRequest(ModelFunction.EVALUATOR, null, null, UUID.randomUUID(), 1,
+        1L, 0.01, null, "req-1", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01");
+
+    // The default of application.yml allows 1000 calls a day: the 1001st is refused.
+    assertThatThrownBy(() -> repository.reserve(request)).isInstanceOf(BudgetExceededException.class);
   }
 
   @Test
@@ -120,18 +140,18 @@ class GatewayBudgetRepositoryTest {
     when(jdbc.queryForObject(anyString(), eq(Long.class), anyString())).thenReturn(1L);
 
     // Mock policy query
-    when(jdbc.queryForObject(contains("gateway_budget_policies"), any(RowMapper.class), eq("EVALUATOR")))
+    when(jdbc.query(contains("gateway_budget_policies"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR")))
         .thenAnswer(inv -> {
           RowMapper<?> mapper = inv.getArgument(1);
           ResultSet rs = mock(ResultSet.class);
           when(rs.getLong(1)).thenReturn(10L); // maxCalls
           when(rs.getLong(2)).thenReturn(10000L); // maxTokens
           when(rs.getDouble(3)).thenReturn(10.0); // maxCostUsd
-          return mapper.mapRow(rs, 1);
+          return java.util.List.of(mapper.mapRow(rs, 1));
         });
 
     // Mock usage query
-    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq("EVALUATOR"), any(LocalDate.class)))
+    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR"), any(LocalDate.class)))
         .thenAnswer(inv -> {
           RowMapper<?> mapper = inv.getArgument(1);
           ResultSet rs = mock(ResultSet.class);
@@ -166,18 +186,18 @@ class GatewayBudgetRepositoryTest {
     when(jdbc.queryForObject(anyString(), eq(Long.class), anyString())).thenReturn(1L);
 
     // Policy query: high limits
-    when(jdbc.queryForObject(contains("gateway_budget_policies"), any(RowMapper.class), eq("EVALUATOR")))
+    when(jdbc.query(contains("gateway_budget_policies"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR")))
         .thenAnswer(inv -> {
           RowMapper<?> mapper = inv.getArgument(1);
           ResultSet rs = mock(ResultSet.class);
           when(rs.getLong(1)).thenReturn(1000L);
           when(rs.getLong(2)).thenReturn(100000L);
           when(rs.getDouble(3)).thenReturn(100.0);
-          return mapper.mapRow(rs, 1);
+          return java.util.List.of(mapper.mapRow(rs, 1));
         });
 
     // Usage query: 0
-    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq("EVALUATOR"), any(LocalDate.class)))
+    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR"), any(LocalDate.class)))
         .thenAnswer(inv -> {
           RowMapper<?> mapper = inv.getArgument(1);
           ResultSet rs = mock(ResultSet.class);
@@ -214,17 +234,17 @@ class GatewayBudgetRepositoryTest {
   void reserve_persistsAndReturnsHold() throws SQLException {
     when(jdbc.queryForObject(anyString(), eq(Long.class), anyString())).thenReturn(1L);
 
-    when(jdbc.queryForObject(contains("gateway_budget_policies"), any(RowMapper.class), eq("EVALUATOR")))
+    when(jdbc.query(contains("gateway_budget_policies"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR")))
         .thenAnswer(inv -> {
           RowMapper<?> mapper = inv.getArgument(1);
           ResultSet rs = mock(ResultSet.class);
           when(rs.getLong(1)).thenReturn(1000L);
           when(rs.getLong(2)).thenReturn(100000L);
           when(rs.getDouble(3)).thenReturn(100.0);
-          return mapper.mapRow(rs, 1);
+          return java.util.List.of(mapper.mapRow(rs, 1));
         });
 
-    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq("EVALUATOR"), any(LocalDate.class)))
+    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR"), any(LocalDate.class)))
         .thenAnswer(inv -> {
           RowMapper<?> mapper = inv.getArgument(1);
           ResultSet rs = mock(ResultSet.class);
@@ -349,16 +369,16 @@ class GatewayBudgetRepositoryTest {
         .thenReturn(List.of());
 
     when(jdbc.queryForObject(anyString(), eq(Long.class), anyString())).thenReturn(1L);
-    when(jdbc.queryForObject(contains("gateway_budget_policies"), any(RowMapper.class), eq("EVALUATOR")))
+    when(jdbc.query(contains("gateway_budget_policies"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR")))
         .thenAnswer(inv -> {
           RowMapper<?> mapper = inv.getArgument(1);
           ResultSet rs = mock(ResultSet.class);
           when(rs.getLong(1)).thenReturn(1000L);
           when(rs.getLong(2)).thenReturn(100000L);
           when(rs.getDouble(3)).thenReturn(100.0);
-          return mapper.mapRow(rs, 1);
+          return java.util.List.of(mapper.mapRow(rs, 1));
         });
-    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq("EVALUATOR"), any(LocalDate.class)))
+    when(jdbc.queryForObject(contains("coalesce(sum"), any(RowMapper.class), eq(ORGANIZATION), eq("EVALUATOR"), any(LocalDate.class)))
         .thenAnswer(inv -> {
           RowMapper<?> mapper = inv.getArgument(1);
           ResultSet rs = mock(ResultSet.class);

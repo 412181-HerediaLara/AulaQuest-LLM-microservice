@@ -36,7 +36,9 @@ class CreditReadServiceTest {
   private final CreditCallQueryPort calls = mock(CreditCallQueryPort.class);
   private final CourseMembershipPort memberships = mock(CourseMembershipPort.class);
   private final AuditLoggingPort audit = mock(AuditLoggingPort.class);
-  private final CreditReadService service = new CreditReadService(queries, calls, memberships, audit);
+  private final CreditReadService service = new CreditReadService(queries, calls, memberships, audit,
+      ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope(),
+      course -> java.util.Optional.of(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID));
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private final CallerIdentity actor = CallerIdentity.ofUser(student, "request", null);

@@ -26,11 +26,12 @@ class FunctionModelConfigRepositoryTest {
   @Test
   void findLoadsTheStoredConfig() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new FunctionModelConfigRepository(jdbc);
+    var repository = new FunctionModelConfigRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID deploymentId = UUID.randomUUID();
     when(jdbc.query(
             org.mockito.ArgumentMatchers.contains("function_model_config"),
             any(RowMapper.class),
+            eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID),
             anyString()))
         .thenAnswer(
             rows(
@@ -49,10 +50,11 @@ class FunctionModelConfigRepositoryTest {
   @Test
   void findReturnsEmptyWhenAbsent() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new FunctionModelConfigRepository(jdbc);
+    var repository = new FunctionModelConfigRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             org.mockito.ArgumentMatchers.contains("function_model_config"),
             any(RowMapper.class),
+            eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID),
             anyString()))
         .thenReturn(List.of());
 
@@ -62,7 +64,7 @@ class FunctionModelConfigRepositoryTest {
   @Test
   void upsertPersistsWithTheLowerCasedFunctionKey() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new FunctionModelConfigRepository(jdbc);
+    var repository = new FunctionModelConfigRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID deploymentId = UUID.randomUUID();
     var actor = new CallerIdentity("admin-service", UUID.randomUUID(), null, null);
 
@@ -70,7 +72,8 @@ class FunctionModelConfigRepositoryTest {
 
     verify(jdbc)
         .update(
-            org.mockito.ArgumentMatchers.contains("on conflict(function)"),
+            org.mockito.ArgumentMatchers.contains("on conflict(organization_id,function)"),
+            eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID),
             eq("tutor"),
             eq(deploymentId),
             eq(actor.delegatedUserId()));

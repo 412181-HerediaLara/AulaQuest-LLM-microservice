@@ -126,9 +126,9 @@ class DeploymentCapabilityCertificationIT extends AbstractIntegrationIT {
   private UUID seedUncertifiedCalibrationTarget() {
     var encrypted = crypto.encrypt("{}");
     UUID credentialId = UUID.randomUUID();
-    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name,"
+    jdbc.update("insert into llm.provider_credentials (organization_id, id, provider_key, display_name,"
             + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
-            + " created_by_user_id, state) values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?,"
+            + " created_by_user_id, state) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?,"
             + " 'ACTIVE')",
         credentialId, "capability-e2e-" + credentialId, encrypted.value(), encrypted.nonce(),
         TEACHER);

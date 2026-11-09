@@ -10,6 +10,10 @@ info:
 
     Nuevo `GET /admin/rubric-templates/{rubricVersionId}/detailed-prompt`, con la misma respuesta `RubricDetailedPrompt` que la ruta del curso, para que el admin vea al editar una plantilla institucional el prompt que aprobó. 404 si la plantilla no existe, no es institucional o no tiene prompt aprobado. Desde esta versión la confirmación institucional (`POST /admin/rubric-authoring/confirmations`) guarda además el `user_prompt` aceptado como prompt detallado aprobado (origen `GENERATED` si quedó igual a la plantilla, `EDITED` si no); las plantillas ya publicadas siguen sin prompt aprobado y responden 404. Mismo interruptor `llm.evaluation.detailed-prompt.enabled`.
 
+    ## Cambios de la 4.58.0 (aditivo)
+
+    Cambiar el evaluador global ya no cambia a los cursos que ya usan IA (calibración activa o alguna nota publicada) y lo seguían: quedan con el que venían usando y reciben un aviso único. Nuevos `GET /courses/{courseId}/evaluator-change-notice` (200 con el modelo que se mantiene y el que eligió el admin, o 204) y `POST /courses/{courseId}/evaluator-change-notice/decision` con `KEEP` (se queda) o `SWITCH` (el nuevo queda pendiente de la calibración del curso, que sigue corrigiendo con el anterior hasta activarla). 404 sin aviso pendiente, 409 `LLM_CANDIDATE_NOT_ACTIVATABLE` si el nuevo ya no es candidato de calibración (el aviso se cierra). Los cursos nuevos y los que ya tenían su propio evaluador no cambian. Migración V219.
+
     ## Cambios de la 4.57.0
 
     Baja lógica de rúbricas ya usadas. `DELETE /courses/{courseId}/rubric-packs/{versionId}` acepta ahora packs publicados o calibrados (antes solo borradores sin usos) y da de baja también los golden sets preparados solo para ese pack; responde 409 `LLM_RESOURCE_IN_USE` solo si una versión tiene una corrida en curso, activa en el curso o asignada a un desafío. Nuevo `DELETE /admin/rubric-templates/{rubricVersionId}` con la misma idea (409 si es la del perfil institucional o se está calibrando). Las rúbricas dadas de baja dejan de listarse; nada se borra físicamente (el índice de nombre de golden set cambia con la migración V215). El cambio en el DELETE de packs no es aditivo en sentido estricto: un pedido que antes daba 409 ahora da 204. Modelo por defecto de calibración (sin `deployment_id` y en `default_deployment_id` de `GET /courses/{courseId}/calibration-models`): el evaluador del curso y, si no tiene, el evaluador en uso de la plataforma si es candidato de calibración; el candidato queda solo como último recurso. Antes, sin evaluador propio, regía el candidato. En el lanzamiento institucional, sin candidato rige el evaluador en uso en lugar de 409.
@@ -1430,6 +1434,23 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Candidatos y modelo por defecto, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationModelPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/evaluator-change-notice:
+    get:
+      summary: Aviso pendiente de cambio del evaluador global
+      description: El curso quedó con el evaluador que venía usando cuando el admin cambió el global. 204 si no hay aviso pendiente.
+      operationId: getEvaluatorChangeNotice
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Aviso pendiente, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorChangeNotice'}}}}, '204': {description: Sin aviso pendiente}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/evaluator-change-notice/decision:
+    post:
+      summary: Responder el aviso de cambio del evaluador global
+      description: '`KEEP` mantiene el evaluador del curso. `SWITCH` deja el nuevo pendiente de la calibración del curso: se sigue corrigiendo con el anterior hasta activar una calibración con el nuevo. Docente con escritura en el curso.'
+      operationId: decideEvaluatorChangeNotice
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [decision], properties: {decision: {type: string, enum: [KEEP, SWITCH]}}}}}}
+      responses: {'200': {description: Aviso respondido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorChangeNotice'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/{runId}:
     get:
       summary: Get Calibration Run
@@ -6307,6 +6328,15 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    EvaluatorChangeNotice:
+      type: object
+      required: [kept_deployment_id, kept_model, offered_deployment_id, offered_model, created_at]
+      properties:
+        kept_deployment_id: {type: string, format: uuid, description: Evaluador con el que quedó el curso}
+        kept_model: {type: string}
+        offered_deployment_id: {type: string, format: uuid, description: Evaluador global que eligió el admin}
+        offered_model: {type: string}
+        created_at: {type: string, format: date-time}
     CourseCreditFinance:
       "type": "object"
       "additionalProperties": false

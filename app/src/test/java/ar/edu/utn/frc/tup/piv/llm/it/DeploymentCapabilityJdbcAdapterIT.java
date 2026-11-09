@@ -155,9 +155,9 @@ class DeploymentCapabilityJdbcAdapterIT extends AbstractIntegrationIT {
   private UUID credential(String state) {
     UUID id = UUID.randomUUID();
     var encrypted = crypto.encrypt("{}");
-    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name,"
+    jdbc.update("insert into llm.provider_credentials (organization_id, id, provider_key, display_name,"
             + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
-            + " created_by_user_id, state) values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?,"
+            + " created_by_user_id, state) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?,"
             + " cast(? as llm.provider_credential_state))",
         id, "capability-it-" + id, encrypted.value(), encrypted.nonce(), TEACHER, state);
     return id;

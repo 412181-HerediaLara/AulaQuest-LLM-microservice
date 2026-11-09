@@ -33,7 +33,7 @@ class GenerationJobRunnerTest {
 
   private final GenerationRequestStore store = mock(GenerationRequestStore.class);
   private final DraftProducerPort producer = mock(DraftProducerPort.class);
-  private final GenerationJobRunner runner = new GenerationJobRunner(store, producer, POLICY);
+  private final GenerationJobRunner runner = new GenerationJobRunner(store, producer, POLICY, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
 
   private GenerationRequest claimed(int attempts) {
     var request = GenerationFixtures.request(GenerationStatus.GENERATING, attempts);

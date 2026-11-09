@@ -31,7 +31,8 @@ class TutorMaterialsRouteIT extends AbstractIntegrationIT {
   @Autowired private AuthzProperties properties;
   @Autowired private PermissionCache cache;
   @MockitoSpyBean private RagDocumentRepository documents;
-  private final UUID organization = UUID.randomUUID();
+  // Los modelos se asignan por organización (PR 2): la de test tiene los fake sembrados.
+  private final UUID organization = ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID;
   private final UUID course = UUID.randomUUID();
   private final UUID learner = UUID.randomUUID();
   private final UUID document = UUID.randomUUID();
