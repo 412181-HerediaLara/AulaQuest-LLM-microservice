@@ -62,6 +62,7 @@ class AdminRouteOrganizationCoverageTest {
       entry("RubricTemplateController", PR3_INSTITUTIONAL),
       entry("RubricTemplateDetailedPromptController", PR3_INSTITUTIONAL),
       entry("InstitutionalCalibrationController", PR3_INSTITUTIONAL),
+      entry("InstitutionalCalibrationMetricsController", PR3_INSTITUTIONAL),
       entry("CalibrationManualVerificationController", PR3_INSTITUTIONAL),
       entry("SkillIncidentReprocessingController", PR3_INSTITUTIONAL),
       entry("ModerationCorpusAdminController", PR4_POLICIES),
