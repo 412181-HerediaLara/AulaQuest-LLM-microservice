@@ -117,16 +117,18 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
   // Con lexicalAnyTerm, cualquier término del enunciado alcanza y se ordena por
   // coincidencia; si no, la búsqueda del tutor, que exige todos.
   private List<String> lexical(UUID courseCohortId, List<UUID> active, String statement) {
-    List<DocumentChunk> chunks = properties.anyTermLexicalSearch()
+    List<DocumentChunk> found = properties.anyTermLexicalSearch()
         ? lexicalSearch.searchAnyTermTopK(courseCohortId, active, statement, properties.topK())
         : lexicalSearch.searchTopK(courseCohortId, active, statement, properties.topK());
+    // Un resultado nulo es "nada", igual para el log y para el material.
+    List<DocumentChunk> chunks = found == null ? List.of() : found;
     // Qué búsqueda corrió y en qué implementación: si una no sobrescribe
     // searchAnyTermTopK, el default exige todos los términos aunque el
     // interruptor esté encendido. Sin el enunciado.
     if (LOG.isDebugEnabled()) {
       LOG.debug("Búsqueda léxica por enunciado: {} en {}, {} fragmentos",
           properties.anyTermLexicalSearch() ? "cualquier término" : "todos los términos",
-          lexicalSearch.getClass().getSimpleName(), chunks == null ? 0 : chunks.size());
+          lexicalSearch.getClass().getSimpleName(), chunks.size());
     }
     return texts(chunks, properties.lexicalMinScore());
   }
