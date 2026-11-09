@@ -44,6 +44,13 @@ public interface MaterialSectionPort {
    * @return ids de los documentos permitidos */
   Set<UUID> unitScopeDocuments(UUID courseCohortId, Set<UUID> sections);
 
+  /** Documentos activos que solo están en secciones conocidas no disponibles.
+   * Sin sección conocida, subidos a llm o con otra sección abierta no cuentan.
+   * @param courseCohortId cohorte
+   * @param availableSections secciones disponibles según Cursos
+   * @return ids de los documentos que no deben usarse */
+  Set<UUID> closedDocuments(UUID courseCohortId, Set<UUID> availableSections);
+
   /** Sección asociada a un documento activo; puede ser nula para material general.
    * @param documentId identificador del documento
    * @param sectionId sección de Cursos, o {@code null} */
