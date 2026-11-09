@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.DecisionRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
@@ -17,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import java.time.Duration;
+import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -146,6 +148,11 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     if (request.conversation() != null) {
       providerInvocation = providerInvocation.withConversation(
           request.conversation().messages(), request.conversation().tools());
+    } else if (request.systemPrompt() != null && !request.systemPrompt().isBlank()) {
+      // The platform instructions travel as the system message of the provider, not glued to the user text.
+      // The legacy prompt keeps the concatenation for readers that do not look at roles.
+      providerInvocation = providerInvocation.withConversation(
+          List.of(ChatMessage.system(request.systemPrompt()), ChatMessage.user(request.userPrompt())), List.of());
     }
     if (request.decision() != null && DecisionModels.isDecision(deployment.modelId())) {
       var question = request.decision();

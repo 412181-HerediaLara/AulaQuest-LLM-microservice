@@ -126,4 +126,22 @@ class LangChain4jModelAdapterConversationTest {
     assertThat(result.completion().cachedTokens()).isNull();
     assertThat(CachedTokensScope.take()).isNull();
   }
+
+  @Test
+  void aLegacySystemPlusUserRequestNowTravelsAsSystemAndUserWithTheSamePrompt() {
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
+        .thenReturn(new ProviderReply("hi", 5, 7, "fp"));
+    var request = new ModelInvocationRequest(ModelFunction.TUTOR, "rules", "question", Duration.ofSeconds(5));
+
+    adapter.invoke(new ResolvedModelInvocation(request,
+        new ModelDeploymentSummary(deploymentId, "anthropic", "claude", "1", "ENABLED")));
+
+    ArgumentCaptor<ProviderInvocation> sent = ArgumentCaptor.forClass(ProviderInvocation.class);
+    verify(gateway).invoke(eq(deploymentId), any(Credential.class), sent.capture());
+    assertThat(sent.getValue().prompt()).isEqualTo("rules\n\nquestion");
+    assertThat(sent.getValue().messages()).extracting(ChatMessage::role)
+        .containsExactly(ChatMessage.Role.SYSTEM, ChatMessage.Role.USER);
+    assertThat(sent.getValue().systemText()).isEqualTo("rules");
+    assertThat(sent.getValue().messages().get(1).text()).isEqualTo("question");
+  }
 }
