@@ -158,6 +158,25 @@ la selección anterior de éxitos/costos registrados y la ventana desde medianoc
 Una fila sin evidencia de key no se reclasifica como personal. Estos contadores
 operativos no son el ledger financiero ni una garantía distribuida de gasto exacto.
 
+## Aislamiento por organización (PR 3, 2026-11)
+
+Cada magnitud de este documento pertenece a **una organización**: la bolsa del curso, los fondos
+declarados, las credenciales y el costo físico. Reglas que reemplazan cualquier lectura de
+"global" o "de la plataforma" en las secciones anteriores:
+
+- Una key `GLOBAL` es de la organización que la creó. Los fondos que se declaran sobre ella y su
+  consumo solo los ve y los usa esa organización.
+- No hay fallback a una key de otra organización ni a una de plataforma. Una organización sin
+  keys no tiene IA, salvo las keys de curso y las personales.
+- La key personal sigue al docente entre organizaciones y la paga el docente; la fila de consumo
+  queda con la organización del curso donde se usó.
+- El historial de consumo no se reescribe: una fila registrada sin organización queda como se
+  registró y no se informa a ninguna organización.
+- Las filas nuevas llevan siempre organización (restricción `*_organization_required`, creada
+  `NOT VALID`: no revisa el historial). Quedan fuera el catálogo y las tablas de consumo,
+  auditoría y eventos que pueden registrarse sin organización.
+- `ai_model_price` y `model_adapters` siguen siendo globales: no son dato de nadie.
+
 ## Activación, calidad y límites
 
 | Modo individual | Efecto |
