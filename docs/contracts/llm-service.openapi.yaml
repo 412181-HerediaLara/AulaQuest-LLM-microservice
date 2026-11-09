@@ -1667,7 +1667,7 @@ paths:
       description: 'Funds are kept per key. Since 4.19.0 consumption is the cost of the tokens of the calls of the key (ai_call_log.credential_id) since its last correction, and course keys are listed too; personal keys are not. Each item also carries period_spent_usd, what the key spent between from and to (the current month by default), priced the same way; the balance does not depend on the period. ADMIN only.'
       operationId: listAiCredentialFunds
       security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}]
+      parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}, {name: page, in: query, description: 'Página solicitada desde cero; su presencia activa la respuesta paginada.', schema: {type: integer, minimum: 0, default: 0}}, {name: size, in: query, description: 'Filas por página, entre 1 y 100.', schema: {type: integer, minimum: 1, maximum: 100, default: 10}}, {name: q, in: query, description: 'Búsqueda por nombre de key, proveedor o protocolo; vacío muestra todas.', schema: {type: string, maxLength: 200}}, {name: sort, in: query, description: 'Columna y dirección, ej. remaining-desc.', schema: {type: string, default: 'key-asc'}}]
       responses: {'200': {description: One item per global and course key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialSpendPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials/{credential_id}/funds:
     put:
@@ -8245,7 +8245,7 @@ components:
     CredentialSpendPage:
       type: object
       required: [period, items]
-      properties: {period: {$ref: '#/components/schemas/ConsumptionPeriod'}, items: {type: array, items: {$ref: '#/components/schemas/CredentialSpendItem'}}}
+      properties: {period: {$ref: '#/components/schemas/ConsumptionPeriod'}, items: {type: array, items: {$ref: '#/components/schemas/CredentialSpendItem'}}, page: {type: object, description: 'Metadatos de paginación, presente solo cuando se solicita paginación.', properties: {number: {type: integer, minimum: 0, description: 'Página, desde cero.'}, size: {type: integer, minimum: 1, description: 'Filas por página.'}, total_items: {type: integer, minimum: 0, description: 'Total de ítems tras filtrar.'}, total_pages: {type: integer, minimum: 0, description: 'Cantidad de páginas.'}}}}
     CredentialSpendItem:
       allOf:
         - $ref: '#/components/schemas/CredentialFundsItem'

@@ -39,6 +39,9 @@ public class AiCredentialFundsController {
   /** Permission and service scope for this operation. */
   private static final String CONSUMPTION_WRITE = "llm.consumption.write";
 
+  /** Filas por página por defecto en el listado paginado de credenciales. */
+  private static final int DEFAULT_PAGE_SIZE = 10;
+
   /**
    * Header de idempotencia de las cargas.
    */
@@ -69,15 +72,14 @@ public class AiCredentialFundsController {
     this.clock = clockParam;
   }
 
-  /** Saldo de cada key global y de curso activa y su gasto del período.
-   * @param from primer dia del gasto, ISO-8601; por defecto el inicio del mes
-   * @param to ultimo dia del gasto, ISO-8601; por defecto hoy
-   * @param includeNonAi si cuenta el consumo de cursos sin IA
-   * @param page página solicitada desde cero; su presencia activa la respuesta paginada
-   * @param size filas por página, entre 1 y 100
-   * @param query búsqueda por nombre de key, proveedor o protocolo
-   * @param sort columna y dirección, por ejemplo {@code remaining-desc}
-   * @return el saldo y el gasto de cada key en el período */
+  /** @param from primer día del gasto (ISO-8601).
+   * @param to último día (ISO-8601).
+   * @param includeNonAi consumo de cursos sin IA.
+   * @param page página desde cero; activa paginación.
+   * @param size filas por página, 1 a {@value #DEFAULT_PAGE_SIZE}.
+   * @param query nombre key/proveedor.
+   * @param sort columna y dirección, ej. remaining-desc.
+   * @return saldo y gasto por key en el período */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.consumption.read",
       legacyRoles = {ADMIN_ROLE},
@@ -98,7 +100,7 @@ public class AiCredentialFundsController {
       return new CredentialsResponse(ConsumptionPeriodResponse.of(filter),
           funds.credentialsInPeriod(filter).stream().map(CredentialSpendItem::from).toList(), null);
     }
-    var result = funds.credentialsInPeriod(filter, page == null ? 0 : page, size == null ? 10 : size,
+    var result = funds.credentialsInPeriod(filter, page == null ? 0 : page, size == null ? DEFAULT_PAGE_SIZE : size,
         query == null ? "" : query, sort == null ? "key-asc" : sort);
     return new CredentialsResponse(ConsumptionPeriodResponse.of(filter),
         result.items().stream().map(CredentialSpendItem::from).toList(),

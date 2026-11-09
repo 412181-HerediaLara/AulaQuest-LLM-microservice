@@ -43,6 +43,12 @@ public class AiCredentialFundsService {
   /** Largo máximo del motivo, como en la carga por proveedor. */
   private static final int MAX_REASON_LENGTH = 500;
 
+  /** Máximo de filas por página en el listado paginado de credenciales. */
+  private static final int MAX_PAGE_SIZE = 100;
+
+  /** Máximo de caracteres de la consulta de texto libre (q). */
+  private static final int MAX_FILTER_QUERY_LENGTH = 200;
+
   /** Fondos declarados. */
   private final AiProviderFundsPort funds;
 
@@ -91,18 +97,27 @@ public class AiCredentialFundsService {
         .toList();
   }
 
-  /** Claves del admin filtradas, ordenadas y paginadas para el Backoffice. */
+  /**
+   * Claves del admin filtradas, ordenadas y paginadas (Backoffice).
+   * @param filter período del gasto.
+   * @param page página desde cero.
+   * @param size filas, 1 a {@value #MAX_PAGE_SIZE}.
+   * @param query nombre key/proveedor/protocolo.
+   * @param sort columna y dirección, ej. remaining-desc.
+   * @return página con total de ítems, clampeada si se pasa de rango.
+   */
   public CredentialPage credentialsInPeriod(ConsumptionFilter filter, int page, int size, String query,
       String sort) {
     if (page < 0) {
       throw new InvalidConsumptionParameterException("page", "page no puede ser negativa");
     }
-    if (size < 1 || size > 100) {
-      throw new InvalidConsumptionParameterException("size", "size debe estar entre 1 y 100");
+    if (size < 1 || size > MAX_PAGE_SIZE) {
+      throw new InvalidConsumptionParameterException("size", "size debe estar entre 1 y " + MAX_PAGE_SIZE);
     }
     String normalizedQuery = query == null ? "" : query.trim();
-    if (normalizedQuery.length() > 200) {
-      throw new InvalidConsumptionParameterException("q", "q admite hasta 200 caracteres");
+    if (normalizedQuery.length() > MAX_FILTER_QUERY_LENGTH) {
+      throw new InvalidConsumptionParameterException("q", "q admite hasta " + MAX_FILTER_QUERY_LENGTH
+          + " caracteres");
     }
     String normalizedSort = sort == null || sort.isBlank() ? "key-asc" : sort;
     if (!List.of("key-asc", "key-desc", "funded-asc", "funded-desc", "consumed-asc", "consumed-desc",
@@ -118,6 +133,9 @@ public class AiCredentialFundsService {
         .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
         .sorted(spendOrder(normalizedSort)).toList();
     int totalPages = (ordered.size() + size - 1) / size;
+    // Si la página pedida supera el total, se devuelve la última página válida
+    // en lugar de fallar, para que el backoffice nunca reciba una página vacía
+    // inesperada al cambiar el tamaño de página.
     int effectivePage = Math.min(page, Math.max(0, totalPages - 1));
     int start = (int) ((long) effectivePage * size);
     return new CredentialPage(ordered.subList(start, Math.min(start + size, ordered.size())), effectivePage, size,
@@ -128,7 +146,7 @@ public class AiCredentialFundsService {
     String[] parts = (sort == null || sort.isBlank() ? "key-asc" : sort).split("-", 2);
     String field = parts[0];
     boolean descending = parts.length == 2 && "desc".equalsIgnoreCase(parts[1]);
-    java.util.Comparator<KeySpend> byProvider = java.util.Comparator
+    java.util.Comparator<KeySpend> tieBreak = java.util.Comparator
         .comparing((KeySpend item) -> item.balance().providerKey(), String.CASE_INSENSITIVE_ORDER)
         .thenComparing(item -> item.balance().displayName(), String.CASE_INSENSITIVE_ORDER)
         .thenComparing(item -> item.balance().credentialId());
@@ -139,13 +157,9 @@ public class AiCredentialFundsService {
       case "periodSpent" -> java.util.Comparator.comparing(KeySpend::periodSpentUsd);
       case "lastMovement" -> java.util.Comparator.comparing(item -> item.balance().lastUpdate() == null
           ? Instant.MIN : item.balance().lastUpdate().createdAt());
-      default -> byProvider;
+      default -> tieBreak;
     };
-    if ("key".equals(field) || !List.of("funded", "consumed", "remaining", "periodSpent", "lastMovement")
-        .contains(field)) {
-      return descending ? byProvider.reversed() : byProvider;
-    }
-    return (descending ? primary.reversed() : primary).thenComparing(byProvider);
+    return (descending ? primary.reversed() : primary).thenComparing(tieBreak);
   }
 
   /** Las keys personales de un docente con lo que gastaron en el período, en
