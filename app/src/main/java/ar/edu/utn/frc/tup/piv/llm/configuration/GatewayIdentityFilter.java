@@ -153,8 +153,9 @@ public class GatewayIdentityFilter extends OncePerRequestFilter {
   }
 
   /**
-   * The platform help manuals ({@code /v1/help/manuals}) belong to the platform, not to an
-   * organization. Admin routes no longer are an exception (M6): they need an organization.
+   * The platform help manuals ({@code /v1/help/manuals}) belong to the
+   * platform, not to an organization. Admin routes are no longer an
+   * exception (M6): they need an organization.
    * @param path request URI
    * @return true when the route manages the platform help manuals
    */
