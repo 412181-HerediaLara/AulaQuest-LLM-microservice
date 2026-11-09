@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 /**
  * Motivos por los cuales una membresía de Courses no puede mutar un
  * curso. Única fuente de verdad de {@code params.reason} de la 403 de
- * autorización; su orden coincide con mutationDenial.
+ * autorización; el orden de evaluación lo fija mutationDenial.
  */
 public enum CourseMutationDenialReason {
   /** El actor no posee rol registrado en la cohorte (o la membresía es nula). */
