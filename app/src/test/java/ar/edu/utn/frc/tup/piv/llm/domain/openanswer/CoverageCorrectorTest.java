@@ -161,6 +161,116 @@ class CoverageCorrectorTest {
         .isThrownBy(() -> CoverageCorrector.correct("respuesta", ISOLATION_TERMS, null));
   }
 
+  // Registro 2026-11-08: con la negación, un término que la referencia afirma no cuenta si la
+  // respuesta lo niega, y uno que la referencia niega cuenta solo negado.
+  @Test
+  void withTheNegationATermCountsOnlyWithThePolarityOfTheReference() {
+    List<String> terms = List.of("normalizar", "elimina", "redundancia", "evita", "anomalias");
+    CoverageRules rules = CoverageRules.of(true, false,
+        "Normalizar elimina la redundancia y evita anomalías.", List.of(), terms, TermAnalyzer.SPANISH);
+
+    var negated = CoverageCorrector.correct(
+        "Normalizar no elimina la redundancia ni evita anomalías de las tablas.", terms, TOLERANCE,
+        TermAnalyzer.SPANISH, rules);
+    var affirmed = CoverageCorrector.correct(
+        "Normalizar elimina la redundancia y evita anomalías de las tablas.", terms, TOLERANCE,
+        TermAnalyzer.SPANISH, rules);
+    var withoutNegation = CoverageCorrector.correct(
+        "Normalizar no elimina la redundancia ni evita anomalías de las tablas.", terms, TOLERANCE,
+        TermAnalyzer.SPANISH, CoverageRules.NONE);
+
+    assertThat(negated.matchedTerms()).containsExactly("normalizar");
+    assertThat(negated.reason()).isEqualTo(ReviewReason.NO_COVERAGE);
+    assertThat(affirmed.reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(withoutNegation.reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+  }
+
+  @Test
+  void aTermTheReferenceNegatesCountsOnlyWhenTheAnswerNegatesItToo() {
+    List<String> terms = List.of("servidor", "guarda", "estado", "token");
+    CoverageRules rules = CoverageRules.of(true, false, "El servidor no guarda estado y usa un token.",
+        List.of(), terms, TermAnalyzer.SPANISH);
+
+    var likeTheReference = CoverageCorrector.correct("El servidor no guarda estado; usa un token.", terms,
+        TOLERANCE, TermAnalyzer.SPANISH, rules);
+    var theOpposite = CoverageCorrector.correct("El servidor guarda estado; usa un token.", terms,
+        TOLERANCE, TermAnalyzer.SPANISH, rules);
+
+    assertThat(likeTheReference.coverage()).isEqualTo(1.0);
+    assertThat(theOpposite.missingTerms()).containsExactly("guarda", "estado");
+  }
+
+  // Revisión del PR #447: respuestas que contradicen a la referencia, con el umbral de aceptación
+  // en 0,6 que usó el revisor. Ninguna sale correcta.
+  @ParameterizedTest
+  @MethodSource("contradictions")
+  void anAnswerThatContradictsTheReferenceIsNeverSuggestedCorrect(String answer) {
+    List<String> terms = List.of("sesion", "guarda", "servidor");
+    CoverageRules rules = CoverageRules.of(true, false, "La sesión se guarda en el servidor.",
+        List.of(), terms, TermAnalyzer.SPANISH);
+
+    var verdict = CoverageCorrector.correct(answer, terms, new CoverageTolerance(0.6, 0.3, 1),
+        TermAnalyzer.SPANISH, rules);
+
+    assertThat(verdict.correct()).isFalse();
+    assertThat(verdict.missingTerms()).contains("guarda", "servidor");
+  }
+
+  static Stream<String> contradictions() {
+    return Stream.of("La sesión no se guarda en el servidor", "La sesión se guarda en el servidor jamás",
+        "La sesión, no, se guarda en el servidor", "Es falso que la sesión se guarda en el servidor");
+  }
+
+  // Revisión del PR #447: la respuesta se lee con los negadores de su idioma y la referencia con los
+  // del suyo. Con idiomas distintos casi no hay raíces en común: la cobertura baja, no sube.
+  @Test
+  void anAnswerInAnotherLanguageIsReadWithItsOwnNegators() {
+    List<String> terms = List.of("sesion", "guarda", "servidor");
+    CoverageRules rules = CoverageRules.of(true, false, "La sesión se guarda en el servidor.",
+        List.of(), terms, TermAnalyzer.SPANISH);
+    TermAnalyzer english = new TermAnalyzer(TermLanguage.EN, LightStemmer.INSTANCE);
+
+    var negated = CoverageCorrector.correct("The session is not stored on the server", terms, TOLERANCE,
+        english, rules);
+    var affirmed = CoverageCorrector.correct("The session is stored on the server", terms, TOLERANCE,
+        english, rules);
+
+    assertThat(negated.correct()).isFalse();
+    assertThat(affirmed.correct()).isFalse();
+    assertThat(negated.coverage()).isLessThanOrEqualTo(affirmed.coverage());
+  }
+
+  // Revisión del PR #447: un antónimo con prefijo no es un error de tipeo del término.
+  @ParameterizedTest
+  @MethodSource("antonyms")
+  void anAntonymWithAPrefixIsNotATypo(String answer, String term) {
+    var verdict = CoverageCorrector.correct(answer, List.of(term, "servidor", "sesion"), TOLERANCE);
+
+    assertThat(verdict.missingTerms()).containsExactly(term);
+  }
+
+  static Stream<Arguments> antonyms() {
+    return Stream.of(Arguments.of("Un servidor stateless sin sesion", "stateful"),
+        Arguments.of("El token invalido del servidor y la sesion", "valido"));
+  }
+
+  // Con peso, la cobertura es la suma de los pesos encontrados sobre la de todos.
+  @Test
+  void withWeightsTheCoverageIsTheShareOfTheWeights() {
+    List<String> terms = List.of("transaccion", "aislamiento", "concurrentes");
+    CoverageRules rules = new CoverageRules(false, Negation.Polarity.NONE,
+        java.util.Map.of("transaccion", 1.0, "aislamiento", 3.0));
+
+    var verdict = CoverageCorrector.correct("El aislamiento de una transacción respecto de otras.",
+        terms, TOLERANCE, TermAnalyzer.SPANISH, rules);
+
+    assertThat(verdict.coverage()).isEqualTo(0.8);
+    assertThat(verdict.reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(rules.weightOf("concurrentes")).isEqualTo(1.0);
+    assertThatNullPointerException().isThrownBy(() -> CoverageCorrector.correct("respuesta", terms,
+        TOLERANCE, TermAnalyzer.SPANISH, null));
+  }
+
   // CA9: ninguna respuesta del camino sin IA sale sin revisión.
   @ParameterizedTest
   @MethodSource("everyKindOfAnswer")
