@@ -109,6 +109,46 @@ class LexicalCorpusReportTest {
         .isEqualTo(rules.statementTermsFirst());
     assertThat(Boolean.parseBoolean(defaultOf(section(openAnswer, "language"), "detect")))
         .isEqualTo(LexicalCorpusReport.DETECT_LANGUAGE);
+    Map<String, Object> coverage = section(openAnswer, "coverage");
+    assertThat(Boolean.parseBoolean(defaultOf(coverage, "negation"))).isEqualTo(LexicalCorpusReport.NEGATION);
+    assertThat(Boolean.parseBoolean(defaultOf(coverage, "term-weights")))
+        .isEqualTo(LexicalCorpusReport.TERM_WEIGHTS);
+  }
+
+  // La negación y el peso (registro 2026-11-08) se pueden encender por separado o juntos: en ninguna
+  // combinación una respuesta incorrecta sale correcta, en ningún set ni escenario.
+  @Test
+  void theNegationAndTheWeightsNeverApproveAnIncorrectAnswer() {
+    Map<String, Question> questions = LexicalCorpus.questions();
+    List<Case> incorrect = new ArrayList<>(LexicalCorpus.practice());
+    incorrect.addAll(LexicalCorpus.exam());
+    incorrect.removeIf(c -> c.expectedLevel() != Level.INCORRECT);
+    for (Case c : incorrect) {
+      for (Scenario scenario : Scenario.values()) {
+        for (boolean[] flags : new boolean[][] {{true, false}, {false, true}, {true, true}}) {
+          assertThat(LexicalCorpusReport.suggest(questions.get(c.question()), c.answer(), scenario,
+              LexicalCorpusReport.RULES, true, LexicalCorpusReport.STEMMER, flags[0], flags[1]))
+              .as(c.id() + " " + scenario + " negación " + flags[0] + " peso " + flags[1])
+              .isNotEqualTo(Suggested.CORRECT);
+        }
+      }
+    }
+  }
+
+  // Con la negación, la respuesta negada deja de quedar parcial y la que niega lo mismo que la respuesta
+  // modelo sigue saliendo correcta.
+  @Test
+  void aNegatedAnswerIsNotCoveredButOneThatNegatesLikeTheModelAnswerIs() {
+    Question rest = new Question("lx97-es", "practice", "muestra", Language.ES,
+        "¿Qué significa que una API REST sea sin estado?", List.of(),
+        "El servidor no guarda el estado de la sesión: cada petición trae el token.");
+
+    assertThat(LexicalCorpusReport.suggest(rest,
+        "El servidor no guarda el estado de la sesión y cada petición trae el token.", Scenario.WITH_REFERENCE))
+        .isEqualTo(Suggested.CORRECT);
+    assertThat(LexicalCorpusReport.suggest(rest,
+        "El servidor guarda el estado de la sesión y la petición no trae el token.", Scenario.WITH_REFERENCE))
+        .isEqualTo(Suggested.PARTIAL);
   }
 
   // Detectar el idioma (registro 2026-11-07) está apagado por defecto, pero se puede encender: aun así,
