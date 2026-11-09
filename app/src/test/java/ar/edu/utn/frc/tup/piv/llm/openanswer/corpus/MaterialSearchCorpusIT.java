@@ -74,7 +74,9 @@ class MaterialSearchCorpusIT {
         for (LexicalCorpus.Question question : LexicalCorpus.questions().values()) {
           String language = language(question);
           UUID cohort = cohortByLanguage.computeIfAbsent(language, key -> UUID.randomUUID());
-          UUID document = UUID.randomUUID();
+          // Id fijo por pregunta: los empates de score se resuelven por documento y así el
+          // orden, y con él la corrección, no cambia entre corridas.
+          UUID document = UUID.nameUUIDFromBytes(question.id().getBytes(StandardCharsets.UTF_8));
           questionByDocument.put(document, question.id());
           documentsByLanguage.computeIfAbsent(language, key -> new ArrayList<>()).add(document);
           seedDocument(connection, document, cohort, question.id() + ".pdf");
@@ -89,6 +91,8 @@ class MaterialSearchCorpusIT {
               postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())));
 
       List<Row> rows = new ArrayList<>();
+      Map<String, LexicalCorpus.Question> withCurrent = new LinkedHashMap<>();
+      Map<String, LexicalCorpus.Question> withAnyTerm = new LinkedHashMap<>();
       for (LexicalCorpus.Question question : LexicalCorpus.questions().values()) {
         String language = language(question);
         UUID cohort = cohortByLanguage.get(language);
@@ -99,6 +103,8 @@ class MaterialSearchCorpusIT {
             adapter.searchAnyTermTopK(cohort, documents, question.statement(), TOP_K);
         rows.add(new Row(question, outcome(current, question.id(), questionByDocument),
             outcome(anyTerm, question.id(), questionByDocument)));
+        withCurrent.put(question.id(), withMaterial(question, current));
+        withAnyTerm.put(question.id(), withMaterial(question, anyTerm));
       }
 
       // Ningún texto rompe to_tsquery: signos de su sintaxis, solo palabras vacías o nada.
@@ -111,7 +117,12 @@ class MaterialSearchCorpusIT {
           .isEmpty();
       assertThat(adapter.searchAnyTermTopK(spanish, spanishDocs, "&|!:()'\"", TOP_K)).isEmpty();
 
-      String report = report(rows);
+      Map<String, List<LexicalCorpusReport.Metrics>> correction = new LinkedHashMap<>();
+      correction.put("Material escrito (acervo)", correction(LexicalCorpus.questions()));
+      correction.put("Búsqueda actual (todas las palabras)", correction(withCurrent));
+      correction.put("Búsqueda nueva (cualquier palabra)", correction(withAnyTerm));
+
+      String report = report(rows) + correctionReport(correction);
       Path target = OpenAnswerCorpus.DIR.toAbsolutePath().getParent().getParent().getParent()
           .getParent().resolve("target");
       Files.createDirectories(target);
@@ -127,7 +138,53 @@ class MaterialSearchCorpusIT {
       assertThat(rows)
           .filteredOn(row -> "es".equals(language(row.question())))
           .allMatch(row -> row.anyTerm().found(), "en español siempre trae su fragmento");
+      // Lo que no se negocia: con el material que trae la búsqueda nueva, ninguna incorrecta sale
+      // correcta, en ningún set ni escenario.
+      assertThat(correction.get("Búsqueda nueva (cualquier palabra)"))
+          .as("incorrectas sugeridas como correctas con el material buscado\n%s", report)
+          .allSatisfy(metrics -> assertThat(metrics.overall().falseCorrect()).isEmpty());
     }
+  }
+
+  // Como RagStatementMaterialSearch: el texto de cada fragmento, sin vacíos ni repetidos y en el
+  // orden de la búsqueda (el piso léxico es 0 y todo lo que trae tiene score positivo).
+  private static LexicalCorpus.Question withMaterial(
+      LexicalCorpus.Question question, List<DocumentChunk> chunks) {
+    List<String> material = chunks.stream().map(DocumentChunk::contentText)
+        .filter(text -> text != null && !text.isBlank()).distinct().toList();
+    return new LexicalCorpus.Question(question.id(), question.set(), question.topic(),
+        question.language(), question.statement(), material, question.referenceAnswer());
+  }
+
+  private static List<LexicalCorpusReport.Metrics> correction(
+      Map<String, LexicalCorpus.Question> questions) {
+    List<LexicalCorpusReport.Metrics> metrics = new ArrayList<>();
+    for (LexicalCorpusReport.Scenario scenario : LexicalCorpusReport.Scenario.values()) {
+      metrics.add(LexicalCorpusReport.measure(questions, LexicalCorpus.practice(), "practice", scenario));
+      metrics.add(LexicalCorpusReport.measure(questions, LexicalCorpus.exam(), "exam", scenario));
+    }
+    return metrics;
+  }
+
+  private static String correctionReport(Map<String, List<LexicalCorpusReport.Metrics>> correction) {
+    StringBuilder md = new StringBuilder(1024)
+        .append("\n## Corrección con el material de cada búsqueda\n\n")
+        .append("Acuerdo / incorrectas como correctas / correctas como incorrectas / sin material.\n\n")
+        .append("| Material | Set | Con respuesta modelo | Solo material |\n|---|---|---|---|\n");
+    correction.forEach((label, metrics) -> {
+      for (String set : List.of("practice", "exam")) {
+        md.append("| ").append(label).append(" | ").append(set);
+        for (LexicalCorpusReport.Scenario scenario : LexicalCorpusReport.Scenario.values()) {
+          LexicalCorpusReport.Tally t = metrics.stream()
+              .filter(m -> m.set().equals(set) && m.scenario() == scenario)
+              .findFirst().orElseThrow().overall();
+          md.append(" | ").append(t.agreed()).append(" / ").append(t.falseCorrect().size())
+              .append(" / ").append(t.falseIncorrect().size()).append(" / ").append(t.noSupport().size());
+        }
+        md.append(" |\n");
+      }
+    });
+    return md.toString();
   }
 
   private static Outcome outcome(

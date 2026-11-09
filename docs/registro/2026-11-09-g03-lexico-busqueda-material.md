@@ -7,6 +7,10 @@ mejorar el léxico. Sigue al [paso 5](2026-11-08-g03-lexico-peso-negacion.md).
 > búsqueda léxica del material por enunciado **acepta cualquier término** y ordena por coincidencia
 > (`llm.open-answer.material.lexical-any-term`, **encendido por defecto**). La búsqueda del tutor (`searchTopK`) no
 > cambia. Sin migración, sin dependencias y sin cambio de contrato.
+>
+> **Revisado el mismo día tras la revisión del PR #456.** Se midió el efecto en la corrección, que faltaba: con el
+> material que trae la búsqueda nueva ninguna incorrecta sale correcta, y el acuerdo solo con material pasa de 0 a
+> 41 de 120 en práctica. Queda encendido. Ver [Revisión del PR #456](#revisión-del-pr-456).
 
 ## Decisión anterior
 
@@ -28,14 +32,17 @@ ninguna**.
    `PgLexicalIndexAdapter`. Une los términos del enunciado con OR (`to_tsquery('spanish', 'a | b | c')`), ordena por
    `ts_rank_cd` y devuelve `top-k`, con el mismo filtro que `searchTopK`: cohorte (`course_cohort_id`), documentos
    activos y documentos autorizados. Desempata por documento y orden del fragmento, así el mismo material da
-   siempre el mismo resultado.
+   siempre el mismo resultado. Si una implementación del puerto no la sobrescribe, el `default` exige todos los
+   términos: `RagStatementMaterialSearch` deja en debug qué búsqueda corrió y en qué implementación.
 2. **`searchTopK` no cambia**, ni su SQL ni su firma: la usan el tutor, el benchmark y la recuperación del RAG. El
    método nuevo es `default` en el puerto (delega en `searchTopK`) para que los respaldos del tutor que lo
    implementan con una lambda sigan compilando sin tocarse.
 3. **Sanitización** (`AnyTermQuery`, en `domain/rag`): solo pasan letras y dígitos decimales, en minúsculas y en NFC
    (una tilde escrita como marca aparte no parte la palabra). Comillas, `&`, `|`, `!`, `:`, paréntesis, `<->`, `*`,
    barras y cualquier otro signo separan palabras, así ningún enunciado rompe `to_tsquery`. Se descartan las letras
-   o dígitos sueltos, se quitan los repetidos y se toman hasta 32 términos. Sin términos no se consulta la base. Las
+   o dígitos sueltos (así "C", "R" o el "2" de "SQL 2" no cuentan, y "C#" o "C++" quedan en "c" y se descartan),
+   se quitan los repetidos y se toman los **primeros 32 términos distintos**, en el orden del enunciado: un término
+   del final se pierde solo si antes hay 32 distintos. Sin términos no se consulta la base. Las
    palabras vacías y las raíces las resuelve la configuración `spanish` de Postgres, igual que en el índice; si solo
    quedan palabras vacías, la consulta no trae nada (sin error).
 4. **El piso `lexical-min-score` queda en 0.** Con OR los rangos cambian, así que se midió: ningún piso entre 0,05 y
@@ -55,11 +62,15 @@ cohorte con el material de sus 6 preguntas de `lexical/questions.json` (un docum
 uno: 12 fragmentos por cohorte). Por pregunta se busca por el enunciado con top-k 3 y se cuenta si trae un fragmento
 de su pregunta, en qué posición, si sale vacía y cuántos fragmentos de otras preguntas trae (ruido). El índice es
 `spanish` también para el material en inglés y portugués. El informe completo queda en
-`app/target/open-answer-material-search.md`. Las tablas son de la primera corrida; la variación por empates está
-más abajo.
+`app/target/open-answer-material-search.md`.
 
-El acervo léxico no sirve para esta medición: trae el material escrito, no lo busca. Por eso no cambia
-`lexical/baseline.json`.
+Los ids de documento salen del id de la pregunta: los empates de score se resuelven por documento y así el orden no
+cambia entre corridas. En la primera versión eran aleatorios y dos corridas dieron 15 preguntas con el propio
+primero y 24 y 23 de ruido; con ids fijos son 13 y 25 (las tablas de abajo).
+
+La búsqueda se mide sola y además con el corrector: las preguntas del acervo con el material que trae cada búsqueda
+en lugar del escrito (ver la revisión). `lexical/baseline.json` no cambia: el acervo sigue midiendo con el material
+escrito.
 
 ### Actual (todas las palabras) vs nueva (cualquier palabra)
 
@@ -67,19 +78,19 @@ El acervo léxico no sirve para esta medición: trae el material escrito, no lo 
 |---|---|---|---|---|---|---|
 | es | práctica | 4 | 0 → **4** | 0 → 4 | 4 → 0 | 0 → 4 |
 | es | examen | 2 | 0 → **2** | 0 → 2 | 2 → 0 | 0 → 1 |
-| en | práctica | 4 | 0 → **4** | 0 → 1 | 4 → 0 | 0 → 6 |
-| en | examen | 2 | 0 → **2** | 0 → 2 | 2 → 0 | 0 → 3 |
-| pt | práctica | 4 | 0 → **4** | 0 → 4 | 4 → 0 | 0 → 7 |
+| en | práctica | 4 | 0 → **4** | 0 → 1 | 4 → 0 | 0 → 7 |
+| en | examen | 2 | 0 → **2** | 0 → 1 | 2 → 0 | 0 → 3 |
+| pt | práctica | 4 | 0 → **4** | 0 → 3 | 4 → 0 | 0 → 7 |
 | pt | examen | 2 | 0 → **2** | 0 → 2 | 2 → 0 | 0 → 3 |
-| **Total** | | **18** | **0 → 18** | **0 → 15** | **18 → 0** | **0 → 24** |
+| **Total** | | **18** | **0 → 18** | **0 → 13** | **18 → 0** | **0 → 25** |
 
 ### Piso del score normalizado (búsqueda nueva, 6 preguntas por idioma)
 
 | Piso | es: encuentra / ruido | en: encuentra / ruido | pt: encuentra / ruido |
 |---|---|---|---|
-| 0 (vigente) | 6 / 5 | 6 / 9 | 6 / 10 |
-| 0,05 a 0,2 | 6 / 5 | 6 / 9 | 6 / 10 |
-| 0,3 | **5** / 2 | 6 / 9 | 6 / 8 |
+| 0 (vigente) | 6 / 5 | 6 / 10 | 6 / 10 |
+| 0,05 a 0,2 | 6 / 5 | 6 / 10 | 6 / 10 |
+| 0,3 | **5** / 2 | 6 / 10 | 6 / 8 |
 
 ### Inglés y portugués con el índice `spanish`
 
@@ -87,13 +98,11 @@ Encuentran su material en las 6 preguntas de cada idioma, porque la consulta y e
 stemmer español: la palabra sale igual de los dos lados. Lo que empeora es el ruido y el orden:
 
 - Las palabras vacías del inglés y del portugués ("what", "the", "does", "uma", "que"…) no son vacías para
-  `spanish` y unen el enunciado con fragmentos de otras preguntas: 9 y 10 fragmentos ajenos contra 5 en español.
-- En inglés, 3 de 6 preguntas traen primero un fragmento ajeno (lx01-en, lx03-en, lx04-en); el propio queda
-  segundo. En portugués y en español, el propio queda primero en todas.
-- Casi todos esos casos son **empates** de score con el fragmento ajeno, y el empate se resuelve por id de
-  documento, que en el test es aleatorio. En una segunda corrida, el propio quedó primero en 4 de 6 en inglés, 5 de
-  6 en portugués y 6 de 6 en español (15 de 18 en las dos corridas), y el ruido total fue 23 en lugar de 24. En
-  todas las corridas encuentra el material de las 18 preguntas.
+  `spanish` y unen el enunciado con fragmentos de otras preguntas: 10 fragmentos ajenos en cada idioma contra 5
+  en español.
+- En inglés, 4 de 6 preguntas traen primero un fragmento ajeno (lx01-en, lx04-en y lx05-en con el propio segundo,
+  lx03-en tercero); en portugués, 1 de 6 (lx02-pt). Casi todos son **empates** de score con el fragmento ajeno. En
+  español el propio queda primero en las 6.
 
 El índice por idioma es el paso 7 y necesita una migración aprobada.
 
@@ -101,13 +110,52 @@ El índice por idioma es el paso 7 y necesita una migración aprobada.
 
 - **Ruido.** Con top-k 3 y solo 2 fragmentos propios por pregunta, el tercero es casi siempre ajeno si comparte
   una palabra. Ese fragmento entra al material: suma términos clave que el alumno no va a usar y baja la cobertura.
-  Es el lado seguro (puede sugerir incorrecta una correcta, no correcta una incorrecta), pero no se midió su efecto
-  en el acuerdo: hace falta un escenario del acervo que tome el material de esta búsqueda en lugar del escrito.
+  Es el lado seguro: con el material buscado, 39 correctas de práctica salen sugeridas como incorrectas (21 con el
+  material escrito) y ninguna incorrecta sale correcta. Ver la revisión.
 - Un corte relativo al mejor score (por ejemplo, quedarse con lo que llegue al 80 % del primero) sacaría parte del
   ruido en español, pero no en inglés, donde el ajeno sale primero. No se implementó: con 18 preguntas no alcanza
   para calibrarlo sin sobreajustar.
 - Costo: una consulta igual a la actual con `to_tsquery` en lugar de `plainto_tsquery`, sobre el mismo índice GIN.
   Sin dependencias.
+
+## Revisión del PR #456
+
+El revisor pidió no dejar encendida por defecto la búsqueda sin medir su efecto en la corrección: el ruido (0 → 25
+fragmentos ajenos) entra al material y podría dar un falso apoyo. Se midió con `MaterialSearchCorpusIT`: los 180
+casos del acervo, con las preguntas llevando como material lo que trae cada búsqueda en lugar del escrito, con las
+mismas reglas que producción (`LexicalCorpusReport.measure`, v4).
+
+Acuerdo / incorrectas como correctas / correctas como incorrectas / sin material:
+
+| Material | Set | Con respuesta modelo | Solo material |
+|---|---|---|---|
+| Escrito (acervo, referencia) | práctica (120) | 54 / 0 / 14 / 0 | 38 / 0 / 21 / 0 |
+| Escrito (acervo, referencia) | examen (60) | 26 / 0 / 9 / 0 | 24 / 0 / 22 / 0 |
+| Búsqueda actual (todas las palabras) | práctica | 54 / 0 / 14 / 0 | 0 / 0 / 0 / **120** |
+| Búsqueda actual (todas las palabras) | examen | 26 / 0 / 9 / 0 | 0 / 0 / 0 / **60** |
+| **Búsqueda nueva (cualquier palabra)** | práctica | 54 / 0 / 14 / 0 | **41 / 0 / 39 / 0** |
+| **Búsqueda nueva (cualquier palabra)** | examen | 26 / 0 / 9 / 0 | **19 / 0 / 19 / 0** |
+
+- **Ninguna incorrecta sale correcta** con el material buscado, en ningún set ni escenario: el primer criterio del
+  plan. El IT lo exige y falla si cambia.
+- **Con respuesta modelo no cambia nada**: el material no suma términos (paso 1).
+- **Solo material**, la búsqueda actual deja todo "sin material"; la nueva da 41 de 120 en práctica (más que las 38
+  del material escrito) y 19 de 60 en el examen (24 con el escrito). El costo son las correctas sugeridas como
+  incorrectas: 39 en práctica (21 con el escrito) y 19 en el examen (22). Antes esas respuestas no tenían ninguna
+  sugerencia; ahora tienen una más estricta de lo debido, nunca una más generosa.
+- Se decidió con práctica. El examen se miró una vez, con la decisión ya tomada, para el primer criterio.
+
+Los otros puntos de la revisión:
+
+- **Tope de 32 términos.** Se mantiene "los primeros 32 distintos" y un test lo fija. Priorizar por rareza o
+  largo necesita una medición con enunciados largos que el acervo no tiene (el más largo tiene 12 términos distintos).
+- **`default` del puerto.** Un test comprueba que `PgLexicalIndexAdapter` sobrescribe `searchAnyTermTopK`, y
+  `RagStatementMaterialSearch` deja en debug qué búsqueda corrió y en qué implementación.
+- **Términos de una letra.** Documentado en el punto 3 de "Qué se decidió".
+- **`.gitattributes`.** La regla `eol=lf` para `help/*.txt` queda en este PR: sin ella el gate no pasa en Windows
+  con `core.autocrlf=true` (13 errores en `HelpAdminManualParsingTest` y `HelpAdminManualChatTest`, también en
+  `develop`). Es un commit propio (`fix(help)`) y se puede revertir aparte.
+- **Paso 7** (índice por idioma) sigue pendiente en el plan, con migración y aprobación.
 
 ## Regla vigente
 
@@ -128,13 +176,13 @@ El índice por idioma es el paso 7 y necesita una migración aprobada.
 
 ## Evidencia de prueba
 
-- `MaterialSearchCorpusIT`: la medición de arriba; la búsqueda nueva encuentra al menos lo mismo que la actual y
-  en español siempre trae su fragmento. Contra Postgres real, un enunciado lleno de signos de `to_tsquery` no
+- `MaterialSearchCorpusIT`: la medición de arriba; la búsqueda nueva encuentra al menos lo mismo que la actual,
+  en español siempre trae su fragmento y, corrigiendo con el material que trae, ninguna incorrecta sale correcta. Contra Postgres real, un enunciado lleno de signos de `to_tsquery` no
   falla y uno con solo palabras vacías o solo signos no trae nada.
 - `AnyTermQueryTest`: orden y repetidos, todos los signos de la sintaxis de `to_tsquery`, texto vacío o solo
-  signos, tilde descompuesta, dígitos y tope de términos.
+  signos, tilde descompuesta, dígitos, tope de términos y cuáles se quedan pasado el tope.
 - `PgLexicalIndexAdapterTest`: sin cohorte, documentos, términos o top-k no consulta; la consulta usa `to_tsquery`
-  con los términos saneados y el filtro por cohorte y documento activo.
+  con los términos saneados y el filtro por cohorte y documento activo; el adaptador sobrescribe el `default`.
 - `RagStatementMaterialSearchTest`: por defecto usa la búsqueda nueva y nunca `searchTopK`; apagado, al revés;
   encendido, el piso léxico se sigue aplicando.
 - `OpenAnswerMaterialPropertiesTest`: el interruptor, encendido sin valor.
