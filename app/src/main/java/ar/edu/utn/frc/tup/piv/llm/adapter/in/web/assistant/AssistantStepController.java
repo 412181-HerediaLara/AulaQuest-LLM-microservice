@@ -1,5 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.assistant;
 
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
+
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.TutorInteractionController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
@@ -35,6 +39,8 @@ public class AssistantStepController {
   static final String STEP_ID = "step_id";
   /** Scope of the caller. */
   static final String SCOPE = "llm.assistant.step";
+  /** Catalog permission of the route (the service reaches it by scope). */
+  private static final String PERMISSION = "llm.conversation.write";
   /** Time the event stream may stay open, in milliseconds. */
   private static final long EMITTER_TIMEOUT_MS = 330_000L;
   /** Characters sent in one {@code text_delta}. */
@@ -61,6 +67,10 @@ public class AssistantStepController {
    * @param idempotencyKey id of the step, made by the client
    * @param acceptLanguage language of fixed notices
    * @return the answer of the step */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = PERMISSION,
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SCOPE})
   @PreAuthorize("hasRole('MS') and hasAuthority('" + SCOPE + "')")
   @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
   public AssistantStepDtos.StepResponse step(@RequestBody AssistantStepDtos.StepRequest body,
@@ -78,6 +88,10 @@ public class AssistantStepController {
    * @param idempotencyKey id of the step
    * @param acceptLanguage language of fixed notices
    * @return the event stream */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = PERMISSION,
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SCOPE})
   @PreAuthorize("hasRole('MS') and hasAuthority('" + SCOPE + "')")
   @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
   public SseEmitter stream(@RequestBody AssistantStepDtos.StepRequest body,
@@ -106,6 +120,10 @@ public class AssistantStepController {
 
   /** @param stepId id of the step to cancel
    * @return 204 when a running step was signalled, 404 otherwise */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = PERMISSION,
+      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
+      serviceScopes = {SCOPE})
   @PreAuthorize("hasRole('MS') and hasAuthority('" + SCOPE + "')")
   @DeleteMapping("/{step_id}")
   public ResponseEntity<Void> cancel(@PathVariable(STEP_ID) String stepId) {

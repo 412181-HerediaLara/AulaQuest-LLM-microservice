@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.58.0
+  version: 4.59.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.59.0 (aditivo)
+
+    Asistente por niveles: `POST /assistant/steps` y `DELETE /assistant/steps/{step_id}` (solo servicio a servicio, scope `llm.assistant.step`) y los campos opcionales `assistance` y `hint_step` en `TutorInteractionInput`. Sin cambios en lo existente; ausentes equivalen al comportamiento anterior.
 
     ## Cambios de la 4.58.0 (aditivo)
 
@@ -2375,6 +2379,35 @@ paths:
         '422': { description: Cuerpo inválido (campo obligatorio ausente, risk_level fuera de high/medium/low, document_ids vacío, con null, más de 100 o sin identificadores válidos) o Idempotency-Key reusada con otro payload, content: { application/problem+json: { schema: { type: object } } } }
         '429': { description: 'Cuota diaria (con Retry-After), tope por desafío o presupuesto individual insuficiente (ai_balance_exhausted, sin Retry-After)', content: { application/problem+json: { schema: { type: object } } } }
         '503': { description: 'En ENFORCE, ai_pricing_unavailable o dependency_unavailable; sin despacho inseguro', content: {application/problem+json: {schema: {type: object}}}}
+  /assistant/steps:
+    post:
+      summary: One step of the levelled assistant (practical-challenge-service only)
+      description: |
+        Servicio a servicio (rol `MS`, scope `llm.assistant.step`). Con `Accept: text/event-stream` el mismo pedido
+        entrega los eventos `step`, `text_delta`, `tool_call`, `usage` y `end`. Detalle en `docs/contracts/assistant-steps.md`.
+      operationId: createAssistantStep
+      security: [{gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AssistantStepRequest'}}}}
+      responses:
+        '200': { description: Respuesta del paso, content: { application/json: { schema: { $ref: '#/components/schemas/AssistantStepResponse' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Problem' }
+  /assistant/steps/{step_id}:
+    delete:
+      summary: Cancel a running assistant step
+      description: Cancela un paso en curso en esta réplica. 204 si había un paso en curso de la organización; 404 si no.
+      operationId: cancelAssistantStep
+      security: [{gatewayService: []}]
+      parameters:
+        - { name: step_id, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Paso cancelado }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
   /attempts/{attemptId}/evaluation:
     get:
       summary: Nota explicada del intento, para su alumno (US #4423)
@@ -8528,6 +8561,70 @@ components:
       type: object
       required: [message]
       properties: {message: {type: string, minLength: 1}}
+    AssistantStepRequest:
+      type: object
+      required: [assistance, messages, attempt_context]
+      properties:
+        assistance: {type: string, enum: [SOCRATIC_TUTOR, ASSISTED, AGENT]}
+        messages: {type: array, items: {$ref: '#/components/schemas/AssistantMessage'}}
+        tools: {type: array, items: {$ref: '#/components/schemas/AssistantTool'}}
+        expected_solution: {type: string, writeOnly: true, description: Solo para detectar fugas; nunca se envía al proveedor ni se persiste.}
+        attempt_context: {$ref: '#/components/schemas/AssistantAttemptContext'}
+    AssistantMessage:
+      type: object
+      required: [role]
+      properties:
+        role: {type: string, enum: [system, user, assistant, tool]}
+        content: {type: string}
+        tool_calls: {type: array, items: {$ref: '#/components/schemas/AssistantToolCall'}}
+        tool_call_id: {type: string}
+        error: {type: boolean}
+    AssistantTool:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string}
+        description: {type: string}
+        parameters: {type: object}
+    AssistantToolCall:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        arguments: {type: string}
+    AssistantAttemptContext:
+      type: object
+      properties:
+        attempt_id: {type: string, format: uuid}
+        student_id: {type: string, format: uuid}
+        course_id: {type: string, format: uuid}
+        attempt_mode: {type: string}
+        language: {type: string}
+    AssistantCodeFragment:
+      type: object
+      properties:
+        language: {type: string}
+        lines: {type: integer}
+        fingerprint: {type: string}
+        normalized_fingerprint: {type: string}
+    AssistantUsage:
+      type: object
+      properties:
+        prompt_tokens: {type: integer}
+        completion_tokens: {type: integer}
+        latency_ms: {type: integer, format: int64}
+        provider: {type: string}
+        model: {type: string}
+    AssistantStepResponse:
+      type: object
+      properties:
+        step_id: {type: string}
+        content: {type: string}
+        code_fragments: {type: array, items: {$ref: '#/components/schemas/AssistantCodeFragment'}}
+        tool_calls: {type: array, items: {$ref: '#/components/schemas/AssistantToolCall'}}
+        intent_label: {type: string}
+        finish_reason: {type: string, enum: [stop, length, tool_calls, content_filter, cancelled]}
+        usage: {$ref: '#/components/schemas/AssistantUsage'}
     TutorInteractionInput:
       type: object
       required: [attempt_id, challenge_id, course_cohort_id, learner_id, message, risk_level]
@@ -8538,6 +8635,8 @@ components:
         learner_id: {type: string, format: uuid}
         message: {type: string, minLength: 1}
         risk_level: {type: string, enum: [high, medium, low]}
+        assistance: {type: string, enum: [SOCRATIC_TUTOR, ASSISTED, AGENT], description: 'Opcional. Nivel de asistencia; ausente o null equivale a SOCRATIC_TUTOR.'}
+        hint_step: {type: integer, minimum: 1, maximum: 4, description: 'Opcional. Escalón de la escalera de pistas (1 idea, 2 estrategia, 3 pseudocódigo, 4 esqueleto con huecos); ausente equivale a 1.'}
         conversacion_id: {type: string, format: uuid, description: Opcional. Agrupa turnos de una misma conversación; si se omite el servicio crea una y la devuelve en la respuesta.}
         expected_solution: {type: string, writeOnly: true, description: Opcional. Only practice-service may send this field over M2M. Se usa solo en memoria para el guardarraíl anti-fuga; nunca se persiste, audita ni devuelve.}
         course_section_id: {type: string, format: uuid, description: "Opcional (desde la 4.27.0). Sección de Cursos donde está el desafío (unidad o sub-unidad). Con ella, el tutor usa el material de esa unidad y de las anteriores, más el material sin unidad; sin ella, o si la sección es desconocida o si Cursos falla, todo el material del curso. Un valor que no es uuid responde 400."}
