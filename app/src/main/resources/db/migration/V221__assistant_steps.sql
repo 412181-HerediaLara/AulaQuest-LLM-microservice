@@ -35,9 +35,9 @@ CREATE TABLE llm.assistant_step (
   status           VARCHAR(16) NOT NULL CHECK (status IN ('RUNNING', 'COMPLETED', 'CANCELLED', 'FAILED')),
   intent_label     VARCHAR(24),
   finish_reason    VARCHAR(16),
-  request_hash     CHAR(64)    NOT NULL,
+  request_hash     VARCHAR(80) NOT NULL,
   request_bytes    INTEGER     NOT NULL CHECK (request_bytes >= 0),
-  response_hash    CHAR(64),
+  response_hash    VARCHAR(80),
   response_bytes   INTEGER CHECK (response_bytes >= 0),
   code_blocks      INTEGER     NOT NULL DEFAULT 0 CHECK (code_blocks >= 0),
   prompt_tokens    INTEGER CHECK (prompt_tokens >= 0),
@@ -58,7 +58,7 @@ CREATE TABLE llm.assistant_tool_call (
   step_id         UUID        NOT NULL REFERENCES llm.assistant_step(id) ON DELETE CASCADE,
   call_id         VARCHAR(128) NOT NULL,
   tool_name       VARCHAR(128) NOT NULL,
-  arguments_hash  CHAR(64)    NOT NULL,
+  arguments_hash  VARCHAR(80) NOT NULL,
   arguments_bytes INTEGER     NOT NULL CHECK (arguments_bytes >= 0),
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
