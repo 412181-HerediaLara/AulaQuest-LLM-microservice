@@ -54,7 +54,8 @@ public final class ActivePolicyReloader {
       if (!Long.valueOf(version.version()).equals(loaded.get(entry.getKey()))) {
         target.replace(entry.getKey(), version.toClassifier());
         loaded.put(entry.getKey(), version.version());
-        LOG.info("Política de moderación activa de una organización: versión {}", version.version());
+        LOG.info("Política de moderación activa de la organización {}: versión {}", entry.getKey(),
+            version.version());
         changed = true;
       }
     }

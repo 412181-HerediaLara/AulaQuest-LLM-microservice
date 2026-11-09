@@ -154,7 +154,8 @@ class AdminRouteOrganizationCoverageTest {
 
   private static Class<?> classOf(String className) {
     try {
-      return Class.forName(className);
+      // Sin inicializar: los *IT levantan Postgres en un bloque estático y esto es un test unitario.
+      return Class.forName(className, false, AdminRouteOrganizationCoverageTest.class.getClassLoader());
     } catch (ClassNotFoundException e) {
       throw new IllegalStateException(e);
     }
