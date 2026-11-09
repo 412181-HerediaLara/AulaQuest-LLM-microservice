@@ -41,13 +41,12 @@ public class TutorSectionAvailability {
     this.enabled = enabledParam;
   }
 
-  // Quita los documentos de secciones cerradas; apagado, no restringe.
   /** @param course cohorte
    * @param section sección opcional del desafío
    * @param learner alumno del turno
    * @param actor identidad del llamador
    * @param selected documentos elegidos, o {@code null} para todos
-   * @return documentos permitidos; {@code null} no restringe */
+   * @return permitidos; {@code null} no restringe (apagado) */
   public Set<UUID> withoutClosedSections(
       UUID course, UUID section, UUID learner, CallerIdentity actor, Set<UUID> selected) {
     if (!enabled || studentScope == null) {
