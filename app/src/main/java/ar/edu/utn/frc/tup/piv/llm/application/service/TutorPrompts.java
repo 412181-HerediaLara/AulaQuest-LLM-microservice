@@ -14,6 +14,8 @@ final class TutorPrompts {
   /** Extensión de los archivos de prompt. */
   private static final String EXTENSION = ".txt";
 
+  /** Selector of the system prompt per assistance level. */
+  private final AssistancePromptCatalog catalog = new AssistancePromptCatalog();
   /** Plantillas del turno sin material. */
   private final TutorPromptTemplate base;
   /** Plantillas del turno con material del curso. */
@@ -52,12 +54,31 @@ final class TutorPrompts {
       List<Message> history,
       List<String> fragments,
       String language) {
+    return render(challengeId, studentMessage, history, fragments, language, null);
+  }
+
+  /** @param challengeId se conserva por compatibilidad; ya no se imprime
+   * @param studentMessage mensaje del alumno
+   * @param history turnos recientes de la conversación
+   * @param fragments material del curso; vacío si el turno va sin material
+   * @param language código de idioma de la plataforma ("es" o "en")
+   * @param hintStep hint ladder rung requested, {@code null} meaning 1 (today's prompt)
+   * @return los dos prompts del turno y la versión que se registra */
+  Rendered render(
+      Object challengeId,
+      String studentMessage,
+      List<Message> history,
+      List<String> fragments,
+      String language,
+      Integer hintStep) {
     boolean hasMaterial = !fragments.isEmpty();
     TutorPromptTemplate template = hasMaterial ? withMaterial : base;
-    return new Rendered(
-        template.buildSystemPrompt(),
-        template.buildUserPrompt(challengeId, studentMessage, history, fragments, language),
+    var system = catalog.tutor(hintStep, template.buildSystemPrompt(),
         hasMaterial ? MATERIAL_VERSION : BASE_VERSION);
+    return new Rendered(
+        system.system(),
+        template.buildUserPrompt(challengeId, studentMessage, history, fragments, language),
+        system.version());
   }
 
   /** @param system prompt de sistema
