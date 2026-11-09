@@ -25,7 +25,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCo
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
@@ -305,7 +307,8 @@ public class ModelInvocationService {
       List<String> expectedScoreKeys,
       Integer outputCapOverride,
       DecisionQuestion decision,
-      boolean systemKeyOnly) {
+      boolean systemKeyOnly,
+      AssistantConversation conversation) {
     /** Instancia vacía por defecto. */
     static final InvocationExtras NONE = new InvocationExtras(null, null, null);
 
@@ -314,7 +317,17 @@ public class ModelInvocationService {
      * @param capParam tope de tokens de salida, o {@code null}
      * @param decisionParam pregunta de decisión tipada, o {@code null} */
     InvocationExtras(List<String> keysParam, Integer capParam, DecisionQuestion decisionParam) {
-      this(keysParam, capParam, decisionParam, false);
+      this(keysParam, capParam, decisionParam, false, null);
+    }
+
+    /** Extras for a request that keeps the key-routing flag.
+     * @param keysParam claves de rúbrica esperadas, o {@code null}
+     * @param capParam tope de tokens de salida, o {@code null}
+     * @param decisionParam pregunta de decisión tipada, o {@code null}
+     * @param systemKeyOnlyParam si va siempre con la key del sistema */
+    InvocationExtras(List<String> keysParam, Integer capParam, DecisionQuestion decisionParam,
+        boolean systemKeyOnlyParam) {
+      this(keysParam, capParam, decisionParam, systemKeyOnlyParam, null);
     }
   }
 
@@ -367,6 +380,22 @@ public class ModelInvocationService {
         new InvocationExtras(null, outputCapOverride, null), actor);
   }
 
+  /** One step of the assistant: the TUTOR chain, breakers, fallback and ledger, with the conversation sent
+   * by native roles and the tools the caller allows.
+   * @param conversation messages with roles (system first) and tools
+   * @param timeout deadline of the step
+   * @param outputCapOverride cap of output tokens, or {@code null}
+   * @param actor authenticated caller
+   * @return the answer; its {@code toolCalls()} are not empty when the model asked for tools */
+  public ModelInvocationResult invokeAssistant(
+      AssistantConversation conversation, Duration timeout, Integer outputCapOverride, CallerIdentity actor) {
+    String system = conversation.messages().stream()
+        .filter(message -> message.role() == ChatMessage.Role.SYSTEM)
+        .map(ChatMessage::text).collect(java.util.stream.Collectors.joining("\n\n"));
+    return invokeInternal(ModelFunction.TUTOR, system, conversation.lastUserText(), timeout,
+        new InvocationExtras(null, outputCapOverride, null, true, conversation), actor);
+  }
+
   private ModelInvocationResult invokeInternal(
       ModelFunction function,
       String systemPrompt,
@@ -408,7 +437,7 @@ public class ModelInvocationService {
     }
     if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
       return invokeTutor(new TutorRequest(systemPrompt, userPrompt, timeout, extras.expectedScoreKeys(),
-          extras.outputCapOverride()), extras.systemKeyOnly(), actor);
+          extras.outputCapOverride(), extras.conversation()), extras.systemKeyOnly(), actor);
     }
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
@@ -428,7 +457,7 @@ public class ModelInvocationService {
     var request =
         new ModelInvocationRequest(
             function, systemPrompt, userPrompt, timeout, deployment.modelId())
-            .withDecision(extras.decision());
+            .withDecision(extras.decision()).withConversation(extras.conversation());
     var invocation = new ResolvedModelInvocation(request, deployment, null, null,
         extras.outputCapOverride());
     int estimatedIn =
@@ -446,7 +475,8 @@ public class ModelInvocationService {
     Function<Duration, ModelInvocationResult> timedCall = operation == null ? null
         : effectiveTimeout -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
             new ModelInvocationRequest(function, systemPrompt, userPrompt,
-                effectiveTimeout, deployment.modelId(), false).withDecision(extras.decision()),
+                effectiveTimeout, deployment.modelId(), false).withDecision(extras.decision())
+                .withConversation(extras.conversation()),
             deployment, operation, null,
             extras.outputCapOverride())), callSchema);
     var spec = new GatewayExecutor.Spec<>(
@@ -760,7 +790,8 @@ public class ModelInvocationService {
         + GatewayUsageLog.estimateTokens(request.userPrompt());
     Function<Duration, ModelInvocationResult> timedCall = effectiveTimeout -> normalized(ModelFunction.TUTOR,
         adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR,
-            request.systemPrompt(), request.userPrompt(), effectiveTimeout, deployment.modelId(), false),
+            request.systemPrompt(), request.userPrompt(), effectiveTimeout, deployment.modelId(), false)
+                .withConversation(request.conversation()),
             deployment, operation, null, request.outputCapOverride())), schema);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId(),
@@ -769,12 +800,13 @@ public class ModelInvocationService {
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(ModelFunction.TUTOR, adapter.invoke(new ResolvedModelInvocation(
                     new ModelInvocationRequest(ModelFunction.TUTOR, request.systemPrompt(),
-                        request.userPrompt(), request.timeout(), deployment.modelId()), deployment,
+                        request.userPrompt(), request.timeout(), deployment.modelId())
+                        .withConversation(request.conversation()), deployment,
                     null, null, request.outputCapOverride())), schema),
                 result -> new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
                     result.outputTokens() != null ? result.outputTokens()
                         : GatewayUsageLog.estimateTokens(result.text())},
-                result -> schema.validate(ModelFunction.TUTOR, result.text())), timedCall),
+                result -> validateTutorResult(schema, result)), timedCall),
         new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
             + request.timeout().toMillis() + "ms", "Fallo al invocar el modelo de tutor",
             ModelTimeoutException::new, false),
@@ -789,7 +821,25 @@ public class ModelInvocationService {
    * @param outputCapOverride tope de salida propio, o {@code null} */
   private record TutorRequest(
       String systemPrompt, String userPrompt, Duration timeout,
-      List<String> expectedScoreKeys, Integer outputCapOverride) { }
+      List<String> expectedScoreKeys, Integer outputCapOverride, AssistantConversation conversation) {
+    /** Request of the socratic tutor and the probes: one flattened prompt.
+     * @param systemParam instrucciones del sistema
+     * @param userParam contenido del usuario
+     * @param timeoutParam plazo de la invocación
+     * @param keysParam claves de la rúbrica, o {@code null}
+     * @param capParam tope de salida propio, o {@code null} */
+    TutorRequest(String systemParam, String userParam, Duration timeoutParam, List<String> keysParam,
+        Integer capParam) {
+      this(systemParam, userParam, timeoutParam, keysParam, capParam, null);
+    }
+  }
+
+  // A step that only asks for tools has no text: it is valid when it carries tool calls.
+  private static void validateTutorResult(ModelResponseSchema schema, ModelInvocationResult result) {
+    if (result.toolCalls().isEmpty()) {
+      schema.validate(ModelFunction.TUTOR, result.text());
+    }
+  }
 
   private ModelUnavailableException configurationFailure(ModelFunction function, String message) {
     if (function == ModelFunction.TUTOR) {

@@ -14,19 +14,28 @@ public record ModelInvocationRequest(
     Duration timeout,
     String modelId,
     boolean providerRetriesAllowed,
-    DecisionQuestion decision) {
+    DecisionQuestion decision,
+    AssistantConversation conversation) {
+
+  /** Compatible 7-argument constructor: {@code conversation = null}. */
+  public ModelInvocationRequest(ModelFunction functionParam, String systemPromptParam, String userPromptParam,
+      Duration timeoutParam, String modelIdParam, boolean providerRetriesAllowedParam,
+      DecisionQuestion decisionParam) {
+    this(functionParam, systemPromptParam, userPromptParam, timeoutParam, modelIdParam,
+        providerRetriesAllowedParam, decisionParam, null);
+  }
 
   /** Constructor compatible de 6 argumentos: {@code decision = null}. */
   public ModelInvocationRequest(ModelFunction functionParam, String systemPromptParam, String userPromptParam,
       Duration timeoutParam, String modelIdParam, boolean providerRetriesAllowedParam) {
     this(functionParam, systemPromptParam, userPromptParam, timeoutParam, modelIdParam,
-        providerRetriesAllowedParam, null);
+        providerRetriesAllowedParam, null, null);
   }
 
   /** Constructor compatible: los perfiles existentes conservan retries del provider. */
   public ModelInvocationRequest(ModelFunction functionParam, String systemPromptParam, String userPromptParam,
       Duration timeoutParam, String modelIdParam) {
-    this(functionParam, systemPromptParam, userPromptParam, timeoutParam, modelIdParam, true, null);
+    this(functionParam, systemPromptParam, userPromptParam, timeoutParam, modelIdParam, true, null, null);
   }
 
   /** Construye el pedido usando el modelo por defecto del adaptador (sin {@code
@@ -37,7 +46,7 @@ public record ModelInvocationRequest(
    * @param timeoutParam tiempo máximo de espera de la invocación */
   public ModelInvocationRequest(
       ModelFunction functionParam, String systemPromptParam, String userPromptParam, Duration timeoutParam) {
-    this(functionParam, systemPromptParam, userPromptParam, timeoutParam, null, true, null);
+    this(functionParam, systemPromptParam, userPromptParam, timeoutParam, null, true, null, null);
   }
 
   /** Valida que la función, el prompt de usuario y el timeout sean
@@ -59,6 +68,14 @@ public record ModelInvocationRequest(
    * @return copia de {@code ModelInvocationRequest} con la pregunta */
   public ModelInvocationRequest withDecision(DecisionQuestion decisionParam) {
     return new ModelInvocationRequest(function, systemPrompt, userPrompt, timeout,
-        modelId, providerRetriesAllowed, decisionParam);
+        modelId, providerRetriesAllowed, decisionParam, conversation);
+  }
+
+  /** Crea una copia de este pedido que viaja con roles nativos.
+   * @param conversationParam mensajes con rol y tools, o {@code null} para un solo prompt
+   * @return copia de {@code ModelInvocationRequest} con la conversación */
+  public ModelInvocationRequest withConversation(AssistantConversation conversationParam) {
+    return new ModelInvocationRequest(function, systemPrompt, userPrompt, timeout,
+        modelId, providerRetriesAllowed, decision, conversationParam);
   }
 }

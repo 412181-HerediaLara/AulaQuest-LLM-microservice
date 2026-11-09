@@ -142,6 +142,10 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
         request.function() == ModelFunction.MODERATOR ? "low" : null);
     ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
         remaining, request.providerRetriesAllowed());
+    if (request.conversation() != null) {
+      providerInvocation = providerInvocation.withConversation(
+          request.conversation().messages(), request.conversation().tools());
+    }
     if (request.decision() != null && DecisionModels.isDecision(deployment.modelId())) {
       var question = request.decision();
       providerInvocation = providerInvocation.withDecision(new DecisionRequest(
@@ -154,14 +158,14 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId(),
         reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens())
         .withCompletion(new ModelInvocationResult.Completion(
-            finish(reply.finishReason()), reply.reportedUsage().reasoningTokens()));
+            finish(reply.finishReason()), reply.reportedUsage().reasoningTokens(), reply.toolCalls()));
   }
 
   /** @param reason motivo normalizado por el proveedor
    * @return el motivo de dominio, o {@code null} si no se conoce */
   private static ModelRun.FinishReason finish(ProviderReply.FinishReason reason) {
     return switch (reason) {
-      case STOP -> ModelRun.FinishReason.STOP;
+      case STOP, TOOL_USE -> ModelRun.FinishReason.STOP;
       case LENGTH -> ModelRun.FinishReason.LENGTH;
       case BLOCKED -> ModelRun.FinishReason.CONTENT_FILTER;
       case UNKNOWN -> null;

@@ -1,0 +1,188 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.assistant;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/** Wire shapes of {@code /assistant/steps}. Every key is snake_case. */
+final class AssistantStepDtos {
+  private AssistantStepDtos() { }
+
+  /** Request body.
+   * @param assistance SOCRATIC_TUTOR, ASSISTED or AGENT
+   * @param messages conversation with roles
+   * @param tools tools already filtered by the caller
+   * @param expectedSolution reference solution for leak detection only
+   * @param attemptContext attempt data */
+  record StepRequest(
+      @JsonProperty("assistance") String assistance,
+      @JsonProperty("messages") List<Message> messages,
+      @JsonProperty("tools") List<Tool> tools,
+      @JsonProperty("expected_solution") String expectedSolution,
+      @JsonProperty("attempt_context") Context attemptContext) {
+
+    /** Converts the body to the service command, failing closed on unknown values.
+     * @param key Idempotency-Key header
+     * @param language response language of fixed notices
+     * @return the command */
+    AssistantStepService.Command toCommand(UUID key, String language) {
+      Assistance level = Assistance.parse(assistance).orElseThrow(() -> CatalogCodes.unprocessable(
+          "assistance debe ser SOCRATIC_TUTOR, ASSISTED o AGENT", "assistance", CatalogCodes.VALIDATION_INVALID_VALUE,
+          Map.of("allowed", List.of(Assistance.values()).stream().map(Enum::name).toList())));
+      List<ChatMessage> converted = new ArrayList<>();
+      for (Message message : messages == null ? List.<Message>of() : messages) {
+        converted.add(message.toChat());
+      }
+      List<ToolDefinition> declared = new ArrayList<>();
+      for (Tool tool : tools == null ? List.<Tool>of() : tools) {
+        declared.add(new ToolDefinition(tool.name(), tool.description(),
+            tool.parameters() == null ? null : tool.parameters().toString()));
+      }
+      var context = attemptContext == null ? new Context(null, null, null, null, null) : attemptContext;
+      return new AssistantStepService.Command(key, level, converted, declared, expectedSolution,
+          new AssistantStepService.AttemptContext(context.attemptId(), context.studentId(), context.courseId(),
+              context.attemptMode(), context.language()), language);
+    }
+
+    @Override
+    public String toString() {
+      return "StepRequest[assistance=" + assistance + ", expectedSolution="
+          + (expectedSolution == null ? "null" : "[REDACTED]") + "]";
+    }
+  }
+
+  /** One message.
+   * @param role system, user, assistant or tool
+   * @param content text
+   * @param toolCalls tool calls of an assistant message
+   * @param toolCallId call a tool message answers
+   * @param error whether the tool result is an error */
+  record Message(
+      @JsonProperty("role") String role,
+      @JsonProperty("content") String content,
+      @JsonProperty("tool_calls") List<Call> toolCalls,
+      @JsonProperty("tool_call_id") String toolCallId,
+      @JsonProperty("error") Boolean error) {
+
+    ChatMessage toChat() {
+      String normalized = role == null ? "" : role.toLowerCase(Locale.ROOT);
+      String text = content == null ? "" : content;
+      return switch (normalized) {
+        case "system" -> ChatMessage.system(text);
+        case "user" -> ChatMessage.user(text);
+        case "assistant" -> toolCalls == null || toolCalls.isEmpty()
+            ? ChatMessage.assistant(text)
+            : ChatMessage.assistantToolUse(text, toolCalls.stream().map(Call::toSpi).toList());
+        case "tool" -> ChatMessage.toolResult(toolCallId, text, Boolean.TRUE.equals(error));
+        default -> throw CatalogCodes.unprocessable("role debe ser system, user, assistant o tool", "messages.role",
+            CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", List.of("system", "user", "assistant", "tool")));
+      };
+    }
+  }
+
+  /** A tool call inside a message or an answer.
+   * @param id call id
+   * @param name tool name
+   * @param arguments arguments as a JSON string */
+  record Call(
+      @JsonProperty("id") String id,
+      @JsonProperty("name") String name,
+      @JsonProperty("arguments") String arguments) {
+    ToolCall toSpi() {
+      return new ToolCall(id, name, arguments);
+    }
+
+    static Call of(ToolCall call) {
+      return new Call(call.id(), call.name(), call.argumentsJson());
+    }
+  }
+
+  /** A tool the model may ask for.
+   * @param name tool name
+   * @param description what it does
+   * @param parameters JSON Schema of the arguments */
+  record Tool(
+      @JsonProperty("name") String name,
+      @JsonProperty("description") String description,
+      @JsonProperty("parameters") JsonNode parameters) { }
+
+  /** Attempt context.
+   * @param attemptId attempt
+   * @param studentId student
+   * @param courseId course cohort
+   * @param attemptMode PRACTICE or EXAM
+   * @param language programming language of the challenge */
+  record Context(
+      @JsonProperty("attempt_id") UUID attemptId,
+      @JsonProperty("student_id") UUID studentId,
+      @JsonProperty("course_id") UUID courseId,
+      @JsonProperty("attempt_mode") String attemptMode,
+      @JsonProperty("language") String language) { }
+
+  /** Response body.
+   * @param stepId step id
+   * @param content text for the student
+   * @param codeFragments fingerprints of the code blocks
+   * @param toolCalls tools to run
+   * @param intentLabel label of the request
+   * @param finishReason why the step ended
+   * @param usage tokens, time and model */
+  record StepResponse(
+      @JsonProperty("step_id") String stepId,
+      @JsonProperty("content") String content,
+      @JsonProperty("code_fragments") List<Fragment> codeFragments,
+      @JsonProperty("tool_calls") List<Call> toolCalls,
+      @JsonProperty("intent_label") String intentLabel,
+      @JsonProperty("finish_reason") String finishReason,
+      @JsonProperty("usage") UsageBody usage) {
+
+    static StepResponse from(AssistantStepService.Result result) {
+      var usage = result.usage();
+      return new StepResponse(result.stepId(), result.content(),
+          result.codeFragments().stream().map(Fragment::of).toList(),
+          result.toolCalls().stream().map(Call::of).toList(), result.intentLabel(), result.finishReason(),
+          new UsageBody(usage.promptTokens(), usage.completionTokens(), usage.latencyMs(), usage.provider(),
+              usage.model()));
+    }
+  }
+
+  /** A returned code block.
+   * @param language language tag
+   * @param lines non-blank lines
+   * @param fingerprint hash of the block
+   * @param normalizedFingerprint hash without comments or whitespace differences */
+  record Fragment(
+      @JsonProperty("language") String language,
+      @JsonProperty("lines") int lines,
+      @JsonProperty("fingerprint") String fingerprint,
+      @JsonProperty("normalized_fingerprint") String normalizedFingerprint) {
+    static Fragment of(CodeFragments.Fragment fragment) {
+      return new Fragment(fragment.language(), fragment.lines(), fragment.fingerprint(),
+          fragment.normalizedFingerprint());
+    }
+  }
+
+  /** Usage of a step.
+   * @param promptTokens input tokens
+   * @param completionTokens output tokens
+   * @param latencyMs elapsed time
+   * @param provider provider key
+   * @param model model id */
+  record UsageBody(
+      @JsonProperty("prompt_tokens") int promptTokens,
+      @JsonProperty("completion_tokens") int completionTokens,
+      @JsonProperty("latency_ms") long latencyMs,
+      @JsonProperty("provider") String provider,
+      @JsonProperty("model") String model) { }
+}

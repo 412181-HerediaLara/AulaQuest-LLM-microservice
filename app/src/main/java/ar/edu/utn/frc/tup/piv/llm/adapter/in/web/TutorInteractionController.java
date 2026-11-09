@@ -111,7 +111,7 @@ public class TutorInteractionController {
    * @param acceptLanguage cabecera HTTP estándar
    * @return código de idioma normalizado ("es", "en" o "pt"); los avisos fijos
    *     que todavía no tienen portugués lo tratan como español */
-  static String normalizeLanguage(String acceptLanguage) {
+  public static String normalizeLanguage(String acceptLanguage) {
     if (acceptLanguage == null || acceptLanguage.isBlank()) {
       return "es";
     }
