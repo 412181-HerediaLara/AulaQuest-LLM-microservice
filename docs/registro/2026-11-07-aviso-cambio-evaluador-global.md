@@ -53,3 +53,10 @@ Rama: `feature/calibracion-aviso-cambio-evaluador`, para después de la PR de `f
 
 - Con la V218 (modelos y fondos por organización) `function_model_config` tiene una fila por organización y función: el evaluador global es el de cada organización. El fijado y el aviso alcanzan a los cursos de la organización del admin, que son justo los que siguen ese global.
 - Sin organización en el contexto el cambio falla, como el resto de las escrituras del evaluador global (`organizationFilter()`): no se fija ni se avisa a cursos de otra organización con un modelo previo que no es el suyo.
+- La promoción automática de un candidato que aprueba la calibración institucional (`CalibratedEvaluatorPromotion`) corre dentro de `CalibrationRunWorker`, que liga la organización de la corrida antes de ejecutarla. Si el cambio fallara, la promoción lo audita y el evaluador queda sin cambiar, sin avisar.
+
+## Decisiones y seguimiento
+
+- **La tabla de avisos no lleva `organization_id`.** Hereda la organización del curso por `llm.course_organizations` y así está declarada en `TableOrganizationCoverageIT`. Agregar la columna sería otra migración y no hay un dato que la justifique.
+- **Un solo cambio del global a la vez.** `pinAndNotify` toma un advisory lock de transacción al empezar. `previous` se lee antes del lock en `ModelAssignmentService`: el segundo de dos cambios simultáneos (A→B y A→C) encuentra los cursos ya fijados en A y solo refresca la oferta del aviso. No hay corrupción, porque el `upsert` de la misma fila serializa, pero **no hay un IT concurrente que lo pruebe**: queda como seguimiento opcional.
+- **Número de migración.** La V219 es la que corresponde porque la V215, la V217 y la V218 ya están ocupadas en `develop`. El SQL aprobado no cambió.
