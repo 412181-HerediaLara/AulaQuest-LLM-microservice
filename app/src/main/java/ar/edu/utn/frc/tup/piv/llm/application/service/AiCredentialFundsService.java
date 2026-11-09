@@ -43,12 +43,6 @@ public class AiCredentialFundsService {
   /** Largo máximo del motivo, como en la carga por proveedor. */
   private static final int MAX_REASON_LENGTH = 500;
 
-  /** Máximo de filas por página en el listado paginado de credenciales. */
-  private static final int MAX_PAGE_SIZE = 100;
-
-  /** Máximo de caracteres de la consulta de texto libre (q). */
-  private static final int MAX_FILTER_QUERY_LENGTH = 200;
-
   /** Fondos declarados. */
   private final AiProviderFundsPort funds;
 
@@ -97,69 +91,22 @@ public class AiCredentialFundsService {
         .toList();
   }
 
-  /**
-   * Claves del admin filtradas, ordenadas y paginadas (Backoffice).
-   * @param filter período del gasto.
-   * @param page página desde cero.
-   * @param size filas, 1 a {@value #MAX_PAGE_SIZE}.
-   * @param query nombre key/proveedor/protocolo.
-   * @param sort columna y dirección, ej. remaining-desc.
-   * @return página con total de ítems, clampeada si se pasa de rango.
-   */
+  /** @param filter período del gasto
+   * @param page página desde cero; si supera el total, la última
+   * @param size filas por página, 1 a 100
+   * @param query nombre de key, proveedor o protocolo; vacío, todas
+   * @param sort columna y dirección, ej. remaining-desc
+   * @return página de claves del admin con el total de ítems */
   public CredentialPage credentialsInPeriod(ConsumptionFilter filter, int page, int size, String query,
       String sort) {
-    if (page < 0) {
-      throw new InvalidConsumptionParameterException("page", "page no puede ser negativa");
-    }
-    if (size < 1 || size > MAX_PAGE_SIZE) {
-      throw new InvalidConsumptionParameterException("size", "size debe estar entre 1 y " + MAX_PAGE_SIZE);
-    }
-    String normalizedQuery = query == null ? "" : query.trim();
-    if (normalizedQuery.length() > MAX_FILTER_QUERY_LENGTH) {
-      throw new InvalidConsumptionParameterException("q", "q admite hasta " + MAX_FILTER_QUERY_LENGTH
-          + " caracteres");
-    }
-    String normalizedSort = sort == null || sort.isBlank() ? "key-asc" : sort;
-    if (!List.of("key-asc", "key-desc", "funded-asc", "funded-desc", "consumed-asc", "consumed-desc",
-        "remaining-asc", "remaining-desc", "periodSpent-asc", "periodSpent-desc", "lastMovement-asc",
-        "lastMovement-desc").contains(normalizedSort)) {
-      throw new InvalidConsumptionParameterException("sort", "sort no es una columna ordenable");
-    }
+    var request = CredentialPageRequest.of(page, size, query, sort);
     List<CredentialBalance> balances = balances(KeyAccess.admin(), filter.includeNonAi(),
-        funds.keys(normalizedQuery, names.keysMatching(normalizedQuery)));
+        funds.keys(request.query(), names.keysMatching(request.query())));
     List<UUID> ids = balances.stream().map(CredentialBalance::credentialId).toList();
     Map<UUID, BigDecimal> spent = queries.spentInPeriod(filter, ids).byCredential();
-    List<KeySpend> ordered = balances.stream()
+    return request.apply(balances.stream()
         .map(balance -> new KeySpend(balance, spent.getOrDefault(balance.credentialId(), zero())))
-        .sorted(spendOrder(normalizedSort)).toList();
-    int totalPages = (ordered.size() + size - 1) / size;
-    // Si la página pedida supera el total, se devuelve la última página válida
-    // en lugar de fallar, para que el backoffice nunca reciba una página vacía
-    // inesperada al cambiar el tamaño de página.
-    int effectivePage = Math.min(page, Math.max(0, totalPages - 1));
-    int start = (int) ((long) effectivePage * size);
-    return new CredentialPage(ordered.subList(start, Math.min(start + size, ordered.size())), effectivePage, size,
-        ordered.size());
-  }
-
-  private static java.util.Comparator<KeySpend> spendOrder(String sort) {
-    String[] parts = (sort == null || sort.isBlank() ? "key-asc" : sort).split("-", 2);
-    String field = parts[0];
-    boolean descending = parts.length == 2 && "desc".equalsIgnoreCase(parts[1]);
-    java.util.Comparator<KeySpend> tieBreak = java.util.Comparator
-        .comparing((KeySpend item) -> item.balance().providerKey(), String.CASE_INSENSITIVE_ORDER)
-        .thenComparing(item -> item.balance().displayName(), String.CASE_INSENSITIVE_ORDER)
-        .thenComparing(item -> item.balance().credentialId());
-    java.util.Comparator<KeySpend> primary = switch (field) {
-      case "funded" -> java.util.Comparator.comparing(item -> item.balance().fundedUsd());
-      case "consumed" -> java.util.Comparator.comparing(item -> item.balance().consumedUsd());
-      case "remaining" -> java.util.Comparator.comparing(item -> item.balance().remainingUsd());
-      case "periodSpent" -> java.util.Comparator.comparing(KeySpend::periodSpentUsd);
-      case "lastMovement" -> java.util.Comparator.comparing(item -> item.balance().lastUpdate() == null
-          ? Instant.MIN : item.balance().lastUpdate().createdAt());
-      default -> tieBreak;
-    };
-    return (descending ? primary.reversed() : primary).thenComparing(tieBreak);
+        .toList());
   }
 
   /** Las keys personales de un docente con lo que gastaron en el período, en

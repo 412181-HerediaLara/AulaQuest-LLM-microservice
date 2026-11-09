@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.60.0
+  version: 4.63.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.63.0 (aditivo)
+
+    `GET /admin/consumption/credentials` acepta `page` (desde cero), `size` (1 a 100, 10 por defecto), `q` (hasta 200 caracteres: nombre de key, proveedor o protocolo) y `sort` (`key`, `funded`, `consumed`, `remaining`, `periodSpent` o `lastMovement` con `-asc` o `-desc`). Con cualquiera de ellos la respuesta trae `page` (`number`, `size`, `total_items`, `total_pages`) y lista solo las keys GLOBAL y COURSE de la organización; una página más allá del total devuelve la última. Sin esos parámetros la respuesta es la misma de antes. 422 si un parámetro no vale. Sin migración.
 
     ## Cambios de la 4.60.0 (aditivo)
 

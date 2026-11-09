@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.ConsumptionPeriodResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialFundsItem;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialPageParameters;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.CredentialSpendItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.FundsChanges;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.consumption.PageInfo;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -72,13 +74,10 @@ public class AiCredentialFundsController {
     this.clock = clockParam;
   }
 
-  /** @param from primer día del gasto (ISO-8601).
-   * @param to último día (ISO-8601).
-   * @param includeNonAi consumo de cursos sin IA.
-   * @param page página desde cero; activa paginación.
-   * @param size filas por página, 1 a {@value #DEFAULT_PAGE_SIZE}.
-   * @param query nombre key/proveedor.
-   * @param sort columna y dirección, ej. remaining-desc.
+  /** @param from primer día del gasto (ISO-8601); por defecto el inicio del mes
+   * @param to último día (ISO-8601); por defecto hoy
+   * @param includeNonAi si cuenta el consumo de cursos sin IA
+   * @param paging page, size, q y sort; cualquiera activa la paginación
    * @return saldo y gasto por key en el período */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.consumption.read",
@@ -89,19 +88,17 @@ public class AiCredentialFundsController {
       @RequestParam(name = "from", required = false) String from,
       @RequestParam(name = "to", required = false) String to,
       @RequestParam(name = "include_non_ai", required = false) String includeNonAi,
-      @RequestParam(name = "page", required = false) Integer page,
-      @RequestParam(name = "size", required = false) Integer size,
-      @RequestParam(name = "q", required = false) String query,
-      @RequestParam(name = "sort", required = false) String sort) {
+      @ModelAttribute CredentialPageParameters paging) {
     authorization.requirePermittedConsumptionActor();
     var filter = ConsumptionFilter.parse(from, to, includeNonAi, clock);
-    boolean paged = page != null || size != null || query != null || sort != null;
-    if (!paged) {
+    if (!paging.requested()) {
       return new CredentialsResponse(ConsumptionPeriodResponse.of(filter),
           funds.credentialsInPeriod(filter).stream().map(CredentialSpendItem::from).toList(), null);
     }
-    var result = funds.credentialsInPeriod(filter, page == null ? 0 : page, size == null ? DEFAULT_PAGE_SIZE : size,
-        query == null ? "" : query, sort == null ? "key-asc" : sort);
+    var result = funds.credentialsInPeriod(filter,
+        paging.page() == null ? 0 : paging.page(),
+        paging.size() == null ? DEFAULT_PAGE_SIZE : paging.size(),
+        paging.query(), paging.sort());
     return new CredentialsResponse(ConsumptionPeriodResponse.of(filter),
         result.items().stream().map(CredentialSpendItem::from).toList(),
         PageInfo.of(result.number(), result.size(), result.totalItems()));
