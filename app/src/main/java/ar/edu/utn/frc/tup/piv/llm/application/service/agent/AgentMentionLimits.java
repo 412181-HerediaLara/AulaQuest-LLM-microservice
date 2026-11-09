@@ -31,8 +31,10 @@ public final class AgentMentionLimits {
   public static final int CHAT_ANSWER_MAX_CHARS = 1200;
   /** Tope de caracteres de una pregunta del chat 1 a 1. */
   public static final int CHAT_QUESTION_MAX_CHARS = 2000;
-  /** Tope de fuentes que el alumno elige para una pregunta del chat 1 a 1. */
-  public static final int CHAT_MAX_SOURCES = 200;
+  /** Tope de fuentes que el alumno elige para una pregunta del chat 1 a 1.
+   * El listado de fuentes no tiene tope: para "todas" el cliente omite el
+   * campo, así que esto solo acota el tamaño del pedido. */
+  public static final int CHAT_MAX_SOURCES = 1000;
 
   private AgentMentionLimits() { }
 }

@@ -144,6 +144,11 @@ class AgentChatControllerTest {
     assertThatThrownBy(() -> controller.ask(COURSE, null, question))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(LlmErrorCode.LLM_AGENT_CHAT_UNAVAILABLE.name()));
+    // Tampoco ofrece fuentes para elegir.
+    assertThatThrownBy(() -> controller.materials(COURSE))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(LlmErrorCode.LLM_AGENT_CHAT_UNAVAILABLE.name()));
+    verify(chat, never()).sources(any(), any());
     assertThat(controller.get(COURSE).available()).isFalse();
 
     when(guard.allows(COURSE)).thenReturn(true);

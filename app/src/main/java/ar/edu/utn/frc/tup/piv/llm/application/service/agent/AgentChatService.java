@@ -129,17 +129,7 @@ public class AgentChatService {
   }
 
   // Un reintento con la misma clave devuelve el turno ya guardado, sin cuota
-  // ni modelo.
-  /** @param courseCohortId cohorte, ya autorizada para el alumno
-   * @param student alumno autenticado
-   * @param question texto del alumno
-   * @param requestKey Idempotency-Key, o {@code null} para un turno nuevo
-   * @return la pregunta y la respuesta guardadas */
-  public AgentChatPort.Turn ask(UUID courseCohortId, CallerIdentity student, String question, UUID requestKey) {
-    return ask(courseCohortId, student, question, null, requestKey);
-  }
-
-  // Sin fuentes elegidas busca en todo el material disponible, como antes.
+  // ni modelo. Sin fuentes elegidas busca en todo el material disponible.
   /** @param courseCohortId cohorte, ya autorizada para el alumno
    * @param student alumno autenticado
    * @param question texto del alumno
@@ -161,11 +151,14 @@ public class AgentChatService {
     OffsetDateTime askedAt = OffsetDateTime.now(clock);
     guard(text, learner);
     limits.quota().ensureAvailable(QuotaRegistry.FUNCTION_AGENT_CHAT, learner.toString());
+    // A propósito antes del budget gate y fuera del AiCallScope: resolver las
+    // fuentes (dos consultas, sin modelo) es lo que permite cortar con 422 sin
+    // gastar la pregunta del día ni créditos; su costo queda fuera del plazo
+    // y la atribución de la llamada de IA.
     AgentChatSources.Selection selection = materials.select(courseCohortId, student, documentIds);
     var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner);
     Reply reply = limits.budget().invoke(Flow.AGENT_CHAT,
-        LogicalInvocationRequest.agentChat(student, attribution, key,
-            fingerprint(courseCohortId, learner, key, text, documentIds)),
+        LogicalInvocationRequest.agentChat(student, attribution, key, fingerprint(courseCohortId, learner, key, text)),
         new MultidomainBudgetGate.Plan(modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN),
             List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR)),
         () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, selection)));
@@ -257,19 +250,13 @@ public class AgentChatService {
     return result != null && result.text() != null ? result.text() : "";
   }
 
+  // La clave identifica el turno, no las fuentes: un reintento con la misma
+  // clave devuelve el turno guardado aunque cambien las fuentes (chats.turn), y
+  // la huella del gate sigue el mismo criterio para un reintento en vuelo.
   static String fingerprint(UUID courseCohortId, UUID learner, UUID key, String text) {
-    return fingerprint(courseCohortId, learner, key, text, null);
-  }
-
-  // Sin fuentes elegidas queda igual que antes de poder elegirlas.
-  static String fingerprint(UUID courseCohortId, UUID learner, UUID key, String text, List<UUID> documentIds) {
     var canonical = new StringBuilder();
     for (String value : List.of(courseCohortId.toString(), learner.toString(), key.toString(), text)) {
       canonical.append(value.length()).append(':').append(value);
-    }
-    if (documentIds != null) {
-      String chosen = documentIds.stream().distinct().map(UUID::toString).sorted().collect(Collectors.joining(","));
-      canonical.append(chosen.length()).append(':').append(chosen);
     }
     try {
       return HexFormat.of().formatHex(

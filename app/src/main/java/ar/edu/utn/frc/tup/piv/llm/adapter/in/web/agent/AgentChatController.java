@@ -84,12 +84,14 @@ public class AgentChatController {
 
   /** @param courseId curso
    * @return las fuentes del material que el alumno tiene disponible, para
-   *     elegir en cuáles se basa el agente */
+   *     elegir en cuáles se basa el agente; 409 si el agente no responde en
+   *     el curso, como al preguntar */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/materials")
   public SourcesView materials(@PathVariable UUID courseId) {
     CallerIdentity student = student(courseId);
+    requireAvailable(courseId);
     return new SourcesView(chat.sources(courseId, student).stream().map(SourceView::of).toList());
   }
 
@@ -105,10 +107,7 @@ public class AgentChatController {
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
       @Valid @RequestBody Question request) {
     CallerIdentity student = student(courseId);
-    if (!available(courseId)) {
-      throw LlmErrorCode.LLM_AGENT_CHAT_UNAVAILABLE.exception("El agente no está disponible en este curso",
-          Map.of("courseId", courseId.toString()));
-    }
+    requireAvailable(courseId);
     var turn = chat.ask(courseId, student, request.text(), request.documentIds(), idempotencyKey);
     return new TurnView(MessageView.of(turn.question()), MessageView.of(turn.reply()));
   }
@@ -120,6 +119,15 @@ public class AgentChatController {
 
   private boolean available(UUID courseId) {
     return enabled && enablement.isEnabled(courseId) && guard.allows(courseId);
+  }
+
+  // Mismo corte para preguntar y para listar las fuentes: un agente que no
+  // responde no ofrece fuentes para elegir.
+  private void requireAvailable(UUID courseId) {
+    if (!available(courseId)) {
+      throw LlmErrorCode.LLM_AGENT_CHAT_UNAVAILABLE.exception("El agente no está disponible en este curso",
+          Map.of("courseId", courseId.toString()));
+    }
   }
 
   /** @param text pregunta del alumno

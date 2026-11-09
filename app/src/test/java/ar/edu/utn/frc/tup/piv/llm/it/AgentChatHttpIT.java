@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import java.util.List;
@@ -49,6 +50,7 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
   @Autowired QuotaRegistry quota;
+  @Autowired GatewayBudget budget;
 
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final UUID course = UUID.randomUUID();
@@ -57,6 +59,11 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void controller() {
+    // GatewayBudgetRestorer carga el gasto real del día desde ai_call_log al
+    // arrancar el contexto, y esa tabla la comparten todas las IT del fork:
+    // se ponen los contadores en cero para que el presupuesto de TUTOR no
+    // llegue agotado por las clases que corrieron antes, sea cual sea el orden.
+    budget.restore(List.of());
     ownCourse(course);
     when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
     mvc = MockMvcBuilders.standaloneSetup(new AgentChatController(
@@ -155,6 +162,8 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   void aCourseWithTheAgentOffOrWithoutAiGetsA409() throws Exception {
     settings.save(course, false, "docente");
     ask("hola", null).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_AGENT_CHAT_UNAVAILABLE"));
+    mvc.perform(get("/api/llm/courses/" + course + "/agent/chat/materials")).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_AGENT_CHAT_UNAVAILABLE"));
 
     settings.save(course, true, "docente");
