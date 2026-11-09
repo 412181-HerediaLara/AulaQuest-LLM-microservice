@@ -114,8 +114,33 @@ class CalibrationDraftServiceTest {
     verify(runDispatcher).create(eq(courseId), eq(draftId), target.capture(), any(), eq(ownerId));
     assertThat(target.getValue().deploymentId()).isEqualTo(picked);
     verify(budget).requireProviderCapabilities(draftId, picked);
-    verify(runDispatcher, never()).courseEvaluator(courseId);
-    verify(runDispatcher, never()).calibrationTarget();
+  }
+
+@Test
+  void startRun_pickedModelAssignedToTheCourseThatIsNotACandidate_isAccepted() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID own = UUID.randomUUID();
+    when(runDispatcher.candidates()).thenReturn(List.of());
+    when(runDispatcher.courseEvaluator(courseId)).thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(own)));
+    when(runDispatcher.deployment(own))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.Candidate(own, "openai", "k", "m", null)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(UUID.randomUUID(), courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, own, null, null, "DRAFT", Instant.now(), null, null, null, null));
+    when(drafts.consume(draftId, 1)).thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    service.startRun(courseId, draftId, UUID.randomUUID(), actor, own);
+
+    var target = org.mockito.ArgumentCaptor.forClass(CalibrationDraftRunPort.RunTarget.class);
+    verify(runDispatcher).create(eq(courseId), eq(draftId), target.capture(), any(), eq(ownerId));
+    assertThat(target.getValue().deploymentId()).isEqualTo(own);
   }
 
   @Test

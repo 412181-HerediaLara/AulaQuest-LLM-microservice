@@ -397,7 +397,7 @@ class RubricBundleConfirmationServiceTest {
 
     assertThat(done.calibrationRunId()).isEqualTo(RUN);
     var order = inOrder(calibrations, goldenSets);
-    order.verify(calibrations).requireCandidate(model);
+    order.verify(calibrations).requireCandidate(COURSE, model);
     order.verify(goldenSets).createPreparedDraft(eq(COURSE), eq("Rúbrica 1"), any(), eq(ACTOR));
     order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, model);
   }
@@ -406,7 +406,7 @@ class RubricBundleConfirmationServiceTest {
   void aPickedModelThatIsNotACandidateCreatesNothing() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
     UUID model = UUID.randomUUID();
-    when(calibrations.requireCandidate(model)).thenThrow(
+    when(calibrations.requireCandidate(COURSE, model)).thenThrow(
         CatalogCodes.unprocessable("no", "deployment_id", CatalogCodes.VALIDATION_INVALID_VALUE, java.util.Map.of()));
 
     assertThatThrownBy(() -> service.confirm(request(UserPromptBuilder.build(drafts(), 3)), model, ACTOR))
@@ -422,7 +422,7 @@ class RubricBundleConfirmationServiceTest {
 
     service.confirm(request(UserPromptBuilder.build(drafts(), 3)), ACTOR);
 
-    verify(calibrations, never()).requireCandidate(any());
+    verify(calibrations, never()).requireCandidate(any(), any());
     verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, null);
   }
 
