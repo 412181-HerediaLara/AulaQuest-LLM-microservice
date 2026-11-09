@@ -132,11 +132,14 @@ public abstract class AbstractIntegrationIT {
   /**
    * El objetivo de calibración es uno por organización y la base se comparte entre las clases de
    * un mismo proceso: un objetivo que dejó otro test (sin límites certificados, por ejemplo) le
-   * ganaría al que arma este. Cada test parte sin objetivo y siembra el suyo.
+   * ganaría al que arma este, y lo mismo pasa con un evaluador activo o un trabajo de autoría sin
+   * terminar. Cada test parte sin nada de eso y siembra lo suyo.
    */
   @BeforeEach
-  void startWithoutCalibrationTarget() {
+  void startWithoutEvaluatorLeftovers() {
     jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE' where evaluator_state='ACTIVE'");
+    jdbc.update("delete from llm.evaluator_authoring_jobs where status in ('QUEUED', 'RUNNING')");
   }
 
   /**
