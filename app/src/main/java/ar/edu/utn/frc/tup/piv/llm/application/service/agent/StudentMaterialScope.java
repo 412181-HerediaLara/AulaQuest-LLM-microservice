@@ -115,7 +115,14 @@ public class StudentMaterialScope {
   public Set<UUID> closedDocuments(UUID courseCohortId, UUID studentId, CallerIdentity caller) {
     Instant now = clock.instant();
     CourseSectionsPort.Structure structure = structure(courseCohortId, now);
-    Set<UUID> available = structure == null ? Set.of() : StudentSections.available(
+    if (structure == null) {
+      // Cerrado ante fallas: el alumno no recibe material de ninguna sección
+      // conocida mientras Cursos no responda.
+      LOG.warn("Sin secciones de Cursos para la cohorte {}: el tutor excluye todo el material con sección",
+          courseCohortId);
+      return materials.closedDocuments(courseCohortId, Set.of());
+    }
+    Set<UUID> available = StudentSections.available(
         structure.sections(), structure.restrictions(), groups(courseCohortId, studentId, caller), now);
     return materials.closedDocuments(courseCohortId, available);
   }

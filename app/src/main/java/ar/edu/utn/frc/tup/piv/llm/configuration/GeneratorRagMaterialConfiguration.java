@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcGeneratorMaterialAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorSectionAvailability;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.PublicMaterialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.SectionAvailabilityGeneratorMaterial;
@@ -37,7 +38,7 @@ public class GeneratorRagMaterialConfiguration {
   GeneratorMaterialPort generatorRagMaterial(
       JdbcTemplate jdbc,
       ObjectProvider<PublicMaterialService> availability,
-      @Value("${llm.rag.section-availability.enabled:false}") boolean sectionAvailability) {
+      @Value("${" + TutorSectionAvailability.PROPERTY + ":false}") boolean sectionAvailability) {
     GeneratorMaterialPort material = new JdbcGeneratorMaterialAdapter(jdbc);
     return sectionAvailability
         ? new SectionAvailabilityGeneratorMaterial(material, availability.getObject())

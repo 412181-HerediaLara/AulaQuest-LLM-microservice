@@ -16,6 +16,8 @@ import org.springframework.stereotype.Service;
  * Apagado por defecto con {@code llm.rag.section-availability.enabled}. */
 @Service
 public class TutorSectionAvailability {
+  /** Propiedad que enciende la exclusión en el tutor y en el generador. */
+  public static final String PROPERTY = "llm.rag.section-availability.enabled";
   /** Consulta de documentos activos. */
   private final RagActiveDocumentQueryPort documents;
   /** Alcance opcional por unidad. */
@@ -34,7 +36,7 @@ public class TutorSectionAvailability {
       RagActiveDocumentQueryPort documentsParam,
       Optional<TutorUnitScope> unitScopeParam,
       Optional<StudentMaterialScope> studentScopeParam,
-      @Value("${llm.rag.section-availability.enabled:false}") boolean enabledParam) {
+      @Value("${" + PROPERTY + ":false}") boolean enabledParam) {
     this.documents = documentsParam;
     this.unitScope = unitScopeParam.orElse(null);
     this.studentScope = studentScopeParam.orElse(null);

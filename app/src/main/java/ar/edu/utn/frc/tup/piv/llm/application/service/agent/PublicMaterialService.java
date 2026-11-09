@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.PublicSections;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -38,6 +39,8 @@ public class PublicMaterialService {
   private final Duration ttl;
   /** Secciones abiertas por cohorte, con su vencimiento. */
   private final Map<UUID, Cached> cache = new ConcurrentHashMap<>();
+  /** Documentos excluidos del generador por cohorte, con su vencimiento. */
+  private final Map<UUID, CachedIds> closedCache = new ConcurrentHashMap<>();
 
   /** @param coursesParam estructura de secciones en Cursos
    * @param materialsParam sección de cada material
@@ -71,34 +74,59 @@ public class PublicMaterialService {
     return materials.publicDocuments(courseCohortId, openSections(courseCohortId));
   }
 
-  /** Documentos de secciones cerradas: se usa donde no hay un alumno concreto
-   * (el generador del docente), así que solo cuentan las ventanas de fecha.
-   * Si Cursos no responde, ninguna sección cuenta como abierta.
+  /** Documentos que el generador del docente no debe usar: los de secciones
+   * cuya ventana de fechas ya terminó. Una sección futura, oculta o de grupo
+   * sigue disponible. Si Cursos no responde no se excluye nada, a diferencia
+   * del tutor. El resultado se cachea lo mismo que las secciones.
    * @param courseCohortId cohorte
-   * @return documentos activos que no deben usarse */
+   * @return documentos activos de secciones con la ventana vencida */
   public Set<UUID> closedDocumentsFor(UUID courseCohortId) {
-    return materials.closedDocuments(courseCohortId, openSections(courseCohortId));
+    Instant now = clock.instant();
+    Cached cached = sections(courseCohortId, now);
+    if (cached.unavailable()) {
+      return Set.of();
+    }
+    CachedIds closed = closedCache.get(courseCohortId);
+    if (closed != null && now.isBefore(closed.expiresAt())) {
+      return closed.ids();
+    }
+    Set<UUID> ids = Set.copyOf(materials.closedDocuments(courseCohortId, cached.notExpired()));
+    closedCache.put(courseCohortId, new CachedIds(ids, now.plus(ttl)));
+    return ids;
   }
 
   private Set<UUID> openSections(UUID courseCohortId) {
-    Instant now = clock.instant();
+    return sections(courseCohortId, clock.instant()).sections();
+  }
+
+  private Cached sections(UUID courseCohortId, Instant now) {
     Cached cached = cache.get(courseCohortId);
     if (cached != null && now.isBefore(cached.expiresAt())) {
-      return cached.sections();
+      return cached;
     }
-    Set<UUID> open;
+    Cached fresh;
     try {
       var structure = courses.structure(courseCohortId);
-      open = PublicSections.open(structure.sections(), structure.restrictions(), now);
+      Set<UUID> expired = PublicSections.expired(structure.sections(), structure.restrictions(), now);
+      Set<UUID> notExpired = new HashSet<>();
+      for (PublicSections.Section section : structure.sections()) {
+        if (!expired.contains(section.id())) {
+          notExpired.add(section.id());
+        }
+      }
+      fresh = new Cached(PublicSections.open(structure.sections(), structure.restrictions(), now),
+          Set.copyOf(notExpired), false, now.plus(ttl));
     } catch (RuntimeException unavailable) {
-      // Cerrado ante fallas: sin Cursos solo queda el material sin sección.
+      // Cerrado ante fallas para el agente: sin Cursos solo queda el material
+      // sin sección. El generador, en cambio, no excluye nada (ver
+      // closedDocumentsFor).
       LOG.warn("No se pudieron leer las secciones de la cohorte {} en Cursos: {}",
           courseCohortId, unavailable.getMessage());
-      open = Set.of();
+      fresh = new Cached(Set.of(), Set.of(), true, now.plus(ttl));
     }
-    cache.put(courseCohortId, new Cached(open, now.plus(ttl)));
+    cache.put(courseCohortId, fresh);
     evictIfNeeded(now);
-    return open;
+    return fresh;
   }
 
   /** Mantiene la caché acotada: primero descarta las vencidas y, si aun así
@@ -109,6 +137,7 @@ public class PublicMaterialService {
       return;
     }
     cache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
+    closedCache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
     while (cache.size() > MAX_CACHED_COHORTS) {
       cache.entrySet().stream()
           .min((left, right) -> left.getValue().expiresAt().compareTo(right.getValue().expiresAt()))
@@ -117,7 +146,13 @@ public class PublicMaterialService {
     }
   }
 
-  /** @param sections secciones abiertas
+  /** @param sections secciones abiertas para todo el curso
+   * @param notExpired secciones conocidas cuya ventana de fechas no terminó
+   * @param unavailable si Cursos no respondió y los conjuntos están vacíos
    * @param expiresAt vencimiento */
-  private record Cached(Set<UUID> sections, Instant expiresAt) { }
+  private record Cached(Set<UUID> sections, Set<UUID> notExpired, boolean unavailable, Instant expiresAt) { }
+
+  /** @param ids documentos excluidos del generador
+   * @param expiresAt vencimiento */
+  private record CachedIds(Set<UUID> ids, Instant expiresAt) { }
 }

@@ -55,7 +55,9 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + " on s.course_cohort_id = l.course_cohort_id and s.content_id = l.content_id"
           + " where l.document_id = d.id and l.active = true";
 
-  /** Documentos cuyo material está solo en secciones conocidas no disponibles. */
+  /** Documentos cuyo material está solo en secciones conocidas no disponibles.
+   * Parámetros, en orden: 1 cohorte; 2, 3 y 4 el mismo arreglo de secciones
+   * disponibles (enlace cerrado, ningún enlace abierto, material sin enlace). */
   private static final String CLOSED_DOCUMENTS =
       "select d.id from llm.rag_documents d where d.course_cohort_id = ?"
           + " and d.active = true and ("
@@ -70,7 +72,8 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + " and s.content_id = d.content_id"
           + " and s.course_section_id is not null and not (s.course_section_id = any(?)))))";
 
-  /** Índice del tercer parámetro de secciones de CLOSED_DOCUMENTS. */
+  /** Índice del tercer parámetro de secciones de CLOSED_DOCUMENTS; el segundo
+   * comparte el índice LINKED_SECTIONS_PARAMETER con UNIT_SCOPE_DOCUMENTS. */
   private static final int CLOSED_UNLINKED_PARAMETER = 4;
 
   /** Índice del segundo parámetro de secciones de UNIT_SCOPE_DOCUMENTS. */
