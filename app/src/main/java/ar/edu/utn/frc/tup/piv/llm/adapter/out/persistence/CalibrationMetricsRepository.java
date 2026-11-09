@@ -80,6 +80,14 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
         runId);
   }
 
+  /** @param runId calibration run @return whether it is an institutional run */
+  @Override
+  public boolean isPlatformRun(UUID runId) {
+    return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+        "select exists(select 1 from llm.calibration_runs where id=? and stage='PLATFORM')",
+        Boolean.class, runId));
+  }
+
   /** @param courseId owning course @param runId calibration run @return whether owned */
   @Override
   public boolean belongsToCourse(UUID courseId, UUID runId) {

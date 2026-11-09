@@ -89,7 +89,7 @@ public class GoldenSetConfirmationService {
       return new Confirmed(run.goldenSetVersionId(), run.runId(), run.state());
     }
     if (deploymentId != null) {
-      calibrations.requireCandidate(deploymentId);
+      calibrations.requireCandidate(courseId, deploymentId);
     }
     String name = checkedForCourse(request);
     var pack = packs.get(courseId, request.rubricVersionId());

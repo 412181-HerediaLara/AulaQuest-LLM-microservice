@@ -1,7 +1,7 @@
 # Agente — El alumno elige en qué fuentes se basa el chat 1 a 1
 
 Fecha: 2026-11-08. Rama `feature/agente-chat-seleccion-materiales` (base `origin/develop` 944a6d6d3).
-Contratos: OpenAPI 4.59.0 (aditivo): `GET /courses/{courseId}/agent/chat/materials`, `document_ids` en
+Contratos: OpenAPI 4.61.0 (aditivo): `GET /courses/{courseId}/agent/chat/materials`, `document_ids` en
 `POST /courses/{courseId}/agent/chat/messages` y el código `LLM_AGENT_CHAT_NO_SOURCES` (422). AsyncAPI sin cambios.
 Sin migraciones: la elección no se guarda, el front la manda en cada pregunta (acordado con el dueño del pedido).
 

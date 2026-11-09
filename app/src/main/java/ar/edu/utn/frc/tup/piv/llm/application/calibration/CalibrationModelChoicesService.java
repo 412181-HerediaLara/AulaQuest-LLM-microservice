@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.application.calibration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.Candidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.DeploymentTarget;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -19,29 +21,66 @@ public class CalibrationModelChoicesService {
   }
 
   /** @param courseId course scope
-   * @return the live candidates and the default: the course evaluator, then
-   *     the evaluator in use, then the calibration target, then none */
+   * @return the default (the course evaluator, then the evaluator in use, then
+   *     the calibration target, then none) and the models to pick, without
+   *     repeats and in order: the course evaluator, the evaluator in use, the
+   *     candidates */
   public Choices choices(UUID courseId) {
     UUID preferred = CalibrationModelDefault.of(runs, courseId)
         .map(DeploymentTarget::id).orElse(null);
-    return new Choices(preferred, runs.candidates().stream().map(Model::from).toList());
+    List<Candidate> candidates = runs.candidates();
+    Map<UUID, Model> items = new LinkedHashMap<>();
+    runs.courseEvaluator(courseId)
+        .ifPresent(target -> add(items, target.id(), Source.COURSE_ASSIGNED, candidates));
+    runs.activeEvaluator(courseId)
+        .ifPresent(target -> add(items, target.id(), Source.PLATFORM_ACTIVE, candidates));
+    candidates.forEach(candidate -> items.putIfAbsent(candidate.id(), Model.from(candidate, Source.CANDIDATE)));
+    return new Choices(preferred, List.copyOf(items.values()));
+  }
+
+  // El modelo del curso puede no ser candidato: se lee por id.
+  private void add(Map<UUID, Model> items, UUID id, Source source, List<Candidate> candidates) {
+    if (items.containsKey(id)) {
+      return;
+    }
+    candidates.stream().filter(candidate -> id.equals(candidate.id())).findFirst()
+        .or(() -> runs.deployment(id))
+        .ifPresent(found -> items.put(id, Model.from(found, source)));
+  }
+
+  /** Where a listed model comes from, by priority. */
+  public enum Source {
+    /** Model assigned to the course as evaluator, active or pending. */
+    COURSE_ASSIGNED,
+    /** Evaluator in use on the platform. */
+    PLATFORM_ACTIVE,
+    /** Live candidate. */
+    CANDIDATE
   }
 
   /** @param defaultDeploymentId model used when the teacher picks none, or null
-   * @param items live candidates, in slot order */
-  public record Choices(UUID defaultDeploymentId, List<Model> items) { }
+   * @param items models to pick, in priority order */
+  public record Choices(UUID defaultDeploymentId, List<Model> items) {
 
-  /** Model a teacher may pick, as the application exposes it.
-   * @param id deployment identifier
+    /** @param deploymentId model to look for
+     * @return whether the teacher may pick it */
+    public boolean offers(UUID deploymentId) {
+      return items.stream().anyMatch(model -> model.id().equals(deploymentId));
+    }
+  }
+
+  /** @param id deployment identifier of a model a teacher may pick
    * @param providerKey provider key
    * @param credentialName visible credential name
    * @param modelId model identifier at the provider
-   * @param candidateSlot candidate slot */
-  public record Model(UUID id, String providerKey, String credentialName, String modelId, Integer candidateSlot) {
+   * @param candidateSlot candidate slot, or null if it is not a candidate
+   * @param source why it is offered */
+  public record Model(UUID id, String providerKey, String credentialName, String modelId, Integer candidateSlot,
+      Source source) {
 
-    static Model from(Candidate candidate) {
+    static Model from(Candidate candidate, Source source) {
       return new Model(candidate.id(), candidate.providerKey(), candidate.credentialName(), candidate.modelId(),
-          candidate.candidateSlot());
+          candidate.candidateSlot(), source);
     }
   }
 }
