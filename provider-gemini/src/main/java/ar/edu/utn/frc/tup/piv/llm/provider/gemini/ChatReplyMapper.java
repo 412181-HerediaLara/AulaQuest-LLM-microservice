@@ -39,7 +39,8 @@ final class ChatReplyMapper {
     Integer output = billableOutput(reportedToken(usage, "candidatesTokenCount"), reasoning);
     String fingerprint = normalized(response.path("modelVersion").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
-        fingerprint, new ProviderReply.ReportedUsage(input, output, reasoning), finish, calls);
+        fingerprint, new ProviderReply.ReportedUsage(input, output, reasoning,
+            reportedToken(usage, "cachedContentTokenCount"), null), finish, calls);
   }
 
   // Gemini cobra el razonamiento como salida pero no lo cuenta en

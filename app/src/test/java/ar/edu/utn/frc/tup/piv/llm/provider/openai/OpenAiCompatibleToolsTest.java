@@ -49,4 +49,18 @@ class OpenAiCompatibleToolsTest {
     assertThat(adapter.descriptor().capabilities().tools()).isTrue();
     assertThat(adapter.capabilitiesFor("o3-mini").tools()).isTrue();
   }
+
+  @Test
+  void reportsTheCachedPromptTokens() {
+    String body = "{\"choices\":[{\"message\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}],"
+        + "\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":7,"
+        + "\"prompt_tokens_details\":{\"cached_tokens\":100}}}";
+
+    ProviderReply reply = new OpenAiCompatibleProviderAdapter(JSON, request -> body)
+        .invoke(CREDENTIAL, ToolConversationFixture.invocation());
+
+    assertThat(reply.reportedUsage().inputTokens()).isEqualTo(120);
+    assertThat(reply.reportedUsage().cacheReadTokens()).isEqualTo(100);
+    assertThat(reply.reportedUsage().cacheWriteTokens()).isNull();
+  }
 }

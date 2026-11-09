@@ -26,6 +26,11 @@ final class AnthropicRequestFactory {
   /** Block type of plain text. */
   private static final String TEXT = "text";
 
+  /** Key of the cache marker. */
+  private static final String CACHE_CONTROL = "cache_control";
+  /** The only cache type Anthropic offers. */
+  private static final String EPHEMERAL = "ephemeral";
+
   /** JSON factory. */
   private final ObjectMapper json;
 
@@ -56,7 +61,7 @@ final class AnthropicRequestFactory {
       payload.put("top_k", settings.topK());
     }
     if (!invocation.tools().isEmpty()) {
-      addTools(payload, invocation.tools());
+      addTools(payload, invocation.tools(), !invocation.systemText().isBlank());
     }
     if (stream) {
       payload.put("stream", true);
@@ -68,7 +73,8 @@ final class AnthropicRequestFactory {
     String system = invocation.systemText();
     if (!system.isBlank()) {
       ArrayNode blocks = payload.putArray("system");
-      blocks.addObject().put(TYPE, TEXT).put(TEXT, system);
+      // The system text and the tools before it are the fixed part of every call.
+      blocks.addObject().put(TYPE, TEXT).put(TEXT, system).putObject(CACHE_CONTROL).put(TYPE, EPHEMERAL);
     }
     ArrayNode messages = payload.putArray("messages");
     for (ChatMessage turn : invocation.turns()) {
@@ -105,7 +111,7 @@ final class AnthropicRequestFactory {
     node.set("input", parse(call.argumentsJson()));
   }
 
-  private void addTools(ObjectNode payload, List<ToolDefinition> tools) {
+  private void addTools(ObjectNode payload, List<ToolDefinition> tools, boolean hasSystem) {
     ArrayNode array = payload.putArray("tools");
     for (ToolDefinition tool : tools) {
       ObjectNode node = array.addObject().put("name", tool.name());
@@ -113,6 +119,9 @@ final class AnthropicRequestFactory {
         node.put("description", tool.description());
       }
       node.set("input_schema", parse(tool.parametersJsonSchema()));
+      if (!hasSystem && tool == tools.get(tools.size() - 1)) {
+        node.putObject(CACHE_CONTROL).put(TYPE, EPHEMERAL);
+      }
     }
   }
 

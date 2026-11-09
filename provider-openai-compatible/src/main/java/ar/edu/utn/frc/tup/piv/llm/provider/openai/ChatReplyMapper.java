@@ -25,7 +25,8 @@ final class ChatReplyMapper {
     }
     String fingerprint = normalized(response.path("system_fingerprint").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
-        fingerprint, new ProviderReply.ReportedUsage(input, output),
+        fingerprint, new ProviderReply.ReportedUsage(input, output, null,
+            reportedToken(usage.path("prompt_tokens_details"), "cached_tokens"), null),
         finishReason(normalized(choice.path("finish_reason").asText(null))), calls);
   }
 

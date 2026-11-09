@@ -46,4 +46,16 @@ class GeminiToolsTest {
   void declaresToolSupport() {
     assertThat(new GeminiProviderAdapter(JSON).descriptor().capabilities().tools()).isTrue();
   }
+
+  @Test
+  void reportsTheCachedContentTokens() {
+    String body = "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ok\"}]},\"finishReason\":\"STOP\"}],"
+        + "\"usageMetadata\":{\"promptTokenCount\":120,\"candidatesTokenCount\":7,"
+        + "\"cachedContentTokenCount\":100}}";
+
+    ProviderReply reply = new GeminiProviderAdapter(JSON, request -> body)
+        .invoke(CREDENTIAL, ToolConversationFixture.invocation());
+
+    assertThat(reply.reportedUsage().cacheReadTokens()).isEqualTo(100);
+  }
 }

@@ -47,4 +47,36 @@ class AnthropicToolsTest {
   void declaresToolSupport() {
     assertThat(new AnthropicProviderAdapter(JSON).descriptor().capabilities().tools()).isTrue();
   }
+
+  @Test
+  void marksTheFixedPrefixAsCacheableAndReportsCachedTokens() {
+    String body = "{\"content\":[{\"type\":\"text\",\"text\":\"ok\"}],\"stop_reason\":\"end_turn\","
+        + "\"usage\":{\"input_tokens\":4,\"cache_read_input_tokens\":100,\"cache_creation_input_tokens\":20,"
+        + "\"output_tokens\":7}}";
+
+    ProviderReply reply = new AnthropicProviderAdapter(JSON, request -> body)
+        .invoke(CREDENTIAL, ToolConversationFixture.invocation());
+
+    assertThat(reply.reportedUsage().inputTokens()).isEqualTo(124);
+    assertThat(reply.reportedUsage().cacheReadTokens()).isEqualTo(100);
+    assertThat(reply.reportedUsage().cacheWriteTokens()).isEqualTo(20);
+    assertThat(reply.inputTokens()).isEqualTo(124);
+  }
+
+  @Test
+  void marksTheLastToolWhenThereIsNoSystemText() {
+    var captured = new AtomicReference<HttpRequest>();
+    var invocation = new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation("m", "q",
+        ToolConversationFixture.SETTINGS, java.time.Duration.ofSeconds(1))
+        .withConversation(java.util.List.of(ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage.user("q")),
+            java.util.List.of(ToolConversationFixture.readFile()));
+    new AnthropicProviderAdapter(JSON, request -> {
+      captured.set(request);
+      return "{\"content\":[{\"text\":\"ok\"}]}";
+    }).invoke(CREDENTIAL, invocation);
+
+    var body = ProviderRequestBodies.json(captured.get());
+    assertThat(body.has("system")).isFalse();
+    assertThat(body.at("/tools/0/cache_control/type").asText()).isEqualTo("ephemeral");
+  }
 }

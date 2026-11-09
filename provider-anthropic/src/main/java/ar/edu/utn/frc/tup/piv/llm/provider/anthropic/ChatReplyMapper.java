@@ -25,11 +25,16 @@ final class ChatReplyMapper {
     }
     String text = visible.toString();
     JsonNode usage = response.path("usage");
-    Integer input = reportedToken(usage, "input_tokens");
+    Integer fresh = reportedToken(usage, "input_tokens");
+    Integer cacheRead = reportedToken(usage, "cache_read_input_tokens");
+    Integer cacheWrite = reportedToken(usage, "cache_creation_input_tokens");
+    // Anthropic reports the cached tokens apart from input_tokens; the SPI input is the whole prompt.
+    Integer input = fresh == null ? null : fresh + (cacheRead == null ? 0 : cacheRead)
+        + (cacheWrite == null ? 0 : cacheWrite);
     Integer output = reportedToken(usage, "output_tokens");
     String fingerprint = normalized(response.path("model").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
-        fingerprint, new ProviderReply.ReportedUsage(input, output),
+        fingerprint, new ProviderReply.ReportedUsage(input, output, null, cacheRead, cacheWrite),
         finishReason(normalized(response.path("stop_reason").asText(null))), calls);
   }
 
