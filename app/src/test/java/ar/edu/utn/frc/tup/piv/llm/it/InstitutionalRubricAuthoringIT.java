@@ -634,6 +634,8 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
       assertThat(listedByOther).doesNotContain(mine.path("rubric_version_id").asText());
     } finally {
       jdbc.update("delete from llm.evaluator_authoring_jobs where organization_id = ?", other);
+      jdbc.update("update llm.model_deployments set calibration_target=false where credential_id in"
+          + " (select id from llm.provider_credentials where organization_id = ?)", other);
       jdbc.update("update llm.rubric_families set deleted_at = now() where organization_id = ?", other);
     }
   }
