@@ -607,6 +607,10 @@ llm:
       # más frecuentes del fragmento (fragmentos multi-tema). Apagarlo vuelve al
       # comportamiento anterior sin recompilar.
       statement-terms-first: ${LLM_OPEN_ANSWER_MATERIAL_STATEMENT_TERMS_FIRST:true}
+      # Paso 6 del plan léxico: sin respuesta modelo ni fragmento de origen, la búsqueda léxica por
+      # enunciado acepta cualquier término (OR) y ordena por coincidencia, en lugar de exigirlos todos.
+      # Encendido: con todos los términos no encontraba material para ninguna pregunta del acervo.
+      lexical-any-term: ${LLM_OPEN_ANSWER_MATERIAL_ANY_TERM:true}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.

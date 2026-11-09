@@ -114,9 +114,13 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
     }
   }
 
+  // Con lexicalAnyTerm, cualquier término del enunciado alcanza y se ordena por
+  // coincidencia; si no, la búsqueda del tutor, que exige todos.
   private List<String> lexical(UUID courseCohortId, List<UUID> active, String statement) {
-    return texts(lexicalSearch.searchTopK(courseCohortId, active, statement, properties.topK()),
-        properties.lexicalMinScore());
+    List<DocumentChunk> chunks = properties.anyTermLexicalSearch()
+        ? lexicalSearch.searchAnyTermTopK(courseCohortId, active, statement, properties.topK())
+        : lexicalSearch.searchTopK(courseCohortId, active, statement, properties.topK());
+    return texts(chunks, properties.lexicalMinScore());
   }
 
   // Solo lo que supera el piso, sin instrucciones embebidas y sin repetidos.
