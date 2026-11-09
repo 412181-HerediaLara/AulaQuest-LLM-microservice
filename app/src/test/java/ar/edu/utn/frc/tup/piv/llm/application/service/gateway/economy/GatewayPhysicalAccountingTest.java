@@ -223,6 +223,49 @@ class GatewayPhysicalAccountingTest {
   }
 
   @Test
+  void timeoutEvidenceIsWrittenWithoutTheCancellationInterruptAndTheInterruptIsRestored() {
+    // Reproduce el DataAccessResourceFailureException del clasificador: el plazo vencido cancela la
+    // tarea e interrumpe el hilo; con el flag activo el driver JDBC corta el socket ("I/O error").
+    var interruptedDuringWrite = new AtomicBoolean(true);
+    doAnswer(invocation -> {
+      interruptedDuringWrite.set(Thread.currentThread().isInterrupted());
+      return null;
+    }).when(physical).record(any(), any());
+    var interruptedAfterWrite = new AtomicBoolean();
+    GatewayPhysicalScope.operation(() -> observer.execute(ModelFunction.MODERATOR, AiCallAttribution.NONE,
+        Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          Thread.currentThread().interrupt();
+          session.failure(PhysicalEvidence.Outcome.TIMEOUT);
+          interruptedAfterWrite.set(Thread.interrupted());
+          return null;
+        }));
+    assertThat(interruptedDuringWrite).isFalse();
+    assertThat(interruptedAfterWrite).isTrue();
+    var evidence = ArgumentCaptor.forClass(PhysicalEvidence.class);
+    verify(physical).record(any(), evidence.capture());
+    assertThat(evidence.getValue().outcome()).isEqualTo(PhysicalEvidence.Outcome.TIMEOUT);
+    assertThat(meters.find("llm.gateway.economy.persistence").tag("result", "FAILED").counter()).isNull();
+  }
+
+  @Test
+  void anInterruptedThreadNeverAuthorizesADispatchThatWasAlreadyCancelled() {
+    var interruptedDuringPrepare = new AtomicBoolean();
+    when(physical.prepare(any())).thenAnswer(invocation -> {
+      interruptedDuringPrepare.set(Thread.currentThread().isInterrupted());
+      return true;
+    });
+    GatewayPhysicalScope.operation(() -> observer.execute(ModelFunction.MODERATOR, AiCallAttribution.NONE,
+        Duration.ofSeconds(5), session -> {
+          Thread.currentThread().interrupt();
+          session.prepare(target);
+          Thread.interrupted();
+          return null;
+        }));
+    assertThat(interruptedDuringPrepare).isTrue();
+  }
+
+  @Test
   void callerCompletionDoesNotCountTheSamePhysicalCostTwice() {
     when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.of(
         new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "synthetic", Instant.EPOCH)));

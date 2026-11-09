@@ -339,7 +339,7 @@ public final class GatewayPhysicalAccounting {
 
     private void write(PhysicalEvidence.Outcome outcome) {
       var evidence = new PhysicalEvidence(outcome, usage, elapsed().toMillis());
-      durable(() -> {
+      durableEvidence(() -> {
         physical.record(id, evidence);
         return null;
       });
@@ -370,6 +370,23 @@ public final class GatewayPhysicalAccounting {
     } catch (RuntimeException failure) {
       telemetry.persistence(true);
       throw persistenceFailure(failure);
+    }
+  }
+
+  // Un plazo vencido (p. ej. el del clasificador del tutor) cancela la tarea e interrumpe este hilo.
+  // Con el flag activo, el driver de PostgreSQL corta el socket ("An I/O error occurred while
+  // sending to the backend") y se pierde justo la evidencia del fallo ya despachado. Solo esta
+  // escritura de evidencia (corta y acotada por el timeout de la transacción) se ejecuta sin el
+  // flag, que se restaura enseguida. Las escrituras previas al despacho siguen fallando si el hilo
+  // fue interrumpido: así nunca se autoriza un despacho ya cancelado.
+  private <T> T durableEvidence(Supplier<T> action) {
+    boolean interrupted = Thread.interrupted();
+    try {
+      return durable(action);
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 }
