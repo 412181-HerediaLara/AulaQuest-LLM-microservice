@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusOverlap;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -92,6 +93,10 @@ public class ModerationCorpusSeeder implements ApplicationRunner {
      */
     @Override
     public void run(ApplicationArguments args) {
+        if (OrganizationScopeContext.current().isEmpty()) {
+            LOG.info("Moderation corpus seed skipped: no organization in scope");
+            return;
+        }
         int calibration = seed("CALIBRATION", "calibration-set.jsonl");
         int golden = seed("GOLDEN", "golden-set.jsonl");
         LOG.info("Moderation corpus seed v{}: {} calibration and {} golden "
