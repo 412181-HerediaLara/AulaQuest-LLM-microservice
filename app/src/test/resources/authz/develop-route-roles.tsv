@@ -40,6 +40,9 @@ AiConsumptionController.users	llm.consumption.read	ADMIN
 AiCredentialFundsController.credentials	llm.consumption.read	ADMIN
 AiCredentialFundsController.declare	llm.consumption.write	ADMIN
 AiCredentialFundsController.topUp	llm.consumption.write	ADMIN
+AssistantStepController.cancel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+AssistantStepController.step	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+AssistantStepController.stream	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 CalibrationActivationController.activate	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationActivationController.preview	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationDraftController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
