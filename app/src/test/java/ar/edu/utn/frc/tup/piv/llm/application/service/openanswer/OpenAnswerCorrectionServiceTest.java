@@ -596,6 +596,43 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(withStatement.correctorVersion()).isEqualTo("open-answer-no-ai-v2-custom-m0-stmt");
   }
 
+  // Registro 2026-11-08: con la detección y la negación es v4. El material niega "cambios", así
+  // que la respuesta que también lo niega cuenta y la que lo afirma no.
+  @Test
+  void withTheNegationATermCountsOnlyWithThePolarityOfTheReferenceAndTheVersionIsV4() {
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    service.setCoverageProperties(new OpenAnswerCoverageProperties(true, null));
+
+    var negatedLikeTheMaterial = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+    var affirmed = service.correct(command(
+        "El aislamiento hace que una transacción vea los cambios intermedios de las concurrentes.", null,
+        null), UUID.randomUUID(), CALLER);
+
+    assertThat(negatedLikeTheMaterial.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(negatedLikeTheMaterial.correctorVersion())
+        .isEqualTo(OpenAnswerCorrectionService.NEGATION_CORRECTOR_VERSION).isEqualTo("open-answer-no-ai-v4");
+    assertThat(affirmed.verdict().missingTerms()).contains("cambios");
+    assertThat(affirmed.verdict().correct()).isFalse();
+  }
+
+  // Sin detección, la negación se suma a v2; el peso solo corre con respuesta modelo y entonces se suma
+  // a la versión. Sin configuración, ninguno de los dos.
+  @Test
+  void theNegationAndTheWeightsOutsideV4SayItInTheVersion() {
+    service.setCoverageProperties(new OpenAnswerCoverageProperties(true, true));
+    var withoutModelAnswer = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+    var withModelAnswer = service.correct(new OpenAnswerCorrectionCommand(COURSE,
+        "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, GOOD_ANSWER, null, null, RUBRIC, null, null, null),
+        UUID.randomUUID(), CALLER);
+    service.setCoverageProperties(null);
+    var off = service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
+
+    assertThat(withoutModelAnswer.correctorVersion()).isEqualTo("open-answer-no-ai-v2-neg");
+    assertThat(withModelAnswer.correctorVersion()).isEqualTo("open-answer-no-ai-v2-neg-weighted");
+    assertThat(withModelAnswer.verdict().coverage()).isEqualTo(1.0);
+    assertThat(off.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
   private static OpenAnswerCorrectionCommand command(
       String answer,
       OpenAnswerCorrectionCommand.Origin origin,

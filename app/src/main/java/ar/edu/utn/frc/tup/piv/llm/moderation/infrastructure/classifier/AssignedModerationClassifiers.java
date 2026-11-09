@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModerationClassifierKind;
@@ -12,7 +14,11 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.port.ModerationClassifierPor
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.atomic.AtomicReference;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,10 +31,11 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Clasificadores de la moderación social según su asignación global: el
- * principal decide y el respaldo responde si falla. Se relee al arrancar y
- * cada {@code llm.moderation.assignment.refresh-delay-ms}. Sin asignación
- * usable rige {@code llm.moderation.classifiers}. Solo con el AI Gateway. */
+/** Clasificadores de la moderación social de cada organización, leídos y
+ * releídos dentro de ella: nunca con la key de otra (M3). El principal decide
+ * y el respaldo responde si falla. Sin asignación usable rige
+ * {@code llm.moderation.classifiers}, sin los pagos con key de plataforma
+ * (P1). Solo con el AI Gateway. */
 @Component
 @Profile("!demo")
 @ConditionalOnProperty(prefix = "llm.moderation", name = "via-gateway", havingValue = "true")
@@ -55,11 +62,14 @@ public class AssignedModerationClassifiers {
   private final ProviderSecretStorePort secrets;
   /** Techo HTTP de cada tipo de clasificador, en ms. */
   private final Timeouts timeouts;
+  /** Organización de quien modera. */
+  private OrganizationScopeContext organizations = new OrganizationScopeContext();
   /** Parámetros del servicio de toxicidad (inyectados después de construir). */
   private ToxicityOnnxConfig onnx = ToxicityOnnxConfig.defaults();
-  /** Clasificadores de la última lectura; vacío si rige la configuración. */
-  private final AtomicReference<Optional<List<ModerationClassifierPort>>> snapshot =
-      new AtomicReference<>(Optional.empty());
+  /** Clasificadores de la última lectura de cada organización; vacío si rige
+   * la configuración. La clave vacía es la lectura sin organización. */
+  private final Map<Optional<UUID>, Optional<List<ModerationClassifierPort>>> snapshots =
+      new ConcurrentHashMap<>();
 
   /** Constructor compatible para pruebas sin timeout explícito de Jev.
    * @param chainsParam asignación de las funciones
@@ -96,6 +106,14 @@ public class AssignedModerationClassifiers {
     this.timeouts = new Timeouts(safeguardTimeoutMs, omniTimeoutMs, jevTimeoutMs);
   }
 
+  /** Organización de quien modera; sin él (fixtures) todo se lee sin
+   * organización, en la clave vacía.
+   * @param organizationsParam contexto compartido de organización */
+  @Autowired
+  void setOrganizationScope(OrganizationScopeContext organizationsParam) {
+    this.organizations = organizationsParam;
+  }
+
   /** Parámetros del servicio de toxicidad; sin él rigen los de por defecto.
    * @param onnxParam timeout, modo de score, piso y métrica de 401 */
   @Autowired(required = false)
@@ -104,10 +122,24 @@ public class AssignedModerationClassifiers {
   }
 
   /** No pensado para extensión.
-   * @return los clasificadores asignados, en orden de prioridad; vacío si rige
-   *     la configuración */
+   * @return los clasificadores asignados a la organización de quien modera, en
+   *     orden de prioridad; vacío si rige la configuración */
   public Optional<List<ModerationClassifierPort>> current() {
-    return snapshot.get();
+    Optional<UUID> organization = organizations.organizationId();
+    Optional<List<ModerationClassifierPort>> cached = snapshots.get(organization);
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      Optional<List<ModerationClassifierPort>> read = read(organization);
+      snapshots.put(organization, read);
+      return read;
+    } catch (RuntimeException unavailable) {
+      // Pasajera o inesperada: rige la configuración y el refresco reintenta.
+      LOG.warn("No se pudo leer la asignación de la moderación social ({}); rige llm.moderation.classifiers",
+          unavailable.getClass().getSimpleName());
+      return Optional.empty();
+    }
   }
 
   /** Lee la asignación al arrancar. Un error acá no puede frenar el arranque de
@@ -123,43 +155,54 @@ public class AssignedModerationClassifiers {
     }
   }
 
-  /** Relee la asignación; si la base o el almacén de keys no responden
-   * conserva la anterior. No pensado para extensión. */
+  /** Relee la asignación de cada organización ya vista, cada una dentro de su
+   * organización; si la base o el almacén de keys no responden conserva la
+   * anterior. No pensado para extensión. */
   @Scheduled(
       initialDelayString = "${llm.moderation.assignment.refresh-delay-ms:30000}",
       fixedDelayString = "${llm.moderation.assignment.refresh-delay-ms:30000}")
   public void refresh() {
-    List<ModelCandidate> assigned;
-    List<ModerationClassifierPort> built = new ArrayList<>();
-    try {
-      assigned = assignedCandidates();
-      for (ModelCandidate candidate : assigned) {
-        build(candidate).ifPresent(built::add);
+    Set<Optional<UUID>> known = new HashSet<>(snapshots.keySet());
+    known.add(Optional.empty());
+    for (Optional<UUID> organization : known) {
+      try {
+        snapshots.put(organization, read(organization));
+      } catch (DataAccessException | SecretStoreUnavailableException unavailable) {
+        // Una caída pasajera no es "sin asignación": volver a la configuración
+        // cambiaría de modelos (y quizás de keys) hasta que vuelva.
+        LOG.warn("No se pudo leer la asignación de la moderación social; sigue la anterior");
       }
-    } catch (DataAccessException | SecretStoreUnavailableException unavailable) {
-      // Una caída pasajera no es "sin asignación": volver a la configuración
-      // cambiaría de modelos (y quizás de keys) hasta que vuelva.
-      LOG.warn("No se pudo leer la asignación de la moderación social; sigue la anterior");
-      return;
     }
-    if (!assigned.isEmpty() && built.isEmpty()) {
-      LOG.warn("Ningún modelo asignado a la moderación social se pudo usar; rige llm.moderation.classifiers");
+  }
+
+  private Optional<List<ModerationClassifierPort>> read(Optional<UUID> organization) {
+    try (var ignored = organization.map(organizations::bindOrganization).orElse(null)) {
+      List<ModelCandidate> assigned = assignedCandidates();
+      List<ModerationClassifierPort> built = new ArrayList<>();
+      for (ModelCandidate candidate : assigned) {
+        build(candidate, organization).ifPresent(built::add);
+      }
+      if (!assigned.isEmpty() && built.isEmpty()) {
+        LOG.warn("Ningún modelo asignado a la moderación social se pudo usar; rige llm.moderation.classifiers");
+      }
+      return built.isEmpty() ? Optional.empty() : Optional.of(List.copyOf(built));
     }
-    snapshot.set(built.isEmpty() ? Optional.empty() : Optional.of(List.copyOf(built)));
   }
 
   private List<ModelCandidate> assignedCandidates() {
     try {
       var chain = chains.loadRuntime(ModelFunction.SOCIAL_MODERATION);
       return chain.enabled() ? chain.candidates() : List.of();
-    } catch (FunctionModelNotAssignedException | IllegalStateException unassigned) {
+    } catch (FunctionModelNotAssignedException | IllegalStateException
+        | OrganizationScopeUnavailableException unassigned) {
       return List.of();
     }
   }
 
   /** @param candidate deployment asignado
+   * @param organization organización que modera, o vacía sin organización
    * @return su clasificador, o vacío si no se puede usar (se avisa en el log) */
-  private Optional<ModerationClassifierPort> build(ModelCandidate candidate) {
+  private Optional<ModerationClassifierPort> build(ModelCandidate candidate, Optional<UUID> organization) {
     var deployment = candidate.deployment();
     Optional<ModerationClassifierKind> kind = ModerationClassifierKind.of(deployment.modelId());
     if (kind.isEmpty() || !ENABLED.equals(deployment.state())) {
@@ -172,6 +215,14 @@ public class AssignedModerationClassifiers {
     var credential = credentials.get(candidate.credentialId()).filter(c -> ACTIVE.equals(c.state()));
     if (credential.isEmpty()) {
       LOG.warn("Moderación social: se ignora el deployment {} ({}): su credencial no está activa",
+          deployment.id(), deployment.modelId());
+      return Optional.empty();
+    }
+    // M3: la moderación no pasa por ProviderInvocationGateway, así que el
+    // control va acá: una key de otra organización se descarta como inusable.
+    if (organization.isPresent() && !"USER".equals(credential.get().scopeName())
+        && !organization.get().equals(credential.get().organizationId())) {
+      LOG.warn("Moderación social: se ignora el deployment {} ({}): su key es de otra organización",
           deployment.id(), deployment.modelId());
       return Optional.empty();
     }

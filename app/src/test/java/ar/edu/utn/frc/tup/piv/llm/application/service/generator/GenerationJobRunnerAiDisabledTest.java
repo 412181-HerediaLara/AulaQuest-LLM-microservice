@@ -41,7 +41,7 @@ class GenerationJobRunnerAiDisabledTest {
   private final CourseAiModePort modes = mock(CourseAiModePort.class);
   private final CourseAiGuard guard = new CourseAiGuard(modes);
   private final GenerationJobRunner runner =
-      new GenerationJobRunner(store, producer, POLICY, guard);
+      new GenerationJobRunner(store, producer, POLICY, guard, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
 
   private GenerationRequest claimed(int attempts) {
     var request = GenerationFixtures.request(GenerationStatus.GENERATING, attempts);

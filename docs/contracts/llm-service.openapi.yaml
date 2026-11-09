@@ -1,14 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.58.0
+  version: 4.59.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.58.0 (aditivo)
+    ## Cambios de la 4.59.0 (aditivo)
 
     El alumno elige en qué fuentes se basa el agente del chat 1 a 1, como en un cuaderno. Nuevo `GET /courses/{courseId}/agent/chat/materials`: las fuentes del material que el alumno tiene disponible para ver (`id`, `name` y `unit`, la unidad o `null`), por unidad y por nombre. `POST /courses/{courseId}/agent/chat/messages` acepta `document_ids` (optativo, hasta 200): la pregunta busca solo en esas fuentes. Si no elige ninguna (`[]`) o ninguna de las elegidas sigue disponible, responde 422 `LLM_AGENT_CHAT_NO_SOURCES` y el agente no arranca: no gasta la pregunta del día ni créditos. Sin `document_ids` busca en todo el material disponible, como antes. Una pregunta del curso que las fuentes elegidas no cubren se sigue respondiendo como `course_topic`, con el aviso de que no sale del material. El historial no depende de las fuentes elegidas. Repetir una `Idempotency-Key` devuelve el turno guardado aunque cambien las fuentes. Sin cambios de eventos ni migraciones.
+
+    ## Cambios de la 4.58.0 (aditivo)
+
+    Cambiar el evaluador global ya no cambia a los cursos que ya usan IA (calibración activa o alguna nota publicada) y lo seguían: quedan con el que venían usando y reciben un aviso único. Nuevos `GET /courses/{courseId}/evaluator-change-notice` (200 con el modelo que se mantiene y el que eligió el admin, o 204) y `POST /courses/{courseId}/evaluator-change-notice/decision` con `KEEP` (se queda) o `SWITCH` (el nuevo queda pendiente de la calibración del curso, que sigue corrigiendo con el anterior hasta activarla). 404 sin aviso pendiente, 409 `LLM_CANDIDATE_NOT_ACTIVATABLE` si el nuevo ya no es candidato de calibración (el aviso se cierra). Los cursos nuevos y los que ya tenían su propio evaluador no cambian. Migración V219.
 
     ## Cambios de la 4.57.0
 
@@ -1421,6 +1425,23 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Candidatos y modelo por defecto, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationModelPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/evaluator-change-notice:
+    get:
+      summary: Aviso pendiente de cambio del evaluador global
+      description: El curso quedó con el evaluador que venía usando cuando el admin cambió el global. 204 si no hay aviso pendiente.
+      operationId: getEvaluatorChangeNotice
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Aviso pendiente, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorChangeNotice'}}}}, '204': {description: Sin aviso pendiente}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/evaluator-change-notice/decision:
+    post:
+      summary: Responder el aviso de cambio del evaluador global
+      description: '`KEEP` mantiene el evaluador del curso. `SWITCH` deja el nuevo pendiente de la calibración del curso: se sigue corrigiendo con el anterior hasta activar una calibración con el nuevo. Docente con escritura en el curso.'
+      operationId: decideEvaluatorChangeNotice
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [decision], properties: {decision: {type: string, enum: [KEEP, SWITCH]}}}}}}
+      responses: {'200': {description: Aviso respondido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluatorChangeNotice'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/{runId}:
     get:
       summary: Get Calibration Run
@@ -2548,6 +2569,176 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
+  /v1/help/manuals:
+    post:
+      tags: [Help]
+      summary: Sube un manual de ayuda en PDF; se indexa en segundo plano y reemplaza al actual
+      description: |
+        Recibe un PDF para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN) y responde `202` con el
+        manual en `INDEXING`. La extracción, el parseo por funcionalidad y apartado, y los embeddings
+        (AI Gateway, por lotes) siguen en segundo plano. Al terminar, el manual nuevo reemplaza al
+        activo en una sola transacción y **no se conservan versiones anteriores**; hasta entonces el
+        manual actual sigue respondiendo. Si falla (PDF ilegible, sin la estructura esperada,
+        funcionalidad repetida, embeddings), queda en `FAILED` con `failure_reason`, el manual
+        actual sigue activo y el intento fallido se borra con la próxima subida. Se consulta el
+        avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
+        Tamaño máximo 25 MB (`413` si lo supera). La falta de estructura o una funcionalidad repetida no responden `422`: la ingesta es asíncrona y el manual queda en `FAILED`. `409` si ese rol ya tiene una indexación en curso.
+        Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
+      operationId: uploadHelpManual
+      security: [{gatewayUser: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, audience]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Archivo PDF del manual de ayuda
+                audience:
+                  type: string
+                  enum: [STUDENT, PROFESSOR, GESTOR, ADMIN]
+      responses:
+        '202':
+          description: Manual recibido; se indexa en segundo plano (estado INDEXING)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpManualResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+    get:
+      tags: [Help]
+      summary: Lista manuales de ayuda de la plataforma
+      description: |
+        Lista los manuales según audiencia y estado opcionales.
+        Requiere el permiso platform `llm.help-manual.read` (PLATFORM_SUPER_ADMIN).
+      operationId: listHelpManuals
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: audience
+          in: query
+          required: false
+          schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] }
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [INDEXING, ACTIVE, RETIRED, FAILED] }
+      responses:
+        '200':
+          description: Lista de manuales
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/HelpManualResponse'
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /v1/help/manuals/{id}:
+    delete:
+      tags: [Help]
+      summary: Borra un manual de ayuda que no está en uso
+      description: |
+        Borra un manual que falló (`FAILED`) y su contenido. **No permite retirar el manual activo**
+        (`409`: los usuarios quedarían sin ayuda; para actualizarlo se sube uno nuevo que lo
+        reemplaza) ni uno que se está indexando (`409`).
+        Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
+      operationId: retireHelpManual
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Manual borrado }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+  /v1/help/manuals/{id}/file:
+    get:
+      tags: [Help]
+      summary: Vista previa del PDF original de un manual de ayuda
+      description: |
+        Devuelve el PDF cargado con `Content-Disposition: inline` para verlo en el navegador.
+        Requiere el permiso platform `llm.help-manual.read` (PLATFORM_SUPER_ADMIN).
+      operationId: previewHelpManual
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: PDF del manual
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/chat:
+    post:
+      tags: [Help]
+      summary: Turno de conversación con el asistente de ayuda de la plataforma
+      description: |
+        Envía un mensaje al chatbot de ayuda. Si no se provee sessionId, inicia una nueva sesión
+        con la audiencia determinada según los permisos efectivos del usuario.
+        Acepta cualquiera de los permisos `llm.help-{student,professor,gestor,admin}.read`.
+        La respuesta no la redacta un modelo: se arma con frases fijas (varias variantes, para que suene
+        natural) y el texto del manual de la audiencia. Saludos, agradecimientos y despedidas tienen
+        respuesta propia. Una respuesta no supera unos 600 caracteres: si hay más, termina invitando a
+        escribir «seguir» y el siguiente mensaje continúa. Cuando el asistente ofrece opciones numeradas,
+        se elige con «1», «la segunda», «la última» o nombrándola. Ni lo pendiente ni las opciones
+        cambian el contrato: son parte del texto de `reply`.
+      operationId: chatHelp
+      security: [{gatewayUser: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelpChatRequest'
+      responses:
+        '200':
+          description: Respuesta generada por el chatbot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpChatResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/chat/{sessionId}:
+    delete:
+      tags: [Help]
+      summary: Cierra la sesión de chat y borra su historial
+      description: |
+        Elimina la sesión especificada y sus mensajes.
+        Acepta cualquiera de los permisos `llm.help-*.read`.
+      operationId: closeHelpSession
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '204': { description: Sesión cerrada y eliminada }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
   /v1/courses/{courseCohortId}/generation-material/documents:
     get:
       tags: [Generation]
@@ -6306,6 +6497,45 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    HelpManualResponse:
+      type: object
+      required: [id, scope, audience, version, status, file_name, file_size_bytes, page_count, chunk_count, uploaded_by, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        scope: { type: string, enum: [PLATFORM, ORGANIZATION] }
+        organization_id: { type: string, format: uuid, nullable: true }
+        audience: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] }
+        version: { type: integer, minimum: 1 }
+        status: { type: string, enum: [INDEXING, ACTIVE, RETIRED, FAILED] }
+        file_name: { type: string }
+        file_size_bytes: { type: integer, format: int64 }
+        page_count: { type: integer }
+        chunk_count: { type: integer }
+        failure_reason: { type: string, nullable: true }
+        uploaded_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+        activated_at: { type: string, format: date-time, nullable: true }
+    HelpChatRequest:
+      type: object
+      required: [message]
+      properties:
+        session_id: { type: string, format: uuid, nullable: true }
+        message: { type: string, maxLength: 2000 }
+    HelpChatResponse:
+      type: object
+      required: [session_id, reply]
+      properties:
+        session_id: { type: string, format: uuid }
+        reply: { type: string }
+    EvaluatorChangeNotice:
+      type: object
+      required: [kept_deployment_id, kept_model, offered_deployment_id, offered_model, created_at]
+      properties:
+        kept_deployment_id: {type: string, format: uuid, description: Evaluador con el que quedó el curso}
+        kept_model: {type: string}
+        offered_deployment_id: {type: string, format: uuid, description: Evaluador global que eligió el admin}
+        offered_model: {type: string}
+        created_at: {type: string, format: date-time}
     CourseCreditFinance:
       "type": "object"
       "additionalProperties": false

@@ -9,6 +9,8 @@ x-llm-env: &llm-env
   SPRING_DATASOURCE_PASSWORD: llm
   # Clave AES de prueba (32 bytes en base64). Solo para este smoke.
   LLM_CREDENTIALS_MASTER_KEY: "MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE="
+  # V215 exige la organización dueña de los datos previos; la define smoke-shadow-real.sh.
+  EXISTING_DATA_ORGANIZATION_ID: "${EXISTING_DATA_ORGANIZATION_ID:?Set EXISTING_DATA_ORGANIZATION_ID}"
   EUREKA_CLIENT_REGISTER_WITH_EUREKA: "false"
   LLM_KAFKA_ENABLED: "false"
   NOTIFICATIONS_ENABLED: "false"

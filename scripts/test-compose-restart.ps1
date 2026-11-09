@@ -24,6 +24,9 @@ if (-not $env:LLM_CREDENTIALS_MASTER_KEY) {
   [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
   $env:LLM_CREDENTIALS_MASTER_KEY = [Convert]::ToBase64String($bytes)
 }
+# V215 y los seeds de dev exigen organización; el smoke descarta su base, así que usa una efímera.
+if (-not $env:EXISTING_DATA_ORGANIZATION_ID) { $env:EXISTING_DATA_ORGANIZATION_ID = [guid]::NewGuid().ToString() }
+if (-not $env:DEV_ORGANIZATION_ID) { $env:DEV_ORGANIZATION_ID = $env:EXISTING_DATA_ORGANIZATION_ID }
 
 $CourseId = "22222222-2222-2222-2222-222222222222"
 Write-Host "==================================================================" -ForegroundColor Cyan

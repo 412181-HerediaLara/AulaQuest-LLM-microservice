@@ -60,6 +60,9 @@ services:
       SPRING_DATASOURCE_USERNAME: ${SPRING_DATASOURCE_USERNAME:-llm}
       SPRING_DATASOURCE_PASSWORD: ${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in .env}
       LLM_CREDENTIALS_MASTER_KEY: ${LLM_CREDENTIALS_MASTER_KEY:?Set a base64-encoded 32-byte AES key before starting llm-service}
+      # V215: organización dueña de los datos previos al aislamiento; los seeds de dev usan DEV_ORGANIZATION_ID.
+      EXISTING_DATA_ORGANIZATION_ID: ${EXISTING_DATA_ORGANIZATION_ID:?Set EXISTING_DATA_ORGANIZATION_ID in .env}
+      DEV_ORGANIZATION_ID: ${DEV_ORGANIZATION_ID:?Set DEV_ORGANIZATION_ID in .env}
       # Vault de desarrollo (servicio vault): sin TLS; el AppRole lo deja vault-init en llm-vault-auth.
       VAULT_ADDR: ${VAULT_ADDR:-http://vault:8200}
       LLM_VAULT_ROLE_ID_FILE: /vault/auth/role_id
