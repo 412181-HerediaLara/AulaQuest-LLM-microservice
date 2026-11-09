@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,5 +31,18 @@ public class ProviderNames {
   public String displayName(String providerKey) {
     String name = names.get(providerKey);
     return name == null || name.isBlank() ? providerKey : name;
+  }
+
+  /** @param query parte del nombre visible, sin distincion de mayusculas
+   * @return claves cuyos nombres visibles coinciden */
+  public List<String> keysMatching(String query) {
+    if (query == null || query.isBlank()) {
+      return List.of();
+    }
+    String normalized = query.trim().toLowerCase(Locale.ROOT);
+    return names.entrySet().stream()
+        .filter(entry -> entry.getValue().toLowerCase(Locale.ROOT).contains(normalized))
+        .map(Map.Entry::getKey)
+        .toList();
   }
 }
