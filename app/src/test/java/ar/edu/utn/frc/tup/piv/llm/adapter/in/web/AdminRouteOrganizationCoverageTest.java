@@ -46,6 +46,8 @@ class AdminRouteOrganizationCoverageTest {
       entry("AiCredentialFundsController", "AdminProviderOrganizationIsolationIT"),
       entry("ModerationProvidersAdminController", "ModelOrganizationIsolationIT"),
       entry("RubricTemplateController", "InstitutionalOrganizationIsolationIT"),
+      entry("RubricTemplateDetailedPromptController", "InstitutionalOrganizationIsolationIT"),
+      entry("InstitutionalCalibrationMetricsController", "InstitutionalOrganizationIsolationIT"),
       entry("AdminGoldenSetController", "InstitutionalOrganizationIsolationIT"),
       entry("InstitutionalCalibrationController", "InstitutionalOrganizationIsolationIT"),
       entry("AdminGoldenSetAuthoringController", "InstitutionalRubricAuthoringIT"),

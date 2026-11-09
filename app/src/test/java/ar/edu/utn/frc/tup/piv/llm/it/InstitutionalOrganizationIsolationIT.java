@@ -16,6 +16,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** Two organizations author institutional content on the same deployment: neither sees nor
  * changes the other's rubric templates, golden sets or institutional profile, both read the
  * catalog, and editing the catalog creates a row of one's own. */
+@org.springframework.test.context.TestPropertySource(properties = {
+    "llm.evaluation.detailed-prompt.enabled=true",
+    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
   /** Plantilla de catálogo sembrada por V14. */
   private static final UUID CATALOG_TEMPLATE = UUID.fromString("10000000-0000-0000-0000-000000000002");
@@ -174,6 +177,29 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
       assertThat(reprocessing.findIncident(incident)).isPresent();
     } finally {
       jdbc.update("delete from llm.evaluator_incidents where id = ?", incident);
+    }
+  }
+
+  @Test
+  void anotherOrganizationsDetailedPromptAndRunMetricsAnswerLikeMissingOnes() throws Exception {
+    UUID run = UUID.randomUUID();
+    UUID draft = UUID.randomUUID();
+    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, user_prompt, created_by_user_id)"
+        + " values (?, ?, 2, 'Ajena borrador', 'Prompt ajeno', ?)", draft, otherRubricFamily, TEACHER);
+    jdbc.update("insert into llm.calibration_runs (id, rubric_version_id, golden_set_version_id, model_deployment_id,"
+        + " state, reason, progress, created_by_user_id, stage, organization_id, finished_at) values"
+        + " (?, ?, ?, ?, 'PASSED', 'MANUAL', 100, ?, 'PLATFORM', ?, now())",
+        run, otherRubric, otherGolden, fakeDeployment("evaluator"), TEACHER, other);
+    try {
+      String prompt = "/api/llm/admin/rubric-templates/" + draft + "/detailed-prompt";
+      String metrics = "/api/llm/admin/institutional-calibration/runs/" + run + "/metrics";
+
+      assertThat(call(asHumanAdmin(get(prompt))).getStatus()).isEqualTo(404);
+      assertThat(call(asHumanAdminOf(other, get(prompt))).getStatus()).isEqualTo(200);
+      assertThat(call(asHumanAdmin(get(metrics))).getStatus()).isEqualTo(404);
+      assertThat(call(asHumanAdminOf(other, get(metrics))).getStatus()).isNotEqualTo(404);
+    } finally {
+      jdbc.update("delete from llm.calibration_runs where id = ?", run);
     }
   }
 

@@ -65,6 +65,35 @@ public final class CalibrationMetricsService {
         .toList();
   }
 
+  /** Reads per-dimension errors of an institutional run, whose limit is the
+   * platform one. A run that is not institutional is not found.
+   * @param runId institutional calibration run
+   * @return one item per case and dimension, with the platform PAR-14 limit
+   */
+  public List<DimensionMetric> findPlatformDimensions(UUID runId) {
+    requirePlatformRun(runId);
+    BigDecimal limit = BigDecimal.valueOf(limits.forInstitutionalRun().dimension());
+    return metrics.findDimensionsByRun(runId).stream()
+        .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
+            item.humanScore(), item.modelScore(), item.absoluteError(), limit))
+        .toList();
+  }
+
+  /** Reads the safe metrics of an institutional run.
+   * @param runId institutional calibration run
+   * @return safe metrics
+   */
+  public List<CalibrationMetric> findPlatform(UUID runId) {
+    requirePlatformRun(runId);
+    return find(runId);
+  }
+
+  private void requirePlatformRun(UUID runId) {
+    if (!metrics.isPlatformRun(runId)) {
+      throw resourceNotFound(runId);
+    }
+  }
+
   private static CodedException resourceNotFound(UUID runId) {
     return new CodedException(
         CatalogCodes.CALIBRATION_RESOURCE_NOT_FOUND,

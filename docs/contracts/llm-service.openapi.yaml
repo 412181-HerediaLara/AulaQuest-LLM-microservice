@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.59.0
+  version: 4.61.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.59.0 (aditivo)
+    ## Cambios de la 4.61.0 (aditivo)
 
     Aislamiento por organización del contenido institucional y las políticas (migraciones V221 a V223). Sin cambios en los cuerpos.
 
@@ -17,6 +17,14 @@ info:
     El evaluador vigente, el objetivo de calibración y los tres slots de candidatos pasan a ser de cada organización. Lo descrito en la 4.55.0 deja de valer: `activate`, `select-for-calibration` y `POST /admin/provider-credentials/{credentialId}/deployments` ya no responden 409 `CONFLICT` por lo que use otra organización, porque ya no comparten nada. El 409 de un candidato no activable sigue igual. `default_deployment_id` de `GET /courses/{courseId}/calibration-models` sale del objetivo de calibración de la organización del curso.
 
     Al crear una skill con una clave que ya usa otra organización, la skill se guarda con un sufijo aleatorio en la clave, en vez de responder 409: no se revela que esa clave existe en otra organización. Una clave repetida dentro de la propia organización sigue respondiendo 409.
+
+    ## Cambios de la 4.60.0 (aditivo)
+
+    `GET /courses/{courseId}/calibration-models` lista ahora, en este orden y sin repetidos, el modelo asignado al curso como evaluador (activo o pendiente de calibración, aunque no sea candidato global), el evaluador en uso de la plataforma y los candidatos. Cada ítem trae `source` (`COURSE_ASSIGNED`, `PLATFORM_ACTIVE` o `CANDIDATE`); si un id aparece en más de un origen queda el de mayor prioridad. `candidate_slot` es null cuando el modelo no es candidato. `default_deployment_id` no cambia. El `deployment_id` de `POST /courses/{courseId}/calibrations`, de `rubric-authoring/confirmations` y de `rubric-packs/{versionId}/golden-set-confirmations` acepta cualquier id de ese listado; un id ajeno sigue dando 422 `VALIDATION_INVALID_VALUE`. Nuevo `GET /admin/institutional-calibration/runs/{runId}/metrics`, con el esquema de las métricas de un curso (`case_id`, `dimension`, `human_score`, `model_score`, `absolute_error`, `threshold`) y los mismos permisos que el detalle de la corrida; 404 si no existe o no es institucional. Sin migración.
+
+    ## Cambios de la 4.59.0 (aditivo)
+
+    Nuevo `GET /admin/rubric-templates/{rubricVersionId}/detailed-prompt` (`RubricTemplateDetailedPrompt`), para que el admin vea al editar una plantilla institucional el prompt que tiene: el aprobado (`source: APPROVED`, con `origin`, `approved_by_user_id` y `approved_at`) o, si la plantilla se guardó antes de que existiera la aprobación, su `user_prompt` (`source: USER_PROMPT`, sin datos de aprobación). 404 si la plantilla no existe, no es institucional vigente o no tiene ningún prompt. Desde esta versión la confirmación institucional (`POST /admin/rubric-authoring/confirmations`) guarda además el `user_prompt` aceptado como prompt detallado aprobado (origen `GENERATED` si quedó igual a la plantilla, `EDITED` si no); las plantillas anteriores se leen por su `user_prompt`. Mismo interruptor `llm.evaluation.detailed-prompt.enabled`.
 
     ## Cambios de la 4.58.0 (aditivo)
 
@@ -826,6 +834,15 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
       responses: {'204': {description: Template retired}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+  /admin/rubric-templates/{rubricVersionId}/detailed-prompt:
+    get:
+      x-scope: ADMIN (llm.rubric-template.read).
+      summary: Get the approved detailed prompt of an institutional rubric template
+      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Devuelve el prompt aprobado o, si la plantilla no lo tiene, su `user_prompt` no vacío; `source` dice cuál. Sirve para cualquier estado de la versión. 404 si la versión no es de una plantilla institucional vigente (de un curso, dada de baja o inexistente) o no tiene ningún prompt.
+      operationId: getRubricTemplateDetailedPrompt
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
+      responses: {'200': {description: Prompt aprobado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricTemplateDetailedPrompt'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{rubricVersionId}/publish:
     post:
       summary: Publish an institutional rubric template
@@ -2115,6 +2132,13 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: runId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Corrida institucional y errores por dimensión, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalRunDetail'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /admin/institutional-calibration/runs/{runId}/metrics:
+    get:
+      summary: Read the case-by-case metrics of an institutional calibration run
+      operationId: readInstitutionalCalibrationMetrics
+      security: [{gatewayUser: []}]
+      parameters: [{name: runId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Metrics per case and dimension, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationMetricsResponse'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/providers:
     get:
       summary: List installed LLM providers
@@ -8055,7 +8079,7 @@ components:
     GoldenSetConfirmation: {type: object, required: [golden_set_version_id, calibration_run_id, state, links], properties: {golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     CourseGoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una rúbrica publicada del curso. AI_ASSISTED y EXTERNAL_AI llevan los casos de golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración'}}}
     CalibrationModelPage: {type: object, required: [default_deployment_id, items], description: 'Modelos con los que el docente puede lanzar la calibración de su curso', properties: {default_deployment_id: {type: [string, 'null'], format: uuid, description: 'Modelo que rige si no se elige uno: el evaluador del curso; si no tiene, el objetivo global de calibración; si no hay, null'}, items: {type: array, description: 'Candidatos no archivados, en orden de slot', items: {$ref: '#/components/schemas/CalibrationModelItem'}}}}
-    CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, candidate_slot], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: integer}}}
+    CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, source], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: [integer, 'null'], description: 'Null si el modelo no es candidato global'}, source: {type: string, enum: [COURSE_ASSIGNED, PLATFORM_ACTIVE, CANDIDATE], description: 'Por qué se ofrece; si hay más de un origen queda el de mayor prioridad, en este orden'}}}
     GoldenCasesBundle: {type: object, required: [schema_version, golden_cases], description: 'Casos de prueba de una rúbrica publicada, sin la rúbrica ni ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
     GoldenCasesPromptPreviewInput: {type: object, properties: {case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     GoldenCasesExternalTemplateInput: {type: object, required: [user_prompt], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}
@@ -8069,6 +8093,7 @@ components:
     RubricAnchorInput: {type: object, required: [behavior, reference_score], properties: {behavior: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}, example: {type: string, maxLength: 1000}}}
     EvaluationPromptDraft: {type: object, required: [id, state], description: 'Job del asistente; result solo con state COMPLETED y error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, result: {type: object, required: [detailed_prompt, warnings, generator_version], properties: {detailed_prompt: {type: string, maxLength: 12000}, warnings: {type: array, maxItems: 20, items: {type: object, required: [type, message], properties: {type: {type: string, enum: [AMBIGUITY, ASSUMPTION, WEIGHT_INCONSISTENCY, OTHER]}, message: {type: string, maxLength: 500}}}}, generator_version: {type: string}, model_id: {type: string}}}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}}}
     RubricDetailedPrompt: {type: object, required: [rubric_version_id, detailed_prompt, origin, approved_at], properties: {rubric_version_id: {type: string, format: uuid}, detailed_prompt: {type: string}, origin: {type: string, enum: [GENERATED, EDITED]}, generator_version: {type: string}, approved_by_user_id: {type: string, format: uuid}, approved_at: {type: string, format: date-time}}}
+    RubricTemplateDetailedPrompt: {type: object, required: [rubric_version_id, detailed_prompt, source], description: 'Prompt de una plantilla institucional. Con source USER_PROMPT no hay origen ni datos de aprobación.', properties: {rubric_version_id: {type: string, format: uuid}, detailed_prompt: {type: string}, source: {type: string, enum: [APPROVED, USER_PROMPT]}, origin: {type: string, enum: [GENERATED, EDITED], description: 'Solo con source APPROVED'}, approved_by_user_id: {type: string, format: uuid}, approved_at: {type: string, format: date-time, description: 'Solo con source APPROVED'}}}
     SyntheticGoldenSetProposal: {type: object, required: [id, state], description: 'Job con los casos propuestos; error solo con FAILED', properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, error: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, items: {type: array, items: {$ref: '#/components/schemas/SyntheticGoldenSetCaseProposal'}}}}
     SyntheticGoldenSetCaseProposal: {type: object, required: [id, transcript, author, review_state], properties: {id: {type: string, format: uuid}, transcript: {type: array, items: {$ref: '#/components/schemas/TranscriptMessage'}}, challengeContext: {type: object, additionalProperties: true}, author: {type: string}, review_state: {type: string, enum: [DRAFT]}, suggestion: {type: object, description: 'Notas sugeridas por la IA; el docente las confirma o edita al cargar el caso', required: [target_level, reference_scores, score_justifications], properties: {target_level: {type: string, enum: [LOW, MEDIUM, HIGH]}, reference_scores: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: object, additionalProperties: {type: string}}, generator_version: {type: string}, model_id: {type: string}}}}}
     RubricPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/RubricVersion'}}}}
