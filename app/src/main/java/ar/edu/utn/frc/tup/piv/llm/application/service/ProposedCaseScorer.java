@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelDefault;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
@@ -21,7 +22,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -117,13 +117,9 @@ public class ProposedCaseScorer {
     }
   }
 
-  // El mismo modelo que elige la corrida desde un borrador: el evaluador del
-  // curso o, si no tiene, el de calibración de la plataforma.
+  // El mismo modelo que elige la corrida cuando no se elige uno.
   private UUID target() {
-    UUID course = AiCallScope.current().courseCohortId();
-    return (course == null ? Optional.<CalibrationDraftRunPort.DeploymentTarget>empty()
-        : targets.courseEvaluator(course))
-        .or(targets::calibrationTarget)
+    return CalibrationModelDefault.of(targets, AiCallScope.current().courseCohortId())
         .map(CalibrationDraftRunPort.DeploymentTarget::id)
         .orElseThrow(() -> new IllegalStateException("No hay modelo de calibración disponible"));
   }

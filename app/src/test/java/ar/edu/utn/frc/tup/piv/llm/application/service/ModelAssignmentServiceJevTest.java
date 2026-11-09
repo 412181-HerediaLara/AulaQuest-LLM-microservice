@@ -154,7 +154,8 @@ class ModelAssignmentServiceJevTest {
       return deployments.stream().filter(d -> ids.contains(d.id())).toList();
     });
     return new Fixture(configs, candidates, chains, providers, deployments,
-        new ModelAssignmentService(configs, candidates, chains, providers));
+        new ModelAssignmentService(configs, candidates, chains, providers,
+        org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseEvaluatorNoticePort.class)));
   }
 
   private static CallerIdentity actor() {

@@ -83,6 +83,9 @@ services:
       SPRING_DATASOURCE_USERNAME: "${SPRING_DATASOURCE_USERNAME:-llm}"
       SPRING_DATASOURCE_PASSWORD: "${SPRING_DATASOURCE_PASSWORD:?Set SPRING_DATASOURCE_PASSWORD in .env}"
       LLM_CREDENTIALS_MASTER_KEY: "${LLM_CREDENTIALS_MASTER_KEY}"
+      EXISTING_DATA_ORGANIZATION_ID: "${EXISTING_DATA_ORGANIZATION_ID:?Set EXISTING_DATA_ORGANIZATION_ID in .env}"
+      # Solo lo leen los seeds del perfil dev.
+      DEV_ORGANIZATION_ID: "${DEV_ORGANIZATION_ID:-}"
       # Necesita el gateway/JWKS para validar tokens de las requests espejadas
       GATEWAY_URL: "${GATEWAY_URL:-http://tpi-plataforma.tail767776.ts.net:8080}"
       JWKS_URL: "${JWKS_URL:-http://tpi-plataforma.tail767776.ts.net:8080/.well-known/jwks.json}"

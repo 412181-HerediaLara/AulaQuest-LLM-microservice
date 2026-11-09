@@ -131,9 +131,9 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
         new CourseMembershipPort.Membership(TEACHER.equals(call.getArgument(1)) ? "TEACHER" : "STUDENT", "ACTIVE", true, true));
     var encrypted = crypto.encrypt("{\"apiKey\":\"synthetic-test-only\"}");
     jdbc.update("""
-        insert into llm.provider_credentials(id,provider_key,display_name,public_configuration,
+        insert into llm.provider_credentials(organization_id, id,provider_key,display_name,public_configuration,
           encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)
-        values (?, 'openai-compatible', 'synthetic', ?::jsonb, ?, ?, 'synthetic', ?, 'ACTIVE')
+        values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'openai-compatible','synthetic-' || gen_random_uuid(), ?::jsonb, ?, ?, 'synthetic', ?, 'ACTIVE')
         on conflict (id) do nothing
         """, CREDENTIAL, json.writeValueAsString(configuration()), encrypted.value(), encrypted.nonce(), TEACHER);
     jdbc.update("""
@@ -653,8 +653,8 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     UUID credential = UUID.randomUUID();
     UUID deployment = UUID.randomUUID();
     var encrypted = crypto.encrypt("{}");
-    jdbc.update("insert into llm.provider_credentials(id,provider_key,display_name,public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
-        + " values (?,'onnx-local','synthetic local','{}'::jsonb,?,?,'none',?,'ACTIVE')", credential,
+    jdbc.update("insert into llm.provider_credentials(organization_id, id,provider_key,display_name,public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
+        + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?,'onnx-local','synthetic local','{}'::jsonb,?,?,'none',?,'ACTIVE')", credential,
         encrypted.value(), encrypted.nonce(), TEACHER);
     jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)"
         + " values (?,?,'onnx-local','1','synthetic-local','1','{}'::jsonb,'CANDIDATE')", deployment, credential);

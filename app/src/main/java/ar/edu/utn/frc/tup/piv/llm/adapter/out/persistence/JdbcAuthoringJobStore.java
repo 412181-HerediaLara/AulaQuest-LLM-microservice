@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
@@ -25,7 +26,7 @@ import org.springframework.stereotype.Repository;
 public class JdbcAuthoringJobStore implements AuthoringJobStore {
   /** Columnas que lee {@link #map}. */
   private static final String COLUMNS = "id, course_cohort_id, requested_by, kind, status, attempts,"
-      + " input::text as input, result::text as result, failure_code, request_id, traceparent";
+      + " input::text as input, result::text as result, failure_code, request_id, traceparent, organization_id";
   /** Prefijo de las transiciones. */
   private static final String UPDATE = "update llm.evaluator_authoring_jobs set ";
   /** Condición de las transiciones: sigue corriendo y es el mismo intento. */
@@ -37,20 +38,27 @@ public class JdbcAuthoringJobStore implements AuthoringJobStore {
 
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
+  /** Organización del request que encola. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam acceso JDBC a la base propia del servicio */
-  public JdbcAuthoringJobStore(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam acceso JDBC a la base propia del servicio
+   * @param organizationsParam organización del request que encola */
+  public JdbcAuthoringJobStore(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** {@inheritDoc}. */
   @Override
   public Enqueued enqueue(NewJob job) {
-    var inserted = jdbc.query("insert into llm.evaluator_authoring_jobs (course_cohort_id, requested_by, kind,"
-            + " input, idempotency_key, request_hash, request_id, traceparent) values (?, ?, ?, ?::jsonb, ?, ?, ?, ?)"
+    // El trabajo del armado institucional no tiene un curso registrado: guarda
+    // la organización del ADMIN que lo pidió, para que el worker la use.
+    var inserted = jdbc.query("insert into llm.evaluator_authoring_jobs (organization_id, course_cohort_id, requested_by, kind,"
+            + " input, idempotency_key, request_hash, request_id, traceparent) values (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)"
             + " on conflict on constraint evaluator_authoring_jobs_idempotency_uk do nothing returning id",
         (rs, row) -> rs.getObject("id", UUID.class),
-        job.owner().courseCohortId(), job.owner().requestedBy(), job.kind().name(), job.input(),
+        organizations.organizationId().orElse(null), job.owner().courseCohortId(), job.owner().requestedBy(),
+        job.kind().name(), job.input(),
         job.idempotencyKey(), job.requestHash(), job.trace().requestId(), job.trace().traceparent());
     if (!inserted.isEmpty()) {
       return new Enqueued(inserted.getFirst(), true);
@@ -81,7 +89,8 @@ public class JdbcAuthoringJobStore implements AuthoringJobStore {
                  or (status = 'RUNNING' and lease_until < now() and attempts < ?)
               order by created_at for update skip locked limit 1)
             returning\s""" + COLUMNS,
-        (rs, row) -> new Claimed(map(rs), new Trace(rs.getString("request_id"), rs.getString("traceparent"))),
+        (rs, row) -> new Claimed(map(rs), new Trace(rs.getString("request_id"), rs.getString("traceparent")),
+            rs.getObject("organization_id", UUID.class)),
         seconds(lease), maxAttempts).stream().findFirst();
   }
 

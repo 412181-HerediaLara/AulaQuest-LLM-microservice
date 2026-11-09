@@ -37,22 +37,22 @@ class ModelCandidateChainIT extends AbstractIntegrationIT {
     UUID first = fakeDeployment("evaluator");
     UUID second = fakeDeployment("embedding");
     jdbc.update(
-        "insert into llm.function_model_backups(function,priority,model_deployment_id) values('tutor',1,?)",
+        "insert into llm.function_model_backups(organization_id, function,priority,model_deployment_id) values('a0000000-0000-4000-8000-000000000001'::uuid, 'tutor',1,?)",
         first);
 
     assertThatThrownBy(
             () -> jdbc.update(
-                "insert into llm.function_model_backups(function,priority,model_deployment_id) values('tutor',1,?)",
+                "insert into llm.function_model_backups(organization_id, function,priority,model_deployment_id) values('a0000000-0000-4000-8000-000000000001'::uuid, 'tutor',1,?)",
                 second))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThatThrownBy(
             () -> jdbc.update(
-                "insert into llm.function_model_backups(function,priority,model_deployment_id) values('tutor',2,?)",
+                "insert into llm.function_model_backups(organization_id, function,priority,model_deployment_id) values('a0000000-0000-4000-8000-000000000001'::uuid, 'tutor',2,?)",
                 first))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThatThrownBy(
             () -> jdbc.update(
-                "insert into llm.function_model_backups(function,priority,model_deployment_id) values('tutor',2,?)",
+                "insert into llm.function_model_backups(organization_id, function,priority,model_deployment_id) values('a0000000-0000-4000-8000-000000000001'::uuid, 'tutor',2,?)",
                 UUID.randomUUID()))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
@@ -62,7 +62,7 @@ class ModelCandidateChainIT extends AbstractIntegrationIT {
     UUID principal = fakeDeployment("tutor");
     UUID backup = fakeDeployment("evaluator");
     jdbc.update(
-        "insert into llm.function_model_backups(function,priority,model_deployment_id) values('tutor',1,?)",
+        "insert into llm.function_model_backups(organization_id, function,priority,model_deployment_id) values('a0000000-0000-4000-8000-000000000001'::uuid, 'tutor',1,?)",
         backup);
 
     new TransactionTemplate(transactions).executeWithoutResult(status -> {

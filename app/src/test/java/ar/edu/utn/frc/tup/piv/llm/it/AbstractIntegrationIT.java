@@ -30,6 +30,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     properties = {
       "llm.credentials.master-key=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
       "llm.scheduling.enabled=false",
+      // Los manuales y la pregunta de ayuda usan el proveedor determinístico en vez del ONNX local.
+      "llm.help.embedding.provider=fake",
       "app.jwks-refresh-ms=3600000",
       "spring.task.scheduling.enabled=false",
       // spring.task.scheduling.enabled no apaga @Scheduled: espaciamos los workers para que no le
@@ -87,7 +89,7 @@ public abstract class AbstractIntegrationIT {
   protected ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService crypto;
 
   @org.springframework.beans.factory.annotation.Autowired
-  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
+  protected ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
 
   private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding organizationBinding;
 
@@ -170,12 +172,13 @@ public abstract class AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name,"
             + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
-            + " created_by_user_id, state) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
-            + " 'ACTIVE') on conflict (id) do nothing",
+            + " created_by_user_id, state, organization_id) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
+            + " 'ACTIVE', ?) on conflict (id) do nothing",
         FAKE_CREDENTIAL,
         encrypted.value(),
         encrypted.nonce(),
-        TEACHER);
+        TEACHER,
+        TestOrganization.ID);
     for (String function : java.util.List.of("tutor", "evaluator", "embedding")) {
       java.util.UUID deployment = fakeDeployment(function);
       String modelId =
@@ -189,9 +192,10 @@ public abstract class AbstractIntegrationIT {
           FAKE_CREDENTIAL,
           modelId);
       jdbc.update(
-          "insert into llm.function_model_config (function, model_deployment_id, enabled,"
-              + " updated_at) values (?, ?, true, now()) on conflict (function) do update set"
+          "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
+              + " updated_at) values (?, ?, ?, true, now()) on conflict (organization_id, function) do update set"
               + " model_deployment_id=excluded.model_deployment_id, enabled=true, updated_at=now()",
+          TestOrganization.ID,
           function,
           deployment);
     }
@@ -209,13 +213,14 @@ public abstract class AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name,"
             + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
-            + " created_by_user_id, state) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
-            + " 'ACTIVE') on conflict (id) do update set encrypted_secrets=excluded.encrypted_secrets,"
+            + " created_by_user_id, state, organization_id) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
+            + " 'ACTIVE', ?) on conflict (id) do update set encrypted_secrets=excluded.encrypted_secrets,"
             + " secret_nonce=excluded.secret_nonce, state='ACTIVE'",
         FAKE_CREDENTIAL,
         encrypted.value(),
         encrypted.nonce(),
-        TEACHER);
+        TEACHER,
+        TestOrganization.ID);
     java.util.UUID deployment =
         java.util.UUID.nameUUIDFromBytes(
             ("it-fake-deployment-" + function + "-" + modelId)
@@ -229,9 +234,10 @@ public abstract class AbstractIntegrationIT {
         FAKE_CREDENTIAL,
         modelId);
     jdbc.update(
-        "insert into llm.function_model_config (function, model_deployment_id, enabled,"
-            + " updated_at) values (?, ?, true, now()) on conflict (function) do update set"
+        "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
+            + " updated_at) values (?, ?, ?, true, now()) on conflict (organization_id, function) do update set"
             + " model_deployment_id=excluded.model_deployment_id, enabled=true, updated_at=now()",
+        TestOrganization.ID,
         function,
         deployment);
   }

@@ -4,7 +4,7 @@
     "set" : "practice",
     "scenario" : "with_reference",
     "total" : 120,
-    "agreed" : 41,
+    "agreed" : 45,
     "false_correct" : 0,
     "false_incorrect" : 14,
     "no_support" : 0
@@ -12,25 +12,25 @@
     "set" : "practice",
     "scenario" : "material_only",
     "total" : 120,
-    "agreed" : 37,
+    "agreed" : 31,
     "false_correct" : 0,
-    "false_incorrect" : 24,
+    "false_incorrect" : 17,
     "no_support" : 0
   }, {
     "set" : "exam",
     "scenario" : "with_reference",
     "total" : 60,
-    "agreed" : 22,
+    "agreed" : 25,
     "false_correct" : 0,
-    "false_incorrect" : 10,
+    "false_incorrect" : 9,
     "no_support" : 0
   }, {
     "set" : "exam",
     "scenario" : "material_only",
     "total" : 60,
-    "agreed" : 19,
+    "agreed" : 22,
     "false_correct" : 0,
-    "false_incorrect" : 17,
+    "false_incorrect" : 21,
     "no_support" : 0
   } ]
 }

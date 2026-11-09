@@ -605,7 +605,7 @@ class AgentMentionControllerIT {
    */
   private static class SimulatedDeploymentRepository extends ModelDeploymentRepository {
     SimulatedDeploymentRepository() {
-      super(null);
+      super(null, null);
     }
 
     @Override
@@ -618,7 +618,7 @@ class AgentMentionControllerIT {
 
   private static class SimulatedConfigRepository extends FunctionModelConfigRepository {
     SimulatedConfigRepository() {
-      super(null);
+      super(null, null);
     }
 
     @Override

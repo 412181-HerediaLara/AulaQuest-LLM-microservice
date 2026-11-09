@@ -192,6 +192,30 @@
     {
       "code": "llm.skill.write",
       "scope": "organization"
+    },
+    {
+      "code": "llm.help-admin.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.help-gestor.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.help-manual.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.help-manual.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.help-professor.read",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.help-student.read",
+      "scope": "organization"
     }
   ]
 }

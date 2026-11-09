@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionFallbackPort;
 import java.sql.Timestamp;
@@ -13,12 +14,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Persistencia de fallbacks por función de IA y auditoría de conmutación. */
+/** Persistencia de fallbacks por función de IA y auditoría de conmutación, de
+ * la organización de la llamada. */
 @Repository
 public class FunctionFallbackRepository implements FunctionFallbackPort {
 
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
+
+  /** Organización de la llamada. */
+  private final OrganizationScopeContext organizations;
 
   /** Funciones admitidas como fallback; espeja el CHECK de
    * {@code llm.function_fallback_deployments.function}. */
@@ -29,9 +34,11 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
           ModelFunction.MODERATOR,
           ModelFunction.GENERATOR);
 
-  /** @param jdbcParam plantilla JDBC del datasource del servicio. */
-  public FunctionFallbackRepository(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam plantilla JDBC del datasource del servicio.
+   * @param organizationsParam organización de la llamada */
+  public FunctionFallbackRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** Obtiene despliegues de respaldo para una función por prioridad ascendente.
@@ -43,11 +50,11 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
         """
         select model_deployment_id
         from llm.function_fallback_deployments
-        where function = ?
+        where organization_id = ? and function = ?
         order by priority asc
         """,
         (rs, row) -> rs.getObject("model_deployment_id", UUID.class),
-        key(function));
+        organizations.organizationFilter(), key(function));
   }
 
   /** Reemplaza la lista ordenada de fallbacks para una función.
@@ -63,7 +70,9 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
               + (function == null ? "null" : function.name().toLowerCase(Locale.ROOT))
               + " no admite cadena de despliegue de respaldo");
     }
-    jdbc.update("delete from llm.function_fallback_deployments where function = ?", key(function));
+    UUID organization = organizations.organizationForWrite();
+    jdbc.update("delete from llm.function_fallback_deployments where organization_id = ? and function = ?",
+        organization, key(function));
     if (deploymentIds == null || deploymentIds.isEmpty()) {
       return;
     }
@@ -71,9 +80,11 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
     for (UUID deploymentId : deploymentIds) {
       jdbc.update(
           """
-          insert into llm.function_fallback_deployments (function, priority, model_deployment_id, created_at, updated_at)
-          values (?, ?, ?, now(), now())
+          insert into llm.function_fallback_deployments
+            (organization_id, function, priority, model_deployment_id, created_at, updated_at)
+          values (?, ?, ?, ?, now(), now())
           """,
+          organization,
           key(function),
           priority++,
           deploymentId);
@@ -96,10 +107,12 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
       String reason) {
     jdbc.update(
         """
-        insert into llm.provider_switch_audit (id, function, direction, previous_deployment_id, new_deployment_id, reason, occurred_at)
-        values (?, ?, ?, ?, ?, ?, ?)
+        insert into llm.provider_switch_audit
+          (id, organization_id, function, direction, previous_deployment_id, new_deployment_id, reason, occurred_at)
+        values (?, ?, ?, ?, ?, ?, ?, ?)
         """,
         UUID.randomUUID(),
+        organizations.organizationForWrite(),
         key(function),
         direction,
         previousDeploymentId,
@@ -116,7 +129,7 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
         """
         select id, function, direction, previous_deployment_id, new_deployment_id, reason, occurred_at
         from llm.provider_switch_audit
-        where function = ?
+        where organization_id = ? and function = ?
         order by occurred_at desc
         """,
         (rs, row) ->
@@ -128,7 +141,7 @@ public class FunctionFallbackRepository implements FunctionFallbackPort {
                 rs.getObject("new_deployment_id", UUID.class),
                 rs.getString("reason"),
                 rs.getTimestamp("occurred_at").toInstant()),
-        key(function));
+        organizations.organizationFilter(), key(function));
   }
 
   private String key(ModelFunction function) {

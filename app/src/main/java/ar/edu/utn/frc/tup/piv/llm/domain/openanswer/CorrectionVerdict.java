@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.openanswer;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 // Sugerencia de corrección de una pregunta abierta. correct no es una nota:
@@ -25,6 +26,15 @@ public record CorrectionVerdict(
     Objects.requireNonNull(reason, "reason");
     matchedTerms = List.copyOf(matchedTerms);
     missingTerms = List.copyOf(missingTerms);
+  }
+
+  /** La misma sugerencia con cada término escrito como en el texto.
+   * @param forms palabra de cada término ({@link TermAnalyzer#surfaceForms})
+   * @return la sugerencia con esos términos; el que no está queda igual */
+  public CorrectionVerdict withTermsAs(Map<String, String> forms) {
+    return new CorrectionVerdict(correct, needsReview, reason, coverage,
+        matchedTerms.stream().map(term -> forms.getOrDefault(term, term)).toList(),
+        missingTerms.stream().map(term -> forms.getOrDefault(term, term)).toList());
   }
 
   /** Sugerencia cuando no hay material que respalde la pregunta.

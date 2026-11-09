@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.openanswer;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 // Cómo el corrector sin IA saca los términos de un texto: las palabras de
@@ -26,6 +28,21 @@ public record TermAnalyzer(TermLanguage language, TermStemmer stemmer) {
         .filter(word -> word.length() >= AnswerTerms.MIN_TERM_LENGTH && !language.isStopword(word))
         .map(word -> stemmer.stem(word, language))
         .toList();
+  }
+
+  /** Para mostrar al docente palabras y no raíces ("basicas", no "basic").
+   * @param texts textos de donde salen los términos, en orden
+   * @return cada término con la primera palabra que lo produjo */
+  public Map<String, String> surfaceForms(List<String> texts) {
+    Map<String, String> forms = new LinkedHashMap<>();
+    for (String text : texts) {
+      for (String word : AnswerTerms.words(text)) {
+        if (word.length() >= AnswerTerms.MIN_TERM_LENGTH && !language.isStopword(word)) {
+          forms.putIfAbsent(stemmer.stem(word, language), word);
+        }
+      }
+    }
+    return forms;
   }
 
   /** @param word palabra normalizada

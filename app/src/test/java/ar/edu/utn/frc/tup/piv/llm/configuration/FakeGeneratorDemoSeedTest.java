@@ -17,6 +17,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 class FakeGeneratorDemoSeedTest {
+  private static final UUID ORGANIZATION = UUID.fromString("a0000000-0000-4000-8000-000000000001");
+
 
   @SuppressWarnings("unchecked")
   private static ObjectProvider<FakeFunctionDefaultsSeed> provider(FakeFunctionDefaultsSeed seed) {
@@ -45,7 +47,7 @@ class FakeGeneratorDemoSeedTest {
     var configs = mock(FunctionModelConfigRepository.class);
     when(configs.find(ModelFunction.GENERATOR))
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(UUID.randomUUID(), true)));
-    var defaults = new FakeFunctionDefaultsSeed(jdbc, configs, mock(EncryptedSecretService.class));
+    var defaults = new FakeFunctionDefaultsSeed(jdbc, configs, mock(EncryptedSecretService.class), new OrganizationScopeContext(), ORGANIZATION);
 
     new FakeGeneratorDemoSeed(provider(defaults)).run(null);
 
@@ -60,7 +62,7 @@ class FakeGeneratorDemoSeedTest {
     when(configs.find(ModelFunction.GENERATOR)).thenReturn(Optional.empty());
     when(crypto.encrypt("{}"))
         .thenReturn(new EncryptedSecretService.EncryptedSecret(new byte[] {1}, new byte[] {2}));
-    var defaults = new FakeFunctionDefaultsSeed(jdbc, configs, crypto);
+    var defaults = new FakeFunctionDefaultsSeed(jdbc, configs, crypto, new OrganizationScopeContext(), ORGANIZATION);
 
     new FakeGeneratorDemoSeed(provider(defaults)).run(null);
 

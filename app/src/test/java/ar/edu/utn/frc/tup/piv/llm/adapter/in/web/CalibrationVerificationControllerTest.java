@@ -49,6 +49,14 @@ class CalibrationVerificationControllerTest {
   private CalibrationVerificationIdempotency idempotency;
   private MockMvc mvc;
 
+  // assertInternalError deja que la excepción escape de MockMvc, que en ese
+  // camino no limpia el request del hilo: sin esto lo heredan los tests que
+  // corren después en la misma JVM, con la organización que se le escriba.
+  @org.junit.jupiter.api.AfterEach
+  void releaseTheRequestOfTheThread() {
+    org.springframework.web.context.request.RequestContextHolder.resetRequestAttributes();
+  }
+
   @BeforeEach
   void setUp() {
     manualRequests = mock(ManualVerificationRequestService.class);

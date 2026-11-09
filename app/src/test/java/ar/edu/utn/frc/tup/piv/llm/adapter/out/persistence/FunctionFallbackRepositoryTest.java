@@ -30,17 +30,19 @@ class FunctionFallbackRepositoryTest {
   private JdbcTemplate jdbc;
   private FunctionFallbackRepository repository;
 
+  private static final UUID ORGANIZATION = ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID;
+
   @BeforeEach
   void setUp() {
     jdbc = mock(JdbcTemplate.class);
-    repository = new FunctionFallbackRepository(jdbc);
+    repository = new FunctionFallbackRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
   }
 
   @Test
   void findFallbackDeployments_executesQueryAndMapsRows() throws SQLException {
     ArgumentCaptor<RowMapper<UUID>> captor = ArgumentCaptor.forClass(RowMapper.class);
     repository.findFallbackDeployments(ModelFunction.EVALUATOR);
-    verify(jdbc).query(anyString(), captor.capture(), eq("evaluator"));
+    verify(jdbc).query(anyString(), captor.capture(), eq(ORGANIZATION), eq("evaluator"));
 
     ResultSet rs = mock(ResultSet.class);
     UUID id = UUID.randomUUID();
@@ -53,10 +55,12 @@ class FunctionFallbackRepositoryTest {
   @Test
   void updateFallbacks_whenNullOrEmpty_onlyDeletes() {
     repository.updateFallbacks(ModelFunction.EVALUATOR, null);
-    verify(jdbc).update("delete from llm.function_fallback_deployments where function = ?", "evaluator");
+    verify(jdbc).update("delete from llm.function_fallback_deployments where organization_id = ? and function = ?",
+        ORGANIZATION, "evaluator");
 
     repository.updateFallbacks(ModelFunction.EVALUATOR, List.of());
-    verify(jdbc, times(2)).update("delete from llm.function_fallback_deployments where function = ?", "evaluator");
+    verify(jdbc, times(2)).update("delete from llm.function_fallback_deployments where organization_id = ? and function = ?",
+        ORGANIZATION, "evaluator");
   }
 
   @Test
@@ -66,8 +70,8 @@ class FunctionFallbackRepositoryTest {
 
     repository.updateFallbacks(ModelFunction.EVALUATOR, List.of(d1, d2));
 
-    verify(jdbc).update(anyString(), eq("evaluator"), eq(1), eq(d1));
-    verify(jdbc).update(anyString(), eq("evaluator"), eq(2), eq(d2));
+    verify(jdbc).update(anyString(), eq(ORGANIZATION), eq("evaluator"), eq(1), eq(d1));
+    verify(jdbc).update(anyString(), eq(ORGANIZATION), eq("evaluator"), eq(2), eq(d2));
   }
 
   @Test
@@ -96,6 +100,7 @@ class FunctionFallbackRepositoryTest {
     verify(jdbc).update(
         anyString(),
         any(UUID.class),
+        eq(ORGANIZATION),
         eq("evaluator"),
         eq("FALLBACK"),
         eq(prev),
@@ -108,7 +113,7 @@ class FunctionFallbackRepositoryTest {
   void listSwitches_executesQueryAndMapsRows() throws SQLException {
     ArgumentCaptor<RowMapper<ProviderSwitchRecord>> captor = ArgumentCaptor.forClass(RowMapper.class);
     repository.listSwitches(ModelFunction.EVALUATOR);
-    verify(jdbc).query(anyString(), captor.capture(), eq("evaluator"));
+    verify(jdbc).query(anyString(), captor.capture(), eq(ORGANIZATION), eq("evaluator"));
 
     ResultSet rs = mock(ResultSet.class);
     UUID id = UUID.randomUUID();
