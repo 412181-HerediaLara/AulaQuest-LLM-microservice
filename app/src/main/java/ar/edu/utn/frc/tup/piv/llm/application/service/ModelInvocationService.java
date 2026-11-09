@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CachedTokensScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.FallbackInvocationExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayFailureSignal;
@@ -273,11 +274,7 @@ public class ModelInvocationService {
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(function, adapter.invoke(invocation), schema),
-                result -> new int[] {
-                    result.inputTokens() == null ? estimatedIn : result.inputTokens(),
-                    result.outputTokens() == null
-                        ? GatewayUsageLog.estimateTokens(result.text()) : result.outputTokens()
-                }, result -> validated(function, result, schema))),
+                result -> usageOf(result, estimatedIn), result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy(
             "El adaptador de " + name(function) + " superó el timeout de " + timeout.toMillis() + "ms",
             "Fallo al invocar el modelo de " + name(function), ModelTimeoutException::new,
@@ -568,9 +565,7 @@ public class ModelInvocationService {
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(function, adapter.invoke(invocation), schema),
-                result -> new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
-                    result.outputTokens() != null ? result.outputTokens()
-                        : GatewayUsageLog.estimateTokens(result.text())},
+                result -> usageOf(result, estimatedIn),
                 result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy("El adaptador de " + name(function) + " superó el timeout de "
             + timeout.toMillis() + "ms", "Fallo al invocar el modelo de " + name(function),
@@ -805,9 +800,7 @@ public class ModelInvocationService {
                         request.userPrompt(), request.timeout(), deployment.modelId())
                         .withConversation(request.conversation()), deployment,
                     null, null, request.outputCapOverride())), schema),
-                result -> new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
-                    result.outputTokens() != null ? result.outputTokens()
-                        : GatewayUsageLog.estimateTokens(result.text())},
+                result -> usageOf(result, estimatedIn),
                 result -> validateTutorResult(schema, result)), timedCall),
         new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
             + request.timeout().toMillis() + "ms", "Fallo al invocar el modelo de tutor",
@@ -835,6 +828,14 @@ public class ModelInvocationService {
         Integer capParam) {
       this(systemParam, userParam, timeoutParam, keysParam, capParam, null);
     }
+  }
+
+  // Tokens for the usage record. It runs on the thread that records the call (the model call itself runs on
+  // a worker thread), so the prompt-cache hit is handed over here for the call log.
+  private static int[] usageOf(ModelInvocationResult result, int estimatedIn) {
+    CachedTokensScope.set(result.completion().cachedTokens());
+    return new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
+        result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text())};
   }
 
   // A step that only asks for tools has no text: it is valid when it carries tool calls.

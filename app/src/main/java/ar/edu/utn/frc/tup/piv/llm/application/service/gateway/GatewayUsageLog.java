@@ -31,6 +31,7 @@ import org.springframework.stereotype.Component;
  * buffer en memoria de las últimas 500 para el endpoint de uso reciente.
  * Tokens estimados (chars/4) si el proveedor no los informa. Nunca guarda
  * prompts ni respuestas. Publica métricas Micrometer `llm.gateway.*`. */
+@SuppressWarnings("PMD.CommentSize")
 @Component
 public class GatewayUsageLog {
   /** Cantidad máxima de llamadas recientes retenidas en el buffer. */
@@ -70,6 +71,8 @@ public class GatewayUsageLog {
     /** El proveedor respondió pero el resultado no pasó la validación del caso
      * de uso. */
     INVALID_RESPONSE,
+    /** The client cancelled a streamed call: neutral for breakers and fallback, not a provider failure. */
+    CANCELLED,
     /** El proveedor falló (error transitorio) en todos los intentos. */
     PROVIDER_ERROR,
     /** El circuit breaker del proveedor estaba abierto: no se llegó. */

@@ -41,7 +41,7 @@ import org.springframework.web.client.RestClientResponseException;
 
 /** Core gateway: decrypts only at the boundary and delegates to the selected
  * Strategy. */
-@SuppressWarnings("PMD.CommentSize")
+@SuppressWarnings({"PMD.AvoidRethrowingException", "PMD.CommentSize"})
 @Component
 public class ProviderInvocationGateway {
   /** Stage name of the credential preparation. */
@@ -257,6 +257,9 @@ public class ProviderInvocationGateway {
         deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
       }
       return reply;
+    } catch (ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException cancelled) {
+      // The client pressed Stop: it is not a provider failure, so it must stay recognizable downstream.
+      throw cancelled;
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }

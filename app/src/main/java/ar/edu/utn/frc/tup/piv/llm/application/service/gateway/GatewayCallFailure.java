@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 
 /** Clasificación compartida por los despachos legacy y contextual. */
+@SuppressWarnings("PMD.CommentSize")
 final class GatewayCallFailure {
   private GatewayCallFailure() { }
 
@@ -45,8 +46,23 @@ final class GatewayCallFailure {
     if (isSecretStoreUnavailable(failure)) {
       return GatewayUsageLog.Outcome.SECRET_STORE_UNAVAILABLE;
     }
+    if (isClientCancel(failure)) {
+      return GatewayUsageLog.Outcome.CANCELLED;
+    }
     return isRequestTooLarge(failure) ? GatewayUsageLog.Outcome.REQUEST_TOO_LARGE
         : GatewayUsageLog.Outcome.PROVIDER_ERROR;
+  }
+
+  /** @param failure error of the call (its cause chain is walked)
+   * @return whether the caller cancelled a streamed call, which is not a provider failure */
+  static boolean isClientCancel(Throwable failure) {
+    var visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+    for (Throwable cause = failure; cause != null && visited.add(cause); cause = cause.getCause()) {
+      if (cause instanceof ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** @param failure error of the call (its cause chain is walked)

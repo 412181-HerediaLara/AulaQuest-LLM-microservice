@@ -17,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.Cr
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialSecrets;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort.CredentialStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CachedTokensScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantStreaming;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -36,7 +35,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -59,12 +57,6 @@ class LangChain4jModelAdapterConversationTest {
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
         new CredentialStatus(Map.of(), "ACTIVE", Instant.now()))));
     adapter = new LangChain4jModelAdapter(deployments, gateway, 2048, 1536, 8192);
-    CachedTokensScope.clear();
-  }
-
-  @AfterEach
-  void cleanUp() {
-    CachedTokensScope.clear();
   }
 
   private ResolvedModelInvocation invocation(AssistantConversation conversation) {
@@ -92,8 +84,6 @@ class LangChain4jModelAdapterConversationTest {
     assertThat(sent.getValue().messages()).extracting(ChatMessage::role)
         .containsExactly(ChatMessage.Role.SYSTEM, ChatMessage.Role.USER);
     assertThat(result.completion().cachedTokens()).isEqualTo(40);
-    assertThat(CachedTokensScope.take()).isEqualTo(40);
-    assertThat(CachedTokensScope.take()).isNull();
   }
 
   @Test
@@ -124,7 +114,6 @@ class LangChain4jModelAdapterConversationTest {
     var result = adapter.invoke(invocation(conversation));
 
     assertThat(result.completion().cachedTokens()).isNull();
-    assertThat(CachedTokensScope.take()).isNull();
   }
 
   @Test

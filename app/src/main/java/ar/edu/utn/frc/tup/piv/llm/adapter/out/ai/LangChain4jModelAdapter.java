@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CachedTokensScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -160,7 +159,6 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
           question.state(), question.key(), question.instructions(), question.criteria()));
     }
     var streaming = request.conversation() == null ? null : request.conversation().streaming();
-    CachedTokensScope.clear();
     ProviderReply reply;
     if (streaming != null) {
       streaming.attemptStarted().run();
@@ -176,14 +174,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
         reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens())
         .withCompletion(new ModelInvocationResult.Completion(
             finish(reply.finishReason()), reply.reportedUsage().reasoningTokens(), reply.toolCalls(),
-            cachedTokens(reply)));
-  }
-
-  // Remembers the cache hit for the usage log of this thread and returns it.
-  private static Integer cachedTokens(ProviderReply reply) {
-    Integer cached = reply.reportedUsage().cacheReadTokens();
-    CachedTokensScope.set(cached);
-    return cached;
+            reply.reportedUsage().cacheReadTokens()));
   }
 
   /** @param reason motivo normalizado por el proveedor
