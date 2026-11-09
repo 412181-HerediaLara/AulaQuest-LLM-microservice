@@ -8,6 +8,7 @@ import static org.mockito.Mockito.*;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiModelPricePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -165,6 +166,40 @@ class GatewayPhysicalAccountingTest {
     assertThat(evidence.getAllValues().get(1).usage()).isEqualTo(new TokenUsage(7, null, TokenUsage.Quality.REPORTED));
     assertThat(evidence.getValue().usage()).isEqualTo(new TokenUsage(7, 3, TokenUsage.Quality.REPORTED));
     assertThat(meters.get("llm.gateway.economy.physical.observations").counter().count()).isEqualTo(1);
+  }
+
+  @Test
+  void modelContextKeepsMissingReportedUsageUnknown() {
+    assertThat(missingUsageAfterQuote(true)).isEqualTo(TokenUsage.unknown());
+  }
+
+  @Test
+  void byteBpeKeepsItsExistingEstimatedUsage() {
+    assertThat(missingUsageAfterQuote(false).quality()).isEqualTo(TokenUsage.Quality.ESTIMATED);
+  }
+
+  private TokenUsage missingUsageAfterQuote(boolean requiresReportedUsage) {
+    var quotes = mock(ProviderCostQuotes.class);
+    var ledger = mock(ProviderCostLedgerPort.class);
+    var claim = new ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID());
+    var financial = new ProviderCostSession(ledger, claim, Instant.now().plusSeconds(30));
+    var local = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), true, null, quotes);
+    var price = new PriceSnapshot(BigDecimal.ONE, BigDecimal.ONE, "synthetic", Instant.EPOCH);
+    var bounds = new ProviderCostQuotes.DispatchBounds(1, 1, "a".repeat(64));
+    when(prices.findSnapshot(any(), any(), any())).thenReturn(Optional.of(price));
+    when(quotes.quote(any(), any(), any())).thenReturn(new ProviderCostQuotes.Quote(BigDecimal.ONE, requiresReportedUsage));
+    when(ledger.authorize(any(), any(), any())).thenReturn(true);
+    var reply = new ProviderReply("ok", 0, 0, null, new ProviderReply.ReportedUsage(null, null));
+    ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+        local.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(target, bounds);
+          session.reply(reply, 99);
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          return null;
+        })));
+    var evidence = ArgumentCaptor.forClass(PhysicalEvidence.class);
+    verify(physical, atLeastOnce()).record(any(), evidence.capture());
+    return evidence.getValue().usage();
   }
 
   @Test

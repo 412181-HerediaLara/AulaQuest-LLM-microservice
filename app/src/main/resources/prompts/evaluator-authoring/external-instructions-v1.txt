@@ -14,7 +14,7 @@ Reglas de la respuesta:
    la conversación), "example" (un ejemplo breve) y "reference_score" (entero de 0 a 100), con
    low < medium < high.
 4. Completá los {{CASOS}} casos de "golden_cases": cada "transcript" tiene de 4 a 6 turnos que alternan
-   "STUDENT" y "TUTOR"; "reference_scores" lleva un entero de 0 a 100 por cada clave ({{CLAVES}}) y
+   "STUDENT" y "TUTOR" (cada turno de hasta 300 caracteres); "reference_scores" lleva un entero de 0 a 100 por cada clave ({{CLAVES}}) y
    "score_justifications" una justificación corta por cada clave. Usá exactamente esas claves.
 5. Usá datos inventados: sin nombres de personas reales, correos ni teléfonos. El tutor nunca entrega
    la solución completa de un ejercicio.

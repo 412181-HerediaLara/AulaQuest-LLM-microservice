@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiEnabledPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
@@ -57,6 +58,8 @@ public class GatewayUsageLog {
   private final CourseAiEnabledPort courseAi;
   /** Modo efectivo de IA del curso, o {@code null} si no hay fuente. */
   private final CourseAiModePort courseModes;
+  /** Organización del llamador, o {@code null} si no hay fuente. */
+  private final OrganizationScopeContext organizations;
 
   /** Resultado final de una llamada al gateway, para métricas y auditoría. */
   public enum Outcome {
@@ -86,8 +89,10 @@ public class GatewayUsageLog {
    * @param at instante de finalización
    * @param function función invocada
    * @param provider proveedor usado
-   * @param model modelo usado */
-  public record CallRecordIdentity(Instant at, ModelFunction function, String provider, String model) { }
+   * @param model modelo usado
+   * @param organizationId organización de la llamada, o {@code null} */
+  public record CallRecordIdentity(
+      Instant at, ModelFunction function, String provider, String model, UUID organizationId) { }
 
   /** @param latencyMs latencia observada
    * @param outcome resultado de la llamada
@@ -261,18 +266,27 @@ public class GatewayUsageLog {
    * @param courseAiParam dato de curso
    * @param courseModesParam modo efectivo del curso
    * @param observationParam habilitación del único escritor durable */
+  public GatewayUsageLog(MeterRegistry metersParam, AiCallCostCalculator calculatorParam, AiCallLogWriter writerParam,
+      CourseAiEnabledPort courseAiParam, CourseAiModePort courseModesParam, boolean observationParam) {
+    this(metersParam, calculatorParam, writerParam, courseAiParam, courseModesParam, observationParam, null);
+  }
+
+  // Constructor que usa Spring: suma la organización del llamador. Es de paquete
+  // para no exceder los parámetros públicos.
   @Autowired
-  public GatewayUsageLog(@Autowired(required = false) MeterRegistry metersParam,
+  GatewayUsageLog(@Autowired(required = false) MeterRegistry metersParam,
       AiCallCostCalculator calculatorParam, @Autowired(required = false) AiCallLogWriter writerParam,
       @Autowired(required = false) CourseAiEnabledPort courseAiParam,
       @Autowired(required = false) CourseAiModePort courseModesParam,
-      @org.springframework.beans.factory.annotation.Value("${llm.gateway.economy.observation-enabled:false}") boolean observationParam) {
+      @org.springframework.beans.factory.annotation.Value("${llm.gateway.economy.observation-enabled:false}") boolean observationParam,
+      @Autowired(required = false) OrganizationScopeContext organizationsParam) {
     this.meters = metersParam;
     this.calculator = calculatorParam;
     this.writer = writerParam;
     this.courseAi = courseAiParam;
     this.courseModes = courseModesParam;
     this.durableObservation = observationParam;
+    this.organizations = organizationsParam;
   }
 
   /** @param text texto a estimar (prompt o respuesta)
@@ -376,7 +390,8 @@ public class GatewayUsageLog {
                 Instant.now(),
                 call.identity().function(),
                 call.identity().provider(),
-                call.identity().model()),
+                call.identity().model(),
+                currentOrganization()),
             new CallRecordMetrics(
                 call.metrics().latencyMs(),
                 call.metrics().outcome(),
@@ -438,7 +453,9 @@ public class GatewayUsageLog {
               Instant.now(),
               new AiCallEntry.Call(
                   call.identity().function(), providerOrUnknown(call), modelOrUnknown(call),
-                  call.identity().credentialId()),
+                  call.identity().credentialId(),
+                  // Se captura acá: el contexto no cruza al hilo del escritor.
+                  organizations == null ? null : organizations.organizationId().orElse(null)),
               attribution,
               courseAiEnabled(attribution.courseCohortId()),
               new AiCallEntry.Measure(
@@ -495,17 +512,30 @@ public class GatewayUsageLog {
    * @return las últimas {@code limit} llamadas registradas, de más antigua */
   public List<CallRecord> recent(int limit) {
     synchronized (records) {
-      var all = new ArrayList<>(records);
+      // Solo las llamadas de la organización de quien consulta.
+      var all = records.stream().filter(this::ofCurrentOrganization).toList();
       return all.subList(Math.max(0, all.size() - limit), all.size());
     }
   }
 
-  /** @return uso agregado por función de IA sobre las llamadas actualmente */
+  private UUID currentOrganization() {
+    return organizations == null ? null : organizations.organizationId().orElse(null);
+  }
+
+  private boolean ofCurrentOrganization(CallRecord record) {
+    return java.util.Objects.equals(record.identity().organizationId(), currentOrganization());
+  }
+
+  /** @return uso agregado por función de IA de la organización de quien consulta */
   public List<Summary> summary() {
     Map<ModelFunction, List<CallRecord>> by = new EnumMap<>(ModelFunction.class);
     synchronized (records) {
       records.forEach(
-          r -> by.computeIfAbsent(r.identity().function(), k -> new ArrayList<>()).add(r));
+          r -> {
+            if (ofCurrentOrganization(r)) {
+              by.computeIfAbsent(r.identity().function(), k -> new ArrayList<>()).add(r);
+            }
+          });
     }
     return by.entrySet().stream()
         .map(

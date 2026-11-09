@@ -219,7 +219,8 @@ class CreditProvenanceIT {
   @BeforeAll
   static void migrate() {
     POSTGRES.start();
-    Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+    Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").load().migrate();
   }
 
@@ -1687,13 +1688,18 @@ class CreditProvenanceIT {
   void credentialRotationRequiresFreshEconomicApprovalAndOldReplayCannotReactivateIt() {
     UUID source = teacherSetup();
     UUID credential = jdbc.queryForObject("select credential_id from llm.credit_funding_sources where id=?", UUID.class, source);
-    var credentials = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository(jdbc, new ObjectMapper());
-    credentials.rotate(credential, new VaultSecret("test/only/not-accessed", 2), "test-mask", actor);
+    var credentials = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository(
+        jdbc, new ObjectMapper(), new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
+    try (var bound = ownerScope()) {
+      credentials.rotate(credential, new VaultSecret("test/only/not-accessed", 2), "test-mask", actor);
+    }
     assertThat(jdbc.queryForObject("select backing from llm.credit_funding_sources where id=?", String.class, source)).isEqualTo("REVIEW_REQUIRED");
     var activate = new FundingBackingPort.Change(context(), source, "ACTIVE", credential, 3, 2);
     UUID result = backing(jdbc).change(activate);
     assertThat(backing(jdbc).change(activate)).isEqualTo(result);
-    credentials.rotate(credential, new VaultSecret("test/only/not-accessed", 3), "test-mask", actor);
+    try (var bound = ownerScope()) {
+      credentials.rotate(credential, new VaultSecret("test/only/not-accessed", 3), "test-mask", actor);
+    }
     assertThat(backing(jdbc).change(activate)).isEqualTo(result);
     assertThat(jdbc.queryForObject("select backing from llm.credit_funding_sources where id=?", String.class, source)).isEqualTo("REVIEW_REQUIRED");
     backing(jdbc).change(new FundingBackingPort.Change(context(), source, "ACTIVE", credential, 5, 2));
@@ -1712,8 +1718,11 @@ class CreditProvenanceIT {
     UUID result = backing(jdbc).change(command);
     assertThat(backing(jdbc).change(command)).isEqualTo(result);
     assertThat(jdbc.queryForObject("select credential_id from llm.credit_funding_sources where id=?", UUID.class, source)).isEqualTo(replacement.id());
-    new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository(jdbc, new ObjectMapper())
-        .rotate(old, new VaultSecret("test/only/not-accessed", 2), "test-mask", actor);
+    try (var bound = ownerScope()) {
+      new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository(
+          jdbc, new ObjectMapper(), new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext())
+          .rotate(old, new VaultSecret("test/only/not-accessed", 2), "test-mask", actor);
+    }
     assertThat(jdbc.queryForObject("select backing from llm.credit_funding_sources where id=?", String.class, source)).isEqualTo("ACTIVE");
     assertThat(sourceFunding("TEACHER")).isEqualByComparingTo("0.10");
     assertThat(studentSum("allocated_usd")).isEqualByComparingTo("0.15");
@@ -2246,5 +2255,10 @@ class CreditProvenanceIT {
   private BigDecimal position(String field, UUID learner) {
     return jdbc.queryForObject("select " + field + " from llm.credit_lot_positions where course_cohort_id=?"
         + " and student_id is not distinct from ?::uuid", BigDecimal.class, course, learner);
+  }
+
+  // Rotar exige la organización de la llamada (PR 2); la key personal pasa en cualquiera.
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding ownerScope() {
+    return new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext().bindOrganization(organization);
   }
 }

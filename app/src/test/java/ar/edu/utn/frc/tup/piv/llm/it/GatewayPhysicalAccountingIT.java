@@ -63,7 +63,8 @@ class GatewayPhysicalAccountingIT {
   @BeforeAll
   static void migrate() {
     POSTGRES.start();
-    Flyway.configure().dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+    Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").createSchemas(true).load().migrate();
   }
 
@@ -398,6 +399,29 @@ class GatewayPhysicalAccountingIT {
     assertEquals(1, count());
   }
 
+
+  @Test
+  void theCallerOrganizationReachesTheWorkerAndTheRow() {
+    UUID organization = UUID.randomUUID();
+    var organizations = new OrganizationScopeContext();
+    var observer = new GatewayPhysicalAccounting(ledger, new AiModelPriceRepository(jdbc),
+        new EconomicTelemetry(new SimpleMeterRegistry()), true, ignored -> CourseAiMode.AI_ENABLED, null);
+    org.springframework.test.util.ReflectionTestUtils.setField(observer, "organizations", organizations);
+    executor = new GatewayExecutor(new GatewayProperties(), new GatewayBudget(), usage, observer);
+    var seenByWorker = new AtomicReference<java.util.Optional<UUID>>();
+    when(provider.invoke(any(), any())).thenAnswer(invocation -> {
+      seenByWorker.set(organizations.organizationId());
+      return new ProviderReply("respuesta", 7, 3, "fp");
+    });
+
+    try (var ignored = organizations.bindOrganization(organization)) {
+      AiCallScope.with(new AiCallAttribution(AiCallDomain.PLATFORM, null, null),
+          () -> run(Duration.ofSeconds(5), result -> { }));
+    }
+
+    assertEquals(java.util.Optional.of(organization), seenByWorker.get());
+    assertEquals(organization, row().get("organization_id"));
+  }
 
   @Test
   void tutorTimedWorkerRetainsCourseAttributionAndStreamingIdentity() {

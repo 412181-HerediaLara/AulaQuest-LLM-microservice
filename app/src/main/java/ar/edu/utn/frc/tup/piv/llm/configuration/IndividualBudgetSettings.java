@@ -132,19 +132,27 @@ public record IndividualBudgetSettings(@DefaultValue("OFF") Mode mode, BigDecima
     public int maxOutputTokens() {
       return limits.maxOutputTokens();
     }
-    /** @return familia de tokenizer certificada */
-    public String tokenBound() {
+    /** @return base certificada de la cota */
+    public TokenBound tokenBound() {
       return limits.tokenBound();
     }
   }
 
+  /** Fundamento admitido para la cota financiera de tokens. */
+  public enum TokenBound {
+    /** Cota previa basada en bytes para los bindings existentes. */
+    BYTE_BPE,
+    /** Ventana total publicada del modelo para Groq GPT-OSS. */
+    MODEL_CONTEXT
+  }
+
   /** @param maxInputTokens cota certificada de entrada
    * @param maxOutputTokens máximo de salida
-   * @param tokenBound familia de tokenizer verificada */
-  public record TokenLimits(int maxInputTokens, int maxOutputTokens, String tokenBound) {
+   * @param tokenBound base verificada de la cota */
+  public record TokenLimits(int maxInputTokens, int maxOutputTokens, TokenBound tokenBound) {
     /** No confunde estimación por caracteres y cota de tokens. */
     public TokenLimits {
-      if (maxInputTokens < 1 || maxOutputTokens < 0 || !"BYTE_BPE".equals(tokenBound)) {
+      if (maxInputTokens < 1 || maxOutputTokens < 0 || tokenBound == null) {
         throw new IllegalArgumentException("Cotas de precio/destino inválidas");
       }
     }

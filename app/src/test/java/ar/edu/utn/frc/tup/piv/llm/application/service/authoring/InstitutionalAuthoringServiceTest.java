@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -25,9 +26,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.DimensionDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -37,6 +40,8 @@ import org.mockito.ArgumentCaptor;
 
 /** Lo que arma el admin: plantilla y golden set institucionales, perfil y corrida. */
 class InstitutionalAuthoringServiceTest {
+  private static final java.time.Clock CLOCK =
+      java.time.Clock.fixed(java.time.Instant.parse("2026-11-08T12:00:00Z"), java.time.ZoneOffset.UTC);
   private static final UUID KEY = UUID.randomUUID();
   private static final UUID RUBRIC = UUID.randomUUID();
   private static final UUID GOLDEN = UUID.randomUUID();
@@ -51,7 +56,17 @@ class InstitutionalAuthoringServiceTest {
   private final RubricConfirmationLookupPort keys = mock(RubricConfirmationLookupPort.class);
   private final AuthoringLockService locks = mock(AuthoringLockService.class);
   private final InstitutionalAuthoringService service =
-      new InstitutionalAuthoringService(rubrics, goldenSets, calibration, keys, locks);
+      new InstitutionalAuthoringService(rubrics, goldenSets, calibration, keys, locks, CLOCK);
+
+  private RubricBundleConfirmationService.Confirmed confirmBundle(
+      RubricBundleConfirmationService.Confirmation request, CallerIdentity actor) {
+    return service.confirmBundle(request, null, actor);
+  }
+
+  private GoldenSetConfirmationService.Confirmed confirmGoldenSet(
+      GoldenSetConfirmationService.Confirmation request, CallerIdentity actor) {
+    return service.confirmGoldenSet(request, null, actor);
+  }
 
   private static RubricBundleConfirmationService.Confirmation bundleRequest(String origin, String name, UUID base) {
     return new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, origin,
@@ -68,8 +83,23 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
     when(goldenSets.createPreparedDraft(any(), eq(RUBRIC), eq(KEYS), any()))
         .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
-    when(calibration.start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId())))
+    when(calibration.start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId()), any()))
         .thenReturn(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED"));
+  }
+
+@Test
+  void aManualTemplateWithoutPromptApprovesNoDetailedPrompt() {
+    stubCalibration();
+    when(rubrics.createPublished(any(), eq(ACTOR.delegatedUserId())))
+        .thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+    var request = bundleRequest("MANUAL", "Institucional", null);
+
+    confirmBundle(new RubricBundleConfirmationService.Confirmation(request.courseId(), request.origin(),
+        request.target(), null, request.bundle(), request.idempotencyKey()), ACTOR);
+
+    var content = ArgumentCaptor.forClass(InstitutionalRubricPort.Content.class);
+    verify(rubrics).createPublished(content.capture(), eq(ACTOR.delegatedUserId()));
+    assertThat(content.getValue().detailed()).isNull();
   }
 
   @Test
@@ -78,7 +108,7 @@ class InstitutionalAuthoringServiceTest {
     when(rubrics.createPublished(any(), eq(ACTOR.delegatedUserId())))
         .thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
 
-    var done = service.confirmBundle(bundleRequest("MANUAL", " Institucional ", null), ACTOR);
+    var done = confirmBundle(bundleRequest("MANUAL", " Institucional ", null), ACTOR);
 
     assertThat(done.rubricVersionId()).isEqualTo(RUBRIC);
     assertThat(done.goldenSetVersionId()).isEqualTo(GOLDEN);
@@ -87,12 +117,14 @@ class InstitutionalAuthoringServiceTest {
     verify(rubrics).createPublished(content.capture(), eq(ACTOR.delegatedUserId()));
     assertThat(content.getValue().name()).isEqualTo("Institucional");
     assertThat(content.getValue().dimensions()).extracting(d -> d.key()).isEqualTo(KEYS);
+    assertThat(content.getValue().detailed()).isEqualTo(
+        new InstitutionalRubricPort.Detailed("EDITED", null, CLOCK.instant()));
     var order = inOrder(keys, goldenSets, calibration);
     order.verify(keys).lockKey(PlatformAuthoringScope.ID, KEY);
     order.verify(goldenSets).createPreparedDraft("Institucional", RUBRIC, KEYS, ACTOR);
     order.verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), any(), eq(ACTOR));
     order.verify(goldenSets).publish(GOLDEN, ACTOR);
-    order.verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId()));
+    order.verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId()), isNull());
     verifyNoInteractions(locks);
   }
 
@@ -102,7 +134,7 @@ class InstitutionalAuthoringServiceTest {
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
     when(rubrics.publishedName(RUBRIC)).thenReturn(Optional.of("Institucional"));
 
-    var done = service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR);
+    var done = confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR);
 
     assertThat(done.calibrationRunId()).isEqualTo(RUN);
     assertThat(done.state()).isEqualTo("RUNNING");
@@ -114,18 +146,18 @@ class InstitutionalAuthoringServiceTest {
   void aKeyReusedForAnotherBundleIs409() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "RUNNING")));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(List.of("otra")));
-    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+    assertThatThrownBy(() -> confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
 
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+    assertThatThrownBy(() -> confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
 
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
     when(rubrics.publishedName(RUBRIC)).thenReturn(Optional.of("Otro nombre"));
-    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+    assertThatThrownBy(() -> confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
     verify(rubrics, never()).createPublished(any(), any());
@@ -136,15 +168,15 @@ class InstitutionalAuthoringServiceTest {
   void casesForATemplateThatIsNotTheCurrentProfileAre409AndCreateNothing() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
     when(calibration.profileRubric()).thenReturn(Optional.of(UUID.randomUUID()));
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
 
     when(calibration.profileRubric()).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
-    verify(calibration, never()).start(any(), any(), any(), any(), any());
+    verify(calibration, never()).start(any(), any(), any(), any(), any(), any());
     verifyNoInteractions(goldenSets);
   }
 
@@ -153,7 +185,7 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
     when(rubrics.nameTaken("Institucional")).thenReturn(true);
 
-    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+    assertThatThrownBy(() -> confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_RUBRIC_NAME_TAKEN));
     verify(rubrics, never()).createPublished(any(), any());
@@ -166,7 +198,7 @@ class InstitutionalAuthoringServiceTest {
     doThrow(new AuthoringBlockedException(java.time.Instant.now(), 3)).when(locks)
         .requireUnblocked(new AuthoringJob.Owner(PlatformAuthoringScope.ID, ACTOR.delegatedUserId()));
 
-    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("AI_ASSISTED", "Institucional", null), ACTOR))
+    assertThatThrownBy(() -> confirmBundle(bundleRequest("AI_ASSISTED", "Institucional", null), ACTOR))
         .isInstanceOf(AuthoringBlockedException.class);
     verifyNoInteractions(rubrics, goldenSets);
   }
@@ -177,8 +209,41 @@ class InstitutionalAuthoringServiceTest {
     var request = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
         new RubricBundleConfirmationService.Target("Institucional", null), null, bundle(1), KEY);
 
-    assertThatThrownBy(() -> service.confirmBundle(request, ACTOR)).isInstanceOf(InvalidRubricBundleException.class);
+    assertThatThrownBy(() -> confirmBundle(request, ACTOR)).isInstanceOf(InvalidRubricBundleException.class);
     verifyNoInteractions(rubrics, goldenSets);
+  }
+
+  @Test
+  void aPickedModelIsCheckedAndUsedToStartTheRunInsteadOfTheGlobalTarget() {
+    UUID picked = UUID.randomUUID();
+    stubCalibration();
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    when(rubrics.createPublished(any(), any())).thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+
+    service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), picked, ACTOR);
+    service.confirmGoldenSet(casesRequest("MANUAL", 3), picked, ACTOR);
+
+    verify(calibration, times(2)).requireCandidate(picked);
+    verify(calibration, times(2)).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId()),
+        eq(picked));
+  }
+
+  @Test
+  void aPickedModelThatIsNotACandidateIsRejectedBeforeWritingAnything() {
+    UUID picked = UUID.randomUUID();
+    when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    doThrow(CatalogCodes.unprocessable("no es candidato", "deployment_id", CatalogCodes.VALIDATION_INVALID_VALUE,
+        java.util.Map.of())).when(calibration).requireCandidate(picked);
+
+    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), picked, ACTOR))
+        .isInstanceOf(CodedException.class);
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), picked, ACTOR))
+        .isInstanceOf(CodedException.class);
+    verify(rubrics, never()).createPublished(any(), any());
+    verify(calibration, never()).start(any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -187,16 +252,73 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
     doThrow(new CodedException(CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED, "sin candidato"))
-        .when(calibration).requireCandidate();
+        .when(calibration).requireCandidate(any());
 
-    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
+    assertThatThrownBy(() -> confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED));
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED));
     verify(rubrics, never()).createPublished(any(), any());
     verifyNoInteractions(goldenSets);
+  }
+
+  private static RubricBundleConfirmationService.Confirmation withPrompt(String origin, UUID base, String prompt) {
+    var request = bundleRequest(origin, base == null ? "Institucional" : null, base);
+    return new RubricBundleConfirmationService.Confirmation(request.courseId(), request.origin(), request.target(),
+        prompt, request.bundle(), request.idempotencyKey());
+  }
+
+  private static String templatePrompt() {
+    var bundle = RubricBundleConfirmationService.check(bundleRequest("MANUAL", "Institucional", null)).bundle();
+    var drafts = bundle.dimensions().stream()
+        .map(d -> new DimensionDraft(d.key(), d.name(), d.weight(), d.description())).toList();
+    return UserPromptBuilder.build(drafts, bundle.goldenCases().size());
+  }
+
+  private InstitutionalRubricPort.Content savedContent(boolean next) {
+    var content = ArgumentCaptor.forClass(InstitutionalRubricPort.Content.class);
+    if (next) {
+      verify(rubrics).createNextPublished(eq(BASE), content.capture(), any());
+    } else {
+      verify(rubrics).createPublished(content.capture(), any());
+    }
+    return content.getValue();
+  }
+
+  @Test
+  void aPromptLeftAsTheTemplateBuildsItIsGeneratedAndNamesTheTemplate() {
+    stubCalibration();
+    when(rubrics.createPublished(any(), any())).thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+
+    confirmBundle(withPrompt("MANUAL", null, templatePrompt()), ACTOR);
+
+    assertThat(savedContent(false).detailed()).isEqualTo(new InstitutionalRubricPort.Detailed("GENERATED",
+        UserPromptBuilder.TEMPLATE_VERSION, CLOCK.instant()));
+  }
+
+  @Test
+  void anEditedPromptOfAnAssistedFlowKeepsTheTemplateVersionItCameFrom() {
+    stubCalibration();
+    when(rubrics.createPublished(any(), any())).thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+
+    confirmBundle(withPrompt("EXTERNAL_AI", null, "Texto editado por el admin."), ACTOR);
+
+    assertThat(savedContent(false).detailed()).isEqualTo(new InstitutionalRubricPort.Detailed("EDITED",
+        UserPromptBuilder.TEMPLATE_VERSION, CLOCK.instant()));
+  }
+
+  @Test
+  void theNextVersionCarriesItsOwnApprovedPrompt() {
+    stubCalibration();
+    when(rubrics.createNextPublished(eq(BASE), any(), any()))
+        .thenReturn(Optional.of(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 2)));
+
+    confirmBundle(withPrompt("MANUAL", BASE, "Criterio de la versión siguiente."), ACTOR);
+
+    assertThat(savedContent(true).detailed())
+        .isEqualTo(new InstitutionalRubricPort.Detailed("EDITED", null, CLOCK.instant()));
   }
 
   @Test
@@ -205,7 +327,7 @@ class InstitutionalAuthoringServiceTest {
     when(rubrics.createNextPublished(eq(BASE), any(), any()))
         .thenReturn(Optional.of(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 2)));
 
-    service.confirmBundle(bundleRequest("EXTERNAL_AI", null, BASE), ACTOR);
+    confirmBundle(bundleRequest("EXTERNAL_AI", null, BASE), ACTOR);
 
     verify(goldenSets).createPreparedDraft("Institucional · v2", RUBRIC, KEYS, ACTOR);
     verify(rubrics, never()).nameTaken(any());
@@ -219,8 +341,8 @@ class InstitutionalAuthoringServiceTest {
         .thenReturn(Optional.of(new InstitutionalRubricPort.Saved(RUBRIC, longName, 2)))
         .thenReturn(Optional.of(new InstitutionalRubricPort.Saved(RUBRIC, longName, 3)));
 
-    service.confirmBundle(bundleRequest("EXTERNAL_AI", null, BASE), ACTOR);
-    service.confirmBundle(bundleRequest("EXTERNAL_AI", null, BASE), ACTOR);
+    confirmBundle(bundleRequest("EXTERNAL_AI", null, BASE), ACTOR);
+    confirmBundle(bundleRequest("EXTERNAL_AI", null, BASE), ACTOR);
 
     var names = ArgumentCaptor.forClass(String.class);
     verify(goldenSets, times(2)).createPreparedDraft(names.capture(), eq(RUBRIC), eq(KEYS),
@@ -235,12 +357,12 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
     when(rubrics.createNextPublished(eq(BASE), any(), any()))
         .thenReturn(Optional.of(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 2)));
-    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Otro", BASE), ACTOR))
+    assertThatThrownBy(() -> confirmBundle(bundleRequest("MANUAL", "Otro", BASE), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isNotEqualTo(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED));
 
     when(rubrics.createNextPublished(eq(BASE), any(), any())).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", null, BASE), ACTOR))
+    assertThatThrownBy(() -> confirmBundle(bundleRequest("MANUAL", null, BASE), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED));
     verifyNoInteractions(goldenSets);
@@ -252,41 +374,58 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
 
-    var done = service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR);
+    var done = confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR);
 
     assertThat(done.goldenSetVersionId()).isEqualTo(GOLDEN);
     assertThat(done.calibrationRunId()).isEqualTo(RUN);
     verify(goldenSets).createPreparedDraft("Casos", RUBRIC, KEYS, ACTOR);
     verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), any(), eq(ACTOR));
-    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId()));
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), anyString(), eq(ACTOR.delegatedUserId()), isNull());
   }
 
   @Test
-  void newCasesNeedAPublishedTemplateValidCasesAndAManualOrigin() {
+  void newCasesNeedAPublishedTemplateValidCasesAndAKnownOrigin() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
     when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED));
 
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 1), ACTOR))
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("MANUAL", 1), ACTOR))
         .isInstanceOf(InvalidRubricBundleException.class);
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("AI_ASSISTED", 3), ACTOR))
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("OTHER", 3), ACTOR))
         .isInstanceOf(CodedException.class);
     verify(goldenSets, never()).createPreparedDraft(any(), any(), anyList(), any());
   }
 
   @Test
+  void theAiOriginsAreAcceptedForNewCasesAndRecordedOnEveryCase() {
+    for (String origin : List.of("AI_ASSISTED", "EXTERNAL_AI")) {
+      stubCalibration();
+      when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+      when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+
+      assertThat(confirmGoldenSet(casesRequest(origin, 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+
+      var added = ArgumentCaptor.forClass(GoldenSetCaseInput.class);
+      verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), added.capture(), eq(ACTOR));
+      assertThat(added.getAllValues()).allSatisfy(
+          c -> assertThat(c.metadata().get("origin").asText()).isEqualTo(origin));
+      org.mockito.Mockito.clearInvocations(goldenSets);
+    }
+  }
+
+  @Test
   void aKeyUsedForAnotherTemplateIs409AndTheSameOneReplays() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, UUID.randomUUID(), GOLDEN, "QUEUED")));
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
 
     when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED")));
-    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
     verifyNoInteractions(rubrics, goldenSets);
   }
 
@@ -295,9 +434,9 @@ class InstitutionalAuthoringServiceTest {
     stubCalibration();
     when(rubrics.createPublished(any(), any()))
         .thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
-    service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR);
+    confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR);
     var hash = ArgumentCaptor.forClass(String.class);
-    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()));
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()), isNull());
     return hash.getValue();
   }
 
@@ -313,7 +452,7 @@ class InstitutionalAuthoringServiceTest {
     String stored = storedHashOfTheFirstBundle();
     replayOf(stored);
     var reordered = bundleRequest("MANUAL", "Institucional", null);
-    assertThat(service.confirmBundle(reordered, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(confirmBundle(reordered, ACTOR).calibrationRunId()).isEqualTo(RUN);
 
     var shuffled = (com.fasterxml.jackson.databind.node.ObjectNode) bundle(3).deepCopy();
     var fields = new java.util.ArrayList<String>();
@@ -324,7 +463,7 @@ class InstitutionalAuthoringServiceTest {
     var again = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
         new RubricBundleConfirmationService.Target("Institucional", null),
         "Evaluá la autonomía con criterio estricto.", inverted, KEY);
-    assertThat(service.confirmBundle(again, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(confirmBundle(again, ACTOR).calibrationRunId()).isEqualTo(RUN);
   }
 
   @Test
@@ -334,13 +473,13 @@ class InstitutionalAuthoringServiceTest {
     var otherPrompt = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
         new RubricBundleConfirmationService.Target("Institucional", null),
         "Evaluá la claridad con criterio laxo.", bundle(3), KEY);
-    assertThatThrownBy(() -> service.confirmBundle(otherPrompt, ACTOR))
+    assertThatThrownBy(() -> confirmBundle(otherPrompt, ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
     var otherCases = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
         new RubricBundleConfirmationService.Target("Institucional", null),
         "Evaluá la autonomía con criterio estricto.", bundle(4), KEY);
-    assertThatThrownBy(() -> service.confirmBundle(otherCases, ACTOR))
+    assertThatThrownBy(() -> confirmBundle(otherCases, ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
   }
@@ -348,7 +487,7 @@ class InstitutionalAuthoringServiceTest {
   @Test
   void aRunFromBeforeTheFingerprintIsComparedOnlyByItsKeysAndName() {
     replayOf(null);
-    assertThat(service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR).calibrationRunId())
+    assertThat(confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR).calibrationRunId())
         .isEqualTo(RUN);
   }
 
@@ -357,15 +496,81 @@ class InstitutionalAuthoringServiceTest {
     stubCalibration();
     when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
-    service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR);
+    confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR);
     var hash = ArgumentCaptor.forClass(String.class);
-    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()));
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()), isNull());
 
     when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED")));
     when(calibration.requestHash(KEY)).thenReturn(Optional.of(hash.getValue()));
-    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 4), ACTOR))
+    assertThat(confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("MANUAL", 4), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+  }
+
+  @Test
+  void theSameKeyWithAnotherModelIs409AndWithTheSameModelReplays() {
+    UUID model = UUID.randomUUID();
+    stubCalibration();
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    service.confirmGoldenSet(casesRequest("MANUAL", 3), model, ACTOR);
+    var hash = ArgumentCaptor.forClass(String.class);
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()), eq(model));
+
+    when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED")));
+    when(calibration.requestHash(KEY)).thenReturn(Optional.of(hash.getValue()));
+    when(keys.deploymentOf(RUN)).thenReturn(Optional.of(model));
+    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), model, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), null, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), UUID.randomUUID(), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 4), null, ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+  }
+
+  @Test
+  void aRunWithoutModelInTheRequestRepeatedWithAnotherModelIs409AndWithoutModelReplays() {
+    UUID global = UUID.randomUUID();
+    stubCalibration();
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR);
+    var hash = ArgumentCaptor.forClass(String.class);
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()), isNull());
+
+    when(calibration.findByKey(KEY)).thenReturn(Optional.of(new StartedRun(RUN, RUBRIC, GOLDEN, "QUEUED")));
+    when(calibration.requestHash(KEY)).thenReturn(Optional.of(hash.getValue()));
+    when(keys.deploymentOf(RUN)).thenReturn(Optional.of(global));
+    assertThat(confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), global, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), UUID.randomUUID(), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+  }
+
+  @Test
+  void theSameBundleKeyWithAnotherModelIs409() {
+    UUID model = UUID.randomUUID();
+    stubCalibration();
+    when(calibration.profileRubric()).thenReturn(Optional.of(RUBRIC));
+    when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
+    when(rubrics.createPublished(any(), eq(ACTOR.delegatedUserId())))
+        .thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+    service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), model, ACTOR);
+    var hash = ArgumentCaptor.forClass(String.class);
+    verify(calibration).start(eq(GOLDEN), eq(RUBRIC), eq(KEY), hash.capture(), eq(ACTOR.delegatedUserId()), eq(model));
+
+    replayOf(hash.getValue());
+    when(keys.deploymentOf(RUN)).thenReturn(Optional.of(model));
+    assertThat(service.confirmBundle(bundleRequest("MANUAL", "Institucional", null), model, ACTOR)
+        .calibrationRunId()).isEqualTo(RUN);
+    assertThat(confirmBundle(bundleRequest("MANUAL", "Institucional", null), ACTOR).calibrationRunId())
+        .isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirmBundle(bundleRequest("MANUAL", "Institucional", null),
+        UUID.randomUUID(), ACTOR)).isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
   }
 
@@ -376,7 +581,7 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.latestRunRubric()).thenReturn(Optional.of(RUBRIC));
     when(rubrics.publishedKeys(RUBRIC)).thenReturn(Optional.of(KEYS));
 
-    assertThat(service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR).calibrationRunId()).isEqualTo(RUN);
   }
 
   @Test
@@ -386,7 +591,7 @@ class InstitutionalAuthoringServiceTest {
     when(calibration.profileRubric()).thenReturn(Optional.of(profile));
     when(calibration.latestRunRubric()).thenReturn(Optional.of(UUID.randomUUID()));
 
-    assertThatThrownBy(() -> service.confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
+    assertThatThrownBy(() -> confirmGoldenSet(casesRequest("MANUAL", 3), ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_INSTITUTIONAL_OFFER_STALE));
     verifyNoInteractions(goldenSets);

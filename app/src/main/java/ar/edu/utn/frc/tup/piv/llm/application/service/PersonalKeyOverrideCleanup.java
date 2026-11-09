@@ -37,14 +37,19 @@ public class PersonalKeyOverrideCleanup {
   /** Activaciones de la key personal por curso. */
   private final PersonalKeyActivationPort activations;
 
+  /** Organización del curso de cada asignación mientras se limpia. */
+  private final RowOrganizationScope rows;
+
   /** @param overridesParam asignaciones con keys personales
    * @param coursesParam asignaciones por curso
-   * @param activationsParam activaciones por curso */
+   * @param activationsParam activaciones por curso
+   * @param rowsParam organización del curso de cada asignación */
   public PersonalKeyOverrideCleanup(PersonalKeyOverridePort overridesParam, CourseModelAssignmentService coursesParam,
-      PersonalKeyActivationPort activationsParam) {
+      PersonalKeyActivationPort activationsParam, RowOrganizationScope rowsParam) {
     this.overrides = overridesParam;
     this.courses = coursesParam;
     this.activations = activationsParam;
+    this.rows = rowsParam;
   }
 
   // Corre en el ApplicationReadyEvent: una excepción que se escape apaga el
@@ -62,7 +67,8 @@ public class PersonalKeyOverrideCleanup {
     int cleaned = 0;
     for (PersonalOverride found : pending) {
       try {
-        if (clean(found)) {
+        // Corre al arrancar, sin request: cada curso se limpia en su organización.
+        if (found.course() == null ? clean(found) : rows.call(null, found.course(), () -> clean(found))) {
           cleaned++;
         }
       } catch (RuntimeException failure) {

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Locale;
@@ -12,17 +13,25 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /** La asignación de función referencia un deployment, nunca un par de strings
- * provider/model. */
+ * provider/model. Cada
+ * organización tiene la suya: se lee y se escribe la de la organización de la
+ * llamada, y sin organización responde el 404 genérico.
+ */
 @Repository
 public class FunctionModelConfigRepository implements FunctionModelAssignmentPort {
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
+  /** Organización de la llamada. */
+  private final OrganizationScopeContext organizations;
+
   /**
    * @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param organizationsParam organización de la llamada.
    */
-  public FunctionModelConfigRepository(JdbcTemplate jdbcParam) {
+  public FunctionModelConfigRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /**
@@ -34,9 +43,10 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
   public Optional<Config> find(ModelFunction function) {
     return jdbc
         .query(
-            "select model_deployment_id,enabled from llm.function_model_config where function=?",
+            "select model_deployment_id,enabled from llm.function_model_config"
+                + " where organization_id=? and function=?",
             (rs, n) -> new Config(rs.getObject(1, UUID.class), rs.getBoolean(2)),
-            key(function))
+            organizations.organizationFilter(), key(function))
         .stream()
         .findFirst();
   }
@@ -116,10 +126,12 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
   public void upsert(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
     jdbc.update(
         "insert into"
-            + " llm.function_model_config(function,model_deployment_id,enabled,updated_at,updated_by_user_id)"
-            + " values(?,?,true,now(),?) on conflict(function) do update set"
+            + " llm.function_model_config(organization_id,function,model_deployment_id,enabled,updated_at,"
+            + "updated_by_user_id)"
+            + " values(?,?,?,true,now(),?) on conflict(organization_id,function) do update set"
             + " model_deployment_id=excluded.model_deployment_id,enabled=true,"
             + "updated_at=now(),updated_by_user_id=excluded.updated_by_user_id",
+        organizations.organizationForWrite(),
         key(function),
         deploymentId,
         actor.delegatedUserId());
@@ -133,11 +145,12 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
   @Override
   public void upsertPreservingEnabled(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
     jdbc.update(
-        "insert into llm.function_model_config(function,model_deployment_id,enabled,updated_at,updated_by_user_id)"
-            + " values(?,?,true,now(),?) on conflict(function) do update set"
+        "insert into llm.function_model_config(organization_id,function,model_deployment_id,enabled,updated_at,"
+            + "updated_by_user_id)"
+            + " values(?,?,?,true,now(),?) on conflict(organization_id,function) do update set"
             + " model_deployment_id=excluded.model_deployment_id,updated_at=now(),"
             + "updated_by_user_id=excluded.updated_by_user_id",
-        key(function), deploymentId, actor.delegatedUserId());
+        organizations.organizationForWrite(), key(function), deploymentId, actor.delegatedUserId());
   }
 
   private String key(ModelFunction function) {
@@ -147,7 +160,8 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
   /** {@inheritDoc} */
   @Override
   public void delete(ModelFunction function) {
-    jdbc.update("delete from llm.function_model_config where function=?", key(function));
+    jdbc.update("delete from llm.function_model_config where organization_id=? and function=?",
+        organizations.organizationFilter(), key(function));
   }
 
   /**

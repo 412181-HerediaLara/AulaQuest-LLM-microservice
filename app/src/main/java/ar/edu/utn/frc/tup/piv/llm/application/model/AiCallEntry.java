@@ -24,9 +24,20 @@ public record AiCallEntry(
    * @param function funcion de IA invocada
    * @param provider proveedor usado
    * @param model modelo usado
-   * @param credentialId key usada (HU 10113, tarea 10139), o {@code null} si no
-   * se conoce */
-  public record Call(ModelFunction function, String provider, String model, java.util.UUID credentialId) {
+   * @param credentialId key usada (HU 10113, tarea 10139), o {@code null}
+   * @param organizationId organizacion del contexto, o {@code null} */
+  public record Call(ModelFunction function, String provider, String model, java.util.UUID credentialId,
+      java.util.UUID organizationId) {
+    /** Sin organizacion en el contexto.
+     * @param functionParam funcion de IA invocada
+     * @param providerParam proveedor usado
+     * @param modelParam modelo usado
+     * @param credentialIdParam key usada, o {@code null} */
+    public Call(ModelFunction functionParam, String providerParam, String modelParam,
+        java.util.UUID credentialIdParam) {
+      this(functionParam, providerParam, modelParam, credentialIdParam, null);
+    }
+
     /** Sin key conocida.
      * @param functionParam funcion de IA invocada
      * @param providerParam proveedor usado

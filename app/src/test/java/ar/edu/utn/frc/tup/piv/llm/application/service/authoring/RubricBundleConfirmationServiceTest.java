@@ -31,7 +31,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetDetail;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -121,6 +123,26 @@ class RubricBundleConfirmationServiceTest {
   }
 
   @Test
+  void aNewNameOfExactly160CharactersIsAccepted() {
+    stubHappyPath();
+    String name = "n".repeat(160);
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq(name), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    assertThat(service.confirm(manual(name, null, null), ACTOR).calibrationRunId()).isEqualTo(RUN);
+  }
+
+  @Test
+  void aNewNameOf161CharactersIsRejectedBeforeCreatingAnything() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.confirm(manual("n".repeat(161), null, null), ACTOR))
+        .isInstanceOf(CodedException.class);
+    verify(packs, never()).create(any(), any(), any());
+    verifyNoInteractions(goldenSets, calibrations);
+  }
+
+  @Test
   void aTakenNameIsRejectedBeforeCreatingAnything() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
     when(packs.nameTaken(COURSE, "A mano")).thenReturn(true);
@@ -190,6 +212,21 @@ class RubricBundleConfirmationServiceTest {
   }
 
   @Test
+  void theSameKeyWithAnotherModelIsRejectedAndWithTheSameOrNoModelReplays() {
+    UUID model = UUID.randomUUID();
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
+        new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, false)));
+    when(lookup.deploymentOf(RUN)).thenReturn(Optional.of(model));
+
+    assertThat(service.confirm(manual("A mano", null, null), model, ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThat(service.confirm(manual("A mano", null, null), ACTOR).calibrationRunId()).isEqualTo(RUN);
+    assertThatThrownBy(() -> service.confirm(manual("A mano", null, null), UUID.randomUUID(), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    verifyNoInteractions(packs, goldenSets, prompts, calibrations, guard);
+  }
+
+  @Test
   void aKeyUsedByNewCasesOfAPackIsRejected() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.of(
         new RubricConfirmationLookupPort.ConfirmedRun(RUN, PACK, GOLDEN, "RUNNING", true, true)));
@@ -223,7 +260,7 @@ class RubricBundleConfirmationServiceTest {
   }
 
   @Test
-  void withABaseItSavesTheNextVersionOfThatFamilyEvenUnchanged() {
+  void withABaseItSavesTheNextVersionOfThatFamilyWhenTheCasesChange() {
     stubHappyPath();
     UUID base = UUID.randomUUID();
     UUID next = UUID.randomUUID();
@@ -269,6 +306,68 @@ class RubricBundleConfirmationServiceTest {
   }
 
   @Test
+  void withABaseIdenticalInCriteriaLevelsAndCasesItIsRejectedBeforeCreatingAnything() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    UUID base = UUID.randomUUID();
+    when(packs.get(COURSE, base)).thenReturn(pack(base, "Rúbrica 1", "PUBLISHED", 1, savedDims("No lo logra")));
+    stubBaseGoldenSet(base, 30);
+
+    assertThatThrownBy(() -> service.confirm(manual(null, base, null), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_RUBRIC_VERSION_UNCHANGED));
+    verify(packs, never()).nextVersion(any(), any(), any());
+    verify(goldenSets, never()).createPreparedDraft(any(), any(), any(), any());
+  }
+
+  @Test
+  void withABaseOnlyTheCaseScoresDifferingIsEnoughToSaveTheVersion() {
+    stubHappyPath();
+    UUID base = UUID.randomUUID();
+    UUID next = UUID.randomUUID();
+    when(packs.get(COURSE, base)).thenReturn(pack(base, "Rúbrica 1", "PUBLISHED", 1, savedDims("No lo logra")));
+    stubBaseGoldenSet(base, 35);
+    when(packs.nextVersion(COURSE, base, ACTOR)).thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(packs.update(eq(COURSE), eq(next), eq(1L), any(), eq(ACTOR)))
+        .thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("Rúbrica 1 · v2"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    assertThat(service.confirm(manual(null, base, null), ACTOR).rubricVersionId()).isEqualTo(next);
+  }
+
+  @Test
+  void withABaseWhoseLevelsChangedTheVersionIsSavedEvenWithTheSameCases() {
+    stubHappyPath();
+    UUID base = UUID.randomUUID();
+    UUID next = UUID.randomUUID();
+    when(packs.get(COURSE, base)).thenReturn(pack(base, "Rúbrica 1", "PUBLISHED", 1, savedDims("Otro nivel bajo")));
+    stubBaseGoldenSet(base, 30);
+    when(packs.nextVersion(COURSE, base, ACTOR)).thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(packs.update(eq(COURSE), eq(next), eq(1L), any(), eq(ACTOR)))
+        .thenReturn(pack(next, "Rúbrica 1", "DRAFT", 2));
+    when(goldenSets.createPreparedDraft(eq(COURSE), eq("Rúbrica 1 · v2"), any(), eq(ACTOR)))
+        .thenReturn(new CourseGoldenSetVersion(GOLDEN, UUID.randomUUID(), 1, "DRAFT", null));
+
+    assertThat(service.confirm(manual(null, base, null), ACTOR).rubricVersionId()).isEqualTo(next);
+  }
+
+  /** El golden set publicado de la base, con tres casos como los de {@code bundle(3)}. */
+  private void stubBaseGoldenSet(UUID base, int autonomiaScore) {
+    UUID goldenId = UUID.randomUUID();
+    when(goldenSets.list(COURSE)).thenReturn(List.of(new CourseGoldenSetView(goldenId, UUID.randomUUID(), "g", 1,
+        "PUBLISHED", null, List.of(), null, null, base, List.of("autonomia", "claridad"))));
+    var cases = new java.util.ArrayList<GoldenSetDetail.CaseItem>();
+    for (int i = 0; i < 3; i++) {
+      var item = BundleFixtures.goldenCase(i);
+      item.with("reference_scores").put("autonomia", autonomiaScore);
+      cases.add(new GoldenSetDetail.CaseItem(UUID.randomUUID(), i, item.get("transcript"),
+          item.get("reference_scores"), null, null, "TEACHER", "APPROVED", item.get("score_justifications")));
+    }
+    when(goldenSets.get(COURSE, goldenId)).thenReturn(new GoldenSetDetail(goldenId, UUID.randomUUID(), "g", 1,
+        "PUBLISHED", null, cases));
+  }
+
+  @Test
   void aBaseThatIsNotPublishedOrNotOfTheCourseStopsEverything() {
     when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
     UUID base = UUID.randomUUID();
@@ -285,6 +384,46 @@ class RubricBundleConfirmationServiceTest {
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED));
     verifyNoInteractions(goldenSets, calibrations);
+  }
+
+  @Test
+  void thePickedModelIsCheckedFirstAndCalibratesTheRun() {
+    stubHappyPath();
+    UUID model = UUID.randomUUID();
+    var queued = calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, null);
+    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, model)).thenReturn(queued);
+
+    var done = service.confirm(request(UserPromptBuilder.build(drafts(), 3)), model, ACTOR);
+
+    assertThat(done.calibrationRunId()).isEqualTo(RUN);
+    var order = inOrder(calibrations, goldenSets);
+    order.verify(calibrations).requireCandidate(COURSE, model);
+    order.verify(goldenSets).createPreparedDraft(eq(COURSE), eq("Rúbrica 1"), any(), eq(ACTOR));
+    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, model);
+  }
+
+  @Test
+  void aPickedModelThatIsNotACandidateCreatesNothing() {
+    when(lookup.findByIdempotencyKey(COURSE, KEY)).thenReturn(Optional.empty());
+    UUID model = UUID.randomUUID();
+    when(calibrations.requireCandidate(COURSE, model)).thenThrow(
+        CatalogCodes.unprocessable("no", "deployment_id", CatalogCodes.VALIDATION_INVALID_VALUE, java.util.Map.of()));
+
+    assertThatThrownBy(() -> service.confirm(request(UserPromptBuilder.build(drafts(), 3)), model, ACTOR))
+        .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.errors()).hasSize(1));
+
+    verifyNoInteractions(packs, goldenSets, prompts, guard, locks);
+    verify(calibrations, never()).create(any(), any(), anyString(), any(), any());
+  }
+
+  @Test
+  void withoutAPickedModelTheRunIsStartedWithNone() {
+    stubHappyPath();
+
+    service.confirm(request(UserPromptBuilder.build(drafts(), 3)), ACTOR);
+
+    verify(calibrations, never()).requireCandidate(any(), any());
+    verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, null);
   }
 
   private RubricBundleConfirmationService.Confirmation request(String prompt) {
@@ -306,7 +445,7 @@ class RubricBundleConfirmationServiceTest {
     var run = mock(CalibrationDraftRun.class);
     when(run.id()).thenReturn(RUN);
     when(run.state()).thenReturn("QUEUED");
-    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR)).thenReturn(run);
+    when(calibrations.startRun(COURSE, DRAFT, KEY, ACTOR, null)).thenReturn(run);
   }
 
   @Test
@@ -326,7 +465,7 @@ class RubricBundleConfirmationServiceTest {
     order.verify(goldenSets).publish(COURSE, GOLDEN, ACTOR);
     order.verify(prompts).approve(eq(COURSE), any());
     order.verify(packs).publish(COURSE, PACK, GOLDEN, ACTOR);
-    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR);
+    order.verify(calibrations).startRun(COURSE, DRAFT, KEY, ACTOR, null);
     var approved = ArgumentCaptor.forClass(ApprovedDetailedPrompt.class);
     verify(prompts).approve(eq(COURSE), approved.capture());
     assertThat(approved.getValue().origin()).isEqualTo(ApprovedDetailedPrompt.GENERATED);

@@ -30,7 +30,7 @@ class CalibrationRunWorkerTest {
       throw new IllegalStateException("synthetic");
     }).when(executor).execute(run);
     var previous = org.slf4j.MDC.getCopyOfContextMap();
-    var worker = new CalibrationRunWorker(runs, executor);
+    var worker = new CalibrationRunWorker(runs, executor, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
     try {
       org.slf4j.MDC.put("requestId", "caller");
       org.slf4j.MDC.put("traceparent", "caller-trace");
@@ -56,9 +56,30 @@ class CalibrationRunWorkerTest {
     UUID runId = UUID.randomUUID();
     when(runs.claimNextQueuedRunId()).thenReturn(Optional.of(runId));
 
-    new CalibrationRunWorker(runs, executor).dispatch();
+    new CalibrationRunWorker(runs, executor, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()).dispatch();
 
     verify(executor).execute(runId);
+  }
+
+  @Test
+  void aRunExecutesInTheOrganizationOfItsModelAndLeavesNoneBehind() {
+    var runs = mock(CalibrationRunQueuePort.class);
+    var executor = mock(RealCalibrationExecutor.class);
+    var organizations = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
+    UUID runId = UUID.randomUUID();
+    UUID organization = UUID.randomUUID();
+    when(runs.claimNextQueuedRunId()).thenReturn(Optional.of(runId));
+    when(runs.organizationOfRun(runId)).thenReturn(Optional.of(organization));
+    var seen = new java.util.concurrent.atomic.AtomicReference<Optional<UUID>>();
+    doAnswer(invocation -> {
+      seen.set(organizations.organizationId());
+      return null;
+    }).when(executor).execute(runId);
+
+    new CalibrationRunWorker(runs, executor, organizations).dispatch();
+
+    org.assertj.core.api.Assertions.assertThat(seen.get()).contains(organization);
+    org.assertj.core.api.Assertions.assertThat(organizations.organizationId()).isEmpty();
   }
 
   @Test
@@ -67,7 +88,7 @@ class CalibrationRunWorkerTest {
     var executor = mock(RealCalibrationExecutor.class);
     when(runs.claimNextQueuedRunId()).thenReturn(Optional.empty());
 
-    new CalibrationRunWorker(runs, executor).dispatch();
+    new CalibrationRunWorker(runs, executor, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()).dispatch();
 
     verify(executor, never()).execute(any());
   }
@@ -84,7 +105,7 @@ class CalibrationRunWorkerTest {
       release.await(5, TimeUnit.SECONDS);
       return null;
     }).when(executor).execute(any());
-    var worker = new CalibrationRunWorker(runs, executor);
+    var worker = new CalibrationRunWorker(runs, executor, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
 
     worker.tick();
     verify(executor, timeout(2000)).execute(any());

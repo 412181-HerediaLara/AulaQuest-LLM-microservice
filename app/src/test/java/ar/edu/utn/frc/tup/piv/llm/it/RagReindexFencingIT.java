@@ -101,10 +101,12 @@ class RagReindexFencingIT extends AbstractIntegrationIT {
 
   private UUID chunk() {
     UUID document = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
     UUID chunk = UUID.randomUUID();
     documents.add(document);
     jdbc.update("insert into llm.rag_documents(id, course_cohort_id, file_name, file_size_bytes, page_count, chunk_count, active)"
-        + " values (?, ?, 'fencing-fixture.pdf', 1, 1, 1, true)", document, UUID.randomUUID());
+        + " values (?, ?, 'fencing-fixture.pdf', 1, 1, 1, true)", document, course);
     jdbc.update("insert into llm.rag_chunks(id, document_id, document_name, page_number, chunk_index, content)"
         + " values (?, ?, 'fixture', 1, 0, 'contenido original')", chunk, document);
     return chunk;

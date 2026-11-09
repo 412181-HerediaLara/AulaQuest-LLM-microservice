@@ -12,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricI
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricValidator.DimensionDefinition;
+import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
@@ -42,6 +44,18 @@ public class RubricVersionRepository
   private static final String STATE_DRAFT = "DRAFT";
   /** Clase de rúbrica modular/custom. */
   private static final String KIND_MODULAR_CUSTOM = "MODULAR_CUSTOM";
+  /** Corrida {@code r} que impide dar de baja su rúbrica o sus casos: en
+   * curso, activa en el curso o asignada a un desafío. */
+  private static final String RUN_IN_USE = "r.state in ('QUEUED', 'RUNNING')"
+      + " or exists (select 1 from llm.active_calibrations a where a.calibration_run_id = r.id)"
+      + " or exists (select 1 from llm.challenge_calibration_assignments c"
+      + " where c.calibration_run_id = r.id)";
+  /** Instrucciones docentes que la versión siguiente hereda de la publicada:
+   * solo el prompt del docente. El detallado aprobado describe las dimensiones
+   * de la versión anterior y, si se copiara, taparía lo que el docente edite en
+   * la nueva (se lee {@code coalesce(detailed_prompt, user_prompt)}): se aprueba
+   * de nuevo en la versión nueva. */
+  private static final String TEACHER_PROMPT_COLUMNS = "user_prompt";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -123,7 +137,7 @@ where f.course_id = ? and f.scope = 'COURSE' order by v.name, v.version_no desc
         """
 select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision, v.template_origin_version_id
 from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
-where f.scope = 'PLATFORM' and f.course_id is null order by v.name, v.version_no desc
+where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null order by v.name, v.version_no desc
 """,
         (rs, row) ->
             versionRow(
@@ -373,13 +387,15 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
     var source = find(courseId, publishedVersionId).orElseThrow();
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, name, based_on_version_id,"
-            + " created_by_user_id) values (?, ?, ?, ?, ?, ?)",
+            + " created_by_user_id, " + TEACHER_PROMPT_COLUMNS + ") select ?, ?, ?, ?, ?, ?, "
+            + TEACHER_PROMPT_COLUMNS + " from llm.rubric_version_v2 where id = ?",
         newVersionId,
         family.id(),
         family.version(),
         source.name(),
         publishedVersionId,
-        actorId);
+        actorId,
+        publishedVersionId);
     jdbc.update(
         """
 insert into llm.rubric_dimension_v2 (rubric_version_id, dimension_key, label, criterion, anchors, weight)
@@ -797,17 +813,18 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
     // Crear la nueva versión
     jdbc.update(
         """
-insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,
-    baseline_version_id, based_on_version_id, created_by_user_id)
-values (?, ?, ?, ?, 'MODULAR_CUSTOM', '', ?, ?, ?)
-""",
+insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind,
+    baseline_version_id, based_on_version_id, created_by_user_id, %1$s)
+select ?, ?, ?, ?, 'MODULAR_CUSTOM', ?, ?, ?, %1$s from llm.rubric_version_v2 where id = ?
+""".formatted(TEACHER_PROMPT_COLUMNS),
         newVersionId,
         familyId,
         nextVersion,
         published.get().name(),
         baseline,
         publishedVersionId,
-        actorId);
+        actorId,
+        publishedVersionId);
 
     // Copiar las dimensiones custom de la versión publicada
     jdbc.update(
@@ -889,13 +906,35 @@ from llm.rubric_version_v2 v where v.id = ?
    * @return true si ya existe una familia activa con ese nombre
    */
   public boolean courseFamilyNameTaken(UUID courseId, String name) {
-    Boolean taken = jdbc.queryForObject(
+    return courseFamilyNameTaken(courseId, name, null);
+  }
+
+  /**
+   * Como {@link #courseFamilyNameTaken(UUID, String)} pero ignora una
+   * familia, para renombrar. Compara con {@link NameKey}.
+   * @param courseId curso propietario
+   * @param name nombre pedido
+   * @param excludeFamilyId familia que se renombra; null si es un alta
+   * @return true si otra familia activa del curso ya usa ese nombre
+   */
+  public boolean courseFamilyNameTaken(UUID courseId, String name, UUID excludeFamilyId) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "course-rubric:" + courseId + ":" + NameKey.of(name));
+    List<String> names = jdbc.query(
         """
-        select exists (select 1 from llm.rubric_families
-                       where course_id = ? and scope = 'COURSE' and deleted_at is null and name = ?)
+        select name from llm.rubric_families
+        where course_id = ? and scope = 'COURSE' and deleted_at is null
+          and (cast(? as uuid) is null or id <> cast(? as uuid))
         """,
-        Boolean.class, courseId, name);
-    return Boolean.TRUE.equals(taken);
+        (rs, row) -> rs.getString("name"), courseId, excludeFamilyId, excludeFamilyId);
+    return NameKey.anyMatches(names, name);
+  }
+
+  private void requireFreeCourseFamilyName(UUID courseId, String name, UUID excludeFamilyId) {
+    if (courseFamilyNameTaken(courseId, name, excludeFamilyId)) {
+      throw new CodedException(CatalogCodes.LLM_RUBRIC_NAME_TAKEN,
+          "Ya hay una rúbrica del curso con ese nombre", java.util.Map.<String, Object>of("name", name));
+    }
   }
 
   /**
@@ -925,6 +964,7 @@ from llm.rubric_version_v2 v where v.id = ?
    */
   public CoursePackVersion createCoursePack(
       UUID courseId, String name, List<DimensionCustomInput> dimensions, UUID actorId) {
+    requireFreeCourseFamilyName(courseId, name, null);
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     UniqueNameInsert.run(() -> jdbc.update(
@@ -954,6 +994,11 @@ from llm.rubric_version_v2 v where v.id = ?
       UUID courseId, UUID versionId, long revision, String name, List<DimensionCustomInput> dimensions) {
     if (!advanceCoursePackRevision(courseId, versionId, revision)) {
       return false;
+    }
+    List<UUID> family = jdbc.query("select family_id from llm.rubric_version_v2 where id = ?",
+        (rs, row) -> rs.getObject("family_id", UUID.class), versionId);
+    if (!family.isEmpty()) {
+      requireFreeCourseFamilyName(courseId, name, family.getFirst());
     }
     jdbc.update(
         """
@@ -1013,9 +1058,11 @@ from llm.rubric_version_v2 v where v.id = ?
     jdbc.update(
         """
         insert into llm.rubric_version_v2
-          (id, family_id, version_no, name, rubric_kind, user_prompt, based_on_version_id, created_by_user_id)
-        values (?, ?, ?, (select name from llm.rubric_families where id = ?), 'MODULAR_CUSTOM', '', ?, ?)
-        """, nextId, pack.familyId(), next, pack.familyId(), versionId, actorId);
+          (id, family_id, version_no, name, rubric_kind, based_on_version_id, created_by_user_id, %1$s)
+        select ?, ?, ?, (select name from llm.rubric_families where id = ?), 'MODULAR_CUSTOM', ?, ?, %1$s
+        from llm.rubric_version_v2 where id = ?
+        """.formatted(TEACHER_PROMPT_COLUMNS),
+        nextId, pack.familyId(), next, pack.familyId(), versionId, actorId, versionId);
     jdbc.update(
         """
         insert into llm.rubric_custom_dimensions
@@ -1026,25 +1073,63 @@ from llm.rubric_version_v2 v where v.id = ?
     return findCoursePack(courseId, nextId);
   }
 
-  /**
-   * Retira lógicamente una familia sólo si su único borrador no tiene usos.
+  /** Da de baja una familia del curso y los casos de prueba preparados solo
+   * para ella. Las versiones, corridas y evaluaciones quedan como estaban.
    * @param courseId curso propietario
    * @param versionId versión perteneciente a la familia
-   * @param actorId docente que solicita el retiro
-   * @return si el retiro lógico se realizó
-   */
-  public boolean retireUnusedCoursePack(UUID courseId, UUID versionId, UUID actorId) {
-    return jdbc.update(
+   * @param actorId docente que la da de baja
+   * @return false si no es del curso, ya estaba de baja o está en uso */
+  public boolean retireCoursePack(UUID courseId, UUID versionId, UUID actorId) {
+    boolean retired = jdbc.update(
         """
         update llm.rubric_families f set deleted_at = now(), deleted_by_user_id = ?
         where f.course_id = ? and f.scope = 'COURSE' and f.deleted_at is null
           and f.id = (select family_id from llm.rubric_version_v2 where id = ?)
-          and not exists (select 1 from llm.rubric_version_v2 v where v.family_id = f.id and v.state <> 'DRAFT')
-          and not exists (select 1 from llm.calibration_runs r join llm.rubric_version_v2 v
-            on v.id = r.rubric_version_id where v.family_id = f.id)
-          and not exists (select 1 from llm.published_evaluations e join llm.rubric_version_v2 v
-            on v.id = e.rubric_version_id where v.family_id = f.id)
-        """, actorId, courseId, versionId) == 1;
+          and not exists (select 1 from llm.rubric_version_v2 v
+            join llm.calibration_runs r on r.rubric_version_id = v.id
+            where v.family_id = f.id and (%s))
+        """.formatted(RUN_IN_USE), actorId, courseId, versionId) == 1;
+    if (retired) {
+      // Casos preparados para esta rúbrica que ninguna rúbrica vigente usa: una versión
+      // sin rúbrica de preparación (independiente) mantiene viva a su familia.
+      jdbc.update(
+          """
+          update llm.golden_set_families g set deleted_at = now(), deleted_by_user_id = ?
+          where g.course_id = ? and g.scope = 'COURSE' and g.deleted_at is null
+            and exists (select 1 from llm.golden_set_versions gv join llm.rubric_version_v2 v
+              on v.id = gv.prepared_for_rubric_version_id where gv.family_id = g.id
+              and v.family_id = (select family_id from llm.rubric_version_v2 where id = ?))
+            and not exists (select 1 from llm.golden_set_versions gv
+              left join llm.rubric_version_v2 v on v.id = gv.prepared_for_rubric_version_id
+              left join llm.rubric_families f on f.id = v.family_id
+              where gv.family_id = g.id
+                and (gv.prepared_for_rubric_version_id is null or f.deleted_at is null))
+            and not exists (select 1 from llm.golden_set_versions gv join llm.calibration_runs r
+              on r.golden_set_version_id = gv.id where gv.family_id = g.id and (%s))
+          """.formatted(RUN_IN_USE), actorId, courseId, versionId);
+    }
+    return retired;
+  }
+
+  /** Da de baja una plantilla institucional salvo que la use el perfil
+   * institucional o una corrida en curso.
+   * @param versionId versión perteneciente a la familia
+   * @param actorId administrador que la da de baja
+   * @return false si no es plantilla, ya estaba de baja o está en uso */
+  @Override
+  public boolean retireTemplate(UUID versionId, UUID actorId) {
+    return jdbc.update(
+        """
+        update llm.rubric_families f set deleted_at = now(), deleted_by_user_id = ?
+        where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null
+          and f.id = (select family_id from llm.rubric_version_v2 where id = ?)
+          and not exists (select 1 from llm.rubric_version_v2 v
+            join llm.institutional_calibration_profiles p on p.rubric_version_id = v.id
+            where v.family_id = f.id)
+          and not exists (select 1 from llm.rubric_version_v2 v
+            join llm.calibration_runs r on r.rubric_version_id = v.id
+            where v.family_id = f.id and (%s))
+        """.formatted(RUN_IN_USE), actorId, versionId) == 1;
   }
 
   private void replaceCoursePackDimensions(UUID versionId, List<DimensionCustomInput> dimensions) {

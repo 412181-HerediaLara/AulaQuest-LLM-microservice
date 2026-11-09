@@ -12,8 +12,15 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionPath;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LanguageDetector;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LightStemmer;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermAnalyzer;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermLanguage;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.TermStemmer;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -21,12 +28,14 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -42,8 +51,20 @@ public class OpenAnswerCorrectionService {
   /** Operación bajo la que se guardan las claves de idempotencia. */
   static final String OPERATION = "open-answer-correction";
 
-  /** Versión de las reglas del camino sin IA. */
-  static final String CORRECTOR_VERSION = "open-answer-no-ai-v1";
+  /** Versión de las reglas del camino sin IA (registro 2026-11-06): con
+   * respuesta modelo el material no suma y el enunciado no cuenta. */
+  static final String CORRECTOR_VERSION = "open-answer-no-ai-v2";
+
+  /** Versión de las reglas anteriores, si se vuelve a ellas. */
+  static final String LEGACY_CORRECTOR_VERSION = "open-answer-no-ai-v1";
+
+  /** Versión con el idioma detectado (registros 2026-11-07): las reglas de
+   * v2 con las palabras vacías del idioma de cada texto y su raíz. */
+  static final String LANGUAGE_CORRECTOR_VERSION = "open-answer-no-ai-v3";
+
+  /** Versión con la negación (registro 2026-11-08): v3 y un término negado
+   * no cuenta si la respuesta modelo lo afirma. */
+  static final String NEGATION_CORRECTOR_VERSION = "open-answer-no-ai-v4";
 
   /** Versión del camino con IA: evaluación con la rúbrica del docente
    * (registro 2026-10-23). La v1 era similitud por embeddings y juez. */
@@ -58,6 +79,9 @@ public class OpenAnswerCorrectionService {
 
   /** El pedido no trae usuario: la clave es única por servicio que llama. */
   static final UUID NO_DELEGATED_USER = new UUID(0L, 0L);
+
+  /** Raíz de cada término con la detección encendida: el stemmer propio (paso 3). */
+  private static final TermStemmer STEMMER = LightStemmer.INSTANCE;
 
   /** Detector de instrucciones dirigidas a un modelo en la respuesta. */
   private static final UntrustedTextScreen TEXT_SCREEN = new UntrustedTextScreen();
@@ -86,6 +110,22 @@ public class OpenAnswerCorrectionService {
   /** Si los términos del enunciado se priorizan sobre los del fragmento. */
   private boolean statementTermsFirst = true;
 
+  /** Términos que suma el material cuando hay respuesta modelo. */
+  private int materialTermsWithReference =
+      OpenAnswerKeyTermsProperties.DEFAULT_MATERIAL_TERMS_WITH_REFERENCE;
+
+  /** Si las palabras del enunciado dejan de contar como términos clave. */
+  private boolean excludeStatementTerms = true;
+
+  /** Si se detecta el idioma de la pregunta y de la respuesta. */
+  private boolean detectLanguage;
+
+  /** Si un término negado deja de contar. */
+  private boolean negation;
+
+  /** Si los términos pesan por su rareza. */
+  private boolean termWeights;
+
   /** @param referencesParam material de referencia
    * @param idempotencyParam registro de idempotencia
    * @param mapperParam mapper Jackson
@@ -109,10 +149,35 @@ public class OpenAnswerCorrectionService {
 
   /** Lee el interruptor de prioridad del enunciado; sin él queda encendido.
    * @param materialProperties configuración del material del corrector */
-  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  @Autowired(required = false)
   void setMaterialProperties(OpenAnswerMaterialProperties materialProperties) {
     this.statementTermsFirst = materialProperties == null
         || !Boolean.FALSE.equals(materialProperties.statementTermsFirst());
+  }
+
+  /** Lee las reglas de los términos clave; sin ellas valen las del 2026-11-06.
+   * @param keyTermsProperties configuración de los términos clave */
+  @Autowired(required = false)
+  void setKeyTermsProperties(OpenAnswerKeyTermsProperties keyTermsProperties) {
+    if (keyTermsProperties != null) {
+      this.materialTermsWithReference = keyTermsProperties.materialTermsOrDefault();
+      this.excludeStatementTerms = keyTermsProperties.excludesStatementTerms();
+    }
+  }
+
+  /** Lee si se detecta el idioma; sin configuración, no (todo en español).
+   * @param languageProperties configuración del idioma */
+  @Autowired(required = false)
+  void setLanguageProperties(OpenAnswerLanguageProperties languageProperties) {
+    this.detectLanguage = languageProperties != null && languageProperties.detects();
+  }
+
+  /** Lee la negación y el peso; sin configuración, ninguno de los dos.
+   * @param coverageProperties configuración de la cobertura */
+  @Autowired(required = false)
+  void setCoverageProperties(OpenAnswerCoverageProperties coverageProperties) {
+    this.negation = coverageProperties != null && coverageProperties.negates();
+    this.termWeights = coverageProperties != null && coverageProperties.weighs();
   }
 
   /** Sugiere la corrección de una respuesta abierta.
@@ -154,13 +219,24 @@ public class OpenAnswerCorrectionService {
       boolean aiRequested) {
     ReferenceMaterial reference = references.referenceFor(
         courseCohortId, valid.origin(), valid.questionStatement(), aiRequested);
-    List<String> keyTerms = statementTermsFirst
-        ? KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
-            valid.questionStatement(), properties.maxFragmentTerms())
-        : KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
-            properties.maxFragmentTerms());
-    CorrectionVerdict verdict =
-        CoverageCorrector.correct(valid.studentAnswer(), keyTerms, valid.tolerance());
+    KeyTermsRules rules = keyTermsRules();
+    TermAnalyzer questionTerms = TermAnalyzer.SPANISH;
+    TermAnalyzer answerTerms = TermAnalyzer.SPANISH;
+    if (detectLanguage) {
+      TermLanguage language = LanguageDetector.forQuestion(valid.questionStatement(),
+          valid.referenceAnswer(), reference.fragments());
+      questionTerms = new TermAnalyzer(language, STEMMER);
+      answerTerms = new TermAnalyzer(
+          LanguageDetector.forAnswer(valid.studentAnswer(), language), STEMMER);
+    }
+    List<String> keyTerms = KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
+        valid.questionStatement(), rules, questionTerms);
+    CoverageRules coverage = CoverageRules.of(negation, termWeights, valid.referenceAnswer(),
+        reference.fragments(), keyTerms, questionTerms);
+    // Se compara por raíz, pero el docente ve las palabras del material.
+    CorrectionVerdict verdict = CoverageCorrector.correct(
+        valid.studentAnswer(), keyTerms, valid.tolerance(), answerTerms, coverage)
+        .withTermsAs(questionTerms.surfaceForms(referenceTexts(valid, reference)));
     boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent()
         || TEXT_SCREEN.hasInstructionEvasion(valid.studentAnswer());
     AiCorrectionRefiner.AiRefinement withAi = aiRequested
@@ -177,7 +253,53 @@ public class OpenAnswerCorrectionService {
           suspect, version, AiOutcome.APPLIED, withAi.evaluation());
     }
     return new OpenAnswerCorrectionResult(verdict, CorrectionPath.NO_AI, reference.kind(), suspect,
-        CORRECTOR_VERSION, withAi.outcome(), null);
+        correctorVersion(rules, detectLanguage, coverage), withAi.outcome(), null);
+  }
+
+  // De dónde salen los términos clave: la respuesta modelo,
+  // el material y, al final, el enunciado.
+  private static List<String> referenceTexts(ValidCorrection valid, ReferenceMaterial reference) {
+    List<String> texts = new ArrayList<>();
+    if (valid.referenceAnswer() != null) {
+      texts.add(valid.referenceAnswer());
+    }
+    texts.addAll(reference.fragments());
+    texts.add(valid.questionStatement());
+    return texts;
+  }
+
+  // El material nunca aporta más con respuesta modelo que sin ella.
+  private KeyTermsRules keyTermsRules() {
+    int max = properties.maxFragmentTerms();
+    return new KeyTermsRules(max, Math.min(materialTermsWithReference, max), statementTermsFirst,
+        excludeStatementTerms);
+  }
+
+  // v4 es v3 con la negación; otra combinación suma -neg y -weighted.
+  private static String correctorVersion(KeyTermsRules rules, boolean detect,
+      CoverageRules coverage) {
+    String version = keyTermsVersion(rules, detect);
+    if (coverage.negation()) {
+      version = LANGUAGE_CORRECTOR_VERSION.equals(version)
+          ? NEGATION_CORRECTOR_VERSION : version + "-neg";
+    }
+    return coverage.weights().isEmpty() ? version : version + "-weighted";
+  }
+
+  // v1, v2 y v3 solo con sus valores; otra combinación lleva los suyos en la
+  // versión, para no mezclar reglas distintas al auditar por versión. v3 es
+  // v2 con el idioma detectado y el stemmer.
+  private static String keyTermsVersion(KeyTermsRules rules, boolean detect) {
+    if (!detect && rules.equals(
+        KeyTermsRules.legacy(rules.maxFragmentTerms(), rules.statementTermsFirst()))) {
+      return LEGACY_CORRECTOR_VERSION;
+    }
+    String base = detect ? LANGUAGE_CORRECTOR_VERSION : CORRECTOR_VERSION;
+    if (rules.materialTermsWithReference() == 0 && rules.excludeStatementTerms()) {
+      return base;
+    }
+    return base + "-custom-m" + rules.materialTermsWithReference()
+        + (rules.excludeStatementTerms() ? "-nostmt" : "-stmt");
   }
 
   // La misma clave con otro cuerpo es un error del llamador; con el pedido

@@ -23,9 +23,10 @@ class ModelDeploymentRepositoryTest {
   @Test
   void listsEnabledDeployments() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ModelDeploymentRepository(jdbc);
+    var repository = new ModelDeploymentRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID id = UUID.randomUUID();
-    when(jdbc.query(contains("where d.state = 'ENABLED'"), any(RowMapper.class)))
+    when(jdbc.query(contains("where d.state = 'ENABLED'"), any(RowMapper.class),
+        eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenAnswer(
             rows(
                 r -> {
@@ -47,7 +48,7 @@ class ModelDeploymentRepositoryTest {
   @Test
   void theKeyOfAModelIsReadOnceBecauseItNeverChanges() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ModelDeploymentRepository(jdbc);
+    var repository = new ModelDeploymentRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID deployment = UUID.randomUUID();
     UUID key = UUID.randomUUID();
     when(jdbc.queryForList(contains("credential_id"), eq(UUID.class), eq(deployment))).thenReturn(List.of(key));
@@ -63,7 +64,7 @@ class ModelDeploymentRepositoryTest {
   @Test
   void anUnknownModelHasNoKeyAndIsAskedAgainLater() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ModelDeploymentRepository(jdbc);
+    var repository = new ModelDeploymentRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID deployment = UUID.randomUUID();
     when(jdbc.queryForList(anyString(), eq(UUID.class), eq(deployment))).thenReturn(List.of());
 
@@ -77,7 +78,7 @@ class ModelDeploymentRepositoryTest {
   @Test
   void aFailedKeyLookupNeverBreaksTheCall() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ModelDeploymentRepository(jdbc);
+    var repository = new ModelDeploymentRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.queryForList(anyString(), eq(UUID.class), any())).thenThrow(new RuntimeException("base caída"));
 
     assertThat(repository.credentialOf(UUID.randomUUID())).isEmpty();
@@ -86,7 +87,7 @@ class ModelDeploymentRepositoryTest {
   @Test
   void fallsBackToEmptyWhenNoRowsAreReturned() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ModelDeploymentRepository(jdbc);
+    var repository = new ModelDeploymentRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of());
 
     assertThat(repository.listEnabledDeployments()).isEmpty();
@@ -95,7 +96,7 @@ class ModelDeploymentRepositoryTest {
   @Test
   void fallsBackToEmptyWhenTheTableIsUnavailable() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ModelDeploymentRepository(jdbc);
+    var repository = new ModelDeploymentRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(anyString(), any(RowMapper.class)))
         .thenThrow(new RuntimeException("not ready"));
 
@@ -110,7 +111,7 @@ class ModelDeploymentRepositoryTest {
   @Test
   void theRequestLimitIsReadOnlyWhenConfigured() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new ModelDeploymentRepository(jdbc);
+    var repository = new ModelDeploymentRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID limited = UUID.randomUUID();
     UUID open = UUID.randomUUID();
     when(jdbc.query(contains("max_request_tokens"), any(RowMapper.class), eq(limited)))

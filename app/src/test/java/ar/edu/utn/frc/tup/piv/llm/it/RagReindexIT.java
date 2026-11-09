@@ -38,6 +38,13 @@ class RagReindexIT extends AbstractIntegrationIT {
   @Autowired PlatformTransactionManager transactions;
 
   private final UUID cohort = UUID.randomUUID();
+
+  /** El modelo de embeddings sale de la organización del curso (PR 2). */
+  @org.junit.jupiter.api.BeforeEach
+  void ownTheCourse() {
+    ownCourse(cohort);
+  }
+
   private final List<UUID> created = new ArrayList<>();
 
   /** La cola es global y la base es compartida entre ITs: se vacía antes de cada caso para que solo

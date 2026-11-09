@@ -44,11 +44,13 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   private void seedCertifiedCalibrationTarget() {
     var encrypted = crypto.encrypt("{}");
     UUID credentialId = UUID.randomUUID();
-    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
+    jdbc.update("insert into llm.provider_credentials (organization_id, id, provider_key, display_name, public_configuration,"
             + " encrypted_secrets, secret_nonce, secret_mask, created_by_user_id, state)"
-            + " values (?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
+            + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
         credentialId, "manual-versions-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
     jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    // The default model is the evaluator in use before the calibration target: park any left by another IT.
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE' where evaluator_state='ACTIVE'");
     jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
             + " model_version, capabilities, evaluator_state, calibration_target) values (?, ?, 'fake', '1', ?,"
             + " 'provider-managed', cast(? as jsonb), 'CANDIDATE', true)",
@@ -78,6 +80,12 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   private UUID published(UUID course, String name) throws Exception {
     var created = body(confirm(course, manual(name, null, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
     return UUID.fromString(created.path("rubric_version_id").asText());
+  }
+
+  private static String changed(String name, UUID base) {
+    ObjectNode bundle = BundleFixtures.bundle(3);
+    ((ObjectNode) bundle.path("dimensions").get(0).path("levels").path("low")).put("behavior", "Cambiado");
+    return manual(name, base, bundle);
   }
 
   private static String manual(String name, UUID base, ObjectNode bundle) {
@@ -129,13 +137,13 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aBaseVersionSavesTheNextVersionOfItsFamilyEvenUnchanged() throws Exception {
+  void aBaseVersionSavesTheNextVersionOfItsFamilyAndRejectsAnUnchangedOne() throws Exception {
     UUID course = UUID.randomUUID();
     var first = body(confirm(course, manual("Familia", null, BundleFixtures.bundle(3)))
         .andExpect(status().isCreated()));
     UUID base = UUID.fromString(first.path("rubric_version_id").asText());
 
-    var next = body(confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    var next = body(confirm(course, changed(null, base)).andExpect(status().isCreated()));
 
     UUID rubric = UUID.fromString(next.path("rubric_version_id").asText());
     assertThat(jdbc.queryForMap("select v.version_no, v.state::text as state, v.based_on_version_id, f.name"
@@ -147,9 +155,10 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
         UUID.fromString(next.path("golden_set_version_id").asText()))).isEqualTo("Familia · v2");
     assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isEqualTo(1);
 
-    confirm(course, manual("Otro nombre", base, BundleFixtures.bundle(3))).andExpect(status().isUnprocessableEntity());
+    confirm(course, changed("Otro nombre", base)).andExpect(status().isUnprocessableEntity());
     confirm(course, manual(null, UUID.randomUUID(), BundleFixtures.bundle(3))).andExpect(status().isNotFound());
     confirm(UUID.randomUUID(), manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isNotFound());
+    confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isConflict());
   }
 
   @Test
@@ -248,7 +257,7 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theNextVersionDoesNotInheritTheApprovedPrompt() throws Exception {
+  void theNextVersionInheritsTheTeacherPromptButNotTheApprovedDetailedOne() throws Exception {
     UUID course = UUID.randomUUID();
     ObjectNode withPrompt = (ObjectNode) BundleFixtures.MAPPER.readTree(manual("Con prompt", null,
         BundleFixtures.bundle(3)));
@@ -258,10 +267,15 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
         base)).isNotNull();
 
-    var next = body(confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    var next = body(confirm(course, changed(null, base)).andExpect(status().isCreated()));
 
+    // Hereda el prompt del docente; el detallado aprobado describe la versión anterior y se aprueba de nuevo.
+    UUID nextId = UUID.fromString(next.path("rubric_version_id").asText());
+    assertThat(jdbc.queryForObject("select user_prompt from llm.rubric_version_v2 where id = ?", String.class,
+        nextId)).isEqualTo(jdbc.queryForObject("select user_prompt from llm.rubric_version_v2 where id = ?",
+            String.class, base));
     assertThat(jdbc.queryForObject("select detailed_prompt from llm.rubric_version_v2 where id = ?", String.class,
-        UUID.fromString(next.path("rubric_version_id").asText()))).isNull();
+        nextId)).isNull();
   }
 
   @Test
@@ -271,7 +285,7 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
     UUID family = jdbc.queryForObject("select family_id from llm.rubric_version_v2 where id = ?", UUID.class, base);
     jdbc.update("update llm.rubric_families set name = 'Renombrada' where id = ?", family);
 
-    var next = body(confirm(course, manual(null, base, BundleFixtures.bundle(3))).andExpect(status().isCreated()));
+    var next = body(confirm(course, changed(null, base)).andExpect(status().isCreated()));
 
     assertThat(jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, family))
         .isEqualTo("Renombrada");
@@ -312,8 +326,8 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
     par14.update(null, limits, System.currentTimeMillis());
     par14.update(TestOrganization.ID, limits, System.currentTimeMillis());
     jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
-    jdbc.update("insert into llm.gateway_budget_policies (policy_id, function_key, period_kind, max_calls, max_tokens,"
-        + " max_cost_usd, reason) values (?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Calibration IT')",
+    jdbc.update("insert into llm.gateway_budget_policies (organization_id, policy_id, function_key, period_kind, max_calls, max_tokens,"
+        + " max_cost_usd, reason) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Calibration IT')",
         UUID.randomUUID());
     jdbc.update("update llm.model_deployments set model_id = ? where calibration_target", "fake-evaluator-valid");
     var queued = runs.claimNextQueued();

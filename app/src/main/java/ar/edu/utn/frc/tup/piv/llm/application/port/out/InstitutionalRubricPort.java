@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -29,14 +31,35 @@ public interface InstitutionalRubricPort {
   Optional<List<String>> publishedKeys(UUID versionId);
 
   /** @param versionId versión a buscar
+   * @return las dimensiones completas de una plantilla institucional publicada */
+  Optional<List<DimensionCustomInput>> publishedDimensions(UUID versionId);
+
+  /** @param versionId versión a buscar
    * @return el nombre de la familia de una plantilla institucional publicada */
   Optional<String> publishedName(UUID versionId);
+
+  /** @param versionId versión institucional vigente, en cualquier estado
+   * @return su prompt aprobado o, si no lo tiene, su user prompt no vacío */
+  Optional<PromptView> findPrompt(UUID versionId);
 
   /** Contenido de una versión.
    * @param name nombre; se ignora en la versión siguiente
    * @param userPrompt user prompt aceptado, o vacío
-   * @param dimensions dimensiones, en orden */
-  record Content(String name, String userPrompt, List<DimensionCustomInput> dimensions) { }
+   * @param dimensions dimensiones, en orden
+   * @param detailed prompt detallado que aprueba el admin, o {@code null} */
+  record Content(String name, String userPrompt, List<DimensionCustomInput> dimensions, Detailed detailed) { }
+
+  /** Prompt que se muestra al editar una plantilla.
+   * @param versionId versión de plantilla
+   * @param text prompt aprobado o, sin él, user prompt
+   * @param approved aprobación del texto, o {@code null} si es el user prompt */
+  record PromptView(UUID versionId, String text, ApprovedDetailedPrompt approved) { }
+
+  /** Prompt detallado que aprueba el admin; quién lo aprueba es quien guarda.
+   * @param origin GENERATED o EDITED
+   * @param generatorVersion plantilla del borrador de origen, o {@code null}
+   * @param approvedAt cuándo lo aprobó */
+  record Detailed(String origin, String generatorVersion, Instant approvedAt) { }
 
   /** Plantilla guardada.
    * @param id versión
