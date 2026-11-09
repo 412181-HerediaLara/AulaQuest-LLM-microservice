@@ -34,11 +34,11 @@ public class HelpPdfExtractor {
     // Sin colaboradores: la extracción solo usa PDFBox.
   }
 
-  /** Extrae texto de páginas PDF.
-   * @param pdfBytes bytes
-   * @return páginas
+  /** Comprueba que los bytes sean un PDF (lectura de los primeros bytes).
+   * @param pdfBytes bytes del archivo
+   * @throws HelpPdfValidationException si está vacío o no tiene la firma %PDF
    */
-  public List<HelpExtractedPage> extractPages(byte[] pdfBytes) {
+  public static void requirePdfSignature(byte[] pdfBytes) {
     if (pdfBytes == null || pdfBytes.length < PDF_HEADER_MIN_LENGTH) {
       throw new HelpPdfValidationException("El archivo PDF está vacío o corrupto");
     }
@@ -47,6 +47,14 @@ public class HelpPdfExtractor {
     if (!header.contains(PDF_MAGIC)) {
       throw new HelpPdfValidationException("El archivo provisto no tiene formato PDF válido (falta firma %PDF)");
     }
+  }
+
+  /** Extrae texto de páginas PDF.
+   * @param pdfBytes bytes
+   * @return páginas
+   */
+  public List<HelpExtractedPage> extractPages(byte[] pdfBytes) {
+    requirePdfSignature(pdfBytes);
 
     // Streams decodificados a archivos temporales, no al heap.
     try (PDDocument document = Loader.loadPDF(

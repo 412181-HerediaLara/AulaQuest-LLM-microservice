@@ -114,6 +114,38 @@ class HelpManualParserTest {
   }
 
   @Test
+  void aNumberedStepThatStartsWithABlockNameDoesNotCutTheProcedure() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        7.1 Buscar
+        3. Procedimiento Paso a Paso
+        1. Abrí la pantalla.
+        2. Ubicación del botón: arriba a la derecha.
+        3. Resultado de la búsqueda: revisá la tabla.
+        """)));
+
+    String procedure = features.get(0).blocks().get(HelpBlockType.PROCEDIMIENTO);
+    assertThat(procedure).contains("Ubicación del botón", "Resultado de la búsqueda");
+    assertThat(features.get(0).blocks()).containsOnlyKeys(HelpBlockType.PROCEDIMIENTO);
+  }
+
+  @Test
+  void aHeadingOutOfOrderOrWithAnotherNumberIsNotABlock() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        7.1 Buscar
+        1. Lógica del Sistema
+        Regla uno.
+        3. Resultado esperado
+        Sigue siendo lógica.
+        5. Errores Comunes
+        Si falla, reintentá.
+        """)));
+
+    assertThat(features.get(0).blocks().get(HelpBlockType.LOGICA)).contains("Regla uno.", "Sigue siendo lógica.");
+    assertThat(features.get(0).blocks()).containsKeys(HelpBlockType.LOGICA, HelpBlockType.ERRORES);
+    assertThat(features.get(0).blocks()).doesNotContainKey(HelpBlockType.RESULTADO);
+  }
+
+  @Test
   void textWithoutTheTemplateYieldsNothing() {
     assertThat(parser.parse(List.of(new HelpExtractedPage(1, "Texto libre sin estructura.\nOtra línea.")))).isEmpty();
     assertThat(parser.parse(List.of(new HelpExtractedPage(1, null)))).isEmpty();

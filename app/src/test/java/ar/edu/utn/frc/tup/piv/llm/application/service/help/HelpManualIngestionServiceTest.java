@@ -424,4 +424,15 @@ class HelpManualIngestionServiceTest {
     assertThatThrownBy(() -> ingestionService.submit(PDF, "m.pdf", student(), userId))
         .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
   }
+
+  @Test
+  void aFileThatIsNotAPdfIsRejectedBeforeRegisteringAnything() {
+    byte[] exe = "MZ-no-es-un-pdf-pero-es-largo".getBytes();
+
+    assertThatThrownBy(() -> ingestionService.submit(exe, "m.exe", student(), userId))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException.class)
+        .hasMessageContaining("%PDF");
+    verify(manualRepository, never()).save(any(HelpManual.class));
+    verify(manualRepository, never()).existsIndexing(any(), any());
+  }
 }

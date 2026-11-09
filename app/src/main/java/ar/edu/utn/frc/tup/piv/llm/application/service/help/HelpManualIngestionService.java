@@ -200,6 +200,8 @@ public class HelpManualIngestionService {
       throw new HelpPdfTooLargeException(
           "El archivo excede el tamaño máximo de " + (reader.maxFileSizeBytes() / BYTES_PER_MEGABYTE) + " MB");
     }
+    // Antes de registrar: si no es PDF, 400 y no ocupa el turno.
+    HelpPdfExtractor.requirePdfSignature(pdfBytes);
   }
 
   // Registra la versión en INDEXING; si otra carga ganó la versión, 409.

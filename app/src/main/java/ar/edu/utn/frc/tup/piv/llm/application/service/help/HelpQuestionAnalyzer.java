@@ -26,9 +26,10 @@ final class HelpQuestionAnalyzer {
   private static final Map<HelpBlockType, Pattern> KEYWORDS = new LinkedHashMap<>();
 
   static {
+    // Prioridad: un fallo explícito primero; "como/pasos" gana a eliminar,
+    // borrar o límite, que señalan errores si no se pregunta cómo hacerlo.
     KEYWORDS.put(HelpBlockType.ERRORES, Pattern.compile(
-        "\\b(error|falla|fallo|no puedo|no me deja|no funciona|problema|mensaje de|deshac|revert"
-            + "|elimin|borr|limite|maximo|reversible)"));
+        "\\b(error|falla|fallo|no puedo|no me deja|no funciona|problema|mensaje de)"));
     KEYWORDS.put(HelpBlockType.RESULTADO, Pattern.compile(
         "\\b(que pasa|que veo|resultado|despues de|que ocurre|que sucede)"));
     KEYWORDS.put(HelpBlockType.UBICACION, Pattern.compile(
@@ -39,6 +40,14 @@ final class HelpQuestionAnalyzer {
     KEYWORDS.put(HelpBlockType.PROCEDIMIENTO, Pattern.compile(
         "\\b(como|pasos|paso a paso|procedimiento)"));
   }
+
+  /** Raíces de límites, borrado o reversibilidad (errores si no es "cómo"). */
+  private static final Pattern WEAK_ERRORS = Pattern.compile(
+      "\\b(deshac|revert|elimin|borr|limite|maximo|reversible)");
+
+  /** Palabras que anteceden a un número de funcionalidad ("la 12.2"). */
+  private static final Pattern KEY_PREFIX = Pattern.compile(
+      "(?:^|\\s)(?:funcionalidad|opcion|punto|seccion|item|numero|nro|la|el|ver)$");
 
   /** Palabras de enlace y de intención: no nombran un tema. */
   private static final Set<String> NOISE = Set.of(
@@ -69,8 +78,7 @@ final class HelpQuestionAnalyzer {
    */
   public static HelpQuestion analyze(String message) {
     String normalized = normalize(message);
-    Matcher key = FEATURE_KEY.matcher(message);
-    String featureNumber = key.find() ? key.group(1) : null;
+    String featureNumber = featureKey(message);
     boolean exploration = EXPLORATION.matcher(normalized).find();
     HelpBlockType block = null;
     for (Map.Entry<HelpBlockType, Pattern> entry : KEYWORDS.entrySet()) {
@@ -79,7 +87,23 @@ final class HelpQuestionAnalyzer {
         break;
       }
     }
+    if (block == null && WEAK_ERRORS.matcher(normalized).find()) {
+      block = HelpBlockType.ERRORES;
+    }
     return new HelpQuestion(exploration, block, featureNumber, topicalWords(normalized));
+  }
+
+  // Un decimal es clave solo si abre el mensaje o lo antecede "la",
+  // "funcionalidad", etc. ("cargo 1.5 créditos" no lo es).
+  private static String featureKey(String message) {
+    Matcher key = FEATURE_KEY.matcher(message);
+    while (key.find()) {
+      String before = normalize(message.substring(0, key.start()));
+      if (before.isEmpty() || KEY_PREFIX.matcher(before).find()) {
+        return key.group(1);
+      }
+    }
+    return null;
   }
 
   private static int topicalWords(String normalized) {

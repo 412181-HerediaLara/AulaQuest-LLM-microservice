@@ -35,6 +35,15 @@ class HelpAnswerComposerTest {
   }
 
   @Test
+  void withoutAPurposeLineTheFirstLineOfTheLogicBlockIsShown() {
+    String reply = HelpAnswerComposer.featureAnswer(List.of(
+        block(HelpBlockType.LOGICA, "Reglas generales del umbral.\nCondiciones Previas: Administrador.")), null, "");
+
+    assertThat(reply).contains("Cómo funciona:\nReglas generales del umbral.")
+        .doesNotContain("Condiciones Previas");
+  }
+
+  @Test
   void stepsAnswerShowsLocationAndStepsWithoutThePurpose() {
     String reply = HelpAnswerComposer.featureAnswer(blocks, HelpBlockType.PROCEDIMIENTO, "");
 

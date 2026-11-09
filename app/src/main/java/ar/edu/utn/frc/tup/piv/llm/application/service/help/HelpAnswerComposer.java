@@ -157,6 +157,9 @@ final class HelpAnswerComposer {
     if (logic == null) {
       return null;
     }
-    return logic.lines().filter(l -> l.startsWith("Propósito")).findFirst().orElse(null);
+    // Sin línea "Propósito…" se muestra la primera línea del apartado.
+    return logic.lines().filter(l -> l.startsWith("Propósito")).findFirst()
+        .or(() -> logic.lines().filter(l -> !l.isBlank()).findFirst())
+        .orElse(null);
   }
 }

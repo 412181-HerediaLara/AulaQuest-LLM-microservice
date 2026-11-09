@@ -108,12 +108,21 @@ public class HelpManualParser {
     return features;
   }
 
+  // Un apartado abre si su número es el suyo (1 a 5) y avanza sobre el abierto.
+  // Un paso "3. Resultado de..." dentro de Procedimiento no lo corta.
+  private static boolean isNextHeading(State state, HelpBlockType type, String number) {
+    int position = type.ordinal() + 1;
+    return number.equals(String.valueOf(position))
+        && state.block.map(open -> position > open.ordinal() + 1).orElse(true);
+  }
+
   private void consume(State state, List<Line> lines, int index) {
     Line line = lines.get(index);
     Matcher feature = FEATURE.matcher(line.text());
     Matcher numbered = NUMBERED.matcher(line.text());
     Optional<HelpBlockType> heading = numbered.matches()
-        ? HelpBlockType.fromHeading(numbered.group(2)) : Optional.empty();
+        ? HelpBlockType.fromHeading(numbered.group(2)).filter(type -> isNextHeading(state, type, numbered.group(1)))
+        : Optional.empty();
     if (state.current.isPresent() && heading.isPresent()) {
       state.block = heading;
       state.current.get().lines.computeIfAbsent(heading.get(), key -> new ArrayList<>());
