@@ -349,18 +349,15 @@ class HelpManualIngestionServiceTest {
   }
 
   @Test
-  void aNullEmbeddingFromTheProviderLeavesTheChunkWithoutVectorButTheManualActive() {
+  void aBlockWithoutVectorFailsTheManualInsteadOfActivatingItIncomplete() {
     when(embeddingService.embedBatch(anyList(), any(Duration.class)))
         .thenReturn(java.util.Collections.singletonList(new EmbeddingResult(null, "p", "m")));
 
     HelpManual accepted = ingestionService.submit(PDF, "m.pdf", student(), userId);
 
-    verify(manualRepository).activateIfIndexing(eq(accepted.id()), any(Instant.class));
-    verify(manualRepository, never()).updateStatus(any(UUID.class), eq(HelpManualStatus.FAILED), anyString(), any());
-    @SuppressWarnings("unchecked")
-    ArgumentCaptor<List<HelpManualChunk>> saved = ArgumentCaptor.forClass(List.class);
-    verify(chunkRepository).saveAll(saved.capture());
-    assertThat(saved.getValue().get(0).embedding()).isNull();
+    verify(manualRepository, never()).activateIfIndexing(eq(accepted.id()), any(Instant.class));
+    verify(chunkRepository, never()).saveAll(anyList());
+    assertThat(failureReason()).startsWith("Error interno al indexar");
   }
 
   @Test

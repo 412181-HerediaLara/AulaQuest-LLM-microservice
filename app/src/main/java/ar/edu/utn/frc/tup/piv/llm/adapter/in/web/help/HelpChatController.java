@@ -60,9 +60,10 @@ public class HelpChatController {
       HttpServletRequest httpRequest) {
 
     GatewayUserSupport.requireHumanAccount();
+    // Primero la autorización: sin permiso, 403 antes que el error de organización.
+    HelpAudience audience = audienceResolver.resolveAudience();
     UUID organizationId = resolveOrganizationId(httpRequest);
     UUID userId = HumanPrincipalSupport.requireUser().delegatedUserId();
-    HelpAudience audience = audienceResolver.resolveAudience();
 
     HelpChatResult result = chatService.chat(
         request.sessionId(), request.message(),
@@ -83,9 +84,9 @@ public class HelpChatController {
       HttpServletRequest httpRequest) {
 
     GatewayUserSupport.requireHumanAccount();
+    audienceResolver.resolveAudience();
     UUID organizationId = resolveOrganizationId(httpRequest);
     UUID userId = HumanPrincipalSupport.requireUser().delegatedUserId();
-    audienceResolver.resolveAudience();
 
     chatService.closeSession(sessionId, organizationId, userId);
 

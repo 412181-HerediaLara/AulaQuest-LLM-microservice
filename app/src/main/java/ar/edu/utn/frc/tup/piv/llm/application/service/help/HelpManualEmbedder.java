@@ -115,13 +115,21 @@ public class HelpManualEmbedder {
     try {
       List<EmbeddingResult> results = embeddingService.embedBatch(batch, Duration.ofMillis(embeddingTimeoutMs));
       if (results != null && results.size() == batch.size()) {
-        return Optional.of(results);
+        if (results.stream().allMatch(HelpManualEmbedder::hasVector)) {
+          return Optional.of(results);
+        }
+        error.set(new IllegalStateException("El proveedor devolvió un bloque sin vector"));
+      } else {
+        error.set(new IllegalStateException("El proveedor devolvió menos embeddings de los pedidos"));
       }
-      error.set(new IllegalStateException("El proveedor devolvió menos embeddings de los pedidos"));
     } catch (RuntimeException e) {
       error.set(e);
     }
     return Optional.empty();
+  }
+
+  private static boolean hasVector(EmbeddingResult result) {
+    return result != null && result.vector() != null && result.vector().length > 0;
   }
 
   // Cada bloque recibe el promedio normalizado de los vectores de sus tramos.

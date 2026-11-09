@@ -104,13 +104,14 @@ class HelpManualEmbedderEdgeTest {
   }
 
   @Test
-  void aMissingVectorLeavesTheBlockWithoutEmbedding() {
+  void aBlockWithoutVectorFailsTheBatchAfterTheRetry() {
     when(embeddingService.embedBatch(anyList(), any(Duration.class)))
         .thenReturn(List.of(new EmbeddingResult(null, "p", "m")));
 
-    List<HelpManualChunk> out = embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("texto")));
-
-    assertThat(out.get(0).embedding()).isNull();
+    assertThatThrownBy(() -> embedder.embed(manualId, UUID.randomUUID(), List.of(chunk("texto"))))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("sin vector");
+    verify(embeddingService, times(2)).embedBatch(anyList(), any(Duration.class));
   }
 
   @Test

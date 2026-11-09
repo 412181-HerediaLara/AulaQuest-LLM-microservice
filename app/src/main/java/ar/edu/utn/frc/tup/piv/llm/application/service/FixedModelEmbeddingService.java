@@ -125,15 +125,16 @@ public class FixedModelEmbeddingService {
     requireValid(result);
   }
 
-  // Un vector nulo o vacío en el lote es un bloque sin vectorizar: se tolera.
+  // Un bloque sin vector quedaría fuera de la búsqueda semántica: falla el lote.
   private void validateBatch(List<EmbeddingResult> batch) {
     if (batch == null) {
       throw new InvalidEmbeddingException("El adaptador de embeddings devolvió un lote nulo");
     }
     for (EmbeddingResult result : batch) {
-      if (result != null && result.vector() != null && result.vector().length > 0) {
-        requireValid(result);
+      if (result == null || result.vector() == null || result.vector().length == 0) {
+        throw new InvalidEmbeddingException("El lote trae un bloque sin vector");
       }
+      requireValid(result);
     }
   }
 

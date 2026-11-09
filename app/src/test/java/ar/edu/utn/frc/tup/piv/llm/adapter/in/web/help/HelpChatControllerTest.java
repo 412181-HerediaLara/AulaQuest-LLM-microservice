@@ -111,4 +111,19 @@ class HelpChatControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     verify(chatService).closeSession(sessionId, organizationId, userId);
   }
+
+  @Test
+  void withoutPermissionTheAnswerIs403BeforeAnyOrganizationError() {
+    when(audienceResolver.resolveAudience())
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException("sin permiso"));
+    when(organizationScope.assertedOrganization(request)).thenReturn(Optional.empty());
+    when(organizationScope.organizationId()).thenReturn(Optional.empty());
+    var chatRequest = new HelpChatRequest(null, "¿Cómo creo un curso?");
+    UUID sessionId = UUID.randomUUID();
+
+    assertThatThrownBy(() -> controller.chat(chatRequest, request))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException.class);
+    assertThatThrownBy(() -> controller.closeSession(sessionId, request))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException.class);
+  }
 }

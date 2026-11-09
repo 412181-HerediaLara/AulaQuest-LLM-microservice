@@ -58,9 +58,14 @@ class FixedModelEmbeddingServiceTest {
   }
 
   @Test
-  void aBatchToleratesAnEmptyVectorButNotAWrongDimensionOrANonFiniteOne() {
+  void aBatchRejectsMissingEmptyWrongDimensionAndNonFiniteVectors() {
     when(adapter.embedDocuments(any(), any())).thenReturn(Arrays.asList(result(new float[0]), null));
-    assertThat(service.embedBatch(List.of("a", "b"), TIMEOUT)).hasSize(2);
+    assertThatThrownBy(() -> service.embedBatch(List.of("a", "b"), TIMEOUT))
+        .isInstanceOf(InvalidEmbeddingException.class);
+
+    when(adapter.embedDocuments(any(), any())).thenReturn(Arrays.asList((EmbeddingResult) null));
+    assertThatThrownBy(() -> service.embedBatch(List.of("a"), TIMEOUT))
+        .isInstanceOf(InvalidEmbeddingException.class);
 
     when(adapter.embedDocuments(any(), any())).thenReturn(List.of(result(new float[3])));
     assertThatThrownBy(() -> service.embedBatch(List.of("a"), TIMEOUT))
