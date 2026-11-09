@@ -264,4 +264,16 @@ class DocumentUploadValidatorTest {
             MaterialRejectionException.class,
             e -> assertThat(e.code()).isEqualTo("HASH_MISMATCH"));
   }
+
+  @Test
+  void theRagIngestionKeepsItsOwn25MbCapEvenWhenTheMultipartEdgeAllows50Mb() {
+    long ragCap = 26_214_400L;
+    var ragValidator = new DocumentUploadValidator(ragCap);
+
+    assertThatCode(() -> ragValidator.validateDeclaredSize(ragCap, "ok.pdf")).doesNotThrowAnyException();
+    assertThatThrownBy(() -> ragValidator.validateDeclaredSize(ragCap + 1, "grande.pdf"))
+        .isInstanceOf(InvalidDocumentSourceException.class);
+    assertThatThrownBy(() -> ragValidator.validateDeclaredSize(50L * 1024 * 1024, "manual.pdf"))
+        .isInstanceOf(InvalidDocumentSourceException.class);
+  }
 }
