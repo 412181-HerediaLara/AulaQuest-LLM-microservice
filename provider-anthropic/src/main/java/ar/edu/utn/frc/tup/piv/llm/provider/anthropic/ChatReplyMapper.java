@@ -9,6 +9,9 @@ import java.util.List;
 
 /** Mapea evidencia HTTP sin convertir tokens ausentes en consumo conocido. */
 final class ChatReplyMapper {
+  /** Block type and stop reason of a tool request. */
+  private static final String TOOL_USE = "tool_use";
+
   private ChatReplyMapper() { }
 
   static ProviderReply map(JsonNode response) {
@@ -16,7 +19,7 @@ final class ChatReplyMapper {
     List<ToolCall> calls = new ArrayList<>();
     for (JsonNode block : response.path("content")) {
       String type = block.path("type").asText("text");
-      if ("tool_use".equals(type)) {
+      if (TOOL_USE.equals(type)) {
         calls.add(new ToolCall(block.path("id").asText(null), block.path("name").asText(null),
             block.path("input").isMissingNode() ? null : block.path("input").toString()));
       } else if (block.hasNonNull("text")) {
@@ -28,7 +31,7 @@ final class ChatReplyMapper {
     Integer fresh = reportedToken(usage, "input_tokens");
     Integer cacheRead = reportedToken(usage, "cache_read_input_tokens");
     Integer cacheWrite = reportedToken(usage, "cache_creation_input_tokens");
-    // Anthropic reports the cached tokens apart from input_tokens; the SPI input is the whole prompt.
+    // Cached tokens come apart from input_tokens; the SPI input is the whole prompt.
     Integer input = fresh == null ? null : fresh + (cacheRead == null ? 0 : cacheRead)
         + (cacheWrite == null ? 0 : cacheWrite);
     Integer output = reportedToken(usage, "output_tokens");
@@ -38,7 +41,7 @@ final class ChatReplyMapper {
         finishReason(normalized(response.path("stop_reason").asText(null))), calls);
   }
 
-  private static FinishReason finishReason(String reason) {
+  static FinishReason finishReason(String reason) {
     if (reason == null) {
       return FinishReason.UNKNOWN;
     }
@@ -46,7 +49,7 @@ final class ChatReplyMapper {
       case "end_turn", "stop_sequence" -> FinishReason.STOP;
       case "max_tokens" -> FinishReason.LENGTH;
       case "refusal" -> FinishReason.BLOCKED;
-      case "tool_use" -> FinishReason.TOOL_USE;
+      case TOOL_USE -> FinishReason.TOOL_USE;
       default -> FinishReason.UNKNOWN;
     };
   }

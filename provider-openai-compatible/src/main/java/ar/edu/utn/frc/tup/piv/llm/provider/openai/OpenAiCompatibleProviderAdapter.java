@@ -2,6 +2,9 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.HttpStreamTransport;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.JdkHttpStreamTransport;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -13,7 +16,11 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.SseStreaming;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -55,6 +62,9 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
+  /** Opens the streaming calls; replaceable in tests. */
+  private final HttpStreamTransport streamTransport;
+
   /** Embeddings por HTTP (#3952). */
   private final OpenAiEmbeddingsClient embeddings;
   /** Construye las solicitudes de chat conforme al contrato OpenAI-compatible. */
@@ -67,7 +77,18 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
   OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
+    this(jsonParam, transport, null);
+  }
+
+  OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport,
+      HttpStreamTransport streamingTransport) {
     this.json = jsonParam;
+    this.streamTransport = streamingTransport == null
+        ? new JdkHttpStreamTransport(http,
+            (status, body) -> OpenAiErrorBody.exception(status, body, jsonParam,
+                "El proveedor respondió HTTP " + status),
+            "No se pudo conectar con el proveedor")
+        : streamingTransport;
     this.embeddings = new OpenAiEmbeddingsClient(jsonParam, http);
     this.responseTransport = transport == null ? this::send : transport;
     this.requests = new OpenAiCompatibleRequestFactory(jsonParam);
@@ -159,6 +180,27 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
       HttpRequest request = requests.create(
           baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format);
       return responses.parse(responseTransport.apply(request));
+    } catch (Exception exception) {
+      throw OpenAiCompatibleFailureMapper.normalize(exception);
+    }
+  }
+
+  @Override
+  @SuppressWarnings("PMD.AvoidRethrowingException")
+  public ProviderReply stream(ProviderCredentialMaterial credential, ProviderInvocation invocation,
+      ProviderStreamListener listener, StreamControl control) {
+    if (invocation.decision() != null) {
+      return AiProviderAdapter.super.stream(credential, invocation, listener, control);
+    }
+    validate(credential);
+    try {
+      Duration deadline = invocation.effectiveTimeout();
+      HttpRequest request = requests.create(
+          baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, null, true);
+      return SseStreaming.run(streamTransport, request, deadline, control, listener,
+          new OpenAiStreamParser(json));
+    } catch (StreamCancelledException | InvocationDeadlineExceededException stopped) {
+      throw stopped;
     } catch (Exception exception) {
       throw OpenAiCompatibleFailureMapper.normalize(exception);
     }

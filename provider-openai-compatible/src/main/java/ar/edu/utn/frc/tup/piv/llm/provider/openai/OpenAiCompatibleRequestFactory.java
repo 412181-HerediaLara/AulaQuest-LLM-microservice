@@ -17,11 +17,14 @@ import java.util.List;
 import java.util.Locale;
 
 /** Construye solicitudes HTTP para chat OpenAI-compatible. */
+@SuppressWarnings("PMD.CommentSize")
 final class OpenAiCompatibleRequestFactory {
   /** Host de OpenRouter, que acepta preferencias de ruteo entre proveedores. */
   private static final String OPENROUTER_HOST = "openrouter.ai";
   /** Familia de modelos que acepta el esfuerzo de razonamiento. */
   private static final String GPT_OSS = "gpt-oss";
+  /** Type and key of a function tool. */
+  private static final String FUNCTION = "function";
   /** Key of the role of a message. */
   private static final String ROLE = "role";
   /** Key of the content of a message. */
@@ -52,6 +55,19 @@ final class OpenAiCompatibleRequestFactory {
    * @throws JsonProcessingException si el payload no se serializa */
   HttpRequest create(String baseUrl, String apiKey, ProviderInvocation invocation, ResponseFormat format)
       throws JsonProcessingException {
+    return create(baseUrl, apiKey, invocation, format, false);
+  }
+
+  /** Same request, optionally as an SSE stream with usage.
+   * @param baseUrl base URL
+   * @param apiKey bearer secret
+   * @param invocation call to translate
+   * @param format output schema, or {@code null}
+   * @param stream whether to request a stream
+   * @return the chat request
+   * @throws JsonProcessingException if the payload cannot be written */
+  HttpRequest create(String baseUrl, String apiKey, ProviderInvocation invocation, ResponseFormat format,
+      boolean stream) throws JsonProcessingException {
     InferenceSettings settings = invocation.settings();
     var payload = json.createObjectNode();
     payload.put("model", invocation.modelId());
@@ -92,6 +108,10 @@ final class OpenAiCompatibleRequestFactory {
       jsonSchema.put("name", format.name());
       jsonSchema.set("schema", json.readTree(format.jsonSchema()));
       jsonSchema.put("strict", false);
+    }
+    if (stream) {
+      payload.put("stream", true);
+      payload.putObject("stream_options").put("include_usage", true);
     }
     return HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
         .timeout(invocation.effectiveTimeout())
@@ -141,8 +161,8 @@ final class OpenAiCompatibleRequestFactory {
     }
     ArrayNode array = node.putArray("tool_calls");
     for (ToolCall call : calls) {
-      ObjectNode function = array.addObject().put("id", call.id()).put("type", "function")
-          .putObject("function");
+      ObjectNode function = array.addObject().put("id", call.id()).put("type", FUNCTION)
+          .putObject(FUNCTION);
       function.put("name", call.name()).put("arguments", call.argumentsJson());
     }
   }
@@ -150,7 +170,7 @@ final class OpenAiCompatibleRequestFactory {
   private void addTools(ObjectNode payload, List<ToolDefinition> tools) throws JsonProcessingException {
     ArrayNode array = payload.putArray("tools");
     for (ToolDefinition tool : tools) {
-      ObjectNode function = array.addObject().put("type", "function").putObject("function");
+      ObjectNode function = array.addObject().put("type", FUNCTION).putObject(FUNCTION);
       function.put("name", tool.name());
       if (tool.description() != null) {
         function.put("description", tool.description());

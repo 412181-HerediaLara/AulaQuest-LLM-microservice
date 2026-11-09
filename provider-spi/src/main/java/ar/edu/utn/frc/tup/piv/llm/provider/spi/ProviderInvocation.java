@@ -14,6 +14,7 @@ import java.util.function.Supplier;
  * @param decision typed decision question, or {@code null}
  * @param messages conversation with native roles, or {@code null} to send {@code prompt} as one user message
  * @param tools tools the model may ask for; empty for none */
+@SuppressWarnings("PMD.CommentSize")
 public record ProviderInvocation(
     String modelId, String prompt, InferenceSettings settings, Duration timeout,
     Supplier<Duration> remainingTime, boolean providerRetriesAllowed, DecisionRequest decision,
@@ -23,6 +24,7 @@ public record ProviderInvocation(
   private static final String SEPARATOR = "\n\n";
 
   /** Normalizes the optional conversation fields. */
+  @SuppressWarnings({"PMD.UnusedAssignment", "PMD.NullAssignment"})
   public ProviderInvocation {
     tools = tools == null ? List.of() : List.copyOf(tools);
     messages = messages == null ? null : List.copyOf(messages);
@@ -98,10 +100,10 @@ public record ProviderInvocation(
         .map(ChatMessage::text).collect(java.util.stream.Collectors.joining(SEPARATOR));
   }
 
-  /** @return the conversation without its system messages; {@code null} when sent as one prompt */
+  /** @return the conversation without its system messages; empty when sent as one prompt */
   public List<ChatMessage> turns() {
     if (messages == null) {
-      return null;
+      return List.of();
     }
     return messages.stream().filter(message -> message.role() != ChatMessage.Role.SYSTEM).toList();
   }

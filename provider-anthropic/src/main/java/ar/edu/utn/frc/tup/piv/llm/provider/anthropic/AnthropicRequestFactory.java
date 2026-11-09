@@ -14,6 +14,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 
 /** Builds the Messages API payload: system out of band, user and assistant turns with native roles. */
+@SuppressWarnings("PMD.CommentSize")
 final class AnthropicRequestFactory {
   /** Role name of a user turn. */
   private static final String USER = "user";
@@ -113,13 +114,14 @@ final class AnthropicRequestFactory {
 
   private void addTools(ObjectNode payload, List<ToolDefinition> tools, boolean hasSystem) {
     ArrayNode array = payload.putArray("tools");
-    for (ToolDefinition tool : tools) {
+    for (int index = 0; index < tools.size(); index++) {
+      ToolDefinition tool = tools.get(index);
       ObjectNode node = array.addObject().put("name", tool.name());
       if (tool.description() != null) {
         node.put("description", tool.description());
       }
       node.set("input_schema", parse(tool.parametersJsonSchema()));
-      if (!hasSystem && tool == tools.get(tools.size() - 1)) {
+      if (!hasSystem && index == tools.size() - 1) {
         node.putObject(CACHE_CONTROL).put(TYPE, EPHEMERAL);
       }
     }

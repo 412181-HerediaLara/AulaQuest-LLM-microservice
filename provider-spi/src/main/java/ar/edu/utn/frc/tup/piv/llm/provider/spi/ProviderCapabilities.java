@@ -10,6 +10,7 @@ package ar.edu.utn.frc.tup.piv.llm.provider.spi;
  * @param topK accepts top-k
  * @param providerFingerprint reports a backend fingerprint
  * @param tools accepts tool definitions and returns tool calls */
+@SuppressWarnings("PMD.CommentSize")
 public record ProviderCapabilities(
     boolean modelDiscovery,
     boolean streaming,

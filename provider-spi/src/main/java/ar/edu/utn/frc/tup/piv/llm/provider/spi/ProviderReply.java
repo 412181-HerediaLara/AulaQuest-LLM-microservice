@@ -9,6 +9,7 @@ import java.util.List;
  * @param reportedUsage conteos originales, incluidos los nulos
  * @param finishReason por qué terminó la generación, normalizado
  * @param toolCalls tools the model asked to run; empty when it asked for none */
+@SuppressWarnings("PMD.CommentSize")
 public record ProviderReply(String text, int inputTokens, int outputTokens,
     String providerFingerprint, ReportedUsage reportedUsage, FinishReason finishReason,
     List<ToolCall> toolCalls) {
@@ -63,6 +64,7 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
   }
 
   /** Mantiene coherentes la vista legacy y los conteos originales. */
+  @SuppressWarnings("PMD.UnusedAssignment")
   public ProviderReply {
     if (reportedUsage == null) {
       reportedUsage = new ReportedUsage(null, null);

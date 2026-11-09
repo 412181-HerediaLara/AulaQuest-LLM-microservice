@@ -30,7 +30,7 @@ final class ChatReplyMapper {
         finishReason(normalized(choice.path("finish_reason").asText(null))), calls);
   }
 
-  private static FinishReason finishReason(String reason) {
+  static FinishReason finishReason(String reason) {
     if (reason == null) {
       return FinishReason.UNKNOWN;
     }
