@@ -130,3 +130,28 @@ describe la preparación de los fixtures, los procedimientos por rol y
 qué evidencia corresponde a cada capa. Los recorridos manuales que
 requieren un Gateway, Cursos y Backoffice reales se documentan como
 procedimientos reproducibles, no como resultados ya ejecutados.
+
+### Resultado de la ampliación
+
+Se validó el árbol de código de `d607df92a` con `develop` en
+`66dbb3a03`. El merge de integración es `f3a50b690`. El diff
+de esa versión contiene 5.063 líneas agregadas en 47 archivos, sin
+contar los cambios incorporados desde la base.
+
+| Control | Resultado |
+|---|---|
+| `git diff --check origin/develop...HEAD` | Sin errores. |
+| `mvn -o -B clean compile` | BUILD SUCCESS en los 11 módulos. |
+| `mvn -o -B verify jacoco:report javadoc:javadoc` | BUILD SUCCESS en los 11 módulos; 54 min 5 s. |
+| Unitarias | 11.002 registradas, cero fallos y errores; 18 omitidas. |
+| Integración | 2.186 registradas, cero fallos y errores; 31 omitidas. |
+| Casos de las 12 clases agregadas en la rama | 330 aprobados, incluidos 13 con PostgreSQL. |
+| Checkstyle y PMD | Aprobados con las reglas versionadas. |
+| JaCoCo de `app` | Líneas 96,17 %, instrucciones 96,53 %, ramas 86,21 %; umbrales configurados aprobados. |
+| Javadoc | HTML generado, con advertencias de documentación y sin errores. |
+
+El control remoto de la base se repitió al final de la suite. El
+commit de `develop` coincidió con el integrado. La validación se
+realizó localmente con Java 21, Docker y dependencias de laboratorio.
+La publicación de los commits de la ampliación queda a cargo de la
+persona que mantiene la PR #451.
