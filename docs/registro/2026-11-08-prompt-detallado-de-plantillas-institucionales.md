@@ -19,7 +19,7 @@ Además, la confirmación institucional guardaba el prompt aceptado solo en `use
 
 ## Contratos
 
-- OpenAPI 4.59.0 (aditivo). La 4.58.0 es de la PR 446, aún sin integrar; si esta PR se integra antes, el número queda con un salto.
+- OpenAPI 4.59.0 (aditivo), sobre la 4.58.0 de la PR 446.
 - Sin AsyncAPI, migraciones ni dependencias nuevas.
 
 ## Pruebas
