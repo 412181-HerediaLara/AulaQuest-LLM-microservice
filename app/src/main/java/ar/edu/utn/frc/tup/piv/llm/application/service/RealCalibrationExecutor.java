@@ -445,14 +445,14 @@ public class RealCalibrationExecutor {
     return new MalformedCaseResponseException(caseNumber, total, cause);
   }
 
-  /** PAR-14 de una corrida: la de plataforma no tiene curso y lee el valor global;
+  /** PAR-14 de una corrida: la institucional no tiene curso y lee el de su organización;
    * las demás lo leen de la organización dueña de su curso.
    * @param execution corrida ya ejecutada
    * @return los umbrales con los que se juzga la corrida
    */
   private CalibrationMetrics.Thresholds thresholdsOf(CalibrationRunExecution execution) {
     return STAGE_PLATFORM.equals(execution.run().identity().stage())
-        ? limits.forPlatformRun()
+        ? limits.forInstitutionalRun()
         : limits.forRun(execution.courseId());
   }
 

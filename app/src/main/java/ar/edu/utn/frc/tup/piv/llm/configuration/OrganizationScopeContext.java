@@ -97,6 +97,12 @@ public class OrganizationScopeContext {
     return explicitOrganizationId();
   }
 
+  /** Organization of the current thread, for code that has no bean at hand.
+   * @return the bound or asserted organization, if any */
+  public static Optional<UUID> current() {
+    return SHARED.organizationId();
+  }
+
   /** Carries the caller's organization to a worker thread of the same call,
    * such as the timed call to the provider; without one the work runs as is.
    * @param <T> result

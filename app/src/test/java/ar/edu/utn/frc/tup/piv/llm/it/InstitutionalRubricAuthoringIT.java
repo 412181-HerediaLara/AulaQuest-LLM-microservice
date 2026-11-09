@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringJobRunn
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
 import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiProperties;
 import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -605,5 +606,28 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
     }
     assertThat(count("select count(*) from llm.rubric_families where name = ? and scope = 'PLATFORM'"
         + " and course_id is null and deleted_at is null", name)).isEqualTo(1);
+  }
+
+  @Test
+  void eachOrganizationHasItsOwnIdempotencyKeysAndTemplates() throws Exception {
+    UUID other = UUID.randomUUID();
+    String sameKey = UUID.randomUUID().toString();
+    try {
+      var mine = body(confirm(sameKey, manual(unique("Mía"), null, BundleFixtures.bundle(3)))
+          .andExpect(status().isCreated()));
+      var theirs = body(mvc.perform(asHumanAdminOf(other, post(ADMIN + "/confirmations"))
+          .header("Idempotency-Key", sameKey)
+          .content(manual(unique("Ajena"), null, BundleFixtures.bundle(3)))).andExpect(status().isCreated()));
+
+      assertThat(count("select count(*) from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id"
+          + " where v.id = ?::uuid and f.organization_id = ?", theirs.path("rubric_version_id").asText(), other))
+          .isEqualTo(1);
+      var listedByOther = mvc.perform(asHumanAdminOf(other, get(TEMPLATES))).andReturn().getResponse()
+          .getContentAsString();
+      assertThat(listedByOther).doesNotContain(mine.path("rubric_version_id").asText());
+    } finally {
+      jdbc.update("delete from llm.evaluator_authoring_jobs where organization_id = ?", other);
+      jdbc.update("update llm.rubric_families set deleted_at = now() where organization_id = ?", other);
+    }
   }
 }

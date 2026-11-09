@@ -15,7 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricAssistServ
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
@@ -76,7 +76,7 @@ public class AdminRubricAssistController {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
     var input = input(request);
     requireRoomUnlessReplay(AuthoringJobKind.RUBRIC_PREFLIGHT, idempotencyKey, actor);
-    var job = service.requestPreflight(new RubricAssistService.Request(PlatformAuthoringScope.ID, input,
+    var job = service.requestPreflight(new RubricAssistService.Request(InstitutionalOwner.current(), input,
         idempotencyKey), actor);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(JobResponse.from(job, mapper));
   }
@@ -106,7 +106,7 @@ public class AdminRubricAssistController {
     }
     var input = input(request);
     requireRoomUnlessReplay(AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL, idempotencyKey, actor);
-    var job = service.requestProposal(new RubricAssistService.Request(PlatformAuthoringScope.ID, input,
+    var job = service.requestProposal(new RubricAssistService.Request(InstitutionalOwner.current(), input,
         idempotencyKey), request.preflightId(), actor);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(JobResponse.from(job, mapper));
   }
@@ -126,7 +126,7 @@ public class AdminRubricAssistController {
   @GetMapping("/lock")
   public LockResponse lock() {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
-    return RubricAssistDtos.lock(service.lock(PlatformAuthoringScope.ID, actor));
+    return RubricAssistDtos.lock(service.lock(InstitutionalOwner.current(), actor));
   }
 
   /** Repetir una clave devuelve el trabajo ya encolado: no gasta presupuesto.
@@ -134,14 +134,14 @@ public class AdminRubricAssistController {
    * @param key clave del pedido, o {@code null}
    * @param actor admin */
   private void requireRoomUnlessReplay(AuthoringJobKind kind, UUID key, CallerIdentity actor) {
-    if (!service.isReplay(PlatformAuthoringScope.ID, kind, key, actor)) {
+    if (!service.isReplay(InstitutionalOwner.current(), kind, key, actor)) {
       budget.requireRoom();
     }
   }
 
   private JobResponse read(AuthoringJobKind kind, UUID id) {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
-    return service.find(PlatformAuthoringScope.ID, kind, id, actor).map(job -> JobResponse.from(job, mapper))
+    return service.find(InstitutionalOwner.current(), kind, id, actor).map(job -> JobResponse.from(job, mapper))
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
   }
 

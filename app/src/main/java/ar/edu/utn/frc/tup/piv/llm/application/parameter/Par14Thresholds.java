@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ParameterSourcePort;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,8 +43,8 @@ public class Par14Thresholds {
 
   /** Estado por organización; nunca se comparte entre organizaciones. */
   private final Map<UUID, OrganizationState> tenants = new ConcurrentHashMap<>();
-  /** Platform value cache, independent from organization overrides. */
-  private final PlatformThresholds platform;
+  /** Organización de la corrida institucional, que el worker fija; nulo si no hay contexto. */
+  private final OrganizationScopeContext organizations;
   /** De dónde se lee por HTTP, o nulo si solo se usan eventos. */
   private final ParameterSourcePort source;
   /** Dueña persistida de cada curso, o nulo si no se puede resolver. */
@@ -53,16 +54,24 @@ public class Par14Thresholds {
 
   /** Sin lectura por HTTP: PAR-14 solo queda disponible al recibir un evento. */
   public Par14Thresholds() {
-    this(null, null, Clock.systemUTC());
+    this(null, null, null, Clock.systemUTC());
   }
 
   /** @param sourceParam lectura de Backoffice, o nulo si no hay
    * @param ownersParam dueña persistida de cada curso, o nulo si no hay */
+  public Par14Thresholds(ParameterSourcePort sourceParam, CourseOrganizationQueryPort ownersParam) {
+    this(sourceParam, ownersParam, null, Clock.systemUTC());
+  }
+
+  /** @param sourceParam lectura de Backoffice, o nulo si no hay
+   * @param ownersParam dueña persistida de cada curso, o nulo si no hay
+   * @param organizationsParam organización de la llamada, o nulo si no hay */
   @Autowired
   public Par14Thresholds(
       @Autowired(required = false) ParameterSourcePort sourceParam,
-      @Autowired(required = false) CourseOrganizationQueryPort ownersParam) {
-    this(sourceParam, ownersParam, Clock.systemUTC());
+      @Autowired(required = false) CourseOrganizationQueryPort ownersParam,
+      @Autowired(required = false) OrganizationScopeContext organizationsParam) {
+    this(sourceParam, ownersParam, organizationsParam, Clock.systemUTC());
   }
 
   /** @param sourceParam lectura de Backoffice, o nulo si no hay
@@ -70,10 +79,19 @@ public class Par14Thresholds {
    * @param clockParam reloj de la caché */
   Par14Thresholds(ParameterSourcePort sourceParam, CourseOrganizationQueryPort ownersParam,
       Clock clockParam) {
+    this(sourceParam, ownersParam, null, clockParam);
+  }
+
+  /** @param sourceParam lectura de Backoffice, o nulo si no hay
+   * @param ownersParam dueña persistida de cada curso, o nulo si no hay
+   * @param organizationsParam organización de la llamada, o nulo si no hay
+   * @param clockParam reloj de la caché */
+  Par14Thresholds(ParameterSourcePort sourceParam, CourseOrganizationQueryPort ownersParam,
+      OrganizationScopeContext organizationsParam, Clock clockParam) {
     source = sourceParam;
     owners = ownersParam;
+    organizations = organizationsParam;
     clock = clockParam;
-    platform = new PlatformThresholds(sourceParam, clockParam);
   }
 
   /** @param organizationId organización del evento, o nulo para plataforma
@@ -88,11 +106,9 @@ public class Par14Thresholds {
     }
     var fresh = new Versioned(parsed, version);
     if (organizationId == null) {
-      boolean applied = platform.update(fresh);
-      if (applied) {
-        tenants.values().forEach(OrganizationState::invalidate);
-      }
-      return applied;
+      // El valor de plataforma solo cambia el efectivo de cada organización: se vuelve a leer.
+      tenants.values().forEach(OrganizationState::invalidate);
+      return true;
     }
     OrganizationState state = tenants.computeIfAbsent(organizationId, id -> new OrganizationState());
     var kept = state.value.accumulateAndGet(fresh, Par14Thresholds::newer);
@@ -121,12 +137,17 @@ public class Par14Thresholds {
     return of(organizationId);
   }
 
-  /** Para trabajos explícitamente de plataforma, que no pertenecen a un curso.
-   * @return el PAR-14 global publicado o retornado por Backoffice
+  /** Para la corrida institucional, que no tiene curso: el PAR-14 efectivo de la
+   * organización que la encoló, fijada por el worker.
+   * @return los umbrales de esa organización
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     si falta la configuración efectiva */
-  public Thresholds forPlatformRun() {
-    return platform.current();
+   *     si falta la organización o la configuración efectiva */
+  public Thresholds forInstitutionalRun() {
+    UUID organizationId = Optional.ofNullable(organizations).flatMap(OrganizationScopeContext::organizationId)
+        .orElseThrow(() -> unavailable(
+            "No se pudo resolver la organización de la corrida institucional para leer PAR-14.",
+            new IllegalStateException("institutional run organization is unavailable")));
+    return of(organizationId);
   }
 
   /** @param organizationId organización, o nulo si no se resolvió

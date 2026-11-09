@@ -27,7 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -38,7 +38,20 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Casos de prueba nuevos de una plantilla institucional: solo admin, con el alcance de plataforma. */
 class AdminGoldenSetAuthoringControllerTest {
-  private static final UUID PLATFORM = PlatformAuthoringScope.ID;
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding institutionalOwner;
+
+  @org.junit.jupiter.api.BeforeEach
+  void bindInstitutionalOwner() {
+    institutionalOwner = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()
+        .bindOrganization(TestOrganization.ID);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void unbindInstitutionalOwner() {
+    institutionalOwner.close();
+  }
+
+  private static final UUID PLATFORM = TestOrganization.ID;
   private static final UUID TEMPLATE = UUID.randomUUID();
   private static final CallerIdentity ACTOR = new CallerIdentity("bff", UUID.randomUUID(), null, null, true);
 

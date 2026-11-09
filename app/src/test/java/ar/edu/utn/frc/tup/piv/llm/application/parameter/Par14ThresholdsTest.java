@@ -21,7 +21,21 @@ import org.junit.jupiter.api.Test;
 
 class Par14ThresholdsTest {
   private final ObjectMapper mapper = new ObjectMapper();
-  private final Par14Thresholds par14 = new Par14Thresholds();
+  private static final java.util.UUID ORG = ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID;
+  private final ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext scope =
+      new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding binding;
+  private final Par14Thresholds par14 = new Par14Thresholds(null, null, scope, Clock.systemUTC());
+
+  @org.junit.jupiter.api.BeforeEach
+  void bind() {
+    binding = scope.bindOrganization(ORG);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void unbind() {
+    binding.close();
+  }
 
   private JsonNode json(String text) throws Exception {
     return mapper.readTree(text);
@@ -29,7 +43,7 @@ class Par14ThresholdsTest {
 
   @Test
   void withoutAnEffectiveValueCalibrationFailsWithServiceUnavailable() {
-    assertThatThrownBy(par14::forPlatformRun)
+    assertThatThrownBy(par14::forInstitutionalRun)
         .isInstanceOf(CodedException.class)
         .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));
     assertThatThrownBy(() -> par14.forRun(null))
@@ -39,25 +53,25 @@ class Par14ThresholdsTest {
 
   @Test
   void aPublishedObjectReplacesTheDefaults() throws Exception {
-    assertThat(par14.update(null, json("{\"average\":3.5,\"dimension\":8}"), 2)).isTrue();
+    assertThat(par14.update(ORG, json("{\"average\":3.5,\"dimension\":8}"), 2)).isTrue();
 
-    assertThat(par14.forPlatformRun()).isEqualTo(new Thresholds(new BigDecimal("3.5"), 8));
+    assertThat(par14.forInstitutionalRun()).isEqualTo(new Thresholds(new BigDecimal("3.5"), 8));
   }
 
   @Test
   void theValueMayArriveAsJsonText() throws Exception {
-    assertThat(par14.update(null, json("\"{\\\"average\\\":4,\\\"dimension\\\":9}\""), 1)).isTrue();
+    assertThat(par14.update(ORG, json("\"{\\\"average\\\":4,\\\"dimension\\\":9}\""), 1)).isTrue();
 
-    assertThat(par14.forPlatformRun().dimension()).isEqualTo(9);
+    assertThat(par14.forInstitutionalRun().dimension()).isEqualTo(9);
   }
 
   @Test
   void anOlderOrEqualVersionDoesNotReplace() throws Exception {
-    par14.update(null, json("{\"average\":3,\"dimension\":8}"), 5);
+    par14.update(ORG, json("{\"average\":3,\"dimension\":8}"), 5);
 
-    assertThat(par14.update(null, json("{\"average\":9,\"dimension\":9}"), 5)).isFalse();
-    assertThat(par14.update(null, json("{\"average\":9,\"dimension\":9}"), 4)).isFalse();
-    assertThat(par14.forPlatformRun().dimension()).isEqualTo(8);
+    assertThat(par14.update(ORG, json("{\"average\":9,\"dimension\":9}"), 5)).isFalse();
+    assertThat(par14.update(ORG, json("{\"average\":9,\"dimension\":9}"), 4)).isFalse();
+    assertThat(par14.forInstitutionalRun().dimension()).isEqualTo(8);
   }
 
   @Test
@@ -68,19 +82,19 @@ class Par14ThresholdsTest {
         "{\"average\":5,\"dimension\":-1}", "{\"average\":5,\"dimension\":1.5}", "{\"average\":500,\"dimension\":10}",
         "{\"average\":100.9,\"dimension\":10}", "{\"average\":5,\"dimension\":\"10\"}",
         "\"not json\"", "null"}) {
-      assertThat(par14.update(null, json(invalid), 1)).as(invalid).isFalse();
+      assertThat(par14.update(ORG, json(invalid), 1)).as(invalid).isFalse();
     }
     assertThat(par14.update(null, null, 1)).isFalse();
-    assertThatThrownBy(par14::forPlatformRun)
+    assertThatThrownBy(par14::forInstitutionalRun)
         .isInstanceOf(CodedException.class)
         .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));
   }
 
   @Test
   void theCeilingItselfIsAccepted() throws Exception {
-    assertThat(par14.update(null, json("{\"average\":100,\"dimension\":100}"), 1)).isTrue();
+    assertThat(par14.update(ORG, json("{\"average\":100,\"dimension\":100}"), 1)).isTrue();
 
-    assertThat(par14.forPlatformRun()).isEqualTo(new Thresholds(new BigDecimal("100"), 100));
+    assertThat(par14.forInstitutionalRun()).isEqualTo(new Thresholds(new BigDecimal("100"), 100));
   }
   @Test
   void platformRefreshesAfterTtlAndFailsClosedWhenRefreshFails() throws Exception {
@@ -89,16 +103,16 @@ class Par14ThresholdsTest {
     when(clock.instant()).thenReturn(start, start.plusSeconds(601), start.plusSeconds(1202),
         start.plusSeconds(1203));
     ParameterSourcePort source = mock(ParameterSourcePort.class);
-    when(source.read(null, Par14Thresholds.KEY))
+    when(source.read(ORG, Par14Thresholds.KEY))
         .thenReturn(Optional.of(json("{\"average\":3,\"dimension\":8}")))
         .thenReturn(Optional.of(json("{\"average\":4,\"dimension\":9}")))
         .thenThrow(new IllegalStateException("offline"));
-    Par14Thresholds thresholds = new Par14Thresholds(source, null, clock);
-    assertThat(thresholds.forPlatformRun().dimension()).isEqualTo(8);
-    assertThat(thresholds.forPlatformRun().dimension()).isEqualTo(9);
-    assertThatThrownBy(thresholds::forPlatformRun).isInstanceOf(CodedException.class);
-    assertThatThrownBy(thresholds::forPlatformRun).isInstanceOf(CodedException.class);
-    verify(source, times(3)).read(null, Par14Thresholds.KEY);
+    Par14Thresholds thresholds = new Par14Thresholds(source, null, scope, clock);
+    assertThat(thresholds.forInstitutionalRun().dimension()).isEqualTo(8);
+    assertThat(thresholds.forInstitutionalRun().dimension()).isEqualTo(9);
+    assertThatThrownBy(thresholds::forInstitutionalRun).isInstanceOf(CodedException.class);
+    assertThatThrownBy(thresholds::forInstitutionalRun).isInstanceOf(CodedException.class);
+    verify(source, times(3)).read(ORG, Par14Thresholds.KEY);
   }
 
   @Test
@@ -108,11 +122,11 @@ class Par14ThresholdsTest {
     JsonNode event = json("{\"average\":3,\"dimension\":8}");
     JsonNode olderRead = json("{\"average\":4,\"dimension\":9}");
     ParameterSourcePort source = (organization, key) -> {
-      thresholds.get().update(null, event, 5);
+      thresholds.get().update(ORG, event, 5);
       return Optional.of(olderRead);
     };
-    thresholds.set(new Par14Thresholds(source, null, clock));
-    assertThat(thresholds.get().forPlatformRun().dimension()).isEqualTo(8);
-    assertThat(thresholds.get().update(null, olderRead, 4)).isFalse();
+    thresholds.set(new Par14Thresholds(source, null, scope, clock));
+    assertThat(thresholds.get().forInstitutionalRun().dimension()).isEqualTo(8);
+    assertThat(thresholds.get().update(ORG, olderRead, 4)).isFalse();
   }
 }

@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupP
 import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import java.util.List;
@@ -66,7 +65,7 @@ public class InstitutionalAuthoringService {
   @Transactional
   public RubricBundleConfirmationService.Confirmed confirmBundle(RubricBundleConfirmationService.Confirmation request,
       UUID deploymentId, CallerIdentity actor) {
-    keys.lockKey(PlatformAuthoringScope.ID, request.idempotencyKey());
+    keys.lockKey(InstitutionalOwner.current(), request.idempotencyKey());
     var previous = calibration.findByKey(request.idempotencyKey());
     if (previous.isPresent()) {
       var again = RubricBundleConfirmationService.check(request);
@@ -74,7 +73,7 @@ public class InstitutionalAuthoringService {
       return replay(previous.get(), again.bundle().keys(), isNewFamily(request.target()) ? again.name() : null);
     }
     if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
-      locks.requireUnblocked(new AuthoringJob.Owner(PlatformAuthoringScope.ID, actor.delegatedUserId()));
+      locks.requireUnblocked(new AuthoringJob.Owner(InstitutionalOwner.current(), actor.delegatedUserId()));
     }
     var checked = RubricBundleConfirmationService.check(request);
     calibration.requireCandidate(deploymentId);
@@ -114,7 +113,7 @@ public class InstitutionalAuthoringService {
   @Transactional
   public GoldenSetConfirmationService.Confirmed confirmGoldenSet(GoldenSetConfirmationService.Confirmation request,
       UUID deploymentId, CallerIdentity actor) {
-    keys.lockKey(PlatformAuthoringScope.ID, request.idempotencyKey());
+    keys.lockKey(InstitutionalOwner.current(), request.idempotencyKey());
     String name = GoldenSetConfirmationService.checked(request);
     String baseHash = InstitutionalRequestFingerprint.of("cases", request.rubricVersionId(), request.origin(),
         name, request.goldenCases());
