@@ -248,7 +248,7 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
             new CalibrationRunRepository.CalibrationTarget(PLATFORM_RUBRIC, pGold, dep), TEACHER);
     assertThat(platform.stage()).isEqualTo("PLATFORM");
     assertThat(platform.courseId()).isNull();
-    assertThat(runs.listPlatform()).extracting("id").contains(platform.id());
+    assertThat(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).extracting("id").contains(platform.id());
     // versiones de curso no sirven como institucionales
     UUID courseGold = courseGolden(course, 1);
     assertThatThrownBy(() -> runs.createPlatform(

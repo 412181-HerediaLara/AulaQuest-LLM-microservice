@@ -39,7 +39,7 @@ class EvaluatorSkillRepositoryTest {
   void setUp() {
     jdbc = mock(JdbcTemplate.class);
     repository = new EvaluatorSkillRepository(jdbc,
-        new SkillMarkdownSanitizer(SkillMarkdownSanitizer.defaultPolicy(4096)));
+        new SkillMarkdownSanitizer(SkillMarkdownSanitizer.defaultPolicy(4096)), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
   }
 
   @Test
@@ -53,7 +53,7 @@ class EvaluatorSkillRepositoryTest {
             "Instrucción de sistema",
             true);
 
-    when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of(expected));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(expected));
 
     List<EvaluatorSkill> result = repository.listCatalog();
 
@@ -61,7 +61,7 @@ class EvaluatorSkillRepositoryTest {
 
     // Verify row mapper
     ArgumentCaptor<RowMapper<EvaluatorSkill>> captor = ArgumentCaptor.forClass(RowMapper.class);
-    verify(jdbc).query(anyString(), captor.capture());
+    verify(jdbc).query(anyString(), captor.capture(), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID));
 
     ResultSet rs = mock(ResultSet.class);
     when(rs.getString("skill_key")).thenReturn("rubric-alignment");
@@ -82,17 +82,17 @@ class EvaluatorSkillRepositoryTest {
         new CourseSkillView(
             "rag-context-check", "RAG Check", "Contexto", "SYSTEM_PROMPT", "Prompt", false);
 
-    when(jdbc.query(anyString(), any(RowMapper.class), eq(courseId))).thenReturn(List.of(view));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(courseId), eq(courseId))).thenReturn(List.of(view));
 
     List<CourseSkillView> result = repository.findCourseSkills(courseId);
 
     assertThat(result).containsExactly(view);
     ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
-    verify(jdbc).query(sqlCaptor.capture(), any(RowMapper.class), eq(courseId));
-    assertThat(sqlCaptor.getValue()).contains("where s.visibility = 'PUBLIC' or c.skill_key is not null");
+    verify(jdbc).query(sqlCaptor.capture(), any(RowMapper.class), eq(courseId), eq(courseId));
+    assertThat(sqlCaptor.getValue()).contains("where (s.visibility = 'PUBLIC' or c.skill_key is not null) and");
 
     ArgumentCaptor<RowMapper<CourseSkillView>> captor = ArgumentCaptor.forClass(RowMapper.class);
-    verify(jdbc).query(anyString(), captor.capture(), eq(courseId));
+    verify(jdbc).query(anyString(), captor.capture(), eq(courseId), eq(courseId));
 
     ResultSet rs = mock(ResultSet.class);
     when(rs.getString("skill_key")).thenReturn("rag-context-check");
@@ -112,7 +112,7 @@ class EvaluatorSkillRepositoryTest {
     EvaluatorSkill s1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc", "TOOL", "Inst", true);
     EvaluatorSkill s2 = new EvaluatorSkill("skill-2", "Skill 2", "Desc", "TOOL", "Inst", true);
 
-    when(jdbc.query(anyString(), any(RowMapper.class), eq(courseId))).thenReturn(List.of(s1, s2));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(courseId), eq(courseId))).thenReturn(List.of(s1, s2));
 
     List<EvaluatorSkill> skills = repository.findActiveByCourse(courseId);
     assertThat(skills).containsExactly(s1, s2);
@@ -135,7 +135,7 @@ class EvaluatorSkillRepositoryTest {
     EvaluatorSkill s1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc", "TOOL", "Inst", true);
     EvaluatorSkill s2 = new EvaluatorSkill("skill-2", "Skill 2", "Desc", "TOOL", "Inst", true);
 
-    when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of(s1, s2));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(s1, s2));
 
     repository.updateCourseSkills(courseId, Set.of("skill-1"));
 
@@ -148,12 +148,12 @@ class EvaluatorSkillRepositoryTest {
   void findActiveByCourse_mapsRowCorrectly() throws SQLException {
     UUID courseId = UUID.randomUUID();
     EvaluatorSkill s1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc", "TOOL", "Inst", true);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq(courseId))).thenReturn(List.of(s1));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(courseId), eq(courseId))).thenReturn(List.of(s1));
 
     repository.findActiveByCourse(courseId);
 
     ArgumentCaptor<RowMapper<EvaluatorSkill>> captor = ArgumentCaptor.forClass(RowMapper.class);
-    verify(jdbc).query(anyString(), captor.capture(), eq(courseId));
+    verify(jdbc).query(anyString(), captor.capture(), eq(courseId), eq(courseId));
 
     ResultSet rs = mock(ResultSet.class);
     when(rs.getString("skill_key")).thenReturn("skill-1");
@@ -206,7 +206,7 @@ class EvaluatorSkillRepositoryTest {
   void updateCourseSkills_handlesNullActiveKeys() {
     UUID courseId = UUID.randomUUID();
     EvaluatorSkill s1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc", "TOOL", "Inst", true);
-    when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of(s1));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(s1));
 
     repository.updateCourseSkills(courseId, null);
 
@@ -218,7 +218,7 @@ class EvaluatorSkillRepositoryTest {
     EvaluatorSkill s1 = new EvaluatorSkill("k1", "N1", "D", "T", "I", true);
     EvaluatorSkill s2 = new EvaluatorSkill("k2", "N2", "D", "T", "I", false);
 
-    when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of(s1, s2));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(s1, s2));
 
     assertThat(repository.allKeysExist(null)).isTrue();
     assertThat(repository.allKeysExist(List.of())).isTrue();
@@ -230,7 +230,7 @@ class EvaluatorSkillRepositoryTest {
   @Test
   void getSystemInstruction_queriesDatabaseWithFilter() {
     UUID userId = UUID.randomUUID();
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("k1"), eq(userId)))
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("k1"), eq(userId), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenReturn(List.of("instruction text"));
 
     var result = repository.getSystemInstruction("k1", userId);
@@ -242,7 +242,7 @@ class EvaluatorSkillRepositoryTest {
     UUID authorId = UUID.randomUUID();
     UUID sourceVersionId = UUID.randomUUID();
     EvaluatorSkill origin = new EvaluatorSkill("orig", "Orig", "D", "PROMPT", "inst", true);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"))).thenReturn(List.of(origin));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(origin));
     when(jdbc.query(contains("select v.skill_version_id"), any(RowMapper.class), eq("orig")))
         .thenReturn(List.of(sourceVersionId));
 
@@ -253,7 +253,7 @@ class EvaluatorSkillRepositoryTest {
     assertThat(clone.visibility()).isEqualTo("PRIVATE");
     assertThat(clone.authorId()).isEqualTo(authorId);
     assertThat(clone.clonedFromSkillKey()).isEqualTo("orig");
-    verify(jdbc).update(anyString(), eq("orig-clone"), eq("New Name"), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
+    verify(jdbc).update(anyString(), eq("orig-clone"), eq("New Name"), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
   }
 
   @Test
@@ -274,12 +274,12 @@ class EvaluatorSkillRepositoryTest {
     assertThat(repository.isFavorite(userId, "k1")).isTrue();
 
     repository.addTag("k1", "TAG1", "CENTRAL");
-    verify(jdbc).update(contains("evaluator_skill_catalog_tags"), eq("TAG1"), eq("TAG1"), eq("CENTRAL"));
+    verify(jdbc).update(contains("evaluator_skill_catalog_tags"), eq("TAG1"), eq("TAG1"), eq("CENTRAL"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID));
 
     when(jdbc.query(anyString(), any(RowMapper.class), eq("k1"))).thenReturn(List.of("tag1"));
     assertThat(repository.findTags("k1")).containsExactly("tag1");
 
-    when(jdbc.query(anyString(), any(RowMapper.class), eq(userId))).thenReturn(List.of("tag1"));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(userId), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of("tag1"));
     assertThat(repository.listAvailableTags(userId)).containsExactly("tag1");
 
     when(jdbc.queryForObject(anyString(), eq(Integer.class), eq("k1"))).thenReturn(5);
@@ -335,9 +335,9 @@ class EvaluatorSkillRepositoryTest {
   void listCatalog_withCallerAndOptionalTag() {
     UUID userId = UUID.randomUUID();
     EvaluatorSkill s1 = new EvaluatorSkill("k1", "N1", "D", "T", "I", true);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq(userId), eq("tag1")))
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(userId), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq("tag1")))
         .thenReturn(List.of(s1));
-    when(jdbc.query(anyString(), any(RowMapper.class), eq(userId)))
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(userId), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenReturn(List.of(s1));
 
     var tagged = repository.listCatalog(userId, "tag1");
@@ -354,7 +354,7 @@ class EvaluatorSkillRepositoryTest {
   void saveSkill_and_updateCourseSkills_withActiveKeys() {
     UUID courseId = UUID.randomUUID();
     EvaluatorSkill s1 = new EvaluatorSkill("k1", "N1", "D", "T", "I", true);
-    when(jdbc.query(anyString(), any(RowMapper.class))).thenReturn(List.of(s1));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(s1));
 
     repository.updateCourseSkills(courseId, List.of("k1"));
     verify(jdbc).update(anyString(), eq(courseId), eq("k1"), eq(true));
@@ -366,7 +366,7 @@ class EvaluatorSkillRepositoryTest {
         anyString(),
         eq("k2"), eq("N2"), eq("D"), eq("T"), eq("I"), eq(true),
         any(), eq(1), eq("PUBLIC"), eq("AVAILABLE"), any(),
-        eq("custom-hash"), eq(1), any(), any(), eq(false));
+        eq("custom-hash"), eq(1), any(), any(), eq(false), any());
   }
 
   @Test
@@ -385,14 +385,14 @@ class EvaluatorSkillRepositoryTest {
     UUID authorId = UUID.randomUUID();
     UUID sourceVersionId = UUID.randomUUID();
     EvaluatorSkill origin = new EvaluatorSkill("orig", "Orig", "D", "PROMPT", "inst", true);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"))).thenReturn(List.of(origin));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(origin));
     when(jdbc.query(contains("select v.skill_version_id"), any(RowMapper.class), eq("orig")))
         .thenReturn(List.of(sourceVersionId));
 
     EvaluatorSkill clone = repository.cloneSkill("orig", "clone-key", " ", authorId);
     assertThat(clone.name()).isEqualTo("Orig (Copia)");
 
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("missing"))).thenReturn(List.of());
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("missing"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of());
     assertThatThrownBy(() -> repository.cloneSkill("missing", "clone-key", "name", authorId))
         .isInstanceOfSatisfying(
             CodedException.class,
@@ -408,7 +408,7 @@ class EvaluatorSkillRepositoryTest {
         new EvaluatorSkill(
             "orig", "Orig", "D", "PROMPT", "inst", true, authorId, 1, "PRIVATE", "AVAILABLE",
             null, "", 0, null, null, false);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"))).thenReturn(List.of(privateOrigin));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(privateOrigin));
 
     // D-120: sólo se clonan skills públicas; clonar una privada filtraría su
     // contenido a quien no es su autor.
@@ -424,7 +424,7 @@ class EvaluatorSkillRepositoryTest {
         new EvaluatorSkill(
             "orig", "Orig", "D", "PROMPT", "inst", true, authorId, 1, "PRIVATE", "AVAILABLE",
             null, "", 0, null, null, false);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"))).thenReturn(List.of(privateOrigin));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(privateOrigin));
 
     assertThatThrownBy(() -> repository.cloneSkill("orig", "copy", "n", authorId))
         .isInstanceOfSatisfying(
@@ -438,7 +438,7 @@ class EvaluatorSkillRepositoryTest {
   @Test
   void cloneSkill_reportsAMissingSourceVersionAsConflict() {
     EvaluatorSkill origin = new EvaluatorSkill("orig", "Orig", "D", "PROMPT", "inst", true);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"))).thenReturn(List.of(origin));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(origin));
     when(jdbc.query(contains("select v.skill_version_id"), any(RowMapper.class), eq("orig")))
         .thenReturn(List.of());
 
@@ -458,7 +458,7 @@ class EvaluatorSkillRepositoryTest {
     UUID authorId = UUID.randomUUID();
     EvaluatorSkill origin = new EvaluatorSkill("unsafe", "Unsafe", "D", "PROMPT",
         "<script>alert('raw')</script>", true);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("unsafe"))).thenReturn(List.of(origin));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("unsafe"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(origin));
 
     assertThatThrownBy(() -> repository.cloneSkill("unsafe", "copy", "Copy", authorId))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContentRejected.class);
@@ -470,8 +470,8 @@ class EvaluatorSkillRepositoryTest {
     UUID authorId = UUID.randomUUID();
     EvaluatorSkill origin = new EvaluatorSkill("orig", "Orig", "D", "PROMPT", "inst", true);
     EvaluatorSkill other = new EvaluatorSkill("taken", "Otra", "D", "PROMPT", "otro", true);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"))).thenReturn(List.of(origin));
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("taken"))).thenReturn(List.of(other));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("orig"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(origin));
+    when(jdbc.query(anyString(), any(RowMapper.class), eq("taken"), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of(other));
 
     // saveSkill() hace upsert: sin esta comprobación, clonar sobre una clave
     // existente sobrescribía la skill de otro autor en lugar de fallar.
@@ -486,7 +486,7 @@ class EvaluatorSkillRepositoryTest {
   @Test
   void mapSkill_handlesNullDefaults() throws SQLException {
     ArgumentCaptor<RowMapper<EvaluatorSkill>> captor = ArgumentCaptor.forClass(RowMapper.class);
-    when(jdbc.query(anyString(), captor.capture())).thenReturn(List.of());
+    when(jdbc.query(anyString(), captor.capture(), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(List.of());
     repository.listCatalog();
 
     ResultSet rs = mock(ResultSet.class);
@@ -514,7 +514,7 @@ class EvaluatorSkillRepositoryTest {
   void mapCourseSkill_handlesNullDefaults() throws SQLException {
     UUID courseId = UUID.randomUUID();
     ArgumentCaptor<RowMapper<CourseSkillView>> captor = ArgumentCaptor.forClass(RowMapper.class);
-    when(jdbc.query(anyString(), captor.capture(), eq(courseId))).thenReturn(List.of());
+    when(jdbc.query(anyString(), captor.capture(), eq(courseId), eq(courseId))).thenReturn(List.of());
     repository.findCourseSkills(courseId);
 
     ResultSet rs = mock(ResultSet.class);

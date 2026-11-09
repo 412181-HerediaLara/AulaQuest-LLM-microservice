@@ -85,7 +85,7 @@ class CalibrationRepositoryCodedFailuresTest {
 
   @Test
   void ineligibleDraftResourcesAreCodedAs409() {
-    var repository = new CalibrationRunRepository(jdbc, new ObjectMapper());
+    var repository = new CalibrationRunRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     doReturn(0).when(jdbc).update(anyString(), any(Object[].class));
     UUID course = UUID.randomUUID();
 
@@ -101,7 +101,7 @@ class CalibrationRepositoryCodedFailuresTest {
 
   @Test
   void unpublishedInstitutionalResourcesAreCodedAs409() {
-    var repository = new CalibrationRunRepository(jdbc, new ObjectMapper());
+    var repository = new CalibrationRunRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     doReturn(0).when(jdbc).update(anyString(), any(Object[].class));
     doReturn(0).when(jdbc).queryForObject(anyString(), eq(Integer.class), any(Object[].class));
 
@@ -123,7 +123,7 @@ class CalibrationRepositoryCodedFailuresTest {
 
   @Test
   void profileLinkConsistencyFailureStaysAnInternalStateException() {
-    var repository = new CalibrationRunRepository(jdbc, new ObjectMapper());
+    var repository = new CalibrationRunRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     doReturn(0).when(jdbc).update(anyString(), any(Object[].class));
 
     assertThatThrownBy(() -> repository.bindEffectiveProfile(UUID.randomUUID(), UUID.randomUUID()))

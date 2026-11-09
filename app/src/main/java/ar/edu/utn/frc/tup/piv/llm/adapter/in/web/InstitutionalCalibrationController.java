@@ -106,7 +106,8 @@ public class InstitutionalCalibrationController {
   @PostMapping("/profile")
   public void configure(@RequestBody ProfileRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
-    runs.profile(organizations.organizationForWrite(), request.goldenSetVersionId(), request.rubricVersionId(), actor.delegatedUserId());
+    runs.profile(organizations.organizationForWrite(), request.goldenSetVersionId(),
+        request.rubricVersionId(), actor.delegatedUserId());
   }
 
   /** Lista las corridas de calibración institucional (a nivel plataforma).
@@ -124,12 +125,13 @@ public class InstitutionalCalibrationController {
       @RequestParam(required = false) Long offset) {
     authorization.requireInstitutionalReader();
     validatePaging(limit, offset);
+    UUID organization = organizations.organizationFilter();
     List<Run> found =
         limit == null && offset == null
-            ? runs.listPlatform()
-            : runs.listPlatform(
+            ? runs.listPlatform(organization)
+            : runs.listPlatform(organization,
                 limit == null ? Integer.MAX_VALUE : limit, offset == null ? 0 : offset);
-    return new Page(toRunResponses(found), runs.countPlatform(), limit, offset);
+    return new Page(toRunResponses(found), runs.countPlatform(organization), limit, offset);
   }
 
   /** @return ids de los candidatos de calibración vigentes */
@@ -212,6 +214,9 @@ public class InstitutionalCalibrationController {
     var run =
         runs.byId(runId)
             .filter(r -> "PLATFORM".equals(r.stage()))
+            // La de otra organización responde el mismo 404 que la inexistente.
+            .filter(r -> runs.organizationOfRun(r.id())
+                .filter(organizations.organizationFilter()::equals).isPresent())
             .orElseThrow(() -> new ResourceNotFoundException("La corrida institucional no existe"));
     return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId), promotionOf(run));
   }

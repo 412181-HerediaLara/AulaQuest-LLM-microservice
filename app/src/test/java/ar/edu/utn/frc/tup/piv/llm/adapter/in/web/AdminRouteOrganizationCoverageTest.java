@@ -34,8 +34,9 @@ class AdminRouteOrganizationCoverageTest {
   private static final String IT_PACKAGE = BASE_PACKAGE + ".it.";
   private static final List<String> ADMIN_PREFIXES = List.of("/api/llm/admin/", "/api/llm/model-assignments");
 
-  private static final String PR3_INSTITUTIONAL =
-      "PR 3: contenido institucional (rúbricas, golden sets, calibración, skills) sin organización propia";
+  private static final String PR3_AUTHORING =
+      "PR 3, punto 3: la autoría institucional todavía usa PlatformAuthoringScope";
+  private static final String PR3_REVIEW = "PR 3, punto 5: revisión puntual del alcance de la ruta";
   private static final String PR4_POLICIES = "PR 4: políticas de plataforma sin organización propia";
 
   /** Handlers whose data is filtered by the caller's organization, with the IT that proves it. */
@@ -48,21 +49,21 @@ class AdminRouteOrganizationCoverageTest {
       entry("GatewayUsageController", "ModelOrganizationIsolationIT"),
       entry("AdminCreditController", "ModelOrganizationIsolationIT"),
       entry("AiCredentialFundsController", "AdminProviderOrganizationIsolationIT"),
-      entry("ModerationProvidersAdminController", "ModelOrganizationIsolationIT"));
+      entry("ModerationProvidersAdminController", "ModelOrganizationIsolationIT"),
+      entry("RubricTemplateController", "InstitutionalOrganizationIsolationIT"),
+      entry("AdminGoldenSetController", "InstitutionalOrganizationIsolationIT"),
+      entry("InstitutionalCalibrationController", "InstitutionalOrganizationIsolationIT"));
 
   /** Handlers still shared between organizations, each with the PR that closes it. */
   private static final Map<String, String> PENDING = Map.ofEntries(
       entry("ProviderCredentialController",
           "PR 3, punto 5: slots, evaluador vigente y objetivo de calibración siguen siendo uno solo"),
-      entry("AdminGoldenSetController", PR3_INSTITUTIONAL),
-      entry("AdminGoldenSetAuthoringController", PR3_INSTITUTIONAL),
-      entry("AdminGoldenSetConfirmationController", PR3_INSTITUTIONAL),
-      entry("AdminRubricAssistController", PR3_INSTITUTIONAL),
-      entry("AdminRubricAuthoringController", PR3_INSTITUTIONAL),
-      entry("RubricTemplateController", PR3_INSTITUTIONAL),
-      entry("InstitutionalCalibrationController", PR3_INSTITUTIONAL),
-      entry("CalibrationManualVerificationController", PR3_INSTITUTIONAL),
-      entry("SkillIncidentReprocessingController", PR3_INSTITUTIONAL),
+      entry("AdminGoldenSetAuthoringController", PR3_AUTHORING),
+      entry("AdminGoldenSetConfirmationController", PR3_AUTHORING),
+      entry("AdminRubricAssistController", PR3_AUTHORING),
+      entry("AdminRubricAuthoringController", PR3_AUTHORING),
+      entry("CalibrationManualVerificationController", PR3_REVIEW),
+      entry("SkillIncidentReprocessingController", PR3_REVIEW),
       entry("ModerationCorpusAdminController", PR4_POLICIES),
       entry("ModerationGoldenAdminController", PR4_POLICIES),
       entry("ModerationPolicyAdminController", PR4_POLICIES),

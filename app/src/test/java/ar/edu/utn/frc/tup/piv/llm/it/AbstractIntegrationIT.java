@@ -295,10 +295,20 @@ public abstract class AbstractIntegrationIT {
   /** Identidad humana de administrador (principal {@code user} con rol ADMIN). */
   protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
       asHumanAdmin(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
+    return asHumanAdminOf(TestOrganization.ID, request);
+  }
+
+  /** Identidad humana de administrador de una organización dada.
+   * @param organization organización que el gateway firma en el token
+   * @param request pedido a completar
+   * @return el pedido con la identidad */
+  protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+      asHumanAdminOf(java.util.UUID organization,
+          org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
     resetIdentityStubs();
     USUARIOS_ADMIN.add(TEACHER.toString());
     return GatewayHeaders.humanAs(TEACHER, "ADMIN").apply(request)
-        .header("X-Organization-Id", TestOrganization.ID.toString())
+        .header("X-Organization-Id", organization.toString())
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
 

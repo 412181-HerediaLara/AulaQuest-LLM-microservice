@@ -276,7 +276,7 @@ class AdminControllersCoverageTest {
     var controller =
         new InstitutionalCalibrationController(
             runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class), TestOrganization.scope());
-    when(runs.listPlatform()).thenReturn(List.of(run()));
+    when(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).thenReturn(List.of(run()));
 
     var page = controller.list(null, null);
 
@@ -338,6 +338,7 @@ class AdminControllersCoverageTest {
             runs, mock(ProviderCredentialRepository.class), auth(), mock(CalibrationAuditPort.class), TestOrganization.scope());
     UUID runId = UUID.randomUUID();
     var theRun = run();
+    when(runs.organizationOfRun(runId)).thenReturn(Optional.of(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID));
     when(runs.byId(runId))
         .thenReturn(
             Optional.of(
@@ -388,6 +389,7 @@ class AdminControllersCoverageTest {
   }
 
   private static void stubPlatformRun(CalibrationRunRepository runs, UUID runId, String state) {
+    when(runs.organizationOfRun(runId)).thenReturn(Optional.of(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID));
     when(runs.byId(runId)).thenReturn(Optional.of(new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(runId, null, "PLATFORM"),
         new CalibrationRunRepository.RunProgress(state, 100),

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
@@ -52,6 +53,11 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   /** Capacidad inicial del texto acumulado de la rúbrica (5 dimensiones típicas). */
   private static final int RUBRIC_TEXT_INITIAL_CAPACITY = 512;
 
+  /** Organización de una corrida (alias r): la que guardó o, si no la guardó, la de su key. */
+  private static final String RUN_ORGANIZATION = "coalesce(r.organization_id,(select c.organization_id"
+      + " from llm.model_deployments d join llm.provider_credentials c on c.id=d.credential_id"
+      + " where d.id=r.model_deployment_id))";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -62,11 +68,17 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   /** Semillas de 32 bits de las corridas del borrador (las que aceptan los SDK). */
   private final SecureRandom random = new SecureRandom();
 
+  /** Organización de quien encola una corrida institucional. */
+  private final OrganizationScopeContext organizations;
+
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
-   * @param jsonParam serializador de columnas JSON. */
-  public CalibrationRunRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+   * @param jsonParam serializador de columnas JSON.
+   * @param organizationsParam organización de quien encola corridas institucionales */
+  public CalibrationRunRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam,
+      OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.json = jsonParam;
+    this.organizations = organizationsParam;
   }
 
   /** Links the compiled effective profile to one immutable calibration run.
@@ -314,11 +326,13 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         group);
   }
 
-  /** @param key clave de idempotencia
+  /** @param organization organización que calibra
+   * @param key clave de idempotencia
    * @return la corrida institucional creada con esa clave, si hay */
-  public Optional<Run> findPlatformByKey(UUID key) {
-    return jdbc.query(base() + " where r.stage='PLATFORM' and r.course_id is null and r.idempotency_key=?",
-        (rs, row) -> row(rs), key).stream().findFirst();
+  public Optional<Run> findPlatformByKey(UUID organization, UUID key) {
+    return jdbc.query(base() + " where r.stage='PLATFORM' and r.course_id is null and r.idempotency_key=?"
+        + " and " + RUN_ORGANIZATION + "=?",
+        (rs, row) -> row(rs), key, organization).stream().findFirst();
   }
 
   /** Compatibilidad: sin key de idempotencia (callers previos).
@@ -338,13 +352,15 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return createPlatform(target, key, null, actor);
   }
 
-  /** @param key clave de idempotencia
+  /** @param organization organización que calibra
+   * @param key clave de idempotencia
    * @return la huella del pedido que creó la corrida institucional con
    *     esa clave; vacía si no hay corrida o es anterior a la huella */
-  public Optional<String> platformRequestHash(UUID key) {
-    return jdbc.query("select request_hash from llm.calibration_runs where stage='PLATFORM'"
-        + " and course_id is null and idempotency_key=? and request_hash is not null",
-        (rs, row) -> rs.getString(1), key).stream().findFirst();
+  public Optional<String> platformRequestHash(UUID organization, UUID key) {
+    return jdbc.query("select r.request_hash from llm.calibration_runs r where r.stage='PLATFORM'"
+        + " and r.course_id is null and r.idempotency_key=? and r.request_hash is not null"
+        + " and " + RUN_ORGANIZATION + "=?",
+        (rs, row) -> rs.getString(1), key, organization).stream().findFirst();
   }
 
   /** @param target rúbrica, golden set y modelo candidato institucionales.
@@ -359,9 +375,11 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
           jdbc
               .query(
                   base()
-                      + " where r.stage='PLATFORM' and r.course_id is null and r.idempotency_key=?",
+                      + " where r.stage='PLATFORM' and r.course_id is null and r.idempotency_key=?"
+                      + " and " + RUN_ORGANIZATION + "=?",
                   (rs, row) -> row(rs),
-                  key)
+                  key,
+                  organizations.organizationFilter())
               .stream()
               .findFirst();
       if (existing.isPresent()) {
@@ -373,12 +391,14 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         jdbc.update(
             INSERT_INTO
                 + " llm.calibration_runs(id,rubric_version_id,golden_set_version_id,model_deployment_id,"
-                + "reason,created_by_user_id,idempotency_key,request_hash,stage) select"
-                + " ?,?,?,?,'MANUAL',?,?,?,'PLATFORM' where exists(select 1 from"
+                + "reason,created_by_user_id,idempotency_key,request_hash,stage,organization_id) select"
+                + " ?,?,?,?,'MANUAL',?,?,?,'PLATFORM',o.id from (select cast(? as uuid) as id) o"
+                + " where exists(select 1 from"
                 + " llm.rubric_version_v2 v join llm.rubric_families f on f.id=v.family_id where"
-                + " v.id=? and v.state='PUBLISHED' and f.scope='PLATFORM') and exists(select 1 from"
+                + " v.id=? and v.state='PUBLISHED' and f.scope='PLATFORM'"
+                + " and (f.organization_id=o.id or f.organization_id is null)) and exists(select 1 from"
                 + " llm.golden_set_versions v join llm.golden_set_families f on f.id=v.family_id"
-                + " where v.id=? and v.state='PUBLISHED' and f.scope='PLATFORM')",
+                + " where v.id=? and v.state='PUBLISHED' and f.scope='PLATFORM' and f.organization_id=o.id)",
             id,
             target.rubric(),
             target.golden(),
@@ -386,6 +406,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             actor,
             key,
             requestHash,
+            organizations.organizationForWrite(),
             target.rubric(),
             target.golden());
     if (n == 0) {
@@ -581,31 +602,38 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         .toList();
   }
 
-  /** Lista las corridas de calibración institucional (a nivel plataforma).
+  /** Lista las corridas de calibración institucional de una organización.
+   * @param organization organización que calibra.
    * @return las corridas institucionales, más recientes primero. */
-  public List<Run> listPlatform() {
+  public List<Run> listPlatform(UUID organization) {
     return jdbc.query(
-        base() + " where r.stage='PLATFORM' order by r.created_at desc", (rs, row) -> row(rs));
+        base() + " where r.stage='PLATFORM' and " + RUN_ORGANIZATION + "=? order by r.created_at desc",
+        (rs, row) -> row(rs), organization);
   }
 
   /** Lista una página de corridas institucionales, más recientes primero.
+   * @param organization organización que calibra.
    * @param limit cantidad máxima de corridas.
    * @param offset corridas a saltear.
    * @return la página pedida, con orden estable por fecha e id. */
-  public List<Run> listPlatform(int limit, long offset) {
+  public List<Run> listPlatform(UUID organization, int limit, long offset) {
     return jdbc.query(
-        base() + " where r.stage='PLATFORM' order by r.created_at desc, r.id desc limit ? offset ?",
+        base() + " where r.stage='PLATFORM' and " + RUN_ORGANIZATION + "=?"
+            + " order by r.created_at desc, r.id desc limit ? offset ?",
         (rs, row) -> row(rs),
+        organization,
         limit,
         offset);
   }
 
-  /** Cuenta las corridas de calibración institucional.
-   * @return total de corridas a nivel plataforma. */
-  public long countPlatform() {
+  /** Cuenta las corridas de calibración institucional de una organización.
+   * @param organization organización que calibra.
+   * @return total de corridas institucionales. */
+  public long countPlatform(UUID organization) {
     Long total =
         jdbc.queryForObject(
-            "select count(*) from llm.calibration_runs where stage='PLATFORM'", Long.class);
+            "select count(*) from llm.calibration_runs r where r.stage='PLATFORM' and "
+                + RUN_ORGANIZATION + "=?", Long.class, organization);
     return total == null ? 0 : total;
   }
 
@@ -684,12 +712,14 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         jdbc.queryForObject(
             "select (exists(select 1 from llm.golden_set_versions v join llm.golden_set_families f"
                 + " on f.id=v.family_id where v.id=? and v.state='PUBLISHED' and"
-                + " f.scope='PLATFORM') and exists(select 1 from llm.rubric_version_v2 v join"
-                + " llm.rubric_families f on f.id=v.family_id where v.id=? and v.state='PUBLISHED'"
-                + " and f.scope='PLATFORM'))::int",
+                + " f.scope='PLATFORM' and f.organization_id=?) and exists(select 1 from llm.rubric_version_v2 v"
+                + " join llm.rubric_families f on f.id=v.family_id where v.id=? and v.state='PUBLISHED'"
+                + " and f.scope='PLATFORM' and (f.organization_id=? or f.organization_id is null)))::int",
             Integer.class,
             golden,
-            rubric);
+            organization,
+            rubric,
+            organization);
     if (valid == null || valid != 1) {
       throw new CodedException(
           CatalogCodes.LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED,
@@ -1033,11 +1063,12 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             + " (excluded.golden_set_version_id,excluded.rubric_version_id)");
   }
 
-  /** @return la plantilla de la última corrida institucional, aprobada o no, si hay */
-  public Optional<UUID> latestPlatformRunRubric() {
-    return jdbc.query("select rubric_version_id from llm.calibration_runs where stage='PLATFORM'"
-        + " and course_id is null order by created_at desc limit 1",
-        (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class)).stream().findFirst();
+  /** @param organization organización que calibra
+   * @return la plantilla de la última corrida institucional, aprobada o no, si hay */
+  public Optional<UUID> latestPlatformRunRubric(UUID organization) {
+    return jdbc.query("select r.rubric_version_id from llm.calibration_runs r where r.stage='PLATFORM'"
+        + " and r.course_id is null and " + RUN_ORGANIZATION + "=? order by r.created_at desc limit 1",
+        (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class), organization).stream().findFirst();
   }
 
   /** Deja el veredicto de una corrida que terminó sin cumplir PAR-14.

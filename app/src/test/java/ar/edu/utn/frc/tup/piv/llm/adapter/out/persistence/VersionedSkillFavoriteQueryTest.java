@@ -13,7 +13,7 @@ class VersionedSkillFavoriteQueryTest {
   @Test
   void tracedFavoriteSelectsVisibilityForTheRequestedVersionOnly() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    VersionedSkillRepository repository = new VersionedSkillRepository(jdbc);
+    VersionedSkillRepository repository = new VersionedSkillRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID userId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
 

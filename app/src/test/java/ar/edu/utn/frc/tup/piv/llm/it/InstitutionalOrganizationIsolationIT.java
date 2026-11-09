@@ -1,0 +1,128 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+/** Two organizations author institutional content on the same deployment: neither sees nor
+ * changes the other's rubric templates, golden sets or institutional profile, both read the
+ * catalog, and editing the catalog creates a row of one's own. */
+class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
+  /** Plantilla de catálogo sembrada por V14. */
+  private static final UUID CATALOG_TEMPLATE = UUID.fromString("10000000-0000-0000-0000-000000000002");
+  private static final UUID CATALOG_FAMILY = UUID.fromString("10000000-0000-0000-0000-000000000001");
+
+  @org.springframework.beans.factory.annotation.Autowired
+  ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository skills;
+
+  private final UUID other = UUID.randomUUID();
+  private final UUID otherRubricFamily = UUID.randomUUID();
+  private final UUID otherRubric = UUID.randomUUID();
+  private final UUID otherGoldenFamily = UUID.randomUUID();
+  private final UUID otherGolden = UUID.randomUUID();
+
+  @BeforeEach
+  void seedOtherOrganization() {
+    jdbc.update("insert into llm.rubric_families (id, scope, name, created_by_user_id, organization_id)"
+        + " values (?, 'PLATFORM', ?, ?, ?)", otherRubricFamily, "Ajena " + otherRubricFamily, TEACHER, other);
+    jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, state, created_by_user_id,"
+        + " published_at) values (?, ?, 1, 'Ajena', 'PUBLISHED', ?, now())", otherRubric, otherRubricFamily, TEACHER);
+    jdbc.update("insert into llm.golden_set_families (id, scope, name, created_by_user_id, organization_id)"
+        + " values (?, 'PLATFORM', ?, ?, ?)", otherGoldenFamily, "Ajeno " + otherGoldenFamily, TEACHER, other);
+    jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, created_by_user_id)"
+        + " values (?, ?, 1, ?)", otherGolden, otherGoldenFamily, TEACHER);
+    jdbc.update("insert into llm.institutional_calibration_profiles (organization_id, golden_set_version_id,"
+        + " rubric_version_id, configured_by_user_id) values (?, ?, ?, ?)", other, otherGolden, otherRubric, TEACHER);
+  }
+
+  @AfterEach
+  void removeOtherOrganization() {
+    jdbc.update("delete from llm.institutional_calibration_profiles where organization_id = ?", other);
+    // Una versión publicada no se borra (trigger): las familias quedan dadas de baja.
+    jdbc.update("update llm.golden_set_families set deleted_at = now() where id = ?", otherGoldenFamily);
+    jdbc.update("update llm.rubric_families set deleted_at = now() where id = ?", otherRubricFamily);
+  }
+
+  @Test
+  void anotherOrganizationsRubricTemplateIsNotListedAndAnswersLikeAMissingOne() throws Exception {
+    var list = call(asHumanAdmin(get("/api/llm/admin/rubric-templates")));
+    assertThat(list.getStatus()).isEqualTo(200);
+    assertThat(list.getContentAsString()).doesNotContain(otherRubric.toString()).contains(CATALOG_TEMPLATE.toString());
+
+    assertThat(call(asHumanAdmin(get("/api/llm/admin/rubric-templates/" + otherRubric))).getStatus()).isEqualTo(404);
+    assertThat(call(asHumanAdmin(delete("/api/llm/admin/rubric-templates/" + otherRubric))).getStatus())
+        .isEqualTo(404);
+    assertThat(call(asHumanAdmin(post("/api/llm/admin/rubric-templates/" + otherRubric + "/next-version")))
+        .getStatus()).isEqualTo(404);
+    assertThat(jdbc.queryForObject("select deleted_at is null from llm.rubric_families where id = ?",
+        Boolean.class, otherRubricFamily)).isTrue();
+    assertThat(call(asHumanAdminOf(other, get("/api/llm/admin/rubric-templates/" + otherRubric))).getStatus())
+        .isEqualTo(200);
+  }
+
+  @Test
+  void editingTheCatalogTemplateCreatesARowOfTheOrganization() throws Exception {
+    var created = call(asHumanAdmin(post("/api/llm/admin/rubric-templates/" + CATALOG_TEMPLATE + "/next-version")));
+    assertThat(created.getStatus()).as(created.getContentAsString()).isEqualTo(201);
+    UUID version = UUID.fromString(json.readTree(created.getContentAsString()).path("id").asText());
+
+    assertThat(jdbc.queryForObject("select f.organization_id from llm.rubric_version_v2 v join llm.rubric_families f"
+        + " on f.id = v.family_id where v.id = ?", UUID.class, version)).isEqualTo(TestOrganization.ID);
+    assertThat(jdbc.queryForObject("select organization_id from llm.rubric_families where id = ?",
+        UUID.class, CATALOG_FAMILY)).isNull();
+    assertThat(call(asHumanAdminOf(other, get("/api/llm/admin/rubric-templates/" + version))).getStatus())
+        .isEqualTo(404);
+  }
+
+  @Test
+  void anotherOrganizationsGoldenSetIsNotListedAndAnswersLikeAMissingOne() throws Exception {
+    var list = call(asHumanAdmin(get("/api/llm/admin/golden-sets")));
+    assertThat(list.getStatus()).isEqualTo(200);
+    assertThat(list.getContentAsString()).doesNotContain(otherGolden.toString());
+
+    assertThat(call(asHumanAdmin(get("/api/llm/admin/golden-sets/" + otherGolden))).getStatus()).isEqualTo(404);
+    assertThat(call(asHumanAdmin(delete("/api/llm/admin/golden-sets/" + otherGolden))).getStatus()).isEqualTo(404);
+    assertThat(jdbc.queryForObject("select deleted_at is null from llm.golden_set_versions where id = ?",
+        Boolean.class, otherGolden)).isTrue();
+  }
+
+  @Test
+  void eachOrganizationReadsOnlyItsInstitutionalProfile() throws Exception {
+    var others = call(asHumanAdminOf(other, get("/api/llm/admin/institutional-calibration/profile")));
+    assertThat(others.getStatus()).isEqualTo(200);
+    assertThat(others.getContentAsString()).contains(otherGolden.toString());
+
+    var own = call(asHumanAdmin(get("/api/llm/admin/institutional-calibration/profile")));
+    assertThat(own.getContentAsString()).doesNotContain(otherGolden.toString());
+    assertThat(call(asHumanAdmin(post("/api/llm/admin/institutional-calibration/profile")
+        .content("{\"goldenSetVersionId\":\"" + otherGolden + "\",\"rubricVersionId\":\"" + otherRubric + "\"}")))
+        .getStatus()).isEqualTo(409);
+  }
+
+  @Test
+  void anotherOrganizationsSkillIsInvisibleAndTheCatalogIsShared() {
+    String key = "ajena-" + other.toString().substring(0, 8);
+    jdbc.update("insert into llm.evaluator_skills (skill_key, name, description, tool_type, system_instruction,"
+        + " organization_id) values (?, 'Ajena', 'd', 'STATIC_ANALYSIS', 'i', ?)", key, other);
+    try {
+      assertThat(skills.findByKey(key)).isEmpty();
+      assertThat(skills.listCatalog()).extracting("skillKey").doesNotContain(key).contains("code_quality");
+      assertThat(skills.allKeysExist(java.util.List.of(key))).isFalse();
+    } finally {
+      jdbc.update("delete from llm.evaluator_skills where skill_key = ?", key);
+    }
+  }
+
+  private MockHttpServletResponse call(MockHttpServletRequestBuilder request) throws Exception {
+    return mvc.perform(request).andReturn().getResponse();
+  }
+}

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchors;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -63,11 +64,17 @@ public class RubricVersionRepository
   /** Serializa/deserializa las anclas de dimensión. */
   private final ObjectMapper mapper;
 
+  /** Organización de la llamada: las plantillas institucionales son suyas o de catálogo. */
+  private final OrganizationScopeContext organizations;
+
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
-   * @param mapperParam serializador de anclas de dimensión. */
-  public RubricVersionRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+   * @param mapperParam serializador de anclas de dimensión.
+   * @param organizationsParam organización de la llamada */
+  public RubricVersionRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam,
+      OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.organizations = organizationsParam;
   }
 
   /** Lista las dimensiones y pesos de un borrador de rúbrica del curso.
@@ -137,7 +144,8 @@ where f.course_id = ? and f.scope = 'COURSE' order by v.name, v.version_no desc
         """
 select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision, v.template_origin_version_id
 from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
-where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null order by v.name, v.version_no desc
+where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null
+  and (f.organization_id = ? or f.organization_id is null) order by v.name, v.version_no desc
 """,
         (rs, row) ->
             versionRow(
@@ -147,7 +155,8 @@ where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null orde
                 rs.getString(COL_NAME),
                 rs.getString(COL_STATE),
                 rs.getLong(COL_REVISION),
-                rs.getObject(COL_TEMPLATE_ORIGIN_VERSION_ID, UUID.class)));
+                rs.getObject(COL_TEMPLATE_ORIGIN_VERSION_ID, UUID.class)),
+        organizations.organizationFilter());
   }
 
   /** Busca una plantilla institucional de rúbrica por id.
@@ -161,6 +170,7 @@ where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null orde
 select v.id, v.family_id, v.version_no, v.name, v.state::text as state, v.revision, v.template_origin_version_id
 from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
 where f.scope = 'PLATFORM' and f.course_id is null and v.id = ?
+  and (f.organization_id = ? or f.organization_id is null)
 """,
             (rs, row) ->
                 versionRow(
@@ -171,7 +181,8 @@ where f.scope = 'PLATFORM' and f.course_id is null and v.id = ?
                     rs.getString(COL_STATE),
                     rs.getLong(COL_REVISION),
                     rs.getObject(COL_TEMPLATE_ORIGIN_VERSION_ID, UUID.class)),
-            versionId)
+            versionId,
+            organizations.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -185,10 +196,11 @@ where f.scope = 'PLATFORM' and f.course_id is null and v.id = ?
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     jdbc.update(
-        "insert into llm.rubric_families (id, scope, next_version, created_by_user_id) values (?,"
-            + " 'PLATFORM', 2, ?)",
+        "insert into llm.rubric_families (id, scope, next_version, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', 2, ?, ?)",
         familyId,
-        actorId);
+        actorId,
+        organizations.organizationForWrite());
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, name, created_by_user_id)"
             + " values (?, ?, 1, ?, ?)",
@@ -211,9 +223,11 @@ where f.scope = 'PLATFORM' and f.course_id is null and v.id = ?
             """
 update llm.rubric_version_v2 v set revision = revision + 1 from llm.rubric_families f
 where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DRAFT' and v.revision = ?
+  and f.organization_id = ?
 """,
             versionId,
-            expectedRevision)
+            expectedRevision,
+            organizations.organizationFilter())
         == 1;
   }
 
@@ -225,9 +239,10 @@ where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DR
     return jdbc.update(
             """
 update llm.rubric_version_v2 v set state = 'PUBLISHED', published_at = now() from llm.rubric_families f
-where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DRAFT'
+where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DRAFT' and f.organization_id = ?
 """,
-            versionId)
+            versionId,
+            organizations.organizationFilter())
         == 1;
   }
 
@@ -244,12 +259,13 @@ where v.family_id = f.id and f.scope = 'PLATFORM' and v.id = ? and v.state = 'DR
     }
     var current = source.get();
     UUID versionId = UUID.randomUUID();
-    int version = reserveNextVersion(current.familyId());
+    UUID familyId = ownFamilyFor(current.familyId(), actorId);
+    int version = familyId.equals(current.familyId()) ? reserveNextVersion(familyId) : 1;
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, name, based_on_version_id,"
             + " created_by_user_id) values (?, ?, ?, ?, ?, ?)",
         versionId,
-        current.familyId(),
+        familyId,
         version,
         current.name(),
         publishedVersionId,
@@ -262,7 +278,25 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
         versionId,
         publishedVersionId);
     return Optional.of(
-        versionRow(versionId, current.familyId(), version, current.name(), STATE_DRAFT, 1, null));
+        versionRow(versionId, familyId, version, current.name(), STATE_DRAFT, 1, null));
+  }
+
+  /** La familia donde sigue una plantilla: la misma si es de la organización; si es de
+   * catálogo (sin organización y de solo lectura, M5), una familia nueva de la organización.
+   * @param familyId familia de la plantilla base
+   * @param actorId usuario que edita
+   * @return la familia donde se crea la versión */
+  private UUID ownFamilyFor(UUID familyId, UUID actorId) {
+    UUID owner = jdbc.queryForObject("select organization_id from llm.rubric_families where id = ?",
+        UUID.class, familyId);
+    if (owner != null) {
+      return familyId;
+    }
+    UUID own = UUID.randomUUID();
+    jdbc.update("insert into llm.rubric_families (id, scope, name, next_version, created_by_user_id,"
+        + " organization_id) select ?, 'PLATFORM', name, 2, ?, ? from llm.rubric_families where id = ?",
+        own, actorId, organizations.organizationForWrite(), familyId);
+    return own;
   }
 
   /** Reserves the next free version number of a rubric family. It reconciles
@@ -325,9 +359,11 @@ where f.course_id = ? and f.scope = 'COURSE' and v.id = ?
             """
 select v.id from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id
 where v.id = ? and v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_id is null
+  and (f.organization_id = ? or f.organization_id is null)
 """,
             (rs, row) -> rs.getObject("id", UUID.class),
-            templateVersionId);
+            templateVersionId,
+            organizations.organizationFilter());
     if (template.isEmpty()) {
       return Optional.empty();
     }
@@ -452,9 +488,11 @@ where v.family_id = f.id and v.id = ? and f.course_id = ? and f.scope = 'COURSE'
         """
         update llm.rubric_version_v2 v set name = ? from llm.rubric_families f
         where v.family_id = f.id and v.id = ? and f.scope = 'PLATFORM' and v.state = 'DRAFT'
+          and f.organization_id = ?
         """,
         name,
-        versionId);
+        versionId,
+        organizations.organizationFilter());
   }
 
   /** Reemplaza las dimensiones estándar de una versión de rúbrica.
@@ -1121,7 +1159,7 @@ from llm.rubric_version_v2 v where v.id = ?
     return jdbc.update(
         """
         update llm.rubric_families f set deleted_at = now(), deleted_by_user_id = ?
-        where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null
+        where f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null and f.organization_id = ?
           and f.id = (select family_id from llm.rubric_version_v2 where id = ?)
           and not exists (select 1 from llm.rubric_version_v2 v
             join llm.institutional_calibration_profiles p on p.rubric_version_id = v.id
@@ -1129,7 +1167,7 @@ from llm.rubric_version_v2 v where v.id = ?
           and not exists (select 1 from llm.rubric_version_v2 v
             join llm.calibration_runs r on r.rubric_version_id = v.id
             where v.family_id = f.id and (%s))
-        """.formatted(RUN_IN_USE), actorId, versionId) == 1;
+        """.formatted(RUN_IN_USE), actorId, organizations.organizationFilter(), versionId) == 1;
   }
 
   private void replaceCoursePackDimensions(UUID versionId, List<DimensionCustomInput> dimensions) {

@@ -82,7 +82,9 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
       UUID demo = platformVersion("DEMO · Golden Set institucional (no certifica)", 1, families.get(0), 1);
       UUID e2e = platformVersion("Golden set de prueba E2E del calibrador (sintético, 16/10)", 1, families.get(1), 1);
       UUID real = platformVersion("Curso sobre E2E y demostraciones", 1, families.get(2), 1);
-      var listed = golden.listPublishedPlatformVersions();
+      UUID course = UUID.randomUUID();
+      ownCourse(course);
+      var listed = golden.listPublishedPlatformVersions(course);
       assertThat(listed).extracting("id").contains(real).doesNotContain(demo, e2e);
       assertThat(jdbc.queryForObject("select count(*) from llm.golden_set_versions where id in (?, ?)",
           Integer.class, demo, e2e)).isEqualTo(2);

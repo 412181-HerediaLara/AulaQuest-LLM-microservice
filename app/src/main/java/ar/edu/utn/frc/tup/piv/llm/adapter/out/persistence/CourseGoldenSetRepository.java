@@ -84,9 +84,10 @@ public class CourseGoldenSetRepository
             """
 select v.id, f.name from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.id = ? and v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_id is null
+  and f.organization_id = (select o.organization_id from llm.course_organizations o where o.course_id = ?)
 """,
             (rs, row) -> new Source(rs.getObject("id", UUID.class), rs.getString(COL_NAME)),
-            baseVersionId);
+            baseVersionId, courseId);
     if (source.isEmpty()) {
       return Optional.empty();
     }
@@ -125,10 +126,11 @@ from llm.golden_set_cases where golden_set_version_id = ? order by case_order
     return Optional.of(new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, base.id()));
   }
 
-  /** Versiones publicadas del Golden Set base, para elegir cuál copiar.
+  /** Versiones publicadas del Golden Set base de la organización del curso, para elegir cuál copiar.
+   * @param courseId curso que copia
    * @return versiones base publicadas, por nombre y de la más nueva */
   @Override
-  public List<BaseGoldenSetVersion> listPublishedPlatformVersions() {
+  public List<BaseGoldenSetVersion> listPublishedPlatformVersions(UUID courseId) {
     return jdbc.query(
         """
 select v.id, v.family_id, f.name, v.version_no,
@@ -136,6 +138,7 @@ select v.id, v.family_id, f.name, v.version_no,
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_id is null
   and f.deleted_at is null and v.deleted_at is null
+  and f.organization_id = (select o.organization_id from llm.course_organizations o where o.course_id = ?)
   and f.name not in ('DEMO · Golden Set institucional (no certifica)',
     'Golden set de prueba E2E del calibrador (sintético, 16/10)')
 order by f.name, v.version_no desc
@@ -146,7 +149,8 @@ order by f.name, v.version_no desc
                 rs.getObject(COL_FAMILY_ID, UUID.class),
                 rs.getString(COL_NAME),
                 rs.getInt(COL_VERSION_NO),
-                rs.getInt("case_count")));
+                rs.getInt("case_count")),
+        courseId);
   }
 
   /** Rechaza un nombre que otro golden set activo del curso ya usa, sin

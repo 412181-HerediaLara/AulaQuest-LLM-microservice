@@ -32,13 +32,13 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
   /** {@inheritDoc} */
   @Override
   public Optional<StartedRun> findByKey(UUID key) {
-    return runs.findPlatformByKey(key).map(InstitutionalCalibrationAdapter::started);
+    return runs.findPlatformByKey(organizations.organizationFilter(), key).map(InstitutionalCalibrationAdapter::started);
   }
 
   /** {@inheritDoc} */
   @Override
   public Optional<String> requestHash(UUID key) {
-    return runs.platformRequestHash(key);
+    return runs.platformRequestHash(organizations.organizationFilter(), key);
   }
 
   /** {@inheritDoc} */
@@ -60,7 +60,7 @@ public class InstitutionalCalibrationAdapter implements InstitutionalCalibration
   /** {@inheritDoc} */
   @Override
   public Optional<UUID> latestRunRubric() {
-    return runs.latestPlatformRunRubric();
+    return runs.latestPlatformRunRubric(organizations.organizationFilter());
   }
 
   /** {@inheritDoc} */
