@@ -51,6 +51,12 @@ public final class ReloadableSeverityClassifier extends SeverityClassifier {
     byOrganization.put(organizationId, checked(next));
   }
 
+  /** Desde la próxima consulta esa organización vuelve a la del application.yml.
+   * @param organizationId organización que ya no tiene una política activa */
+  public void evict(UUID organizationId) {
+    byOrganization.remove(organizationId);
+  }
+
   /** @return la política que rige para la organización de la llamada */
   private SeverityClassifier current() {
     return organization.get().map(byOrganization::get).orElse(fallback.get());

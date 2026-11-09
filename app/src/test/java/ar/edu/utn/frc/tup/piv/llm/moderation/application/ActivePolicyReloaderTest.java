@@ -90,6 +90,22 @@ class ActivePolicyReloaderTest {
   }
 
   @Test
+  void anOrganizationWithoutAnActivePolicyAnymoreFallsBackToTheYml() {
+    active.set(Map.of(ORG_A, version(1, 0.6), ORG_B, version(1, 0.6)));
+    reloader.refresh();
+
+    active.set(Map.of(ORG_B, version(1, 0.6)));
+
+    assertThat(reloader.refresh()).isTrue();
+    assertThat(severityFor(ORG_A)).isEqualTo(ModerationSeverity.MEDIA);
+    assertThat(severityFor(ORG_B)).isEqualTo(ModerationSeverity.ALTA);
+    assertThat(reloader.refresh()).isFalse();
+    active.set(Map.of(ORG_A, version(1, 0.6), ORG_B, version(1, 0.6)));
+    assertThat(reloader.refresh()).isTrue();
+    assertThat(severityFor(ORG_A)).isEqualTo(ModerationSeverity.ALTA);
+  }
+
+  @Test
   void aFailingDatabaseKeepsTheCurrentPolicy() {
     active.set(Map.of(ORG_A, version(1, 0.6)));
     reloader.refresh();

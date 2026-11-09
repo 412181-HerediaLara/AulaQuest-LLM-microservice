@@ -59,6 +59,12 @@ public final class ActivePolicyReloader {
         changed = true;
       }
     }
+    for (UUID gone : loaded.keySet().stream().filter(id -> !active.containsKey(id)).toList()) {
+      target.evict(gone);
+      loaded.remove(gone);
+      LOG.info("La organización {} ya no tiene política de moderación activa: rige la del application.yml", gone);
+      changed = true;
+    }
     return changed;
   }
 }
