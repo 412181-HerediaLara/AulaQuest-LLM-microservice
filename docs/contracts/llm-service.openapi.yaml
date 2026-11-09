@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.60.0
+  version: 4.62.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.62.0 (aditivo)
+
+    Las operaciones de mutación sobre un curso que exigen permiso de escritura responden la 403 con `CourseMutationForbidden`: el mismo Problem Details de siempre más `params.reason`, opcional, que solo viene cuando Cursos respondió la membresía y esta no habilita la mutación (`NO_COHORT_ROLE`, `COHORT_NOT_ACTIVE`, `NO_READ_PERMISSION`, `READ_ONLY_NO_WRITE`, `ROLE_NOT_AUTHORIZED`). Las rutas de skills propagan el mismo `params.reason` en su 403 `SKILL_FORBIDDEN`. Una membresía que Cursos no devuelve pasa de 500 a 403. `responses/Problem` no cambia. Sin migración.
 
     ## Cambios de la 4.60.0 (aditivo)
 

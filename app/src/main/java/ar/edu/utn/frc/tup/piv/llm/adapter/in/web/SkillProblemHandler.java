@@ -22,6 +22,7 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice(assignableTypes = VersionedSkillsController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class SkillProblemHandler {
+  /** Params del rechazo de Cursos que se exponen en la 403 de skills. */
   private static final List<String> EXPOSED_FORBIDDEN_PARAMS = List.of("reason", "courseId");
 
   /** Creates the RFC 7807 handler. */
@@ -142,8 +143,8 @@ public final class SkillProblemHandler {
     return detail;
   }
 
-  /** Propaga solo {@code reason} y {@code courseId} del rechazo de Cursos; cualquier otro param
-   * queda fuera de la respuesta hasta que se decida exponerlo.
+  /** Propaga solo {@code reason} y {@code courseId} del rechazo de Cursos;
+   * cualquier otro param queda fuera hasta que se decida exponerlo.
    * @param detail problema al que se agregan los params
    * @param cause falla codificada de origen */
   private static void withParams(ProblemDetail detail, CodedException cause) {
