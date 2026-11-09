@@ -183,8 +183,8 @@ en el
 
 Esta enmienda cambia el alcance de las decisiones 1 a 5: **ninguna credencial, modelo ni política
 es ya de toda la plataforma**. Las secciones anteriores conservan su texto como historia; donde
-dicen "global" hay que leer "de la organización". Detalle del modelo en el planning de
-aislamiento (M1 a M12).
+dicen "global" hay que leer "de la organización". Detalle del modelo (M1 a M12) en
+[arquitectura 22 — Aislamiento por organización](../../02-arquitectura-y-plataforma/22-aislamiento-por-organizacion.md).
 
 - **`GLOBAL` es de una organización.** Se conserva el nombre para no romper el contrato; la
   pantalla lo muestra como "de la organización". La administra el ADMIN de esa organización y
