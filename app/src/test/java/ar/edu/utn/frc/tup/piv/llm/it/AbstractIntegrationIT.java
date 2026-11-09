@@ -91,6 +91,8 @@ public abstract class AbstractIntegrationIT {
 
   private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding organizationBinding;
 
+  private final java.util.Set<String> tablesWithoutAutoOwnership = new java.util.HashSet<>();
+
   /**
    * Los ITs invocan casos de uso desde el hilo del test, donde en producción ya actuó el filtro o
    * el listener que fija la organización. Solo afecta a este hilo: un worker en otro hilo sigue
@@ -104,6 +106,25 @@ public abstract class AbstractIntegrationIT {
   @org.junit.jupiter.api.AfterEach
   void releaseDefaultOrganization() {
     organizationBinding.close();
+  }
+
+  /**
+   * Para los tests que necesitan un curso sin dueño: apaga, hasta el final del test, el registro
+   * automático de cursos de {@code registerCoursesOnFirstWrite} en esas tablas.
+   * @param tables tablas con curso donde el curso debe seguir sin dueño
+   */
+  protected void withoutAutoCourseOwnership(String... tables) {
+    for (String table : tables) {
+      jdbc.execute("alter table llm." + table + " disable trigger a_it_register_course");
+      tablesWithoutAutoOwnership.add(table);
+    }
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void restoreAutoCourseOwnership() {
+    tablesWithoutAutoOwnership.forEach(
+        table -> jdbc.execute("alter table llm." + table + " enable trigger a_it_register_course"));
+    tablesWithoutAutoOwnership.clear();
   }
 
   /**

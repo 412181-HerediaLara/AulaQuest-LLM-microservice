@@ -31,16 +31,12 @@ public interface ProviderSecretStorePort {
     return false;
   }
 
-  /**
+  /** Dónde vive la key de una credencial.
    * @param credentialId credencial dueña de los secretos
    * @param courseCohortId curso de la credencial, o {@code null}
-   * @param ownerUserId docente dueño ("Mis keys", HU 10110), o {@code null}
-   * @param organizationId organización dueña: define la ruta de una key nueva
-   *     (M10), o {@code null}
-   * @param current secreto que la credencial ya tiene en el Vault, o {@code
-   *     null}: al rotar se reescribe su misma ruta, sin dejar la key anterior
-   *     huérfana
-   */
+   * @param ownerUserId docente dueño ("Mis keys"), o {@code null}
+   * @param organizationId organización de una key nueva (M10), o {@code null}
+   * @param current secreto ya guardado, o {@code null}: al rotar se reusa su ruta */
   record SecretSlot(UUID credentialId, UUID courseCohortId, UUID ownerUserId, UUID organizationId,
       SecretHandle current) {
     /** Sin organización ni secreto previo.
