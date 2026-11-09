@@ -26,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.DimensionDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -39,6 +40,8 @@ import org.mockito.ArgumentCaptor;
 
 /** Lo que arma el admin: plantilla y golden set institucionales, perfil y corrida. */
 class InstitutionalAuthoringServiceTest {
+  private static final java.time.Clock CLOCK =
+      java.time.Clock.fixed(java.time.Instant.parse("2026-11-08T12:00:00Z"), java.time.ZoneOffset.UTC);
   private static final UUID KEY = UUID.randomUUID();
   private static final UUID RUBRIC = UUID.randomUUID();
   private static final UUID GOLDEN = UUID.randomUUID();
@@ -53,7 +56,7 @@ class InstitutionalAuthoringServiceTest {
   private final RubricConfirmationLookupPort keys = mock(RubricConfirmationLookupPort.class);
   private final AuthoringLockService locks = mock(AuthoringLockService.class);
   private final InstitutionalAuthoringService service =
-      new InstitutionalAuthoringService(rubrics, goldenSets, calibration, keys, locks);
+      new InstitutionalAuthoringService(rubrics, goldenSets, calibration, keys, locks, CLOCK);
 
   private RubricBundleConfirmationService.Confirmed confirmBundle(
       RubricBundleConfirmationService.Confirmation request, CallerIdentity actor) {
@@ -115,7 +118,7 @@ class InstitutionalAuthoringServiceTest {
     assertThat(content.getValue().name()).isEqualTo("Institucional");
     assertThat(content.getValue().dimensions()).extracting(d -> d.key()).isEqualTo(KEYS);
     assertThat(content.getValue().detailed()).isEqualTo(
-        new InstitutionalRubricPort.Detailed("EDITED", UserPromptBuilder.TEMPLATE_VERSION));
+        new InstitutionalRubricPort.Detailed("EDITED", null, CLOCK.instant()));
     var order = inOrder(keys, goldenSets, calibration);
     order.verify(keys).lockKey(PlatformAuthoringScope.ID, KEY);
     order.verify(goldenSets).createPreparedDraft("Institucional", RUBRIC, KEYS, ACTOR);
@@ -259,6 +262,63 @@ class InstitutionalAuthoringServiceTest {
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_CALIBRATION_TARGET_NOT_SELECTED));
     verify(rubrics, never()).createPublished(any(), any());
     verifyNoInteractions(goldenSets);
+  }
+
+  private static RubricBundleConfirmationService.Confirmation withPrompt(String origin, UUID base, String prompt) {
+    var request = bundleRequest(origin, base == null ? "Institucional" : null, base);
+    return new RubricBundleConfirmationService.Confirmation(request.courseId(), request.origin(), request.target(),
+        prompt, request.bundle(), request.idempotencyKey());
+  }
+
+  private static String templatePrompt() {
+    var bundle = RubricBundleConfirmationService.check(bundleRequest("MANUAL", "Institucional", null)).bundle();
+    var drafts = bundle.dimensions().stream()
+        .map(d -> new DimensionDraft(d.key(), d.name(), d.weight(), d.description())).toList();
+    return UserPromptBuilder.build(drafts, bundle.goldenCases().size());
+  }
+
+  private InstitutionalRubricPort.Content savedContent(boolean next) {
+    var content = ArgumentCaptor.forClass(InstitutionalRubricPort.Content.class);
+    if (next) {
+      verify(rubrics).createNextPublished(eq(BASE), content.capture(), any());
+    } else {
+      verify(rubrics).createPublished(content.capture(), any());
+    }
+    return content.getValue();
+  }
+
+  @Test
+  void aPromptLeftAsTheTemplateBuildsItIsGeneratedAndNamesTheTemplate() {
+    stubCalibration();
+    when(rubrics.createPublished(any(), any())).thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+
+    confirmBundle(withPrompt("MANUAL", null, templatePrompt()), ACTOR);
+
+    assertThat(savedContent(false).detailed()).isEqualTo(new InstitutionalRubricPort.Detailed("GENERATED",
+        UserPromptBuilder.TEMPLATE_VERSION, CLOCK.instant()));
+  }
+
+  @Test
+  void anEditedPromptOfAnAssistedFlowKeepsTheTemplateVersionItCameFrom() {
+    stubCalibration();
+    when(rubrics.createPublished(any(), any())).thenReturn(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 1));
+
+    confirmBundle(withPrompt("EXTERNAL_AI", null, "Texto editado por el admin."), ACTOR);
+
+    assertThat(savedContent(false).detailed()).isEqualTo(new InstitutionalRubricPort.Detailed("EDITED",
+        UserPromptBuilder.TEMPLATE_VERSION, CLOCK.instant()));
+  }
+
+  @Test
+  void theNextVersionCarriesItsOwnApprovedPrompt() {
+    stubCalibration();
+    when(rubrics.createNextPublished(eq(BASE), any(), any()))
+        .thenReturn(Optional.of(new InstitutionalRubricPort.Saved(RUBRIC, "Institucional", 2)));
+
+    confirmBundle(withPrompt("MANUAL", BASE, "Criterio de la versión siguiente."), ACTOR);
+
+    assertThat(savedContent(true).detailed())
+        .isEqualTo(new InstitutionalRubricPort.Detailed("EDITED", null, CLOCK.instant()));
   }
 
   @Test

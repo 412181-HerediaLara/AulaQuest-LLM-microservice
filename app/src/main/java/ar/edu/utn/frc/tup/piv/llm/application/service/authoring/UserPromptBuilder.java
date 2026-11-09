@@ -62,8 +62,13 @@ public final class UserPromptBuilder {
   /** @param prompt user prompt aceptado
    * @param dimensions dimensiones del pedido
    * @param caseCount casos pedidos
-   * @return si el texto quedó igual al que arma la plantilla */
+   * @return si el texto quedó igual al que arma la plantilla; {@code false}
+   *     si la plantilla no se puede armar con esos datos */
   public static boolean untouched(String prompt, List<DimensionDraft> dimensions, int caseCount) {
-    return build(dimensions, caseCount).equals(prompt);
+    try {
+      return build(dimensions, caseCount).equals(prompt);
+    } catch (IllegalArgumentException cannotBuild) {
+      return false;
+    }
   }
 }

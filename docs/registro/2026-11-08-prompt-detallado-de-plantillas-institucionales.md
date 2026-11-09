@@ -12,7 +12,9 @@ Además, la confirmación institucional guardaba el prompt aceptado solo en `use
 
 1. **Sin migración.** Las columnas `detailed_prompt*` de V172 viven en `rubric_version_v2` y no dependen del alcance de la familia.
 2. **Lectura.** Nuevo `GET /admin/rubric-templates/{rubricVersionId}/detailed-prompt`, con la respuesta `RubricDetailedPrompt` del curso. Permiso `llm.rubric-template.read` (ADMIN), como el resto de la lectura de plantillas. 404 si la versión no es de una plantilla institucional vigente (de otro alcance o dada de baja) o no tiene prompt aprobado.
-3. **Escritura.** La confirmación institucional guarda en el mismo `INSERT` el `user_prompt` aceptado como prompt detallado: origen `GENERATED` si es idéntico al que arma la plantilla, `EDITED` si no; aprobó el admin que confirma, a la hora del servidor. Se hace en el alta porque una versión publicada es inmutable. A mano y sin prompt no se guarda ninguno.
+3. **Escritura.** La confirmación institucional guarda en el mismo `INSERT` el `user_prompt` aceptado como prompt detallado: origen `GENERATED` si es idéntico al que arma la plantilla, `EDITED` si no; aprobó el admin que confirma, a la hora del reloj del servicio. Se hace en el alta porque una versión publicada es inmutable. A mano y sin prompt no se guarda ninguno.
+   - Si la plantilla no se puede armar con los datos del pedido (por ejemplo, un carácter de control en el nombre de una dimensión), el origen queda `EDITED` y la confirmación no falla.
+   - `generator_version` solo informa la plantilla si el origen es `GENERATED` o si el bundle vino de un flujo asistido; un prompt manual editado queda sin versión.
 4. Las plantillas ya publicadas siguen sin prompt aprobado y responden 404. No se hizo ningún relleno retroactivo: habría que inventar origen y aprobación.
 5. Mismo interruptor que la ruta del curso: `llm.evaluation.detailed-prompt.enabled`.
 6. No se agregó el `PUT` análogo: el front solo necesitaba la lectura.

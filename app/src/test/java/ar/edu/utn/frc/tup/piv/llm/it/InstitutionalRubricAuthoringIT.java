@@ -623,6 +623,11 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
     assertThat(read.path("origin").asText()).isEqualTo("EDITED");
     assertThat(read.path("approved_by_user_id").asText()).isEqualTo(TEACHER.toString());
     assertThat(read.path("approved_at").asText()).isNotBlank();
+    assertThat(read.path("generator_version").isMissingNode() || read.path("generator_version").isNull()).isTrue();
+
+    jdbc.update("update llm.rubric_families set deleted_at = now(), deleted_by_user_id = ? where id ="
+        + " (select family_id from llm.rubric_version_v2 where id = ?::uuid)", TEACHER, rubric);
+    mvc.perform(asHumanAdmin(get(TEMPLATES + "/" + rubric + "/detailed-prompt"))).andExpect(status().isNotFound());
   }
 
   @Test
