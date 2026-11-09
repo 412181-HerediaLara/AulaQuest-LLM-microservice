@@ -4,11 +4,11 @@ title: LLM Service HTTP contract
 description: Canonical OpenAPI contract for synchronous communication with llm-service, including the
   tutor contract for practice-service.
 when_to_use: 'Use when integrating practice-service, courses-service or backoffice-service with llm-service
-  over HTTP: tutor, Idempotency-Key, rubrics, Golden Sets, calibration or model assignment.'
+  over HTTP: the AI tutor, Idempotency-Key, unavailable state, rubrics, Golden Sets or calibration runs.'
 stack: shared
 type: contract
 owning_team: Evaluación LLM
-version: 11
+version: 9
 tags:
 - backoffice-service
 - calibration
@@ -25,33 +25,36 @@ tags:
 
 ## Rule
 
-Use the attached complete ZIP as the canonical integration package for llm-service HTTP and Kafka contracts. It includes the OpenAPI and AsyncAPI baselines, the source-of-truth reports and group guides for Topics 02, 05 and 12, and the accepted Tema 02 calibration-result addendum. For that addendum, its specific contract supersedes older proposed event names and payloads in the baseline.
+Use the attached OpenAPI document as the canonical HTTP contract for synchronous integrations with llm-service. Route every request through the API Gateway and follow its authentication, correlation, idempotency and Problem Details rules.
 
-For group-specific routes, headers, ownership and decisions, read the group's source-of-truth report first, then its guide and executable schemas. Accepted contracts that are not implemented are explicitly marked; do not treat them as live behavior.
+## Test bot first, real model later
 
-## Tema 02 calibration and cohort identity
+Today llm-service answers with a **test bot** (`fake`): there is no real AI model behind it, the tutor text is a template, but the shape of every request, response and error is the real one. Its purpose is to let practice-service test the **connection**: route, token, headers, errors and idempotency. Once practice-service has verified that, llm-service switches to the real model without a redeploy and without any change on the practice-service side.
 
-- In this integration, `courseId` and `courseCohortId` refer to the same UUID. The canonical cross-service name is `courseCohortId` (JSON: `course_cohort_id`); no ID conversion is needed.
-- Calibration is configured and started manually by the teacher. Toggling `ai_enabled` does not start a run. Courses owns the decision to enable AI; llm-service reports calibration state and result.
-- Courses reads the effective cohort status from `GET /api/llm/courses/{courseCohortId}/calibration-status`: `registered`, `calibration_state`, and `effective_calibration_id`. The current code's route placeholder is named `courseId`, but the value is the cohort UUID.
-- A specific run can be read from `GET /api/llm/courses/{courseCohortId}/calibrations/{calibrationRunId}`; current authorization is teacher-based, so Courses should use the status GET unless M2M access to run detail is separately enabled.
-- Run states are `QUEUED`, `RUNNING`, `PASSED`, `FAILED`, and `CANCELLED`. `PASSED` is a run result, not an activation; `ACTIVE` is a separate state. Courses applies its own `ai_enabled` policy.
+- **What stays the same.** Route, headers, scope, request and response fields, status codes and the error body.
+- **What changes.** The text of the tutor answers, the latency, and how often `state: unavailable` appears.
+- **What the bot does not validate.** The quality of the answers, the real latency and how often the model fails. The bot never returns `unavailable`: ask the llm-service team to force it.
 
-## Accepted Kafka result contract
+## Tutor (practice-service)
 
-- llm-service publishes `CALIBRATION_PASSED` and `CALIBRATION_FAILED` on `llm.events` when a manual run reaches a terminal state. No `PENDING` or `RUNNING` events are published.
-- The envelope uses the platform v8 wire format: `event_id`, `event_type`, `event_version: 1`, `timestamp`, `producer`, `payload`; all JSON keys are snake_case.
-- Payload: `course_cohort_id`, `calibration_run_id`, `state` (`PASSED`/`FAILED`), `rubric_version_id`, `golden_set_version_id`, `model_deployment_id`, `occurred_at`; `failure_code` is present only for FAILED, is a stable safe code, and never contains free text.
-- Kafka key: the `course_cohort_id` UUID. Retries preserve `event_id`; consumers deduplicate by `event_id`.
-- `traceparent` and `X-Request-Id` are required. The mirror-header spelling for event identity is still being coordinated under issue #150.
-- This result contract is accepted but not yet implemented/published. Do not treat it as a live event until implementation and the coordinated snake_case cutover are complete.
+`POST /api/llm/tutor/interactions`. The test bot and the real model share this exact contract: only the content of the answers changes, never their shape.
 
-## Authentication and identity headers
+- **Token.** `client_credentials` with `audience: llm-service` and scope `llm.tutor.interact`, as the platform identity `practical-challenge-service`. The Gateway adds the `X-*` identity headers: never send or trust them yourself.
+- **Student identity.** The student is the `learnerId` in the body. With a service token the Gateway sends only `X-Principal-Type`, `X-Service-Id` and `X-Service-Scopes`, never `X-Delegated-User`, and llm-service does not require it: the caller is already the trusted service with `llm.tutor.interact`.
+- **Headers.** `Authorization: Bearer <token>` and `Idempotency-Key` (a new UUID for every student message).
+- **Request.** Required: `attemptId`, `challengeId`, `courseCohortId`, `learnerId` (UUIDs), `message` (not blank), `riskLevel` (`low`, `medium`, `high`). Optional: `conversacionId` (groups turns; omit it on the first message and reuse the one returned) and `expectedSolution` (used in memory by the output guard only: never store, log or return it). Only the current message is sent; the service keeps the conversation history. Unknown fields are ignored.
+- **Response `200`.** `message`, `state` (`completed`, `blocked`, `unavailable`), `conversacionId`. Any model failure (timeout, invalid answer, provider down, budget exhausted) returns `200` with `state: unavailable` and a fixed notice. `blocked` is reserved and not produced today, but handle it.
+- **Output guard.** The answer is replaced by a Socratic redirection, with `state` still `completed`, when: in **any** `riskLevel`, including `low`, it literally contains `expectedSolution` (case-insensitive, whitespace-normalised); and, **only in `medium`/`high`**, it contains a code block longer than 8 lines, any backtick-quoted text, or a code-shaped line (starting with `if`, `for`, `while`, `return`, `public`, `class`, `import`... or ending in `;`, `{` or `}`). Without `expectedSolution`, `low` does not check the output and `medium`/`high` apply only the code-shape rules. An input jailbreak attempt returns a fixed message with `state: completed`, without calling the model.
+- **Errors** (`application/problem+json`, always with `requestId`). `400` missing `Idempotency-Key`, empty body or body that is not valid JSON; `401` wrong service or scope; `403` only when an `X-Delegated-User` reaches the service and is not a UUID or differs from `learnerId` (never through the Gateway); `409` same key while the first request is still running; `422` invalid body, or a key reused with a different body. Treat any other 4xx or 5xx as a failure.
+- **Idempotency.** Same key and same body return the same response without a new model call (`expectedSolution` is not part of the comparison). An `unavailable` response is stored under its key, so retry with a **new** key.
+- **Timeout.** The API Gateway cuts every call at 3 s and answers `503`, so a longer client timeout does not help: treat a `503` like `state: unavailable`. With the bot the answer is immediate; llm-service adjusts its side to answer within that limit before switching to the real model.
 
-Clients send `Authorization: Bearer <token>` and operation-specific headers such as `Idempotency-Key`. The API Gateway validates the token and injects identity headers: `X-Principal-Type` and either `X-User-Id` / `X-User-Roles` or `X-Service-Id` / `X-Service-Scopes`. Clients must not send these `X-*` identity headers. `X-Request-Id` and `traceparent` are platform correlation context; follow each group's report and operation declaration for requirements.
+The file also defines `/tutor/conversations` and `/tutor/conversations/{conversationId}/messages` (list and create conversations and messages) for the tutor UI; practice-service does not need them to integrate. Those operations still use the delegated user. Both operations on `/messages` answer `404` for a conversation that does not exist, and appending a message requires an `Idempotency-Key`.
 
-## Precedence and reading order
+## Institutional calibration (backoffice-service)
 
-For group-specific routes, headers, ownership and open decisions, read that group's `source-of-truth/informe.md` first, then its narrative contract. The OpenAPI and AsyncAPI define the published executable schemas and wire format; the calibration addendum defines the accepted target for Tema 02 calibration results pending implementation.
+`/api/llm/admin/institutional-calibration/**` is for the Back Office (Tema 12). It requires the trusted `backoffice-service` identity, the `llm.institutional-calibration.manage` scope and an `X-Delegated-User` carrying the UUID of the ADMIN who triggered the action. `POST .../runs` requires an `Idempotency-Key` (a new UUID per attempt; reuse with a different body is `409`); `GET .../runs/{runId}` answers `404` with `error: not_found` when the run does not exist; the list is `{ "items": [...] }`, newest first. Model assignments under `/api/llm/admin/model-assignments/**` use the `llm.model-assignment.manage` scope.
 
-The ZIP contains one group directory for each of Tema 02 Cursos, Tema 05 Desafíos Prácticos and Tema 12 Backoffice, plus common Gateway/Kafka guidance.
+## Reasoning
+
+Turning every model failure into `200 unavailable` gives the student something to see and keeps the idempotency key from being stuck in progress. The output guard keeps the tutor from handing over the solution: comparing `expectedSolution` in every risk level closes the leak for low-risk challenges, while the stricter code-shape rules stay reserved for medium and high. The tutor identifies the student by `learnerId` because the Gateway authenticates the calling service and never forwards a user for a service token; a delegated user, if present, must match. Other endpoints in the file serve courses-service and backoffice-service. The complete guide for the practice-service team is attached to [[building-the-practice-service-tutor-client-and-score-consumer]]; the events side is [[llm-service-kafka-contract]].
