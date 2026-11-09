@@ -33,7 +33,8 @@ class CalibrationModelControllerTest {
 
   @Test
   void listsTheCandidatesWithTheDefaultAfterCheckingTheTeacherOfTheCourse() {
-    var candidate = new CalibrationModelChoicesService.Model(UUID.randomUUID(), "groq", "Key 1", "llama", 2);
+    var candidate = new CalibrationModelChoicesService.Model(UUID.randomUUID(), "groq", "Key 1", "llama", 2,
+        CalibrationModelChoicesService.Source.COURSE_ASSIGNED);
     when(choices.choices(COURSE)).thenReturn(
         new CalibrationModelChoicesService.Choices(candidate.id(), List.of(candidate)));
 
@@ -47,6 +48,7 @@ class CalibrationModelControllerTest {
       assertThat(item.credentialName()).isEqualTo("Key 1");
       assertThat(item.modelId()).isEqualTo("llama");
       assertThat(item.candidateSlot()).isEqualTo(2);
+      assertThat(item.source()).isEqualTo(CalibrationModelChoicesService.Source.COURSE_ASSIGNED);
     });
   }
 

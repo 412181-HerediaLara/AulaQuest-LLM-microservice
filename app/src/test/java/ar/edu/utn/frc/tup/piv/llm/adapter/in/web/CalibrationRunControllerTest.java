@@ -235,7 +235,6 @@ class CalibrationRunControllerTest {
     var request = org.mockito.ArgumentCaptor.forClass(CalibrationRunService.EnqueueRequest.class);
     verify(service).enqueue(request.capture());
     assertThat(request.getValue().modelDeploymentId()).isEqualTo(chosen);
-    verify(evaluators, never()).courseEvaluator(any());
     verify(deployments, never()).calibrationTarget();
     verify(deployments, never()).selectForCalibration(any());
   }

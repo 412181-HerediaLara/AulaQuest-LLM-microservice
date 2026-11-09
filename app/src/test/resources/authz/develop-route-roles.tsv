@@ -214,6 +214,7 @@ InstitutionalCalibrationController.create	llm.calibration-admin.write	ADMIN
 InstitutionalCalibrationController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 InstitutionalCalibrationController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 InstitutionalCalibrationController.profile	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+InstitutionalCalibrationMetricsController.metrics	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ModelAssignmentController.candidates	llm.catalog.read	ADMIN
 ModelAssignmentController.deleteAgent	llm.catalog.write	ADMIN
 ModelAssignmentController.get	llm.catalog.read	ADMIN
@@ -324,6 +325,7 @@ RubricTemplateController.next	llm.rubric-template.write	ADMIN
 RubricTemplateController.publish	llm.rubric-template.write	ADMIN
 RubricTemplateController.retire	llm.rubric-template.write	ADMIN
 RubricTemplateController.update	llm.rubric-template.write	ADMIN
+RubricTemplateDetailedPromptController.get	llm.rubric-template.read	ADMIN
 ShadowRunController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ShadowRunController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ShadowRunController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

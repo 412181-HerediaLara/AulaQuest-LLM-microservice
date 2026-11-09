@@ -7,11 +7,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalCalibrationP
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RubricConfirmationLookupPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ApprovedDetailedPrompt;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -42,20 +45,24 @@ public class InstitutionalAuthoringService {
   private final RubricConfirmationLookupPort keys;
   /** Bloqueo de pedidos asistidos. */
   private final AuthoringLockService locks;
+  /** Reloj de la aprobación del prompt. */
+  private final Clock clock;
 
   /** @param rubricsParam plantillas institucionales
    * @param goldenSetsParam golden sets institucionales
    * @param calibrationParam perfil y corridas
    * @param keysParam bloqueo por clave
-   * @param locksParam bloqueo de pedidos asistidos */
+   * @param locksParam bloqueo de pedidos asistidos
+   * @param clockParam reloj del servicio */
   public InstitutionalAuthoringService(InstitutionalRubricPort rubricsParam, PlatformGoldenSetService goldenSetsParam,
       InstitutionalCalibrationPort calibrationParam, RubricConfirmationLookupPort keysParam,
-      AuthoringLockService locksParam) {
+      AuthoringLockService locksParam, Clock clockParam) {
     this.rubrics = rubricsParam;
     this.goldenSets = goldenSetsParam;
     this.calibration = calibrationParam;
     this.keys = keysParam;
     this.locks = locksParam;
+    this.clock = clockParam;
   }
 
   /** La misma clave devuelve lo ya creado; si no, crea todo de una vez.
@@ -79,8 +86,9 @@ public class InstitutionalAuthoringService {
     var checked = RubricBundleConfirmationService.check(request);
     calibration.requireCandidate(deploymentId);
     var bundle = checked.bundle();
+    var detailed = detailed(request.origin(), checked);
     var content = new InstitutionalRubricPort.Content(checked.name(), checked.prompt(),
-        BundleResources.pack(checked.name(), bundle).dimensions());
+        BundleResources.pack(checked.name(), bundle).dimensions(), detailed);
     var saved = save(request.target(), content, actor);
     var run = calibrate(new Prepared(saved.id(), bundle.keys(), goldenSetName(saved),
         withModel(bundleHash(request, checked), deploymentId)),
@@ -180,6 +188,18 @@ public class InstitutionalAuthoringService {
     if (calibration.requestHash(key).filter(s -> !s.equals(baseHash) && !s.equals(withRunModel)).isPresent()) {
       throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED, KEY_REUSED);
     }
+  }
+
+  // La plantilla solo se informa si el texto es el suyo o el flujo fue asistido.
+  private InstitutionalRubricPort.Detailed detailed(String requestOrigin, RubricBundleConfirmationService.Checked checked) {
+    if (checked.prompt() == null) {
+      return null;
+    }
+    String origin = BundlePromptApprover.origin(checked.prompt(), checked.bundle());
+    boolean assisted = !RubricAuthoringOrigin.MANUAL.name().equals(requestOrigin);
+    String generator = assisted || ApprovedDetailedPrompt.GENERATED.equals(origin)
+        ? UserPromptBuilder.TEMPLATE_VERSION : null;
+    return new InstitutionalRubricPort.Detailed(origin, generator, Instant.now(clock));
   }
 
   private static boolean isNewFamily(RubricBundleConfirmationService.Target target) {
