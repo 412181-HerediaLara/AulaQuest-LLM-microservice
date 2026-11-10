@@ -120,6 +120,15 @@ class FlywayUpgradePostgresTest {
 
   @Test
   void v221GivesTheInstitutionalContentToItsOrganizationAndLeavesTheCatalogShared() throws Exception {
+    institutionalUpgrade("221");
+  }
+
+  @Test
+  void institutionalContentUpgradeAlsoWorksThroughHead() throws Exception {
+    institutionalUpgrade(null);
+  }
+
+  private void institutionalUpgrade(String target) throws Exception {
     try (PostgreSQLContainer<?> postgres = pgvector()) {
       postgres.start();
       flyway(postgres, "220").migrate();
@@ -150,7 +159,7 @@ class FlywayUpgradePostgresTest {
           registered, templateVersion, UUID.randomUUID(), registered,
           UUID.randomUUID(), templateVersion, UUID.randomUUID(), UUID.randomUUID());
 
-      flyway(postgres, "221").migrate();
+      flyway(postgres, target).migrate();
 
       assertThat(organizationOf(jdbc, "rubric_families", "id", template)).isNull();
       assertThat(organizationOf(jdbc, "rubric_families", "id", ownRubric)).isEqualTo(EXISTING_DATA_ORGANIZATION);
