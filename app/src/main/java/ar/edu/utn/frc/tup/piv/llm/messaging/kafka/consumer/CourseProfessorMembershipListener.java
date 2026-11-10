@@ -1,6 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
@@ -45,7 +45,7 @@ public class CourseProfessorMembershipListener {
   private static final Logger LOG = LoggerFactory.getLogger(CourseProfessorMembershipListener.class);
 
   /** Activaciones de la key personal. */
-  private final PersonalKeyActivationPort activations;
+  private final PersonalKeyMembershipPort activations;
   /** Confirma la organización dueña del curso. */
   private final EventCourseOwnership ownership;
   /** Scope de organización del hilo del consumidor. */
@@ -60,7 +60,7 @@ public class CourseProfessorMembershipListener {
    * @param organizationScopeParam scope de organización del hilo
    * @param deadLettersParam destino de eventos inválidos
    * @param mapperParam parser del envelope */
-  public CourseProfessorMembershipListener(PersonalKeyActivationPort activationsParam,
+  public CourseProfessorMembershipListener(PersonalKeyMembershipPort activationsParam,
       EventCourseOwnership ownershipParam, OrganizationScopeContext organizationScopeParam,
       DeadLetterPublisher deadLettersParam, ObjectMapper mapperParam) {
     this.activations = activationsParam;

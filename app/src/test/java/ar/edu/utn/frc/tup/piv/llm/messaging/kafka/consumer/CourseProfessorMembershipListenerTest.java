@@ -10,7 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -23,7 +23,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class CourseProfessorMembershipListenerTest {
-  private final PersonalKeyActivationPort activations = mock(PersonalKeyActivationPort.class);
+  private final PersonalKeyMembershipPort activations = mock(PersonalKeyMembershipPort.class);
   private final EventCourseOwnership ownership = mock(EventCourseOwnership.class);
   private final DeadLetterPublisher dead = mock(DeadLetterPublisher.class);
   private final CourseProfessorMembershipListener listener = new CourseProfessorMembershipListener(

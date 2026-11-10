@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PersonalKeyActivationRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PersonalKeyMembershipRepository;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,7 @@ class PersonalKeyActivationMembershipTest {
   private static PostgreSQLContainer<?> postgres;
   private static JdbcTemplate jdbc;
   private PersonalKeyActivationRepository repository;
+  private PersonalKeyMembershipRepository membership;
   private UUID course;
 
   @BeforeAll
@@ -48,6 +50,7 @@ class PersonalKeyActivationMembershipTest {
   @BeforeEach
   void registerCourse() {
     repository = new PersonalKeyActivationRepository(jdbc);
+    membership = new PersonalKeyMembershipRepository(jdbc);
     course = UUID.randomUUID();
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", course, ORG);
   }
@@ -63,8 +66,8 @@ class PersonalKeyActivationMembershipTest {
     repository.put(other, course, PersonalKeyUse.AGENT, model(other));
     repository.put(teacher, otherCourse, PersonalKeyUse.GENERATOR, model(teacher));
 
-    assertThat(repository.deactivateByMembership(teacher, course, "PROFESSOR_UNASSIGNED")).isEqualTo(2);
-    assertThat(repository.deactivateByMembership(teacher, course, "PROFESSOR_UNASSIGNED"))
+    assertThat(membership.deactivateByMembership(teacher, course, "PROFESSOR_UNASSIGNED")).isEqualTo(2);
+    assertThat(membership.deactivateByMembership(teacher, course, "PROFESSOR_UNASSIGNED"))
         .as("el mismo evento dos veces no vuelve a registrar nada").isZero();
 
     assertThat(rows(course)).hasSize(3);
@@ -84,15 +87,15 @@ class PersonalKeyActivationMembershipTest {
   void listEnabledSkipsDeactivatedAndDeactivateEnabledIsIdempotent() {
     UUID teacher = UUID.randomUUID();
     repository.put(teacher, course, PersonalKeyUse.GENERATOR, model(teacher));
-    var enabled = repository.listEnabled().stream().filter(found -> found.course().equals(course)).toList();
+    var enabled = membership.listEnabled().stream().filter(found -> found.course().equals(course)).toList();
     assertThat(enabled).hasSize(1);
     assertThat(enabled.get(0).owner()).isEqualTo(teacher);
     assertThat(enabled.get(0).organization()).isEqualTo(ORG);
 
-    assertThat(repository.deactivateEnabled(enabled.get(0).id(), "MEMBERSHIP_LOST")).isTrue();
-    assertThat(repository.deactivateEnabled(enabled.get(0).id(), "MEMBERSHIP_LOST")).isFalse();
+    assertThat(membership.deactivateEnabled(enabled.get(0).id(), "MEMBERSHIP_LOST")).isTrue();
+    assertThat(membership.deactivateEnabled(enabled.get(0).id(), "MEMBERSHIP_LOST")).isFalse();
 
-    assertThat(repository.listEnabled()).noneMatch(found -> found.course().equals(course));
+    assertThat(membership.listEnabled()).noneMatch(found -> found.course().equals(course));
     assertThat(rows(course)).hasSize(1);
     assertThat(events(course)).containsExactly("ACTIVATED", "AUTO_DEACTIVATED");
   }
@@ -101,7 +104,7 @@ class PersonalKeyActivationMembershipTest {
   void deactivateEnabledSkipsARowAnotherTransactionHasLocked() throws Exception {
     UUID teacher = UUID.randomUUID();
     repository.put(teacher, course, PersonalKeyUse.GENERATOR, model(teacher));
-    UUID id = repository.listEnabled().stream().filter(found -> found.course().equals(course)).findFirst()
+    UUID id = membership.listEnabled().stream().filter(found -> found.course().equals(course)).findFirst()
         .orElseThrow().id();
     try (var other = java.sql.DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(),
         postgres.getPassword())) {
@@ -109,13 +112,13 @@ class PersonalKeyActivationMembershipTest {
       try (var lock = other.prepareStatement("select 1 from " + TABLE + " where id = ? for update")) {
         lock.setObject(1, id);
         lock.executeQuery();
-        assertThat(repository.deactivateEnabled(id, "MEMBERSHIP_LOST")).as("la toma otro: se saltea").isFalse();
+        assertThat(membership.deactivateEnabled(id, "MEMBERSHIP_LOST")).as("la toma otro: se saltea").isFalse();
       } finally {
         other.rollback();
       }
     }
     assertThat(enabledRows(course)).isEqualTo(1);
-    assertThat(repository.deactivateEnabled(id, "MEMBERSHIP_LOST")).isTrue();
+    assertThat(membership.deactivateEnabled(id, "MEMBERSHIP_LOST")).isTrue();
   }
 
   private static List<String> events(UUID course) {

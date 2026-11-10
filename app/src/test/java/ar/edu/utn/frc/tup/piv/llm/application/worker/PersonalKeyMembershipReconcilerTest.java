@@ -12,8 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort.Membership;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Enabled;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyMembershipPort.Enabled;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +22,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class PersonalKeyMembershipReconcilerTest {
-  private final PersonalKeyActivationPort activations = mock(PersonalKeyActivationPort.class);
+  private final PersonalKeyMembershipPort activations = mock(PersonalKeyMembershipPort.class);
   private final CourseMembershipPort membership = mock(CourseMembershipPort.class);
   private final PersonalKeyMembershipReconciler reconciler =
       new PersonalKeyMembershipReconciler(activations, membership, new OrganizationScopeContext());

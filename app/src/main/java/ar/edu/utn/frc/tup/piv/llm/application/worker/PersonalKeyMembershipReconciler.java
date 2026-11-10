@@ -4,8 +4,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Enabled;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyMembershipPort.Enabled;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -29,7 +29,7 @@ public class PersonalKeyMembershipReconciler {
   private static final Logger LOG = LoggerFactory.getLogger(PersonalKeyMembershipReconciler.class);
 
   /** Activaciones de la key personal. */
-  private final PersonalKeyActivationPort activations;
+  private final PersonalKeyMembershipPort activations;
   /** Membresía en Cursos. */
   private final CourseMembershipPort membership;
   /** Scope de organización del hilo. */
@@ -38,7 +38,7 @@ public class PersonalKeyMembershipReconciler {
   /** @param activationsParam activaciones de la key personal
    * @param membershipParam membresía en Cursos
    * @param organizationScopeParam scope de organización del hilo */
-  public PersonalKeyMembershipReconciler(PersonalKeyActivationPort activationsParam,
+  public PersonalKeyMembershipReconciler(PersonalKeyMembershipPort activationsParam,
       CourseMembershipPort membershipParam, OrganizationScopeContext organizationScopeParam) {
     this.activations = activationsParam;
     this.membership = membershipParam;
