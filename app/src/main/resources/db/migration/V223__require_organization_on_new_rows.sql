@@ -13,7 +13,8 @@
 -- queda como pregunta abierta).
 CREATE FUNCTION llm.require_organization_id() RETURNS trigger AS $$
 BEGIN
-  IF NEW.organization_id IS NULL THEN
+  IF NEW.organization_id IS NULL
+      AND (TG_OP = 'INSERT' OR NEW.organization_id IS DISTINCT FROM OLD.organization_id) THEN
     RAISE EXCEPTION 'organization_id es obligatorio en %.%', TG_TABLE_SCHEMA, TG_TABLE_NAME
       USING ERRCODE = 'check_violation';
   END IF;

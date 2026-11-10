@@ -71,6 +71,10 @@ class OrganizationRequiredSchemaIT extends AbstractIntegrationIT {
     try {
       assertThat(jdbc.update("update llm.course_agent_settings set course_cohort_id = course_cohort_id"
           + " where course_cohort_id = ?", course)).isEqualTo(1);
+      assertThat(jdbc.update("update llm.course_agent_settings set organization_id = organization_id"
+          + " where course_cohort_id = ?", course)).isEqualTo(1);
+      jdbc.update("update llm.course_agent_settings set organization_id = ? where course_cohort_id = ?",
+          UUID.randomUUID(), course);
       assertThatThrownBy(() -> jdbc.update("update llm.course_agent_settings set organization_id = null"
           + " where course_cohort_id = ?", course)).isInstanceOf(DataAccessException.class);
     } finally {
