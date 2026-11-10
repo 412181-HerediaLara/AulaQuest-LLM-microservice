@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -41,14 +42,14 @@ public class FixedModelEmbeddingService {
   private final String modelId;
 
   /**
-   * @param adapterParam adaptador de vectorización
+   * @param adapterParam adaptador local, sin despliegue ni credencial
    * @param executorParam decorador del AI Gateway
    * @param providerParam proveedor del modelo
    * @param modelIdParam modelo de embeddings
    */
   @Autowired
   public FixedModelEmbeddingService(
-      EmbeddingPort adapterParam,
+      @Qualifier("localOnnxEmbeddingPort") EmbeddingPort adapterParam,
       GatewayExecutor executorParam,
       @Value("${llm.help.embedding.provider}") String providerParam,
       @Value("${llm.provider.onnx-local.model-id}") String modelIdParam) {
