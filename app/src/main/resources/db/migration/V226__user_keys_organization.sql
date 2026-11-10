@@ -57,7 +57,7 @@ BEGIN
     )
     SELECT * FROM off
   LOOP
-    RAISE NOTICE 'V221: activación % del curso % (docente %) desactivada: la key % es de la organización %',
+    RAISE NOTICE 'V226: activación % del curso % (docente %) desactivada: la key % es de la organización %',
       moved.function, moved.course_cohort_id, moved.owner_user_id, moved.credential_id, moved.organization_id;
   END LOOP;
 END $$;

@@ -11,10 +11,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** M1 (V221) over a populated V220 database: each personal key gets the organization of its
+/** M1 (V226) over a populated V220 database: each personal key gets the organization of its
  * activations, a key activated in two organizations stays in the most recent one and the other
  * activation is switched off (the row stays), and a key without activations is left for the job. */
-class FlywayV221UserKeysOrganizationTest {
+class FlywayV226UserKeysOrganizationTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final UUID ORG_A = UUID.fromString("a0000000-0000-4000-8000-00000000000a");
   private static final UUID ORG_B = UUID.fromString("b0000000-0000-4000-8000-00000000000b");
