@@ -164,13 +164,12 @@ class TeacherNoticeOutboxAdapterTest {
     activations.put(teacher, course, PersonalKeyUse.TUTOR, model(teacher));
     activations.put(other, secondCourse, PersonalKeyUse.TUTOR, model(other));
     activations.delete(secondCourse, PersonalKeyUse.TUTOR, other);
-    UUID change = UUID.randomUUID();
 
     assertThat(notices.modeChangeScheduled(org, ModelFunction.TUTOR, FunctionMode.OFF,
         Instant.parse("2026-11-17T15:00:00Z"), admin)).isEqualTo(3);
     assertThat(notices.modeChangeScheduled(org, ModelFunction.TUTOR, FunctionMode.OFF,
         Instant.parse("2026-11-17T15:00:00Z"), admin)).as("mismo cambio: no se repite").isZero();
-    assertThat(notices.modeChanged(org, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, teacher, change))
+    assertThat(notices.modeChanged(org, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, teacher, 3))
         .as("el ADMIN que también es dueño recibe uno solo").isEqualTo(2);
 
     assertThat(payloads("AI_FUNCTION_MODE_CHANGE_SCHEDULED")).extracting(p -> p.get("recipient_user_id"))
@@ -191,7 +190,7 @@ class TeacherNoticeOutboxAdapterTest {
     activations.put(gone, secondCourse, PersonalKeyUse.TUTOR, model(gone));
     activations.delete(secondCourse, PersonalKeyUse.TUTOR, gone);
 
-    assertThat(notices.returnedToOrganization(org, ModelFunction.TUTOR, UUID.randomUUID())).isEqualTo(1);
+    assertThat(notices.returnedToOrganization(org, ModelFunction.TUTOR, 4)).isEqualTo(1);
 
     assertThat(only("AI_FUNCTION_RETURNED_TO_ORGANIZATION")).containsEntry("recipient_user_id", teacher.toString())
         .containsEntry("function_name", "tutor");
@@ -219,7 +218,7 @@ class TeacherNoticeOutboxAdapterTest {
   void withoutAnActivationThereIsNobodyToNotify() {
     assertThat(notices.fallbackUsed(new FallbackSpendPort.Key(org, course, ModelFunction.TUTOR, "2026-11"))).isZero();
     assertThat(notices.gradingMovedToManual(org, course, ModelFunction.TUTOR, 1, "x")).isZero();
-    assertThat(notices.returnedToOrganization(org, ModelFunction.TUTOR, UUID.randomUUID())).isZero();
+    assertThat(notices.returnedToOrganization(org, ModelFunction.TUTOR, 4)).isZero();
     assertThat(count(null)).isZero();
   }
 
@@ -284,6 +283,39 @@ class TeacherNoticeOutboxAdapterTest {
     assertThat(payloads("AI_TEACHER_KEY_AUTO_DEACTIVATED")).allSatisfy(p -> assertThat(p)
         .containsEntry("recipient_user_id", teacher.toString())
         .containsEntry("reason_label", "se quitó el modelo de la key"));
+  }
+
+  // L11: el listener de membresía y el reconciliador cierran por el mismo repositorio.
+  @Test
+  void aMembershipLossNotifiesTheOwnerWithTheReasonOfTheCause() {
+    var membership = new PersonalKeyMembershipRepository(jdbc);
+    membership.setNotices(notices);
+    UUID readOnly = UUID.randomUUID();
+    UUID secondCourse = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", secondCourse, org);
+    activations.put(teacher, course, PersonalKeyUse.TUTOR, model(teacher));
+    activations.put(readOnly, secondCourse, PersonalKeyUse.TUTOR, model(readOnly));
+
+    assertThat(membership.deactivateByMembership(teacher, course, "PROFESSOR_UNASSIGNED")).isEqualTo(1);
+    assertThat(membership.deactivateByMembership(teacher, course, "PROFESSOR_UNASSIGNED")).as("idempotente").isZero();
+    assertThat(membership.deactivateByMembership(readOnly, secondCourse, "PROFESSOR_READ_ONLY")).isEqualTo(1);
+
+    assertThat(payloads("AI_TEACHER_KEY_AUTO_DEACTIVATED")).extracting(p -> p.get("recipient_user_id") + "/"
+        + p.get("reason_label")).containsExactlyInAnyOrder(teacher + "/dejaste el curso",
+            readOnly + "/cambió tu rol en el curso");
+  }
+
+  @Test
+  void theNightlyReconcilerPathNotifiesToo() {
+    var membership = new PersonalKeyMembershipRepository(jdbc);
+    membership.setNotices(notices);
+    activations.put(teacher, course, PersonalKeyUse.TUTOR, model(teacher));
+    UUID id = membership.listEnabled().stream().filter(e -> e.owner().equals(teacher)).findFirst().orElseThrow().id();
+
+    assertThat(membership.deactivateEnabled(id, "MEMBERSHIP_LOST")).isTrue();
+
+    assertThat(only("AI_TEACHER_KEY_AUTO_DEACTIVATED")).containsEntry("recipient_user_id", teacher.toString())
+        .containsEntry("function_name", "tutor").containsEntry("reason_label", "dejaste el curso");
   }
 
   private void assertLeftOnlyInAppTopic() {

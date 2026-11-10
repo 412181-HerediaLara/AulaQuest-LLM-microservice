@@ -413,6 +413,21 @@ class FunctionPolicyAdminServiceTest {
       return store(organizationId, function, existing.mode(), existing, null, expectedVersion + 1);
     }
 
+    // L5: el worker de activación toma y aplica lo vencido; el admin no lo usa.
+    @Override
+    public Optional<FunctionAvailabilityPolicy> lockNextDue(Instant now) {
+      return rows.values().stream().filter(p -> p.pending() != null && p.pending().isDue(now)).findFirst();
+    }
+
+    @Override
+    public FunctionAvailabilityPolicy applyPending(UUID organizationId, ModelFunction function,
+        int expectedVersion) {
+      var existing = rows.get(function);
+      expect(existing != null && existing.version() == expectedVersion && existing.pending() != null, function,
+          expectedVersion);
+      return store(organizationId, function, existing.pending().mode(), existing, null, expectedVersion + 1);
+    }
+
     private FunctionAvailabilityPolicy store(UUID org, ModelFunction function, FunctionMode mode,
         FunctionAvailabilityPolicy source, PendingModeChange pending, int version) {
       var stored = new FunctionAvailabilityPolicy(org, function, mode, source.fallbackToOrganization(),

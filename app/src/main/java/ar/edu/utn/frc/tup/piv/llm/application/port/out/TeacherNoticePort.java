@@ -84,19 +84,19 @@ public interface TeacherNoticePort {
    * @param function función cuyo modo cambió
    * @param newMode modo nuevo
    * @param requestedBy ADMIN que lo pidió, o {@code null}
-   * @param changeId identificador del cambio
+   * @param policyVersion versión de la política resultante
    * @return avisos nuevos escritos */
   int modeChanged(UUID organizationId, ModelFunction function,
-      FunctionMode newMode, UUID requestedBy, UUID changeId);
+      FunctionMode newMode, UUID requestedBy, int policyVersion);
 
   /** §6.9: la función volvió a ORGANIZATION; va a los dueños de keys
    * habilitadas de esa función, que siguen con prioridad.
    * @param organizationId organización de la política
    * @param function función que volvió
-   * @param changeId identificador del cambio
+   * @param policyVersion versión de la política resultante
    * @return avisos nuevos escritos */
   int returnedToOrganization(UUID organizationId, ModelFunction function,
-      UUID changeId);
+      int policyVersion);
 
   // §6.10: correcciones que pasan a manual por vencer la retención; al dueño
   // de la activación o, si no hay, al de la última desactivada.

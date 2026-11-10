@@ -5,6 +5,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyImpactPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
@@ -21,6 +23,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -53,6 +56,10 @@ public class FunctionPolicyAdminService {
   private final FunctionPolicyImpactPort impacts;
   /** Reloj, para fijar la fecha efectiva y el pedido. */
   private final Clock clock;
+  /** Avisos in-app del cambio, o {@code null}. */
+  private TeacherNoticePort notices;
+  /** Despierta lo retenido al volver a ORGANIZATION, o {@code null}. */
+  private AiHoldWakeup wakeup;
 
   /**
    * @param policiesParam políticas guardadas
@@ -66,6 +73,18 @@ public class FunctionPolicyAdminService {
     this.historyLog = historyParam;
     this.impacts = impactsParam;
     this.clock = clockParam;
+  }
+
+  /** @param noticesParam avisos in-app del cambio de modo */
+  @Autowired(required = false)
+  void setNotices(TeacherNoticePort noticesParam) {
+    this.notices = noticesParam;
+  }
+
+  /** @param wakeupParam despertador de lo retenido por la política */
+  @Autowired(required = false)
+  void setWakeup(AiHoldWakeup wakeupParam) {
+    this.wakeup = wakeupParam;
   }
 
   /** Política de una función, con si es el default sin guardar.
@@ -246,6 +265,10 @@ public class FunctionPolicyAdminService {
             replaced.effectiveAt(), actor, supersededReason(change.reason())));
       }
       historyLog.append(entry(saved, PolicyHistoryAction.CHANGED, current.mode(), mode, now, actor, change.reason()));
+      announceApplied(saved, mode, actor);
+      if (mode == FunctionMode.ORGANIZATION || change.fallbackToOrganization() && !current.fallbackToOrganization()) {
+        wakeHeld();
+      }
       return new PolicyView(saved, false);
     }
     if (replaced != null) {
@@ -256,7 +279,33 @@ public class FunctionPolicyAdminService {
         new PendingModeChange(mode, effective, actor, now), saved.version());
     historyLog.append(entry(scheduled, PolicyHistoryAction.SCHEDULED, current.mode(), mode, effective, actor,
         change.reason()));
+    if (notices != null && mode != null) {
+      notices.modeChangeScheduled(organizationId, current.function(), mode, effective, actor);
+    }
+    if (change.fallbackToOrganization() && !current.fallbackToOrganization()) {
+      wakeHeld();
+    }
     return new PolicyView(scheduled, false);
+  }
+
+  // Rige ya: vuelta a ORGANIZATION avisa a los dueños de keys; otro modo, a
+  // los dueños de la función y al ADMIN. AGENT no tiene modo propio.
+  private void announceApplied(FunctionAvailabilityPolicy saved, FunctionMode mode, UUID actor) {
+    if (notices == null || mode == null) {
+      return;
+    }
+    if (mode == FunctionMode.ORGANIZATION) {
+      notices.returnedToOrganization(saved.organizationId(), saved.function(), saved.version());
+    } else {
+      notices.modeChanged(saved.organizationId(), saved.function(), mode, actor, saved.version());
+    }
+  }
+
+  // Después de confirmar: el despertador tiene que ver la política ya guardada.
+  private void wakeHeld() {
+    if (wakeup != null) {
+      AfterCommit.run(wakeup::review);
+    }
   }
 
   private static FunctionAvailabilityPolicy target(FunctionAvailabilityPolicy current, Change change, UUID actor,

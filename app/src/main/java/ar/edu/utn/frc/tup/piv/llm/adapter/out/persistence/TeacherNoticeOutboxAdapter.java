@@ -185,9 +185,9 @@ public class TeacherNoticeOutboxAdapter implements TeacherNoticePort {
   @Override
   @Transactional
   public int modeChanged(UUID organizationId, ModelFunction function, FunctionMode newMode, UUID requestedBy,
-      UUID changeId) {
+      int policyVersion) {
     String function0 = wire(function);
-    return modeNotice(MODE_CHANGED, organizationId, function0, requestedBy, changeId,
+    return modeNotice(MODE_CHANGED, organizationId, function0, requestedBy, "v" + policyVersion,
         recipient -> TeacherNoticePayload.to(recipient.toString()).function(functionName(function0))
             .mode(modeLabel(newMode), null));
   }
@@ -195,10 +195,10 @@ public class TeacherNoticeOutboxAdapter implements TeacherNoticePort {
   /** {@inheritDoc} */
   @Override
   @Transactional
-  public int returnedToOrganization(UUID organizationId, ModelFunction function, UUID changeId) {
+  public int returnedToOrganization(UUID organizationId, ModelFunction function, int policyVersion) {
     String function0 = wire(function);
     return forEach(recipients.ofFunction(organizationId, function0, true), holder -> write(
-        RETURNED_TO_ORGANIZATION, organizationId, holder.owner(), key(changeId, holder.course(), function0),
+        RETURNED_TO_ORGANIZATION, organizationId, holder.owner(), key(policyVersion, holder.course(), function0),
         TeacherNoticePayload.to(holder.owner().toString()).function(functionName(function0))));
   }
 

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -9,7 +10,13 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingModeChange;
+import java.util.UUID;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
 import java.time.Clock;
 import java.time.Instant;
@@ -43,5 +50,46 @@ class FunctionPolicyActivationWorkerTest {
     worker.applyDue();
 
     verify(history, never()).append(any(FunctionPolicyHistoryEntry.class));
+  }
+
+  // Adenda §6.8: al aplicarse el cambio vencido avisa a los dueños y al ADMIN que lo pidió.
+  @Test
+  void anAppliedChangeNotifiesTheOwnersAndTheAdminThatRequestedIt() {
+    var notices = mock(TeacherNoticePort.class);
+    worker.setNotices(notices);
+    UUID org = UUID.randomUUID();
+    UUID admin = UUID.randomUUID();
+    Instant due = Instant.parse("2026-11-09T00:00:00Z");
+    var base = FunctionAvailabilityPolicy.defaultFor(org, ModelFunction.TUTOR);
+    var pending = new PendingModeChange(FunctionMode.OFF, due, admin, due.minusSeconds(60));
+    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, base.mode(), false, null, null,
+        base.aiHoldHours(), pending, 1, admin, due);
+    var applied = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF, false, null, null,
+        base.aiHoldHours(), null, 2, admin, due);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(policies.lockNextDue(any())).thenReturn(Optional.of(policy)).thenReturn(Optional.empty());
+    when(policies.applyPending(org, ModelFunction.TUTOR, 1)).thenReturn(applied);
+
+    worker.applyDue();
+
+    verify(notices).modeChanged(org, ModelFunction.TUTOR, FunctionMode.OFF, admin, 2);
+    verify(notices, never()).returnedToOrganization(any(), any(), anyInt());
+  }
+
+  @Test
+  void withoutNoticesTheChangeIsStillApplied() {
+    UUID org = UUID.randomUUID();
+    UUID admin = UUID.randomUUID();
+    Instant due = Instant.parse("2026-11-09T00:00:00Z");
+    var base = FunctionAvailabilityPolicy.defaultFor(org, ModelFunction.TUTOR);
+    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, base.mode(), false, null, null,
+        base.aiHoldHours(), new PendingModeChange(FunctionMode.OFF, due, admin, due), 1, admin, due);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(policies.lockNextDue(any())).thenReturn(Optional.of(policy)).thenReturn(Optional.empty());
+    when(policies.applyPending(org, ModelFunction.TUTOR, 1)).thenReturn(policy);
+
+    worker.applyDue();
+
+    verify(history).append(any(FunctionPolicyHistoryEntry.class));
   }
 }

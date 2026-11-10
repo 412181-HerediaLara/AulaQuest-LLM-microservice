@@ -2,12 +2,16 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.AfterCommit;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PolicyHistoryAction;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +45,10 @@ public class FunctionPolicyActivationWorker {
   private final Clock clock;
   /** Tope de políticas por ciclo. */
   private final int batchSize;
+  /** Avisos in-app del cambio aplicado, o {@code null}. */
+  private TeacherNoticePort notices;
+  /** Despierta lo retenido al volver a ORGANIZATION, o {@code null}. */
+  private AiHoldWakeup wakeup;
 
   /**
    * @param policiesParam políticas con cambio vencido
@@ -74,6 +82,18 @@ public class FunctionPolicyActivationWorker {
     this.clock = clockParam;
   }
 
+  /** @param noticesParam avisos in-app del cambio de modo */
+  @Autowired(required = false)
+  void setNotices(TeacherNoticePort noticesParam) {
+    this.notices = noticesParam;
+  }
+
+  /** @param wakeupParam despertador de lo retenido por la política */
+  @Autowired(required = false)
+  void setWakeup(AiHoldWakeup wakeupParam) {
+    this.wakeup = wakeupParam;
+  }
+
   /** Aplica las políticas vencidas, de a una por transacción. Una que falla
    * queda pendiente para el próximo ciclo y corta este, para no repetirla. */
   @Scheduled(
@@ -87,6 +107,21 @@ public class FunctionPolicyActivationWorker {
       }
     } catch (RuntimeException failure) {
       LOG.warn("Activación de políticas pospuesta [motivo={}]", failure.getClass().getSimpleName());
+    }
+  }
+
+  // Aplicado el cambio: a ORGANIZATION avisa a los dueños de keys y despierta
+  // lo retenido; a otro modo, a los dueños de la función y al ADMIN que lo pidió.
+  private void announce(FunctionAvailabilityPolicy applied, FunctionMode mode, UUID requestedBy) {
+    if (mode == FunctionMode.ORGANIZATION) {
+      if (notices != null) {
+        notices.returnedToOrganization(applied.organizationId(), applied.function(), applied.version());
+      }
+      if (wakeup != null) {
+        AfterCommit.run(wakeup::review);
+      }
+    } else if (notices != null) {
+      notices.modeChanged(applied.organizationId(), applied.function(), mode, requestedBy, applied.version());
     }
   }
 
@@ -108,6 +143,7 @@ public class FunctionPolicyActivationWorker {
       LOG.info("Política de función aplicada [organization={}, function={}, previousMode={}, newMode={},"
           + " effectiveAt={}, requestedBy={}, version={}]", policy.organizationId(), policy.function(),
           policy.mode(), pending.mode(), pending.effectiveAt(), pending.requestedBy(), applied.version());
+      announce(applied, pending.mode(), pending.requestedBy());
     }
     return true;
   }
