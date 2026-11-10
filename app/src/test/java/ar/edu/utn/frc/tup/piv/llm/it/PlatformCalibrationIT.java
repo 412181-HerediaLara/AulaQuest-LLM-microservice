@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -267,7 +268,7 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     var seed = new ar.edu.utn.frc.tup.piv.llm.configuration.InstitutionalCalibrationDemoSeed(
         new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.InstitutionalGoldenSetSeedRepository(
             jdbc),
-        runs, new com.fasterxml.jackson.databind.ObjectMapper());
+        runs, new com.fasterxml.jackson.databind.ObjectMapper(), TestOrganization.ID);
     seed.run(null);
     seed.run(null);
 
@@ -276,8 +277,8 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
         UUID.class);
     assertThat(jdbc.queryForObject("select count(*) from llm.golden_set_cases where golden_set_version_id=?",
         Integer.class, version)).isEqualTo(5);
-    runs.profile(version, UUID.fromString("10000000-0000-0000-0000-000000000002"), TEACHER);
-    assertThat(runs.profile().orElseThrow().goldenSetVersionId()).isEqualTo(version);
+    runs.profile(TestOrganization.ID, version, UUID.fromString("10000000-0000-0000-0000-000000000002"), TEACHER);
+    assertThat(runs.profile(TestOrganization.ID).orElseThrow().goldenSetVersionId()).isEqualTo(version);
   }
 
   @Test
@@ -321,8 +322,8 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     UUID version = UUID.randomUUID();
     jdbc.update(
         """
-        insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id)
-        values (?, 'PLATFORM', null, 'Golden set institucional de prueba', ?)""",
+        insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id, organization_id)
+        values (?, 'PLATFORM', null, 'Golden set institucional de prueba', ?, 'a0000000-0000-4000-8000-000000000001')""",
         family,
         TEACHER);
     jdbc.update(

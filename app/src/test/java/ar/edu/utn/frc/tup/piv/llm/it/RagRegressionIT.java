@@ -98,7 +98,7 @@ class RagRegressionIT extends AbstractIntegrationIT {
     // Mismos valores que deja RagSupportLabDefaultsSeed y restauran los demás ITs del RAG.
     jdbc.update(
         "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 1,"
-            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where organization_id = 'a0000000-0000-4000-8000-000000000001'");
     reset(models);
     // El contexto se comparte entre ITs: el modo conversacional vuelve a su valor por defecto.
     agent.setConversational(true);
@@ -124,7 +124,7 @@ class RagRegressionIT extends AbstractIntegrationIT {
   private void supportPolicy(double minScore) {
     jdbc.update(
         "update llm.rag_support_settings set min_score = ?, top_k = 8, min_chunks = 1,"
-            + " exclude_suspect_chunks = false where id = 1",
+            + " exclude_suspect_chunks = false where organization_id = 'a0000000-0000-4000-8000-000000000001'",
         minScore);
   }
 

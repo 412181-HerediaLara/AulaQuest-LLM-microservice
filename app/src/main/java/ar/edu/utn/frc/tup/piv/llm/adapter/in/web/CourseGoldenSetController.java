@@ -134,7 +134,7 @@ public class CourseGoldenSetController {
     var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     return new BaseVersionPage(
-        service.listBaseVersions().stream().map(BaseVersionResponse::from).toList());
+        service.listBaseVersions(courseId).stream().map(BaseVersionResponse::from).toList());
   }
 
   /** Lista las versiones del golden set del curso.

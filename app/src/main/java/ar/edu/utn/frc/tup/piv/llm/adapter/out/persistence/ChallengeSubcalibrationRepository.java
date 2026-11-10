@@ -13,9 +13,15 @@ public class ChallengeSubcalibrationRepository implements ChallengeSubcalibratio
   /** Acceso al esquema propio del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam base de datos del servicio */
-  public ChallengeSubcalibrationRepository(JdbcTemplate jdbcParam) {
+  /** Organización del pedido: el objetivo de calibración es el de ella. */
+  private final ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizations;
+
+  /** @param jdbcParam base de datos del servicio
+   * @param organizationsParam organización del pedido */
+  public ChallengeSubcalibrationRepository(JdbcTemplate jdbcParam,
+      ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** {@inheritDoc} */
@@ -32,8 +38,9 @@ public class ChallengeSubcalibrationRepository implements ChallengeSubcalibratio
   @Override
   public Optional<UUID> calibrationTarget() {
     return jdbc.query(
-            "select id from llm.model_deployments where calibration_target and candidate_archived_at is null",
-            (rs, row) -> rs.getObject(1, UUID.class))
+            "select id from llm.model_deployments where calibration_target and candidate_archived_at is null"
+                + " and organization_id = ?",
+            (rs, row) -> rs.getObject(1, UUID.class), organizations.organizationFilter())
         .stream().findFirst();
   }
 

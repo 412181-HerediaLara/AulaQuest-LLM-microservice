@@ -51,7 +51,7 @@ class CalibrationMetricsServiceTest {
   @Test
   void anInstitutionalRunShowsThePlatformLimitWithoutAskingForACourse() {
     var limits = mock(Par14Thresholds.class);
-    when(limits.forPlatformRun()).thenReturn(new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds(
+    when(limits.forInstitutionalRun()).thenReturn(new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds(
         BigDecimal.valueOf(5), 9));
     when(port.isPlatformRun(run)).thenReturn(true);
     when(port.findDimensionsByRun(run)).thenReturn(List.of(error()));

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusAuditEntry;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCategoryCount;
@@ -58,19 +59,25 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
   /** Lectura y escritura del contexto y de la auditoría. */
   private final ObjectMapper mapper;
 
+  /** Organización del pedido. */
+  private final OrganizationScopeContext organizations;
+
   /** @param jdbcParam acceso a la base
-   * @param mapperParam lector y escritor de JSON */
+   * @param mapperParam lector y escritor de JSON
+   * @param organizationsParam organización del pedido */
   public ModerationCorpusJdbcRepository(JdbcTemplate jdbcParam,
-      ObjectMapper mapperParam) {
+      ObjectMapper mapperParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.organizations = organizationsParam;
   }
 
   /** Toma el candado de escritura. No pensado para extensión.
    * @return la versión que producirá el cambio */
   @Override
   public int lockForWrite() {
-    jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", LOCK_KEY);
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))",
+        LOCK_KEY + ":" + organizations.organizationForWrite());
     return currentVersion() + 1;
   }
 
@@ -79,8 +86,9 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
   @Override
   public int currentVersion() {
     Integer version = jdbc.queryForObject(
-        "select coalesce(max(corpus_version), 1) from llm.moderation_corpus_audit",
-        Integer.class);
+        "select coalesce(max(corpus_version), 1) from llm.moderation_corpus_audit"
+            + " where organization_id = ?",
+        Integer.class, organizations.organizationFilter());
     return version == null ? 1 : version;
   }
 
@@ -91,8 +99,9 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
    * @return la página pedida */
   @Override
   public CorpusPage list(CorpusFilter filter, int page, int size) {
-    StringBuilder where = new StringBuilder(WHERE_CAPACITY).append(" where true");
+    StringBuilder where = new StringBuilder(WHERE_CAPACITY).append(" where organization_id = ?");
     List<Object> args = new ArrayList<>();
+    args.add(organizations.organizationFilter());
     if (filter.dataset() != null) {
       where.append(" and dataset = ?");
       args.add(filter.dataset().name());
@@ -122,16 +131,16 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
    * @return el caso, si existe */
   @Override
   public Optional<CorpusCase> find(UUID id) {
-    return jdbc.query(SELECT_CASES + " where id = ?",
-        (rs, row) -> toCase(rs), id).stream().findFirst();
+    return jdbc.query(SELECT_CASES + " where id = ? and organization_id = ?",
+        (rs, row) -> toCase(rs), id, organizations.organizationFilter()).stream().findFirst();
   }
 
   /** Todos los casos del golden set. No pensado para extensión.
    * @return los casos del golden set */
   @Override
   public List<CorpusCase> golden() {
-    return jdbc.query(SELECT_CASES + " where dataset = 'GOLDEN'"
-        + " order by case_ref", (rs, row) -> toCase(rs));
+    return jdbc.query(SELECT_CASES + " where organization_id = ? and dataset = 'GOLDEN'"
+        + " order by case_ref", (rs, row) -> toCase(rs), organizations.organizationFilter());
   }
 
   /** Cuenta los casos de una categoría. No pensado para extensión.
@@ -142,8 +151,8 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
   public long countByCategory(CorpusDataset dataset, String category) {
     Long count = jdbc.queryForObject(
         "select count(*) from llm.moderation_corpus_cases"
-            + " where dataset = ? and category = ?",
-        Long.class, dataset.name(), category);
+            + " where organization_id = ? and dataset = ? and category = ?",
+        Long.class, organizations.organizationFilter(), dataset.name(), category);
     return count == null ? 0 : count;
   }
 
@@ -154,8 +163,8 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
     Integer next = jdbc.queryForObject(
         "select coalesce(max(substring(case_ref from 3)::int), 0) + 1"
             + " from llm.moderation_corpus_cases"
-            + " where dataset = 'CALIBRATION' and case_ref ~ '^c-[0-9]+$'",
-        Integer.class);
+            + " where organization_id = ? and dataset = 'CALIBRATION' and case_ref ~ '^c-[0-9]+$'",
+        Integer.class, organizations.organizationFilter());
     return String.format("c-%03d", next == null ? 1 : next);
   }
 
@@ -166,8 +175,8 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
     Integer next = jdbc.queryForObject(
         "select coalesce(max(substring(case_ref from 3)::int), 0) + 1"
             + " from llm.moderation_corpus_cases"
-            + " where dataset = 'GOLDEN' and case_ref ~ '^g-[0-9]+$'",
-        Integer.class);
+            + " where organization_id = ? and dataset = 'GOLDEN' and case_ref ~ '^g-[0-9]+$'",
+        Integer.class, organizations.organizationFilter());
     return String.format("g-%03d", next == null ? 1 : next);
   }
 
@@ -178,12 +187,12 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
   public CorpusCase insert(CorpusCase corpusCase) {
     CorpusCase.Label label = corpusCase.label();
     UUID id = jdbc.queryForObject("""
-        insert into llm.moderation_corpus_cases (case_ref, dataset, candidate,
+        insert into llm.moderation_corpus_cases (organization_id, case_ref, dataset, candidate,
           candidate_normalized, context, category, expected_severity,
           expected_block, doubtful, notes, second_annotation)
-        values (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
+        values (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
         returning id
-        """, UUID.class, corpusCase.caseRef(), corpusCase.dataset().name(),
+        """, UUID.class, organizations.organizationForWrite(), corpusCase.caseRef(), corpusCase.dataset().name(),
         corpusCase.candidate(), CorpusOverlap.normalize(corpusCase.candidate()),
         contextNode(corpusCase.context()).toString(), label.category(),
         label.severity().name(), label.block(), label.doubtful(),
@@ -202,12 +211,12 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
           candidate_normalized = ?, context = ?::jsonb, category = ?,
           expected_severity = ?, expected_block = ?, doubtful = ?, notes = ?,
           updated_at = now()
-        where id = ?
+        where id = ? and organization_id = ?
         """, corpusCase.candidate(),
         CorpusOverlap.normalize(corpusCase.candidate()),
         contextNode(corpusCase.context()).toString(), label.category(),
         label.severity().name(), label.block(), label.doubtful(),
-        label.notes(), corpusCase.id());
+        label.notes(), corpusCase.id(), organizations.organizationFilter());
     return find(corpusCase.id()).orElseThrow();
   }
 
@@ -215,7 +224,8 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
    * @param id caso a borrar */
   @Override
   public void delete(UUID id) {
-    jdbc.update("delete from llm.moderation_corpus_cases where id = ?", id);
+    jdbc.update("delete from llm.moderation_corpus_cases where id = ? and organization_id = ?", id,
+        organizations.organizationFilter());
   }
 
   /** Deja un cambio en la auditoría. No pensado para extensión.
@@ -224,10 +234,10 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
   public void audit(CorpusAuditEntry entry) {
     CorpusCase subject = entry.after() != null ? entry.after() : entry.before();
     jdbc.update("""
-        insert into llm.moderation_corpus_audit (corpus_version, action,
+        insert into llm.moderation_corpus_audit (organization_id, corpus_version, action,
           case_id, case_ref, dataset, actor, reason, before_data, after_data)
-        values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
-        """, entry.version(), entry.action(), subject.id(), subject.caseRef(),
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb)
+        """, organizations.organizationForWrite(), entry.version(), entry.action(), subject.id(), subject.caseRef(),
         subject.dataset().name(), entry.actor(), entry.reason(),
         snapshot(entry.before()), snapshot(entry.after()));
   }
@@ -237,9 +247,9 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
    * @return sus casos, en orden de referencia */
   @Override
   public List<CorpusCase> all(CorpusDataset dataset) {
-    return jdbc.query(SELECT_CASES + " where dataset = ?"
+    return jdbc.query(SELECT_CASES + " where organization_id = ? and dataset = ?"
         + " order by length(case_ref), case_ref",
-        (rs, row) -> toCase(rs), dataset.name());
+        (rs, row) -> toCase(rs), organizations.organizationFilter(), dataset.name());
   }
 
   /** Casos que contienen el texto. No pensado para extensión.
@@ -252,14 +262,14 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
         select id, case_ref, dataset, category,
           left(candidate, %d) as snippet
         from llm.moderation_corpus_cases
-        where candidate_normalized ilike ?
+        where organization_id = ? and candidate_normalized ilike ?
         order by dataset, case_ref limit ?
         """.formatted(SNIPPET_LENGTH),
         (rs, row) -> new CorpusSuggestion(rs.getObject("id", UUID.class),
             rs.getString("case_ref"),
             CorpusDataset.valueOf(rs.getString("dataset")),
             rs.getString(COL_CATEGORY), rs.getString("snippet")),
-        "%" + normalizedQuery + "%", limit);
+        organizations.organizationFilter(), "%" + normalizedQuery + "%", limit);
   }
 
   /** Casos de cada categoría en cada set. No pensado para extensión.
@@ -270,9 +280,9 @@ public class ModerationCorpusJdbcRepository implements ModerationCorpusPort {
         select category,
           count(*) filter (where dataset = 'CALIBRATION') as calibration,
           count(*) filter (where dataset = 'GOLDEN') as golden
-        from llm.moderation_corpus_cases group by category order by category
+        from llm.moderation_corpus_cases where organization_id = ? group by category order by category
         """, (rs, row) -> new CorpusCategoryCount(rs.getString(COL_CATEGORY),
-        rs.getLong("calibration"), rs.getLong("golden")));
+        rs.getLong("calibration"), rs.getLong("golden")), organizations.organizationFilter());
   }
 
   private CorpusCase toCase(ResultSet rs) throws SQLException {

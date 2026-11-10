@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -26,7 +27,7 @@ class InstitutionalCalibrationAdapterTest {
 
   private final CalibrationRunRepository runs = mock(CalibrationRunRepository.class);
   private final ProviderCredentialRepository deployments = mock(ProviderCredentialRepository.class);
-  private final InstitutionalCalibrationAdapter adapter = new InstitutionalCalibrationAdapter(runs, deployments);
+  private final InstitutionalCalibrationAdapter adapter = new InstitutionalCalibrationAdapter(runs, deployments, TestOrganization.scope());
 
   private static ProviderCredentialRepository.Deployment deployment(UUID id) {
     var deployment = mock(ProviderCredentialRepository.Deployment.class);

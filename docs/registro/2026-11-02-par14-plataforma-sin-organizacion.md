@@ -1,5 +1,9 @@
 # La lectura de PAR-14 de plataforma usa el endpoint que no exige organización
 
+> **Reemplazado el 2026-11-09** por el [PR 3 del aislamiento por organización](2026-11-09-aislamiento-organizacion-pr3.md):
+> ya no hay lectura de plataforma. Se eliminó `PlatformThresholds` y la corrida institucional lee
+> el PAR-14 efectivo de la organización que la encoló. Este registro queda como historia.
+
 Fecha: 2026-11-02. Épica «#345 / G03 — Evaluador». Responsable: Lucas Quevedo Jaime.
 Rama: `fix/par14-plataforma-sin-organizacion` (desde `develop`).
 

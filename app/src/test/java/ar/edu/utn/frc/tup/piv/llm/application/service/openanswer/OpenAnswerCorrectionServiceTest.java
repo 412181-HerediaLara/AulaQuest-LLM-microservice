@@ -682,7 +682,7 @@ class OpenAnswerCorrectionServiceTest {
     assertThat(stored.getValue().toString()).doesNotContain("Pedía dos ejemplos.");
   }
 
-  // El fingerprint normaliza como el validador (contrato 4.66.0): en blanco es no mandarla, los
+  // El fingerprint normaliza como el validador (contrato 4.67.0): en blanco es no mandarla, los
   // espacios de los bordes no cuentan y con la IA apagada se ignora. Así un reintento con la misma
   // clave y el mismo pedido no da LLM_IDEMPOTENCY_KEY_REUSED.
   @Test

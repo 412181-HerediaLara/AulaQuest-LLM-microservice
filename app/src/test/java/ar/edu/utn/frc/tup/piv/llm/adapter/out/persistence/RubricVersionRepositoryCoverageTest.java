@@ -42,7 +42,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void retiringACoursePackAlsoRetiresTheCasesPreparedOnlyForIt() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID();
     UUID version = UUID.randomUUID();
     UUID actor = UUID.randomUUID();
@@ -68,7 +68,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void aCoursePackInUseIsNotRetiredAndItsCasesStay() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
 
     assertThat(repository.retireCoursePack(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()))
@@ -80,10 +80,11 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void retiringATemplateIsBlockedByTheInstitutionalProfile() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID version = UUID.randomUUID();
     UUID actor = UUID.randomUUID();
-    when(jdbc.update(contains("llm.institutional_calibration_profiles"), eq(actor), eq(version)))
+    when(jdbc.update(contains("llm.institutional_calibration_profiles"), eq(actor),
+        eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq(version)))
         .thenReturn(1);
 
     assertThat(repository.retireTemplate(version, actor)).isTrue();
@@ -93,7 +94,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void dimensionsOfDraftListsDimensionDefinitions() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("rubric_dimension_v2 d"),
             any(RowMapper.class),
@@ -117,7 +118,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void publishDraftReportsTheOutcome() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     assertThat(repository.publishDraft(UUID.randomUUID(), UUID.randomUUID())).isTrue();
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
@@ -127,7 +128,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void listMapsVersionsWithTheirDimensions() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID id = UUID.randomUUID();
     UUID family = UUID.randomUUID();
     UUID origin = UUID.randomUUID();
@@ -160,8 +161,8 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void listTemplatesMapsPlatformVersions() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
-    when(jdbc.query(contains("f.scope = 'PLATFORM' and f.course_id is null"), any(RowMapper.class)))
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
+    when(jdbc.query(contains("f.scope = 'PLATFORM' and f.course_id is null"), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenAnswer(
             rowsOf(
                 r -> {
@@ -184,12 +185,12 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void findTemplateReturnsTheVersionWhenPresent() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID id = UUID.randomUUID();
     when(jdbc.query(
             contains("f.scope = 'PLATFORM' and f.course_id is null and v.id = ?"),
             any(RowMapper.class),
-            any(UUID.class)))
+            any(UUID.class), any(UUID.class)))
         .thenAnswer(
             rowsOf(
                 r -> {
@@ -212,11 +213,11 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void findTemplateReturnsEmptyWhenMissing() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("f.scope = 'PLATFORM' and f.course_id is null and v.id = ?"),
             any(RowMapper.class),
-            any(UUID.class)))
+            any(UUID.class), any(UUID.class)))
         .thenReturn(List.of());
 
     assertThat(repository.findTemplate(UUID.randomUUID())).isEmpty();
@@ -225,7 +226,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createTemplateDraftInsertsFamilyVersionAndDimensions() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     stubDimensions(jdbc);
     RubricInput input = new RubricInput("Plantilla inicial", List.of(dimensionInput()));
@@ -241,7 +242,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void advanceTemplateRevisionReportsTheOutcome() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     assertThat(repository.advanceTemplateRevision(UUID.randomUUID(), 2)).isTrue();
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
@@ -251,7 +252,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void publishTemplateDraftReportsTheOutcome() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     assertThat(repository.publishTemplateDraft(UUID.randomUUID())).isTrue();
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
@@ -261,11 +262,11 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createNextTemplateDraftReturnsEmptyWhenSourceNotPublished() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("f.scope = 'PLATFORM' and f.course_id is null and v.id = ?"),
             any(RowMapper.class),
-            any(UUID.class)))
+            any(UUID.class), any(UUID.class)))
         .thenAnswer(
             rowsOf(
                 r -> {
@@ -284,12 +285,14 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createNextTemplateDraftCreatesTheNextVersion() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID family = UUID.randomUUID();
+    when(jdbc.queryForObject(contains("select organization_id from llm.rubric_families"), eq(UUID.class), any()))
+        .thenReturn(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     when(jdbc.query(
             contains("f.scope = 'PLATFORM' and f.course_id is null and v.id = ?"),
             any(RowMapper.class),
-            any(UUID.class)))
+            any(UUID.class), any(UUID.class)))
         .thenAnswer(
             rowsOf(
                 r -> {
@@ -314,7 +317,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void findReturnsTheCourseVersionWhenPresent() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID id = UUID.randomUUID();
     when(jdbc.query(
             contains("f.course_id = ? and f.scope = 'COURSE' and v.id = ?"),
@@ -344,7 +347,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void findReturnsEmptyWhenMissing() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("f.course_id = ? and f.scope = 'COURSE' and v.id = ?"),
             any(RowMapper.class),
@@ -358,11 +361,11 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createDraftFromPublishedTemplateReturnsEmptyWhenTemplateMissing() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("v.state = 'PUBLISHED' and f.scope = 'PLATFORM'"),
             any(RowMapper.class),
-            any(UUID.class)))
+            any(UUID.class), any(UUID.class)))
         .thenReturn(List.of());
 
     assertThat(
@@ -374,12 +377,12 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createDraftFromPublishedTemplateCreatesACourseDraft() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID template = UUID.randomUUID();
     when(jdbc.query(
             contains("v.state = 'PUBLISHED' and f.scope = 'PLATFORM'"),
             any(RowMapper.class),
-            any(UUID.class)))
+            any(UUID.class), any(UUID.class)))
         .thenAnswer(rowsOf(r -> when(r.getObject("id", UUID.class)).thenReturn(template)));
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     stubDimensions(jdbc);
@@ -397,7 +400,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createNextDraftReturnsEmptyWhenNoPublishedReservation() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("set next_version = f.next_version + 1"),
             any(RowMapper.class),
@@ -412,7 +415,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createNextDraftCreatesTheNextCourseDraft() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID family = UUID.randomUUID();
     when(jdbc.query(
             contains("set next_version = f.next_version + 1"),
@@ -454,7 +457,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void advanceRevisionReportsTheOutcome() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     assertThat(repository.advanceRevision(UUID.randomUUID(), UUID.randomUUID(), 3)).isTrue();
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
@@ -464,7 +467,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void updateVersionNameRenamesTheDraft() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     repository.updateVersionName(UUID.randomUUID(), UUID.randomUUID(), "Nuevo nombre");
 
@@ -474,7 +477,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void updateTemplateVersionNameRenamesTheTemplateDraft() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     repository.updateTemplateVersionName(UUID.randomUUID(), "Nuevo nombre");
 
@@ -484,7 +487,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void replaceDimensionsDeletesAndInsertsEachDimension() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
 
     repository.replaceDimensions(UUID.randomUUID(), List.of());
@@ -497,7 +500,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void listFailsOnCorruptedStoredAnchors() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("order by v.name, v.version_no desc"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(
@@ -553,7 +556,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void listByChallengeListsChallengeOverlayVersions() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID();
     when(jdbc.query(
             contains("f.scope = 'CHALLENGE'"),
@@ -581,7 +584,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void listOverlaysByCourseListsCourseWideChallengeVersions() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID();
     when(jdbc.query(contains("f.scope = 'CHALLENGE'"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(
@@ -607,7 +610,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void findChallengeReturnsTheVersionWhenPresent() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), challenge = UUID.randomUUID(), id = UUID.randomUUID();
     when(jdbc.query(
             contains("f.scope = 'CHALLENGE' and v.id = ?"),
@@ -636,7 +639,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void challengeCustomDimensionsMapsOverlayDimensions() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("from llm.rubric_custom_dimensions"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(
@@ -659,7 +662,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void baselineVersionIdOfReturnsTheBaseline() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID baseline = UUID.randomUUID();
     when(jdbc.query(contains("select baseline_version_id"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(
@@ -671,7 +674,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createDraftForChallengeInsertsFamilyVersionAndReturnsTheOverlay() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     when(jdbc.query(
             contains("from llm.rubric_version_v2 v where v.id = ?"),
@@ -703,7 +706,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void advanceChallengeRevisionReportsTheOutcome() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     assertThat(
             repository.advanceChallengeRevision(
@@ -719,7 +722,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void updateChallengeVersionNameRenamesTheOverlay() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     repository.updateChallengeVersionName(
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Nuevo");
@@ -730,7 +733,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void updateChallengePromptUpdatesTheUserPrompt() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     repository.updateChallengePrompt(
         UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), "Instrucciones");
@@ -741,7 +744,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void replaceChallengeCustomDimensionsDeletesAndInsertsEachDimension() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
 
     repository.replaceChallengeCustomDimensions(UUID.randomUUID(), List.of());
@@ -755,7 +758,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void publishChallengeDraftReportsTheOutcome() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     assertThat(
             repository.publishChallengeDraft(
@@ -771,7 +774,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createNextChallengeDraftReturnsEmptyWhenPublishedNotPresent() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("f.scope = 'CHALLENGE' and v.id = ?"),
             any(RowMapper.class),
@@ -789,7 +792,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createNextChallengeDraftReturnsEmptyWhenPublishedNotPublished() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(
             contains("f.scope = 'CHALLENGE' and v.id = ?"),
             any(RowMapper.class),
@@ -817,7 +820,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void createNextChallengeDraftCreatesTheNextOverlayVersion() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID family = UUID.randomUUID();
     when(jdbc.query(
             contains("f.scope = 'CHALLENGE' and v.id = ?"),
@@ -873,7 +876,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void rubricKindOfReturnsTheKindAndDefaultsToInstitutional() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(contains("select rubric_kind"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(rowsOf(r -> when(r.getString("rubric_kind")).thenReturn("MODULAR_CUSTOM")));
     assertThat(repository.rubricKindOf(UUID.randomUUID())).isEqualTo("MODULAR_CUSTOM");
@@ -886,7 +889,7 @@ class RubricVersionRepositoryCoverageTest {
   @Test
   void userPromptOfReturnsThePromptAndDefaultsToEmpty() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.query(contains("select user_prompt"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(rowsOf(r -> when(r.getString("user_prompt")).thenReturn("Guía")));
     assertThat(repository.userPromptOf(UUID.randomUUID())).isEqualTo("Guía");

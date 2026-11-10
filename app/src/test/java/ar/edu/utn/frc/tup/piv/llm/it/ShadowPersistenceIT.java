@@ -88,7 +88,7 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
     UUID version = UUID.randomUUID();
     jdbc.update(
         "insert into llm.rubric_families (id, scope, course_id, name, next_version,"
-            + " created_by_user_id) values (?, 'COURSE', ?, ?, 2, ?)",
+            + " created_by_user_id, organization_id) values (?, 'COURSE', ?, ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         family,
         course,
         "R " + family,
@@ -109,6 +109,7 @@ class ShadowPersistenceIT extends AbstractIntegrationIT {
   }
 
   private UUID courseGolden(UUID course, int cases) throws Exception {
+    ownCourse(course);
     var draft = golden.createDraft(course, "G " + UUID.randomUUID(), TEACHER);
     for (int i = 0; i < cases; i++) {
       golden

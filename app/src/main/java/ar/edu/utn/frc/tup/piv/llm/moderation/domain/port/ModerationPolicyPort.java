@@ -2,12 +2,19 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.domain.port;
 
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyActivation;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRecord;
+import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyVersion;
 import java.util.List;
 import java.util.Optional;
 
 /** Persistencia de las versiones de política y de sus activaciones
  * (MOD-H10a). Lo guardado no se modifica ni se borra. */
 public interface ModerationPolicyPort extends ActivePolicyPort {
+
+  /**
+   * @return la versión activa de la organización del pedido, o vacío si
+   *     nunca activó una
+   */
+  Optional<PolicyVersion> active();
 
   /** Toma el candado de escritura: dos admins a la vez no se pisan.
    * @return el número de la próxima versión */

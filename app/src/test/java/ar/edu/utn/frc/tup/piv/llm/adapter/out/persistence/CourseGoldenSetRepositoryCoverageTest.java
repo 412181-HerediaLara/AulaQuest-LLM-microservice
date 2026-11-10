@@ -53,7 +53,7 @@ class CourseGoldenSetRepositoryCoverageTest {
     when(jdbc.query(
             contains("v.state = 'PUBLISHED' and f.scope = 'PLATFORM'"),
             any(RowMapper.class),
-            any(UUID.class)))
+            any(UUID.class), any(UUID.class)))
         .thenAnswer(
             rowsOf(
                 r -> {
@@ -80,7 +80,7 @@ class CourseGoldenSetRepositoryCoverageTest {
     when(jdbc.query(
             contains("v.state = 'PUBLISHED' and f.scope = 'PLATFORM'"),
             any(RowMapper.class),
-            any(UUID.class)))
+            any(UUID.class), any(UUID.class)))
         .thenReturn(List.of());
 
     Optional<CourseGoldenSetVersion> result =

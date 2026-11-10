@@ -214,8 +214,12 @@ modo que la persona (que tiene un único rol) posee exactamente uno.
 - **Embeddings de manuales y de la pregunta.** El manual es global y no depende de la configuración de IA de
   ninguna organización: tanto la indexación como la pregunta del chat vectorizan siempre con el mismo modelo
   local del servidor (`multilingual-e5-base` en proceso, ONNX local, ADR-023; sin proveedor externo, key ni
-  costo), a través del AI Gateway (`FixedModelEmbeddingService`). Proveedor y modelo salen de configuración
-  (`llm.help.embedding.provider`, `llm.provider.onnx-local.model-id`); no hay organización ni UUID configurado.
+  costo), a través del AI Gateway (`FixedModelEmbeddingService`). El modelo sale de configuración
+  (`llm.provider.onnx-local.model-id`); no hay organización ni UUID configurado. El puerto es
+  `LocalOnnxEmbeddingAdapter`, que invoca al adaptador `onnx-local` sin leer `model_deployments` ni usar
+  credencial: no depende de ninguna fila de la base. Si ONNX no está habilitado (`LLM_ONNX_LOCAL_ENABLED`),
+  la vectorización falla con `ModelUnavailableException` y el chat responde sin recuperar manuales.
+  `llm.help.embedding.provider=fake` solo rige en `dev`/`test` (vectores determinísticos, sin ONNX).
 - **Reaper.** Un solo hilo indexa. El reaper no falla un manual que espera su turno mientras otra indexación
   avanzó dentro del plazo; solo falla las indexaciones cuando ninguna avanza.
 - **Tope de indexación.** Un PDF de más de 1000 páginas o un manual de más bloques que `llm.help.manuals.max-segments` (5000 por defecto)

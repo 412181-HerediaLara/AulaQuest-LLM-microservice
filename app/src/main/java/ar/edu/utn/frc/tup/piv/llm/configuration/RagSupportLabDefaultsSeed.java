@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagSupportSettingsRepository;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -26,14 +28,22 @@ public class RagSupportLabDefaultsSeed implements ApplicationRunner {
   /** Configuración de respaldo del RAG. */
   private final RagSupportSettingsRepository settings;
 
-  /** @param settingsParam configuración de respaldo del RAG */
-  public RagSupportLabDefaultsSeed(RagSupportSettingsRepository settingsParam) {
+  /** Organización de lo sembrado: {@code DEV_ORGANIZATION_ID}, sin default. */
+  private final UUID organizationId;
+
+  /**
+   * @param settingsParam configuración de respaldo del RAG
+   * @param organizationIdParam organización de lo sembrado
+   */
+  public RagSupportLabDefaultsSeed(RagSupportSettingsRepository settingsParam,
+      @Value("${DEV_ORGANIZATION_ID}") UUID organizationIdParam) {
     this.settings = settingsParam;
+    this.organizationId = organizationIdParam;
   }
 
   /** @param args argumentos de arranque (no se usan) */
   @Override
   public void run(ApplicationArguments args) {
-    settings.lowerThresholdIfNeverEdited(LAB_MIN_SCORE, LAB_MIN_CHUNKS);
+    settings.lowerThresholdIfNeverEdited(organizationId, LAB_MIN_SCORE, LAB_MIN_CHUNKS);
   }
 }

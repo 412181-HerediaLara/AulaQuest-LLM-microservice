@@ -100,6 +100,16 @@ class AdministrativeOrganizationIsolationIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void foreignDraftAnswersLikeMissingDraft() throws Exception {
+    for (UUID id : java.util.List.of(draftB, UUID.randomUUID())) {
+      mvc.perform(GatewayHeaders.humanAs(GatewayHeaders.ADMIN, "ADMIN")
+              .apply(get("/api/llm/admin/calibration-drafts/" + id).param("reason", "audit"))
+              .header("X-Organization-Id", organizationA).header("X-Request-Id", "organization-regression"))
+          .andExpect(status().isNotFound());
+    }
+  }
+
+  @Test
   void administrativeAggregatesExcludeForeignCallsBeforeSumming() {
     try (var ignored = scope.bindOrganization(organizationA)) {
       assertThat(consumption.totals(period()).calls()).isEqualTo(2);

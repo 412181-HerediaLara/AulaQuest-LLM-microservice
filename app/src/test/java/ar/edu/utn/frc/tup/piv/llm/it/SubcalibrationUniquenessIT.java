@@ -118,11 +118,11 @@ class SubcalibrationUniquenessIT extends AbstractIntegrationIT {
     goldenFamily = UUID.randomUUID();
     adapter = UUID.randomUUID();
     deployment = UUID.randomUUID();
-    jdbc.update("insert into llm.rubric_families(id,scope,course_id,name,next_version,created_by_user_id) values(?,'COURSE',?,?,2,?)",
+    jdbc.update("insert into llm.rubric_families(id,scope,course_id,name,next_version,created_by_user_id, organization_id) values(?,'COURSE',?,?,2,?, 'a0000000-0000-4000-8000-000000000001')",
         rubricFamily, course, "sub-rubric-" + rubricFamily, TEACHER);
     jdbc.update("insert into llm.rubric_version_v2(id,family_id,version_no,state,created_by_user_id,name) values(?,?,1,'DRAFT',?,'Sub rubric')",
         rubric, rubricFamily, TEACHER);
-    jdbc.update("insert into llm.golden_set_families(id,scope,course_id,name,next_version,created_by_user_id) values(?,'COURSE',?,?,2,?)",
+    jdbc.update("insert into llm.golden_set_families(id,scope,course_id,name,next_version,created_by_user_id, organization_id) values(?,'COURSE',?,?,2,?, 'a0000000-0000-4000-8000-000000000001')",
         goldenFamily, course, "sub-golden-" + goldenFamily, TEACHER);
     jdbc.update("insert into llm.golden_set_versions(id,family_id,version_no,state,created_by_user_id) values(?,?,1,'DRAFT',?)",
         golden, goldenFamily, TEACHER);

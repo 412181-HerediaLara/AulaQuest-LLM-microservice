@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PlatformGoldenSetPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetView;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
@@ -22,7 +23,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
   /** Versión y familia vigentes de alcance plataforma. */
   private static final String PLATFORM_FAMILY =
       " f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null"
-          + " and v.deleted_at is null";
+          + " and v.deleted_at is null and f.organization_id = ?";
   /** Cabecera que comparten las lecturas de versión. */
   private static final String VERSION_HEADER =
       "select v.id, v.family_id, v.version_no, v.state::text as state, v.based_on_version_id,"
@@ -49,12 +50,17 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
   private final JdbcTemplate jdbc;
   /** Lectores de casos y de JSON compartidos con el golden set de curso. */
   private final CourseGoldenSetRepository shared;
+  /** Organización del admin, dueña de lo que arma. */
+  private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio
-   * @param sharedParam repositorio de curso, por sus lectores de casos */
-  public PlatformGoldenSetRepository(JdbcTemplate jdbcParam, CourseGoldenSetRepository sharedParam) {
+   * @param sharedParam repositorio de curso, por sus lectores de casos
+   * @param organizationsParam organización del admin */
+  public PlatformGoldenSetRepository(JdbcTemplate jdbcParam, CourseGoldenSetRepository sharedParam,
+      OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.shared = sharedParam;
+    this.organizations = organizationsParam;
   }
 
   /** @return las versiones institucionales con sus casos, por nombre y versión */
@@ -62,7 +68,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
   public List<CourseGoldenSetView> list() {
     return jdbc.query(
         VERSION_HEADER + PLATFORM_FAMILY + " order by f.name, v.version_no desc",
-        (rs, row) -> view(rs));
+        (rs, row) -> view(rs), organizations.organizationFilter());
   }
 
   /** @param name nombre de la familia
@@ -78,8 +84,9 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
     jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", NAME_LOCK_KEY);
     Boolean taken = jdbc.queryForObject(
         "select exists(select 1 from llm.golden_set_families f where f.scope = 'PLATFORM'"
-            + " and f.course_id is null and f.deleted_at is null and lower(f.name) = lower(?))",
-        Boolean.class, name);
+            + " and f.course_id is null and f.deleted_at is null and lower(f.name) = lower(?)"
+            + " and f.organization_id = ?)",
+        Boolean.class, name, organizations.organizationFilter());
     if (Boolean.TRUE.equals(taken)) {
       return Optional.empty();
     }
@@ -87,8 +94,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
     UUID versionId = UUID.randomUUID();
     jdbc.update(
         "insert into llm.golden_set_families (id, scope, course_id, name, next_version,"
-            + " created_by_user_id) values (?, 'PLATFORM', null, ?, 2, ?)",
-        familyId, name, actorId);
+            + " created_by_user_id, organization_id) values (?, 'PLATFORM', null, ?, 2, ?, ?)",
+        familyId, name, actorId, organizations.organizationForWrite());
     jdbc.update(
         "insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)"
             + " values (?, ?, 1, 'DRAFT', ?)",
@@ -118,7 +125,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
                 shared.caseDetails(rs.getObject(COL_ID, UUID.class)),
                 rs.getObject("prepared_for_rubric_version_id", UUID.class),
                 CourseGoldenSetRepository.preparedDimensionKeys(rs)),
-            versionId)
+            versionId, organizations.organizationFilter())
         .stream().findFirst();
   }
 
@@ -133,7 +140,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
                 rs.getInt(COL_VERSION_NO),
                 rs.getString(COL_STATE),
                 rs.getObject(COL_BASED_ON, UUID.class)),
-            versionId)
+            versionId, organizations.organizationFilter())
         .stream().findFirst();
   }
 
@@ -145,7 +152,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
             + " prepared_dimension_keys = cast(? as text[]), prepared_at = now()"
             + " from llm.golden_set_families f where f.id = v.family_id and v.id = ?"
             + " and v.state = 'DRAFT' and" + PLATFORM_FAMILY,
-        rubricVersionId, dimensionKeys.toArray(new String[0]), versionId) == 1;
+        rubricVersionId, dimensionKeys.toArray(new String[0]), versionId,
+        organizations.organizationFilter()) == 1;
   }
 
   /** @param versionId borrador institucional
@@ -168,7 +176,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
         (rs, row) -> rs.getInt("case_order"),
         id, input.transcript().toString(), shared.json(input.challengeContext()),
         shared.jsonObject(input.metadata()), input.author(), input.referenceScores().toString(),
-        shared.jsonObject(input.scoreJustifications()), versionId);
+        shared.jsonObject(input.scoreJustifications()), versionId, organizations.organizationFilter());
     return order.stream().findFirst()
         .map(caseOrder -> new GoldenSetCaseSummary(id, caseOrder, input.author(), STATE_DRAFT));
   }
@@ -189,7 +197,8 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
             + " and" + PLATFORM_FAMILY,
         input.transcript().toString(), shared.json(input.challengeContext()),
         shared.jsonObject(input.metadata()), input.author(), input.referenceScores().toString(),
-        shared.jsonObject(input.scoreJustifications()), caseId, versionId);
+        shared.jsonObject(input.scoreJustifications()), caseId, versionId,
+        organizations.organizationFilter());
     if (updated == 0) {
       return Optional.empty();
     }
@@ -205,7 +214,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
         "delete from llm.golden_set_cases c using llm.golden_set_versions v,"
             + " llm.golden_set_families f where c.id = ? and c.golden_set_version_id = v.id"
             + " and v.id = ? and v.state = 'DRAFT' and f.id = v.family_id and" + PLATFORM_FAMILY,
-        caseId, versionId) == 1;
+        caseId, versionId, organizations.organizationFilter()) == 1;
   }
 
   /** @param versionId borrador institucional
@@ -216,7 +225,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
         "update llm.golden_set_versions v set state = 'PUBLISHED', published_at = now()"
             + " from llm.golden_set_families f where v.family_id = f.id and v.id = ?"
             + " and v.state = 'DRAFT' and" + PLATFORM_FAMILY,
-        versionId) == 1;
+        versionId, organizations.organizationFilter()) == 1;
   }
 
   /** @param publishedVersionId versión institucional publicada de la que se parte
@@ -228,7 +237,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
     List<UUID> family = jdbc.query(
         "select f.id from llm.golden_set_versions v join llm.golden_set_families f"
             + " on f.id = v.family_id where v.id = ? and v.state = 'PUBLISHED' and" + PLATFORM_FAMILY,
-        (rs, row) -> rs.getObject(COL_ID, UUID.class), publishedVersionId);
+        (rs, row) -> rs.getObject(COL_ID, UUID.class), publishedVersionId, organizations.organizationFilter());
     if (family.isEmpty()) {
       return Optional.empty();
     }
@@ -258,7 +267,7 @@ public class PlatformGoldenSetRepository implements PlatformGoldenSetPort {
             + " and v.state = 'DRAFT' and" + PLATFORM_FAMILY
             + " and not exists (select 1 from llm.calibration_runs run"
             + " where run.golden_set_version_id = v.id)",
-        actorId, versionId) == 1;
+        actorId, versionId, organizations.organizationFilter()) == 1;
   }
 
   private CourseGoldenSetView view(java.sql.ResultSet rs) throws java.sql.SQLException {

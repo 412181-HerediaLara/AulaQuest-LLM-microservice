@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionCustomInput;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import java.sql.Timestamp;
 import java.util.List;
@@ -16,17 +17,23 @@ import org.springframework.stereotype.Repository;
 public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPort {
   /** Familia institucional activa. */
   private static final String PLATFORM_FAMILY =
-      " f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null";
+      " f.scope = 'PLATFORM' and f.course_id is null and f.deleted_at is null"
+          + " and (f.organization_id = ? or f.organization_id is null)";
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
   /** Dimensiones modulares y su lectura efectiva. */
   private final RubricVersionRepository rubrics;
+  /** Organización del admin: lee lo suyo y el catálogo, escribe solo lo suyo. */
+  private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam acceso JDBC
-   * @param rubricsParam versiones de rúbrica */
-  public JdbcInstitutionalRubricRepository(JdbcTemplate jdbcParam, RubricVersionRepository rubricsParam) {
+   * @param rubricsParam versiones de rúbrica
+   * @param organizationsParam organización del admin */
+  public JdbcInstitutionalRubricRepository(JdbcTemplate jdbcParam, RubricVersionRepository rubricsParam,
+      OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.rubrics = rubricsParam;
+    this.organizations = organizationsParam;
   }
 
   /** {@inheritDoc} */
@@ -35,7 +42,7 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
         "institutional-rubric:" + NameKey.of(name));
     List<String> names = jdbc.query("select f.name from llm.rubric_families f where" + PLATFORM_FAMILY,
-        (rs, row) -> rs.getString("name"));
+        (rs, row) -> rs.getString("name"), organizations.organizationFilter());
     return NameKey.anyMatches(names, name);
   }
 
@@ -43,8 +50,9 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
   @Override
   public Saved createPublished(Content content, UUID actorId) {
     UUID familyId = UUID.randomUUID();
-    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id)"
-        + " values (?, 'PLATFORM', null, ?, 2, ?)", familyId, content.name(), actorId);
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id,"
+        + " organization_id) values (?, 'PLATFORM', null, ?, 2, ?, ?)", familyId, content.name(), actorId,
+        organizations.organizationForWrite());
     return publish(familyId, 1, content, new Lineage(null, actorId));
   }
 
@@ -53,13 +61,15 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
   public Optional<Saved> createNextPublished(UUID baseVersionId, Content content, UUID actorId) {
     List<UUID> family = jdbc.query("select v.family_id from llm.rubric_version_v2 v join llm.rubric_families f"
         + " on f.id = v.family_id where v.id = ? and v.state = 'PUBLISHED' and" + PLATFORM_FAMILY,
-        (rs, row) -> rs.getObject("family_id", UUID.class), baseVersionId);
+        (rs, row) -> rs.getObject("family_id", UUID.class), baseVersionId, organizations.organizationFilter());
     if (family.isEmpty()) {
       return Optional.empty();
     }
-    UUID familyId = family.get(0);
-    int next = rubrics.reserveNextVersion(familyId);
+    // Catálogo (M5): de solo lectura; la versión nueva sigue en la familia que
+    // la organización ya derivó de él, o en una nueva la primera vez.
+    UUID familyId = rubrics.ownFamilyFor(family.get(0), actorId);
     String name = jdbc.queryForObject("select name from llm.rubric_families where id = ?", String.class, familyId);
+    int next = rubrics.reserveNextVersion(familyId);
     return Optional.of(publish(familyId, next,
         new Content(name, content.userPrompt(), content.dimensions(), content.detailed()),
         new Lineage(baseVersionId, actorId)));
@@ -76,7 +86,7 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
   public Optional<List<DimensionCustomInput>> publishedDimensions(UUID versionId) {
     Boolean published = jdbc.queryForObject("select exists(select 1 from llm.rubric_version_v2 v"
         + " join llm.rubric_families f on f.id = v.family_id where v.id = ? and v.state = 'PUBLISHED' and"
-        + PLATFORM_FAMILY + ")", Boolean.class, versionId);
+        + PLATFORM_FAMILY + ")", Boolean.class, versionId, organizations.organizationFilter());
     if (!Boolean.TRUE.equals(published)) {
       return Optional.empty();
     }
@@ -88,7 +98,7 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
   public Optional<String> publishedName(UUID versionId) {
     return jdbc.queryForList("select f.name from llm.rubric_version_v2 v join llm.rubric_families f"
         + " on f.id = v.family_id where v.id = ? and v.state = 'PUBLISHED' and" + PLATFORM_FAMILY,
-        String.class, versionId).stream().findFirst();
+        String.class, versionId, organizations.organizationFilter()).stream().findFirst();
   }
 
   /** {@inheritDoc} */
@@ -104,7 +114,7 @@ public class JdbcInstitutionalRubricRepository implements InstitutionalRubricPor
           String raw = rs.getString("user_prompt");
           return raw == null || raw.isBlank() ? Optional.<PromptView>empty()
               : Optional.of(new PromptView(rs.getObject("id", UUID.class), raw, null));
-        }, versionId).stream().flatMap(Optional::stream).findFirst();
+        }, versionId, organizations.organizationFilter()).stream().flatMap(Optional::stream).findFirst();
   }
 
   private Saved publish(UUID familyId, int version, Content content, Lineage lineage) {
