@@ -37,6 +37,13 @@ class CalibrationModelChoicesServiceTest {
   }
 
   @Test
+  void platformCandidatesAreListedWithoutLookingAtTheCourse() {
+    candidates();
+
+    assertThat(service.platformCandidateIds()).containsExactly(A.id(), B.id());
+  }
+
+  @Test
   void theDefaultIsTheEvaluatorOfTheCourseEvenIfThereIsAGlobalTarget() {
     candidates();
     when(runs.courseEvaluator(COURSE)).thenReturn(Optional.of(new DeploymentTarget(B.id())));

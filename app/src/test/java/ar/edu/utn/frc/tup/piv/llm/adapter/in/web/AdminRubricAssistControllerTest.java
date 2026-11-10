@@ -13,7 +13,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.AssistRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.DimensionRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
@@ -24,9 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -43,7 +41,7 @@ class AdminRubricAssistControllerTest {
   private final RubricAssistService service = mock(RubricAssistService.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final PlatformAiBudget budget = mock(PlatformAiBudget.class);
-  private final ProviderCredentialRepository deployments = mock(ProviderCredentialRepository.class);
+  private final CalibrationModelChoicesService deployments = mock(CalibrationModelChoicesService.class);
   private final AdminRubricAssistController controller =
       new AdminRubricAssistController(service, auth, budget, BundleFixtures.MAPPER, deployments);
 
@@ -59,13 +57,7 @@ class AdminRubricAssistControllerTest {
   }
 
   private void candidates(UUID... ids) {
-    var all = new java.util.ArrayList<ProviderCredentialRepository.Deployment>();
-    for (UUID id : ids) {
-      all.add(new ProviderCredentialRepository.Deployment(
-          new ProviderCredentialRepository.DeploymentIdentity(id, UUID.randomUUID(), "groq", "cred", "llama"),
-          new ProviderCredentialRepository.DeploymentStatus("ENABLED", Instant.now(), 1, null, Map.of())));
-    }
-    when(deployments.deployments()).thenReturn(all);
+    when(deployments.platformCandidateIds()).thenReturn(java.util.List.of(ids));
   }
 
   @Test

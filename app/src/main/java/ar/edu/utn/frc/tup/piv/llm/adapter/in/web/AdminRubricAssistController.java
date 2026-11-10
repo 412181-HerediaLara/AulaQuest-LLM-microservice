@@ -8,8 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.LockResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
@@ -55,20 +55,20 @@ public class AdminRubricAssistController {
   /** Lector de los resultados guardados. */
   private final ObjectMapper mapper;
   /** Candidatos vigentes de la plataforma, los de la calibración institucional. */
-  private final ProviderCredentialRepository deployments;
+  private final CalibrationModelChoicesService models;
 
   /** @param serviceParam modo A
    * @param authorizationParam identidad del llamador
    * @param budgetParam presupuesto de la plataforma
    * @param mapperParam lector JSON
-   * @param deploymentsParam candidatos de la plataforma */
+   * @param modelsParam candidatos de la plataforma */
   public AdminRubricAssistController(RubricAssistService serviceParam, GoldenSetAuthorization authorizationParam,
-      PlatformAiBudget budgetParam, ObjectMapper mapperParam, ProviderCredentialRepository deploymentsParam) {
+      PlatformAiBudget budgetParam, ObjectMapper mapperParam, CalibrationModelChoicesService modelsParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.budget = budgetParam;
     this.mapper = mapperParam;
-    this.deployments = deploymentsParam;
+    this.models = modelsParam;
   }
 
   /** @param idempotencyKey clave opcional
@@ -153,7 +153,7 @@ public class AdminRubricAssistController {
   }
 
   private List<UUID> candidateIds() {
-    return deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList();
+    return models.platformCandidateIds();
   }
 
   private RubricAuthoringInput input(AssistRequest request) {
