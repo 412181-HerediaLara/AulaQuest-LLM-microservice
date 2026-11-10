@@ -43,6 +43,8 @@ import org.springframework.web.client.RestClientResponseException;
  * Strategy. */
 @Component
 public class ProviderInvocationGateway {
+  /** Stage name of the credential preparation. */
+  private static final String PREPARATION = "preparation";
   /** Etapa de despacho al proveedor. */
   private static final String PROVIDER_STAGE = "provider";
   /** Etiqueta del proveedor en el temporizador, sin datos de la credencial. */
@@ -181,7 +183,7 @@ public class ProviderInvocationGateway {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
-      measured("preparation", credential, () -> {
+      measured(PREPARATION, credential, () -> {
         adapter.validate(material);
         return null;
       });
@@ -211,7 +213,7 @@ public class ProviderInvocationGateway {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
-      measured("preparation", credential, () -> {
+      measured(PREPARATION, credential, () -> {
         adapter.validate(material);
         return null;
       });
@@ -224,6 +226,36 @@ public class ProviderInvocationGateway {
           onDelta))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
+    }
+  }
+
+  /** @param deploymentId deployment streamed, metered as a plain invocation
+   * @param credential resolved provider credentials
+   * @param invocation conversation with native roles
+   * @param listener receives text, tool calls and usage as they arrive
+   * @param control cancels the call in flight
+   * @return completed provider response */
+  public ProviderReply stream(UUID deploymentId, ProviderCredentialPort.Credential credential,
+      ProviderInvocation invocation, ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener listener,
+      ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl control) {
+    preparing();
+    var adapter = registry.required(credential.providerKey());
+    var material = material(credential);
+    try {
+      measured(PREPARATION, credential, () -> {
+        adapter.validate(material);
+        return null;
+      });
+      ProviderReply reply = available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential,
+          invocation.modelId(), invocation.prompt(),
+          invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
+          () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(material, invocation, listener, control))));
+      if (deploymentObservations != null && deploymentId != null) {
+        deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
+      }
+      return reply;
+    } catch (RuntimeException failure) {
+      throw streamFailure(failure, material);
     }
   }
 
@@ -262,7 +294,7 @@ public class ProviderInvocationGateway {
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
-      measured("preparation", credential, () -> {
+      measured(PREPARATION, credential, () -> {
         adapter.validate(material);
         return null;
       });
@@ -310,6 +342,13 @@ public class ProviderInvocationGateway {
     boolean leaks = material.secrets().values().stream()
         .anyMatch(secret -> secret != null && !secret.isBlank() && diagnostic.contains(secret));
     return leaks ? null : diagnostic;
+  }
+
+  // A client cancel is not a provider failure: it stays recognizable.
+  private static RuntimeException streamFailure(RuntimeException failure,
+      ProviderCredentialMaterial material) {
+    return failure instanceof ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException
+        ? failure : safeFailure(failure, material);
   }
 
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {

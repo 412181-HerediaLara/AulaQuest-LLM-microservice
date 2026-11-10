@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Objects;
@@ -67,6 +68,7 @@ public record GatewayFailureSignal(Signal signal, ProviderFailure failure) {
       case ModelTimeoutException ignored -> Signal.ATTEMPT_TIMEOUT;
       case TimeoutException ignored -> Signal.ATTEMPT_TIMEOUT;
       case InvocationDeadlineExceededException ignored -> Signal.DEADLINE_EXHAUSTED;
+      case StreamCancelledException ignored -> Signal.CANCELLED;
       default -> null;
     };
   }

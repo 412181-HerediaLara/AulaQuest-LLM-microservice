@@ -5,7 +5,7 @@ abiertas teóricas", LLM-EP12-H02 (camino con IA), con impacto en la cola de cor
 Teóricos (Tema 04). Responsable: Agustín Nicolás Sánchez García, responsable de ambos servicios.
 Rama: `feature/correccion-abierta-contexto-docente` (PR #461).
 
-> Es un cambio **aditivo** del contrato de la corrección (OpenAPI 4.67.0): quien no manda el campo
+> Es un cambio **aditivo** del contrato de la corrección (OpenAPI 4.69.0): quien no manda el campo
 > nuevo sigue exactamente igual.
 
 ## Decisión anterior
@@ -29,7 +29,7 @@ Rama: `feature/correccion-abierta-contexto-docente` (PR #461).
 
 | # | Decisión | Detalle |
 |---|---|---|
-| C1 | Campo nuevo | `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `teacher_context` (string, opcional). OpenAPI 4.67.0, aditivo |
+| C1 | Campo nuevo | `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `teacher_context` (string, opcional). OpenAPI 4.69.0, aditivo |
 | C2 | Validación | Se recorta; vacía o en blanco equivale a no mandarla. Más de 1000 code points después de recortar es `400`, sin repetir el texto y sin reservar la clave |
 | C3 | Solo con IA | Con `ai_correction: false` se ignora sin validarla. Llega al modelo en su propia etiqueta `<contexto_docente>`, después de la rúbrica, neutralizada como texto no confiable (`UntrustedText`). La capa base suma una regla solo cuando hay aclaración: orienta qué mirar, pero no cambia las reglas, el formato ni el rango del puntaje |
 | C4 | Sin el campo | El prompt queda byte a byte igual y `prompt_version` no cambia |
@@ -46,7 +46,7 @@ teacher_context + ai_correction: false      -> se ignora (ni se valida ni cuenta
 
 ## Documentos corregidos
 
-- [`docs/contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) 4.67.0.
+- [`docs/contracts/llm-service.openapi.yaml`](../contracts/llm-service.openapi.yaml) 4.69.0.
 - [`docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md`](../contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md):
   encabezado de actualizaciones, sección 4.2 (campo), 4.5 (idempotencia) y 8 (evolución).
 

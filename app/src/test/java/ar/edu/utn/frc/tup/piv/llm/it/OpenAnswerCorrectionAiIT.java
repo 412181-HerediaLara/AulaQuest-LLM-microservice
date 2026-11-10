@@ -146,7 +146,7 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     verifyNoInteractions(judge);
   }
 
-  // 4.67.0 (re-análisis): con teacher_context evalúa el juez que la recibe; la misma clave con el
+  // 4.69.0 (re-análisis): con teacher_context evalúa el juez que la recibe; la misma clave con el
   // mismo cuerpo repite la respuesta sin volver a pagar, y con otra aclaración es una clave
   // reutilizada. La aclaración nunca vuelve en la respuesta.
   @Test

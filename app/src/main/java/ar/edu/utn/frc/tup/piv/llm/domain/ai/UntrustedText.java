@@ -28,6 +28,9 @@ public final class UntrustedText {
   public static final String RUBRIC_TAG = "rubrica";
   /** Etiqueta de la aclaración del docente para una corrección de abierta. */
   public static final String TEACHER_CONTEXT_TAG = "contexto_docente";
+  /** Tag that wraps the files and metadata the assistant receives from the
+   * student's workspace. */
+  public static final String CONTEXT_TAG = "contexto_alumno";
 
   /** Coincide con la apertura o cierre de cualquiera de nuestras propias
    * etiquetas. */
@@ -51,8 +54,15 @@ public final class UntrustedText {
               + RUBRIC_TAG
               + "|"
               + TEACHER_CONTEXT_TAG
+              + "|"
+              + CONTEXT_TAG
               + ")\\b)",
           Pattern.CASE_INSENSITIVE);
+
+  /** Line break used when wrapping blocks. */
+  private static final String NEWLINE = "\n";
+  /** Marker appended when a context was cut. */
+  private static final String TRUNCATED = "[truncated]";
 
   private UntrustedText() { }
 
@@ -71,6 +81,16 @@ public final class UntrustedText {
    * @return el texto envuelto en {@link #STUDENT_TAG}, ya neutralizado */
   public static String studentMessage(String text) {
     return "<" + STUDENT_TAG + ">\n" + neutralize(text) + "\n</" + STUDENT_TAG + ">";
+  }
+
+  /** Workspace context sent along an assistant request: untrusted, size-capped.
+   * @param text context text to wrap
+   * @param maxChars cap on the characters kept; the rest is dropped with a marker
+   * @return the text wrapped in {@link #CONTEXT_TAG}, neutralized */
+  public static String studentContext(String text, int maxChars) {
+    String safe = neutralize(text);
+    String kept = safe.length() > maxChars ? safe.substring(0, maxChars) + NEWLINE + TRUNCATED : safe;
+    return "<" + CONTEXT_TAG + ">" + NEWLINE + kept + NEWLINE + "</" + CONTEXT_TAG + ">";
   }
 
   /** La transcripción de un intento, para el evaluador. Un cierre de etiqueta
