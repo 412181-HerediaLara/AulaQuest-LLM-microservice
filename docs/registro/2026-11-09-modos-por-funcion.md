@@ -104,3 +104,83 @@ Orden de despliegue obligatorio:
 - `docs/00-gobierno-y-evolucion/adr/ADR-032-modo-por-funcion-y-caida-a-la-organizacion.md`: decisión, enmiendas a ADR-029.
 - `docs/contracts/adendas/modos-por-funcion.md`: borrador de contrato (API, errores, recibo de inferencia, eventos).
 - `app/src/main/resources/terms/personal-key/v1.md`: texto v1 de los términos de uso de datos.
+
+## Entregado (2026-11-10)
+
+El plan se ejecutó completo en PR abiertos (borrador, salvo #460, que ya está listo para revisión). Nada está mergeado ni desplegado: eso lo hace una persona.
+
+### PR por fase y repo, en orden de merge recomendado
+
+Los PR van apilados: cada uno parte del anterior de su cadena. Al mergear uno, el siguiente se rebasa (o cambia su base a `develop`) antes de mergearlo. Las ramas ya publicadas no se reescriben con `push --force`, por eso las que integraron `develop` lo hicieron con merge.
+
+**tpi-llm**
+
+| Orden | PR | Tarea | Qué hace |
+|---|---|---|---|
+| 1 | #460 | D1 | ADR-032, este registro, adenda de contrato y términos v1 (solo documentación). Va antes que #477 |
+| 2 | #463 | L1 | Aislamiento entre organizaciones, keys USER con organización y M1 con backfill |
+| 3 | #464 | L2 | Resolver único de disponibilidad sin cambio funcional, regla ArchUnit y test de SQL sobre `enabled` |
+| 4 | #465 | L3 | M2: política por función con vigencia, historial append-only, ledger de fallback y los 11 códigos de error |
+| 5 | #466 | L5 | Worker de activación de políticas pendientes, atómico y con versión |
+| 6 | #467 | L4 | API admin de políticas: impacto, historial, cancelación y `Retry-After` |
+| 7 | #468 | L6 | Modos (OFF, AGENT, MODERATOR…), fallback a la organización con tope y dependencia del moderador |
+| 8 | #469 | L17 | `GET` de uso del fallback, solo lectura, ADMIN, aislado por organización |
+| 9 | #470 | L7 | M3: `RAISE` y CHECK de organización para keys USER activas. Solo desplegar con M1 verificada |
+| 10 | #471 | L8 | M4: baja lógica de activaciones, términos, tope por alumno y eventos append-only |
+| 11 | #472 | L10 | `GET /courses/{id}/ai-functions`, solo lectura |
+| 12 | #473 | L11 | Listener de membresía docente y reconciliador nocturno |
+| 13 | #477 | L9 | Términos fail closed, tope por período, reemplazo con confirmación y desactivación por rol y por ADMIN. Después de #460 |
+| 14 | #479 | L12 | M5 (V230): prácticos retenidos (`AcceptInference` en WAITING, recibo, vencimiento). Después de #579 |
+| 15 | #482 | L13 | M5 (V233): evaluador retenido, despertador, vencimiento y `unavailable_reason`. Después de #579 |
+| 16 | #480 | L15 | Calibración pagada por el docente (V231) |
+| 17 | #481 | L14 | Embedding por función y curso, índice ligado al modelo, RAG léxico degradado, validación de 768 dimensiones |
+| 18 | #484 | L16 | Adaptador y disparadores de los 10 avisos. Después de tpi-notifications #427 |
+
+**tpi-notifications y tpi-practical-challenge**
+
+| PR | Tarea | Qué hace |
+|---|---|---|
+| tpi-notifications #427 | N1 | V137: diez tipos de aviso con plantilla, catálogo y destinatario. Antes que tpi-llm #484 |
+| tpi-practical-challenge #579 | P1 | V183: espera por política sin la ventana de 30 minutos; `AI_UNAVAILABLE_MANUAL` a revisión sin reintento. Antes que #479 y #482 |
+
+**Front (2026-PIV-TPI-FE)**
+
+| Orden | PR | Tarea | Qué hace |
+|---|---|---|---|
+| 1 | #2549 | F1 | Modelos, servicio de políticas y todas las claves i18n |
+| 2 | #2551 | F2 | Mapeo de errores nuevos. Se despliega antes que la fase 2 de tpi-llm |
+| 3 | #2573 | F4 | Diálogo de impacto y dependencias |
+| 4 | #2574 | F3 | Sección de política en la tarjeta admin |
+| 5 | #2576 | L17 (front) | Pantalla de uso del fallback |
+| 6 | #2577 | F5 | Panel del curso: estado por función, cambio programado, saldo del fallback |
+| 7 | #2579 | F6 | Términos, tope, reemplazo y desactivación de la key docente |
+| 8 | #2592 | F7 | Uso embedding con estimación de reindexado y "Calibrar con mi key" |
+
+### Migraciones finales
+
+- tpi-llm: M1 = V226, M2 = V227, M3 = V228, M4 = V229, M5 = V230 (prácticos) + V233 (evaluador); calibración = V231.
+- tpi-notifications: V137.
+- tpi-practical-challenge: V183.
+
+### Orden de despliegue obligatorio
+
+1. Front con el mapeo de errores (#2551) antes de la fase 2 de tpi-llm.
+2. M1 (V226) verificada en el entorno antes de M3 (#470).
+3. tpi-practical-challenge #579 antes de tpi-llm #479 y #482.
+4. tpi-notifications #427 antes de tpi-llm #484.
+5. tpi-llm #460 antes de #477 (términos v1).
+
+### Correcciones bloqueantes agregadas durante la ejecución
+
+- **C20:** P1 guarda `waiting_reason` y `ai_hold_until` en el ledger (V183), porque la recuperación solo ve esa fila.
+- **C21:** M1 pasa de V221 a V226 y L1 integra `develop` con merge, porque #454 y los PR #455 y #457 ocupaban esos números.
+- **C22:** con M3, el alta de una key USER exige la organización del pedido, para no devolver un 500 por el CHECK nuevo.
+- **C23:** la calibración con `TEACHER_KEY` exige `accept_terms_version`, y la promoción asigna el evaluador del curso antes de crear la activación.
+- **C24:** las 5 claves i18n del reindexado y de la dimensión de embeddings entran en el PR de F7 y no en F1, para no reescribir ramas publicadas.
+
+### Pendientes del usuario
+
+- Mergear los PR en el orden indicado, rebasando cada uno al anterior.
+- Desplegar respetando el orden obligatorio.
+- Verificar M1 en el entorno antes de desplegar M3.
+- Correr los E2E 1 a 7 del plan y el E2E completo con dos organizaciones.
