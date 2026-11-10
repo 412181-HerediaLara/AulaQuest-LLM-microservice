@@ -99,6 +99,14 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     return deployment(courseCohortId).isPresent();
   }
 
+  /** Con política guardada: la retiene si la política corta la función y sale
+   * por la key del docente si es la que sirve; sin fila rige lo de siempre.
+   * {@inheritDoc} */
+  @Override
+  public Route route(UUID courseCohortId) {
+    return new PracticalGraderRoutes(availability, this::query).route(courseCohortId);
+  }
+
   /** HALF_OPEN no frena: esta llamada prueba al proveedor y no queda trabado.
    * {@inheritDoc} */
   @Override

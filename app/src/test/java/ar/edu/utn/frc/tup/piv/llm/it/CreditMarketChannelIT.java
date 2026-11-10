@@ -93,9 +93,9 @@ class CreditMarketChannelIT {
         .schemas("llm").defaultSchema("llm").load();
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
-    // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria) V226 (organización de las keys personales) V227 (política de disponibilidad por función), V228 (organización obligatoria en las keys activas) y V229 (baja lógica de las activaciones),
+    // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria) V226 (organización de las keys personales) V227 (política de disponibilidad por función), V228 (organización obligatoria en las keys activas) V229 (baja lógica de las activaciones) y V230 (retención de política de las inferencias de prácticos),
     // que no tocan el Mercado de Créditos.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(17);
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(18);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ExecuteInference;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.ExpireHeldInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ReconcileInference;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
@@ -31,7 +32,9 @@ class PracticalInferenceWorkerTest {
   private final InferenceOperationRepository operations = mock(InferenceOperationRepository.class);
   private final ExecuteInference execute = mock(ExecuteInference.class);
   private final ReconcileInference reconcile = mock(ReconcileInference.class);
-  private final PracticalInferenceWorker worker = new PracticalInferenceWorker(operations, execute, reconcile,
+  private final ExpireHeldInference expiry = mock(ExpireHeldInference.class);
+  private final PracticalInferenceWorker worker = new PracticalInferenceWorker(operations,
+      new PracticalInferenceWorker.Steps(execute, reconcile, expiry),
       new PracticalInferenceWorker.Batch(5, Duration.ofSeconds(60)), Clock.fixed(NOW, ZoneOffset.UTC),
       ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
 
@@ -101,9 +104,21 @@ class PracticalInferenceWorkerTest {
 
   @Test
   void theSpringConstructorBuildsItsBatch() {
-    new PracticalInferenceWorker(operations, execute, reconcile, 3, Duration.ofSeconds(1),
+    new PracticalInferenceWorker(operations, execute, reconcile, expiry, 3, Duration.ofSeconds(1),
         ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows()).dispatch();
 
     verify(operations).claimRunnable(3, Duration.ofSeconds(1));
+  }
+
+  @Test
+  void anExpiredHoldIsClosedUnderTheOrganizationOfItsCourse() {
+    var held = key();
+    var broken = key();
+    when(operations.claimExpiredHolds(5, Duration.ofSeconds(60))).thenReturn(List.of(broken, held));
+    when(expiry.expire(broken)).thenThrow(new IllegalStateException("db"));
+
+    worker.expireHolds();
+
+    verify(expiry).expire(held);
   }
 }
