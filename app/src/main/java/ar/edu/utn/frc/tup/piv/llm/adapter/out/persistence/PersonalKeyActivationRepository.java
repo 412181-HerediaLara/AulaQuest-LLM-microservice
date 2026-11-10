@@ -131,6 +131,32 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
         EVENT_AUTO_DEACTIVATED);
   }
 
+  /** {@inheritDoc} */
+  @Transactional
+  @Override
+  public int deactivateByMembership(UUID owner, UUID course, String cause) {
+    return deactivate("a.owner_user_id=? and a.course_cohort_id=?", new Object[] {owner, course}, null, cause,
+        EVENT_AUTO_DEACTIVATED);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<Enabled> listEnabled() {
+    return jdbc.query("select id,organization_id,owner_user_id,course_cohort_id,function"
+        + " from llm.personal_key_course_activation where enabled order by course_cohort_id,owner_user_id,function",
+        (rs, row) -> new Enabled(rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class),
+            rs.getObject("owner_user_id", UUID.class), rs.getObject("course_cohort_id", UUID.class),
+            rs.getString("function")));
+  }
+
+  /** {@inheritDoc} */
+  @Transactional
+  @Override
+  public boolean deactivateEnabled(UUID id, String cause) {
+    return deactivate("a.id in (select x.id from llm.personal_key_course_activation x where x.id=? and x.enabled"
+        + " for update skip locked)", new Object[] {id}, null, cause, EVENT_AUTO_DEACTIVATED) > 0;
+  }
+
   // Baja lógica: la fila queda con quién, cuándo y por qué, y se escribe su evento.
   // Sin actor (la causa es quitar la key o el modelo) la da de baja su dueño.
   private int deactivate(String where, Object[] args, UUID actor, String reason, String eventType) {
