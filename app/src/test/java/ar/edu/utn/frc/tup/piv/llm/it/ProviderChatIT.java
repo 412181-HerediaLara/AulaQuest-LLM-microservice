@@ -177,7 +177,7 @@ class ProviderChatIT extends AbstractIntegrationIT {
         modelId,
         null,
         new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities(
-            true, true, true, true, true, true, false, false),
+            true, true, true, true, true, true, false, false, false),
         java.util.Map.of());
   }
 }

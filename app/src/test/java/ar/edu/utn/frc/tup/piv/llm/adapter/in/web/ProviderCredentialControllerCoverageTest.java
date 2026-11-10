@@ -116,7 +116,7 @@ class ProviderCredentialControllerCoverageTest {
   }
 
   private static ProviderCapabilities capabilities() {
-    return new ProviderCapabilities(true, true, true, false, false, false, false, false);
+    return new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
   }
 
   private static AiProviderAdapter adapter(String key) {

@@ -59,6 +59,6 @@ class ModelDeploymentControllerCoverageTest {
   }
 
   private static ProviderCapabilities caps() {
-    return new ProviderCapabilities(true, true, true, false, false, false, false, false);
+    return new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
   }
 }

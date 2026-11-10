@@ -12,6 +12,5 @@
     <suppress files=".*[\\/]src[\\/](test)([^\\/]*)?[\\/]" checks="MissingJavadocMethod" />
     <suppress files=".*[\\/]src[\\/](test)([^\\/]*)?[\\/]" checks="MissingJavadocType" />
     <suppress files=".+Application\.java" checks="UncommentedMain" />
-    <suppress files=".+ProviderCapabilities\.java" checks="ParameterNumber" />
 
 </suppressions>

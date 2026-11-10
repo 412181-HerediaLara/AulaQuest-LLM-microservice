@@ -467,7 +467,7 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
         modelId,
         null,
         new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities(
-            true, true, true, true, true, true, false, false),
+            true, true, true, true, true, true, false, false, false),
         java.util.Map.of());
   }
 

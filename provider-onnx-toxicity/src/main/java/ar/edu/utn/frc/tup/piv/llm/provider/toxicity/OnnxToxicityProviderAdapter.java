@@ -67,7 +67,7 @@ final class OnnxToxicityProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Solo descubre modelos: no genera texto ni embeddings. */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, false, false, false, false, false, false, false);
+      new ProviderCapabilities(true, false, false, false, false, false, false, false, false);
 
   /** Serializador y lector JSON. */
   private final ObjectMapper json;

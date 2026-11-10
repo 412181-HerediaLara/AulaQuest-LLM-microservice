@@ -14,7 +14,7 @@ class OpenAiCompatibleModelCatalogDecisionTest {
   private static final String JEV = "typesafe/jev-1.13";
 
   private static final ProviderCapabilities BASE_CAPS =
-      new ProviderCapabilities(true, true, true, false, false, false, false, true);
+      new ProviderCapabilities(true, true, true, false, false, false, false, true, false);
 
   private final ObjectMapper json = new ObjectMapper();
 
