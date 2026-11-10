@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 
-/** V221 and {@code JdbcAssistantRegistry} against the real PostgreSQL with every Flyway migration. */
+/** V225 and {@code JdbcAssistantRegistry} against the real PostgreSQL with every Flyway migration. */
 class AssistantRegistryIT extends AbstractIntegrationIT {
   private static final LocalDate DAY = LocalDate.of(2026, 11, 9);
 
