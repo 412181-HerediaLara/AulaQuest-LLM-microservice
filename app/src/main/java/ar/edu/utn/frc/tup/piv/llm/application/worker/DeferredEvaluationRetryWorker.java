@@ -116,7 +116,7 @@ public class DeferredEvaluationRetryWorker {
           released.attempt().attemptId(),
           released.state());
       if (released.organizationId() == null) {
-        LOG.warn("El intento {} recuperado no tiene organizaci?n", released.attempt().attemptId());
+        LOG.warn("El intento {} recuperado no tiene organización", released.attempt().attemptId());
         continue;
       }
       if (RETRY_EXHAUSTED_STATE.equals(released.state())) {
@@ -130,7 +130,7 @@ public class DeferredEvaluationRetryWorker {
   // Una fila que falla al prepararse queda RUNNING hasta el lease; las demás siguen.
   private void retrySafely(DeferredRetryEntry entry) {
     if (entry.organizationId() == null) {
-      LOG.warn("El intento {} reclamado no tiene organizaci?n", entry.attempt().attemptId());
+      LOG.warn("El intento {} reclamado no tiene organización", entry.attempt().attemptId());
       return;
     }
     try {
