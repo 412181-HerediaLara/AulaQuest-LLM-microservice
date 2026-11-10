@@ -160,7 +160,7 @@ class ProviderCostExposureResolutionIT {
     assertFalse(resolution.replay());
     assertEquals(ExposureResolutionPort.INSTITUTIONAL_LOSS, resolution.decision());
     assertEquals(0, resolution.releasedUsd().compareTo(MODERATOR_MAX));
-    assertEquals(ADMIN, resolution.actorUserId());
+    assertEquals(ADMIN, resolution.authorship().actorUserId());
     assertEquals("RELEASED", state(timedOut.operation()));
     assertEquals("institutional-loss:" + resolution.id(), jdbc.queryForObject(
         "select resolution_reference from llm.gateway_economic_operations where id = ?", String.class, timedOut.operation()));
@@ -314,12 +314,12 @@ class ProviderCostExposureResolutionIT {
   void staleGenerationWrongCohortOtherOrganizationAndTerminalOperationsAreRejected() {
     var timedOut = moderatorTimeout();
     assertReason(EconomicFailure.Reason.STALE_CLAIM, () -> first.resolveExposure(new ExposureResolutionPort.Command(
-        organization, course, timedOut.operation(), 2, "x", "ticket", UUID.randomUUID(), ADMIN, "req", "trace")));
+        organization, course, timedOut.operation(), 2, decision(), actor())));
     assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION, () -> first.resolveExposure(new ExposureResolutionPort.Command(
-        organization, UUID.randomUUID(), timedOut.operation(), 1, "x", "ticket", UUID.randomUUID(), ADMIN, "req", "trace")));
+        organization, UUID.randomUUID(), timedOut.operation(), 1, decision(), actor())));
     // Un ADMIN de otra organización que conozca el operation_id no la ve.
     assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION, () -> first.resolveExposure(new ExposureResolutionPort.Command(
-        UUID.randomUUID(), course, timedOut.operation(), 1, "x", "ticket", UUID.randomUUID(), ADMIN, "req", "trace")));
+        UUID.randomUUID(), course, timedOut.operation(), 1, decision(), actor())));
     assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION,
         () -> first.resolveExposure(command(UUID.randomUUID(), UUID.randomUUID(), "x")));
     // Una operación ya liquidada con evidencia no es resoluble.
@@ -492,7 +492,7 @@ class ProviderCostExposureResolutionIT {
         new IndividualBudgetSettings(null, null, null, null, null), audit);
     var controller = new IndividualBudgetController(individual, mock(GoldenSetAuthorization.class),
         mock(CourseAuthorization.class), mock(TutorGatewayAuthorization.class), mock(OrganizationAdministration.class),
-        new ExposureResolutionService(ledger), new OrganizationScopeContext());
+        new ExposureResolutionService(ledger, new OrganizationScopeContext()));
     return MockMvcBuilders.standaloneSetup(controller)
         .setControllerAdvice(new ApiExceptionHandler(), new AiConsumptionExceptionHandler()).build();
   }
@@ -519,8 +519,17 @@ class ProviderCostExposureResolutionIT {
   }
 
   private ExposureResolutionPort.Command command(UUID operation, UUID key, String reason) {
-    return new ExposureResolutionPort.Command(organization, course, operation, 1, reason, "TICKET-G03-1", key, ADMIN,
-        "admin-request", "00-22222222222222222222222222222222-2222222222222222-01");
+    return new ExposureResolutionPort.Command(organization, course, operation, 1,
+        new ExposureResolutionPort.Decision(reason, "TICKET-G03-1", key),
+        new ExposureResolutionPort.Actor(ADMIN, "admin-request", "00-22222222222222222222222222222222-2222222222222222-01"));
+  }
+
+  private static ExposureResolutionPort.Decision decision() {
+    return new ExposureResolutionPort.Decision("x", "ticket", UUID.randomUUID());
+  }
+
+  private static ExposureResolutionPort.Actor actor() {
+    return new ExposureResolutionPort.Actor(ADMIN, "req", "trace");
   }
 
   private static String outcome(JdbcEconomicLedgerAdapter adapter, ExposureResolutionPort.Command command) {

@@ -4,22 +4,22 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import java.util.Map;
 
-/** Traduce los rechazos de la resolución administrativa a un ProblemDetail que el administrador
- * puede accionar: cada caso lleva su detalle y {@code params.reason} estable (documentados en el
- * OpenAPI), en lugar del {@code operation_unavailable} genérico del ledger. */
+/** Traduce los rechazos de la resolución administrativa a un
+ * ProblemDetail accionable: cada caso lleva detalle propio y un
+ * {@code params.reason} estable, documentados en el OpenAPI. */
 final class ExposureResolutionErrors {
   /** Clave del motivo en {@code params}. */
   private static final String REASON = "reason";
 
   private ExposureResolutionErrors() { }
 
-  /** @return 404 para una operación inexistente en la cohorte u organización del administrador */
+  /** @return 404: no existe en la cohorte u organización del ADMIN */
   static CodedException notFound() {
     return LlmErrorCode.NOT_FOUND.exception("La operación económica no existe en esta cohorte");
   }
 
   /** @param failure rechazo del ledger
-   * @return excepción con estado, detalle y motivo específicos; otros motivos siguen el manejo económico común */
+   * @return excepción con estado, detalle y motivo específicos */
   static RuntimeException of(EconomicFailure failure) {
     return switch (failure.reason()) {
       case MISSING_CONFIGURATION -> notFound();

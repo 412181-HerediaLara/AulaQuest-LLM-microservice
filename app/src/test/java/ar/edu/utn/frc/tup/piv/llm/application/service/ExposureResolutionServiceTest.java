@@ -10,10 +10,12 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ExposureResolutionPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -25,23 +27,36 @@ class ExposureResolutionServiceTest {
   private static final UUID OPERATION = UUID.randomUUID();
   private static final UUID ADMIN = UUID.randomUUID();
   private final ExposureResolutionPort ledger = mock(ExposureResolutionPort.class);
-  private final ExposureResolutionService service = new ExposureResolutionService(ledger);
+  private final OrganizationScopeContext organizations = mock(OrganizationScopeContext.class);
+  private final ExposureResolutionService service = new ExposureResolutionService(ledger, organizations);
   private final CallerIdentity admin = CallerIdentity.ofUser(ADMIN, "admin-request", "00-trace");
 
   @Test
   void buildsTheCommandFromTheHumanAdministratorAndItsOrganization() {
     UUID key = UUID.randomUUID();
+    when(organizations.organizationId()).thenReturn(Optional.of(ORGANIZATION));
     when(ledger.resolveExposure(any())).thenReturn(resolution());
     var result = service.resolve(input(1L, "  Timeout del clasificador  ", "  TICKET-1  ", key), admin);
     var command = ArgumentCaptor.forClass(ExposureResolutionPort.Command.class);
     verify(ledger).resolveExposure(command.capture());
     assertThat(command.getValue()).isEqualTo(new ExposureResolutionPort.Command(ORGANIZATION, COURSE, OPERATION, 1L,
-        "Timeout del clasificador", "TICKET-1", key, ADMIN, "admin-request", "00-trace"));
+        new ExposureResolutionPort.Decision("Timeout del clasificador", "TICKET-1", key),
+        new ExposureResolutionPort.Actor(ADMIN, "admin-request", "00-trace")));
     assertThat(result.releasedUsd()).isEqualByComparingTo("0.009984");
   }
 
   @Test
+  void withoutAnAssertedOrganizationTheOperationDoesNotExist() {
+    when(organizations.organizationId()).thenReturn(Optional.empty());
+    assertThatThrownBy(() -> service.resolve(input(1L, "motivo", "ref", UUID.randomUUID()), admin))
+        .isInstanceOfSatisfying(EconomicFailure.class,
+            failure -> assertThat(failure.reason()).isEqualTo(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    verifyNoInteractions(ledger);
+  }
+
+  @Test
   void rejectsServicesAnonymousCallersAndInvalidInputBeforeTouchingTheLedger() {
+    when(organizations.organizationId()).thenReturn(Optional.of(ORGANIZATION));
     // Un servicio con un ADMIN delegado tampoco decide pérdidas institucionales.
     var delegatingService = new CallerIdentity("backoffice-service", UUID.randomUUID(), "req", "trace");
     assertThatThrownBy(() -> service.resolve(input(1L, "motivo", "ref", UUID.randomUUID()), delegatingService))
@@ -62,13 +77,17 @@ class ExposureResolutionServiceTest {
         .isInstanceOf(InvalidConsumptionParameterException.class);
     assertThatThrownBy(() -> service.resolve(input(1L, "m".repeat(501), "ref", UUID.randomUUID()), admin))
         .isInstanceOf(InvalidConsumptionParameterException.class);
-    assertThatThrownBy(() -> new ExposureResolutionService.Input(null, COURSE, OPERATION, 1L, "m", "r", UUID.randomUUID()))
+    assertThatThrownBy(() -> new ExposureResolutionService.Input(null, OPERATION, 1L, "m", "r", UUID.randomUUID()))
         .isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> new ExposureResolutionPort.Command(ORGANIZATION, COURSE, OPERATION, 0L,
+        new ExposureResolutionPort.Decision("m", "r", UUID.randomUUID()),
+        new ExposureResolutionPort.Actor(ADMIN, "req", "trace"))).isInstanceOf(IllegalArgumentException.class);
     verifyNoInteractions(ledger);
   }
 
   @Test
   void ledgerRejectionsPropagateUnchanged() {
+    when(organizations.organizationId()).thenReturn(Optional.of(ORGANIZATION));
     when(ledger.resolveExposure(any())).thenThrow(new EconomicFailure(EconomicFailure.Reason.INVALID_EVIDENCE));
     assertThatThrownBy(() -> service.resolve(input(1L, "motivo", "ref", UUID.randomUUID()), admin))
         .isInstanceOfSatisfying(EconomicFailure.class,
@@ -76,12 +95,12 @@ class ExposureResolutionServiceTest {
   }
 
   private static ExposureResolutionService.Input input(Long generation, String reason, String evidence, UUID key) {
-    return new ExposureResolutionService.Input(ORGANIZATION, COURSE, OPERATION, generation, reason, evidence, key);
+    return new ExposureResolutionService.Input(COURSE, OPERATION, generation, reason, evidence, key);
   }
 
   private static ExposureResolutionPort.Resolution resolution() {
-    return new ExposureResolutionPort.Resolution(UUID.randomUUID(), OPERATION, UUID.randomUUID(),
-        ExposureResolutionPort.INSTITUTIONAL_LOSS, new BigDecimal("0.00998400"), ADMIN, "motivo", "ref",
-        Instant.EPOCH, false);
+    return new ExposureResolutionPort.Resolution(UUID.randomUUID(), OPERATION,
+        ExposureResolutionPort.INSTITUTIONAL_LOSS, new BigDecimal("0.00998400"),
+        new ExposureResolutionPort.Authorship(ADMIN, "motivo", "ref", Instant.EPOCH), false);
   }
 }

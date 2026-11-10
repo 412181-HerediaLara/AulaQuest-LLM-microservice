@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.64.0
+  version: 4.65.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.65.0 (aditivo)
+
+    Nuevo `POST /courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions`, solo para un ADMIN humano (`llm.budget-admin.write`) de la organización dueña de la cohorte (`X-Organization-Id`): cierra una operación `PROVIDER_COST` que quedó `EXPOSED` sin usage del proveedor (p. ej. timeout del clasificador) y libera su reserva como pérdida asumida por la institución, sin crear consumo para el alumno ni afirmar costo cero del proveedor. Body `decision=INSTITUTIONAL_LOSS`, `expected_generation`, `reason` y `evidence_reference`; `Idempotency-Key` obligatoria (la misma clave devuelve la resolución original con `replay=true`). Otra cohorte u organización responde 404; los 409 informan `params.reason` (`NOT_EXPOSED`, `STALE_GENERATION`, `IN_FLIGHT`, `USAGE_KNOWN`, `IDEMPOTENCY_CONFLICT`). Ninguna ruta existente cambia.
 
     ## Cambios de la 4.64.0 (aditivo)
 
@@ -4746,6 +4750,7 @@ paths:
         lease vencido, intentos terminales sin ningún conteo y la generación observada. Con usage conocido
         corresponde liquidar la evidencia, no esta resolución. La misma Idempotency-Key devuelve la resolución
         original (replay=true); otra decisión con la misma clave, o una segunda resolución, generan conflicto.
+        Desde 4.65.0.
       operationId: resolveAiBudgetExposure
       security: [{gatewayUser: []}]
       parameters:

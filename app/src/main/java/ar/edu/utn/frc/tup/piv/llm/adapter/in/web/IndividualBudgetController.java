@@ -27,9 +27,9 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -100,37 +100,29 @@ public class IndividualBudgetController {
    * Resolución administrativa de retenciones expuestas.
    */
   private final ExposureResolutionService exposures;
-  /**
-   * Organización afirmada por el Gateway para el llamador.
-   */
-  private final OrganizationScopeContext organizations;
 
   /** @param serviceParam casos de uso
    * @param authorizationParam validación de identidad
    * @param coursesParam permisos de cohorte
    * @param learnersParam delegación existente
-   * @param administrationParam administración de la organización, por permiso
-   * @param exposuresParam resolución de retenciones PROVIDER_COST sin usage
-   * @param organizationsParam organización del llamador */
+   * @param administrationParam administración de la organización
+   * @param exposuresParam resolución de retenciones sin usage */
   public IndividualBudgetController(IndividualBudgetService serviceParam, GoldenSetAuthorization authorizationParam,
       CourseAuthorization coursesParam, TutorGatewayAuthorization learnersParam,
-      OrganizationAdministration administrationParam, ExposureResolutionService exposuresParam,
-      OrganizationScopeContext organizationsParam) {
+      OrganizationAdministration administrationParam, ExposureResolutionService exposuresParam) {
     service = serviceParam;
     authorization = authorizationParam;
     courses = coursesParam;
     learners = learnersParam;
     administration = administrationParam;
     exposures = exposuresParam;
-    organizations = organizationsParam;
   }
 
-  /** Libera, como pérdida asumida por la institución, la retención de una operación PROVIDER_COST
-   * que quedó EXPOSED sin usage. Solo un administrador humano; nunca crea consumo para el alumno.
+  /** Libera una retención EXPOSED sin usage como pérdida institucional.
    * @param courseId cohorte de la operación
    * @param operationId operación económica expuesta
    * @param key clave del comando
-   * @param body decisión, generación observada, motivo y evidencia
+   * @param body decisión, generación, motivo y evidencia
    * @return resolución registrada; la original en replay */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = BUDGET_ADMIN_WRITE,
@@ -144,13 +136,11 @@ public class IndividualBudgetController {
     UUID operation = uuid("operation_id", operationId);
     UUID command = uuid(IDEMPOTENCY_KEY, key);
     CallerIdentity actor = HumanPrincipalSupport.requireUser();
-    // Sin organización afirmada no hay forma de probar que la cohorte es del ADMIN: 404, como otra organización.
-    UUID organization = organizations.organizationId().orElseThrow(ExposureResolutionErrors::notFound);
     if (body == null || !ExposureResolutionPort.INSTITUTIONAL_LOSS.equals(body.decision())) {
       throw new InvalidConsumptionParameterException("decision", "decision debe ser INSTITUTIONAL_LOSS", null);
     }
     try {
-      return ExposureResolutionResponse.from(exposures.resolve(new ExposureResolutionService.Input(organization, course,
+      return ExposureResolutionResponse.from(exposures.resolve(new ExposureResolutionService.Input(course,
           operation, body.expectedGeneration(), body.reason(), body.evidenceReference(), command), actor));
     } catch (EconomicFailure failure) {
       throw ExposureResolutionErrors.of(failure);
@@ -347,27 +337,35 @@ public class IndividualBudgetController {
   /** @param id resolución
    * @param operationId operación resuelta
    * @param decision decisión registrada
-   * @param releasedUsd reserva liberada, sin consumo
-   * @param releasedCredits misma reserva en Créditos exactos
-   * @param actorUserId administrador
-   * @param reason motivo
-   * @param evidenceReference referencia
-   * @param createdAt instante de la decisión
+   * @param amounts reserva liberada, desenvuelta en el JSON
+   * @param authorship autoría, desenvuelta en el JSON
    * @param replay true si la clave ya había resuelto la operación */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record ExposureResolutionResponse(UUID id, @JsonProperty("operation_id") UUID operationId, String decision,
-      @JsonProperty("released_usd") String releasedUsd, @JsonProperty("released_credits") String releasedCredits,
-      @JsonProperty("actor_user_id") UUID actorUserId, String reason,
-      @JsonProperty("evidence_reference") String evidenceReference, @JsonProperty("created_at") Instant createdAt,
-      boolean replay) {
+      @JsonUnwrapped ReleasedAmounts amounts, @JsonUnwrapped ResolutionAuthorship authorship, boolean replay) {
     static ExposureResolutionResponse from(ExposureResolutionPort.Resolution resolution) {
+      var who = resolution.authorship();
       return new ExposureResolutionResponse(resolution.id(), resolution.operationId(), resolution.decision(),
-          resolution.releasedUsd().toPlainString(),
-          CreditPresentationPolicy.convert(resolution.releasedUsd(), RoundingMode.DOWN).exactCredits(),
-          resolution.actorUserId(), resolution.reason(), resolution.evidenceReference(), resolution.createdAt(),
+          new ReleasedAmounts(resolution.releasedUsd().toPlainString(),
+              CreditPresentationPolicy.convert(resolution.releasedUsd(), RoundingMode.DOWN).exactCredits()),
+          new ResolutionAuthorship(who.actorUserId(), who.reason(), who.evidenceReference(), who.createdAt()),
           resolution.replay());
     }
   }
+
+  /** @param releasedUsd reserva liberada en USD
+   * @param releasedCredits misma reserva en Créditos exactos */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record ReleasedAmounts(@JsonProperty("released_usd") String releasedUsd,
+      @JsonProperty("released_credits") String releasedCredits) { }
+
+  /** @param actorUserId administrador
+   * @param reason motivo
+   * @param evidenceReference referencia
+   * @param createdAt instante de la decisión */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record ResolutionAuthorship(@JsonProperty("actor_user_id") UUID actorUserId, String reason,
+      @JsonProperty("evidence_reference") String evidenceReference, @JsonProperty("created_at") Instant createdAt) { }
 
   /** @param items página
    * @param nextCursor última fila si puede haber otra página */

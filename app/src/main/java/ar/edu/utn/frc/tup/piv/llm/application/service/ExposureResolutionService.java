@@ -2,16 +2,17 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ExposureResolutionPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ReasonText;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** Caso de uso administrativo: cerrar una retención PROVIDER_COST EXPOSED sin usage como pérdida
- * asumida por la institución. Valida la entrada y exige un humano identificado; las reglas
- * económicas (organización, estado, generación, request cerrada, intentos terminales, ausencia de
- * usage, unicidad) y la auditoría se aplican atómicamente en el ledger. */
+/** Cierra una retención PROVIDER_COST EXPOSED sin usage como pérdida
+ * institucional. Valida la entrada, exige un humano y su organización; las
+ * reglas económicas y la auditoría se aplican atómicamente en el ledger. */
 @Service
 public final class ExposureResolutionService {
   /** Largo máximo de la referencia de evidencia, el de la columna. */
@@ -22,27 +23,35 @@ public final class ExposureResolutionService {
   private static final String GENERATION_FIELD = "expected_generation";
   /** Ledger canónico. */
   private final ExposureResolutionPort ledger;
+  /** Organización afirmada por el Gateway para el llamador. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param ledgerParam ledger canónico, que también audita la decisión */
-  public ExposureResolutionService(ExposureResolutionPort ledgerParam) {
+  /** @param ledgerParam ledger canónico, que también audita la decisión
+   * @param organizationsParam organización del llamador */
+  public ExposureResolutionService(ExposureResolutionPort ledgerParam, OrganizationScopeContext organizationsParam) {
     ledger = Objects.requireNonNull(ledgerParam, "ledgerParam");
+    organizations = Objects.requireNonNull(organizationsParam, "organizationsParam");
   }
 
-  /** @param input organización, operación, generación, motivo, evidencia y clave
+  /** Sin organización afirmada no se prueba la pertenencia: no existe.
+   * @param input operación, generación, motivo, evidencia y clave
    * @param actor administrador humano autenticado
    * @return resolución persistida; la original en replay */
   public ExposureResolutionPort.Resolution resolve(Input input, CallerIdentity actor) {
     if (actor == null || !actor.user() || actor.delegatedUserId() == null) {
       throw new InvalidConsumptionParameterException("actor", "La resolución exige un administrador humano identificado");
     }
-    if (input.expectedGeneration() == null || input.expectedGeneration() < 1) {
+    if (input.expectedGeneration() == null || input.expectedGeneration() <= 0) {
       throw new InvalidConsumptionParameterException(GENERATION_FIELD, "expected_generation debe ser un entero positivo");
     }
     String reason = ReasonText.required(input.reason());
     String evidence = evidence(input.evidenceReference());
-    return ledger.resolveExposure(new ExposureResolutionPort.Command(input.organizationId(), input.courseCohortId(),
-        input.operationId(), input.expectedGeneration(), reason, evidence, input.idempotencyKey(),
-        actor.delegatedUserId(), actor.requestId(), actor.traceparent()));
+    UUID organization = organizations.organizationId()
+        .orElseThrow(() -> new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION));
+    return ledger.resolveExposure(new ExposureResolutionPort.Command(organization, input.courseCohortId(),
+        input.operationId(), input.expectedGeneration(),
+        new ExposureResolutionPort.Decision(reason, evidence, input.idempotencyKey()),
+        new ExposureResolutionPort.Actor(actor.delegatedUserId(), actor.requestId(), actor.traceparent())));
   }
 
   private static String evidence(String raw) {
@@ -57,18 +66,16 @@ public final class ExposureResolutionService {
     return trimmed;
   }
 
-  /** @param organizationId organización afirmada por el Gateway para el administrador
-   * @param courseCohortId cohorte de la ruta
+  /** @param courseCohortId cohorte de la ruta
    * @param operationId operación expuesta
    * @param expectedGeneration generación observada
    * @param reason motivo
    * @param evidenceReference referencia externa
    * @param idempotencyKey clave del comando */
-  public record Input(UUID organizationId, UUID courseCohortId, UUID operationId, Long expectedGeneration, String reason,
+  public record Input(UUID courseCohortId, UUID operationId, Long expectedGeneration, String reason,
       String evidenceReference, UUID idempotencyKey) {
-    /** Exige identidades de organización, ruta y clave. */
+    /** Exige identidades de ruta y clave. */
     public Input {
-      Objects.requireNonNull(organizationId, "organizationId");
       Objects.requireNonNull(courseCohortId, "courseCohortId");
       Objects.requireNonNull(operationId, "operationId");
       Objects.requireNonNull(idempotencyKey, "idempotencyKey");

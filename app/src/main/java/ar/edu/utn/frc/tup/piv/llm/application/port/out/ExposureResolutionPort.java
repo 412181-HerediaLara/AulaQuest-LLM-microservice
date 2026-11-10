@@ -5,66 +5,77 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Resolución administrativa de retenciones PROVIDER_COST que quedaron EXPOSED sin usage.
- *
- * <p>Libera la reserva como pérdida asumida por la institución, sin crear consumo para el alumno
- * ni afirmar que el proveedor no facturó. La operación original y su incertidumbre se conservan;
- * la decisión queda registrada una sola vez, con actor, motivo, evidencia y correlación. */
+/** Cierre administrativo de retenciones PROVIDER_COST EXPOSED sin usage.
+ * Libera la reserva como pérdida asumida por la institución: no crea
+ * consumo para el alumno ni afirma que el proveedor no facturó. La
+ * decisión queda una sola vez, con actor, motivo, evidencia y traza. */
 public interface ExposureResolutionPort {
 
-  /** Única decisión admitida hoy: la institución asume el costo desconocido. */
+  /** Única decisión admitida: la institución asume el costo desconocido. */
   String INSTITUTIONAL_LOSS = "INSTITUTIONAL_LOSS";
 
-  /** Resuelve una operación expuesta y la audita en la misma transacción; un replay con la misma
-   * clave devuelve la resolución original sin volver a auditar.
-   * @param command organización, operación, generación esperada, motivo, evidencia, clave y actor
-   * @return resolución persistida
-   * @throws ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure con motivo
-   *     MISSING_CONFIGURATION (no existe en esa cohorte/organización), OPERATION_CLOSED (no está
-   *     EXPOSED, ya resuelta o sin retención), STALE_CLAIM (generación desactualizada),
-   *     ATTEMPT_IN_FLIGHT (request abierta, lease vigente o intento sin evidencia),
-   *     INVALID_EVIDENCE (hay usage conocido: corresponde liquidar) o IDEMPOTENCY_CONFLICT */
+  /** Resuelve y audita en una transacción; el replay no reaudita.
+   * Rechaza con EconomicFailure: MISSING_CONFIGURATION, OPERATION_CLOSED,
+   * STALE_CLAIM, ATTEMPT_IN_FLIGHT, INVALID_EVIDENCE o IDEMPOTENCY_CONFLICT.
+   * @param command operación, generación, decisión y actor
+   * @return resolución persistida; la original en replay */
   Resolution resolveExposure(Command command);
 
-  /** @param organizationId organización afirmada por el Gateway para el administrador; debe ser la
-   *     dueña de la cuenta de la operación
-   * @param courseCohortId cohorte declarada por la ruta, verificada contra la operación
+  /** @param organizationId organización del ADMIN, dueña de la cuenta
+   * @param courseCohortId cohorte de la ruta, verificada contra la operación
    * @param operationId operación PROVIDER_COST expuesta
-   * @param expectedGeneration generación observada por quien decide (control optimista)
-   * @param reason motivo administrativo, sin datos sensibles
-   * @param evidenceReference referencia externa de la decisión (ticket, acta, constancia)
-   * @param idempotencyKey identidad del comando
-   * @param actorUserId administrador humano autenticado
-   * @param correlationRequestId X-Request-Id de la decisión
-   * @param traceparent W3C traceparent de la decisión */
-  record Command(UUID organizationId, UUID courseCohortId, UUID operationId, long expectedGeneration, String reason,
-      String evidenceReference, UUID idempotencyKey, UUID actorUserId, String correlationRequestId,
-      String traceparent) {
-    /** Exige identidad completa; los textos ya llegan normalizados por el servicio. */
+   * @param expectedGeneration generación observada (control optimista)
+   * @param decision motivo, evidencia y clave del comando
+   * @param actor administrador humano y correlación de la decisión */
+  record Command(UUID organizationId, UUID courseCohortId, UUID operationId, long expectedGeneration,
+      Decision decision, Actor actor) {
+    /** Exige identidad completa y una generación positiva. */
     public Command {
       Objects.requireNonNull(organizationId, "organizationId");
       Objects.requireNonNull(courseCohortId, "courseCohortId");
       Objects.requireNonNull(operationId, "operationId");
-      Objects.requireNonNull(reason, "reason");
-      Objects.requireNonNull(evidenceReference, "evidenceReference");
-      Objects.requireNonNull(idempotencyKey, "idempotencyKey");
-      Objects.requireNonNull(actorUserId, "actorUserId");
-      if (expectedGeneration < 1) {
+      Objects.requireNonNull(decision, "decision");
+      Objects.requireNonNull(actor, "actor");
+      if (expectedGeneration <= 0) {
         throw new IllegalArgumentException("La generación esperada debe ser positiva");
       }
     }
   }
 
+  /** @param reason motivo administrativo, sin datos sensibles
+   * @param evidenceReference referencia externa (ticket, acta, constancia)
+   * @param idempotencyKey identidad del comando */
+  record Decision(String reason, String evidenceReference, UUID idempotencyKey) {
+    /** Los textos ya llegan normalizados por el servicio. */
+    public Decision {
+      Objects.requireNonNull(reason, "reason");
+      Objects.requireNonNull(evidenceReference, "evidenceReference");
+      Objects.requireNonNull(idempotencyKey, "idempotencyKey");
+    }
+  }
+
+  /** @param userId administrador humano autenticado
+   * @param requestId X-Request-Id de la decisión
+   * @param traceparent W3C traceparent de la decisión */
+  record Actor(UUID userId, String requestId, String traceparent) {
+    /** Exige al administrador. */
+    public Actor {
+      Objects.requireNonNull(userId, "userId");
+    }
+  }
+
   /** @param id identidad de la resolución
    * @param operationId operación resuelta
-   * @param accountId cuenta pagadora original
    * @param decision decisión registrada
    * @param releasedUsd reserva liberada, sin crear consumo
-   * @param actorUserId administrador que decidió
+   * @param authorship quién, por qué, con qué evidencia y cuándo
+   * @param replay true si la clave ya había resuelto la operación */
+  record Resolution(UUID id, UUID operationId, String decision, BigDecimal releasedUsd,
+      Authorship authorship, boolean replay) { }
+
+  /** @param actorUserId administrador que decidió
    * @param reason motivo registrado
    * @param evidenceReference referencia de auditoría
-   * @param createdAt instante de la decisión
-   * @param replay true si la clave ya había resuelto la operación */
-  record Resolution(UUID id, UUID operationId, UUID accountId, String decision, BigDecimal releasedUsd,
-      UUID actorUserId, String reason, String evidenceReference, Instant createdAt, boolean replay) { }
+   * @param createdAt instante de la decisión */
+  record Authorship(UUID actorUserId, String reason, String evidenceReference, Instant createdAt) { }
 }

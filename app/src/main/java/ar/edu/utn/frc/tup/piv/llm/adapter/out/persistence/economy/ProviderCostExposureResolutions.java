@@ -18,12 +18,11 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Libera, por decisión administrativa explícita, la retención de una operación PROVIDER_COST
- * EXPOSED sin usage. Corre dentro de la transacción del adapter, bajo el lock de cohorte.
- *
- * <p>Nunca inserta entries (no hay consumo inventado) ni toca ai_call_log (la incertidumbre del
- * intento se conserva). La proyección TRACKING/MANAGED se actualiza por los triggers y el journal
- * existentes al bajar {@code held_usd}. */
+/** Libera por decisión administrativa la retención de una operación
+ * PROVIDER_COST EXPOSED sin usage, en la transacción del adapter y bajo el
+ * lock de cohorte. Nunca inserta entries ni toca ai_call_log: no hay
+ * consumo inventado y la incertidumbre del intento se conserva. TRACKING y
+ * MANAGED se proyectan por los triggers y el journal al bajar held_usd. */
 final class ProviderCostExposureResolutions {
   /** Prefijo de la referencia de cierre de la operación. */
   static final String REFERENCE_PREFIX = "institutional-loss:";
@@ -31,6 +30,8 @@ final class ProviderCostExposureResolutions {
   static final String EVENT = "INSTITUTIONAL_LOSS_RESOLVED";
   /** Acción de auditoría de la decisión. */
   static final String AUDIT_ACTION = "economy.exposure.institutional-loss";
+  /** Estado de un intento despachado todavía sin evidencia. */
+  private static final String AUTHORIZED = "AUTHORIZED";
   /** Selección completa de una resolución. */
   private static final String SELECT = "select * from llm.gateway_economic_exposure_resolutions";
   /** JDBC de la transacción del comando. */
@@ -52,16 +53,16 @@ final class ProviderCostExposureResolutions {
 
   ExposureResolutionPort.Resolution resolve(ExposureResolutionPort.Command command) {
     if (audit == null) {
-      // Sin auditoría no se libera dinero: falla cerrada antes de tocar el ledger.
+      // Sin auditoría no se libera dinero: falla cerrada antes del ledger.
       throw EconomicSql.failure(Reason.PERSISTENCE_UNAVAILABLE);
     }
     String fingerprint = fingerprint(command);
-    var replay = byKey(command.idempotencyKey());
+    var replay = byKey(command.decision().idempotencyKey());
     if (replay.isPresent()) {
       return replayed(replay.get(), fingerprint);
     }
     var operation = operations.lock(command.operationId());
-    replay = byKey(command.idempotencyKey());
+    replay = byKey(command.decision().idempotencyKey());
     if (replay.isPresent()) {
       return replayed(replay.get(), fingerprint);
     }
@@ -71,27 +72,29 @@ final class ProviderCostExposureResolutions {
     var attempts = attempts(operation.id());
     BigDecimal released = requireUnknownExposure(attempts);
     UUID id = UUID.randomUUID();
+    var decision = command.decision();
+    var actor = command.actor();
     jdbc.update("""
         insert into llm.gateway_economic_exposure_resolutions
           (id, operation_id, account_id, request_id, decision, released_usd, expected_generation, actor_user_id,
            reason, evidence_reference, idempotency_key, fingerprint, correlation_request_id, traceparent)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, id, operation.id(), owner.account(), owner.request(), ExposureResolutionPort.INSTITUTIONAL_LOSS,
-        released, command.expectedGeneration(), command.actorUserId(), command.reason(), command.evidenceReference(),
-        command.idempotencyKey(), fingerprint, command.correlationRequestId(), command.traceparent());
+        released, command.expectedGeneration(), actor.userId(), decision.reason(), decision.evidenceReference(),
+        decision.idempotencyKey(), fingerprint, actor.requestId(), actor.traceparent());
     for (Attempt attempt : attempts) {
       jdbc.update("update llm.gateway_economic_attempt_balances set held_usd = 0 where attempt_id = ? and held_usd > 0",
           attempt.id());
     }
     sql.event(operation.id(), EVENT, operation.claim().generation(), id.toString());
     operations.close(operation, ReservationState.RELEASED, REFERENCE_PREFIX + id, null);
-    // El replay no vuelve a auditar: la decisión ya quedó registrada junto con el dinero liberado.
+    // El replay no reaudita: la decisión ya quedó junto con el dinero.
     audit.record(AUDIT_ACTION, "gateway-economic-operation", operation.id(),
-        CallerIdentity.ofUser(command.actorUserId(), command.correlationRequestId(), command.traceparent()),
+        CallerIdentity.ofUser(actor.userId(), actor.requestId(), actor.traceparent()),
         "{\"course_cohort_id\":\"" + command.courseCohortId() + "\",\"resolution_id\":\"" + id
             + "\",\"decision\":\"" + ExposureResolutionPort.INSTITUTIONAL_LOSS + "\",\"released_usd\":\""
             + released.toPlainString() + "\"}");
-    return byKey(command.idempotencyKey()).map(row -> row.resolution(false))
+    return byKey(decision.idempotencyKey()).map(row -> row.resolution(false))
         .orElseThrow(() -> EconomicSql.failure(Reason.PERSISTENCE_UNAVAILABLE));
   }
 
@@ -104,7 +107,7 @@ final class ProviderCostExposureResolutions {
         rs.getObject("organization_id", UUID.class)), operation);
   }
 
-  // Otra cohorte u otra organización se responden igual que una operación inexistente (404).
+  // Otra cohorte u organización responde como una operación inexistente.
   private void requireResolvable(StoredEconomicOperation operation, Owner owner, ExposureResolutionPort.Command command) {
     if (!operation.command().account().courseCohortId().equals(command.courseCohortId())
         || !command.organizationId().equals(owner.organization())) {
@@ -140,11 +143,11 @@ final class ProviderCostExposureResolutions {
         rs.getBigDecimal("held_usd")), operation);
   }
 
-  // Con cualquier conteo conocido hay evidencia: corresponde liquidarla, no asumirla como pérdida.
+  // Con un conteo conocido corresponde liquidar, no asumir una pérdida.
   private static BigDecimal requireUnknownExposure(List<Attempt> attempts) {
     BigDecimal held = BigDecimal.ZERO;
     for (Attempt attempt : attempts) {
-      if ("AUTHORIZED".equals(attempt.state())) {
+      if (AUTHORIZED.equals(attempt.state())) {
         throw EconomicSql.failure(Reason.ATTEMPT_IN_FLIGHT);
       }
       if (attempt.held().signum() > 0) {
@@ -161,8 +164,7 @@ final class ProviderCostExposureResolutions {
   }
 
   private Optional<Row> byKey(UUID key) {
-    return jdbc.query(SELECT + " where idempotency_key = ?", ProviderCostExposureResolutions::map, key)
-        .stream().findFirst();
+    return jdbc.query(SELECT + " where idempotency_key = ?", (rs, row) -> map(rs), key).stream().findFirst();
   }
 
   private static ExposureResolutionPort.Resolution replayed(Row row, String fingerprint) {
@@ -173,10 +175,10 @@ final class ProviderCostExposureResolutions {
   }
 
   static String fingerprint(ExposureResolutionPort.Command command) {
+    var decision = command.decision();
     String canonical = String.join("\n", command.organizationId().toString(), command.courseCohortId().toString(),
-        command.operationId().toString(),
-        Long.toString(command.expectedGeneration()), command.actorUserId().toString(), command.reason(),
-        command.evidenceReference());
+        command.operationId().toString(), Long.toString(command.expectedGeneration()),
+        command.actor().userId().toString(), decision.reason(), decision.evidenceReference());
     try {
       return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical.getBytes(StandardCharsets.UTF_8)));
     } catch (NoSuchAlgorithmException impossible) {
@@ -184,21 +186,20 @@ final class ProviderCostExposureResolutions {
     }
   }
 
-  private static Row map(ResultSet rs, int row) throws SQLException {
+  private static Row map(ResultSet rs) throws SQLException {
+    var authorship = new ExposureResolutionPort.Authorship(rs.getObject("actor_user_id", UUID.class),
+        rs.getString("reason"), rs.getString("evidence_reference"), rs.getTimestamp("created_at").toInstant());
     return new Row(new ExposureResolutionPort.Resolution(rs.getObject("id", UUID.class),
-        rs.getObject("operation_id", UUID.class), rs.getObject("account_id", UUID.class), rs.getString("decision"),
-        rs.getBigDecimal("released_usd"), rs.getObject("actor_user_id", UUID.class), rs.getString("reason"),
-        rs.getString("evidence_reference"), rs.getTimestamp("created_at").toInstant(), false),
-        rs.getString("fingerprint"));
+        rs.getObject("operation_id", UUID.class), rs.getString("decision"), rs.getBigDecimal("released_usd"),
+        authorship, false), rs.getString("fingerprint"));
   }
 
   /** @param stored resolución persistida
    * @param fingerprint huella del comando original */
   private record Row(ExposureResolutionPort.Resolution stored, String fingerprint) {
     ExposureResolutionPort.Resolution resolution(boolean replay) {
-      return new ExposureResolutionPort.Resolution(stored.id(), stored.operationId(), stored.accountId(),
-          stored.decision(), stored.releasedUsd(), stored.actorUserId(), stored.reason(), stored.evidenceReference(),
-          stored.createdAt(), replay);
+      return new ExposureResolutionPort.Resolution(stored.id(), stored.operationId(), stored.decision(),
+          stored.releasedUsd(), stored.authorship(), replay);
     }
   }
 

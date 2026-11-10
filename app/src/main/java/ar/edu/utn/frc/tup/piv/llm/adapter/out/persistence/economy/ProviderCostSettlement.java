@@ -24,9 +24,9 @@ final class ProviderCostSettlement {
     sql = sqlParam;
   }
 
-  // El balance del intento se bloquea antes de leer si la operación fue resuelta: la resolución
-  // administrativa toma el mismo lock, así que la evidencia y la resolución se serializan y una
-  // evidencia tardía nunca vuelve a debitar ni a retener sobre una operación ya liberada.
+  // Bloquea el balance antes de ver si hubo resolución: esta toma el
+  // mismo lock, así que evidencia y resolución se serializan y una
+  // evidencia tardía nunca debita ni retiene sobre lo ya liberado.
   void settle(UUID attemptId) {
     var states = jdbc.query("""
         select l.*, b.reserved_usd, r.account_id, r.closed_at, x.id is not null as resolved
@@ -43,8 +43,8 @@ final class ProviderCostSettlement {
       return;
     }
     Evidence state = states.getFirst();
-    // La evidencia tardía queda en ai_call_log como hecho físico, pero la institución ya asumió ese
-    // costo: el alumno no recibe un débito posterior a la resolución administrativa.
+    // La evidencia tardía queda como hecho físico; la institución ya
+    // asumió el costo y el alumno no recibe un débito posterior.
     if (state.inputPrice() == null || state.outputPrice() == null || state.input() == null && state.output() == null
         || state.resolved()) {
       return;
