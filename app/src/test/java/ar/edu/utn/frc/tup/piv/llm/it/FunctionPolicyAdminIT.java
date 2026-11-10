@@ -1,0 +1,283 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+/** API admin de la política por función contra la base real: modos, pendiente, impacto, historial y aislamiento. */
+class FunctionPolicyAdminIT extends AbstractIntegrationIT {
+  private static final String BASE = "/api/llm/function-policies";
+
+  private final UUID orgA = UUID.randomUUID();
+  private final UUID orgB = UUID.randomUUID();
+
+  private MockHttpServletRequestBuilder as(UUID org, String role, MockHttpServletRequestBuilder request) {
+    return GatewayHeaders.humanAs(GatewayHeaders.ADMIN, role).apply(request)
+        .header("X-Organization-Id", org).header("X-Request-Id", "function-policy-it");
+  }
+
+  private ResultActions send(UUID org, MockHttpServletRequestBuilder request) throws Exception {
+    return mvc.perform(as(org, "ADMIN", request));
+  }
+
+  private ResultActions putPolicy(UUID org, String function, Map<String, Object> body) throws Exception {
+    return send(org, put(BASE + "/" + function).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(body)));
+  }
+
+  private static Map<String, Object> policyBody(String mode, Object... extra) {
+    Map<String, Object> body = new HashMap<>();
+    body.put("mode", mode);
+    body.put("fallback_to_organization", true);
+    body.put("reason", "prueba del IT");
+    for (int i = 0; i < extra.length; i += 2) {
+      body.put((String) extra[i], extra[i + 1]);
+    }
+    return body;
+  }
+
+  private int historyCount(UUID org, String function, String action) {
+    return jdbc.queryForObject("select count(*) from llm.function_availability_policy_history"
+        + " where organization_id=? and function=? and action=?", Integer.class, org, function, action);
+  }
+
+  @Test
+  void listGivesEveryFunctionWithTheDefaultWhereThereIsNoRowAndNeverSocialModeration() throws Exception {
+    send(orgA, get(BASE)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(9))
+        .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].mode").value("ORGANIZATION"))
+        .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].is_default").value(true))
+        .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].version").value(0))
+        .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].ai_hold_hours").value(72))
+        .andExpect(jsonPath("$.items[?(@.function=='GENERATOR')].fallback_to_organization").value(false))
+        .andExpect(jsonPath("$.items[?(@.function=='AGENT')].mode").value((Object) null))
+        .andExpect(jsonPath("$.items[?(@.function=='SOCIAL_MODERATION')]").isEmpty());
+
+    putPolicy(orgA, "tutor", policyBody("ORGANIZATION", "ai_hold_hours", 48)).andExpect(status().isOk());
+
+    send(orgA, get(BASE)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].is_default").value(false))
+        .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].ai_hold_hours").value(48))
+        .andExpect(jsonPath("$.items[?(@.function=='EVALUATOR')].is_default").value(true));
+  }
+
+  @Test
+  void organizationModeAppliesNowAndAcceptsLowercaseInThePath() throws Exception {
+    putPolicy(orgA, "evaluator", policyBody("ORGANIZATION")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.function").value("EVALUATOR"))
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
+        .andExpect(jsonPath("$.pending_mode").doesNotExist())
+        .andExpect(jsonPath("$.is_default").value(false))
+        .andExpect(jsonPath("$.version").value(1))
+        .andExpect(jsonPath("$.updated_by").value(GatewayHeaders.ADMIN.toString()));
+
+    assertThat(historyCount(orgA, "evaluator", "CHANGED")).isEqualTo(1);
+  }
+
+  @Test
+  void offWithoutDateIsPendingInSevenDaysAndScheduled() throws Exception {
+    Instant before = Instant.now();
+
+    putPolicy(orgA, "tutor", policyBody("OFF")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
+        .andExpect(jsonPath("$.pending_mode").value("OFF"))
+        .andExpect(jsonPath("$.pending_requested_by").value(GatewayHeaders.ADMIN.toString()));
+
+    Instant effective = jdbc.queryForObject("select pending_effective_at from llm.function_availability_policy"
+        + " where organization_id=? and function='tutor'", java.sql.Timestamp.class, orgA).toInstant();
+    assertThat(effective).as("+7 días").isBetween(before.plus(7, ChronoUnit.DAYS).minusSeconds(5),
+        Instant.now().plus(7, ChronoUnit.DAYS).plusSeconds(5));
+    assertThat(historyCount(orgA, "tutor", "SCHEDULED")).isEqualTo(1);
+    assertThat(historyCount(orgA, "tutor", "CHANGED")).isZero();
+  }
+
+  @Test
+  void aPastDateAppliesNowAndAFutureOneIsKept() throws Exception {
+    putPolicy(orgA, "generator", policyBody("OFF", "effective_at", Instant.now().minus(1, ChronoUnit.DAYS).toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mode").value("OFF"))
+        .andExpect(jsonPath("$.pending_mode").doesNotExist());
+    assertThat(historyCount(orgA, "generator", "CHANGED")).isEqualTo(1);
+
+    Instant future = Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+    putPolicy(orgA, "authoring", policyBody("TEACHER_KEY_ONLY", "effective_at", future.toString()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
+        .andExpect(jsonPath("$.pending_mode").value("TEACHER_KEY_ONLY"))
+        .andExpect(jsonPath("$.pending_effective_at").value(future.toString()));
+  }
+
+  @Test
+  void theModeratorToOffNeedsTheDependentsAcknowledged() throws Exception {
+    putPolicy(orgA, "moderator", policyBody("OFF")).andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED"));
+    putPolicy(orgA, "moderator", policyBody("TEACHER_KEY_ONLY", "acknowledge_dependents", false))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED"));
+    assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy"
+        + " where organization_id=?", Integer.class, orgA)).as("no se guardó nada").isZero();
+
+    putPolicy(orgA, "moderator", policyBody("OFF", "acknowledge_dependents", true)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.pending_mode").value("OFF"));
+  }
+
+  @Test
+  void invalidPoliciesAnswer422WithTheirCode() throws Exception {
+    for (Object[] invalid : new Object[][] {
+        {"agent", policyBody("OFF")},
+        {"social_moderation", policyBody("OFF")},
+        {"tutor", policyBody("APAGADA")},
+        {"tutor", policyBody(null)},
+        {"tutor", policyBody("ORGANIZATION", "fallback_cap_usd", 10)},
+        {"tutor", policyBody("ORGANIZATION", "fallback_cap_period", "WEEK")},
+        {"tutor", policyBody("ORGANIZATION", "fallback_to_organization", false, "fallback_cap_usd", 10,
+            "fallback_cap_period", "WEEK")},
+        {"tutor", policyBody("ORGANIZATION", "fallback_cap_usd", 10, "fallback_cap_period", "AÑO")},
+        {"tutor", policyBody("ORGANIZATION", "ai_hold_hours", 0)},
+        {"tutor", policyBody("ORGANIZATION", "reason", " ")},
+        {"tutor", policyBody("ORGANIZATION", "fallback_to_organization", null)}}) {
+      @SuppressWarnings("unchecked")
+      Map<String, Object> payload = (Map<String, Object>) invalid[1];
+      putPolicy(orgA, (String) invalid[0], payload).andExpect(status().isUnprocessableEntity())
+          .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_INVALID"));
+    }
+    assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy"
+        + " where organization_id=?", Integer.class, orgA)).as("ningún inválido guardó").isZero();
+  }
+
+  @Test
+  void anUnknownFunctionInThePathIsRejected() throws Exception {
+    putPolicy(orgA, "nada", policyBody("OFF")).andExpect(status().isUnprocessableEntity());
+  }
+
+  @Test
+  void anIfMatchWithAStaleVersionIsAConflict() throws Exception {
+    putPolicy(orgA, "tutor", policyBody("ORGANIZATION")).andExpect(status().isOk());
+
+    send(orgA, put(BASE + "/tutor").header("If-Match", 0).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("ORGANIZATION")))).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("CONFLICT"));
+    send(orgA, put(BASE + "/tutor").header("If-Match", 1).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("ORGANIZATION")))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.version").value(2));
+  }
+
+  @Test
+  void deletePendingKeepsTheRowAndLogsCancelled() throws Exception {
+    putPolicy(orgA, "tutor", policyBody("OFF")).andExpect(status().isOk());
+
+    send(orgA, delete(BASE + "/tutor/pending").param("reason", "me equivoqué")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.pending_mode").doesNotExist())
+        .andExpect(jsonPath("$.pending_effective_at").doesNotExist())
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"));
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy where organization_id=?"
+        + " and function='tutor' and pending_mode is null and pending_effective_at is null"
+        + " and pending_requested_by is null and pending_requested_at is null", Integer.class, orgA))
+        .as("la fila sigue con los pending_* vacíos").isEqualTo(1);
+    assertThat(historyCount(orgA, "tutor", "CANCELLED")).isEqualTo(1);
+    assertThat(jdbc.queryForObject("select reason from llm.function_availability_policy_history"
+        + " where organization_id=? and function='tutor' and action='CANCELLED'", String.class, orgA))
+        .isEqualTo("me equivoqué");
+
+    send(orgA, delete(BASE + "/tutor/pending")).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("CONFLICT"));
+  }
+
+  @Test
+  void historyComesNewestFirst() throws Exception {
+    putPolicy(orgA, "tutor", policyBody("OFF")).andExpect(status().isOk());
+    send(orgA, delete(BASE + "/tutor/pending")).andExpect(status().isOk());
+    putPolicy(orgA, "tutor", policyBody("ORGANIZATION")).andExpect(status().isOk());
+
+    send(orgA, get(BASE + "/tutor/history")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(3))
+        .andExpect(jsonPath("$.items[0].action").value("CHANGED"))
+        .andExpect(jsonPath("$.items[1].action").value("CANCELLED"))
+        .andExpect(jsonPath("$.items[1].mode").value("OFF"))
+        .andExpect(jsonPath("$.items[2].action").value("SCHEDULED"))
+        .andExpect(jsonPath("$.items[2].reason").value("prueba del IT"))
+        .andExpect(jsonPath("$.items[2].changed_by").value(GatewayHeaders.ADMIN.toString()))
+        .andExpect(jsonPath("$.items[2].fallback_to_organization").value(true))
+        .andExpect(jsonPath("$.items[2].ai_hold_hours").value(72));
+  }
+
+  @Test
+  void anotherOrganizationNeitherSeesNorChangesThePolicy() throws Exception {
+    putPolicy(orgA, "tutor", policyBody("OFF")).andExpect(status().isOk());
+
+    send(orgB, get(BASE)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].is_default").value(true));
+    send(orgB, get(BASE + "/tutor/history")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(0));
+    send(orgB, delete(BASE + "/tutor/pending")).andExpect(status().isConflict());
+    putPolicy(orgB, "tutor", policyBody("ORGANIZATION")).andExpect(status().isOk());
+
+    send(orgA, get(BASE)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].pending_mode").value("OFF"));
+    assertThat(historyCount(orgA, "tutor", "CANCELLED")).as("B no canceló lo de A").isZero();
+  }
+
+  @Test
+  void aCallerWithoutTheCatalogPermissionsIsForbiddenOnEveryRoute() throws Exception {
+    for (MockHttpServletRequestBuilder request : new MockHttpServletRequestBuilder[] {
+        put(BASE + "/tutor").contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(policyBody("ORGANIZATION"))),
+        delete(BASE + "/tutor/pending"), get(BASE), get(BASE + "/tutor/history"),
+        get(BASE + "/tutor/impact").param("mode", "OFF")}) {
+      mvc.perform(as(orgA, "TEACHER", request)).andExpect(status().isForbidden());
+    }
+    assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy"
+        + " where organization_id=?", Integer.class, orgA)).isZero();
+  }
+
+  @Test
+  void impactCountsTheCoursesAndKeysOfTheOrganizationOnly() throws Exception {
+    UUID withKey = UUID.randomUUID();
+    UUID withoutKey = UUID.randomUUID();
+    UUID foreign = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?),(?,?),(?,?)",
+        withKey, orgA, withoutKey, orgA, foreign, orgB);
+    for (UUID course : new UUID[] {withKey, foreign}) {
+      jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
+          + "model_deployment_id,enabled) values (?,?,?,?,true)", UUID.randomUUID(), course, "moderator",
+          fakeDeployment("tutor"));
+    }
+
+    send(orgA, get(BASE + "/moderator/impact").param("mode", "OFF")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.function").value("MODERATOR"))
+        .andExpect(jsonPath("$.mode").value("OFF"))
+        .andExpect(jsonPath("$.courses_affected").value(2))
+        .andExpect(jsonPath("$.courses_without_tutor").value(2))
+        .andExpect(jsonPath("$.teacher_keys_affected").value(1))
+        .andExpect(jsonPath("$.dependent_functions[0].function").value("TUTOR"))
+        .andExpect(jsonPath("$.dependent_functions[0].courses").value(2))
+        .andExpect(jsonPath("$.dependent_functions[1].function").value("AGENT"));
+    send(orgA, get(BASE + "/moderator/impact").param("mode", "teacher_key_only")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.courses_affected").value(1))
+        .andExpect(jsonPath("$.courses_without_tutor").value(1))
+        .andExpect(jsonPath("$.teacher_keys_affected").value(0));
+    send(orgA, get(BASE + "/evaluator/impact").param("mode", "OFF")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.courses_affected").value(2))
+        .andExpect(jsonPath("$.courses_without_tutor").doesNotExist())
+        .andExpect(jsonPath("$.dependent_functions").isEmpty());
+    send(orgA, get(BASE + "/moderator/impact").param("mode", "APAGADA")).andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_INVALID"));
+    send(orgA, get(BASE + "/agent/impact").param("mode", "OFF")).andExpect(status().isUnprocessableEntity());
+    send(orgA, get(BASE + "/tutor/impact")).andExpect(status().isBadRequest());
+  }
+}
