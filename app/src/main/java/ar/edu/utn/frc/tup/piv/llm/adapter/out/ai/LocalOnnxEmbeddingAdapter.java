@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderKeys;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import org.springframework.stereotype.Component;
@@ -70,7 +71,7 @@ public class LocalOnnxEmbeddingAdapter implements EmbeddingPort {
    * @return el vector de la pregunta */
   @Override
   public EmbeddingResult embedQuery(ModelDeploymentSummary deployment, String text) {
-    if (isFake(deployment)) {
+    if (isFakeOrValidateLocal(deployment)) {
       return asDeployment(fake().embed(text), deployment);
     }
     return embedAll(deployment, List.of(text), EmbeddingInputType.QUERY).get(0);
@@ -82,7 +83,7 @@ public class LocalOnnxEmbeddingAdapter implements EmbeddingPort {
   @Override
   public List<EmbeddingResult> embedDocuments(
       ModelDeploymentSummary deployment, List<String> texts) {
-    if (isFake(deployment)) {
+    if (isFakeOrValidateLocal(deployment)) {
       return fake().embedBatch(texts).stream()
           .map(result -> asDeployment(result, deployment)).toList();
     }
@@ -129,8 +130,16 @@ public class LocalOnnxEmbeddingAdapter implements EmbeddingPort {
     return results;
   }
 
-  private static boolean isFake(ModelDeploymentSummary deployment) {
-    return FAKE_PROVIDER.equals(deployment.provider());
+  private static boolean isFakeOrValidateLocal(ModelDeploymentSummary deployment) {
+    String provider = deployment.provider().strip().toLowerCase(Locale.ROOT);
+    if (FAKE_PROVIDER.equals(provider)) {
+      return true;
+    }
+    if (!ProviderKeys.ONNX_LOCAL.equals(provider)) {
+      throw new ModelUnavailableException(
+          "llm.help.embedding.provider: solo se admite onnx-local para embeddings de ayuda");
+    }
+    return false;
   }
 
   // El vector fake se etiqueta con el modelo asignado, como uno real (#3949).

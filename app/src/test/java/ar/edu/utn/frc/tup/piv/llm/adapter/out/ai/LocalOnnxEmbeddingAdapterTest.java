@@ -84,6 +84,32 @@ class LocalOnnxEmbeddingAdapterTest {
   }
 
   @Test
+  void unsupportedProviderIsRejectedForQueriesAndDocuments() {
+    var unsupported = new ModelDeploymentSummary(
+        UUID.randomUUID(), " GroQ ", MODEL, null, "ENABLED");
+
+    assertThatThrownBy(() -> adapter.embedQuery(unsupported, "hola"))
+        .isInstanceOf(ModelUnavailableException.class)
+        .hasMessageContaining("llm.help.embedding.provider")
+        .hasMessageContaining("solo se admite onnx-local");
+    assertThatThrownBy(() -> adapter.embedDocuments(unsupported, List.of("a")))
+        .isInstanceOf(ModelUnavailableException.class)
+        .hasMessageContaining("llm.help.embedding.provider")
+        .hasMessageContaining("solo se admite onnx-local");
+    verify(onnx, never()).embed(any(), any());
+  }
+
+  @Test
+  void normalizedLocalProviderEmbedsQueriesAndDocuments() {
+    var local = new ModelDeploymentSummary(
+        UUID.randomUUID(), " ONNX-LOCAL ", MODEL, null, "ENABLED");
+    when(onnx.embed(any(), any())).thenReturn(new ProviderEmbeddings(List.of(new float[768]), 1));
+
+    assertThat(adapter.embedQuery(local, "hola").provider()).isEqualTo("onnx-local");
+    assertThat(adapter.embedDocuments(local, List.of("a"))).hasSize(1);
+  }
+
+  @Test
   void aProviderThatIsNotInstalledBecomesAClearModelUnavailable() {
     var empty = new LocalOnnxEmbeddingAdapter(new ProviderRegistry(List.of()), Optional.empty());
 
