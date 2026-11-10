@@ -1,0 +1,10 @@
+{
+  "choices": [{
+    "message": {"role": "assistant", "content": null, "tool_calls": [
+      {"id": "call_9", "type": "function",
+       "function": {"name": "read_file", "arguments": "{\"path\":\"Main.java\"}"}}
+    ]},
+    "finish_reason": "tool_calls"
+  }],
+  "usage": {"prompt_tokens": 10, "completion_tokens": 5}
+}

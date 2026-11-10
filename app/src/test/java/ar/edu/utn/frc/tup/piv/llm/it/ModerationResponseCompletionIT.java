@@ -104,7 +104,11 @@ class ModerationResponseCompletionIT extends AbstractIntegrationIT {
   }
 
   private ResponsesStatus.ProviderStatus status() {
-    return service.status().providers().get(0);
+    // El sondeo corre en otro hilo: se le fija la organización de la prueba.
+    try (var ignored = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()
+        .bindOrganization(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)) {
+      return service.status().providers().get(0);
+    }
   }
 
   private void awaitFinished() {

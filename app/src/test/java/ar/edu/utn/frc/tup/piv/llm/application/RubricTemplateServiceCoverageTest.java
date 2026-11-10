@@ -222,8 +222,19 @@ class RubricTemplateServiceCoverageTest {
   }
 
   @Test
+  void aTemplateOfAnotherOrganizationAnswersNotFoundBeforeVersioning() {
+    assertThatThrownBy(() -> service.next(UUID.randomUUID(), actor)).hasMessage("La plantilla no existe");
+  }
+
+  private void publishedTemplate(UUID id) {
+    when(repository.findTemplate(id)).thenReturn(Optional.of(new RubricVersion(
+        id, UUID.randomUUID(), 1, "Plantilla", "PUBLISHED", 1, null, List.of())));
+  }
+
+  @Test
   void createsNextTemplateDraft() {
     UUID id = UUID.randomUUID();
+    publishedTemplate(id);
     when(repository.createNextTemplateDraft(id, actor.delegatedUserId()))
         .thenReturn(
             Optional.of(
@@ -241,9 +252,11 @@ class RubricTemplateServiceCoverageTest {
 
   @Test
   void rejectsNextVersionWhenTemplateIsNotPublished() {
-    when(repository.createNextTemplateDraft(UUID.randomUUID(), actor.delegatedUserId()))
+    UUID id = UUID.randomUUID();
+    publishedTemplate(id);
+    when(repository.createNextTemplateDraft(id, actor.delegatedUserId()))
         .thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.next(UUID.randomUUID(), actor))
+    assertThatThrownBy(() -> service.next(id, actor))
         .hasMessage("Sólo una plantilla publicada puede versionarse")
         .satisfies(error -> assertCoded(
             error,

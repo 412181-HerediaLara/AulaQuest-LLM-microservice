@@ -50,7 +50,8 @@ class ModerationPolicyRefreshIT extends AbstractIntegrationIT {
   @Test
   void anActivationDoneByAnotherInstanceReachesThisOneAtStartupAndOnTheNextPass() {
     var policy = new ReloadableSeverityClassifier(
-        new SeverityClassifier(Map.of("omni-moderation", new SeverityThresholds(0.86, 0.92))));
+        new SeverityClassifier(Map.of("omni-moderation", new SeverityThresholds(0.86, 0.92))),
+        ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext::current);
     var job = new ActivePolicyRefreshJob(new ActivePolicyReloader(port, policy));
     assertThat(policy.assess(OMNI_090).severity()).isEqualTo(ModerationSeverity.MEDIA);
     int first = savedWith(0.10, 0.20);

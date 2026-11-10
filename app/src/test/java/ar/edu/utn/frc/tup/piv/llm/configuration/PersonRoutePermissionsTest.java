@@ -66,7 +66,7 @@ class PersonRoutePermissionsTest {
 
   /** Handlers that only a trusted service reaches (scope rules) or that expose no data of a person. */
   private static final Set<String> SERVICE_ONLY = Set.of(
-      "AuthoringRequestController", "InferenceController", "ModerationDecisionController",
+      "AssistantStepController", "AuthoringRequestController", "InferenceController", "ModerationDecisionController",
       "ModerationDemoConsoleController", "GatewayDiagnosticsController", "JwksStatusController",
       // B8 candidate: technical callers only; MarketChannelAuthorization denies every person,
       // proven per route by MarketCreditChannelControllerTest.everyRouteRejectsPeopleAndDelegatedUsersBeforeTheService.
@@ -77,6 +77,12 @@ class PersonRoutePermissionsTest {
   private static final Set<String> SERVICE_ONLY_ROUTES = Set.of(
       "AttemptEvaluationController.evaluation", "EvaluationAppealController.appeal",
       "GatewayUsageController.usage", "GatewayUsageController.calls");
+
+  /** Person routes authorized in code because they accept any of several permission codes, which
+   * {@code @RequirePermission} (one code per handler) cannot express: the help chat accepts any of
+   * llm.help-{student,professor,gestor,admin}.read and HelpAudienceResolver denies with 403 otherwise. */
+  private static final Set<String> SELF_AUTHORIZED_ROUTES = Set.of(
+      "HelpChatController.chat", "HelpChatController.closeSession");
 
   /** Route -> code and the roles develop admitted on it. */
   private static final Map<String, Expected> EXPECTED = new HashMap<>();
@@ -143,7 +149,8 @@ class PersonRoutePermissionsTest {
         String route = type.getSimpleName() + "." + method.getName();
         if (AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class) != null
             && !method.isAnnotationPresent(RequirePermission.class)
-            && !SERVICE_ONLY_ROUTES.contains(route)) {
+            && !SERVICE_ONLY_ROUTES.contains(route)
+            && !SELF_AUTHORIZED_ROUTES.contains(route)) {
           missing.add(route);
         }
       }

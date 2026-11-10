@@ -1,0 +1,82 @@
+package ar.edu.utn.frc.tup.piv.llm.application.port.out;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+/** Persistence of the assistant: the daily quota per student and level, and
+ * the registry of turns, steps and tool calls. The registry holds hashes and
+ * sizes, never the text of a prompt, an answer or a tool argument. */
+public interface AssistantRegistryPort {
+  /** Who a turn belongs to.
+   * @param attemptId attempt of the student
+   * @param learnerId student
+   * @param courseCohortId course, may be {@code null}
+   * @param assistance level of the turn */
+  record TurnOwner(UUID attemptId, UUID learnerId, UUID courseCohortId, Assistance assistance) { }
+
+  /** What is stored when a step starts.
+   * @param stepId identity of the step
+   * @param idempotencyKey key of the request
+   * @param requestHash hash of the request
+   * @param requestBytes UTF-8 size of the request, tool results included */
+  record StepStart(UUID stepId, UUID idempotencyKey, String requestHash, int requestBytes) { }
+
+  /** One tool call, by hash.
+   * @param callId id given by the model
+   * @param toolName tool name
+   * @param argumentsHash hash of the arguments
+   * @param argumentsBytes size of the arguments */
+  record ToolCallRow(String callId, String toolName, String argumentsHash, int argumentsBytes) { }
+
+  // How a step ended: COMPLETED, CANCELLED or FAILED; intent label of the
+  // request; finish reason of the answer; hash and size of the answer text;
+  // code blocks handed to the student; tokens, latency and model; prompt
+  // version used; and the tool calls the answer asked for.
+  record StepEnd(String status, String intentLabel, String finishReason, String responseHash,
+      int responseBytes, int codeBlocks, Usage usage, String promptVersion, List<ToolCallRow> toolCalls) { }
+
+  // Usage of a step: input, output and prompt-cache tokens (each null when
+  // unknown), elapsed time, provider key and model id.
+  record Usage(Integer promptTokens, Integer completionTokens, Integer cachedTokens, long latencyMs,
+      String provider, String model) { }
+
+  /** Adds one step to the daily counter if the cap allows it, atomically.
+   * @param learnerId student
+   * @param assistance level
+   * @param day usage day
+   * @param cap maximum steps per day
+   * @return {@code true} when counted; {@code false} at the cap */
+  boolean tryConsume(UUID learnerId, Assistance assistance, LocalDate day, int cap);
+
+  /** Gives back a step counted by {@link #tryConsume} that gave nothing.
+   * @param learnerId student
+   * @param assistance level
+   * @param day usage day */
+  void release(UUID learnerId, Assistance assistance, LocalDate day);
+
+  /** @param owner owner of the turn
+   * @param startsNewTurn whether it begins a turn or continues the latest one
+   * @return the turn the step belongs to */
+  UUID turnFor(TurnOwner owner, boolean startsNewTurn);
+
+  /** Records that a step started. A key whose step FAILED is reused; any
+   * other step of the same key is a conflict.
+   * @param turnId turn of the step
+   * @param start step data */
+  void stepStarted(UUID turnId, StepStart start);
+
+  /** Finds or opens the turn and records the step, in one transaction.
+   * @param owner owner of the turn
+   * @param startsNewTurn whether it begins a turn or continues the latest one
+   * @param start step data */
+  default void startStep(TurnOwner owner, boolean startsNewTurn, StepStart start) {
+    stepStarted(turnFor(owner, startsNewTurn), start);
+  }
+
+  /** Records how a step ended.
+   * @param stepId step
+   * @param end outcome */
+  void stepEnded(UUID stepId, StepEnd end);
+}

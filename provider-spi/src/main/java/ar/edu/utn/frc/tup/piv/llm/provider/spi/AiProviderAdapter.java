@@ -51,8 +51,28 @@ public interface AiProviderAdapter {
       ProviderCredentialMaterial credential,
       ProviderInvocation invocation,
       Consumer<String> onDelta) {
+    return stream(credential, invocation, ProviderStreamListener.textOnly(onDelta), new StreamControl());
+  }
+
+  /** Streams the answer; by default it replays {@link #invoke} as one delta.
+   * @param credential credencial a usar
+   * @param invocation parámetros de la invocación
+   * @param listener receives text deltas, complete tool calls and the usage
+   * @param control lets the caller cancel and the adapter abort its call
+   * @return the complete reply */
+  default ProviderReply stream(
+      ProviderCredentialMaterial credential,
+      ProviderInvocation invocation,
+      ProviderStreamListener listener,
+      StreamControl control) {
+    control.throwIfStopped();
     ProviderReply reply = invoke(credential, invocation);
-    onDelta.accept(reply.text());
+    control.throwIfStopped();
+    if (!reply.text().isEmpty() || reply.toolCalls().isEmpty()) {
+      listener.onTextDelta(reply.text());
+    }
+    reply.toolCalls().forEach(listener::onToolCall);
+    listener.onUsage(reply.reportedUsage());
     return reply;
   }
 

@@ -32,4 +32,29 @@ class ProviderNamesTest {
     assertThat(names.displayName("solo")).isEqualTo("solo");
     assertThat(names.displayName("otro")).isEqualTo("otro");
   }
+
+  @Test
+  void keysMatchingReturnsTheKeysWhoseDisplayNameContainsTheQuery() {
+    var names = new ProviderNames("openai-compatible=OpenAI,groq=Groq,anthropic=Anthropic");
+
+    assertThat(names.keysMatching("groq")).containsExactly("groq");
+    assertThat(names.keysMatching("n")).containsExactlyInAnyOrder("openai-compatible", "anthropic");
+    assertThat(names.keysMatching("GROQ")).containsExactly("groq");
+  }
+
+  @Test
+  void keysMatchingReturnsNoneWhenTheQueryMatchesNothing() {
+    var names = new ProviderNames("openai-compatible=OpenAI,groq=Groq");
+
+    assertThat(names.keysMatching("azure")).isEmpty();
+  }
+
+  @Test
+  void keysMatchingReturnsNoneForNullOrBlankQuery() {
+    var names = new ProviderNames("openai-compatible=OpenAI,groq=Groq");
+
+    assertThat(names.keysMatching(null)).isEmpty();
+    assertThat(names.keysMatching("")).isEmpty();
+    assertThat(names.keysMatching("   ")).isEmpty();
+  }
 }

@@ -179,6 +179,36 @@ en el
   ningún ambiente cambia de comportamiento hasta que un ADMIN lo asigne.
 - **Datos**: la migración `V181` solo amplía los `CHECK` de función de las dos tablas de asignación.
 
+## Enmienda del 2026-11 (aislamiento por organización, PR 3)
+
+Esta enmienda cambia el alcance de las decisiones 1 a 5: **ninguna credencial, modelo ni política
+es ya de toda la plataforma**. Las secciones anteriores conservan su texto como historia; donde
+dicen "global" hay que leer "de la organización". Detalle del modelo (M1 a M12) en
+[arquitectura 22 — Aislamiento por organización](../../02-arquitectura-y-plataforma/22-aislamiento-por-organizacion.md).
+
+- **`GLOBAL` es de una organización.** Se conserva el nombre para no romper el contrato; la
+  pantalla lo muestra como "de la organización". La administra el ADMIN de esa organización y
+  nadie más la ve ni la usa (un recurso ajeno responde 404).
+- **Qué modelo se usa:** primero la configuración del curso; si no hay, la de su organización; si
+  no hay, esa función queda sin IA. Nunca la key de otra organización ni una "de plataforma".
+  `ProviderInvocationGateway.material()` rechaza una key que no sea de la organización de la llamada.
+- **Un evaluador activo por organización.** La calibración es por modelo y rúbrica de cada
+  organización y no se hereda.
+- **Rutas del Vault (decisión 1):** las keys nuevas se guardan en
+  `secret/tpi/g03/llm-providers/orgs/{organizationId}/global/{credentialId}` y
+  `.../orgs/{organizationId}/courses/{courseCohortId}/{credentialId}`. Las keys anteriores conservan
+  su ruta (`secret_ref` ya la guarda), las personales siguen bajo `users/{docente}/{id}` y una
+  rotación reescribe la ruta que la credencial ya tiene. La política `team-g03` cubre
+  `secret/data/tpi/g03/*`, así que no requiere coordinación nueva; falta verificarlo contra el
+  Vault real.
+- **Políticas por organización:** `rag_support_settings`, reintentos diferidos, retención de
+  moderación, política y golden de moderación, corpus y topes. Una organización sin fila usa el
+  valor por defecto del código.
+- **Sin superadmin:** no se crean permisos nuevos. `/admin/**` exige organización igual que el
+  resto; solo `GET /admin/model-adapters` (catálogo de adaptadores) es global.
+- **Datos existentes:** pertenecen a la organización indicada por `EXISTING_DATA_ORGANIZATION_ID`
+  (TUP); no hay un UUID escrito en las migraciones.
+
 ## Alternativas descartadas
 
 | Alternativa | Por qué no |

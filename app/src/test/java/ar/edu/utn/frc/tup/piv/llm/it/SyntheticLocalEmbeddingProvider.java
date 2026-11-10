@@ -18,7 +18,7 @@ final class SyntheticLocalEmbeddingProvider implements AiProviderAdapter {
   @Override
   public ProviderDescriptor descriptor() {
     return new ProviderDescriptor("onnx-local", "synthetic local", "1", List.of(),
-        new ProviderCapabilities(true, false, false, false, false, false, false, false));
+        new ProviderCapabilities(true, false, false, false, false, false, false, false, false));
   }
 
   @Override

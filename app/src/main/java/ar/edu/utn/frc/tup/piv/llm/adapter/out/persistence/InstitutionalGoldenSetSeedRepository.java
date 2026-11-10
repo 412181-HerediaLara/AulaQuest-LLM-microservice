@@ -24,25 +24,29 @@ public class InstitutionalGoldenSetSeedRepository {
     jdbc.queryForList("select pg_advisory_xact_lock(hashtext(?))", lockKey);
   }
 
-  /** @param name nombre de la familia
-   * @return true si ya existe una familia PLATFORM con ese nombre */
-  public boolean platformFamilyExists(String name) {
+  /** @param organization organización dueña de la familia
+   * @param name nombre de la familia
+   * @return true si la organización ya tiene una familia PLATFORM con ese nombre */
+  public boolean platformFamilyExists(UUID organization, String name) {
     Integer count = jdbc.queryForObject(
-        "select count(*) from llm.golden_set_families where scope='PLATFORM' and name=?",
-        Integer.class, name);
+        "select count(*) from llm.golden_set_families where scope='PLATFORM' and organization_id=?"
+            + " and name=?",
+        Integer.class, organization, name);
     return count != null && count > 0;
   }
 
   /** Crea una familia PLATFORM publicada con sus casos.
+   * @param organization organización dueña de la familia
    * @param name nombre de la familia
    * @param actor autor de sistema
    * @param cases casos ya serializados a JSON
    * @return la versión publicada creada */
-  public UUID createPublishedPlatformFamily(String name, UUID actor, List<SeedCase> cases) {
+  public UUID createPublishedPlatformFamily(UUID organization, String name, UUID actor,
+      List<SeedCase> cases) {
     UUID family = UUID.randomUUID();
     UUID version = UUID.randomUUID();
-    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id)"
-        + " values (?, 'PLATFORM', null, ?, ?)", family, name, actor);
+    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id,"
+        + " organization_id) values (?, 'PLATFORM', null, ?, ?, ?)", family, name, actor, organization);
     jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state, revision,"
         + " created_by_user_id, published_at) values (?, ?, 1, 'PUBLISHED', 1, ?, now())",
         version, family, actor);

@@ -86,16 +86,16 @@ class CalibrationRunSkillsVersionIT extends AbstractIntegrationIT {
             + " provider_key) values (?, ?, 'run-skills-model', 'v1', 'fake')",
         depId, adapterId);
     jdbc.update(
-        "insert into llm.rubric_families (id, scope, name, created_by_user_id)"
-            + " values (?, 'PLATFORM', ?, ?)",
+        "insert into llm.rubric_families (id, scope, name, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', ?, ?, 'a0000000-0000-4000-8000-000000000001')",
         rubricFamilyId, "run-skills-rubric-" + rubricFamilyId, TEACHER);
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, state,"
             + " created_by_user_id, name, published_at) values (?,?,1,'PUBLISHED',?,?,now())",
         rubricId, rubricFamilyId, TEACHER, "Run skills rubric");
     jdbc.update(
-        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id)"
-            + " values (?, 'PLATFORM', ?, 1, ?)",
+        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', ?, 1, ?, 'a0000000-0000-4000-8000-000000000001')",
         goldenFamilyId, "run-skills-golden-" + goldenFamilyId, TEACHER);
     jdbc.update(
         "insert into llm.golden_set_versions (id, family_id, version_no, state,"

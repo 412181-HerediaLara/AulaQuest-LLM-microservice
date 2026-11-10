@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusCase;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusContextMessage;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusDataset;
@@ -40,12 +41,17 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
   private final JdbcTemplate jdbc;
   /** Lectura y escritura de JSON. */
   private final ObjectMapper mapper;
+  /** Organización del pedido. */
+  private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam acceso a la base
-   * @param mapperParam lector y escritor de JSON */
-  public ModerationGoldenJdbcRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam) {
+   * @param mapperParam lector y escritor de JSON
+   * @param organizationsParam organización del pedido */
+  public ModerationGoldenJdbcRepository(JdbcTemplate jdbcParam, ObjectMapper mapperParam,
+      OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.mapper = mapperParam;
+    this.organizations = organizationsParam;
   }
 
   /** La versión más nueva. No pensado para extensión.
@@ -53,8 +59,8 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
   @Override
   public Optional<GoldenVersion> latest() {
     return jdbc.query("select " + VERSION_COLUMNS
-        + " from llm.moderation_golden_versions order by version desc limit 1",
-        (rs, row) -> toVersion(rs)).stream().findFirst();
+        + " from llm.moderation_golden_versions where organization_id = ? order by version desc limit 1",
+        (rs, row) -> toVersion(rs), organizations.organizationFilter()).stream().findFirst();
   }
 
   /** Todas las versiones. No pensado para extensión.
@@ -62,8 +68,8 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
   @Override
   public List<GoldenVersion> versions() {
     return jdbc.query("select " + VERSION_COLUMNS
-        + " from llm.moderation_golden_versions order by version desc",
-        (rs, row) -> toVersion(rs));
+        + " from llm.moderation_golden_versions where organization_id = ? order by version desc",
+        (rs, row) -> toVersion(rs), organizations.organizationFilter());
   }
 
   /** Foto de los casos de una versión. No pensado para extensión.
@@ -74,9 +80,9 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
     return jdbc.query("""
         select case_ref, candidate, context::text as context, category,
           expected_severity, expected_block, doubtful, notes, second_annotation
-        from llm.moderation_golden_version_cases where golden_version = ?
+        from llm.moderation_golden_version_cases where organization_id = ? and golden_version = ?
         order by length(case_ref), case_ref
-        """, (rs, row) -> toCase(rs), version);
+        """, (rs, row) -> toCase(rs), organizations.organizationFilter(), version);
   }
 
   /** Guarda una versión y su foto. No pensado para extensión.
@@ -84,18 +90,19 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
    * @param cases foto completa de sus casos */
   @Override
   public void save(GoldenVersion version, List<CorpusCase> cases) {
+    UUID organization = organizations.organizationForWrite();
     jdbc.update("""
-        insert into llm.moderation_golden_versions (version, labels_hash,
+        insert into llm.moderation_golden_versions (organization_id, version, labels_hash,
           parent_version, reason, actor, case_count, diff)
-        values (?, ?, ?, ?, ?, ?, ?::jsonb)
-        """, version.version(), version.labelsHash(), version.parentVersion(),
+        values (?, ?, ?, ?, ?, ?, ?, ?::jsonb)
+        """, organization, version.version(), version.labelsHash(), version.parentVersion(),
         version.reason(), version.actor(), version.caseCount(), diffJson(version.diff()));
     jdbc.batchUpdate("""
-        insert into llm.moderation_golden_version_cases (golden_version, case_ref,
+        insert into llm.moderation_golden_version_cases (organization_id, golden_version, case_ref,
           candidate, context, category, expected_severity, expected_block,
           doubtful, notes, second_annotation)
-        values (?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
-        """, cases.stream().map(c -> row(version.version(), c)).toList());
+        values (?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
+        """, cases.stream().map(c -> row(organization, version.version(), c)).toList());
   }
 
   /** Guarda un examen. No pensado para extensión.
@@ -103,11 +110,11 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
   @Override
   public void saveExam(ExamResult result) {
     jdbc.update("""
-        insert into llm.moderation_exam_results (policy_hash, golden_version,
+        insert into llm.moderation_exam_results (organization_id, policy_hash, golden_version,
           provider, cases, blocking, blocked, severity_hits, false_positives,
           missed_blocks, classifier_fingerprint)
-        values (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)
-        """, result.policyHash(), result.goldenVersion(), result.provider(),
+        values (?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?)
+        """, organizations.organizationForWrite(), result.policyHash(), result.goldenVersion(), result.provider(),
         result.tally().cases(), result.tally().blocking(), result.tally().blocked(),
         result.tally().severityHits(), write(result.failures().falsePositives()),
         write(result.failures().missedBlocks()), result.pairing().classifierFingerprint());
@@ -124,8 +131,8 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
           severity_hits, false_positives::text as false_positives,
           missed_blocks::text as missed_blocks, created_at, classifier_fingerprint
         from llm.moderation_exam_results
-        where policy_hash = ? and golden_version = ? order by created_at, id
-        """, (rs, row) -> toExam(rs), policyHash, goldenVersion);
+        where organization_id = ? and policy_hash = ? and golden_version = ? order by created_at, id
+        """, (rs, row) -> toExam(rs), organizations.organizationFilter(), policyHash, goldenVersion);
   }
 
   private ExamResult toExam(ResultSet rs) throws SQLException {
@@ -140,9 +147,9 @@ public class ModerationGoldenJdbcRepository implements ModerationGoldenPort {
         rs.getTimestamp("created_at").toInstant());
   }
 
-  private Object[] row(int version, CorpusCase one) {
+  private Object[] row(UUID organization, int version, CorpusCase one) {
     CorpusCase.Label label = one.label();
-    return new Object[] {version, one.caseRef(), one.candidate(),
+    return new Object[] {organization, version, one.caseRef(), one.candidate(),
         contextJson(one.context()), label.category(), label.severity().name(),
         label.block(), label.doubtful(), label.notes(),
         label.secondAnnotation() == null ? null : label.secondAnnotation().name()};

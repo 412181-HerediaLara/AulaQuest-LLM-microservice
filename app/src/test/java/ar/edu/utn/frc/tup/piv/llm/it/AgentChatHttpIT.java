@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import java.util.List;
@@ -40,14 +41,16 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 /** Chat 1 a 1 del agente de punta a punta con Postgres real (V212) y el modelo
  * fake: responde y guarda el turno, un reintento
  * con la misma clave devuelve lo mismo, y los cortes salen como problemas
- * RFC 7807 (400, 403, 409 y 429). Cursos no está levantado: el alumno queda
- * sin material y el agente contesta igual. */
+ * RFC 7807 (400, 403, 409, 422 y 429). Cursos no está levantado: el alumno
+ * queda sin material, el agente contesta igual sin fuentes elegidas y no
+ * arranca con ellas. */
 @DisplayName("Chat 1 a 1 del agente del curso")
 class AgentChatHttpIT extends AbstractIntegrationIT {
   @Autowired AgentChatService chat;
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
   @Autowired QuotaRegistry quota;
+  @Autowired GatewayBudget budget;
 
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final UUID course = UUID.randomUUID();
@@ -56,6 +59,11 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void controller() {
+    // GatewayBudgetRestorer carga el gasto real del día desde ai_call_log al
+    // arrancar el contexto, y esa tabla la comparten todas las IT del fork:
+    // se ponen los contadores en cero para que el presupuesto de TUTOR no
+    // llegue agotado por las clases que corrieron antes, sea cual sea el orden.
+    budget.restore(List.of());
     ownCourse(course);
     when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
     mvc = MockMvcBuilders.standaloneSetup(new AgentChatController(
@@ -108,6 +116,33 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.messages[1].role").value("agent"));
   }
 
+  private void noSourcesAndNothingCharged(List<UUID> chosen) throws Exception {
+    mvc.perform(post("/api/llm/courses/" + course + "/agent/chat/messages")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("text", "¿Qué es una pila?", "document_ids", chosen))))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_AGENT_CHAT_NO_SOURCES"));
+    mvc.perform(get("/api/llm/courses/" + course + "/agent/chat"))
+        .andExpect(jsonPath("$.remaining_questions").value(30))
+        .andExpect(jsonPath("$.messages.length()").value(0));
+  }
+
+  @Test
+  void withoutAChosenSourceTheAgentDoesNotStartAndNothingIsCharged() throws Exception {
+    mvc.perform(get("/api/llm/courses/" + course + "/agent/chat/materials"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(0));
+
+    noSourcesAndNothingCharged(List.of());
+  }
+
+  // Cada test es otro alumno: dos preguntas seguidas del mismo las corta el
+  // guardarraíl de frecuencia.
+  @Test
+  void aChosenSourceThatIsNoLongerAvailableIsLikeChoosingNone() throws Exception {
+    noSourcesAndNothingCharged(List.of(UUID.randomUUID()));
+  }
+
   @Test
   void aBlankOrTooLongQuestionIsA400() throws Exception {
     ask("   ", null).andExpect(status().isBadRequest());
@@ -127,6 +162,8 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
   void aCourseWithTheAgentOffOrWithoutAiGetsA409() throws Exception {
     settings.save(course, false, "docente");
     ask("hola", null).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_AGENT_CHAT_UNAVAILABLE"));
+    mvc.perform(get("/api/llm/courses/" + course + "/agent/chat/materials")).andExpect(status().isConflict())
         .andExpect(jsonPath("$.code").value("LLM_AGENT_CHAT_UNAVAILABLE"));
 
     settings.save(course, true, "docente");

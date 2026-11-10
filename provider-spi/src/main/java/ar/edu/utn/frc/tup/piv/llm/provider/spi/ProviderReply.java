@@ -1,23 +1,37 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
-/** @param text contenido devuelto, con conteos parciales o ausentes explícitos
- * @param inputTokens vista legacy, cero cuando falta
- * @param outputTokens vista legacy, cero cuando falta
- * @param providerFingerprint huella del proveedor
- * @param reportedUsage conteos originales, incluidos los nulos
- * @param finishReason por qué terminó la generación, normalizado */
+import java.util.List;
+import java.util.Objects;
+
+// Contenido devuelto (con conteos parciales o ausentes explícitos), vista
+// legacy de entrada y de salida (cero cuando falta), huella del proveedor,
+// conteos originales (incluidos los nulos), motivo de fin normalizado y
+// las tools que el modelo pidió (vacío si no pidió ninguna).
 public record ProviderReply(String text, int inputTokens, int outputTokens,
-    String providerFingerprint, ReportedUsage reportedUsage, FinishReason finishReason) {
+    String providerFingerprint, ReportedUsage reportedUsage, FinishReason finishReason,
+    List<ToolCall> toolCalls) {
   /** Uso original del SDK sin convertir ausencia en cero.
-   * @param inputTokens entrada informada
+   * @param inputTokens entrada informada, sin la parte de la caché
    * @param outputTokens salida facturable, razonamiento incluido
-   * @param reasoningTokens parte de la salida que fue razonamiento */
-  public record ReportedUsage(Integer inputTokens, Integer outputTokens, Integer reasoningTokens) {
+   * @param reasoningTokens parte de la salida que fue razonamiento
+   * @param cacheReadTokens input read from the prompt cache, or null
+   * @param cacheWriteTokens input written to the prompt cache, or null */
+  public record ReportedUsage(Integer inputTokens, Integer outputTokens, Integer reasoningTokens,
+      Integer cacheReadTokens, Integer cacheWriteTokens) {
     /** Rechaza conteos negativos en la frontera SDK. */
     public ReportedUsage {
-      if (negative(inputTokens) || negative(outputTokens) || negative(reasoningTokens)) {
+      if (negative(inputTokens) || negative(outputTokens) || negative(reasoningTokens)
+          || negative(cacheReadTokens) || negative(cacheWriteTokens)) {
         throw new IllegalArgumentException("Usage reportado inválido");
       }
+    }
+
+    /** Constructor for providers that report reasoning but no cache counts.
+     * @param inputParam entrada informada
+     * @param outputParam salida informada
+     * @param reasoningParam razonamiento informado */
+    public ReportedUsage(Integer inputParam, Integer outputParam, Integer reasoningParam) {
+      this(inputParam, outputParam, reasoningParam, null, null);
     }
 
     /** Constructor compatible para proveedores que no informan razonamiento.
@@ -40,6 +54,8 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
     LENGTH,
     /** La cortó un filtro de contenido del proveedor. */
     BLOCKED,
+    /** The model stopped to ask the caller to run one or more tools. */
+    TOOL_USE,
     /** El proveedor no lo informó o no tiene equivalente. */
     UNKNOWN
   }
@@ -52,11 +68,18 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
     if (finishReason == null) {
       finishReason = FinishReason.UNKNOWN;
     }
+    toolCalls = List.copyOf(Objects.requireNonNullElse(toolCalls, List.of()));
     int expectedInput = reportedUsage.inputTokens() == null ? 0 : reportedUsage.inputTokens();
     int expectedOutput = reportedUsage.outputTokens() == null ? 0 : reportedUsage.outputTokens();
     if (inputTokens != expectedInput || outputTokens != expectedOutput) {
       throw new IllegalArgumentException("Vistas de usage inconsistentes");
     }
+  }
+
+  /** Constructor for replies that carry no tool calls. */
+  public ProviderReply(String textParam, int inputParam, int outputParam, String fingerprintParam,
+      ReportedUsage usageParam, FinishReason finishParam) {
+    this(textParam, inputParam, outputParam, fingerprintParam, usageParam, finishParam, List.of());
   }
 
   /** Constructor compatible para adapters que no informan el motivo de fin.

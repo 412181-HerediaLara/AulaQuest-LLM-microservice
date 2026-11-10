@@ -287,8 +287,8 @@ class CoursePendingEvaluationCountIT extends AbstractIntegrationIT {
     UUID golden = UUID.randomUUID();
     UUID run = UUID.randomUUID();
     jdbc.update(
-        "insert into llm.golden_set_families (id, scope, name, created_by_user_id)"
-            + " values (?, 'PLATFORM', ?, ?)",
+        "insert into llm.golden_set_families (id, scope, name, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', ?, ?, 'a0000000-0000-4000-8000-000000000001')",
         family, "pending-count-" + family, TEACHER);
     jdbc.update(
         "insert into llm.golden_set_versions (id, family_id, version_no, state,"

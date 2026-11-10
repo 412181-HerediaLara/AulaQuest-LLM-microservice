@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.stubbing.Answer;
@@ -63,7 +64,7 @@ class ProviderCredentialRepositoryTest {
   }
 
   private static final ProviderCapabilities CAPS =
-      new ProviderCapabilities(true, true, true, false, false, false, false, false);
+      new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
 
   private static void stubCredentialQuery(JdbcTemplate jdbc, ResultSetConfigurer config) {
     when(jdbc.query(contains("encrypted_secrets"), any(RowMapper.class), any(UUID.class)))
@@ -101,18 +102,11 @@ class ProviderCredentialRepositoryTest {
   }
 
   @Test
-  void theEvaluatorInUseIsResolvedOnThePlatformWhenThereIsNoOrganizationInContext() {
+  void withoutAnOrganizationInContextThereIsNoEvaluatorInUse() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), new OrganizationScopeContext());
-    var inUse = new ProviderCredentialRepository.Deployment(
-        new ProviderCredentialRepository.DeploymentIdentity(
-            UUID.randomUUID(), UUID.randomUUID(), "fake", "fake", "fake-evaluator"),
-        new ProviderCredentialRepository.DeploymentStatus(
-            "ACTIVE", Instant.now(), 1, Instant.now(), java.util.Map.of()));
-    when(jdbc.query(contains("evaluator_state='ACTIVE'"), any(RowMapper.class)))
-        .thenReturn(java.util.List.of(inUse));
 
-    assertThat(repository.activeCandidate()).contains(inUse);
+    assertThat(repository.activeCandidate()).isEmpty();
   }
 
   @Test
@@ -477,17 +471,17 @@ class ProviderCredentialRepositoryTest {
         };
     when(jdbc.query(contains("and c.organization_id=? order by d.candidate_slot"), any(RowMapper.class),
         eq(organization))).thenAnswer(rowsOf(config));
-    when(jdbc.query(contains("d.evaluator_state='ACTIVE'"), any(RowMapper.class)))
+    when(jdbc.query(contains("d.evaluator_state='ACTIVE'"), any(RowMapper.class), eq(organization)))
         .thenAnswer(rowsOf(config));
-    when(jdbc.query(contains("d.calibration_target=true"), any(RowMapper.class)))
+    when(jdbc.query(contains("d.calibration_target=true"), any(RowMapper.class), eq(organization)))
         .thenAnswer(rowsOf(config));
 
     try (var ignored = scope.bindOrganization(organization)) {
       assertThat(repository.deployments()).hasSize(1);
+      assertThat(repository.active()).isPresent();
+      assertThat(repository.calibrationTarget()).isPresent();
     }
     assertThatThrownBy(repository::deployments).isInstanceOf(OrganizationScopeUnavailableException.class);
-    assertThat(repository.active()).isPresent();
-    assertThat(repository.calibrationTarget()).isPresent();
 
     stubDeploymentQuery(jdbc, config);
     assertThat(repository.deployment(id)).isPresent();
@@ -499,6 +493,8 @@ class ProviderCredentialRepositoryTest {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
     UUID id = UUID.randomUUID();
+    when(jdbc.query(contains("select organization_id from llm.model_deployments where id=?"), any(RowMapper.class),
+        eq(id))).thenAnswer(invocation -> java.util.List.of(Optional.empty()));
     when(jdbc.update(contains("calibration_target=true where id=?"), any(UUID.class)))
         .thenReturn(1);
     repository.selectForCalibration(id);
@@ -515,6 +511,8 @@ class ProviderCredentialRepositoryTest {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
     UUID id = UUID.randomUUID();
+    when(jdbc.query(contains("select organization_id from llm.model_deployments where id=?"), any(RowMapper.class),
+        eq(id))).thenAnswer(invocation -> java.util.List.of(Optional.empty()));
     when(jdbc.update(
             contains("evaluator_state='ACTIVE',calibration_target=true where id=?"),
             any(UUID.class)))
@@ -530,39 +528,30 @@ class ProviderCredentialRepositoryTest {
         .hasMessageContaining("responder correctamente");
   }
 
-  // Until PR 3 there is a single evaluator: with another organization's model
-  // in use, activating (from the API or a calibration promotion, which has no
-  // organization in context) or selecting answers 409 and changes nothing.
+  // A model that does not exist answers not found and nothing is released or replaced.
   @Test
-  void anEvaluatorHeldByAnotherOrganizationIsNotReplaced() {
+  void activatingOrSelectingAMissingModelChangesNothing() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
     UUID id = UUID.randomUUID();
-    when(jdbc.queryForObject(contains("is distinct from"), eq(Boolean.class), any(Object[].class)))
-        .thenReturn(true);
 
-    assertThatThrownBy(() -> repository.activate(id)).isInstanceOfSatisfying(CodedException.class,
-        e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value()).isEqualTo("CONFLICT:409"));
+    assertThatThrownBy(() -> repository.activate(id)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> repository.selectForCalibration(id)).isInstanceOf(CodedException.class);
 
-    verify(jdbc, org.mockito.Mockito.times(2))
-        .query(contains("pg_advisory_xact_lock"), any(org.springframework.jdbc.core.RowCallbackHandler.class),
-            eq("llm:evaluator-slots"));
-    verify(jdbc, never()).update(contains("update llm.model_deployments"));
     verify(jdbc, never()).update(contains("update llm.model_deployments"), any(UUID.class));
+    verify(jdbc, never()).update(contains("update llm.model_deployments"));
   }
 
-
-  // Defense in depth behind the 409: what activate and select stop using is
-  // limited to the organization of the key that comes in.
+  // What activate and select stop using is limited to the organization of the model that comes in,
+  // under a lock keyed by that organization.
   @Test
   void activatingOrSelectingOnlyReleasesModelsOfTheSameOrganization() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
     UUID id = UUID.randomUUID();
-    UUID key = UUID.randomUUID();
-    when(jdbc.queryForList(contains("select credential_id from llm.model_deployments"), eq(UUID.class), eq(id)))
-        .thenReturn(java.util.List.of(key));
+    UUID organization = UUID.randomUUID();
+    when(jdbc.query(contains("select organization_id from llm.model_deployments where id=?"), any(RowMapper.class),
+        eq(id))).thenAnswer(invocation -> java.util.List.of(Optional.of(organization)));
     when(jdbc.update(contains("set evaluator_state='ACTIVE',calibration_target=true where id=?"), any(UUID.class)))
         .thenReturn(1);
     when(jdbc.update(contains("calibration_target=true where id=?"), any(UUID.class))).thenReturn(1);
@@ -571,12 +560,13 @@ class ProviderCredentialRepositoryTest {
     repository.selectForCalibration(id);
 
     verify(jdbc).update(org.mockito.AdditionalMatchers.and(contains("(evaluator_state='ACTIVE' or calibration_target)"),
-        contains("c.organization_id is not distinct from")), eq(key));
+        contains("organization_id is not distinct from")), eq(id));
     verify(jdbc).update(org.mockito.AdditionalMatchers.and(contains("set calibration_target=false where calibration_target"),
-        contains("c.organization_id is not distinct from")), eq(key));
-    verify(jdbc, org.mockito.Mockito.times(2)).queryForObject(contains("where k.id=?))"), eq(Boolean.class),
-        eq(key));
+        contains("organization_id is not distinct from")), eq(id));
+    verify(jdbc, org.mockito.Mockito.times(2)).query(contains("pg_advisory_xact_lock"),
+        any(org.springframework.jdbc.core.RowCallbackHandler.class), eq("llm:evaluator-slots:" + organization));
   }
+
   @Test
   void calibrationVerificationSqlUsesCoalesceToKeepAnEarlierDate() {
     var jdbc = mock(JdbcTemplate.class);

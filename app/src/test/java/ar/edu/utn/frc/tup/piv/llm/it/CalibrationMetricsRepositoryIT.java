@@ -232,8 +232,8 @@ class CalibrationMetricsRepositoryIT extends AbstractIntegrationIT {
       UUID goldenFamily = UUID.randomUUID();
       UUID adapterId = UUID.randomUUID();
       jdbc.update(
-          "insert into llm.rubric_families(id,scope,course_id,name,next_version,created_by_user_id)"
-              + " values (?,'COURSE',?,?,2,?)",
+          "insert into llm.rubric_families(id,scope,course_id,name,next_version,created_by_user_id, organization_id)"
+              + " values (?,'COURSE',?,?,2,?, 'a0000000-0000-4000-8000-000000000001')",
           rubricFamily,
           courseId,
           "metrics-rubric-" + rubricFamily,
@@ -251,8 +251,8 @@ class CalibrationMetricsRepositoryIT extends AbstractIntegrationIT {
           subcriterionId,
           rubricId);
       jdbc.update(
-          "insert into llm.golden_set_families(id,scope,course_id,name,next_version,created_by_user_id)"
-              + " values (?,'COURSE',?,?,2,?)",
+          "insert into llm.golden_set_families(id,scope,course_id,name,next_version,created_by_user_id, organization_id)"
+              + " values (?,'COURSE',?,?,2,?, 'a0000000-0000-4000-8000-000000000001')",
           goldenFamily,
           courseId,
           "metrics-golden-" + goldenFamily,
@@ -297,8 +297,8 @@ class CalibrationMetricsRepositoryIT extends AbstractIntegrationIT {
       UUID family = UUID.randomUUID();
       UUID version = UUID.randomUUID();
       jdbc.update(
-          "insert into llm.golden_set_families(id,scope,course_id,name,next_version,created_by_user_id)"
-              + " values (?,'COURSE',?,?,2,?)",
+          "insert into llm.golden_set_families(id,scope,course_id,name,next_version,created_by_user_id, organization_id)"
+              + " values (?,'COURSE',?,?,2,?, 'a0000000-0000-4000-8000-000000000001')",
           family, course, "extra-golden-" + family, TEACHER);
       // `state` es un enum de Postgres y solo recibe constantes de este test.
       jdbc.update(

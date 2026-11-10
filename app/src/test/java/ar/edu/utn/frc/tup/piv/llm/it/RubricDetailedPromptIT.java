@@ -21,8 +21,8 @@ class RubricDetailedPromptIT extends AbstractIntegrationIT {
   private UUID draftRubric(UUID course) {
     UUID family = UUID.randomUUID();
     UUID version = UUID.randomUUID();
-    jdbc.update("insert into llm.rubric_families (id, scope, course_id, next_version, created_by_user_id)"
-        + " values (?, 'COURSE', ?, 2, ?)", family, course, TEACHER);
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, next_version, created_by_user_id, organization_id)"
+        + " values (?, 'COURSE', ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')", family, course, TEACHER);
     jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, name, rubric_kind, user_prompt,"
         + " created_by_user_id) values (?, ?, 1, 'Rúbrica', 'MODULAR_CUSTOM', 'prompt crudo', ?)",
         version, family, TEACHER);

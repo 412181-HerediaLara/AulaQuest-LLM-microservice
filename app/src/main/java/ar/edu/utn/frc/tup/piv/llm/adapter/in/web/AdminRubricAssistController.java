@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.LockResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
@@ -15,9 +17,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricAssistServ
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -51,17 +54,21 @@ public class AdminRubricAssistController {
   private final PlatformAiBudget budget;
   /** Lector de los resultados guardados. */
   private final ObjectMapper mapper;
+  /** Candidatos vigentes de la plataforma, los de la calibración institucional. */
+  private final CalibrationModelChoicesService models;
 
   /** @param serviceParam modo A
    * @param authorizationParam identidad del llamador
    * @param budgetParam presupuesto de la plataforma
-   * @param mapperParam lector JSON */
+   * @param mapperParam lector JSON
+   * @param modelsParam candidatos de la plataforma */
   public AdminRubricAssistController(RubricAssistService serviceParam, GoldenSetAuthorization authorizationParam,
-      PlatformAiBudget budgetParam, ObjectMapper mapperParam) {
+      PlatformAiBudget budgetParam, ObjectMapper mapperParam, CalibrationModelChoicesService modelsParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.budget = budgetParam;
     this.mapper = mapperParam;
+    this.models = modelsParam;
   }
 
   /** @param idempotencyKey clave opcional
@@ -76,7 +83,7 @@ public class AdminRubricAssistController {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
     var input = input(request);
     requireRoomUnlessReplay(AuthoringJobKind.RUBRIC_PREFLIGHT, idempotencyKey, actor);
-    var job = service.requestPreflight(new RubricAssistService.Request(PlatformAuthoringScope.ID, input,
+    var job = service.requestPreflight(new RubricAssistService.Request(InstitutionalOwner.current(), input,
         idempotencyKey), actor);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(JobResponse.from(job, mapper));
   }
@@ -106,7 +113,7 @@ public class AdminRubricAssistController {
     }
     var input = input(request);
     requireRoomUnlessReplay(AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL, idempotencyKey, actor);
-    var job = service.requestProposal(new RubricAssistService.Request(PlatformAuthoringScope.ID, input,
+    var job = service.requestProposal(new RubricAssistService.Request(InstitutionalOwner.current(), input,
         idempotencyKey), request.preflightId(), actor);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(JobResponse.from(job, mapper));
   }
@@ -126,7 +133,7 @@ public class AdminRubricAssistController {
   @GetMapping("/lock")
   public LockResponse lock() {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
-    return RubricAssistDtos.lock(service.lock(PlatformAuthoringScope.ID, actor));
+    return RubricAssistDtos.lock(service.lock(InstitutionalOwner.current(), actor));
   }
 
   /** Repetir una clave devuelve el trabajo ya encolado: no gasta presupuesto.
@@ -134,23 +141,29 @@ public class AdminRubricAssistController {
    * @param key clave del pedido, o {@code null}
    * @param actor admin */
   private void requireRoomUnlessReplay(AuthoringJobKind kind, UUID key, CallerIdentity actor) {
-    if (!service.isReplay(PlatformAuthoringScope.ID, kind, key, actor)) {
+    if (!service.isReplay(InstitutionalOwner.current(), kind, key, actor)) {
       budget.requireRoom();
     }
   }
 
   private JobResponse read(AuthoringJobKind kind, UUID id) {
     var actor = authorization.requireHumanAdminOrInstitutionalManager();
-    return service.find(PlatformAuthoringScope.ID, kind, id, actor).map(job -> JobResponse.from(job, mapper))
+    return service.find(InstitutionalOwner.current(), kind, id, actor).map(job -> JobResponse.from(job, mapper))
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
+  }
+
+  private List<UUID> candidateIds() {
+    return models.platformCandidateIds();
   }
 
   private RubricAuthoringInput input(AssistRequest request) {
     var dimensions = RubricAuthoringDtos.drafts(request.dimensions());
+    UUID deployment = CalibrationCandidateChoice.of(this::candidateIds, request.deploymentId()).orElse(null);
     try {
       int cases = UserPromptBuilder.requireCaseCount(
           request.caseCount() == null ? service.defaultCaseCount() : request.caseCount());
-      return new RubricAuthoringInput(UserPromptBuilder.accepted(request.userPrompt()), dimensions, cases);
+      return new RubricAuthoringInput(UserPromptBuilder.accepted(request.userPrompt()), dimensions, cases,
+          deployment);
     } catch (IllegalArgumentException invalid) {
       throw CatalogCodes.unprocessable(invalid);
     }

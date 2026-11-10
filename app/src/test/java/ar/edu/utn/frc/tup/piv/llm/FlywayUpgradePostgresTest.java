@@ -118,6 +118,82 @@ class FlywayUpgradePostgresTest {
     }
   }
 
+  @Test
+  void v221GivesTheInstitutionalContentToItsOrganizationAndLeavesTheCatalogShared() throws Exception {
+    institutionalUpgrade("221");
+  }
+
+  @Test
+  void institutionalContentUpgradeAlsoWorksThroughHead() throws Exception {
+    institutionalUpgrade(null);
+  }
+
+  private void institutionalUpgrade(String target) throws Exception {
+    try (PostgreSQLContainer<?> postgres = pgvector()) {
+      postgres.start();
+      flyway(postgres, "220").migrate();
+      JdbcTemplate jdbc = jdbc(postgres);
+      UUID template = UUID.fromString("10000000-0000-0000-0000-000000000001");
+      UUID templateVersion = UUID.fromString("10000000-0000-0000-0000-000000000002");
+      UUID registered = UUID.randomUUID();
+      jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)",
+          registered, OTHER_ORGANIZATION);
+      UUID ownRubric = UUID.randomUUID();
+      jdbc.update("insert into llm.rubric_families (id, scope, name, created_by_user_id)"
+          + " values (?, 'PLATFORM', 'Propia', ?)", ownRubric, UUID.randomUUID());
+      UUID golden = UUID.randomUUID();
+      UUID goldenVersion = UUID.randomUUID();
+      jdbc.update("insert into llm.golden_set_families (id, scope, name, created_by_user_id)"
+          + " values (?, 'PLATFORM', 'Institucional', ?)", golden, UUID.randomUUID());
+      jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, created_by_user_id)"
+          + " values (?, ?, 1, ?)", goldenVersion, golden, UUID.randomUUID());
+      jdbc.update("insert into llm.institutional_calibration_profiles"
+          + " (golden_set_version_id, rubric_version_id, configured_by_user_id) values (?, ?, ?)",
+          goldenVersion, templateVersion, UUID.randomUUID());
+      jdbc.update("insert into llm.evaluator_skills (skill_key, name, description, tool_type, system_instruction)"
+          + " values ('propia', 'Propia', 'd', 'STATIC_ANALYSIS', 'i')");
+      jdbc.update("insert into llm.evaluator_skill_catalog_tags (normalized_name, display_name, tag_type)"
+          + " values ('central', 'Central', 'CENTRAL'), ('propia', 'Propia', 'CUSTOM')");
+      jdbc.update("insert into llm.course_institutional_adoption (course_id, rubric_version_id, decision,"
+          + " decided_by_user_id, curso_cohorte_id) values (?, ?, 'ACCEPTED', ?, ?), (?, ?, 'ACCEPTED', ?, ?)",
+          registered, templateVersion, UUID.randomUUID(), registered,
+          UUID.randomUUID(), templateVersion, UUID.randomUUID(), UUID.randomUUID());
+
+      flyway(postgres, target).migrate();
+
+      assertThat(organizationOf(jdbc, "rubric_families", "id", template)).isNull();
+      assertThat(organizationOf(jdbc, "rubric_families", "id", ownRubric)).isEqualTo(EXISTING_DATA_ORGANIZATION);
+      assertThat(organizationOf(jdbc, "golden_set_families", "id", golden)).isEqualTo(EXISTING_DATA_ORGANIZATION);
+      assertThat(jdbc.queryForList("select organization_id from llm.institutional_calibration_profiles",
+          UUID.class)).containsExactly(EXISTING_DATA_ORGANIZATION);
+      assertThat(organizationOf(jdbc, "evaluator_skills", "skill_key", "code_quality")).isNull();
+      assertThat(organizationOf(jdbc, "evaluator_skills", "skill_key", "propia"))
+          .isEqualTo(EXISTING_DATA_ORGANIZATION);
+      assertThat(organizationOf(jdbc, "evaluator_skill_catalog_tags", "normalized_name", "central")).isNull();
+      assertThat(organizationOf(jdbc, "evaluator_skill_catalog_tags", "normalized_name", "propia"))
+          .isEqualTo(EXISTING_DATA_ORGANIZATION);
+      assertThat(jdbc.queryForList("select organization_id from llm.course_institutional_adoption",
+          UUID.class)).containsExactlyInAnyOrder(OTHER_ORGANIZATION, EXISTING_DATA_ORGANIZATION);
+
+      jdbc.update("insert into llm.institutional_calibration_profiles (organization_id, golden_set_version_id,"
+          + " rubric_version_id, configured_by_user_id) values (?, ?, ?, ?)",
+          OTHER_ORGANIZATION, goldenVersion, templateVersion, UUID.randomUUID());
+      jdbc.update("insert into llm.evaluator_skill_catalog_tags (organization_id, normalized_name, display_name)"
+          + " values (?, 'propia', 'Propia')", OTHER_ORGANIZATION);
+      assertThatThrownBy(() -> jdbc.update("insert into llm.evaluator_skill_catalog_tags"
+          + " (normalized_name, display_name) values ('central', 'Otra')"))
+          .hasMessageContaining("evaluator_skill_catalog_tags_org_name_uq");
+      assertThatThrownBy(() -> jdbc.update("insert into llm.golden_set_families (scope, name, created_by_user_id)"
+          + " values ('PLATFORM', 'Sin dueño', ?)", UUID.randomUUID()))
+          .hasMessageContaining("organization_id");
+    }
+  }
+
+  private static UUID organizationOf(JdbcTemplate jdbc, String table, String key, String id) {
+    return jdbc.queryForObject(
+        "select organization_id from llm." + table + " where " + key + " = ?", UUID.class, id);
+  }
+
   private static PostgreSQLContainer<?> pgvector() {
     return new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
@@ -241,6 +317,8 @@ class FlywayUpgradePostgresTest {
           "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
               + " updated_at) values (?, 'authoring', ?, true, now())",
           EXISTING_DATA_ORGANIZATION, deployment);
+      jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+          + " on conflict do nothing", cohort, EXISTING_DATA_ORGANIZATION);
       jdbc.update(
           "insert into llm.course_function_model_config"
               + " (course_cohort_id, function, model_deployment_id)"

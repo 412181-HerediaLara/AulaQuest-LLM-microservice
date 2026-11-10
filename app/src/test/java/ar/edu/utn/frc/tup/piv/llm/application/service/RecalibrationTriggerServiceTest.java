@@ -24,9 +24,9 @@ class RecalibrationTriggerServiceTest {
   void enqueuesRunsAfterAModelChange() {
     var jdbc = mock(JdbcTemplate.class);
     UUID deployment = UUID.randomUUID();
-    when(jdbc.update(anyString(), any(), any())).thenReturn(1);
+    when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1);
     new RecalibrationTriggerService(jdbc).enqueueForModelChange(deployment);
-    verify(jdbc).update(anyString(), eq(deployment), eq(deployment));
+    verify(jdbc).update(anyString(), eq(deployment), eq(deployment), eq(deployment));
   }
 
   @Test
@@ -65,8 +65,8 @@ class RecalibrationTriggerServiceTest {
   void handlesAnEmptyModelChangeScan() {
     var jdbc = mock(JdbcTemplate.class);
     UUID deployment = UUID.randomUUID();
-    when(jdbc.update(anyString(), any(), any())).thenReturn(0);
+    when(jdbc.update(anyString(), any(), any(), any())).thenReturn(0);
     new RecalibrationTriggerService(jdbc).enqueueForModelChange(deployment);
-    verify(jdbc).update(anyString(), eq(deployment), eq(deployment));
+    verify(jdbc).update(anyString(), eq(deployment), eq(deployment), eq(deployment));
   }
 }

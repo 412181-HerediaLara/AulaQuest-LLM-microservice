@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** DAO del outbox transaccional (patrón outbox, {@code
  * .skill-hub/kafka-event-contract-rules.md}). Sigue el estilo JdbcTemplate ya
@@ -121,7 +123,7 @@ public class EventOutboxRepository {
         "select event_id, topic, message_key, event_type, producer, occurred_at, payload, "
             + "request_id, traceparent, attempts, organization_id "
             + "from llm.event_outbox where published_at is null and attempts < ? "
-            + "order by created_at asc limit ?",
+            + "order by created_at asc, event_id asc limit ?",
         (rs, rowNum) ->
             new OutboxRow(
                 new EventIdentity(
@@ -141,6 +143,25 @@ public class EventOutboxRepository {
         MAX_PUBLISH_ATTEMPTS, limit);
   }
 
+  /** Locks a candidate until its send and database update finish. Older valid
+   * rows of the same topic/key must finish first, even when another replica
+   * holds their locks. The caller must supply the transaction.
+   * @param eventId candidate selected by the poll
+   * @return whether the candidate is still pending and was locked */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean lockUnpublished(UUID eventId) {
+    return !jdbc.query(
+        "select e.event_id from llm.event_outbox e where e.event_id = ?"
+            + " and e.published_at is null and e.attempts < ?"
+            + " and not exists (select 1 from llm.event_outbox older"
+            + " where older.topic = e.topic and older.message_key = e.message_key"
+            + " and older.published_at is null and older.attempts < ?"
+            + " and (older.created_at, older.event_id) < (e.created_at, e.event_id))"
+            + " for update of e skip locked",
+        (rs, rowNum) -> rs.getObject("event_id", UUID.class),
+        eventId, MAX_PUBLISH_ATTEMPTS, MAX_PUBLISH_ATTEMPTS).isEmpty();
+  }
+
   /** @param eventId evento a marcar como publicado */
   public void markPublished(UUID eventId) {
     jdbc.update("update llm.event_outbox set published_at = now() where event_id = ?", eventId);
@@ -156,10 +177,9 @@ public class EventOutboxRepository {
         eventId);
   }
 
-  /** Descarta la fila del poll marcándola con el tope de intentos. Usar solo
-   * cuando el payload es JSON inválido.
-   * @param eventId evento con payload corrupto */
-  public void markCorrupt(UUID eventId) {
+  /** Aparta del poll un evento inválido o rechazado de forma permanente.
+   * @param eventId evento que requiere revisión manual */
+  public void markUnpublishable(UUID eventId) {
     jdbc.update(
         "update llm.event_outbox set attempts = ? where event_id = ?",
         MAX_PUBLISH_ATTEMPTS,
@@ -198,9 +218,9 @@ public class EventOutboxRepository {
     return Boolean.TRUE.equals(found);
   }
 
-  /** Cuenta las filas sin publicar que ya no entran al poll: payload corrupto o
-   * con {@link #MAX_PUBLISH_ATTEMPTS} fallos acumulados antes de que el contador
-   * tuviera tope. Nunca se purgan solas, por eso se reportan.
+  /** Cuenta las filas sin publicar que alcanzaron {@link #MAX_PUBLISH_ATTEMPTS}
+   * por un error permanente o antes de que los fallos transitorios tuvieran tope.
+   * Nunca se purgan solas, por eso se reportan.
    * @return cantidad de filas sin publicar con el tope de intentos alcanzado */
   public int countStuck() {
     Integer stuck =

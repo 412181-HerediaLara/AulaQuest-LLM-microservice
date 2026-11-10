@@ -36,7 +36,7 @@ class ProviderCredentialServiceTest {
           List.of(
               new CredentialField("baseUrl", "URL base", false, true, null),
               new CredentialField("apiKey", "API key", true, true, null)),
-          new ProviderCapabilities(true, true, true, false, false, false, false, false));
+          new ProviderCapabilities(true, true, true, false, false, false, false, false, false));
 
   private final ProviderCredentialRepository repository = mock(ProviderCredentialRepository.class);
   private final ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository admin =
@@ -87,6 +87,20 @@ class ProviderCredentialServiceTest {
     var row = ArgumentCaptor.forClass(StoredCredential.class);
     verify(repository).create(row.capture(), eq(actor));
     assertThat(row.getValue().courseCohortId()).isEqualTo(course);
+  }
+
+  @Test
+  void aNewKeyIsStoredUnderTheOrganizationOfTheRequest() {
+    UUID organization = UUID.randomUUID();
+    when(repository.organizationForNewSecret()).thenReturn(java.util.Optional.of(organization));
+    when(secrets.store(any(), any())).thenReturn(new VaultSecret("p", 1));
+
+    service.create(groq(null), actor);
+
+    var slot = ArgumentCaptor.forClass(ProviderSecretStorePort.SecretSlot.class);
+    verify(secrets).store(slot.capture(), any());
+    assertThat(slot.getValue().organizationId()).isEqualTo(organization);
+    assertThat(slot.getValue().current()).isNull();
   }
 
   @Test
