@@ -47,7 +47,7 @@ public class PersonalKeyMembershipRepository implements PersonalKeyMembershipPor
         + " for update skip locked)", new Object[] {id}, cause) > 0;
   }
 
-  // Baja lógica: la fila queda con quién (su dueño), cuándo y por qué, y se escribe su evento.
+  // Baja lógica: la fila queda con quién (su dueño), cuándo y por qué, y su evento.
   private int deactivate(String where, Object[] args, String reason) {
     var params = new ArrayList<>();
     params.add(reason);
