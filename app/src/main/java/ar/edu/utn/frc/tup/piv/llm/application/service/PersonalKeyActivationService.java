@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.RecommendedModels;
 import java.math.BigDecimal;
@@ -46,6 +47,10 @@ public class PersonalKeyActivationService {
   private static final BigDecimal MAX_CAP = new BigDecimal("100000000");
   /** Motivo de la baja que hace el GESTOR del curso sobre la key de otro. */
   private static final String REASON_MANAGER = "DEACTIVATED_BY_COURSE_MANAGER";
+  /** Registro de la prueba de dimensiones. */
+  private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(PersonalKeyActivationService.class);
+  /** Espera de la prueba de dimensiones del modelo de embeddings. */
+  private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(15);
   /** Cuánto hacia atrás se mira la última falla de la key. */
   private static final Duration FAILURE_WINDOW = Duration.ofHours(24);
 
@@ -65,6 +70,8 @@ public class PersonalKeyActivationService {
   private CredentialEconomicAvailability availability;
   /** Mismo modelo que el evaluador activo del curso, o {@code null}. */
   private EvaluatorModelEquivalence equivalence;
+  /** Vectorización con la que se prueban las dimensiones, o {@code null}. */
+  private EmbeddingInvocationService embeddings;
 
   /** @param activationsParam activaciones por curso
    * @param modelsParam modelos con su key
@@ -81,6 +88,12 @@ public class PersonalKeyActivationService {
     this.organizations = organizationsParam;
     this.terms = termsParam;
     this.clock = clockParam;
+  }
+
+  /** @param embeddingsParam vectorización, para probar las dimensiones del modelo */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setEmbeddings(EmbeddingInvocationService embeddingsParam) {
+    this.embeddings = embeddingsParam;
   }
 
   /** @param equivalenceParam regla de "mismo modelo" de los evaluadores */
@@ -156,6 +169,15 @@ public class PersonalKeyActivationService {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED, "El modelo no está habilitado",
           Map.of(DEPLOYMENT_ID, deploymentId));
     }
+    if (use == PersonalKeyUse.EMBEDDING) {
+      requireEmbeddingModel(candidate);
+      return;
+    }
+    requireChatModel(course, use, deploymentId, candidate);
+  }
+
+  private void requireChatModel(UUID course, PersonalKeyUse use, UUID deploymentId,
+      CourseModelAssignmentPort.Candidate candidate) {
     if (DecisionModels.isDecision(candidate.modelId())) {
       if (use != PersonalKeyUse.MODERATOR) {
         throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
@@ -175,6 +197,39 @@ public class PersonalKeyActivationService {
             "Para esta función la key personal solo admite los modelos recomendados",
             Map.of(FUNCTION, use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
       }
+    }
+  }
+
+  // Embeddings: solo modelos de embedding y con las dimensiones del índice
+  // (768), que se comprueban con una llamada de prueba con la key del docente.
+  private void requireEmbeddingModel(CourseModelAssignmentPort.Candidate candidate) {
+    if (!EMBEDDING.equals(candidate.kind())) {
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+          "Esta función necesita un modelo de embeddings", Map.of(FUNCTION, PersonalKeyUse.EMBEDDING.name(),
+              "expectedKind", EMBEDDING));
+    }
+    if (embeddings == null) {
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED,
+          "No se pueden verificar las dimensiones del modelo de embeddings", Map.of(DEPLOYMENT_ID, candidate.id()));
+    }
+    int dimensions = probe(candidate).orElseThrow(() -> new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED,
+        "No se pudo probar el modelo de embeddings con tu key", Map.of(DEPLOYMENT_ID, candidate.id())));
+    if (dimensions != EmbeddingInvocationService.EXPECTED_DIMENSIONS) {
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
+          "El modelo de embeddings tiene que devolver " + EmbeddingInvocationService.EXPECTED_DIMENSIONS
+              + " dimensiones, el índice del curso las exige",
+          Map.of(FUNCTION, PersonalKeyUse.EMBEDDING.name(), "expectedDimensions",
+              EmbeddingInvocationService.EXPECTED_DIMENSIONS, "actualDimensions", dimensions));
+    }
+  }
+
+  private java.util.OptionalInt probe(CourseModelAssignmentPort.Candidate candidate) {
+    try {
+      return java.util.OptionalInt.of(embeddings.probeDimensions(new ModelDeploymentSummary(candidate.id(),
+          candidate.providerKey(), candidate.modelId(), null, "ACTIVE"), PROBE_TIMEOUT));
+    } catch (RuntimeException failure) {
+      LOG.warn("Prueba de dimensiones del modelo {} fallida: {}", candidate.id(), failure.getClass().getSimpleName());
+      return java.util.OptionalInt.empty();
     }
   }
 

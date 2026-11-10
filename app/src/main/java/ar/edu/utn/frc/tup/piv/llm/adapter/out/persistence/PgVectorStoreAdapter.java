@@ -24,11 +24,16 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PgVectorStoreAdapter implements VectorStorePort {
   /** Modelo de embeddings activo, {@code "proveedor:modelo"}, del curso del
-   * documento {@code d} si lo reemplazó (ADR-027) o el de la organización de
-   * ese curso (#3949): solo esos vectores son comparables con el de la
-   * consulta. */
-  static final String ACTIVE_EMBEDDING_MODEL =
-      "coalesce((select dep.provider_key || ':' || dep.model_id from llm.course_function_model_config cf"
+   * documento {@code d}: primero el de la key personal que un docente activó
+   * para los embeddings del curso (activarla o desactivarla cambia el modelo
+   * y dispara el reindexado), después el que el curso reemplazó (ADR-027) o
+   * el de la organización de ese curso (#3949): solo esos vectores son
+   * comparables con el de la consulta. */
+  public static final String ACTIVE_EMBEDDING_MODEL =
+      "coalesce((select dep.provider_key || ':' || dep.model_id from llm.personal_key_course_activation pk"
+          + " join llm.model_deployments dep on dep.id = pk.model_deployment_id"
+          + " where pk.course_cohort_id = d.course_cohort_id and pk.function = 'embedding' and pk.enabled),"
+          + " (select dep.provider_key || ':' || dep.model_id from llm.course_function_model_config cf"
           + " join llm.model_deployments dep on dep.id = cf.model_deployment_id"
           + " where cf.course_cohort_id = d.course_cohort_id and cf.function = 'embedding' and cf.enabled"
           + " and cf.activation_state = 'ACTIVE'),"

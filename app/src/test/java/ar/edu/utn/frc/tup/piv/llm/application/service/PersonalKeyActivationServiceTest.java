@@ -127,7 +127,7 @@ class PersonalKeyActivationServiceTest {
     assertThat(service.view(COURSE, OTHER)).extracting(PersonalKeyActivationService.Entry::use)
         .containsExactly(PersonalKeyUse.TUTOR, PersonalKeyUse.MODERATOR, PersonalKeyUse.AUTHORING,
             PersonalKeyUse.PRACTICAL_GRADER, PersonalKeyUse.OPEN_ANSWER_GRADER, PersonalKeyUse.AGENT,
-            PersonalKeyUse.EVALUATOR);
+            PersonalKeyUse.EVALUATOR, PersonalKeyUse.EMBEDDING);
   }
 
   @Test
@@ -247,6 +247,55 @@ class PersonalKeyActivationServiceTest {
 
     assertThat(service.view(COURSE, OTHER)).singleElement()
         .satisfies(entry -> assertThat(entry.status()).isEqualTo("UNAVAILABLE"));
+  }
+
+  @Test
+  void anEmbeddingModelIsAdmittedOnlyForTheEmbeddingUseAndWith768Dimensions() {
+    var embeddings = mock(EmbeddingInvocationService.class);
+    service.setEmbeddings(embeddings);
+    when(models.candidates(List.of(DEPLOYMENT)))
+        .thenReturn(List.of(candidate(TEACHER, true, "embedding", "nomic-embed-text")));
+    when(embeddings.probeDimensions(any(), any())).thenReturn(768);
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.EMBEDDING), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.EMBEDDING)));
+
+    assertThat(service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT).use())
+        .isEqualTo(PersonalKeyUse.EMBEDDING);
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.EMBEDDING), eq(DEPLOYMENT), any());
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOf(CodedException.class).hasMessageContaining("modelo de chat");
+  }
+
+  @Test
+  void anEmbeddingModelOfAnotherDimensionOrOneThatCannotBeProbedIsRejected() {
+    var embeddings = mock(EmbeddingInvocationService.class);
+    service.setEmbeddings(embeddings);
+    when(models.candidates(List.of(DEPLOYMENT)))
+        .thenReturn(List.of(candidate(TEACHER, true, "embedding", "text-embedding-3-large")));
+    when(embeddings.probeDimensions(any(), any())).thenReturn(3072);
+
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
+          assertThat(error.params()).containsEntry("expectedDimensions", 768).containsEntry("actualDimensions", 3072);
+        });
+    when(embeddings.probeDimensions(any(), any())).thenThrow(new IllegalStateException("sin saldo"));
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOfSatisfying(CodedException.class,
+            error -> assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_DISABLED"));
+    verify(activations, never()).put(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void aChatModelIsRejectedForTheEmbeddingUseAndNoProbeMeansNoActivation() {
+    when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOf(CodedException.class).hasMessageContaining("modelo de embeddings");
+    when(models.candidates(List.of(DEPLOYMENT)))
+        .thenReturn(List.of(candidate(TEACHER, true, "embedding", "nomic-embed-text")));
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOf(CodedException.class).hasMessageContaining("dimensiones");
+    verify(activations, never()).put(any(), any(), any(), any(), any());
   }
 
   private void givenActivations(Activation... activations) {
