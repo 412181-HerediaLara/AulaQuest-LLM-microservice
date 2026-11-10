@@ -232,9 +232,13 @@ public class PlatformGoldenSetService {
 
   /** @param versionId borrador institucional
    * @param actor admin
-   * @throws CodedException si se publicó o alguna corrida lo usó */
+   * @throws CodedException si se publicó o alguna corrida lo usó
+   * @throws ResourceNotFoundException si no es un Golden Set de la organización */
   @Transactional
   public void deleteUnusedDraft(UUID versionId, CallerIdentity actor) {
+    if (goldenSets.findVersion(versionId).isEmpty()) {
+      throw new ResourceNotFoundException(NOT_FOUND);
+    }
     if (!goldenSets.softDeleteUnusedDraft(versionId, actor.delegatedUserId())) {
       throw CatalogCodes.resourceConflict(CatalogCodes.LLM_RESOURCE_IN_USE,
           "No se puede eliminar: el Golden Set fue publicado o alguna calibración lo usó", RESOURCE_TYPE);

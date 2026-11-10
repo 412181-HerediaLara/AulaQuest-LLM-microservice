@@ -11,8 +11,9 @@ import org.springframework.dao.DataAccessException;
 /** MOD-H09 (H09-T03) contra la base real: lo que la migración V84 garantiza por sí sola. */
 class ModerationCorpusSchemaIT extends AbstractIntegrationIT {
   private static final String INSERT_CASE =
-      "insert into llm.moderation_corpus_cases (case_ref, dataset, candidate, candidate_normalized,"
-          + " category, expected_severity, expected_block) values (?, ?, 'hola', 'hola', 'colloquial',"
+      "insert into llm.moderation_corpus_cases (organization_id, case_ref, dataset, candidate,"
+          + " candidate_normalized, category, expected_severity, expected_block)"
+          + " values ('a0000000-0000-4000-8000-000000000001', ?, ?, 'hola', 'hola', 'colloquial',"
           + " ?, ?)";
 
   /** Quita los casos de prueba para no contaminar el export del golden set de otros ITs. */
@@ -59,9 +60,9 @@ class ModerationCorpusSchemaIT extends AbstractIntegrationIT {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into llm.moderation_corpus_cases (case_ref, dataset, candidate,"
-                        + " candidate_normalized, context, category, expected_severity,"
-                        + " expected_block) values ('t-ctx', 'CALIBRATION', 'hola', 'hola',"
+                    "insert into llm.moderation_corpus_cases (organization_id, case_ref, dataset,"
+                        + " candidate, candidate_normalized, context, category, expected_severity,"
+                        + " expected_block) values ('a0000000-0000-4000-8000-000000000001', 't-ctx', 'CALIBRATION', 'hola', 'hola',"
                         + " '[{},{},{},{}]'::jsonb, 'colloquial', 'BAJA', false)"))
         .isInstanceOf(DataAccessException.class);
   }
@@ -70,8 +71,8 @@ class ModerationCorpusSchemaIT extends AbstractIntegrationIT {
   void theAuditRowCannotBeChangedOrDeleted() {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into llm.moderation_corpus_audit (id, corpus_version, action, case_id, case_ref,"
-            + " dataset, reason) values (?, 1, 'SEED', ?, 't-audit', 'CALIBRATION', 'seed v1')",
+        "insert into llm.moderation_corpus_audit (id, organization_id, corpus_version, action, case_id, case_ref,"
+            + " dataset, reason) values (?, 'a0000000-0000-4000-8000-000000000001', 1, 'SEED', ?, 't-audit', 'CALIBRATION', 'seed v1')",
         id,
         UUID.randomUUID());
 
@@ -87,16 +88,16 @@ class ModerationCorpusSchemaIT extends AbstractIntegrationIT {
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into llm.moderation_corpus_audit (corpus_version, action, case_id,"
-                        + " case_ref, dataset, reason) values (2, 'CREATE', ?, 't-a', 'CALIBRATION',"
+                    "insert into llm.moderation_corpus_audit (organization_id, corpus_version, action,"
+                        + " case_id, case_ref, dataset, reason) values ('a0000000-0000-4000-8000-000000000001', 2, 'CREATE', ?, 't-a', 'CALIBRATION',"
                         + " 'porque sí')",
                     UUID.randomUUID()))
         .isInstanceOf(DataAccessException.class);
     assertThatThrownBy(
             () ->
                 jdbc.update(
-                    "insert into llm.moderation_corpus_audit (corpus_version, action, case_id,"
-                        + " case_ref, dataset, actor, reason) values (2, 'CREATE', ?, 't-b',"
+                    "insert into llm.moderation_corpus_audit (organization_id, corpus_version, action,"
+                        + " case_id, case_ref, dataset, actor, reason) values ('a0000000-0000-4000-8000-000000000001', 2, 'CREATE', ?, 't-b',"
                         + " 'CALIBRATION', ?, '   ')",
                     UUID.randomUUID(),
                     UUID.randomUUID()))

@@ -24,6 +24,10 @@ public final class ModerationRetentionPolicyEntity {
   @Column(name = "id", nullable = false, updatable = false)
   private UUID id;
 
+  /** Organización dueña de la política. */
+  @Column(name = "organization_id", nullable = false, updatable = false)
+  private UUID organizationId;
+
   /** Tipo de incidente al que aplica la política. */
   @Column(name = "incident_type", nullable = false, length = TYPE_MAX_LENGTH)
   private String incidentType;
@@ -78,6 +82,16 @@ public final class ModerationRetentionPolicyEntity {
     this.updatedAt = audit.updatedAt() != null ? audit.updatedAt() : OffsetDateTime.now();
     this.updatedBy = audit.updatedBy() != null ? audit.updatedBy() : "SYSTEM";
     this.version = audit.version();
+  }
+
+  /** @return la organización dueña de la política */
+  public UUID getOrganizationId() {
+    return organizationId;
+  }
+
+  /** @param organizationIdParam organización dueña de la política */
+  public void setOrganizationId(UUID organizationIdParam) {
+    this.organizationId = organizationIdParam;
   }
 
   /** @return identificador único de la política */

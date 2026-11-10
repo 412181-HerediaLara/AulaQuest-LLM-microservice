@@ -31,15 +31,27 @@ public interface ProviderSecretStorePort {
     return false;
   }
 
-  /** @param credentialId credencial dueña de los secretos
+  /** Dónde vive la key de una credencial.
+   * @param credentialId credencial dueña de los secretos
    * @param courseCohortId curso de la credencial, o {@code null}
-   * @param ownerUserId docente dueño ("Mis keys", HU 10110), o {@code null} */
-  record SecretSlot(UUID credentialId, UUID courseCohortId, UUID ownerUserId) {
+   * @param ownerUserId docente dueño ("Mis keys"), o {@code null}
+   * @param organizationId organización de una key nueva (M10), o {@code null}
+   * @param current secreto ya guardado, o {@code null}: al rotar se reusa su ruta */
+  record SecretSlot(UUID credentialId, UUID courseCohortId, UUID ownerUserId, UUID organizationId,
+      SecretHandle current) {
+    /** Sin organización ni secreto previo.
+     * @param credentialIdParam credencial dueña de los secretos
+     * @param courseCohortIdParam curso de la credencial, o {@code null}
+     * @param ownerUserIdParam docente dueño, o {@code null} */
+    public SecretSlot(UUID credentialIdParam, UUID courseCohortIdParam, UUID ownerUserIdParam) {
+      this(credentialIdParam, courseCohortIdParam, ownerUserIdParam, null, null);
+    }
+
     /** Global o de un curso.
      * @param credentialIdParam credencial dueña de los secretos
      * @param courseCohortIdParam curso de la credencial, o {@code null} si es global */
     public SecretSlot(UUID credentialIdParam, UUID courseCohortIdParam) {
-      this(credentialIdParam, courseCohortIdParam, null);
+      this(credentialIdParam, courseCohortIdParam, null, null, null);
     }
   }
 

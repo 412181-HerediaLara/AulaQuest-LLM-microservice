@@ -1,14 +1,26 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.66.0
+  version: 4.67.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.66.0 (aditivo)
+    ## Cambios de la 4.67.0 (aditivo)
 
     Nuevo `POST /courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions`, solo para un ADMIN humano (`llm.budget-admin.write`) de la organización dueña de la cohorte (`X-Organization-Id`): cierra una operación `PROVIDER_COST` que quedó `EXPOSED` sin usage del proveedor (p. ej. timeout del clasificador) y libera su reserva como pérdida asumida por la institución, sin crear consumo para el alumno ni afirmar costo cero del proveedor. Body `decision=INSTITUTIONAL_LOSS`, `expected_generation`, `reason` y `evidence_reference`; `Idempotency-Key` obligatoria (la misma clave devuelve la resolución original con `replay=true`). Otra cohorte u organización responde 404; los 409 informan `params.reason` (`NOT_EXPOSED`, `STALE_GENERATION`, `IN_FLIGHT`, `USAGE_KNOWN`, `IDEMPOTENCY_CONFLICT`). Ninguna ruta existente cambia.
+
+    ## Cambios de la 4.66.0 (aditivo)
+
+    Aislamiento por organización del contenido institucional y las políticas (migraciones V221 a V223). Sin cambios en los cuerpos.
+
+    Toda ruta `/admin/**` exige organización: un pedido sin organización responde `404`, igual que un recurso inexistente. Antes las rutas `/admin/**` que no eran de un curso funcionaban sin organización. Las operaciones `/admin` que no lo tenían declaran `404`.
+
+    Las plantillas y versiones de rúbrica institucionales, los golden sets institucionales, el perfil y las corridas de calibración institucional, las skills y etiquetas del evaluador, la política de RAG (`/admin/rag/support-policy`), el benchmark RAG y el corpus, golden y política de moderación son de la organización del pedido: los listados muestran solo lo propio, y un id de otra organización responde el mismo `404` que uno inexistente. Las plantillas de catálogo (sin organización) las leen todas; crear una versión a partir de una de ellas crea una familia de la organización. Una organización que nunca guardó su política de RAG, de reintentos diferidos o de retención de moderación lee los valores por defecto del servicio.
+
+    El evaluador vigente, el objetivo de calibración y los tres slots de candidatos pasan a ser de cada organización. Lo descrito en la 4.55.0 deja de valer: `activate`, `select-for-calibration` y `POST /admin/provider-credentials/{credentialId}/deployments` ya no responden 409 `CONFLICT` por lo que use otra organización, porque ya no comparten nada. El 409 de un candidato no activable sigue igual. `default_deployment_id` de `GET /courses/{courseId}/calibration-models` sale del objetivo de calibración de la organización del curso.
+
+    Al crear una skill con una clave que ya usa otra organización, la skill se guarda con un sufijo aleatorio en la clave, en vez de responder 409: no se revela que esa clave existe en otra organización. Una clave repetida dentro de la propia organización sigue respondiendo 409.
 
     ## Cambios de la 4.65.0 (aditivo)
 
@@ -814,27 +826,27 @@ paths:
       summary: List institutional rubric templates
       operationId: listRubricTemplates
       security: [{gatewayUser: []}]
-      responses: {'200': {$ref: '#/components/responses/RubricPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricPage'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Create institutional rubric template draft
       operationId: createRubricTemplateDraft
       security: [{gatewayUser: []}]
       requestBody: {$ref: '#/components/requestBodies/RubricInput'}
-      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{rubricVersionId}:
     get:
       summary: Get an institutional rubric template version
       operationId: getRubricTemplate
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
-      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     patch:
       summary: Update institutional rubric template draft
       operationId: updateRubricTemplateDraft
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IfMatch'}]
       requestBody: {$ref: '#/components/requestBodies/RubricInput'}
-      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Logically retire an institutional rubric template
       description: Da de baja la familia de la plantilla aunque esté publicada; deja de listarse (también en `GET /rubric-templates`). Sus versiones y corridas quedan como estaban. 404 si el id no es una plantilla. 409 `LLM_RESOURCE_IN_USE` si es la del perfil institucional, si tiene una corrida en curso o si ya estaba de baja.
@@ -857,14 +869,14 @@ paths:
       operationId: publishRubricTemplate
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
-      responses: {'200': {description: Template published}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Template published}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{rubricVersionId}/next-version:
     post:
       summary: Create the next editable template version
       operationId: createNextRubricTemplateVersion
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
-      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /rubric-templates:
     get:
       summary: List published rubric templates available to teachers
@@ -1175,7 +1187,7 @@ paths:
       operationId: previewRubricUserPromptInstitutional
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreviewInput'}}}}
-      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
   /admin/rubric-authoring/external-templates:
     post:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
@@ -1184,7 +1196,7 @@ paths:
       operationId: getRubricExternalTemplateInstitutional
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplateInput'}}}}
-      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
   /admin/rubric-authoring/external-validations:
     post:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
@@ -1193,7 +1205,7 @@ paths:
       operationId: validateRubricExternalBundleInstitutional
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidationInput'}}}}
-      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
+      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
   /admin/rubric-authoring/preflights:
     post:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
@@ -1203,7 +1215,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
-      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
   /admin/rubric-authoring/preflights/{preflightId}:
     get:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
@@ -1221,7 +1233,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistInput'}}}}
-      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAssistJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, }
   /admin/rubric-authoring/proposals/{proposalId}:
     get:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
@@ -1236,7 +1248,7 @@ paths:
       summary: Modo A - si la persona está bloqueada en el curso, hasta cuándo e intentos usados
       operationId: getRubricAuthoringLockInstitutional
       security: [{gatewayUser: []}]
-      responses: {'200': {description: Estado del bloqueo, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAuthoringLock'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, }
+      responses: {'200': {description: Estado del bloqueo, content: {application/json: {schema: {$ref: '#/components/schemas/RubricAuthoringLock'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-authoring/confirmations:
     post:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
@@ -1289,7 +1301,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesPromptPreviewInput'}}}}
-      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{versionId}/golden-set-authoring/external-templates:
     post:
       x-scope: ADMIN (llm.rubric-template.write)
@@ -1299,7 +1311,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalTemplateInput'}}}}
-      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{versionId}/golden-set-authoring/external-validations:
     post:
       x-scope: ADMIN (llm.rubric-template.write)
@@ -1309,7 +1321,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalValidationInput'}}}}
-      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesExternalValidation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{versionId}/golden-set-authoring/proposals:
     post:
       x-scope: ADMIN (llm.rubric-template.write)
@@ -1319,7 +1331,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalInput'}}}}
-      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {description: Pedido encolado, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}}
   /admin/rubric-templates/{versionId}/golden-set-authoring/proposals/{proposalId}:
     get:
       x-scope: ADMIN (llm.rubric-template.write)
@@ -1749,7 +1761,7 @@ paths:
       operationId: listAiCredentialFunds
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/ConsumptionFrom'}, {$ref: '#/components/parameters/ConsumptionTo'}, {name: include_non_ai, in: query, required: false, schema: {type: string, enum: ['true', 'false']}}, {name: page, in: query, description: 'Página solicitada desde cero; su presencia activa la respuesta paginada.', schema: {type: integer, minimum: 0, default: 0}}, {name: size, in: query, description: 'Filas por página, entre 1 y 100.', schema: {type: integer, minimum: 1, maximum: 100, default: 10}}, {name: q, in: query, description: 'Búsqueda por nombre de key, proveedor o protocolo; vacío muestra todas.', schema: {type: string, maxLength: 200}}, {name: sort, in: query, description: 'Columna y dirección, ej. remaining-desc.', schema: {type: string, default: 'key-asc'}}]
-      responses: {'200': {description: One item per global and course key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialSpendPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: One item per global and course key, content: {application/json: {schema: {$ref: '#/components/schemas/CredentialSpendPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials/{credential_id}/funds:
     put:
       tags: [AI consumption]
@@ -1886,7 +1898,7 @@ paths:
     get:
       summary: Which courses customize each function ("N cursos lo personalizan"); ADMIN only
       operationId: listCourseModelOverrides
-      responses: {'200': {description: Course customizations, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelOverridePage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Course customizations, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelOverridePage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/corpus/cases:
     get:
       operationId: listModerationCorpusCases
@@ -1899,7 +1911,7 @@ paths:
         - {name: severity, in: query, required: false, schema: {type: string, enum: [LOW, MEDIUM, HIGH]}}
         - $ref: '#/components/parameters/Page'
         - $ref: '#/components/parameters/Size'
-      responses: {'200': {$ref: '#/components/responses/ModerationCorpusCasePage'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusCasePage'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     post:
       operationId: createModerationCorpusCase
       summary: Agrega un caso al set de calibración
@@ -1907,7 +1919,7 @@ paths:
         422 si el mensaje ya está (o es casi idéntico) en el golden set, si la categoría no existe, si la severidad no es la de su categoría o no coincide con `expected_block`, o si una categoría protegida quedaría en `LOW`.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCaseInput'}}}}
-      responses: {'201': {$ref: '#/components/responses/ModerationCorpusCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/ModerationCorpusCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/corpus/cases/{caseId}:
     patch:
       operationId: updateModerationCorpusCase
@@ -1932,7 +1944,7 @@ paths:
       description: Con `q` de 2 o más letras o números devuelve hasta 10 casos y hasta 10 categorías que contienen lo escrito, sin distinguir tildes, mayúsculas ni signos. Busca en ambos sets. Sin coincidencias, listas vacías. Con menos de 2 caracteres útiles, 400.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       parameters: [{name: q, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 200}}]
-      responses: {'200': {$ref: '#/components/responses/ModerationCorpusSuggestions'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusSuggestions'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/corpus/export:
     get:
       operationId: exportModerationCorpus
@@ -1945,19 +1957,20 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
   /admin/moderation/corpus/categories:
     get:
       operationId: listModerationCorpusCategories
       summary: Categorías del corpus con su severidad y cantidad de casos
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
-      responses: {'200': {$ref: '#/components/responses/ModerationCorpusCategories'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModerationCorpusCategories'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/golden/versions:
     get:
       operationId: listModerationGoldenVersions
       summary: Versiones del golden set con su diff (ADMIN)
       description: De la más nueva a la más vieja. La v1 es la semilla (sin padre ni autor). Los cambios nombran casos y severidades, nunca el texto de un mensaje.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
-      responses: {'200': {$ref: '#/components/responses/ModerationGoldenVersions'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModerationGoldenVersions'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/golden/cases:
     post:
       operationId: createModerationGoldenCase
@@ -1966,7 +1979,7 @@ paths:
         Exige `reason`. 422 si el mensaje ya está (o es casi idéntico) en el calibration set, si la categoría no existe, si la severidad no es la de su categoría o no coincide con `expected_block`, o si una categoría protegida quedaría en `LOW`.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationCorpusCaseInput'}}}}
-      responses: {'201': {$ref: '#/components/responses/ModerationGoldenCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/ModerationGoldenCaseWritten'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/providers:
     get:
       operationId: getModerationProviders
@@ -1974,14 +1987,14 @@ paths:
       description: |-
         Para la tarjeta "Moderador del chat" de Modelos por función. Si la función `social_moderation` tiene asignación, lista sus proveedores en el orden de la asignación (el principal primero); si no, en el orden de `llm.moderation.routing.order`; los registrados que no figuran en el orden van al final con `position` null. Con `PRIORITY` decide solo el primero registrado; con `ROUND_ROBIN`, todos los registrados. `model` es null si el proveedor no está registrado (por ejemplo, sin key). `timeout_ms` null significa que usa el timeout general. No llama a los proveedores ni consume permisos del breaker.
       security: [{gatewayUser: []}, {gatewayService: []}]
-      responses: {'200': {description: Proveedores en el orden del ruteo, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationProviders'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Proveedores en el orden del ruteo, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationProviders'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/versions:
     get:
       operationId: listModerationPolicyVersions
       summary: Versiones de la política de moderación y cuál rige (ADMIN)
       description: De la más nueva a la más vieja. `active_version` falta si rige el `application.yml`.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
-      responses: {'200': {$ref: '#/components/responses/ModerationPolicyVersions'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyVersions'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     post:
       operationId: createModerationPolicyVersion
       summary: Guarda una versión de política (no la activa)
@@ -1996,7 +2009,7 @@ paths:
       summary: Registro de activaciones y vueltas atrás (ADMIN)
       description: De la más nueva a la más vieja; la primera es la que rige.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
-      responses: {'200': {$ref: '#/components/responses/ModerationPolicyActivations'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyActivations'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     post:
       operationId: activateModerationPolicyVersion
       summary: Activa una versión de política o vuelve atrás
@@ -2012,7 +2025,7 @@ paths:
       summary: Estado de las respuestas guardadas de los proveedores (ADMIN)
       description: Por proveedor habilitado, en el orden del ruteo. `running` indica si alguna instancia está completando (sale de un candado de la base); `stopped_reason` solo lo conoce la instancia que corrió.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
-      responses: {'200': {$ref: '#/components/responses/ModerationPolicyResponses'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyResponses'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/responses/completions:
     post:
       operationId: completeModerationPolicyResponses
@@ -2021,7 +2034,7 @@ paths:
         `confirmed_calls` tiene que ser la cantidad que faltaba cuando el ADMIN la vio (`GET /responses`); si cambió, 409 `missing_calls_changed` con `missing_calls`. Responde 202 sin esperar: respeta el ritmo del proveedor y se detiene ante un 429 o un proveedor caído (lo guardado hasta ahí queda). 409 `completion_in_progress` si ya hay una corrida para ese proveedor; 422 `nothing_to_complete` si no falta nada y 422 `provider_not_enabled` si el proveedor no está habilitado. Solo acepta los sets del corpus, nunca texto libre.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ModerationPolicyCompletionInput'}}}}
-      responses: {'202': {$ref: '#/components/responses/ModerationPolicyResponses'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {$ref: '#/components/responses/ModerationPolicyResponses'}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/calibrations:
     post:
       operationId: calibrateModerationPolicy
@@ -2029,7 +2042,7 @@ paths:
       description: |-
         No llama a ningún proveedor y solo mira el set `CALIBRATION`. 409 `responses_missing` (con `missing` por proveedor) si falta alguna respuesta: nunca calibra con datos parciales. 422 `provider_not_enabled` si no hay proveedores habilitados. Devuelve, por proveedor, lo recomendado y cómo bloquea con eso. No guarda nada: la propuesta se guarda con `POST /versions`.
       security: [{ serviceJwt: [llm.moderation-corpus.manage] }]
-      responses: {'200': {$ref: '#/components/responses/ModerationPolicyCalibration'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModerationPolicyCalibration'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/moderation/policy/versions/{version}/preview:
     get:
       operationId: previewModerationPolicyVersion
@@ -2044,21 +2057,21 @@ paths:
       summary: List Model Adapters
       operationId: listModelAdapters
       security: [{gatewayService: []}]
-      responses: {'200': {$ref: '#/components/responses/ModelAdapterPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/ModelAdapterPage'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/golden-sets:
     get:
       summary: List the institutional golden set versions with their cases
       description: 'Golden sets de alcance plataforma (4.20.0): los que calibra el perfil institucional y los que los cursos copian como base. ADMIN o gestor institucional.'
       operationId: listInstitutionalGoldenSets
       security: [{gatewayUser: []}, {gatewayService: []}]
-      responses: {'200': {$ref: '#/components/responses/CourseGoldenSetPage'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {$ref: '#/components/responses/CourseGoldenSetPage'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Create an institutional golden set draft
       description: 'El nombre es único entre los golden sets institucionales vigentes, sin distinguir mayúsculas (409 LLM_GOLDEN_SET_ALREADY_EXISTS); 422 si falta o pasa de 160 caracteres.'
       operationId: createInstitutionalGoldenSet
       security: [{gatewayUser: []}, {gatewayService: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, minLength: 1, maxLength: 160}}}}}}
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/golden-sets/{versionId}:
     get:
       summary: Get an institutional golden set version with its cases
@@ -2071,7 +2084,7 @@ paths:
       operationId: deleteInstitutionalGoldenSetDraft
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
-      responses: {'204': {description: Borrador borrado}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Borrador borrado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/golden-sets/{versionId}/cases:
     post:
       summary: Add a case to an institutional golden set draft
@@ -2094,7 +2107,7 @@ paths:
       operationId: deleteInstitutionalGoldenSetCase
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Caso quitado}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/golden-sets/{versionId}/publish:
     post:
       summary: Publish an institutional golden set draft
@@ -2109,7 +2122,7 @@ paths:
       operationId: createNextInstitutionalGoldenSetVersion
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/InstitutionalGoldenSetVersionId'}]
-      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/profile:
     get:
       summary: Get the institutional calibration profile
@@ -2121,7 +2134,7 @@ paths:
       operationId: configureInstitutionalCalibrationProfile
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [golden_set_version_id, rubric_version_id], properties: {golden_set_version_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}}}}}}
-      responses: {'204': {description: Profile configured}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Profile configured}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/runs:
     get:
       summary: List institutional calibration runs
@@ -2131,7 +2144,7 @@ paths:
       parameters:
         - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 100}}
         - {name: offset, in: query, required: false, schema: {type: integer, minimum: 0, default: 0}}
-      responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Corridas de calibración institucional, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationPage'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Start an institutional calibration with the chosen candidate or the server-selected target
       description: Sin cuerpo (o sin `deployment_id`) calibra con el candidato global y, si no hay, con el evaluador en uso. Con `deployment_id` calibra con ese candidato sin cambiar el destino global; un modelo que no es candidato da 422.
@@ -2139,7 +2152,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {deployment_id: {type: string, format: uuid}}}}}}
-      responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'202': {description: Corrida iniciada, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRun'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/institutional-calibration/runs/{runId}:
     get:
       summary: Get an institutional calibration run with its per-dimension errors
@@ -2159,27 +2172,27 @@ paths:
       summary: List installed LLM providers
       operationId: listProviders
       security: [{gatewayUser: []}, {gatewayService: []}]
-      responses: {'200': {description: Proveedores instalados, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Proveedores instalados, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials:
     get:
       summary: List the global providers as cards (models, usage, mask, loaded/rotated dates); never secret material
       description: 'ADR-027. The front calls it through the Gateway as /api/llm/admin/provider-credentials with the user JWT; ADMIN only.'
       operationId: listProviderCredentials
       security: [{gatewayUser: []}, {gatewayService: []}]
-      responses: {'200': {description: Provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Provider cards, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
     post:
       summary: Add a provider; the API key goes to the platform Vault and only its reference and mask are stored
       description: 'Since 3.13.2 the key is tried with the provider before saving it, as in the rotation: 422 if the provider rejects it or the base URL points to an internal address, 503 provider_unavailable if the provider does not answer. Nothing is stored in either case.'
       operationId: createProviderCredential
       security: [{gatewayUser: []}, {gatewayService: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialInput'}}}}
-      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name already used (error=credential_duplicated, field=display_name). The base URL may repeat: two accounts of the same provider coexist', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable) or provider not answering the key test (error=provider_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'200': {description: Created provider card, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderCredentialCard'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'Name already used (error=credential_duplicated, field=display_name). The base URL may repeat: two accounts of the same provider coexist', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {description: 'Vault unavailable (error=secret_store_unavailable) or provider not answering the key test (error=provider_unavailable); nothing was saved', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /admin/provider-credentials/connection-test:
     post:
       summary: Try a key before saving it (nothing is stored); returns latency and the models the provider offers
       operationId: testNewProviderConnection
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTestInput'}}}}
-      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'The provider rejected the key or the configuration', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
+      responses: {'200': {description: Connection works, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderConnectionTest'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'The provider rejected the key or the configuration', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RateLimited'}}
   /admin/provider-credentials/{credentialId}:
     patch:
       summary: Edit the name or the public configuration (e.g. base URL) without touching the key
@@ -2224,7 +2237,7 @@ paths:
     get:
       summary: Where API keys are stored and whether the Vault answers (status line of the providers screen)
       operationId: getSecretStoreStatus
-      responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Store status, content: {application/json: {schema: {$ref: '#/components/schemas/SecretStoreStatus'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/provider-credentials/{credentialId}/discover-models:
     post:
       summary: Discover models available through a credential
@@ -2254,27 +2267,27 @@ paths:
       summary: List evaluator model candidates
       operationId: listEvaluatorModels
       security: [{gatewayUser: []}, {gatewayService: []}]
-      responses: {'200': {description: Despliegues candidatos, content: {application/json: {schema: {$ref: '#/components/schemas/DeploymentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegues candidatos, content: {application/json: {schema: {$ref: '#/components/schemas/DeploymentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/active:
     get:
       summary: Get the active evaluator model
       description: 'El despliegue con `evaluator_state=ACTIVE`; si no hay ninguno, el que asigna `function_model_config` a la función evaluator (si está habilitada), que es el que invoca el Gateway. Sin ninguno de los dos, cuerpo nulo.'
       operationId: getActiveEvaluatorModel
       security: [{gatewayUser: []}, {gatewayService: []}]
-      responses: {'200': {description: Despliegue activo, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegue activo, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/calibration-target:
     get:
       summary: Get the candidate selected for calibration
       description: Read-only endpoint available to an authenticated teacher or ADMIN so the course calibration flow can estimate context with the selected model. Managing credentials, candidates, activation, and selection remains ADMIN-only.
       operationId: getCalibrationTarget
       security: [{gatewayUser: []}]
-      responses: {'200': {description: Despliegue objetivo de calibración, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Despliegue objetivo de calibración, content: {application/json: {schema: {$ref: '#/components/schemas/Deployment'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/events:
     get:
       summary: Subscribe to evaluator model changes
       operationId: streamEvaluatorModelEvents
       security: [{gatewayUser: []}, {gatewayService: []}]
-      responses: {'200': {description: Server-Sent Events, content: {text/event-stream: {schema: {type: string}}}}, '403': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Server-Sent Events, content: {text/event-stream: {schema: {type: string}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /admin/evaluator-models/{deploymentId}/chat:
     post:
       summary: Send an administrator test prompt to a candidate
@@ -3706,6 +3719,7 @@ paths:
         '200': {description: Política vigente, content: {application/json: {schema: {$ref: '#/components/schemas/RagSupportPolicy'}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
     put:
       summary: Replace the RAG support policy; applies to the next question without redeploy
       description: Requiere rol ADMIN. Valores fuera de rango responden 422 sin modificar la política vigente.
@@ -3717,6 +3731,7 @@ paths:
         '400': {description: Falta un campo o el cuerpo no es JSON válido, content: {application/problem+json: {schema: {type: object}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '422': {description: 'min_score fuera de [-1, 1], top_k < 1 o min_chunks fuera de [1, top_k]', content: {application/problem+json: {schema: {type: object}}}}
   /courses/{courseId}/evaluations:
     get:
@@ -3812,6 +3827,7 @@ paths:
         '400': {description: 'La cohorte no tiene casos activos (no_benchmark_cases) ni documentos activos (no_active_documents), el cuerpo es inválido, o la política es incoherente: top_k y min_chunks requieren min_score', content: {application/problem+json: {schema: {type: object}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/AiDisabled'}
         '422': {description: Parámetros de la política de respaldo fuera de rango, content: {application/problem+json: {schema: {type: object}}}}
         '503': {description: 'El servicio de embeddings no está disponible; la corrida no se falsea (embedding_unavailable).', content: {application/problem+json: {schema: {type: object}}}}
@@ -3840,6 +3856,7 @@ paths:
         '400': {description: Faltan campos obligatorios o la expectativa es incoherente, content: {application/problem+json: {schema: {type: object}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '422': {description: 'Ya existe un caso de benchmark con esa consulta para la cohorte (índice único idx_rag_bm_cases_cohort_query).', content: {application/problem+json: {schema: {type: object}}}}
   /admin/consumption/summary:
     get:
@@ -3857,6 +3874,7 @@ paths:
         '200': {description: Resumen, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionSummary'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /admin/consumption/providers:
@@ -3878,6 +3896,7 @@ paths:
         '200': {description: Saldo por proveedor, content: {application/json: {schema: {$ref: '#/components/schemas/ProviderBalanceList'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /admin/consumption/providers/{provider_key}/funds:
@@ -3916,6 +3935,7 @@ paths:
         '200': {description: Dominios ordenados por costo descendente, content: {application/json: {schema: {$ref: '#/components/schemas/DomainConsumptionList'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /admin/consumption/domains/{domain}:
@@ -3953,6 +3973,7 @@ paths:
         '200': {description: Serie temporal, content: {application/json: {schema: {$ref: '#/components/schemas/ConsumptionTimeseries'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '422': {$ref: '#/components/responses/ConsumptionProblem'}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
   /courses/{course_cohort_id}/ai-consumption:
@@ -4075,6 +4096,7 @@ paths:
         '200': {description: Bolsa vigente del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseBudget'}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '409':
           description: El contrato legacy no puede sobrescribir aportes independientes; no se aplica ningún cambio.
           content:
@@ -4554,6 +4576,7 @@ paths:
           $ref: "#/components/responses/ConsumptionUnauthorized"
         "403":
           $ref: "#/components/responses/ConsumptionProblem"
+        '404': {$ref: '#/components/responses/Problem'}
         "422":
           $ref: "#/components/responses/ConsumptionProblem"
         "503":
@@ -4577,6 +4600,7 @@ paths:
           $ref: "#/components/responses/ConsumptionUnauthorized"
         "403":
           $ref: "#/components/responses/ConsumptionProblem"
+        '404': {$ref: '#/components/responses/Problem'}
         "422":
           $ref: "#/components/responses/ConsumptionProblem"
         "503":
@@ -4600,6 +4624,7 @@ paths:
           $ref: "#/components/responses/ConsumptionUnauthorized"
         "403":
           $ref: "#/components/responses/ConsumptionProblem"
+        '404': {$ref: '#/components/responses/Problem'}
         "422":
           $ref: "#/components/responses/ConsumptionProblem"
         "503":
@@ -4623,6 +4648,7 @@ paths:
           $ref: "#/components/responses/ConsumptionUnauthorized"
         "403":
           $ref: "#/components/responses/ConsumptionProblem"
+        '404': {$ref: '#/components/responses/Problem'}
         "422":
           $ref: "#/components/responses/ConsumptionProblem"
         "503":
@@ -4754,7 +4780,7 @@ paths:
         lease vencido, intentos terminales sin ningún conteo y la generación observada. Con usage conocido
         corresponde liquidar la evidencia, no esta resolución. La misma Idempotency-Key devuelve la resolución
         original (replay=true); otra decisión con la misma clave, o una segunda resolución, generan conflicto.
-        Desde 4.66.0.
+        Desde 4.67.0.
       operationId: resolveAiBudgetExposure
       security: [{gatewayUser: []}]
       parameters:
@@ -4870,6 +4896,7 @@ paths:
         '200': {description: Policy history ordered by function and effective date, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/GatewayBudgetPolicy'}}}}}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
+        '404': {$ref: '#/components/responses/Problem'}
   /admin/skill-incidents/{incidentId}/reprocess:
     post:
       tags: [Evaluator]
@@ -4916,6 +4943,7 @@ paths:
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '400': {description: Missing or malformed request values, including a missing reason, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
         '422': {description: Unsupported function key, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
   /courses/{courseId}/required-resources:
     get:
@@ -5535,6 +5563,7 @@ paths:
         '200': {description: Paged minimized draft metadata, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationDraftPage'}}}}
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
   /admin/calibration-drafts/{draftId}:
     get:
@@ -6028,6 +6057,7 @@ paths:
                             max_cost_usd: {type: number}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
   /admin/gateway/calls:
     get:
       tags: [Gateway]
@@ -6040,6 +6070,7 @@ paths:
         '200': {description: Recent calls, content: {application/json: {schema: {type: array, items: {type: object, required: [at, function, provider, model, latency_ms, outcome, input_tokens, output_tokens, cost_usd, attempts], properties: {at: {type: string, format: date-time}, function: {type: string}, provider: {type: string}, model: {type: string}, latency_ms: {type: integer, format: int64}, outcome: {type: string}, input_tokens: {type: integer}, output_tokens: {type: integer}, cost_usd: {type: number}, attempts: {type: integer}}}}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
   /rag/documents/sample:
     post:
       tags: [RAG]

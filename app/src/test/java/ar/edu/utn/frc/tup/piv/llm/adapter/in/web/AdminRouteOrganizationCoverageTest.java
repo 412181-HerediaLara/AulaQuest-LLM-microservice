@@ -3,12 +3,17 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
 import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -34,10 +39,6 @@ class AdminRouteOrganizationCoverageTest {
   private static final String IT_PACKAGE = BASE_PACKAGE + ".it.";
   private static final List<String> ADMIN_PREFIXES = List.of("/api/llm/admin/", "/api/llm/model-assignments");
 
-  private static final String PR3_INSTITUTIONAL =
-      "PR 3: contenido institucional (rúbricas, golden sets, calibración, skills) sin organización propia";
-  private static final String PR4_POLICIES = "PR 4: políticas de plataforma sin organización propia";
-
   /** Handlers whose data is filtered by the caller's organization, with the IT that proves it. */
   private static final Map<String, String> ISOLATED = Map.ofEntries(
       entry("ProviderCredentialAdminController", "AdminProviderOrganizationIsolationIT"),
@@ -48,32 +49,32 @@ class AdminRouteOrganizationCoverageTest {
       entry("GatewayUsageController", "ModelOrganizationIsolationIT"),
       entry("AdminCreditController", "ModelOrganizationIsolationIT"),
       entry("AiCredentialFundsController", "AdminProviderOrganizationIsolationIT"),
-      entry("ModerationProvidersAdminController", "ModelOrganizationIsolationIT"));
+      entry("ModerationProvidersAdminController", "ModelOrganizationIsolationIT"),
+      entry("RubricTemplateController", "InstitutionalOrganizationIsolationIT"),
+      entry("RubricTemplateDetailedPromptController", "InstitutionalOrganizationIsolationIT"),
+      entry("InstitutionalCalibrationMetricsController", "InstitutionalOrganizationIsolationIT"),
+      entry("AdminGoldenSetController", "InstitutionalOrganizationIsolationIT"),
+      entry("InstitutionalCalibrationController", "InstitutionalOrganizationIsolationIT"),
+      entry("AdminGoldenSetAuthoringController", "InstitutionalRubricAuthoringIT"),
+      entry("AdminGoldenSetConfirmationController", "InstitutionalRubricAuthoringIT"),
+      entry("AdminRubricAssistController", "InstitutionalRubricAuthoringIT"),
+      entry("AdminRubricAuthoringController", "InstitutionalRubricAuthoringIT"),
+      entry("ProviderCredentialController", "AdminProviderOrganizationIsolationIT"),
+      entry("CalibrationManualVerificationController", "WorkerOrganizationIsolationIT"),
+      entry("SkillIncidentReprocessingController", "InstitutionalOrganizationIsolationIT"),
+      entry("ModerationCorpusAdminController", "PolicyOrganizationIsolationIT"),
+      entry("ModerationGoldenAdminController", "PolicyOrganizationIsolationIT"),
+      entry("ModerationPolicyAdminController", "PolicyOrganizationIsolationIT"),
+      entry("ModerationPolicyCalibrationController", "PolicyOrganizationIsolationIT"),
+      entry("RagBenchmarkController", "PolicyOrganizationIsolationIT"),
+      entry("RagSupportPolicyController", "PolicyOrganizationIsolationIT"),
+      entry("CourseBudgetController", "PolicyOrganizationIsolationIT"));
 
-  /** Handlers still shared between organizations, each with the PR that closes it. */
-  private static final Map<String, String> PENDING = Map.ofEntries(
-      entry("ProviderCredentialController",
-          "PR 3, punto 5: slots, evaluador vigente y objetivo de calibración siguen siendo uno solo"),
-      entry("AdminGoldenSetController", PR3_INSTITUTIONAL),
-      entry("AdminGoldenSetAuthoringController", PR3_INSTITUTIONAL),
-      entry("AdminGoldenSetConfirmationController", PR3_INSTITUTIONAL),
-      entry("AdminRubricAssistController", PR3_INSTITUTIONAL),
-      entry("AdminRubricAuthoringController", PR3_INSTITUTIONAL),
-      entry("RubricTemplateController", PR3_INSTITUTIONAL),
-      entry("RubricTemplateDetailedPromptController", PR3_INSTITUTIONAL),
-      entry("InstitutionalCalibrationController", PR3_INSTITUTIONAL),
-      entry("InstitutionalCalibrationMetricsController", PR3_INSTITUTIONAL),
-      entry("CalibrationManualVerificationController", PR3_INSTITUTIONAL),
-      entry("SkillIncidentReprocessingController", PR3_INSTITUTIONAL),
-      entry("ModerationCorpusAdminController", PR4_POLICIES),
-      entry("ModerationGoldenAdminController", PR4_POLICIES),
-      entry("ModerationPolicyAdminController", PR4_POLICIES),
-      entry("ModerationPolicyCalibrationController", PR4_POLICIES),
-      entry("RagBenchmarkController", PR4_POLICIES),
-      entry("RagSupportPolicyController", PR4_POLICIES),
-      entry("CourseBudgetController", "PR 4, punto 2: revisar el presupuesto del curso"),
+  /** Handlers that are the same for every organization, by design, each with its reason. */
+  private static final Map<String, String> GLOBAL = Map.ofEntries(
       entry("ModelDeploymentController#listAdapters", "Global por diseño (M12): model_adapters no es de nadie"));
 
+  private static final Map<String, Set<String>> ROUTES = new HashMap<>();
   private static final Set<String> HANDLERS = new TreeSet<>();
   private static final Set<String> MATCHED = new HashSet<>();
 
@@ -96,7 +97,9 @@ class AdminRouteOrganizationCoverageTest {
       for (Method method : controller.getDeclaredMethods()) {
         RequestMapping mapping = AnnotatedElementUtils.findMergedAnnotation(method, RequestMapping.class);
         if (mapping != null && isAdmin(env, bases, mapping)) {
-          HANDLERS.add(controller.getSimpleName() + "#" + method.getName());
+          String handler = controller.getSimpleName() + "#" + method.getName();
+          HANDLERS.add(handler);
+          ROUTES.put(handler, adminPaths(env, bases, mapping));
         }
       }
     }
@@ -108,10 +111,10 @@ class AdminRouteOrganizationCoverageTest {
   }
 
   @Test
-  void everyAdminRouteIsIsolatedOrPendingWithItsPr() {
+  void everyAdminRouteIsIsolatedOrGlobalWithItsReason() {
     List<String> unclassified = HANDLERS.stream().filter(handler -> classification(handler) == null).toList();
     assertThat(unclassified)
-        .as("ruta ADMIN sin control de organización ni PR que la cierre")
+        .as("ruta ADMIN sin control de organización ni razón para ser global")
         .isEmpty();
   }
 
@@ -119,25 +122,40 @@ class AdminRouteOrganizationCoverageTest {
   void everyEntryStillNamesAnAdminRoute() {
     HANDLERS.forEach(AdminRouteOrganizationCoverageTest::classification);
     Set<String> listed = new HashSet<>(ISOLATED.keySet());
-    listed.addAll(PENDING.keySet());
+    listed.addAll(GLOBAL.keySet());
     assertThat(MATCHED).as("entradas que ya no corresponden a una ruta ADMIN")
         .containsExactlyInAnyOrderElementsOf(listed);
   }
 
   @Test
   void everyIsolatedRouteNamesAnExistingProof() {
-    assertThat(ISOLATED.values()).allSatisfy(proof -> assertThat(classOf(IT_PACKAGE + proof)).isNotNull());
+    Set<String> missing = new TreeSet<>();
+    ISOLATED.forEach((key, proof) -> {
+      classOf(IT_PACKAGE + proof);
+      String source = proofSource(proof);
+      Set<String> paths = new HashSet<>();
+      ROUTES.forEach((handler, routes) -> {
+        if (handler.equals(key) || handler.startsWith(key + "#")) {
+          paths.addAll(routes);
+        }
+      });
+      assertThat(paths).as("rutas ADMIN para %s", key).isNotEmpty();
+      if (paths.stream().noneMatch(source::contains)) {
+        missing.add(key + " -> " + proof + " " + paths);
+      }
+    });
+    assertThat(missing).as("ITs que no mencionan ninguna ruta del controlador").isEmpty();
   }
 
   @Test
   void noHandlerIsBothIsolatedAndPending() {
-    assertThat(ISOLATED.keySet()).doesNotContainAnyElementsOf(PENDING.keySet());
+    assertThat(ISOLATED.keySet()).doesNotContainAnyElementsOf(GLOBAL.keySet());
   }
 
   private static String classification(String handler) {
     String controller = handler.substring(0, handler.indexOf('#'));
     for (String key : List.of(handler, controller)) {
-      String found = ISOLATED.containsKey(key) ? ISOLATED.get(key) : PENDING.get(key);
+      String found = ISOLATED.containsKey(key) ? ISOLATED.get(key) : GLOBAL.get(key);
       if (found != null) {
         MATCHED.add(key);
         return found;
@@ -147,21 +165,49 @@ class AdminRouteOrganizationCoverageTest {
   }
 
   private static boolean isAdmin(StandardEnvironment env, String[] bases, RequestMapping mapping) {
+    return !adminPaths(env, bases, mapping).isEmpty();
+  }
+
+  private static Set<String> adminPaths(StandardEnvironment env, String[] bases, RequestMapping mapping) {
+    Set<String> result = new HashSet<>();
     String[] paths = mapping.path().length == 0 ? new String[] {""} : mapping.path();
     for (String base : bases) {
       for (String path : paths) {
         String resolved = env.resolvePlaceholders(base + path);
         if (ADMIN_PREFIXES.stream().anyMatch(resolved::startsWith)) {
-          return true;
+          int variable = resolved.indexOf('{');
+          result.add(variable < 0 ? resolved : resolved.substring(0, variable));
         }
       }
     }
-    return false;
+    return result;
+  }
+
+  private static String proofSource(String proof) {
+    Path relative = Path.of("src", "test", "java", BASE_PACKAGE.replace('.', '/'), "it", proof + ".java");
+    Path module = Path.of(System.getProperty("user.dir"));
+    Path source = module.resolve(relative);
+    if (!Files.isRegularFile(source)) {
+      source = module.resolve("app").resolve(relative);
+    }
+    try {
+      String content = Files.readString(source);
+      var constants = Pattern.compile("static final String (\\w+) = \"([^\"]+)\"").matcher(content);
+      String expanded = content;
+      while (constants.find()) {
+        expanded = expanded.replaceAll("\\b" + constants.group(1) + "\\b",
+            java.util.regex.Matcher.quoteReplacement("\"" + constants.group(2) + "\""));
+      }
+      return expanded.replaceAll("\"\\s*\\+\\s*\"", "");
+    } catch (IOException e) {
+      throw new IllegalStateException("No se pudo leer el IT " + source, e);
+    }
   }
 
   private static Class<?> classOf(String className) {
     try {
-      return Class.forName(className);
+      // Sin inicializar: los *IT levantan Postgres en un bloque estático y esto es un test unitario.
+      return Class.forName(className, false, AdminRouteOrganizationCoverageTest.class.getClassLoader());
     } catch (ClassNotFoundException e) {
       throw new IllegalStateException(e);
     }

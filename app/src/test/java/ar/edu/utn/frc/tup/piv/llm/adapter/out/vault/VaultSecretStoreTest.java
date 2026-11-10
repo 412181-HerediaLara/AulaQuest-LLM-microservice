@@ -32,6 +32,8 @@ class VaultSecretStoreTest {
   private static final String PREFIX = "tpi/g03/llm-providers";
   private static final UUID CREDENTIAL = UUID.fromString("11111111-1111-1111-1111-111111111111");
   private static final UUID COURSE = UUID.fromString("22222222-2222-2222-2222-222222222222");
+  private static final UUID ORG_A = UUID.fromString("a1111111-1111-4111-8111-111111111111");
+  private static final UUID ORG_B = UUID.fromString("b2222222-2222-4222-8222-222222222222");
 
   private final VaultOperations vault = mock(VaultOperations.class);
   private final VaultVersionedKeyValueOperations kv = mock(VaultVersionedKeyValueOperations.class);
@@ -71,6 +73,48 @@ class VaultSecretStoreTest {
     assertThat(((VaultSecret) handle).path()).isEqualTo(PREFIX + "/courses/" + COURSE + "/" + CREDENTIAL);
   }
 
+
+
+  @Test
+  void aNewKeyGoesUnderItsOrganization() {
+    when(kv.put(anyString(), any())).thenReturn(metadata(1));
+
+    var global = (VaultSecret) store.store(new SecretSlot(CREDENTIAL, null, null, ORG_A, null), Map.of("apiKey", "k"));
+    var course = (VaultSecret) store.store(new SecretSlot(CREDENTIAL, COURSE, null, ORG_A, null), Map.of("apiKey", "k"));
+
+    assertThat(global.path()).isEqualTo(PREFIX + "/orgs/" + ORG_A + "/global/" + CREDENTIAL);
+    assertThat(course.path()).isEqualTo(PREFIX + "/orgs/" + ORG_A + "/courses/" + COURSE + "/" + CREDENTIAL);
+  }
+
+  @Test
+  void twoOrganizationsNeverShareAPath() {
+    when(kv.put(anyString(), any())).thenReturn(metadata(1));
+
+    var a = (VaultSecret) store.store(new SecretSlot(CREDENTIAL, null, null, ORG_A, null), Map.of("apiKey", "k"));
+    var b = (VaultSecret) store.store(new SecretSlot(CREDENTIAL, null, null, ORG_B, null), Map.of("apiKey", "k"));
+
+    assertThat(a.path()).isNotEqualTo(b.path());
+  }
+
+  @Test
+  void aPersonalKeyStaysUnderItsOwnerWhateverTheOrganization() {
+    UUID owner = UUID.fromString("33333333-3333-3333-3333-333333333333");
+    when(kv.put(anyString(), any())).thenReturn(metadata(1));
+
+    var handle = (VaultSecret) store.store(new SecretSlot(CREDENTIAL, null, owner, ORG_A, null), Map.of("apiKey", "k"));
+
+    assertThat(handle.path()).isEqualTo(PREFIX + "/users/" + owner + "/" + CREDENTIAL);
+  }
+
+  @Test
+  void rotatingKeepsThePathOfAKeyThatAlreadyLivesInTheVault() {
+    var existing = new VaultSecret(PREFIX + "/global/" + CREDENTIAL, 2);
+    when(kv.put(anyString(), any())).thenReturn(metadata(3));
+
+    var handle = (VaultSecret) store.store(new SecretSlot(CREDENTIAL, null, null, ORG_A, existing), Map.of("apiKey", "k"));
+
+    assertThat(handle).isEqualTo(new VaultSecret(PREFIX + "/global/" + CREDENTIAL, 3));
+  }
   @Test
   void whatWasJustWrittenIsServedFromMemory() {
     when(kv.put(anyString(), any())).thenReturn(metadata(1));

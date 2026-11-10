@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -90,7 +91,7 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     UUID version = UUID.randomUUID();
     jdbc.update(
         "insert into llm.rubric_families (id, scope, course_id, name, next_version,"
-            + " created_by_user_id) values (?, 'COURSE', ?, ?, 2, ?)",
+            + " created_by_user_id, organization_id) values (?, 'COURSE', ?, ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         family,
         course,
         "R " + family,
@@ -111,6 +112,7 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
   }
 
   private UUID courseGolden(UUID course, int cases) throws Exception {
+    ownCourse(course);
     var draft = golden.createDraft(course, "G " + UUID.randomUUID(), TEACHER);
     for (int i = 0; i < cases; i++) {
       golden
@@ -134,8 +136,8 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     UUID family = UUID.randomUUID();
     UUID version = UUID.randomUUID();
     jdbc.update(
-        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id)"
-            + " values (?, 'PLATFORM', ?, 2, ?)",
+        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         family,
         "P " + family,
         TEACHER);
@@ -246,7 +248,7 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
             new CalibrationRunRepository.CalibrationTarget(PLATFORM_RUBRIC, pGold, dep), TEACHER);
     assertThat(platform.stage()).isEqualTo("PLATFORM");
     assertThat(platform.courseId()).isNull();
-    assertThat(runs.listPlatform()).extracting("id").contains(platform.id());
+    assertThat(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).extracting("id").contains(platform.id());
     // versiones de curso no sirven como institucionales
     UUID courseGold = courseGolden(course, 1);
     assertThatThrownBy(() -> runs.createPlatform(
@@ -270,21 +272,21 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
     assertThat(runs.doubleEvidence(UUID.randomUUID())).isFalse();
 
     // perfil institucional (singleton): validaciones y restauración del valor previo
-    var previous = runs.profile();
+    var previous = runs.profile(TestOrganization.ID);
     try {
-      assertThatThrownBy(() -> runs.profile(courseGold, PLATFORM_RUBRIC, TEACHER))
+      assertThatThrownBy(() -> runs.profile(TestOrganization.ID, courseGold, PLATFORM_RUBRIC, TEACHER))
           .isInstanceOf(RuntimeException.class)
           .hasMessageContaining("institucionales");
-      runs.profile(pGold, PLATFORM_RUBRIC, TEACHER);
-      var profile = runs.profile().orElseThrow();
+      runs.profile(TestOrganization.ID, pGold, PLATFORM_RUBRIC, TEACHER);
+      var profile = runs.profile(TestOrganization.ID).orElseThrow();
       assertThat(profile.goldenSetVersionId()).isEqualTo(pGold);
       assertThat(profile.rubricVersionId()).isEqualTo(PLATFORM_RUBRIC);
       assertThat(profile.configuredAt()).isNotNull();
       UUID pGold2 = platformGolden();
-      runs.profile(pGold2, PLATFORM_RUBRIC, TEACHER);
-      assertThat(runs.profile().orElseThrow().goldenSetVersionId()).isEqualTo(pGold2);
+      runs.profile(TestOrganization.ID, pGold2, PLATFORM_RUBRIC, TEACHER);
+      assertThat(runs.profile(TestOrganization.ID).orElseThrow().goldenSetVersionId()).isEqualTo(pGold2);
     } finally {
-      previous.ifPresent(p -> runs.profile(p.goldenSetVersionId(), p.rubricVersionId(), TEACHER));
+      previous.ifPresent(p -> runs.profile(TestOrganization.ID, p.goldenSetVersionId(), p.rubricVersionId(), TEACHER));
     }
   }
 

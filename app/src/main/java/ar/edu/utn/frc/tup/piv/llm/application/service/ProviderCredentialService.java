@@ -73,7 +73,8 @@ public class ProviderCredentialService {
     adapter.discoverModels(material);
     UUID id = UUID.randomUUID();
     var handle = secrets.store(
-        new SecretSlot(id, command.courseCohortId(), command.ownerUserId()), command.secrets());
+        new SecretSlot(id, command.courseCohortId(), command.ownerUserId(),
+            repository.organizationForNewSecret().orElse(null), null), command.secrets());
     try {
       return repository.create(
           new StoredCredential(

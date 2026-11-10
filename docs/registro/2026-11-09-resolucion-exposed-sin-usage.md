@@ -32,10 +32,10 @@ consumo confirmado. Al registrar el timeout aparecía además `DataAccessResourc
 ## Cambios de persistencia y contrato
 
 - Migración **V224** `gateway_exposure_resolutions` (aditiva, sin backfill). Se numeró V224 porque
-  V221–V223 ya están tomadas en `feature/ai-policy-levels` (V221) y
-  `feature/llm-org-institucional-politicas` (V221–V223); si alguna de esas ramas entra después,
-  no choca con esta.
-- OpenAPI 4.66.0 (aditivo): una ruta nueva. Ninguna ruta existente cambia.
+  V221–V223 eran de `feature/llm-org-institucional-politicas`, que ya entró a `develop` (PR #454):
+  V224 aplica justo después. La tabla no tiene `organization_id` (hereda de
+  `gateway_economic_accounts`), así que el trigger de V223 no la alcanza.
+- OpenAPI 4.67.0 (aditivo): una ruta nueva. Ninguna ruta existente cambia.
 
 ## Aprobación (CLAUDE.md §3)
 
@@ -50,4 +50,4 @@ consumo confirmado. Al registrar el timeout aparecía además `DataAccessResourc
 - Resolver la operación histórica `c2e883fb…` con este mecanismo una vez desplegado.
 - Ajustar el timeout del clasificador (propuesta 2000 ms dentro de los 6000 ms del Tutor) para
   reducir la frecuencia de estas retenciones.
-- Coordinar el orden de merge de migraciones con los dueños de las ramas que usan V221–V223.
+- `feature/ai-policy-levels` también usaba V221: al integrarse tiene que renumerar después de V224.

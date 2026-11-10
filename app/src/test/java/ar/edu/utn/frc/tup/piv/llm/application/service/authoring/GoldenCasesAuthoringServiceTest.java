@@ -24,7 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringOrigin;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
@@ -35,6 +35,19 @@ import org.mockito.ArgumentCaptor;
 
 /** Casos de prueba de una rúbrica publicada: prompt cargado, IA externa y propuesta de plataforma. */
 class GoldenCasesAuthoringServiceTest {
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding institutionalOwner;
+
+  @org.junit.jupiter.api.BeforeEach
+  void bindInstitutionalOwner() {
+    institutionalOwner = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()
+        .bindOrganization(TestOrganization.ID);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void unbindInstitutionalOwner() {
+    institutionalOwner.close();
+  }
+
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID PACK = UUID.randomUUID();
   private static final UUID USER = UUID.randomUUID();
@@ -210,7 +223,7 @@ class GoldenCasesAuthoringServiceTest {
     assertThat(service.findProposal(COURSE, PACK, UUID.randomUUID(), ACTOR)).isEmpty();
   }
 
-  private static final UUID PLATFORM = PlatformAuthoringScope.ID;
+  private static final UUID PLATFORM = TestOrganization.ID;
 
   private void template() {
     when(templates.publishedDimensions(PACK)).thenReturn(Optional.of(List.of(

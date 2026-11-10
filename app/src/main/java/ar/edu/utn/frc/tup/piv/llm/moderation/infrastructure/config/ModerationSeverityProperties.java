@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.moderation.infrastructure.config;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ModerationSeverity;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ReloadableSeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
@@ -57,6 +58,7 @@ public class ModerationSeverityProperties {
    * @return clasificador de severidad recargable */
   @Bean
   public ReloadableSeverityClassifier classifier() {
-    return new ReloadableSeverityClassifier(new SeverityClassifier(providers, categories));
+    return new ReloadableSeverityClassifier(new SeverityClassifier(providers, categories),
+        OrganizationScopeContext::current);
   }
 }

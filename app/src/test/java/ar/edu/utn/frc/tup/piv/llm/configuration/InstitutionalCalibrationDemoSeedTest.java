@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,41 +26,41 @@ class InstitutionalCalibrationDemoSeedTest {
   private final CalibrationRunRepository runs = mock(CalibrationRunRepository.class);
 
   private InstitutionalCalibrationDemoSeed seed() {
-    return new InstitutionalCalibrationDemoSeed(goldenSets, runs, new ObjectMapper());
+    return new InstitutionalCalibrationDemoSeed(goldenSets, runs, new ObjectMapper(), TestOrganization.ID);
   }
 
   private void familyExists(boolean exists) {
-    when(goldenSets.platformFamilyExists(InstitutionalCalibrationDemoSeed.FAMILY_NAME))
+    when(goldenSets.platformFamilyExists(TestOrganization.ID, InstitutionalCalibrationDemoSeed.FAMILY_NAME))
         .thenReturn(exists);
   }
 
   @Test
   void seedsTheDemoGoldenSetAndTheProfileWhenNoneExists() {
     familyExists(false);
-    when(goldenSets.createPublishedPlatformFamily(any(), any(), any()))
+    when(goldenSets.createPublishedPlatformFamily(any(), any(), any(), any()))
         .thenReturn(UUID.randomUUID());
-    when(runs.profile()).thenReturn(Optional.empty());
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.empty());
 
     seed().run(null);
 
     verify(goldenSets).lockSeeding(anyString());
-    verify(goldenSets).createPublishedPlatformFamily(
+    verify(goldenSets).createPublishedPlatformFamily(eq(TestOrganization.ID),
         eq(InstitutionalCalibrationDemoSeed.FAMILY_NAME), any(UUID.class), any());
-    verify(runs).profile(any(UUID.class), eq(InstitutionalCalibrationDemoSeed.RUBRIC),
+    verify(runs).profile(eq(TestOrganization.ID), any(UUID.class), eq(InstitutionalCalibrationDemoSeed.RUBRIC),
         any(UUID.class));
   }
 
   @Test
   void neverOverwritesAnExistingInstitutionalProfile() {
     familyExists(false);
-    when(goldenSets.createPublishedPlatformFamily(any(), any(), any()))
+    when(goldenSets.createPublishedPlatformFamily(any(), any(), any(), any()))
         .thenReturn(UUID.randomUUID());
-    when(runs.profile()).thenReturn(Optional.of(new CalibrationRunRepository.Profile(
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(new CalibrationRunRepository.Profile(
         UUID.randomUUID(), UUID.randomUUID(), Instant.now())));
 
     seed().run(null);
 
-    verify(runs, never()).profile(any(), any(), any());
+    verify(runs, never()).profile(any(), any(), any(), any());
   }
 
   @Test
@@ -69,8 +70,8 @@ class InstitutionalCalibrationDemoSeedTest {
     seed().run(null);
 
     verify(goldenSets).lockSeeding(anyString());
-    verify(goldenSets, never()).createPublishedPlatformFamily(any(), any(), any());
-    verify(runs, never()).profile();
+    verify(goldenSets, never()).createPublishedPlatformFamily(any(), any(), any(), any());
+    verify(runs, never()).profile(any());
   }
 
   @Test
@@ -90,7 +91,7 @@ class InstitutionalCalibrationDemoSeedTest {
     var json = mock(ObjectMapper.class);
     when(json.writeValueAsString(any())).thenThrow(new JsonProcessingException("roto") { });
 
-    assertThatThrownBy(() -> new InstitutionalCalibrationDemoSeed(goldenSets, runs, json).run(null))
+    assertThatThrownBy(() -> new InstitutionalCalibrationDemoSeed(goldenSets, runs, json, TestOrganization.ID).run(null))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("semilla demo");
   }

@@ -66,7 +66,8 @@ public class LegacyCredentialSecretsMigration {
       return false;
     }
     var values = secrets.resolve(credential.secretHandle());
-    var stored = secrets.store(new SecretSlot(id, credential.courseCohortId()), values);
+    var stored = secrets.store(new SecretSlot(id, credential.courseCohortId(), credential.ownerUserId(),
+        credential.organizationId(), null), values);
     return stored instanceof VaultSecret vault && repository.moveSecretToVault(id, vault);
   }
 }
