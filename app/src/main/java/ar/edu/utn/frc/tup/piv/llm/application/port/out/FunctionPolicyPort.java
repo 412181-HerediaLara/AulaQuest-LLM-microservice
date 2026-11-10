@@ -65,9 +65,7 @@ public interface FunctionPolicyPort {
    * @return la política vencida más antigua; vacío si no hay o están tomadas */
   Optional<FunctionAvailabilityPolicy> lockNextDue(Instant now);
 
-  /** Consolida el cambio vencido: el modo pasa a ser el programado, se limpia
-   * el cambio y sube la versión, sin borrar la fila. Sin actor, lo aplica el
-   * sistema.
+  /** Aplica el cambio vencido y sube la versión, sin borrar la fila.
    * @param organizationId organización
    * @param function función
    * @param expectedVersion versión leída

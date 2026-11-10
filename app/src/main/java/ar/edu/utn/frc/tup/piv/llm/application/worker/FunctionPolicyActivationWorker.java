@@ -18,15 +18,9 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Consolida los cambios de modo programados que ya vencieron (ADR-032,
- * decisión 7): el modo pasa al programado, se limpia el cambio, sube la
- * versión y el historial agrega APPLIED. La fila nunca se borra. El resolver
- * ya aplica un pendiente vencido sin esperar a este worker; acá solo se
- * deja la fila y el historial al día.
- *
- * <p>Toma una política por transacción con {@code FOR UPDATE SKIP LOCKED}:
- * si dos instancias corren a la vez, cada fila la aplica una sola. Antes de
- * escribir fija la organización de la fila.
+ * Aplica los cambios de modo vencidos (ADR-032, decisión 7) y anota APPLIED
+ * en el historial, sin borrar la fila. Una política por transacción con
+ * {@code FOR UPDATE SKIP LOCKED} y la organización de la fila fijada.
  */
 @Component
 public class FunctionPolicyActivationWorker {
