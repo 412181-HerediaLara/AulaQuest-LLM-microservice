@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.AnyTermQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalIndexPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalScoreNormalizer;
@@ -79,23 +80,49 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
       return Collections.emptyList();
     }
 
-    // El rank de ts_rank_cd no está acotado; se normaliza UNA sola vez a [0,1)
-    // en
-    // el dominio (LexicalScoreNormalizer). No usar el flag `32` de Postgres
-    // acá:
-    // ese flag ya aplica x/(x+1) y duplicaría la normalización (capando el
-    // score
-    // en 0,5, por debajo de un min_score calibrado).
+    return rankedSearch(
+        "plainto_tsquery", "rank desc", query, courseCohortId, documentIds, topK);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<DocumentChunk> searchAnyTermTopK(
+      UUID courseCohortId, List<UUID> documentIds, String query, int topK) {
+    // Igual que searchTopK, pero con OR entre los términos: con un enunciado
+    // largo, exigir todas las palabras casi nunca encuentra nada.
+    String terms = AnyTermQuery.of(query);
+    if (courseCohortId == null
+        || documentIds == null
+        || documentIds.isEmpty()
+        || terms.isEmpty()
+        || topK <= 0) {
+      return Collections.emptyList();
+    }
+    // Los términos ya vienen saneados (solo letras y dígitos unidos con |):
+    // to_tsquery no puede fallar por la sintaxis del enunciado.
+    return rankedSearch("to_tsquery", "rank desc, c.document_id, c.chunk_index",
+        terms, courseCohortId, documentIds, topK);
+  }
+
+  // Consulta común a las dos búsquedas: cambian la función que arma el tsquery
+  // y el orden. Ambos llegan como constantes de esta clase, nunca del usuario;
+  // los valores van siempre como parámetros.
+  // El rank de ts_rank_cd no está acotado; se normaliza UNA sola vez a [0,1)
+  // en el dominio (LexicalScoreNormalizer). No usar el flag `32` de Postgres:
+  // ya aplica x/(x+1) y duplicaría la normalización (capando el score en 0,5).
+  private List<DocumentChunk> rankedSearch(String tsQueryFunction, String orderBy,
+      String query, UUID courseCohortId, List<UUID> documentIds, int topK) {
+    String tsQuery = tsQueryFunction + "('spanish', ?)";
     String inSql = String.join(",", Collections.nCopies(documentIds.size(), "?"));
     String sql =
         "select c.id, d.course_cohort_id, c.document_id, c.document_name, c.page_number,"
             + " c.chunk_index, c.content, c.section_title, c.page_type, c.image_ref,"
-            + " ts_rank_cd(c.content_tsv, plainto_tsquery('spanish', ?)) as rank from"
+            + " ts_rank_cd(c.content_tsv, " + tsQuery + ") as rank from"
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and"
             + " d.active = true and d.course_cohort_id = ? where c.document_id in ("
             + inSql
-            + ") and c.content_tsv @@ plainto_tsquery('spanish', ?)"
-            + " order by rank desc limit ?";
+            + ") and c.content_tsv @@ " + tsQuery
+            + " order by " + orderBy + " limit ?";
 
     List<Object> params = new ArrayList<>();
     params.add(query);

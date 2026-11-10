@@ -14,6 +14,9 @@ labs/infra/**/*.sh text eol=lf
 
 # El fixture contiene una tabla xref PDF con espacios de relleno significativos.
 app/src/test/resources/rag/fixtures/*.pdf binary
+# HelpManualPdfFixture parte el manual por "\n" y lo dibuja en un PDF: con CRLF queda un "\r" por
+# línea y PDFBox falla ("controlCR" no existe en Helvetica). Pasa en Windows con core.autocrlf=true.
+app/src/test/resources/help/*.txt text eol=lf
 
 # Vendored Maven repository (authz-starter): published byte for byte. Its .sha1 files cover LF
 # bytes and checksumPolicy=fail rejects a CRLF checkout (core.autocrlf=true, * text=auto).
