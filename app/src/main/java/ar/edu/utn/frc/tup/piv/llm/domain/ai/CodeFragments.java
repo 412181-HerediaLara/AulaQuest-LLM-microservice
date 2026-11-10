@@ -7,9 +7,9 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.regex.Pattern;
 
-/** Fingerprints of the code blocks an answer hands to the student. Only fingerprints are kept by default:
- * the platform can tell later whether the student pasted a returned block without storing the block. */
-@SuppressWarnings("PMD.CommentSize")
+/** Fingerprints of the code blocks an answer hands to the student. Only
+ * fingerprints are kept by default: the platform can tell later whether the
+ * student pasted a returned block without storing the block. */
 public final class CodeFragments {
   /** Prefix of every fingerprint. */
   public static final String PREFIX = "sha256:";
@@ -28,7 +28,8 @@ public final class CodeFragments {
    * @param language language tag of the block, may be empty
    * @param lines non-blank lines
    * @param fingerprint hash of the block as returned
-   * @param normalizedFingerprint hash of the block without comments and whitespace differences */
+   * @param normalizedFingerprint hash of the block without comments and whitespace
+   *     differences */
   public record Fragment(String language, int lines, String fingerprint, String normalizedFingerprint) { }
 
   /** @param content final answer text, after the output filter

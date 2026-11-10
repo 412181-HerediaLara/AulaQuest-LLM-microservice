@@ -6,7 +6,6 @@ import java.util.List;
 /** Elige el prompt de un turno del tutor: el de siempre (v1) cuando no hay
  * material del curso, y el que lo incluye (v2) cuando la capa 3 encontró algo.
  * Sin material el prompt no cambia: apagar la capa 3 no altera al tutor. */
-@SuppressWarnings("PMD.CommentSize")
 final class TutorPrompts {
   /** Versión del prompt socrático sin material del curso. */
   static final String BASE_VERSION = "v1";
@@ -58,13 +57,8 @@ final class TutorPrompts {
     return render(challengeId, studentMessage, history, fragments, language, null);
   }
 
-  /** @param challengeId se conserva por compatibilidad; ya no se imprime
-   * @param studentMessage mensaje del alumno
-   * @param history turnos recientes de la conversación
-   * @param fragments material del curso; vacío si el turno va sin material
-   * @param language código de idioma de la plataforma ("es" o "en")
-   * @param hintStep hint ladder rung requested, {@code null} meaning 1 (today's prompt)
-   * @return los dos prompts del turno y la versión que se registra */
+  // Arma los dos prompts del turno (con el peldaño de pistas pedido) y la
+  // versión que se registra.
   Rendered render(
       Object challengeId,
       String studentMessage,

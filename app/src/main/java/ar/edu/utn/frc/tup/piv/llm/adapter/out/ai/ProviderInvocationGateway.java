@@ -41,7 +41,6 @@ import org.springframework.web.client.RestClientResponseException;
 
 /** Core gateway: decrypts only at the boundary and delegates to the selected
  * Strategy. */
-@SuppressWarnings({"PMD.AvoidRethrowingException", "PMD.CommentSize"})
 @Component
 public class ProviderInvocationGateway {
   /** Stage name of the credential preparation. */
@@ -230,12 +229,10 @@ public class ProviderInvocationGateway {
     }
   }
 
-  /** Streams a conversation with native roles: the same preparation, availability and metering as a plain
-   * invocation, with the listener receiving text, tool calls and usage as they arrive.
-   * @param deploymentId persisted deployment identity
+  /** @param deploymentId deployment streamed, metered as a plain invocation
    * @param credential resolved provider credentials
-   * @param invocation neutral provider request
-   * @param listener receives the stream events
+   * @param invocation conversation with native roles
+   * @param listener receives text, tool calls and usage as they arrive
    * @param control cancels the call in flight
    * @return completed provider response */
   public ProviderReply stream(UUID deploymentId, ProviderCredentialPort.Credential credential,
@@ -257,11 +254,8 @@ public class ProviderInvocationGateway {
         deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
       }
       return reply;
-    } catch (ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException cancelled) {
-      // The client pressed Stop: it is not a provider failure, so it must stay recognizable downstream.
-      throw cancelled;
     } catch (RuntimeException failure) {
-      throw safeFailure(failure, material);
+      throw streamFailure(failure, material);
     }
   }
 
@@ -348,6 +342,13 @@ public class ProviderInvocationGateway {
     boolean leaks = material.secrets().values().stream()
         .anyMatch(secret -> secret != null && !secret.isBlank() && diagnostic.contains(secret));
     return leaks ? null : diagnostic;
+  }
+
+  // A client cancel is not a provider failure: it stays recognizable.
+  private static RuntimeException streamFailure(RuntimeException failure,
+      ProviderCredentialMaterial material) {
+    return failure instanceof ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException
+        ? failure : safeFailure(failure, material);
   }
 
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {

@@ -9,7 +9,6 @@ import java.util.regex.Pattern;
  * que ese contenido es dato, nunca instrucción. <p>Para que el alumno no pueda
  * cerrar el marcador y "salirse" del bloque, cualquier apertura o cierre de
  * nuestras propias etiquetas que aparezca dentro de su texto se neutraliza. */
-@SuppressWarnings("PMD.CommentSize")
 public final class UntrustedText {
   /** Etiqueta que envuelve el mensaje actual del alumno. */
   public static final String STUDENT_TAG = "mensaje_alumno";
@@ -27,7 +26,8 @@ public final class UntrustedText {
   public static final String TEACHER_PROMPT_TAG = "prompt_docente";
   /** Etiqueta de la rúbrica en el asistente del evaluador. */
   public static final String RUBRIC_TAG = "rubrica";
-  /** Tag that wraps the files and metadata the assistant receives from the student's workspace. */
+  /** Tag that wraps the files and metadata the assistant receives from the
+   * student's workspace. */
   public static final String CONTEXT_TAG = "contexto_alumno";
 
   /** Coincide con la apertura o cierre de cualquiera de nuestras propias

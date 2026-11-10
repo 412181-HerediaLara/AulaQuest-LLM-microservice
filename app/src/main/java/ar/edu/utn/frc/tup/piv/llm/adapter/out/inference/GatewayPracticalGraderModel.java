@@ -46,7 +46,6 @@ import org.springframework.stereotype.Component;
  * incierto. El breaker es propio de la
  * función: lo abren solo las fallas de evaluar prácticos.
  */
-@SuppressWarnings("PMD.CommentSize")
 @Component
 @PracticalInferenceEnabled
 public class GatewayPracticalGraderModel implements InferenceModelPort {
@@ -259,7 +258,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     return messages.stream().mapToInt(m -> GatewayUsageLog.estimateTokens(m.content())).sum();
   }
 
-  // The messages keep their roles and order: system out of band, then the turns as the caller wrote them.
+  // The messages keep their roles and order: system out of band, then the turns as
+  // the caller wrote them.
   private static List<ChatMessage> chat(InferenceOperation.Payload payload) {
     return payload.messages().stream().map(message -> switch (message.role()) {
       case "system" -> ChatMessage.system(message.content());

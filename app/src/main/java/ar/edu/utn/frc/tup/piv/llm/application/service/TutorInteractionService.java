@@ -58,7 +58,6 @@ import org.springframework.stereotype.Service;
  * clasificador de intención (aviso fijo si no es legítimo) → prompt con
  * histórico reciente → modelo → guardarraíl de salida (oculta el código en
  * todos los niveles de `riskLevel`) → persiste ambos mensajes → auditoría. */
-@SuppressWarnings("PMD.CommentSize")
 @Service
 public class TutorInteractionService {
   /** Logger para las fallas de modelo/proveedor degradadas a "unavailable"
@@ -907,7 +906,8 @@ public class TutorInteractionService {
     /** Riesgo y dato de evaluación interna.
      * @param riskLevel nivel de riesgo aplicado
      * @param expectedSolution solución esperada, si fue provista
-     * @param assistance level the request is served at, {@code null} meaning the socratic tutor
+     * @param assistance level the request is served at, {@code null} meaning the
+     *     socratic tutor
      * @param hintStep hint ladder rung requested, {@code null} meaning rung 1 */
     public record Safety(String riskLevel, String expectedSolution, Assistance assistance, Integer hintStep) {
       /** Safety without assistance level: today's socratic behaviour.

@@ -12,7 +12,6 @@ import java.time.Instant;
  * @param courseAiEnabled si el curso usa IA; nulo si no hay curso
  * @param measure tokens, costo, latencia y resultado
  * @param trace identificadores de trazabilidad */
-@SuppressWarnings("PMD.CommentSize")
 public record AiCallEntry(
     Instant occurredAt,
     Call call,
@@ -49,13 +48,9 @@ public record AiCallEntry(
   }
 
   // Medicion de la llamada.
-  /** @param inputTokens tokens de entrada
-   * @param outputTokens tokens de salida
-   * @param costUsd costo exacto en USD
-   * @param latencyMs latencia observada
-   * @param outcome resultado
-   * @param attempts intentos
-   * @param cachedTokens input tokens served from the provider's prompt cache, or {@code null} */
+  // Tokens de entrada y de salida, costo exacto en USD, latencia observada,
+  // resultado, intentos y tokens de entrada servidos por la caché de prompts
+  // del proveedor (null si no lo informa).
   public record Measure(
       int inputTokens,
       int outputTokens,
@@ -64,13 +59,7 @@ public record AiCallEntry(
       String outcome,
       int attempts,
       Integer cachedTokens) {
-    /** Measure of a call without cache information.
-     * @param inputTokensParam tokens de entrada
-     * @param outputTokensParam tokens de salida
-     * @param costUsdParam costo exacto en USD
-     * @param latencyMsParam latencia observada
-     * @param outcomeParam resultado
-     * @param attemptsParam intentos */
+    /** Measure of a call without cache information. */
     public Measure(int inputTokensParam, int outputTokensParam, BigDecimal costUsdParam, long latencyMsParam,
         String outcomeParam, int attemptsParam) {
       this(inputTokensParam, outputTokensParam, costUsdParam, latencyMsParam, outcomeParam, attemptsParam, null);

@@ -7,11 +7,11 @@ import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Single selector of the system prompt for every assistance level. The socratic tutor and
- * the assistant share it, so unifying them later is a change of caller, not of prompts.
- * Level N1 (socratic, rung 1 or no rung) keeps the existing {@code system-v1/v2} files untouched,
- * so a request without {@code assistance} behaves exactly as before. */
-@SuppressWarnings({"PMD.AtLeastOneConstructor", "PMD.CommentSize"})
+/** Single selector of the system prompt for every assistance level. The socratic
+ * tutor and the assistant share it, so unifying them later is a change of
+ * caller, not of prompts. Level N1 (socratic, rung 1 or no rung) keeps the
+ * existing {@code system-v1/v2} files untouched, so a request without {@code
+ * assistance} behaves exactly as before. */
 public final class AssistancePromptCatalog {
   /** Version tag of the hint-ladder prompt, followed by the rung. */
   static final String LADDER_VERSION = "n2-s";
@@ -28,7 +28,12 @@ public final class AssistancePromptCatalog {
   /** Separator between the prompt body and the rung directive. */
   private static final String PARAGRAPH = "\n\n";
   /** Prompts already read from the classpath. */
-  private final Map<String, String> cache = new ConcurrentHashMap<>();
+  private final Map<String, String> cache;
+
+  /** Starts with no prompt read yet. */
+  public AssistancePromptCatalog() {
+    this.cache = new ConcurrentHashMap<>();
+  }
 
   /** System prompt and the version recorded with the answer.
    * @param system prompt text
@@ -37,7 +42,8 @@ public final class AssistancePromptCatalog {
 
   /** Prompt of the socratic tutor.
    * @param hintStep rung requested, {@code null} meaning 1
-   * @param n1System prompt level N1 already uses (system-v1 or system-v2), returned unchanged for rung 1
+   * @param n1System prompt level N1 already uses (system-v1 or system-v2),
+   *     returned unchanged for rung 1
    * @param n1Version version of that prompt
    * @return the prompt for the rung */
   public Prompt tutor(Integer hintStep, String n1System, String n1Version) {

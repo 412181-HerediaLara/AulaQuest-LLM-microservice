@@ -7,19 +7,20 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 
-/** Output filter that depends on the assistance level. It wraps {@link OutputAntiLeakGuard}:
- * the expected solution is checked at every level, and what the level does not allow is
- * left to the base guard. Without allowed blocks it behaves exactly like the base guard. */
-@SuppressWarnings({"PMD.AvoidFieldNameMatchingMethodName", "PMD.CommentSize"})
+/** Output filter that depends on the assistance level. It wraps {@link
+ * OutputAntiLeakGuard}: the expected solution is checked at every level, and
+ * what the level does not allow is left to the base guard. Without allowed
+ * blocks it behaves exactly like the base guard. */
 public final class AssistanceGuard {
   /** Default cap on the lines of one code block returned in ASSISTED and AGENT. */
   public static final int DEFAULT_MAX_BLOCK_LINES = 30;
   /** Languages tag that marks pseudocode in the N2 ladder. */
   private static final Set<String> PSEUDOCODE_TAGS = Set.of("pseudocode", "pseudo", "pseudocodigo");
-  /** Risk level used for the levels that allow code, where it no longer widens anything. */
+  /** Risk level used for the levels that allow code, where it no longer widens
+   * anything. */
   private static final String NEUTRAL_RISK = "medium";
   /** Placeholder prefix of masked blocks; it never looks like code. */
-  private static final String MASK = "\u00a7\u00a7BLOCK";
+  private static final String MASK_PREFIX = "\u00a7\u00a7BLOCK";
 
   /** Base guard for everything a level does not allow. */
   private final OutputAntiLeakGuard base = new OutputAntiLeakGuard();
@@ -36,13 +37,10 @@ public final class AssistanceGuard {
     this.maxBlockLines = maxBlockLinesParam;
   }
 
-  /** What is being reviewed.
-   * @param assistance level of the request
-   * @param hintStep rung of the ladder (only used by the socratic tutor)
-   * @param expectedSolution reference solution, only for leak detection, may be null
-   * @param riskLevel declared risk level of the tutor request
-   * @param studentMessage message of the student, may be null
-   * @param language response language */
+  // What is being reviewed: level of the request, rung of the ladder (only
+  // the socratic tutor uses it), reference solution (only for leak
+  // detection, may be null), declared risk level of the tutor request,
+  // message of the student (may be null) and response language.
   public record Review(Assistance assistance, int hintStep, String expectedSolution, String riskLevel,
       String studentMessage, String language) { }
 
@@ -98,7 +96,7 @@ public final class AssistanceGuard {
       if (!allowed.test(block)) {
         continue;
       }
-      out.append(response, cursor, block.start()).append(MASK).append(kept.size()).append('\u00a7');
+      out.append(response, cursor, block.start()).append(MASK_PREFIX).append(kept.size()).append('\u00a7');
       kept.add(response.substring(block.start(), block.end()));
       cursor = block.end();
     }
@@ -108,7 +106,7 @@ public final class AssistanceGuard {
   private static String unmask(String text, List<String> kept) {
     String restored = text;
     for (int index = 0; index < kept.size(); index++) {
-      restored = restored.replace(MASK + index + '\u00a7', kept.get(index));
+      restored = restored.replace(MASK_PREFIX + index + '\u00a7', kept.get(index));
     }
     return restored;
   }

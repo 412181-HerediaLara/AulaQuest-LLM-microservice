@@ -12,7 +12,6 @@ import java.util.UUID;
 /** Capa 4 dentro de una interacción: clasifica el mensaje, cuenta el resultado
  * y resuelve si se corta con un aviso fijo o cuánto tiempo le queda al modelo
  * del tutor. También arma los mensajes que se guardan de un turno cortado. */
-@SuppressWarnings("PMD.CommentSize")
 final class TutorIntentGate {
   /** Plazo mínimo del modelo si el clasificador consumió todo el tiempo. */
   private static final Duration MIN_TIMEOUT = Duration.ofMillis(1);
@@ -48,8 +47,8 @@ final class TutorIntentGate {
   /** @param message mensaje del alumno
    * @param timeout plazo total para responderle
    * @param language idioma de la plataforma ("es", "en" o "pt")
-   * @param solutionRequestsAllowed whether {@code asks_solution} stops being a reason to cut: the
-   *     student is climbing the hint ladder or the level answers with code. The label is still counted
+   * @param solutionRequestsAllowed whether {@code asks_solution} no longer
+   *     cuts the turn (hint ladder or a level with code); still labelled
    * @return el corte en el idioma indicado, si lo hay, y el plazo restante */
   Decision decide(String message, Duration timeout, String language, boolean solutionRequestsAllowed) {
     var classification = classifier.classify(message, timeout);

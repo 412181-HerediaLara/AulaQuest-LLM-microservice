@@ -28,7 +28,6 @@ import org.springframework.web.bind.annotation.RestController;
  * `CORRECCIONES-SUGERIDAS.md` ítem 14 señalaba: EP-05 no tenía controller.
  * La variante SSE (`/interactions/stream`) no está implementada: hasta
  * entonces el contrato ejecutable es solo este endpoint síncrono. */
-@SuppressWarnings("PMD.CommentSize")
 @RestController
 @RequestMapping("${app.api.private-path}/tutor")
 public class TutorInteractionController {
@@ -167,8 +166,8 @@ public class TutorInteractionController {
     }
   }
 
-  // The tutor serves the socratic level only; the other levels belong to the assistant endpoint.
-  // Unknown values fail closed.
+  // The tutor serves the socratic level only; the other levels belong to the
+  // assistant endpoint. Unknown values fail closed.
   private static void validateAssistance(Request body) {
     if (body.assistance() != null
         && Assistance.parse(body.assistance()).filter(level -> level == Assistance.SOCRATIC_TUTOR).isEmpty()) {
