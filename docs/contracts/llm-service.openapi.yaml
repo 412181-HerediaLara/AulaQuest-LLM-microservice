@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.66.0
+  version: 4.67.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
@@ -7636,6 +7636,17 @@ components:
         - LLM_DEPLOYMENT_NOT_FOUND
         - LLM_DEPLOYMENT_DISABLED
         - LLM_DEPLOYMENT_FOREIGN_SCOPE
+        - LLM_FUNCTION_OFF
+        - LLM_FUNCTION_REQUIRES_TEACHER_KEY
+        - LLM_TEACHER_KEY_UNAVAILABLE
+        - LLM_TEACHER_KEY_STUDENT_CAP_REACHED
+        - LLM_FALLBACK_CAP_REACHED
+        - LLM_FUNCTION_DEPENDENCY_UNAVAILABLE
+        - LLM_PERSONAL_KEY_TERMS_REQUIRED
+        - LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED
+        - LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN
+        - LLM_FUNCTION_POLICY_INVALID
+        - LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED
         - LLM_DEPLOYMENT_KIND_MISMATCH
         - LLM_PERSONAL_KEY_NOT_ALLOWED
         - LLM_PROVIDER_NOT_INSTALLED
