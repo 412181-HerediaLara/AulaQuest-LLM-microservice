@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
+import java.util.UUID;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AuthoringModelScope;
 import static ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures.MAPPER;
 import static ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures.drafts;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -261,5 +263,47 @@ class RubricAuthoringTasksTest {
     JsonNode result = MAPPER.readTree(bundle.run(input(3)));
 
     assertThat(result.at("/golden_cases/0/reference_scores/autonomia").asInt()).isEqualTo(20);
+  }
+
+  @Test
+  void aRequestStoredBeforeTheChoiceExistedReadsWithoutModelAndNeverWritesTheKey() throws Exception {
+    String old = "{\"userPrompt\":\"Evaluá\",\"dimensions\":[{\"key\":\"autonomia\",\"name\":\"Autonomía\","
+        + "\"weight\":100,\"description\":\"Razona antes de pedir\"}],\"caseCount\":3}";
+
+    var read = MAPPER.readValue(old, RubricAuthoringInput.class);
+
+    assertThat(read.deploymentId()).isNull();
+    assertThat(MAPPER.writeValueAsString(read)).doesNotContain("deploymentId");
+    UUID chosen = UUID.randomUUID();
+    var stored = MAPPER.writeValueAsString(new RubricAuthoringInput("Evaluá", drafts(), 3, chosen));
+    assertThat(MAPPER.readValue(stored, RubricAuthoringInput.class).deploymentId()).isEqualTo(chosen);
+  }
+
+  @Test
+  void bothTasksAskTheChosenModelAndOnlyWhileGenerating() throws Exception {
+    UUID chosen = UUID.randomUUID();
+    var seen = new java.util.ArrayList<java.util.Optional<UUID>>();
+    when(model.ask(anyString(), anyString(), anyInt())).thenAnswer(call -> {
+      seen.add(AuthoringModelScope.current());
+      return reply("{\"sufficient\":true,\"missing\":[]}");
+    });
+    when(model.ask(anyString(), anyString())).thenAnswer(call -> {
+      seen.add(AuthoringModelScope.current());
+      String system = call.getArgument(0);
+      String user = call.getArgument(1);
+      return reply(system.contains("NIVELES_RUBRICA_V1") ? LEVELS
+          : user.contains("NIVEL: LOW") ? goldenCase(20, 15)
+          : user.contains("NIVEL: MEDIUM") ? goldenCase(50, 40) : goldenCase(85, 75));
+    });
+    String in = MAPPER.writeValueAsString(new RubricAuthoringInput("Evaluá la autonomía", drafts(), 3, chosen));
+
+    preflight.run(in);
+    bundle.run(in);
+
+    assertThat(seen).hasSize(5).allSatisfy(each -> assertThat(each).contains(chosen));
+    assertThat(AuthoringModelScope.current()).isEmpty();
+    seen.clear();
+    preflight.run(input(3));
+    assertThat(seen).containsExactly(java.util.Optional.empty());
   }
 }
