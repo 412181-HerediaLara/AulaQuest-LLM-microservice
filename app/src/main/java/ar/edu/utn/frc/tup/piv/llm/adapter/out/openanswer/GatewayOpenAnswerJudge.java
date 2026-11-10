@@ -13,6 +13,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -112,6 +115,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
 
   /** Qué key personal y modelo de la organización rigen. */
   private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
+  /** Qué hace la llamada con la política: cortar, respaldar, reservar. */
+  private PolicyRouting policyRouting = PolicyRouting.NONE;
 
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
@@ -157,6 +162,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
     this.personalKeys = new PersonalOpenAnswerAttempt(new PersonalKeyAttempt(personalKeysParam));
     this.availability = new FunctionAvailabilityResolver(personalKeysParam);
+    this.policyRouting = new PolicyRouting(availability);
   }
 
   /** {@inheritDoc} */
@@ -229,11 +235,20 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   }
 
   private RubricEvaluation ask(Ask question, OperationDeadline deadline) {
-    var personal = personalEvaluation(question, deadline);
+    var course = AiCallScope.current().courseCohortId();
+    // Sin modelo propio el corrector usa la key y el respaldo del evaluador.
+    boolean own = configs.find(ModelFunction.OPEN_ANSWER_GRADER, course).isPresent();
+    var decision = policyRouting.decide(FunctionAvailabilityResolver.query(
+        ModelFunction.OPEN_ANSWER_GRADER,
+        own ? PersonalKeyUse.OPEN_ANSWER_GRADER : PersonalKeyUse.EVALUATOR,
+        () -> Optional.of(modelFor(course).toConfiguration())));
+    var personal = decision.primary() == FunctionAvailabilityResolver.Source.PERSONAL
+        ? FunctionPolicyContext.underPersonal(() -> personalEvaluation(question, deadline))
+        : Optional.<RubricEvaluation>empty();
     if (personal.isPresent()) {
       return personal.get();
     }
-    var course = AiCallScope.current().courseCohortId();
+    policyRouting.requireFallback(decision);
     var organization = availability.organization(FunctionAvailabilityResolver.query(
         ModelFunction.OPEN_ANSWER_GRADER, null,
         () -> Optional.of(modelFor(course).toConfiguration())));
@@ -243,8 +258,10 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     var config = organization.organizationConfig().orElseThrow();
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
-    return run(ModelFunction.OPEN_ANSWER_GRADER, deployment,
-        deployments.credentialOf(deployment.id()).orElse(null), question, deadline);
+    return policyRouting.organization(decision,
+        () -> run(ModelFunction.OPEN_ANSWER_GRADER, deployment,
+            deployments.credentialOf(deployment.id()).orElse(null), question, deadline),
+        evaluation -> BigDecimal.ZERO);
   }
 
   // credentialId es la key con la que sale la llamada (la del docente o la del

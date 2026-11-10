@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.generator;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.QuestionModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
@@ -10,6 +12,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -21,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -53,6 +58,8 @@ public final class GatewayQuestionModel implements QuestionModelPort {
   private final Duration timeout;
   /** Key personal del docente que pide; sin ella, siempre la asignación global. */
   private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
+  /** Qué hace la llamada con la política: cortar, respaldar, reservar. */
+  private PolicyRouting policyRouting = PolicyRouting.NONE;
 
   /**
    * Crea el adaptador con la espera máxima por defecto.
@@ -109,14 +116,35 @@ public final class GatewayQuestionModel implements QuestionModelPort {
                 ? configs.find(ModelFunction.GENERATOR)
                 : configs.find(ModelFunction.GENERATOR, courseCohortId))
             .map(FunctionModelConfigRepository.Config::toConfiguration));
-    var personal = availability.personal(query).orElse(null);
+    var decision = policyRouting.decide(query);
+    var personal = decision.personalOrNull();
     if (personal != null) {
-      try {
-        return run(personal.deployment(), personal.credentialId(), systemPrompt, userPrompt);
-      } catch (RuntimeException e) {
-        throw new PersonalKeyFailureException(e);
+      var viaKey = personalAnswer(decision, personal, systemPrompt, userPrompt);
+      if (viaKey.isPresent()) {
+        return viaKey.get();
       }
     }
+    return organizationAnswer(decision, query, systemPrompt, userPrompt);
+  }
+
+  // Sin respaldo habilitado (el default del generador) la falla de la key
+  // sale explicada; con respaldo, salvo timeout, sigue la organización.
+  private Optional<ModelInvocationResult> personalAnswer(
+      FunctionAvailabilityResolver.Decision decision, ModelCandidate personal, String systemPrompt,
+      String userPrompt) {
+    try {
+      return Optional.of(FunctionPolicyContext.underPersonal(
+          () -> run(personal.deployment(), personal.credentialId(), systemPrompt, userPrompt)));
+    } catch (RuntimeException e) {
+      if (!policyRouting.fallsBack(decision) || uncertain(e)) {
+        throw new PersonalKeyFailureException(e);
+      }
+      return Optional.empty();
+    }
+  }
+
+  private ModelInvocationResult organizationAnswer(FunctionAvailabilityResolver.Decision decision,
+      FunctionAvailabilityResolver.Query query, String systemPrompt, String userPrompt) {
     var config = availability.organization(query).configOrThrow(
         "La función generator no tiene modelo asignado", "La función generator está deshabilitada",
         IllegalStateException::new);
@@ -126,7 +154,9 @@ public final class GatewayQuestionModel implements QuestionModelPort {
             .orElseThrow(
                 () -> new IllegalStateException("El despliegue asignado a generator ya no existe"));
     try {
-      return run(deployment, deployments.credentialOf(deployment.id()).orElse(null), systemPrompt, userPrompt);
+      return policyRouting.organization(decision,
+          () -> run(deployment, deployments.credentialOf(deployment.id()).orElse(null), systemPrompt, userPrompt),
+          policyRouting::costOf);
     } catch (IllegalStateException e) {
       if (PROVIDER_FAILURE_MESSAGE.equals(e.getMessage())) {
         throw new QuestionModelFailureException(PROVIDER_FAILURE_MESSAGE, e);
@@ -135,10 +165,17 @@ public final class GatewayQuestionModel implements QuestionModelPort {
     }
   }
 
+  // Un timeout o un resultado incierto no se reintentan: el proveedor pudo cobrar.
+  private static boolean uncertain(RuntimeException failure) {
+    return failure instanceof ModelTimeoutException
+        || failure instanceof InferenceOutcomeUnknownException;
+  }
+
   /** @param personalKeysParam activaciones de la key personal del docente
    * @return este mismo adaptador, que la consulta antes de la asignación global */
   public GatewayQuestionModel withPersonalKeys(PersonalKeyRouting personalKeysParam) {
     this.availability = new FunctionAvailabilityResolver(personalKeysParam);
+    this.policyRouting = new PolicyRouting(availability);
     return this;
   }
 

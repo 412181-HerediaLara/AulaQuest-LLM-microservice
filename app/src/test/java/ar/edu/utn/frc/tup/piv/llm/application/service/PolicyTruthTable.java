@@ -5,12 +5,17 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FallbackSpendPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Model;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -120,6 +125,10 @@ public final class PolicyTruthTable {
     var equivalence = mock(EvaluatorModelEquivalence.class);
     when(equivalence.sameAsActive(any(), any())).thenReturn(true);
     routing.setEquivalence(equivalence);
+    // Sin filas de política: el resolver pasa por la política y tiene que dar lo mismo que sin ella.
+    when(organization.organizationOfCourse(any())).thenReturn(Optional.of(UUID.randomUUID()));
+    routing.setPolicies(new FunctionPolicyContext(mock(FunctionPolicyPort.class), organization,
+        mock(FallbackSpendPort.class), mock(ModelDeploymentPort.class), Clock.systemUTC()));
     return routing;
   }
 }

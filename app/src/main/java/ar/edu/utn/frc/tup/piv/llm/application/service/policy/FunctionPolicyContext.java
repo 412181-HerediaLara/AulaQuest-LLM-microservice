@@ -8,6 +8,16 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallCostCalculator;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingReasonScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Decision;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Source;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason;
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -17,6 +27,9 @@ import java.time.temporal.IsoFields;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /** Lo que el resolver necesita de afuera para aplicar la política: la de la
@@ -33,6 +46,10 @@ public class FunctionPolicyContext {
   private final FallbackSpendPort spend;
   /** Despliegues, para comparar {@code provider:model}. */
   private final ModelDeploymentPort deployments;
+  /** Calculadora del costo real de una llamada, o {@code null}. */
+  private AiCallCostCalculator costs;
+  /** Cotizador del costo máximo de una llamada, o {@code null}. */
+  private ProviderCostQuotes quotes;
   /** Reloj, para la vigencia de los cambios pendientes. */
   private final Clock clock;
 
@@ -48,6 +65,84 @@ public class FunctionPolicyContext {
     this.spend = spendParam;
     this.deployments = deploymentsParam;
     this.clock = clockParam;
+  }
+
+  /** @param costsParam calculadora del costo real de una llamada */
+  @Autowired(required = false)
+  void setCosts(AiCallCostCalculator costsParam) {
+    this.costs = costsParam;
+  }
+
+  /** @param quotesParam cotizador, para estimar lo que reserva el respaldo */
+  @Autowired(required = false)
+  void setQuotes(ProviderCostQuotes quotesParam) {
+    this.quotes = quotesParam;
+  }
+
+  /** @param <T> respuesta
+   * @param decision decisión que mandó salir por la organización
+   * @param deploymentId modelo con el que se llama
+   * @param call la llamada
+   * @param cost costo real de la respuesta
+   * @return la respuesta, con el respaldo con tope reservado y ajustado */
+  public <T> T underOrganization(Decision decision, UUID deploymentId,
+      Supplier<T> call, Function<T, BigDecimal> cost) {
+    // Respaldo con tope: reserva antes de salir y ajusta al costo real; si la
+    // llamada no generó libera, y ante un timeout o la duda cobra lo reservado.
+    // Con la key del docente primero, salir por la organización es respaldo.
+    var reason = decision.primary() == Source.PERSONAL
+        ? RoutingReason.ORG_FALLBACK : decision.routingReason();
+    var cap = reason == RoutingReason.ORG_FALLBACK ? decision.cap() : null;
+    if (cap == null) {
+      return reason == null ? call.get()
+          : RoutingReasonScope.with(reason, call);
+    }
+    BigDecimal reserved = estimate(deploymentId);
+    if (!spend.reserve(cap.key(), cap.usd(), reserved)) {
+      throw FunctionUnavailableException.fallbackCapReached(cap.reopens());
+    }
+    try {
+      T result = RoutingReasonScope.with(RoutingReason.ORG_FALLBACK, call);
+      spend.settle(cap.key(), reserved, cost.apply(result));
+      return result;
+    } catch (ModelTimeoutException | InferenceOutcomeUnknownException unsure) {
+      spend.settle(cap.key(), reserved, reserved);
+      throw unsure;
+    } catch (RuntimeException failure) {
+      spend.release(cap.key(), reserved);
+      throw failure;
+    }
+  }
+
+  /** Marca por dónde sale una llamada con la key del docente.
+   * @param <T> respuesta
+   * @param call la llamada
+   * @return la respuesta */
+  public static <T> T underPersonal(Supplier<T> call) {
+    return RoutingReasonScope.with(RoutingReason.PERSONAL, call);
+  }
+
+  /** @param provider proveedor
+   * @param model modelo
+   * @param inputTokens tokens de entrada
+   * @param outputTokens tokens de salida
+   * @return costo exacto de una llamada ya hecha, cero sin calculadora */
+  public BigDecimal costOf(String provider, String model, int inputTokens,
+      int outputTokens) {
+    return costs == null ? BigDecimal.ZERO
+        : costs.cost(provider, model, inputTokens, outputTokens);
+  }
+
+  // Lo máximo que cuesta una llamada; sin cotización no reserva nada.
+  private BigDecimal estimate(UUID deploymentId) {
+    if (quotes == null || deploymentId == null) {
+      return BigDecimal.ZERO;
+    }
+    try {
+      return quotes.candidateMaximum(deploymentId);
+    } catch (EconomicFailure unpriced) {
+      return BigDecimal.ZERO;
+    }
   }
 
   /** @return ahora */

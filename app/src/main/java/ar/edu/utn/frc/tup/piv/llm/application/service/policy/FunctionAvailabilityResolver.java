@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.policy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FallbackSpendPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.RuntimeChain;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
@@ -8,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Function;
@@ -88,6 +90,13 @@ public final class FunctionAvailabilityResolver {
    * @param query función y fuentes de configuración
    * @return disponibilidad; con key personal no consulta la organización */
   public Decision decide(Query query) {
+    if (policies == null || isSocialModeration(query.function())) {
+      return decideWithoutPolicy(query);
+    }
+    return PolicyResolution.of(this, policies, query).resolve();
+  }
+
+  private Decision decideWithoutPolicy(Query query) {
     if (query.chain() != null) {
       var organization = organization(query);
       if (organization.unavailable()) {
@@ -98,6 +107,20 @@ public final class FunctionAvailabilityResolver {
     }
     return personal(query).map(Decision::personalFirst)
         .orElseGet(() -> organization(query));
+  }
+
+  /** @return la key personal que consulta este resolver, o null */
+  PersonalKeyRouting routing() {
+    return personalKeys;
+  }
+
+  /** @return política, ledger y reloj, o null si rige el default */
+  public FunctionPolicyContext policyContext() {
+    return policies;
+  }
+
+  private static boolean isSocialModeration(ModelFunction function) {
+    return function.name().startsWith("SOCIAL_MODERATION");
   }
 
   /** @param query función y uso de la llamada
@@ -134,7 +157,7 @@ public final class FunctionAvailabilityResolver {
   public enum Status {
     /** Sirve. */
     AVAILABLE,
-    /** Sirve con menos (RAG léxico); hoy no se produce. */
+    /** Sirve con menos: RAG léxico cuando EMBEDDING no está disponible. */
     DEGRADED,
     /** No sirve. */
     UNAVAILABLE
@@ -170,17 +193,7 @@ public final class FunctionAvailabilityResolver {
     DEPENDENCY
   }
 
-  /** Por dónde salió la llamada (columna {@code routing_reason}). */
-  public enum RoutingReason {
-    /** La key del docente. */
-    PERSONAL,
-    /** La key de la organización, por ser el camino normal. */
-    ORG,
-    /** La key de la organización porque la del docente no pudo. */
-    ORG_FALLBACK
-  }
-
-  /** Cambio de modo programado; hoy no existe ninguno.
+  /** Cambio de modo programado.
    * @param mode modo al que pasa
    * @param effectiveAt desde cuándo */
   public record PendingChange(FunctionMode mode, Instant effectiveAt) { }
@@ -201,14 +214,18 @@ public final class FunctionAvailabilityResolver {
    * @param outcome modo, cambio pendiente y lo elegido */
   public record Decision(Status status, Source primary, Source secondary,
       Reason reason, Outcome outcome) {
-    private static Decision organization(FunctionModelConfiguration config,
+    static Decision organization(FunctionModelConfiguration config,
         RuntimeChain chain) {
       return new Decision(Status.AVAILABLE, Source.ORGANIZATION, Source.NONE,
           null, Outcome.of(new Chosen(Optional.empty(),
               Optional.ofNullable(config), Optional.ofNullable(chain))));
     }
 
-    private static Decision unavailable(Reason reason) {
+    static Decision of(Status status, Source primary, Source secondary, Reason reason, Outcome outcome) {
+      return new Decision(status, primary, secondary, reason, outcome);
+    }
+
+    static Decision unavailable(Reason reason) {
       return new Decision(Status.UNAVAILABLE, Source.NONE, Source.NONE,
           reason, Outcome.of(Chosen.NOTHING));
     }
@@ -219,7 +236,7 @@ public final class FunctionAvailabilityResolver {
               Optional.of(candidate), Optional.empty(), Optional.empty())));
     }
 
-    private Decision withPersonal(ModelCandidate candidate) {
+    Decision withPersonal(ModelCandidate candidate) {
       var chosen = outcome.chosen();
       return new Decision(status, Source.PERSONAL, Source.ORGANIZATION, null,
           Outcome.of(new Chosen(Optional.of(candidate), chosen.config(),
@@ -239,7 +256,7 @@ public final class FunctionAvailabilityResolver {
      * @throws X si la organización no puede servir la función */
     public <X extends RuntimeException> FunctionModelConfiguration configOrThrow(
         String notAssigned, String off, Function<String, X> failure) {
-      if (unavailable()) {
+      if (status != Status.AVAILABLE) {
         throw failure.apply(reason == Reason.NOT_ASSIGNED ? notAssigned : off);
       }
       return outcome.chosen().config().orElseThrow();
@@ -275,12 +292,36 @@ public final class FunctionAvailabilityResolver {
 
     /** @return la función de la que depende y no está disponible, o null */
     public ModelFunction dependency() {
-      return null;
+      return outcome.dependency();
     }
 
     /** @return por dónde sale la llamada, o null si no sale */
     public RoutingReason routingReason() {
-      return null;
+      return outcome.routingReason();
+    }
+
+    /** @return si la corta la política (y no un {@code enabled}) */
+    public boolean byPolicy() {
+      return outcome.byPolicy();
+    }
+
+    /** @return tope de respaldo a reservar al salir por la organización */
+    public FallbackCap cap() {
+      return outcome.detail().cap();
+    }
+
+    /** @return esta misma decisión si sirve o no la corta una política
+     * @throws FunctionUnavailableException si la política corta la función */
+    public Decision requireServable() {
+      if (unavailable() && byPolicy()) {
+        throw FunctionUnavailableException.of(this);
+      }
+      return this;
+    }
+
+    /** @return si esta decisión es el respaldo a la key de la organización */
+    public boolean fallback() {
+      return outcome.routingReason() == RoutingReason.ORG_FALLBACK;
     }
 
     /** @return desde cuándo reintentar, o null */
@@ -293,6 +334,11 @@ public final class FunctionAvailabilityResolver {
       return outcome.chosen().personal();
     }
 
+    /** @return cadena de la organización, si se consultó */
+    public Optional<RuntimeChain> organizationChain() {
+      return outcome.chosen().chain();
+    }
+
     /** @return modelo asignado de la organización, si se consultó */
     public Optional<FunctionModelConfiguration> organizationConfig() {
       return outcome.chosen().config();
@@ -303,13 +349,49 @@ public final class FunctionAvailabilityResolver {
    * @param effectiveMode modo efectivo
    * @param pending cambio de modo programado
    * @param retryAfter desde cuándo reintentar, o null
-   * @param chosen key o modelo elegido */
+   * @param chosen key o modelo elegido
+   * @param detail dependencia, salida y origen del corte */
   public record Outcome(FunctionMode effectiveMode, Optional<PendingChange> pending,
-      Instant retryAfter, Chosen chosen) {
+      Instant retryAfter, Chosen chosen, Detail detail) {
     private static Outcome of(Chosen chosen) {
-      return new Outcome(FunctionMode.ORGANIZATION, Optional.empty(), null, chosen);
+      return new Outcome(FunctionMode.ORGANIZATION, Optional.empty(), null, chosen, Detail.NONE);
+    }
+
+    ModelFunction dependency() {
+      return detail.dependency();
+    }
+
+    RoutingReason routingReason() {
+      return detail.routingReason();
+    }
+
+    boolean byPolicy() {
+      return detail.byPolicy();
     }
   }
+
+  /** Complementos de una decisión tomada con política.
+   * @param dependency función que falta, o null
+   * @param routingReason por dónde sale la llamada, o null
+   * @param byPolicy si la política de la organización la corta
+   * @param cap tope de respaldo a reservar si sale por la organización, o null */
+  public record Detail(ModelFunction dependency, RoutingReason routingReason, boolean byPolicy, FallbackCap cap) {
+    /** Sin política. */
+    static final Detail NONE = new Detail(null, null, false, null);
+
+    /** @param dependencyParam función que falta, o null
+     * @param routingReasonParam por dónde sale la llamada, o null
+     * @param byPolicyParam si la política la corta */
+    Detail(ModelFunction dependencyParam, RoutingReason routingReasonParam, boolean byPolicyParam) {
+      this(dependencyParam, routingReasonParam, byPolicyParam, null);
+    }
+  }
+
+  /** Tope de respaldo que hay que reservar antes de salir por la organización.
+   * @param key fila del ledger: organización, curso, función y período
+   * @param usd tope en USD del período
+   * @param reopens cuándo se libera, o null si es de toda la vida del curso */
+  public record FallbackCap(FallbackSpendPort.Key key, java.math.BigDecimal usd, Instant reopens) { }
 
   /** Lo que se eligió.
    * @param personal key personal

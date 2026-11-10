@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort.Suspension;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
@@ -8,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyConte
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -22,6 +24,8 @@ import org.springframework.stereotype.Service;
  * los activó en el curso (no el alumno que pregunta). */
 @Service
 public class PersonalKeyRouting {
+  /** Motivo de suspensión por saldo agotado en el proveedor. */
+  private static final String PROVIDER_ECONOMIC_QUOTA = "PROVIDER_ECONOMIC_QUOTA";
   /** Registro de cuándo una función sale de la key personal por el tope del alumno. */
   private static final Logger LOG = LoggerFactory.getLogger(PersonalKeyRouting.class);
 
@@ -34,7 +38,7 @@ public class PersonalKeyRouting {
   /** Mismo modelo que el evaluador activo del curso, o {@code null}. */
   private EvaluatorModelEquivalence equivalence;
   /** Política de disponibilidad, ledger y reloj, o {@code null}. */
-  private FunctionPolicyContext policies;
+  private FunctionPolicyContext policyContext;
 
   /** @param activationsParam activaciones por curso
    * @param organizationsParam organización de las keys y de los cursos */
@@ -52,12 +56,12 @@ public class PersonalKeyRouting {
   /** @param policiesParam política por función y ledger del respaldo */
   @Autowired(required = false)
   void setPolicies(FunctionPolicyContext policiesParam) {
-    this.policies = policiesParam;
+    this.policyContext = policiesParam;
   }
 
-  /** @return la política que el resolver aplica, o {@code null} si no hay (rige el default) */
+  /** @return política y ledger, o {@code null}: rige el default */
   public FunctionPolicyContext policies() {
-    return policies;
+    return policyContext;
   }
 
   /** @param availabilityParam suspensión de las keys personales */
@@ -87,19 +91,85 @@ public class PersonalKeyRouting {
    *     alumnos (no el generador de prácticos, S5), salvo que el alumno haya
    *     llegado a su tope con las keys personales */
   public Optional<ModelCandidate> resolve(PersonalKeyUse use, AiCallAttribution attribution) {
+    return check(use, attribution, false).candidate();
+  }
+
+  /** Lo mismo que {@link #resolve} pero diciendo por qué no hay key usable, y
+   * sin tomar por activación la de otra organización (paso 5 del resolver).
+   * @param use función de la key personal
+   * @param attribution dominio, curso y usuario de la llamada
+   * @return el estado de la activación del curso y, si se puede usar, su modelo */
+  public KeyCheck inspect(PersonalKeyUse use, AiCallAttribution attribution) {
+    return check(use, attribution, true);
+  }
+
+  private KeyCheck check(PersonalKeyUse use, AiCallAttribution attribution, boolean enforceOrganization) {
     UUID course = attribution.courseCohortId();
     if (PersonalKeyUse.of(attribution.domain(), use.function()).orElse(null) != use || course == null
         || !use.sharedByCourse() && attribution.userId() == null) {
-      return Optional.empty();
+      return KeyCheck.ABSENT;
     }
-    var activation = activations.find(course, use, attribution.userId()).filter(Activation::usable)
-        .filter(this::notSuspended).filter(found -> sameModelWhenEvaluator(use, course, found));
-    if (activation.isPresent() && use.visibleToStudents() && capReached(course, attribution.userId())) {
+    var found = activations.find(course, use, attribution.userId()).filter(Activation::usable)
+        .filter(activation -> sameModelWhenEvaluator(use, course, activation));
+    if (found.isPresent() && enforceOrganization
+        && !organizations.credentialInCourseOrganization(found.get().model().credentialId(), course)) {
+      return KeyCheck.ABSENT;
+    }
+    if (found.isEmpty()) {
+      return KeyCheck.ABSENT;
+    }
+    var activation = found.get();
+    var candidate = candidate(activation);
+    if (!notSuspended(activation)) {
+      return suspended(activation, candidate);
+    }
+    if (use.visibleToStudents() && capReached(course, attribution.userId())) {
       LOG.info("Key personal de {}: el alumno llegó a su tope en el curso {}; sigue la del sistema",
           use.wire(), course);
-      return Optional.empty();
+      return new KeyCheck(KeyState.STUDENT_CAP, candidate, null);
     }
-    return activation.map(PersonalKeyRouting::candidate);
+    return new KeyCheck(KeyState.USABLE, candidate, null);
+  }
+
+  // Dos motivos de suspensión: saldo agotado en el proveedor o fallas seguidas.
+  private KeyCheck suspended(Activation activation, ModelCandidate candidate) {
+    var suspension = availability == null ? Optional.<Suspension>empty()
+        : availability.suspensionOf(activation.model().credentialId());
+    var state = suspension.map(Suspension::reason).filter(PROVIDER_ECONOMIC_QUOTA::equals).isPresent()
+        ? KeyState.NO_BALANCE : KeyState.SUSPENDED;
+    return new KeyCheck(state, candidate, suspension.map(Suspension::until).orElse(null));
+  }
+
+  /** Estado de la activación de un uso en un curso. */
+  public enum KeyState {
+    /** Se puede usar ahora. */
+    USABLE,
+    /** Suspendida por fallas seguidas. */
+    SUSPENDED,
+    /** Suspendida porque el proveedor informa que no tiene saldo. */
+    NO_BALANCE,
+    /** Usable, pero el alumno llegó a su tope con ella. */
+    STUDENT_CAP,
+    /** Sin activación utilizable en el curso. */
+    ABSENT
+  }
+
+  /** @param state estado de la activación
+   * @param model modelo y key del docente; {@code null} si no hay activación
+   * @param retryAfter fin de la suspensión, o {@code null} */
+  public record KeyCheck(KeyState state, ModelCandidate model, Instant retryAfter) {
+    /** Sin activación. */
+    public static final KeyCheck ABSENT = new KeyCheck(KeyState.ABSENT, null, null);
+
+    /** @return si hay una activación en el curso, esté o no usable */
+    public boolean present() {
+      return state != KeyState.ABSENT;
+    }
+
+    /** @return el modelo solo si se puede usar ahora */
+    public Optional<ModelCandidate> candidate() {
+      return state == KeyState.USABLE ? Optional.of(model) : Optional.empty();
+    }
   }
 
   /** Control del Gateway: una key personal solo sale en su llamada.

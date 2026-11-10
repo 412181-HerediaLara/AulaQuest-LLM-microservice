@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.model;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -20,14 +21,25 @@ public record AiCallEntry(
     Measure measure,
     Trace trace) {
 
-  /** Identidad de la llamada.
-   * @param function funcion de IA invocada
+  /** @param function funcion de IA invocada
    * @param provider proveedor usado
    * @param model modelo usado
-   * @param credentialId key usada (HU 10113, tarea 10139), o {@code null}
-   * @param organizationId organizacion del contexto, o {@code null} */
+   * @param credentialId key usada, o {@code null}
+   * @param organizationId organizacion del contexto, o {@code null}
+   * @param routingReason por donde salio, o {@code null} */
   public record Call(ModelFunction function, String provider, String model, java.util.UUID credentialId,
-      java.util.UUID organizationId) {
+      java.util.UUID organizationId, RoutingReason routingReason) {
+    /** Sin dato de por donde salio.
+     * @param functionParam funcion de IA invocada
+     * @param providerParam proveedor usado
+     * @param modelParam modelo usado
+     * @param credentialIdParam key usada, o {@code null}
+     * @param organizationIdParam organizacion del contexto, o {@code null} */
+    public Call(ModelFunction functionParam, String providerParam, String modelParam,
+        java.util.UUID credentialIdParam, java.util.UUID organizationIdParam) {
+      this(functionParam, providerParam, modelParam, credentialIdParam, organizationIdParam, null);
+    }
+
     /** Sin organizacion en el contexto.
      * @param functionParam funcion de IA invocada
      * @param providerParam proveedor usado

@@ -21,7 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Reason;
-import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.RoutingReason;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Source;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver.Status;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
@@ -208,9 +208,10 @@ class FunctionPolicyTruthTableTest {
   }
 
   private static Expected decide(Case c) {
-    if (c.courseDisabled()) {
+    if (c.courseDisabled() && c.route().chain) {
       return unavailable(Reason.FUNCTION_OFF, false);
     }
+    boolean organizationServes = !c.courseDisabled();
     if (c.route().dependsOnModerator && c.moderatorDown()) {
       return new Expected(Status.UNAVAILABLE, Source.NONE, Source.NONE, Reason.DEPENDENCY, ModelFunction.MODERATOR,
           null, false);
@@ -222,23 +223,30 @@ class FunctionPolicyTruthTableTest {
     boolean fallbackEnabled = c.row() == Row.NONE ? c.route().policyFunction != ModelFunction.GENERATOR
         : c.fallback() != Fallback.NO;
     boolean capExhausted = c.fallback() == Fallback.CAP_EXHAUSTED;
-    boolean modelOk = !c.route().sameModelFallback || c.sameModel();
-    boolean fallbackAllowed = fallbackEnabled && !capExhausted && modelOk;
+    // Sin fila rige lo de siempre (tablas de la fase 1b): cae aunque el modelo difiera.
+    boolean modelOk = !c.route().sameModelFallback || c.row() == Row.NONE || c.sameModel();
+    boolean fallbackAllowed = fallbackEnabled && !capExhausted && modelOk && organizationServes;
     boolean activation = c.key() != Key.ABSENT && c.key() != Key.OTHER_ORGANIZATION;
     if (!activation) {
       return mode == FunctionMode.TEACHER_KEY_ONLY ? unavailable(Reason.REQUIRES_TEACHER_KEY, false)
-          : new Expected(Status.AVAILABLE, Source.ORGANIZATION, Source.NONE, null, null, RoutingReason.ORG, false);
+          : organizationServes ? new Expected(Status.AVAILABLE, Source.ORGANIZATION, Source.NONE, null, null,
+              RoutingReason.ORG, false) : unavailable(Reason.FUNCTION_OFF, false);
     }
     boolean studentCap = c.studentCapReached() && c.route().carriesStudent;
     if (c.key() == Key.USABLE && !studentCap) {
       return new Expected(Status.AVAILABLE, Source.PERSONAL, fallbackAllowed ? Source.ORGANIZATION : Source.NONE,
           null, null, RoutingReason.PERSONAL, false);
     }
+    if (c.row() == Row.NONE) {
+      // Sin fila rige lo de siempre: la key que no sirve se salta y sirve la organización.
+      return organizationServes ? new Expected(Status.AVAILABLE, Source.ORGANIZATION, Source.NONE, null, null,
+          RoutingReason.ORG_FALLBACK, false) : unavailable(Reason.FUNCTION_OFF, false);
+    }
     if (fallbackAllowed) {
       return new Expected(Status.AVAILABLE, Source.ORGANIZATION, Source.NONE, null, null, RoutingReason.ORG_FALLBACK,
           false);
     }
-    if (fallbackEnabled && modelOk && capExhausted) {
+    if (fallbackEnabled && modelOk && organizationServes && capExhausted) {
       return unavailable(Reason.FALLBACK_CAP, true);
     }
     return switch (c.key()) {
@@ -282,7 +290,7 @@ class FunctionPolicyTruthTableTest {
     assertThat(decision.reason()).as("reason").isEqualTo(expected.reason());
     assertThat(decision.dependency()).as("dependency").isEqualTo(expected.dependency());
     assertThat(decision.routingReason()).as("routingReason").isEqualTo(expected.routing());
-    assertThat(decision.retryAfter()).as("retryAfter").isEqualTo(expected.retryAfter() ? retryAfterOf(c) : null);
+    assertThat(decision.retryAfter()).as("retryAfter").isEqualTo(expected.retryAfter() ? retryAfterOf(expected) : null);
     if (expected.primary() == Source.PERSONAL) {
       assertThat(decision.personalOrNull()).isNotNull();
     }
@@ -295,11 +303,8 @@ class FunctionPolicyTruthTableTest {
     }
   }
 
-  private static Instant retryAfterOf(Case c) {
-    if (c.key() == Key.SUSPENDED || c.key() == Key.NO_BALANCE) {
-      return NOW.plus(Duration.ofMinutes(10));
-    }
-    return END_OF_MONTH;
+  private static Instant retryAfterOf(Expected expected) {
+    return expected.reason() == Reason.FALLBACK_CAP ? END_OF_MONTH : NOW.plus(Duration.ofMinutes(10));
   }
 
   private static void registerPolicy(FunctionPolicyPort policies, Case c) {

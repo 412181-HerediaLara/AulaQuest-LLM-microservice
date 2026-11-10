@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -64,6 +65,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   private PersonalKeyAttempt personalKeys = PersonalKeyAttempt.NONE;
   /** Qué key personal y modelo de la organización rigen. */
   private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
+  /** Qué hace la llamada con la política: cortar, respaldar, reservar. */
+  private PolicyRouting policyRouting = PolicyRouting.NONE;
 
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
@@ -87,6 +90,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
     this.personalKeys = new PersonalKeyAttempt(personalKeysParam);
     this.availability = new FunctionAvailabilityResolver(personalKeysParam);
+    this.policyRouting = new PolicyRouting(availability);
   }
 
   /** {@inheritDoc} */
@@ -123,39 +127,43 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     var attribution = new AiCallAttribution(AiCallDomain.PRACTICAL_GRADER, key.courseCohortId(), null);
     // Decisión del 2026-10-24: si un docente activó su key para el evaluador de
     // prácticos del curso, se prueba primero; ante una falla que no generó
-    // sigue
-    // el modelo del curso, que es el que reservó el presupuesto. Un timeout sí
-    // generó (o pudo generar): se responde resultado incierto, nunca se repite
+    // sigue el modelo del curso, que es el que reservó el presupuesto. Un
+    // timeout sí generó (o pudo generar): resultado incierto, nunca se repite
     // con la key de la plataforma.
-    var personal = AiCallScope.with(attribution, () -> {
-      try {
-        return availability.personal(query(key.courseCohortId())).flatMap(chosen -> personalKeys.attempt(chosen,
-            PersonalKeyUse.PRACTICAL_GRADER,
-            candidate -> {
-              try {
-                return call(candidate.deployment(), candidate.credentialId(), payload, attribution);
-              } catch (ModelTimeoutException e) {
-                throw new InferenceOutcomeUnknownException("provider timeout", e);
-              } catch (RuntimeException e) {
-                throw InferenceProviderFailures.classify(key,
-                    provider(candidate.deployment()) + "/" + candidate.deployment().modelId(), e);
-              }
-            }));
-      } catch (ModelTimeoutException e) {
-        throw new InferenceOutcomeUnknownException("provider timeout", e);
-      }
-    });
+    var decision = AiCallScope.with(attribution,
+        () -> policyRouting.decide(query(key.courseCohortId())));
+    var personal = AiCallScope.with(attribution, () -> personalReply(decision, key, payload, attribution));
     if (personal.isPresent()) {
       return personal.get();
     }
+    policyRouting.requireFallback(decision);
     var deployment = deployment(key.courseCohortId())
         .orElseThrow(() -> new InferenceProviderRejectedException("no model assigned"));
     try {
-      return call(deployment, null, payload, attribution);
+      return policyRouting.organization(decision, () -> call(deployment, null, payload, attribution),
+          reply -> reply.costUsd() == null ? BigDecimal.ZERO : reply.costUsd());
     } catch (ModelTimeoutException e) {
       throw new InferenceOutcomeUnknownException("provider timeout", e);
     } catch (RuntimeException e) {
       throw InferenceProviderFailures.classify(key, provider(deployment) + "/" + deployment.modelId(), e);
+    }
+  }
+
+  private Optional<Reply> personalReply(FunctionAvailabilityResolver.Decision decision, InferenceKey key,
+      InferenceOperation.Payload payload, AiCallAttribution attribution) {
+    try {
+      return policyRouting.personal(decision, PersonalKeyUse.PRACTICAL_GRADER, personalKeys, candidate -> {
+        try {
+          return call(candidate.deployment(), candidate.credentialId(), payload, attribution);
+        } catch (ModelTimeoutException e) {
+          throw new InferenceOutcomeUnknownException("provider timeout", e);
+        } catch (RuntimeException e) {
+          throw InferenceProviderFailures.classify(key,
+              provider(candidate.deployment()) + "/" + candidate.deployment().modelId(), e);
+        }
+      });
+    } catch (ModelTimeoutException e) {
+      throw new InferenceOutcomeUnknownException("provider timeout", e);
     }
   }
 

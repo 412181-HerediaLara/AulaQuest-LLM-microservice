@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
@@ -42,6 +43,9 @@ public class EmbeddingInvocationService {
   private final EmbeddingPort adapter;
   /** Decorador de presupuesto/breaker/timeout/reintentos/uso del AI Gateway. */
   private final GatewayExecutor executor;
+  /** Política de la organización; sin ella decide solo la configuración. */
+  private FunctionAvailabilityResolver availability =
+      FunctionAvailabilityResolver.ORGANIZATION_ONLY;
 
   /** @param configsParam configuración de la función embedding
    * @param deploymentsParam repositorio de deployments de modelo
@@ -186,14 +190,21 @@ public class EmbeddingInvocationService {
         this::validateBatch);
   }
 
+  /** @param policiesParam política por función de la organización del curso */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setPolicies(FunctionPolicyContext policiesParam) {
+    this.availability = new FunctionAvailabilityResolver(null, policiesParam);
+  }
+
   /** Desde la V26 la asignación guarda el despliegue; proveedor y modelo salen
    * de ahí.
    * @param courseOverride cohorte cuyo modelo se resuelve, o {@code null} para
    *     usar el alcance de la llamada
    * @return el deployment asignado y habilitado para la función embedding */
   private ModelDeploymentSummary requireEnabled(UUID courseOverride) {
-    // EMBEDDING aún no admite key personal: decide solo la organización.
-    var config = FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(
+    // EMBEDDING aún no admite key personal: decide la política y la organización.
+    // Si no hay servicio (política OFF o sin modelo) el RAG sigue en léxico.
+    var config = availability.decide(
         FunctionAvailabilityResolver.query(ModelFunction.EMBEDDING, null, () -> configurationFor(courseOverride)))
         .configOrThrow("La función embedding no tiene modelo asignado",
             "La función embedding está deshabilitada", EmbeddingConfigurationException::new);
