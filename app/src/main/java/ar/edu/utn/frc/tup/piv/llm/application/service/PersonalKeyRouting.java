@@ -9,7 +9,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyConte
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import java.time.Clock;
+import java.time.DayOfWeek;
 import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.temporal.TemporalAdjusters;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -39,6 +43,8 @@ public class PersonalKeyRouting {
   private EvaluatorModelEquivalence equivalence;
   /** Política de disponibilidad, ledger y reloj, o {@code null}. */
   private FunctionPolicyContext policyContext;
+  /** Reloj del período del tope por alumno. */
+  private Clock clock = Clock.systemUTC();
 
   /** @param activationsParam activaciones por curso
    * @param organizationsParam organización de las keys y de los cursos */
@@ -51,6 +57,12 @@ public class PersonalKeyRouting {
   @Autowired(required = false)
   void setEquivalence(EvaluatorModelEquivalence equivalenceParam) {
     this.equivalence = equivalenceParam;
+  }
+
+  /** @param clockParam reloj de los períodos del tope por alumno */
+  @Autowired(required = false)
+  void setClock(Clock clockParam) {
+    this.clock = clockParam;
   }
 
   /** @param policiesParam política por función y ledger del respaldo */
@@ -123,7 +135,7 @@ public class PersonalKeyRouting {
     if (!notSuspended(activation)) {
       return suspended(activation, candidate);
     }
-    if (use.visibleToStudents() && capReached(course, attribution.userId())) {
+    if (use.visibleToStudents() && capReached(activation, course, attribution.userId())) {
       LOG.info("Key personal de {}: el alumno llegó a su tope en el curso {}; sigue la del sistema",
           use.wire(), course);
       return new KeyCheck(KeyState.STUDENT_CAP, candidate, null);
@@ -207,13 +219,34 @@ public class PersonalKeyRouting {
   }
 
   // Tope por alumno: lo que gastó con las keys personales en lo que ve se
-  // identifica por alumno (tutor con el clasificador, @agente y evaluador) no
-  // puede superar su asignación del curso. Sin asignación, sin alumno o en los
-  // correctores (su contrato no lleva student_id) no hay tope.
-  private boolean capReached(UUID course, UUID student) {
-    return student != null && activations.studentAllocation(course, student)
+  // identifica por alumno (tutor con el clasificador, @agente y evaluador). Si
+  // la activación fijó su propio tope (student_cap_usd), manda ese y se mide en
+  // su período; si no, rige la asignación del curso (histórica). Sin tope, sin
+  // alumno o en los correctores (su contrato no lleva student_id) no hay tope.
+  private boolean capReached(Activation activation, UUID course, UUID student) {
+    if (student == null) {
+      return false;
+    }
+    var settings = activation.settings();
+    if (settings.hasStudentCap()) {
+      return activations.personalKeySpend(course, student, periodStart(settings.studentCapPeriod()))
+          .compareTo(settings.studentCapUsd()) >= 0;
+    }
+    return activations.studentAllocation(course, student)
         .map(allocated -> activations.personalKeySpend(course, student).compareTo(allocated) >= 0)
         .orElse(false);
+  }
+
+  // Inicio del período del tope, en UTC: el mes calendario, la semana desde el
+  // lunes, o todo el historial del curso ({@code null}).
+  private Instant periodStart(String period) {
+    var today = clock.instant().atZone(ZoneOffset.UTC).toLocalDate();
+    return switch (period) {
+      case "MONTH" -> today.withDayOfMonth(1).atStartOfDay(ZoneOffset.UTC).toInstant();
+      case "WEEK" -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).atStartOfDay(ZoneOffset.UTC)
+          .toInstant();
+      default -> null;
+    };
   }
 
   private static ModelCandidate candidate(Activation activation) {

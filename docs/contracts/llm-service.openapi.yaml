@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.67.0
+  version: 4.68.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.68.0 (aditivo en los cuerpos; endurece quién desactiva y qué exige activar)
+
+    Activación docente de la key personal (migración V229, plan ADR-032 fase 3). Nuevo `GET /personal-keys/terms`: versión vigente de los términos de uso de datos y su texto. `PUT /courses/{courseId}/personal-keys/{function}` suma `accept_terms_version` (obligatorio: debe ser la vigente, si no responde 422 `LLM_PERSONAL_KEY_TERMS_REQUIRED` con `params.requiredVersion`), `student_cap_usd` y `student_cap_period` (`MONTH`, `WEEK` o `COURSE`, opcionales; el período es obligatorio con el tope y el generador y el generador de prácticos no tienen tope por alumno) y `replace`: si otro docente ya tiene activa la función en el curso, sin `replace: true` responde 409 `LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED` y con `replace: true` desactiva la anterior (baja lógica, motivo `REPLACED_BY_NEW_ACTIVATION`, evento `REPLACED`) y crea la nueva; `generator` es por docente y no se reemplaza. La activación suma `student_cap_usd`, `student_cap_period`, `terms_version` y `terms_accepted_at` (solo para su dueño). Nuevo `PATCH /courses/{courseId}/personal-keys/{function}/student-cap`: solo el dueño de la activación; otro docente recibe 403 `FORBIDDEN`. `DELETE /courses/{courseId}/personal-keys/{function}` ya no alcanza con ser editor: lo hacen el dueño o el GESTOR del curso (si no, 403 `LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN`) y en `generator` cada docente desactiva solo la suya; sigue respondiendo 204 y es una baja lógica con actor y motivo. Nuevo `POST /admin/courses/{courseId}/personal-keys/{function}/deactivate` (`llm.catalog.write`, solo el ADMIN de la organización del curso): baja lógica con `reason`. El tope por alumno de la activación, cuando existe, reemplaza a la regla histórica (`student_ai_allocation`) y se mide por período en UTC (mes calendario, semana desde el lunes o todo el curso); sin tope propio no cambia nada.
 
     ## Cambios de la 4.66.0 (aditivo)
 
@@ -1684,10 +1688,10 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationInput'}}}}
-      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended), or a decision model (Jev) for a function other than moderator (LLM_DEPLOYMENT_KIND_MISMATCH)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Another teacher already has this function active in the course and replace is not true (LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED, with params.ownerUserId)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Missing or old accept_terms_version (LLM_PERSONAL_KEY_TERMS_REQUIRED, with params.requiredVersion), an invalid student cap, another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended), or a decision model (Jev) for a function other than moderator (LLM_DEPLOYMENT_KIND_MISMATCH)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: 'Stop using a personal key: my generator, or the course tutor whoever activated it'
-      description: 'Human teacher only. generator: removes the caller''s activation. tutor: any teacher with write permission in the course can remove it and the tutor goes back to the platform key.'
+      description: 'Human teacher only. Logical deactivation: the activation is kept with who, when and why. generator: removes the caller''s own activation (each teacher only theirs). Any other function (one per course): only its owner or the GESTOR of the course; another teacher gets 403 LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN. The ADMIN uses POST /admin/courses/{courseId}/personal-keys/{function}/deactivate.'
       operationId: deactivateCoursePersonalKey
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
@@ -1700,6 +1704,31 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
       responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/personal-keys/{function}/student-cap:
+    patch:
+      summary: 'Change the per-student cap of my activation'
+      description: 'Only the owner of the activation (another teacher gets 403 FORBIDDEN). A null student_cap_usd removes the cap, and the historical rule (student_ai_allocation) applies again. The period is required with a cap. Not for generator or authoring.'
+      operationId: updateCoursePersonalKeyStudentCap
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyStudentCapInput'}}}}
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /personal-keys/terms:
+    get:
+      summary: 'Current terms of use of the data of a personal key'
+      description: 'Human teacher only. Returns the version in force and its text (a versioned resource, terms/personal-key/vN.md). The version is what PUT /courses/{courseId}/personal-keys/{function} expects in accept_terms_version. Activations that already exist keep the version they accepted.'
+      operationId: getPersonalKeyTerms
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Terms in force, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyTerms'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/courses/{courseId}/personal-keys/{function}/deactivate:
+    post:
+      summary: 'ADMIN: deactivate the personal key a teacher activated in a course of the organization'
+      description: 'Permission llm.catalog.write, only the ADMIN of the organization of the course (the ADMIN has no llm.personal-key.write). Logical deactivation with the reason: the activation is kept and its DEACTIVATED event is written. generator is one per teacher, so owner_user_id is required there. 422 LLM_DEPLOYMENT_NOT_FOUND when the function has no active activation in the course.'
+      operationId: adminDeactivateCoursePersonalKey
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyAdminDeactivationInput'}}}}
+      responses: {'200': {description: The deactivation, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyAdminDeactivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent:
     get:
       summary: 'Whether the @agente answers the mentions of the course channel and the forums'
@@ -9629,9 +9658,41 @@ components:
         updated_by: {type: string, description: 'Who changed it'}
     PersonalKeyActivationInput:
       type: object
-      required: [model_deployment_id]
+      required: [model_deployment_id, accept_terms_version]
       properties:
         model_deployment_id: {type: string, format: uuid, description: 'Chat model of one of my active personal keys'}
+        accept_terms_version: {type: string, description: 'Version of the terms of use of the data that I accept: the one in force (GET /personal-keys/terms)'}
+        student_cap_usd: {type: number, minimum: 0, exclusiveMaximum: 100000000, nullable: true, description: 'Per-student cap in USD; with it, it replaces the historical rule. Not for generator or authoring'}
+        student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Period of the cap (UTC: calendar month, week from Monday, or the whole course); required with student_cap_usd'}
+        replace: {type: boolean, default: false, description: 'Confirms replacing the active activation of another teacher (one per course)'}
+    PersonalKeyStudentCapInput:
+      type: object
+      properties:
+        student_cap_usd: {type: number, minimum: 0, exclusiveMaximum: 100000000, nullable: true, description: 'New per-student cap; null removes it'}
+        student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Required with student_cap_usd'}
+    PersonalKeyTerms:
+      type: object
+      required: [version, text]
+      properties:
+        version: {type: string, description: 'Version in force, for example v1'}
+        text: {type: string, description: 'Text of the terms'}
+    PersonalKeyAdminDeactivationInput:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500, description: 'Why it is deactivated; saved in deactivation_reason'}
+        owner_user_id: {type: string, format: uuid, description: 'Teacher who owns the activation; required only for generator (one per teacher), ignored in the other functions'}
+    PersonalKeyAdminDeactivation:
+      type: object
+      required: [course_id, function, owner_user_id, enabled, deactivated_at, deactivated_by, deactivation_reason]
+      properties:
+        course_id: {type: string, format: uuid}
+        function: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}
+        owner_user_id: {type: string, format: uuid, description: 'Teacher who had activated it'}
+        enabled: {type: boolean, const: false}
+        deactivated_at: {type: string, format: date-time}
+        deactivated_by: {type: string, format: uuid, description: 'The ADMIN'}
+        deactivation_reason: {type: string}
     PersonalKeyActivationPage:
       type: object
       required: [items]
@@ -9658,6 +9719,10 @@ components:
             credential_id: {type: string, format: uuid}
             credential_name: {type: string}
         last_failure_at: {type: string, format: date-time, description: 'Last failed call with the key in the course in the last 24 h; only for its owner'}
+        student_cap_usd: {type: number, nullable: true, description: 'Per-student cap of this activation; only for its owner. Null: the historical rule applies'}
+        student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Only for its owner'}
+        terms_version: {type: string, nullable: true, description: 'Version of the terms the owner accepted; null in the activations that predate V229. Only for its owner'}
+        terms_accepted_at: {type: string, format: date-time, nullable: true, description: 'Only for its owner'}
         updated_at: {type: string, format: date-time}
     CourseConsumptionSummary:
       type: object

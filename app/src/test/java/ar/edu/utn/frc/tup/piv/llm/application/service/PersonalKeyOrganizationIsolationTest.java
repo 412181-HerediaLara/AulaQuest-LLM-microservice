@@ -45,6 +45,8 @@ import org.junit.jupiter.api.Test;
 /** Una key personal de la organización A no se admite, no se activa ni se usa en un curso de la B
  * (fase 1a). Corre los servicios reales; solo los puertos están simulados. */
 class PersonalKeyOrganizationIsolationTest {
+  private static final PersonalKeyActivationService.Options ACCEPT =
+      PersonalKeyActivationService.Options.accepting("v2");
   private static final UUID ORG_A = UUID.fromString("a0000000-0000-4000-8000-00000000000a");
   private static final UUID ORG_B = UUID.fromString("b0000000-0000-4000-8000-00000000000b");
   private static final UUID COURSE_A = UUID.randomUUID();
@@ -63,7 +65,7 @@ class PersonalKeyOrganizationIsolationTest {
       new PersonalKeyOrganization(courses, credentials, ORG_A.toString());
   private final PersonalKeyRouting routing = new PersonalKeyRouting(activations, organization);
   private final PersonalKeyActivationService service = new PersonalKeyActivationService(activations, models,
-      providers, organization, Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
+      providers, organization, new PersonalKeyTerms(""), Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
   private final GatewayTargetRevision gateway = new GatewayTargetRevision(credentials, Optional.of(routing));
 
   PersonalKeyOrganizationIsolationTest() {
@@ -101,10 +103,10 @@ class PersonalKeyOrganizationIsolationTest {
     when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(
         new Candidate(DEPLOYMENT, true, new CandidateKey(CREDENTIAL, null, TEACHER), "chat", "fake", "m")));
 
-    assertThatThrownBy(() -> service.activate(COURSE_B, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER))
+    assertThatThrownBy(() -> service.activate(COURSE_B, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER, ACCEPT))
         .isInstanceOfSatisfying(CodedException.class,
             error -> assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_FOREIGN_SCOPE"));
-    verify(activations, never()).put(any(), any(), any(), any());
+    verify(activations, never()).put(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -113,7 +115,7 @@ class PersonalKeyOrganizationIsolationTest {
     when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(
         new Candidate(DEPLOYMENT, true, new CandidateKey(CREDENTIAL, null, TEACHER), "chat", "fake", "m")));
 
-    assertThatThrownBy(() -> service.activate(COURSE_A, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER))
+    assertThatThrownBy(() -> service.activate(COURSE_A, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER, ACCEPT))
         .isInstanceOf(CodedException.class);
     assertThat(routing.admits(tutorCall(COURSE_A), ModelFunction.TUTOR, CREDENTIAL, TEACHER)).isFalse();
   }

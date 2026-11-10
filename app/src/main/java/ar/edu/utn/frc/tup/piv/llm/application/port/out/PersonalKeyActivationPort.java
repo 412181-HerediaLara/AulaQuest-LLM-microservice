@@ -32,7 +32,35 @@ public interface PersonalKeyActivationPort {
    * @param course curso
    * @param use función de la key personal
    * @param deploymentId modelo de la key */
-  void put(UUID owner, UUID course, PersonalKeyUse use, UUID deploymentId);
+  default void put(UUID owner, UUID course, PersonalKeyUse use, UUID deploymentId) {
+    put(owner, course, use, deploymentId, Settings.NONE);
+  }
+
+  // Lo mismo que el put anterior, guardando términos aceptados y tope por alumno.
+  /** @param owner docente dueño de la key
+   * @param course curso
+   * @param use función de la key personal
+   * @param deploymentId modelo de la key
+   * @param settings términos aceptados y tope por alumno de la nueva */
+  void put(UUID owner, UUID course, PersonalKeyUse use, UUID deploymentId, Settings settings);
+
+  // Cambia el tope por alumno de la activación del dueño (evento CAP_CHANGED).
+  /** @param course curso
+   * @param use función de la key personal
+   * @param owner dueño de la activación
+   * @param capUsd tope en USD, o {@code null} para quitarlo
+   * @param capPeriod período del tope, o {@code null} si no hay tope
+   * @return si había una activación habilitada del dueño */
+  boolean updateStudentCap(UUID course, PersonalKeyUse use, UUID owner, BigDecimal capUsd, String capPeriod);
+
+  // Baja lógica con actor y motivo explícitos (GESTOR o ADMIN, no el dueño).
+  /** @param course curso
+   * @param use función de la key personal
+   * @param owner dueño a dar de baja; {@code null} en un uso por curso
+   * @param actor quien la desactiva
+   * @param reason motivo, guardado en {@code deactivation_reason}
+   * @return la baja, o vacío si no había una habilitada */
+  Optional<Deactivated> deactivateAs(UUID course, PersonalKeyUse use, UUID owner, UUID actor, String reason);
 
   /** @param course curso
    * @param use función de la key personal
@@ -60,6 +88,12 @@ public interface PersonalKeyActivationPort {
 
   /** @param course curso
    * @param student alumno
+   * @param since desde cuándo cuenta el gasto; {@code null}: todo el historial
+   * @return lo mismo que {@link #personalKeySpend(UUID, UUID)} en el período */
+  BigDecimal personalKeySpend(UUID course, UUID student, Instant since);
+
+  /** @param course curso
+   * @param student alumno
    * @return la última asignación del alumno, o vacío si no tiene */
   Optional<BigDecimal> studentAllocation(UUID course, UUID student);
 
@@ -79,8 +113,20 @@ public interface PersonalKeyActivationPort {
    * @param course curso
    * @param use función de la key personal
    * @param model el modelo y su key
-   * @param updatedAt cuándo se activó */
-  record Activation(UUID owner, UUID course, PersonalKeyUse use, Model model, Instant updatedAt) {
+   * @param updatedAt cuándo se activó
+   * @param settings términos aceptados y tope por alumno */
+  record Activation(UUID owner, UUID course, PersonalKeyUse use, Model model, Instant updatedAt, Settings settings) {
+    /** Activación sin términos ni tope por alumno.
+     * @param ownerParam docente que la activó
+     * @param courseParam curso
+     * @param useParam función de la key personal
+     * @param modelParam el modelo y su key
+     * @param updatedAtParam cuándo se activó */
+    public Activation(UUID ownerParam, UUID courseParam, PersonalKeyUse useParam, Model modelParam,
+        Instant updatedAtParam) {
+      this(ownerParam, courseParam, useParam, modelParam, updatedAtParam, Settings.NONE);
+    }
+
     /** @return si se puede usar y la key sigue siendo de quien la activó */
     public boolean usable() {
       return model.usable() && owner.equals(model.credentialOwner());
@@ -100,4 +146,28 @@ public interface PersonalKeyActivationPort {
       return "ENABLED".equals(deployment.state()) && !archived && "ACTIVE".equals(credentialState);
     }
   }
+
+  /** Lo que el docente fija al activar. Sin tope propio rige la regla histórica.
+   * @param studentCapUsd tope por alumno en USD, o {@code null}
+   * @param studentCapPeriod MONTH, WEEK o COURSE; {@code null} si no hay tope
+   * @param termsVersion términos que aceptó, o {@code null} antes de V229
+   * @param termsAcceptedAt cuándo los aceptó */
+  record Settings(BigDecimal studentCapUsd, String studentCapPeriod, String termsVersion, Instant termsAcceptedAt) {
+    /** Sin términos ni tope. */
+    public static final Settings NONE = new Settings(null, null, null, null);
+
+    /** @return si la activación tiene un tope propio por alumno */
+    public boolean hasStudentCap() {
+      return studentCapUsd != null && studentCapPeriod != null;
+    }
+  }
+
+  /** @param course curso
+   * @param function función dada de baja
+   * @param owner dueño de la activación
+   * @param deactivatedAt cuándo se dio de baja
+   * @param deactivatedBy quién
+   * @param reason motivo */
+  record Deactivated(UUID course, String function, UUID owner, Instant deactivatedAt, UUID deactivatedBy,
+      String reason) { }
 }

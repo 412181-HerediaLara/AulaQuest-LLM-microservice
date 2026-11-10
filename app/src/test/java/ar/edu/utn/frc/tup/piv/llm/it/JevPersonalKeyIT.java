@@ -209,7 +209,7 @@ class JevPersonalKeyIT extends AbstractIntegrationIT {
     // 3. Activacion en el curso para moderator permitida (200)
     String keysPath = "/api/llm/courses/" + courseId + "/personal-keys";
     mvc.perform(teacherCourse(put(keysPath + "/moderator")
-            .content("{\"model_deployment_id\":\"" + jevDeploymentId + "\"}"), teacherId, courseId))
+            .content("{\"model_deployment_id\":\"" + jevDeploymentId + "\",\"accept_terms_version\":\"v2\"}"), teacherId, courseId))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.function").value("moderator"))
         .andExpect(jsonPath("$.mine").value(true))
@@ -248,7 +248,7 @@ class JevPersonalKeyIT extends AbstractIntegrationIT {
 
     String keysPath = "/api/llm/courses/" + courseId + "/personal-keys";
     mvc.perform(teacherCourse(put(keysPath + "/" + use)
-            .content("{\"model_deployment_id\":\"" + jevDeploymentId + "\"}"), teacherId, courseId))
+            .content("{\"model_deployment_id\":\"" + jevDeploymentId + "\",\"accept_terms_version\":\"v2\"}"), teacherId, courseId))
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.code").value("LLM_DEPLOYMENT_KIND_MISMATCH"))
         .andExpect(jsonPath("$.detail").value("La key personal solo admite Jev en el clasificador del tutor"));
@@ -264,7 +264,7 @@ class JevPersonalKeyIT extends AbstractIntegrationIT {
 
     String keysPath = "/api/llm/courses/" + courseId + "/personal-keys";
     mvc.perform(teacherCourse(put(keysPath + "/moderator")
-            .content("{\"model_deployment_id\":\"" + jevDeploymentId + "\"}"), teacherId, courseId))
+            .content("{\"model_deployment_id\":\"" + jevDeploymentId + "\",\"accept_terms_version\":\"v2\"}"), teacherId, courseId))
         .andExpect(status().isOk());
 
     decisionsCalls.set(0);
@@ -291,7 +291,7 @@ class JevPersonalKeyIT extends AbstractIntegrationIT {
 
     String keysPath = "/api/llm/courses/" + courseId + "/personal-keys";
     mvc.perform(teacherCourse(put(keysPath + "/moderator")
-            .content("{\"model_deployment_id\":\"" + jevDeploymentId + "\"}"), teacherId, courseId))
+            .content("{\"model_deployment_id\":\"" + jevDeploymentId + "\",\"accept_terms_version\":\"v2\"}"), teacherId, courseId))
         .andExpect(status().isOk());
 
     // Simulamos fallo del proveedor (HTTP 500)

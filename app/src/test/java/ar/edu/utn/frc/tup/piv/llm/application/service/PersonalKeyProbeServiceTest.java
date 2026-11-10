@@ -35,7 +35,7 @@ class PersonalKeyProbeServiceTest {
   @Test
   void probesTheOwnersKeyAndReturnsTheActivationAsItStays() {
     var entry = new PersonalKeyActivationService.Entry(PersonalKeyUse.TUTOR, TEACHER, true, "ACTIVE", null, null,
-        Instant.EPOCH, null);
+        Instant.EPOCH, null, null);
     when(activations.probeTarget(COURSE, PersonalKeyUse.TUTOR, TEACHER))
         .thenReturn(new PersonalKeyActivationService.ProbeTarget(CREDENTIAL, "m"));
     when(activations.entryOf(COURSE, PersonalKeyUse.TUTOR, TEACHER)).thenReturn(Optional.of(entry));

@@ -25,7 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class PersonalKeyActivationRepository implements PersonalKeyActivationPort {
   /** Activación con su modelo y su key. */
   private static final String SELECT =
-      "select a.owner_user_id,a.course_cohort_id,a.function,a.updated_at,d.id deployment_id,d.provider_key,"
+      "select a.owner_user_id,a.course_cohort_id,a.function,a.updated_at,a.student_cap_usd,a.student_cap_period,"
+          + "a.terms_version,a.terms_accepted_at,d.id deployment_id,d.provider_key,"
           + "d.model_id,d.model_version,d.state::text deployment_state,d.candidate_archived_at is not null archived,"
           + "c.id credential_id,c.display_name,c.state::text credential_state,c.owner_user_id credential_owner"
           + " from llm.personal_key_course_activation a"
@@ -39,6 +40,8 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
   private static final String EVENT_REPLACED = "REPLACED";
   /** Evento o motivo de la baja lógica. */
   private static final String EVENT_DEACTIVATED = "DEACTIVATED";
+  /** Evento del cambio de tope por alumno. */
+  private static final String EVENT_CAP_CHANGED = "CAP_CHANGED";
   /** Evento o motivo de la baja lógica. */
   private static final String EVENT_AUTO_DEACTIVATED = "AUTO_DEACTIVATED";
   /** Evento o motivo de la baja lógica. */
@@ -81,7 +84,7 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
   /** {@inheritDoc} */
   @Transactional
   @Override
-  public void put(UUID owner, UUID course, PersonalKeyUse use, UUID deploymentId) {
+  public void put(UUID owner, UUID course, PersonalKeyUse use, UUID deploymentId, Settings settings) {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?,0))", rs -> { },
         "personal-key:" + use.wire() + ":" + course + (use.sharedByCourse() ? "" : ":" + owner));
     var current = jdbc.query("select owner_user_id,model_deployment_id from llm.personal_key_course_activation"
@@ -89,8 +92,11 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
         (rs, row) -> new Held(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
         use.sharedByCourse() ? new Object[] {course, use.wire()} : new Object[] {course, use.wire(), owner});
     if (current.stream().anyMatch(held -> held.owner().equals(owner) && held.deployment().equals(deploymentId))) {
-      jdbc.update("update llm.personal_key_course_activation set updated_at=now() where enabled"
-          + " and course_cohort_id=? and function=? and owner_user_id=?", course, use.wire(), owner);
+      jdbc.update("update llm.personal_key_course_activation set updated_at=now(),student_cap_usd=?,"
+          + "student_cap_period=?,terms_version=?,terms_accepted_at=? where enabled"
+          + " and course_cohort_id=? and function=? and owner_user_id=?", settings.studentCapUsd(),
+          settings.studentCapPeriod(), settings.termsVersion(), timestamp(settings.termsAcceptedAt()), course,
+          use.wire(), owner);
       return;
     }
     if (!current.isEmpty()) {
@@ -99,10 +105,43 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
           owner, REASON_REPLACED, EVENT_REPLACED);
     }
     jdbc.query("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
-        + "model_deployment_id) values(?,?,?,?) returning organization_id", rs -> {
+        + "model_deployment_id,student_cap_usd,student_cap_period,terms_version,terms_accepted_at)"
+        + " values(?,?,?,?,?,?,?,?) returning organization_id", rs -> {
           recordEvent(new Event(EVENT_ACTIVATED, rs.getObject(1, UUID.class), course, use.wire(), owner,
               deploymentId, owner, null));
-        }, owner, course, use.wire(), deploymentId);
+        }, owner, course, use.wire(), deploymentId, settings.studentCapUsd(), settings.studentCapPeriod(),
+        settings.termsVersion(), timestamp(settings.termsAcceptedAt()));
+  }
+
+  /** {@inheritDoc} */
+  @Transactional
+  @Override
+  public boolean updateStudentCap(UUID course, PersonalKeyUse use, UUID owner, BigDecimal capUsd, String capPeriod) {
+    var changed = jdbc.query("update llm.personal_key_course_activation set student_cap_usd=?,student_cap_period=?,"
+        + "updated_at=now() where enabled and course_cohort_id=? and function=? and owner_user_id=?"
+        + " returning organization_id,model_deployment_id",
+        (rs, row) -> new Held(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
+        capUsd, capPeriod, course, use.wire(), owner);
+    // En Held el primer componente es acá la organización de la activación.
+    changed.forEach(c -> recordEvent(new Event(EVENT_CAP_CHANGED, c.owner(), course, use.wire(), owner,
+        c.deployment(), owner, capUsd == null ? "STUDENT_CAP_REMOVED" : capUsd.toPlainString() + " " + capPeriod)));
+    return !changed.isEmpty();
+  }
+
+  /** {@inheritDoc} */
+  @Transactional
+  @Override
+  public Optional<Deactivated> deactivateAs(UUID course, PersonalKeyUse use, UUID owner, UUID actor, String reason) {
+    boolean byOwner = !use.sharedByCourse() && owner != null;
+    var closed = closeAll("a.course_cohort_id=? and a.function=?" + (byOwner ? " and a.owner_user_id=?" : ""),
+        byOwner ? new Object[] {course, use.wire(), owner} : new Object[] {course, use.wire()}, actor, reason,
+        EVENT_DEACTIVATED);
+    return closed.stream().findFirst().map(c -> new Deactivated(c.course(), c.function(), c.owner(),
+        c.deactivatedAt(), actor, reason));
+  }
+
+  private static Timestamp timestamp(Instant instant) {
+    return instant == null ? null : Timestamp.from(instant);
   }
 
   /** {@inheritDoc} */
@@ -134,6 +173,10 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
   // Baja lógica: la fila queda con quién, cuándo y por qué, y se escribe su evento.
   // Sin actor (la causa es quitar la key o el modelo) la da de baja su dueño.
   private int deactivate(String where, Object[] args, UUID actor, String reason, String eventType) {
+    return closeAll(where, args, actor, reason, eventType).size();
+  }
+
+  private List<Closed> closeAll(String where, Object[] args, UUID actor, String reason, String eventType) {
     var params = new ArrayList<>();
     params.add(actor);
     params.add(reason);
@@ -141,14 +184,16 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
     var closed = jdbc.query("update llm.personal_key_course_activation a set enabled=false,updated_at=now(),"
         + "deactivated_at=now(),deactivated_by=coalesce(?,a.owner_user_id),deactivation_reason=?"
         + " where a.enabled and " + where
-        + " returning a.organization_id,a.course_cohort_id,a.function,a.owner_user_id,a.model_deployment_id",
+        + " returning a.organization_id,a.course_cohort_id,a.function,a.owner_user_id,a.model_deployment_id,"
+        + "a.deactivated_at",
         (rs, row) -> new Closed(rs.getObject("organization_id", UUID.class),
             rs.getObject("course_cohort_id", UUID.class), rs.getString("function"),
-            rs.getObject("owner_user_id", UUID.class), rs.getObject("model_deployment_id", UUID.class)),
+            rs.getObject("owner_user_id", UUID.class), rs.getObject("model_deployment_id", UUID.class),
+            rs.getTimestamp("deactivated_at").toInstant()),
         params.toArray());
     closed.forEach(c -> recordEvent(new Event(eventType, c.organization(), c.course(), c.function(), c.owner(),
         c.deployment(), actor == null ? c.owner() : actor, reason)));
-    return closed.size();
+    return closed;
   }
 
   private void recordEvent(Event e) {
@@ -162,15 +207,23 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
 
   private record Held(UUID owner, UUID deployment) { }
 
-  private record Closed(UUID organization, UUID course, String function, UUID owner, UUID deployment) { }
+  private record Closed(UUID organization, UUID course, String function, UUID owner, UUID deployment,
+      Instant deactivatedAt) { }
 
   /** {@inheritDoc} */
   @Override
   public BigDecimal personalKeySpend(UUID course, UUID student) {
+    return personalKeySpend(course, student, null);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public BigDecimal personalKeySpend(UUID course, UUID student, Instant since) {
     BigDecimal spent = jdbc.queryForObject("select coalesce(sum(cost_usd),0) from llm.ai_call_log"
         + " where course_cohort_id=? and user_id=? and credential_scope='USER'"
-        + " and domain in ('tutor','agent','evaluator')",
-        BigDecimal.class, course, student);
+        + " and domain in ('tutor','agent','evaluator')" + (since == null ? "" : " and occurred_at>=?"),
+        BigDecimal.class, since == null ? new Object[] {course, student}
+            : new Object[] {course, student, Timestamp.from(since)});
     return spent == null ? BigDecimal.ZERO : spent;
   }
 
@@ -221,6 +274,9 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
     var model = new Model(deployment, rs.getBoolean("archived"), rs.getObject("credential_id", UUID.class),
         rs.getString("display_name"), rs.getString("credential_state"), rs.getObject("credential_owner", UUID.class));
     return new Activation(rs.getObject("owner_user_id", UUID.class), rs.getObject("course_cohort_id", UUID.class),
-        PersonalKeyUse.parse(rs.getString("function")), model, rs.getTimestamp("updated_at").toInstant());
+        PersonalKeyUse.parse(rs.getString("function")), model, rs.getTimestamp("updated_at").toInstant(),
+        new Settings(rs.getBigDecimal("student_cap_usd"), rs.getString("student_cap_period"),
+            rs.getString("terms_version"), rs.getTimestamp("terms_accepted_at") == null ? null
+                : rs.getTimestamp("terms_accepted_at").toInstant()));
   }
 }

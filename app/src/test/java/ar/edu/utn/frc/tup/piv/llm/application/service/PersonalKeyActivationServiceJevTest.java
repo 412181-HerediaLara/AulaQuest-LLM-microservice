@@ -34,6 +34,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.HttpStatus;
 
 class PersonalKeyActivationServiceJevTest {
+  private static final PersonalKeyActivationService.Options ACCEPT =
+      PersonalKeyActivationService.Options.accepting("v2");
 
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID TEACHER = UUID.randomUUID();
@@ -46,7 +48,7 @@ class PersonalKeyActivationServiceJevTest {
   private final CourseModelAssignmentPort models = mock(CourseModelAssignmentPort.class);
   private final ProviderAvailabilityPort providers = mock(ProviderAvailabilityPort.class);
   private final PersonalKeyActivationService service =
-      new PersonalKeyActivationService(activations, models, providers, sameOrganization(), Clock.fixed(NOW, ZoneOffset.UTC));
+      new PersonalKeyActivationService(activations, models, providers, sameOrganization(), new PersonalKeyTerms(""), Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
   void setUp() {
@@ -60,10 +62,10 @@ class PersonalKeyActivationServiceJevTest {
     when(activations.find(eq(COURSE), eq(PersonalKeyUse.MODERATOR), eq(TEACHER)))
         .thenReturn(Optional.of(activation(PersonalKeyUse.MODERATOR)));
 
-    var entry = service.activate(COURSE, PersonalKeyUse.MODERATOR, DEPLOYMENT, TEACHER);
+    var entry = service.activate(COURSE, PersonalKeyUse.MODERATOR, DEPLOYMENT, TEACHER, ACCEPT);
 
     assertThat(entry.use()).isEqualTo(PersonalKeyUse.MODERATOR);
-    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.MODERATOR, DEPLOYMENT);
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.MODERATOR), eq(DEPLOYMENT), any());
   }
 
   @Test
@@ -73,10 +75,10 @@ class PersonalKeyActivationServiceJevTest {
     when(activations.find(eq(COURSE), eq(PersonalKeyUse.MODERATOR), eq(TEACHER)))
         .thenReturn(Optional.of(activation(PersonalKeyUse.MODERATOR)));
 
-    var entry = service.activate(COURSE, PersonalKeyUse.MODERATOR, DEPLOYMENT, TEACHER);
+    var entry = service.activate(COURSE, PersonalKeyUse.MODERATOR, DEPLOYMENT, TEACHER, ACCEPT);
 
     assertThat(entry.use()).isEqualTo(PersonalKeyUse.MODERATOR);
-    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.MODERATOR, DEPLOYMENT);
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.MODERATOR), eq(DEPLOYMENT), any());
   }
 
   @ParameterizedTest
@@ -88,7 +90,7 @@ class PersonalKeyActivationServiceJevTest {
     when(models.candidates(List.of(DEPLOYMENT)))
         .thenReturn(List.of(candidate("decision", JEV_MODEL_ID)));
 
-    assertThatThrownBy(() -> service.activate(COURSE, use, DEPLOYMENT, TEACHER))
+    assertThatThrownBy(() -> service.activate(COURSE, use, DEPLOYMENT, TEACHER, ACCEPT))
         .satisfies(error -> {
           var coded = assertCoded(error, CatalogCodes.LLM_DEPLOYMENT_KIND_MISMATCH,
               HttpStatus.UNPROCESSABLE_ENTITY, Map.of("function", use.name(), "expectedKind", "chat"));
@@ -96,7 +98,7 @@ class PersonalKeyActivationServiceJevTest {
               .isEqualTo("La key personal solo admite Jev en el clasificador del tutor");
         });
 
-    verify(activations, never()).put(any(), any(), any(), any());
+    verify(activations, never()).put(any(), any(), any(), any(), any());
   }
 
   private static Candidate candidate(String kind, String modelId) {
