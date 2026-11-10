@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Locale;
 
 /** Construye solicitudes HTTP para chat OpenAI-compatible. */
-@SuppressWarnings("PMD.CommentSize")
 final class OpenAiCompatibleRequestFactory {
   /** Host de OpenRouter, que acepta preferencias de ruteo entre proveedores. */
   private static final String OPENROUTER_HOST = "openrouter.ai";
@@ -58,14 +57,8 @@ final class OpenAiCompatibleRequestFactory {
     return create(baseUrl, apiKey, invocation, format, false);
   }
 
-  /** Same request, optionally as an SSE stream with usage.
-   * @param baseUrl base URL
-   * @param apiKey bearer secret
-   * @param invocation call to translate
-   * @param format output schema, or {@code null}
-   * @param stream whether to request a stream
-   * @return the chat request
-   * @throws JsonProcessingException if the payload cannot be written */
+  // Same request, optionally as an SSE stream with usage, from the base URL,
+  // the bearer secret, the call to translate and an output schema (or null).
   HttpRequest create(String baseUrl, String apiKey, ProviderInvocation invocation, ResponseFormat format,
       boolean stream) throws JsonProcessingException {
     InferenceSettings settings = invocation.settings();

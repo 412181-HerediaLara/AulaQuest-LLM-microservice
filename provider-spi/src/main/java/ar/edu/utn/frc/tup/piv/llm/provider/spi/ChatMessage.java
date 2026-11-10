@@ -1,11 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
 import java.util.List;
+import java.util.Objects;
 
-/** One message of a conversation, with the role every provider understands natively.
+/** One message of a conversation, with the role every provider understands
+ * natively.
  * @param role who wrote it
  * @param content its parts, in order */
-@SuppressWarnings("PMD.CommentSize")
 public record ChatMessage(Role role, List<ContentBlock> content) {
   /** Who wrote a message. */
   public enum Role {
@@ -20,12 +21,11 @@ public record ChatMessage(Role role, List<ContentBlock> content) {
   }
 
   /** Makes the content immutable. */
-  @SuppressWarnings("PMD.UnusedAssignment")
   public ChatMessage {
     if (role == null) {
       throw new IllegalArgumentException("A message needs a role");
     }
-    content = content == null ? List.of() : List.copyOf(content);
+    content = List.copyOf(Objects.requireNonNullElse(content, List.of()));
   }
 
   /** @param text instructions

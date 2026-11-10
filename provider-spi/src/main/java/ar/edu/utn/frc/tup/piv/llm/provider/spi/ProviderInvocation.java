@@ -2,19 +2,16 @@ package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 
-/** A request to a provider.
- * @param modelId model to call
- * @param prompt legacy single-prompt text; when {@code messages} is present it mirrors the last user turn
- * @param settings sampling and output settings
- * @param timeout hard timeout of the call
- * @param remainingTime remaining aggregate deadline, or {@code null}
- * @param providerRetriesAllowed whether the adapter may retry transient failures
- * @param decision typed decision question, or {@code null}
- * @param messages conversation with native roles, or {@code null} to send {@code prompt} as one user message
- * @param tools tools the model may ask for; empty for none */
-@SuppressWarnings("PMD.CommentSize")
+// A request to a provider: model to call; legacy single-prompt text (with
+// messages it mirrors the last user turn); sampling and output settings;
+// hard timeout; remaining aggregate deadline (or null); whether the adapter
+// may retry transient failures; typed decision question (or null); the
+// conversation with native roles (or null to send the prompt as one user
+// message); and the tools the model may ask for (empty for none).
 public record ProviderInvocation(
     String modelId, String prompt, InferenceSettings settings, Duration timeout,
     Supplier<Duration> remainingTime, boolean providerRetriesAllowed, DecisionRequest decision,
@@ -24,20 +21,13 @@ public record ProviderInvocation(
   private static final String SEPARATOR = "\n\n";
 
   /** Normalizes the optional conversation fields. */
-  @SuppressWarnings({"PMD.UnusedAssignment", "PMD.NullAssignment"})
   public ProviderInvocation {
-    tools = tools == null ? List.of() : List.copyOf(tools);
-    messages = messages == null ? null : List.copyOf(messages);
+    tools = List.copyOf(Objects.requireNonNullElse(tools, List.of()));
+    messages = Optional.ofNullable(messages).map(List::copyOf).orElse(null);
   }
 
-  /** Construye una invocación de un solo prompt, con todos los parámetros anteriores.
-   * @param modelIdParam modelo
-   * @param promptParam prompt
-   * @param settingsParam ajustes
-   * @param timeoutParam plazo
-   * @param remainingTimeParam plazo agregado, o {@code null}
-   * @param providerRetriesAllowedParam reintentos del proveedor
-   * @param decisionParam pregunta de decisión, o {@code null} */
+  /** Construye una invocación de un solo prompt, con todos los parámetros
+   * anteriores y sin conversación. */
   public ProviderInvocation(String modelIdParam, String promptParam, InferenceSettings settingsParam,
       Duration timeoutParam, Supplier<Duration> remainingTimeParam, boolean providerRetriesAllowedParam,
       DecisionRequest decisionParam) {
@@ -91,7 +81,8 @@ public record ProviderInvocation(
         providerRetriesAllowed, decision, conversation, toolList);
   }
 
-  /** @return the system instructions of the conversation, joined; empty when there are none */
+  /** @return the system instructions of the conversation, joined; empty when there
+   *     are none */
   public String systemText() {
     if (messages == null) {
       return "";
@@ -100,7 +91,8 @@ public record ProviderInvocation(
         .map(ChatMessage::text).collect(java.util.stream.Collectors.joining(SEPARATOR));
   }
 
-  /** @return the conversation without its system messages; empty when sent as one prompt */
+  /** @return the conversation without its system messages; empty when sent as one
+   *     prompt */
   public List<ChatMessage> turns() {
     if (messages == null) {
       return List.of();

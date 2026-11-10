@@ -65,13 +65,15 @@ final class ChatReplyMapper {
     };
   }
 
-  // Gemini returns calls whole and without ids: they are numbered in order.
+  // Gemini returns calls whole and without ids: they are numbered in order
+  // under a prefix of their own reply.
   private static List<ToolCall> toolCalls(JsonNode candidate) {
     List<ToolCall> calls = new ArrayList<>();
+    String prefix = GeminiCallIds.prefix();
     for (JsonNode part : candidate.path("content").path("parts")) {
       JsonNode call = part.path("functionCall");
       if (call.isObject()) {
-        String id = call.hasNonNull("id") ? call.path("id").asText() : "call_" + calls.size();
+        String id = call.hasNonNull("id") ? call.path("id").asText() : prefix + calls.size();
         calls.add(new ToolCall(id, call.path("name").asText(null),
             call.path("args").isMissingNode() ? null : call.path("args").toString()));
       }

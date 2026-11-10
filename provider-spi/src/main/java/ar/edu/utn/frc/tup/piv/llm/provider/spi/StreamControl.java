@@ -6,9 +6,9 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Handle shared by the caller and an adapter for one stream: the caller cancels, the adapter registers how
- * to abort its HTTP call, and the deadline watchdog expires it. Thread safe. */
-@SuppressWarnings({"PMD.CommentSize", "PMD.AtLeastOneConstructor"})
+/** Handle shared by the caller and an adapter for one stream: the caller cancels,
+ * the adapter registers how to abort its HTTP call, and the deadline watchdog
+ * expires it. Thread safe. */
 public final class StreamControl {
   /** Daemon timer shared by every stream; cancelled tasks are removed. */
   private static final ScheduledThreadPoolExecutor WATCHDOG = newWatchdog();
@@ -19,6 +19,11 @@ public final class StreamControl {
   private volatile boolean expired;
   /** Aborts the in-flight HTTP call. */
   private volatile Runnable abort;
+
+  /** A stream not started yet: nothing to abort. */
+  public StreamControl() {
+    this.abort = () -> { };
+  }
 
   private static ScheduledThreadPoolExecutor newWatchdog() {
     var executor = (ScheduledThreadPoolExecutor) Executors.newScheduledThreadPool(1, task -> {
@@ -42,7 +47,8 @@ public final class StreamControl {
     abortNow();
   }
 
-  /** Registers how to abort the HTTP call; runs it at once if the stream already stopped.
+  /** Registers how to abort the HTTP call; runs it at once if the stream already
+   * stopped.
    * @param abortParam closes the connection */
   public void attach(Runnable abortParam) {
     this.abort = abortParam;
@@ -80,9 +86,6 @@ public final class StreamControl {
   }
 
   private void abortNow() {
-    Runnable current = abort;
-    if (current != null) {
-      current.run();
-    }
+    abort.run();
   }
 }

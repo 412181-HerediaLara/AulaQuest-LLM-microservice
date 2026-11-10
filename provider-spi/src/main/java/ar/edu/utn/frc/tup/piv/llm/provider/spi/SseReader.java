@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
+import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.stream.Stream;
 
 /** Splits the lines of a server-sent-event response into events. */
-@SuppressWarnings({"PMD.CommentSize", "PMD.SignatureDeclareThrowsException"})
 public final class SseReader {
   /** Prefix of the event name line. */
   private static final String EVENT_FIELD = "event:";
@@ -14,12 +16,12 @@ public final class SseReader {
 
   private SseReader() { }
 
-  /** Reads until the lines end, dispatching every event; checks the control between lines.
+  /** Reads until the lines end, dispatching every event.
    * @param lines response lines
-   * @param control cancellation and deadline state
+   * @param control cancellation and deadline state, checked between lines
    * @param handler receiver of each event
-   * @throws Exception whatever the handler throws, or the stop signal of the control */
-  public static void read(Stream<String> lines, StreamControl control, SseEventHandler handler) throws Exception {
+   * @throws IOException what the handler throws, or the stop signal */
+  public static void read(Stream<String> lines, StreamControl control, SseEventHandler handler) throws IOException {
     PendingEvent pending = new PendingEvent();
     try {
       Iterator<String> iterator = lines.iterator();
@@ -42,35 +44,27 @@ public final class SseReader {
   }
 
   /** The event being read: its name and the data lines seen so far. */
-  @SuppressWarnings("PMD.AvoidStringBufferField")
   private static final class PendingEvent {
     /** Name from the last {@code event:} line, empty when none. */
     private String event = "";
-    /** Data lines joined with a line feed. */
-    private final StringBuilder data = new StringBuilder();
-    /** Whether any data line was seen. */
-    private boolean hasData;
+    /** Data lines seen so far. */
+    private final List<String> data = new ArrayList<>();
 
     void accept(String line) {
       if (line.startsWith(EVENT_FIELD)) {
         event = line.substring(EVENT_FIELD.length()).strip();
       } else if (line.startsWith(DATA_FIELD)) {
         String value = line.substring(DATA_FIELD.length());
-        if (hasData) {
-          data.append('\n');
-        }
-        data.append(value.startsWith(" ") ? value.substring(1) : value);
-        hasData = true;
+        data.add(value.startsWith(" ") ? value.substring(1) : value);
       }
     }
 
-    void dispatch(SseEventHandler handler) throws Exception {
-      if (hasData) {
-        handler.handle(event.isEmpty() ? null : event, data.toString());
+    void dispatch(SseEventHandler handler) throws IOException {
+      if (!data.isEmpty()) {
+        handler.handle(event.isEmpty() ? null : event, String.join("\n", data));
       }
       event = "";
-      data.setLength(0);
-      hasData = false;
+      data.clear();
     }
   }
 }

@@ -5,14 +5,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Accumulates the pieces of a streamed answer (text, tool-call fragments, usage, finish reason) into a
- * {@link ProviderReply}, forwarding each piece to a {@link ProviderStreamListener} as it arrives. */
-@SuppressWarnings({"PMD.CommentSize", "PMD.AvoidStringBufferField"})
+/** Accumulates the pieces of a streamed answer (text, tool-call fragments, usage,
+ * finish reason) into a {@link ProviderReply}, forwarding each piece to a {@link
+ * ProviderStreamListener} as it arrives. */
 public final class ReplyAssembler {
   /** Receives each piece as it arrives. */
   private final ProviderStreamListener listener;
-  /** Visible text received so far. */
-  private final StringBuilder visible = new StringBuilder();
+  /** Pieces of visible text received so far. */
+  private final List<String> visible = new ArrayList<>();
   /** Tool calls in the order they started. */
   private final List<PendingCall> calls = new ArrayList<>();
   /** Tool calls by the index the provider gave them. */
@@ -40,12 +40,13 @@ public final class ReplyAssembler {
   /** @param delta next fragment of visible text; empty fragments are dropped */
   public void text(String delta) {
     if (delta != null && !delta.isEmpty()) {
-      visible.append(delta);
+      visible.add(delta);
       listener.onTextDelta(delta);
     }
   }
 
-  /** Adds a fragment of the call at {@code index}; id and name arrive with the first one.
+  /** Adds a fragment of the call at {@code index}; id and name arrive with the
+   * first one.
    * @param index position of the call in the answer
    * @param id call id, or {@code null} when this fragment does not carry it
    * @param name tool name, or {@code null}
@@ -63,7 +64,7 @@ public final class ReplyAssembler {
       call.name = name;
     }
     if (argumentsFragment != null) {
-      call.arguments.append(argumentsFragment);
+      call.arguments.add(argumentsFragment);
     }
   }
 
@@ -84,7 +85,7 @@ public final class ReplyAssembler {
     PendingCall call = new PendingCall();
     call.id = id;
     call.name = name;
-    call.arguments.append(argumentsJson == null ? "" : argumentsJson);
+    call.arguments.add(argumentsJson == null ? "" : argumentsJson);
     calls.add(call);
     emit(call);
   }
@@ -142,7 +143,7 @@ public final class ReplyAssembler {
         || finishValue == ProviderReply.FinishReason.UNKNOWN;
     ProviderReply.FinishReason reason = !built.isEmpty() && inconclusive
         ? ProviderReply.FinishReason.TOOL_USE : finishValue;
-    return new ProviderReply(visible.toString(), inputTokens == null ? 0 : inputTokens,
+    return new ProviderReply(String.join("", visible), inputTokens == null ? 0 : inputTokens,
         outputTokens == null ? 0 : outputTokens, fingerprintValue, usage, reason, built);
   }
 
@@ -154,19 +155,18 @@ public final class ReplyAssembler {
   }
 
   /** A tool call being received. */
-  @SuppressWarnings("PMD.AvoidStringBufferField")
   private static final class PendingCall {
     /** Call id. */
     private String id;
     /** Tool name. */
     private String name;
-    /** Arguments JSON received so far. */
-    private final StringBuilder arguments = new StringBuilder();
+    /** Pieces of the arguments JSON received so far. */
+    private final List<String> arguments = new ArrayList<>();
     /** Whether the listener already got this call. */
     private boolean emitted;
 
     ToolCall toCall() {
-      return new ToolCall(id, name, arguments.toString());
+      return new ToolCall(id, name, String.join("", arguments));
     }
   }
 }

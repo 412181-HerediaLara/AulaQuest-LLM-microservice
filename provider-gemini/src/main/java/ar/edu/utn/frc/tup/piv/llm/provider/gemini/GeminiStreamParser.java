@@ -8,11 +8,12 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ReplyAssembler;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.SseStreaming;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.util.Locale;
 import java.util.Set;
 
-/** Reads {@code streamGenerateContent?alt=sse} chunks: each one is a partial GenerateContentResponse. */
-@SuppressWarnings("PMD.CommentSize")
+/** Reads {@code streamGenerateContent?alt=sse} chunks: each one is a partial
+ * GenerateContentResponse. */
 final class GeminiStreamParser implements SseStreaming.EventParser {
   /** Finish reasons with which Gemini blocks the candidate. */
   private static final Set<String> BLOCKING_REASONS = Set.of("SAFETY", "RECITATION");
@@ -21,13 +22,15 @@ final class GeminiStreamParser implements SseStreaming.EventParser {
   private final ObjectMapper json;
   /** Number of calls received, to number them. */
   private int calls;
+  /** Prefix of the ids of the calls of this reply. */
+  private final String idPrefix = GeminiCallIds.prefix();
 
   GeminiStreamParser(ObjectMapper jsonParam) {
     this.json = jsonParam;
   }
 
   @Override
-  public void parse(String event, String data, ReplyAssembler out) throws Exception {
+  public void parse(String event, String data, ReplyAssembler out) throws IOException {
     JsonNode chunk = json.readTree(data);
     if (chunk.hasNonNull("error")) {
       throw new ProviderException("PROVIDER_STREAM_ERROR", "Gemini interrumpió la respuesta", null,
@@ -64,7 +67,7 @@ final class GeminiStreamParser implements SseStreaming.EventParser {
   private void read(JsonNode part, ReplyAssembler out) {
     JsonNode call = part.path("functionCall");
     if (call.isObject()) {
-      String id = call.hasNonNull("id") ? call.path("id").asText() : "call_" + calls;
+      String id = call.hasNonNull("id") ? call.path("id").asText() : idPrefix + calls;
       calls++;
       out.toolComplete(id, call.path("name").asText(null),
           call.path("args").isMissingNode() ? null : call.path("args").toString());
@@ -73,7 +76,8 @@ final class GeminiStreamParser implements SseStreaming.EventParser {
     }
   }
 
-  // Gemini bills reasoning as output but does not include it in candidatesTokenCount.
+  // Gemini bills reasoning as output but does not include it in
+  // candidatesTokenCount.
   private static void usage(JsonNode usage, ReplyAssembler out) {
     if (!usage.isObject()) {
       return;

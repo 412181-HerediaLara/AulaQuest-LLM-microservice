@@ -6,7 +6,6 @@ import java.util.function.Consumer;
 
 /** Límite de estrategia para un módulo proveedor: la app depende solo de este
  * SPI; cada adapter posee su SDK, autenticación y mapeo de request/response. */
-@SuppressWarnings("PMD.CommentSize")
 public interface AiProviderAdapter {
   /** @return metadatos estáticos del proveedor (clave, nombre, versión, capacidades) */
   ProviderDescriptor descriptor();
@@ -55,15 +54,12 @@ public interface AiProviderAdapter {
     return stream(credential, invocation, ProviderStreamListener.textOnly(onDelta), new StreamControl());
   }
 
-  /** Streams the answer. By default it calls {@link #invoke} and replays the complete reply as one text
-   * delta, its tool calls and its usage, for providers without real streaming.
+  /** Streams the answer; by default it replays {@link #invoke} as one delta.
    * @param credential credencial a usar
    * @param invocation parámetros de la invocación
    * @param listener receives text deltas, complete tool calls and the usage
-   * @param control lets the caller cancel and lets the adapter abort its HTTP call
-   * @return the complete reply
-   * @throws StreamCancelledException if the caller cancelled
-   * @throws InvocationDeadlineExceededException if the deadline passed */
+   * @param control lets the caller cancel and the adapter abort its call
+   * @return the complete reply */
   default ProviderReply stream(
       ProviderCredentialMaterial credential,
       ProviderInvocation invocation,

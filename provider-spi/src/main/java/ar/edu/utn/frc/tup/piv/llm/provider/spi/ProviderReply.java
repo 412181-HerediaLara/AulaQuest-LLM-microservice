@@ -1,24 +1,21 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
 import java.util.List;
+import java.util.Objects;
 
-/** @param text contenido devuelto, con conteos parciales o ausentes explícitos
- * @param inputTokens vista legacy, cero cuando falta
- * @param outputTokens vista legacy, cero cuando falta
- * @param providerFingerprint huella del proveedor
- * @param reportedUsage conteos originales, incluidos los nulos
- * @param finishReason por qué terminó la generación, normalizado
- * @param toolCalls tools the model asked to run; empty when it asked for none */
-@SuppressWarnings("PMD.CommentSize")
+// Contenido devuelto (con conteos parciales o ausentes explícitos), vista
+// legacy de entrada y de salida (cero cuando falta), huella del proveedor,
+// conteos originales (incluidos los nulos), motivo de fin normalizado y
+// las tools que el modelo pidió (vacío si no pidió ninguna).
 public record ProviderReply(String text, int inputTokens, int outputTokens,
     String providerFingerprint, ReportedUsage reportedUsage, FinishReason finishReason,
     List<ToolCall> toolCalls) {
   /** Uso original del SDK sin convertir ausencia en cero.
-   * @param inputTokens entrada informada
+   * @param inputTokens entrada informada, sin la parte de la caché
    * @param outputTokens salida facturable, razonamiento incluido
    * @param reasoningTokens parte de la salida que fue razonamiento
-   * @param cacheReadTokens part of the input served from the provider's prompt cache, or {@code null}
-   * @param cacheWriteTokens part of the input written to the prompt cache, or {@code null} */
+   * @param cacheReadTokens input read from the prompt cache, or null
+   * @param cacheWriteTokens input written to the prompt cache, or null */
   public record ReportedUsage(Integer inputTokens, Integer outputTokens, Integer reasoningTokens,
       Integer cacheReadTokens, Integer cacheWriteTokens) {
     /** Rechaza conteos negativos en la frontera SDK. */
@@ -64,7 +61,6 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
   }
 
   /** Mantiene coherentes la vista legacy y los conteos originales. */
-  @SuppressWarnings("PMD.UnusedAssignment")
   public ProviderReply {
     if (reportedUsage == null) {
       reportedUsage = new ReportedUsage(null, null);
@@ -72,7 +68,7 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
     if (finishReason == null) {
       finishReason = FinishReason.UNKNOWN;
     }
-    toolCalls = toolCalls == null ? List.of() : List.copyOf(toolCalls);
+    toolCalls = List.copyOf(Objects.requireNonNullElse(toolCalls, List.of()));
     int expectedInput = reportedUsage.inputTokens() == null ? 0 : reportedUsage.inputTokens();
     int expectedOutput = reportedUsage.outputTokens() == null ? 0 : reportedUsage.outputTokens();
     if (inputTokens != expectedInput || outputTokens != expectedOutput) {
@@ -80,13 +76,7 @@ public record ProviderReply(String text, int inputTokens, int outputTokens,
     }
   }
 
-  /** Constructor for replies that carry no tool calls.
-   * @param textParam respuesta
-   * @param inputParam entrada
-   * @param outputParam salida
-   * @param fingerprintParam huella
-   * @param usageParam conteos originales
-   * @param finishParam motivo de fin */
+  /** Constructor for replies that carry no tool calls. */
   public ProviderReply(String textParam, int inputParam, int outputParam, String fingerprintParam,
       ReportedUsage usageParam, FinishReason finishParam) {
     this(textParam, inputParam, outputParam, fingerprintParam, usageParam, finishParam, List.of());

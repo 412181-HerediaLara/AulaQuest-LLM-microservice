@@ -15,8 +15,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Builds the generateContent payload: system instruction, turns with user and model roles, tools. */
-@SuppressWarnings("PMD.CommentSize")
+/** Builds the generateContent payload: system instruction, turns with user and
+ * model roles, tools. */
 final class GeminiRequestFactory {
   /** Key of the name of a function. */
   private static final String NAME = "name";
@@ -24,8 +24,6 @@ final class GeminiRequestFactory {
   private static final String PARTS = "parts";
   /** Key of a text part. */
   private static final String TEXT = "text";
-  /** JSON mime type. */
-  private static final String JSON_MIME = "application/json";
   /** JSON factory. */
   private final ObjectMapper json;
 
@@ -70,7 +68,8 @@ final class GeminiRequestFactory {
     return payload;
   }
 
-  /** Sends the system text as {@code systemInstruction} and the turns with the roles Gemini knows.
+  /** Sends the system text as {@code systemInstruction} and the turns with the
+   * roles Gemini knows.
    * @param payload body being built
    * @param invocation the call
    * @throws IOException if tool arguments are not valid JSON */

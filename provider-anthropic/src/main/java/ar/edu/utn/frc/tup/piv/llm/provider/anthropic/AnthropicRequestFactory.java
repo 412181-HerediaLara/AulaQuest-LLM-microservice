@@ -13,8 +13,8 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.List;
 
-/** Builds the Messages API payload: system out of band, user and assistant turns with native roles. */
-@SuppressWarnings("PMD.CommentSize")
+/** Builds the Messages API payload: system out of band, user and assistant turns
+ * with native roles. */
 final class AnthropicRequestFactory {
   /** Role name of a user turn. */
   private static final String USER = "user";

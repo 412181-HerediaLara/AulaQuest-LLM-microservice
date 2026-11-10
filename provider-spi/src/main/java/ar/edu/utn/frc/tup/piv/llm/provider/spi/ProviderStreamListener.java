@@ -2,8 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
 import java.util.function.Consumer;
 
-/** Receives what a provider streams, already normalized. Callbacks arrive on the calling thread, in order. */
-@SuppressWarnings("PMD.CommentSize")
+/** Receives what a provider streams, already normalized. Callbacks arrive on the
+ * calling thread, in order. */
 public interface ProviderStreamListener {
   /** @param delta next fragment of visible text */
   default void onTextDelta(String delta) {

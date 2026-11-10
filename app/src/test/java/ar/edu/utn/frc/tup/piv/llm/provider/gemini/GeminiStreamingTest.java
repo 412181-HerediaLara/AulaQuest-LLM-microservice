@@ -35,7 +35,7 @@ class GeminiStreamingTest {
 
     assertThat(recorder.deltas()).containsExactly("Reading ", "it.");
     assertThat(recorder.calls()).hasSize(1);
-    assertThat(recorder.calls().get(0).id()).isEqualTo("call_0");
+    assertThat(recorder.calls().get(0).id()).startsWith("call_").endsWith("_0");
     assertThat(recorder.calls().get(0).argumentsJson()).isEqualTo("{\"path\":\"Main.java\"}");
     assertThat(reply.finishReason()).isEqualTo(ProviderReply.FinishReason.TOOL_USE);
     assertThat(reply.reportedUsage().inputTokens()).isEqualTo(120);

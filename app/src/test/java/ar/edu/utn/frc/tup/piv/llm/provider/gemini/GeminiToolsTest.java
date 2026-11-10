@@ -37,7 +37,7 @@ class GeminiToolsTest {
 
     assertThat(reply.finishReason()).isEqualTo(ProviderReply.FinishReason.TOOL_USE);
     assertThat(reply.toolCalls()).hasSize(1);
-    assertThat(reply.toolCalls().get(0).id()).isEqualTo("call_0");
+    assertThat(reply.toolCalls().get(0).id()).startsWith("call_").endsWith("_0");
     assertThat(reply.toolCalls().get(0).name()).isEqualTo("read_file");
     assertThat(reply.toolCalls().get(0).argumentsJson()).isEqualTo("{\"path\":\"Main.java\"}");
   }

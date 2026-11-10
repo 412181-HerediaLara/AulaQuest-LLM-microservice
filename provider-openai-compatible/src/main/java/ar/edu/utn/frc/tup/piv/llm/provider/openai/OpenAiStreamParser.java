@@ -7,9 +7,10 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ReplyAssembler;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.SseStreaming;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 
-/** Reads chat-completions chunks: content deltas, tool_calls deltas, the finish reason and the final usage. */
-@SuppressWarnings("PMD.CommentSize")
+/** Reads chat-completions chunks: content deltas, tool_calls deltas, the finish
+ * reason and the final usage. */
 final class OpenAiStreamParser implements SseStreaming.EventParser {
   /** Marks the end of the stream. */
   private static final String DONE = "[DONE]";
@@ -22,7 +23,7 @@ final class OpenAiStreamParser implements SseStreaming.EventParser {
   }
 
   @Override
-  public void parse(String event, String data, ReplyAssembler out) throws Exception {
+  public void parse(String event, String data, ReplyAssembler out) throws IOException {
     if (DONE.equals(data.strip())) {
       return;
     }

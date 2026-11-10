@@ -4,7 +4,6 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.EmbeddingInputType;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.HttpStreamTransport;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.JdkHttpStreamTransport;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
@@ -21,7 +20,6 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.SseStreaming;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamCancelledException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -205,19 +203,16 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   }
 
   @Override
-  @SuppressWarnings("PMD.AvoidRethrowingException")
   public ProviderReply stream(ProviderCredentialMaterial credential, ProviderInvocation invocation,
       ProviderStreamListener listener, StreamControl control) {
     validate(credential);
     try {
       Duration deadline = invocation.effectiveTimeout();
       HttpRequest request = generateRequest(credential, invocation, null, true, deadline);
-      return SseStreaming.run(streamTransport, request, deadline, control, listener,
+      return SseStreaming.run(new SseStreaming.Target(streamTransport, request, deadline), control, listener,
           new GeminiStreamParser(json));
-    } catch (StreamCancelledException | InvocationDeadlineExceededException stopped) {
-      throw stopped;
     } catch (Exception exception) {
-      throw translateFailure(exception);
+      throw SseStreaming.failure(exception, GeminiProviderAdapter::translateFailure);
     }
   }
 

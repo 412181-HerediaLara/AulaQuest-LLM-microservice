@@ -14,9 +14,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 
-/** {@link HttpStreamTransport} over the JDK client: cancelling the control cancels the exchange and closes
- * the connection, which also unblocks a reader waiting for the next line. */
-@SuppressWarnings("PMD.CommentSize")
+/** {@link HttpStreamTransport} over the JDK client: cancelling the control
+ * cancels the exchange and closes the connection, which also unblocks a reader
+ * waiting for the next line. */
 public final class JdkHttpStreamTransport implements HttpStreamTransport {
   /** First status code treated as success. */
   private static final int SUCCESS_LOWER = 200;
@@ -34,7 +34,8 @@ public final class JdkHttpStreamTransport implements HttpStreamTransport {
 
   /** @param clientParam HTTP client
    * @param errorMapperParam builds the failure for a non-2xx status and its body
-   * @param connectionMessageParam message of the failure when the provider cannot be reached */
+   * @param connectionMessageParam message of the failure when the provider cannot
+   *     be reached */
   public JdkHttpStreamTransport(HttpClient clientParam,
       BiFunction<Integer, String, RuntimeException> errorMapperParam, String connectionMessageParam) {
     this.client = clientParam;
@@ -42,24 +43,28 @@ public final class JdkHttpStreamTransport implements HttpStreamTransport {
     this.connectionMessage = connectionMessageParam;
   }
 
-  // The connection is closed by whoever closes the returned stream (onClose) or by aborting the control.
+  // The connection is closed by whoever closes the returned stream (onClose) or by
+  // aborting the control.
   @Override
-  @SuppressWarnings("PMD.CloseResource")
   public Stream<String> open(HttpRequest request, StreamControl control) {
     CompletableFuture<HttpResponse<InputStream>> future =
         client.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
     control.attach(() -> future.cancel(true));
     HttpResponse<InputStream> response = await(future, control);
-    InputStream body = response.body();
     control.attach(() -> {
       future.cancel(true);
-      close(body);
+      close(response.body());
     });
     if (response.statusCode() < SUCCESS_LOWER || response.statusCode() >= SUCCESS_UPPER) {
-      throw errorMapper.apply(response.statusCode(), errorBody(body));
+      throw errorMapper.apply(response.statusCode(), errorBody(response.body()));
     }
-    BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8));
-    return reader.lines().onClose(() -> close(body));
+    return lines(response.body());
+  }
+
+  // The lines own the body: closing them closes the connection.
+  private static Stream<String> lines(InputStream body) {
+    return new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8)).lines()
+        .onClose(() -> close(body));
   }
 
   private HttpResponse<InputStream> await(CompletableFuture<HttpResponse<InputStream>> future,
