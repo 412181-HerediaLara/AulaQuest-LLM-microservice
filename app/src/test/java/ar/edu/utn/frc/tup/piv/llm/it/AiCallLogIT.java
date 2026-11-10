@@ -60,6 +60,22 @@ class AiCallLogIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("The prompt-cache hit of a call is stored when the provider reported it")
+  void cachedTokensAreStoredWhenReported() {
+    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, USER);
+    callLog.save(new AiCallEntry(Instant.now(), new AiCallEntry.Call(ModelFunction.TUTOR, "acme", "m1"), attribution,
+        Boolean.TRUE, new AiCallEntry.Measure(675, 85, BigDecimal.ONE, 120L, "OK", 1, 600),
+        new AiCallEntry.Trace("req-2", null)));
+    callLog.save(entry(ModelFunction.TUTOR, attribution, "OK", BigDecimal.ONE));
+
+    var rows = jdbc.queryForList("select domain, cached_tokens from llm.ai_call_log order by cached_tokens nulls last");
+    assertThat(rows).hasSize(2);
+    assertThat(rows.get(0).get("domain")).isEqualTo("assistant");
+    assertThat(rows.get(0).get("cached_tokens")).isEqualTo(600);
+    assertThat(rows.get(1).get("cached_tokens")).isNull();
+  }
+
+  @Test
   @DisplayName("Escenario 1: una llamada del tutor queda con dominio, curso, alumno y costo exacto")
   void tutorCallIsStoredWithAttributionAndExactCost() {
     callLog.save(

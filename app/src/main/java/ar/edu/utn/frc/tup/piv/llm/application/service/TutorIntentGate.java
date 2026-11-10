@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Guardrail;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
 import ar.edu.utn.frc.tup.piv.llm.domain.tutor.Message;
 import java.time.Duration;
 import java.time.OffsetDateTime;
@@ -40,6 +41,16 @@ final class TutorIntentGate {
    * @param language idioma de la plataforma ("es" o "en")
    * @return el corte en el idioma indicado, si lo hay, y el plazo restante */
   Decision decide(String message, Duration timeout, String language) {
+    return decide(message, timeout, language, false);
+  }
+
+  /** @param message mensaje del alumno
+   * @param timeout plazo total para responderle
+   * @param language idioma de la plataforma ("es", "en" o "pt")
+   * @param solutionRequestsAllowed whether {@code asks_solution} no longer
+   *     cuts the turn (hint ladder or a level with code); still labelled
+   * @return el corte en el idioma indicado, si lo hay, y el plazo restante */
+  Decision decide(String message, Duration timeout, String language, boolean solutionRequestsAllowed) {
     var classification = classifier.classify(message, timeout);
     if (classifier.isEnabled()) {
       metrics.recordIntent(classification.intent());
@@ -47,7 +58,8 @@ final class TutorIntentGate {
     }
     Duration left = timeout.minusMillis(classification.latencyMs());
     Duration remaining = left.isPositive() ? left : MIN_TIMEOUT;
-    if (!classification.blocks()) {
+    boolean passesAsHintRequest = solutionRequestsAllowed && classification.intent() == TutorIntent.ASKS_SOLUTION;
+    if (!classification.blocks() || passesAsHintRequest) {
       return new Decision(null, null, remaining);
     }
     var intent = classification.intent();

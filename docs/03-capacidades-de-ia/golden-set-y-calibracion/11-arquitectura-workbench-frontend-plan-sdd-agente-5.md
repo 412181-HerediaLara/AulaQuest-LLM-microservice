@@ -577,7 +577,7 @@ heredado vs overlay (D-08/D-51/D-56), badges de estado `DRAFT/PUBLISHED/SUPERSED
 | Favoritos | `POST/DELETE /{id}/favorite`, `GET /evaluator-skills/favorites`, `POST /{skillKey}/favorites/migrate` | favorito fijado a **versión exacta** (D-06) |
 | Tags | `GET /evaluator-skill-tags?scope&courseCohortId`, `POST /evaluator-skill-tags/promote` | central vs custom (D-125) |
 | Orden y attachments | `PUT /courses/{courseId}/evaluator-skill-catalog/order`, `POST /courses/{courseId}/evaluator-skill-attachments` | el orden integra el snapshot inmutable (D-42) |
-| Uso e impacto | `GET /courses/{courseId}/evaluator-skill-usage` | activo vs histórico (D-143) |
+| Uso e impacto | `GET /courses/{courseId}/evaluator-skill-usage` | activo vs histórico (D-143); paginado opcional `limit` (def. 100, máx. 500) y `offset` |
 | Reemplazo | `POST /evaluator-skill-versions/{id}/replacements` | reemplazo explícito post-falla |
 | Estimador de tokens | `POST /evaluator-skill-context/estimate?model` | `{estimatedTokens, limitTokens, components, withinLimit, exactTokenizer}` |
 | Sanitización | server-side: `400 SKILL_CONTENT_REJECTED`, `413 SKILL_CONTENT_TOO_LARGE` | render Markdown seguro: sin imágenes, sin links externos, sin HTML, bloques de código literales (D-129..D-131) |
@@ -949,7 +949,7 @@ requerido; `SSE` = stream.
 | 3 | POST | `/evaluator-skill-tags/promote` | `PromoteSkillTagRequest` | `SkillTagResponse` |
 | 3 | PUT | `/courses/{courseId}/evaluator-skill-catalog/order` | `SkillOrderRequest` | 204 |
 | 3 | POST | `/courses/{courseId}/evaluator-skill-attachments` | `SkillAttachmentRequest` | `SkillVersionResponse[]` |
-| 3 | GET | `/courses/{courseId}/evaluator-skill-usage` | query | `SkillUsageResponse[]` |
+| 3 | GET | `/courses/{courseId}/evaluator-skill-usage` | query (`limit`, `offset` opcionales) | `SkillUsageResponse[]` |
 | 3 | POST | `/evaluator-skill-versions/{id}/replacements` | `SkillReplacementRequest` | 201 |
 | 3 | POST | `/evaluator-skill-context/estimate` | query `model` + map | `ContextBudgetEstimateResponse` |
 | 4 | GET | `/courses/{courseId}/calibrations` | — | `CalibrationPage` |

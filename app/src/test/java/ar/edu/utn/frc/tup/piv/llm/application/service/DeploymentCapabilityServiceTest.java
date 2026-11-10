@@ -38,7 +38,7 @@ class DeploymentCapabilityServiceTest {
   private static final String MODEL_ID = "qwen/qwen3.8-27b";
   private static final long CONTEXT_WINDOW = 131_072L;
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, true, true, true, true, false, true);
+      new ProviderCapabilities(true, true, true, true, true, true, false, true, false);
 
   private ProviderCredentialPort credentials;
   private ProviderSecretStorePort secrets;

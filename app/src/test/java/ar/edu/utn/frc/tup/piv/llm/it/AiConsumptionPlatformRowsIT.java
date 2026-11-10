@@ -49,6 +49,36 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  @DisplayName("Recupera consumo histórico cuando se confirma el dueño, con aislamiento de organización")
+  void historicalConsumptionIsVisibleOnlyToTheConfirmedOwner() {
+    // Las filas históricas tienen que quedar sin dueño hasta que el test lo confirme.
+    withoutAutoCourseOwnership("ai_call_log");
+    UUID recovered = UUID.randomUUID();
+    UUID foreign = UUID.randomUUID();
+    UUID student = UUID.randomUUID();
+    jdbc.update(INSERT, Timestamp.from(AT), student, recovered, BigDecimal.ONE, null);
+    jdbc.update(INSERT, Timestamp.from(AT), student, foreign, BigDecimal.ONE, null);
+    call(null, UUID.randomUUID(), null);
+    assertThat(repository.totals(new ConsumptionFilter(DAY, DAY, false)).calls()).isZero();
+
+    ownCourse(recovered);
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)",
+        foreign, UUID.randomUUID());
+
+    var result = repository.totals(new ConsumptionFilter(DAY, DAY, false));
+    assertThat(result.calls()).isEqualTo(1);
+    assertThat(result.costUsd()).isEqualByComparingTo("1");
+    assertThat(repository.userCandidates(new UserQuery(ConsumptionRole.STUDENT, recovered, false, 0, 100)))
+        .extracting(UserConsumption::userId)
+        .containsExactly(student);
+    assertThat(repository.userCandidates(new UserQuery(ConsumptionRole.STUDENT, foreign, false, 0, 100)))
+        .isEmpty();
+    assertThat(jdbc.queryForObject(
+        "select count(*) from llm.ai_call_log where occurred_at=? and organization_id is null",
+        Long.class, Timestamp.from(AT))).isEqualTo(3);
+  }
+
+  @Test
   @DisplayName("El consumo sin curso no aparece en el informe por usuario")
   void platformConsumptionNeverReachesTheUserReport() {
     UUID platformUser = UUID.randomUUID();

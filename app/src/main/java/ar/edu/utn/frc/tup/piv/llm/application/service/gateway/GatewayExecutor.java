@@ -328,6 +328,8 @@ public class GatewayExecutor {
    * @param spec especificación de la llamada a ejecutar
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
+    // A cache count left by an earlier call never reaches this call's log.
+    CachedTokensScope.clear();
     checkCourseAiGuard(spec);
     return revisions.dispatch(spec, resolved ->
         LocalProviderCall.with(resolved.provider(), () -> GatewayPhysicalScope.operation(
@@ -343,6 +345,8 @@ public class GatewayExecutor {
    * @param deadline tiempo restante de la operación, o {@code null} si no hay
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec, OperationDeadline deadline) {
+    // A cache count left by an earlier call never reaches this call's log.
+    CachedTokensScope.clear();
     checkCourseAiGuard(spec);
     return revisions.dispatch(spec, resolved ->
         LocalProviderCall.with(resolved.provider(), () -> GatewayPhysicalScope.operation(
@@ -370,6 +374,8 @@ public class GatewayExecutor {
    * @param observer receptor de hechos seguros, en el hilo llamador
    * @return resultado validado, o el error controlado compatible */
   public <T> T runTutor(Spec<T> spec, Consumer<FailureObservation> observer) {
+    // A cache count left by an earlier call never reaches this call's log.
+    CachedTokensScope.clear();
     checkCourseAiGuard(spec);
     return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
         () -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer)));
@@ -383,6 +389,8 @@ public class GatewayExecutor {
    * @return respuesta validada */
   public <T> T runTutor(Spec<T> spec, TutorOperation operation,
       Consumer<FailureObservation> observer) {
+    // A cache count left by an earlier call never reaches this call's log.
+    CachedTokensScope.clear();
     checkCourseAiGuard(spec);
     return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
         () -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer, operation)));
@@ -494,7 +502,7 @@ public class GatewayExecutor {
     if (operation != null && operation.remaining().isZero()) {
       onCallFinished(ctx);
       recordChargedTimeout(ctx, spec.model(), elapsed(ctx.started()), in, out, attempt);
-      budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out));
+      budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out), (long) in + out);
       throw new Timeout(new java.util.concurrent.TimeoutException());
     }
     try {
@@ -510,7 +518,7 @@ public class GatewayExecutor {
     GatewayPhysicalAccounting.finish(session, PhysicalEvidence.Outcome.VALID);
     onCallFinished(ctx);
     recordOutcome(ctx, spec.model(), elapsed(ctx.started()), Outcome.OK, in, out, attempt);
-    budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out));
+    budget.record(ctx.function(), usageLog.costOf(ctx.provider(), spec.model(), in, out), (long) in + out);
     return result;
   }
 
@@ -525,11 +533,12 @@ public class GatewayExecutor {
 
   /** Verifica el presupuesto diario, registrando y relanzando si se excedió.
    * @param spec especificación de la llamada
-   * @param ctx datos de la ejecución en curso */
-  final void checkBudget(Spec<?> spec, CallContext ctx) {
+   * @param ctx datos de la ejecución en curso
+   * @return permiso de presupuesto para el resto de la ejecución */
+  final GatewayBudget.Permit checkBudget(Spec<?> spec, CallContext ctx) {
     try {
-      budget.check(ctx.function());
-    } catch (RuntimeException exception) {
+      return budget.admit(ctx.function());
+    } catch (ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException exception) {
       recordOutcome(ctx, spec.model(), 0, Outcome.BUDGET_EXCEEDED, spec.inputTokens(), 0, 0);
       throw exception;
     }

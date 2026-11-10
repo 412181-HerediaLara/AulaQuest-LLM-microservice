@@ -8,16 +8,21 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 // - topK: cuántos fragmentos se toman como máximo.
 // - vectorMinScore: piso de similitud de la búsqueda vectorial; por defecto,
 //   el mismo que usa el RAG para el chat (llm.rag.min-score-threshold).
-// - lexicalMinScore: piso del score léxico normalizado (0 a 1). Como la
-//   búsqueda léxica exige todas las palabras, cualquier coincidencia sirve.
+// - lexicalMinScore: piso del score léxico normalizado (0 a 1). Queda en 0
+//   también con lexicalAnyTerm: medido en el paso 6, ningún piso entre 0,05 y
+//   0,2 saca ruido y 0,3 ya pierde material correcto.
 // - embeddingTimeout: espera máxima para vectorizar el enunciado.
+// - lexicalAnyTerm: la búsqueda léxica acepta fragmentos con cualquier término
+//   del enunciado y ordena por coincidencia, en lugar de exigirlos todos
+//   (paso 6 del plan léxico). Sin valor, encendido.
 @ConfigurationProperties(prefix = "llm.open-answer.material")
 public record OpenAnswerMaterialProperties(
     int topK,
     double vectorMinScore,
     double lexicalMinScore,
     Duration embeddingTimeout,
-    Boolean statementTermsFirst) {
+    Boolean statementTermsFirst,
+    Boolean lexicalAnyTerm) {
 
   /** Mínimo de fragmentos que tiene sentido pedir. */
   private static final int MIN_TOP_K = 1;
@@ -35,6 +40,11 @@ public record OpenAnswerMaterialProperties(
       throw new IllegalArgumentException(
           "llm.open-answer.material.embedding-timeout tiene que ser positivo");
     }
+  }
+
+  /** @return si la búsqueda léxica acepta cualquier término del enunciado */
+  public boolean anyTermLexicalSearch() {
+    return !Boolean.FALSE.equals(lexicalAnyTerm);
   }
 
   private static boolean inUnitRange(double value) {

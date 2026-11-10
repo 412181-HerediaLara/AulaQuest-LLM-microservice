@@ -62,6 +62,21 @@ class RagPortDefaultMethodsTest {
   }
 
   @Test
+  void lexicalSearchAnyTermDefaultDelegatesToTheAllTermsSearch() {
+    List<String> calls = new ArrayList<>();
+    DocumentChunk chunk = DocumentChunk.nuevo(ID, ID, "d.pdf", 1, 0, "c0");
+    LexicalSearchPort port =
+        (courseCohortId, documentIds, query, topK) -> {
+          calls.add(courseCohortId + "|" + documentIds + "|" + query + "|" + topK);
+          return List.of(chunk);
+        };
+
+    assertThat(port.searchAnyTermTopK(ID, List.of(ID), "pila cola", 3)).containsExactly(chunk);
+
+    assertThat(calls).containsExactly(ID + "|" + List.of(ID) + "|pila cola|3");
+  }
+
+  @Test
   void objectStorageNoopPersistsNothing() {
     assertThat(ObjectStoragePort.noop().put(new byte[] {1, 2}, "clave")).isEmpty();
   }

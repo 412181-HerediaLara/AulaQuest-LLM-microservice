@@ -19,7 +19,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
@@ -182,7 +184,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     var timeout = limits.timeout(payload.timeoutMs());
     int outputCap = limits.outputTokens(payload.maxOutputTokens());
     var request = new ModelInvocationRequest(ModelFunction.PRACTICAL_GRADER, join(payload, "system"),
-        join(payload, "user"), timeout, deployment.modelId(), false);
+        join(payload, "user"), timeout, deployment.modelId(), false)
+        .withConversation(new AssistantConversation(chat(payload), List.of()));
     var invocation = new ResolvedModelInvocation(request, deployment, null, null, outputCap,
         payload.outputSchema());
     int estimatedIn = inputTokens(payload.messages());
@@ -281,6 +284,16 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
 
   private static int inputTokens(List<InferenceOperation.Message> messages) {
     return messages.stream().mapToInt(m -> GatewayUsageLog.estimateTokens(m.content())).sum();
+  }
+
+  // The messages keep their roles and order: system out of band, then the turns as
+  // the caller wrote them.
+  private static List<ChatMessage> chat(InferenceOperation.Payload payload) {
+    return payload.messages().stream().map(message -> switch (message.role()) {
+      case "system" -> ChatMessage.system(message.content());
+      case "assistant" -> ChatMessage.assistant(message.content());
+      default -> ChatMessage.user(message.content());
+    }).toList();
   }
 
   private static String join(InferenceOperation.Payload payload, String role) {

@@ -61,7 +61,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
   private static final Pattern PROFILE_HASH_PATTERN =
       Pattern.compile("\\\"profileHash\\\":\\\"([0-9a-f]{64})\\\"");
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, true, true, true, true, false, true);
+      new ProviderCapabilities(true, true, true, true, true, true, false, true, false);
 
   @Autowired ModelInvocationService models;
   @Autowired ProviderCredentialRepository credentials;

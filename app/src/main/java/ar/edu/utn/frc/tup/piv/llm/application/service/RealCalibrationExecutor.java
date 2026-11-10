@@ -145,8 +145,12 @@ public class RealCalibrationExecutor {
     CalibrationRunExecution execution = null;
     UUID reservationId = null;
     boolean executionCompleted = false;
+    var measuredUsage = new CalibrationUsage();
     try {
       execution = runs.loadExecution(runId);
+      if (execution.content().cases().isEmpty()) {
+        throw new IllegalStateException("El Golden Set publicado no contiene casos");
+      }
       if (execution.courseId() != null && guard != null) {
         CalibrationPermission permission = guard.calibrationPermission(execution.courseId());
         if (permission != CalibrationPermission.ALLOWED) {
@@ -168,6 +172,9 @@ public class RealCalibrationExecutor {
               execution.inference().seed() == null ? 0L : execution.inference().seed());
 
       boolean paidByTeacher = bindTeacherFunding(runId, execution, credential);
+      // PAR-14 es una precondición para poder juzgar la corrida. Resolverlo
+      // antes de reservar o invocar evita gastar en una corrida sin veredicto.
+      var thresholds = thresholdsOf(execution);
       // La paga el docente con su key: no consume la cuota de la organización.
       if (quota != null && !paidByTeacher) {
         CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), execution.content().cases().size());
@@ -177,7 +184,7 @@ public class RealCalibrationExecutor {
         reservationId = attempt.reservationId();
       }
 
-      CalibrationResult result = executeRubric(runId, execution, credential, settings);
+      boolean passed = executeRubric(runId, execution, credential, settings, thresholds, measuredUsage);
       executionCompleted = true;
       // El gasto ya ocurrió: se liquida antes de promover, así una promoción
       // que falla no deja la reserva tomada ni el consumo sin registrar. Una
@@ -185,19 +192,17 @@ public class RealCalibrationExecutor {
       RuntimeException billingFailure = null;
       if (reservationId != null) {
         try {
-          quota.consume(
-              reservationId,
-              new GatewayBudgetPort.Usage(result.calls(), result.tokens(), result.costUsd()));
+          quota.consume(reservationId, measuredUsage.total());
         } catch (RuntimeException failure) {
           billingFailure = failure;
         }
       }
-      settlePlatformOutcome(execution, result.passed());
+      settlePlatformOutcome(execution, passed);
       if (billingFailure != null) {
         throw billingFailure;
       }
     } catch (Exception failure) {
-      handleFailure(runId, execution, reservationId, executionCompleted, failure);
+      handleFailure(runId, execution, reservationId, executionCompleted, measuredUsage, failure);
     } finally {
       teacherRun.remove();
     }
@@ -242,7 +247,7 @@ public class RealCalibrationExecutor {
   }
 
   private void handleFailure(UUID runId, CalibrationRunExecution execution,
-      UUID reservationId, boolean executionCompleted, Exception failure) {
+      UUID reservationId, boolean executionCompleted, CalibrationUsage measuredUsage, Exception failure) {
     if (executionCompleted) {
       // La corrida ya quedó cerrada; lo que falla después es la liquidación de
       // la cuota o la promoción. No hay reintento, así que se registra la
@@ -251,7 +256,7 @@ public class RealCalibrationExecutor {
       return;
     }
     if (reservationId != null) {
-      quota.release(runId, reservationId);
+      settleFailedRunQuota(runId, reservationId, measuredUsage);
     }
     CalibrationFailureReport.record(runId, failure);
     var diagnostic = CalibrationFailureReport.diagnose(failure, modelIdOf(execution));
@@ -267,42 +272,54 @@ public class RealCalibrationExecutor {
     }
   }
 
-  private CalibrationResult executeRubric(
+  private void settleFailedRunQuota(UUID runId, UUID reservationId, CalibrationUsage measuredUsage) {
+    var total = measuredUsage.total();
+    if (total.calls() == 0) {
+      quota.release(runId, reservationId);
+      return;
+    }
+    try {
+      quota.consume(reservationId, total);
+    } catch (RuntimeException settlementFailure) {
+      LOG.error("No se pudo conciliar el uso parcial de la calibración {} [tipo={}]",
+          runId, settlementFailure.getClass().getSimpleName());
+    }
+  }
+
+  private boolean executeRubric(
       UUID runId,
       CalibrationRunExecution execution,
       CalibrationCredential credential,
-      CalibrationInferencePolicy.EffectiveSettings settings)
+      CalibrationInferencePolicy.EffectiveSettings settings,
+      CalibrationMetrics.Thresholds thresholds,
+      CalibrationUsage measuredUsage)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     if (execution.content().rubricKind() == null
         || "DEFAULT_INSTITUTIONAL".equalsIgnoreCase(execution.content().rubricKind())) {
-      return executeStandardRubric(runId, execution, credential, settings);
+      return executeStandardRubric(runId, execution, credential, settings, thresholds, measuredUsage);
     }
-    return executeModularRubric(runId, execution, credential, settings);
+    return executeModularRubric(runId, execution, credential, settings, thresholds, measuredUsage);
   }
 
-  /** Ejecuta y registra la evaluación de una rúbrica estándar.
-   * @param runId corrida en curso
-   * @param execution datos de ejecución
-   * @param credential credencial activa
-   * @param settings configuración de inferencia
-   * @return si la corrida supera los umbrales */
-  private CalibrationResult executeStandardRubric(
+  // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
+  private boolean executeStandardRubric(
       UUID runId,
       CalibrationRunExecution execution,
       CalibrationCredential credential,
-      CalibrationInferencePolicy.EffectiveSettings settings)
+      CalibrationInferencePolicy.EffectiveSettings settings,
+      CalibrationMetrics.Thresholds thresholds,
+      CalibrationUsage measuredUsage)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     int total = execution.content().cases().size();
     int completed = 0;
     String fingerprint = null;
-    long tokens = 0;
     List<CalibrationMetrics.CaseScores> all = new ArrayList<>();
     String profileHash = profileHash(execution);
     for (var item : execution.content().cases()) {
       var reply = invokeCase(execution, credential,
           prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt()),
           settings);
-      tokens += (long) reply.inputTokens() + reply.outputTokens();
+      measuredUsage.record(reply);
       Map<Dimension, Integer> model;
       try {
         model = reply.parsed(() -> parseScores(reply.text(), profileHash));
@@ -318,7 +335,6 @@ public class RealCalibrationExecutor {
       all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
-    var thresholds = thresholdsOf(execution);
     var metrics = CalibrationMetrics.assess(all, execution.scoring().weights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
     publisher.completeAndPublish(runId, execution.courseId(), metrics,
@@ -331,8 +347,7 @@ public class RealCalibrationExecutor {
         all.stream().map(item -> named(item.humanScores())).toList(),
         all.stream().map(item -> named(item.modelScores())).toList());
     runs.refreshStability(runId);
-    return new CalibrationResult(
-        metrics.passed(), total, tokens, CalibrationQuotaReservation.costOf(total));
+    return metrics.passed();
   }
 
   private CalibrationProviderReply invokeCase(
@@ -351,22 +366,18 @@ public class RealCalibrationExecutor {
     return paidByTeacher == null ? call.get() : TeacherKeyCalibrationScope.with(paidByTeacher, call);
   }
 
-  /** Ejecuta y registra la evaluación de una rúbrica modular.
-   * @param runId corrida en curso
-   * @param execution datos de ejecución
-   * @param credential credencial activa
-   * @param settings configuración de inferencia
-   * @return si la corrida supera los umbrales */
-  private CalibrationResult executeModularRubric(
+  // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
+  private boolean executeModularRubric(
       UUID runId,
       CalibrationRunExecution execution,
       CalibrationCredential credential,
-      CalibrationInferencePolicy.EffectiveSettings settings)
+      CalibrationInferencePolicy.EffectiveSettings settings,
+      CalibrationMetrics.Thresholds thresholds,
+      CalibrationUsage measuredUsage)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     int total = execution.content().cases().size();
     int completed = 0;
     String fingerprint = null;
-    long tokens = 0;
     CalibrationRunExecution.EffectiveProfile compiledProfile =
         runs.loadEffectiveProfile(runId).orElse(null);
     String effectiveProfile = compiledProfile == null ? null : compiledProfile.canonicalContent();
@@ -382,7 +393,7 @@ public class RealCalibrationExecutor {
           promptModular(execution.content().rubric(), item, activeSkills, execution.content().userPrompt(),
               effectiveProfile);
       var reply = invokeCase(execution, credential, prompt, settings);
-      tokens += (long) reply.inputTokens() + reply.outputTokens();
+      measuredUsage.record(reply);
       Map<String, Integer> dynamicScores;
       try {
         dynamicScores = reply.parsed(() -> parseScoresModular(reply.text(), execution.content().dimensionKeys(), profileHash));
@@ -399,7 +410,6 @@ public class RealCalibrationExecutor {
       allModel.add(dynamicScores);
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
-    var thresholds = thresholdsOf(execution);
     var metrics = CalibrationMetrics.assessDynamic(
         allHuman, allModel, execution.scoring().dynamicWeights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
@@ -416,8 +426,7 @@ public class RealCalibrationExecutor {
     recordVerdict(runId, execution.run().deployment().modelId(), metrics,
         thresholds, allHuman, allModel);
     runs.refreshStability(runId);
-    return new CalibrationResult(
-        metrics.passed() && !outdated, total, tokens, CalibrationQuotaReservation.costOf(total));
+    return metrics.passed() && !outdated;
   }
 
   /** Indica si el curso cambió sus skills mientras corría la calibración.
@@ -549,12 +558,21 @@ public class RealCalibrationExecutor {
         : prompts.parseScoresModularWithServerHash(value, dimensionKeys, profileHash);
   }
 
-  /** Resultado de corrida para conciliar uso reportado por el proveedor.
-   * @param passed si la corrida supera los umbrales
-   * @param calls llamadas realizadas al proveedor
-   * @param tokens tokens informados por el proveedor
-   * @param costUsd costo reservado estimado por llamada; no se informa costo real
-   *     porque el gateway no lo expone */
-  private record CalibrationResult(boolean passed, int calls, long tokens, double costUsd) { }
+  /** Respuestas recibidas, incluidas las que luego fallan al validar el formato. */
+  private static final class CalibrationUsage {
+    /** Cantidad de respuestas recibidas del proveedor. */
+    private int calls;
+    /** Tokens reportados en las respuestas. */
+    private long tokens;
+
+    private void record(CalibrationProviderReply reply) {
+      calls++;
+      tokens += (long) reply.inputTokens() + reply.outputTokens();
+    }
+
+    private GatewayBudgetPort.Usage total() {
+      return new GatewayBudgetPort.Usage(calls, tokens, CalibrationQuotaReservation.costOf(calls));
+    }
+  }
 
 }

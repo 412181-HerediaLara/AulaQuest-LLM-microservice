@@ -365,7 +365,7 @@ class AdminProviderOrganizationIsolationIT extends AbstractIntegrationIT {
       }));
       assertThat(held.await(10, TimeUnit.SECONDS)).isTrue();
       Future<?> own = pool.submit(() -> credentials.createCandidate(ownKey, new ModelDescriptor("fake-own",
-          "fake-own", null, new ProviderCapabilities(true, true, true, false, false, false, false, false),
+          "fake-own", null, new ProviderCapabilities(true, true, true, false, false, false, false, false, false),
           Map.of()), CANDIDATE_SLOT));
 
       Thread.sleep(300);

@@ -18,6 +18,7 @@ import java.util.UUID;
 // - rubricRef: rúbrica predefinida de la que salió, opcional.
 // - criteria: criterios con nombre, descripción y peso, opcionales (4.36.0).
 // - aiCorrection: false para corregir solo sin IA, opcional (4.48.0).
+// - teacherContext: aclaración del docente, solo con IA, opcional (4.71.0).
 public record OpenAnswerCorrectionRequest(
     @JsonProperty("question_statement") String questionStatement,
     @JsonProperty("student_answer") String studentAnswer,
@@ -27,7 +28,8 @@ public record OpenAnswerCorrectionRequest(
     @JsonProperty("grading_instructions") String gradingInstructions,
     @JsonProperty("rubric_ref") RubricRef rubricRef,
     @JsonProperty("criteria") List<Criterion> criteria,
-    @JsonProperty("ai_correction") Boolean aiCorrection) {
+    @JsonProperty("ai_correction") Boolean aiCorrection,
+    @JsonProperty("teacher_context") String teacherContext) {
 
   /** Arma el pedido para el caso de uso.
    * @param courseCohortId cohorte de la ruta
@@ -43,7 +45,8 @@ public record OpenAnswerCorrectionRequest(
         gradingInstructions,
         rubricRef == null ? null : rubricRef.toCommand(),
         criteria == null ? null : criteria.stream().map(Criterion::toDomain).toList(),
-        aiCorrection);
+        aiCorrection,
+        teacherContext);
   }
 
   // Criterio de la rúbrica (registro 2026-10-31); lo valida el caso de uso.

@@ -98,6 +98,8 @@ class RagRetrievalServiceTest {
     assertThat(result.modality()).isEqualTo(RagModality.SIN_IA);
     assertThat(result.chunks()).containsExactly(hit);
     verify(lexicalSearch).searchTopK(cohort, docs, "pregunta", 5);
+    // Paso 6 del léxico: la búsqueda con cualquier término es solo del corrector.
+    verify(lexicalSearch, never()).searchAnyTermTopK(any(), anyList(), anyString(), anyInt());
     verify(vectorStore, never()).searchTopK(any(), anyList(), any(), anyInt());
   }
 

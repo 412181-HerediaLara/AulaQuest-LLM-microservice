@@ -141,7 +141,7 @@ public class AiCorrectionRefiner {
   // Rúbrica de un solo texto (registro 2026-10-23). Con la bolsa agotada solo
   // sirve la key personal; sin ella, null es UNAVAILABLE.
   private RubricEvaluation evaluate(AiQuestion question, boolean exhausted, OperationDeadline deadline) {
-    OpenAnswerJudgePort model = judge.getObject();
+    OpenAnswerJudgePort model = judgeFor(question);
     return exhausted
         ? model.evaluateWithPersonalKey(question.statement(), question.gradingInstructions(),
             question.references(), question.studentAnswer(), deadline).orElse(null)
@@ -152,13 +152,19 @@ public class AiCorrectionRefiner {
   // Rúbrica con criterios (registro 2026-10-31), con la misma regla de la bolsa.
   private RubricEvaluation evaluateCriteria(AiQuestion question, boolean exhausted,
       OperationDeadline deadline) {
-    OpenAnswerJudgePort model = judge.getObject();
+    OpenAnswerJudgePort model = judgeFor(question);
     var rubric = new OpenAnswerJudgePort.CriteriaRubric(question.gradingInstructions(), question.criteria());
     return exhausted
         ? model.evaluateCriteriaWithPersonalKey(question.statement(), rubric, question.references(),
             question.studentAnswer(), deadline).orElse(null)
         : model.evaluateCriteria(question.statement(), rubric, question.references(),
             question.studentAnswer(), deadline);
+  }
+
+  // Sin aclaración del docente, el mismo juez de siempre: el prompt no cambia.
+  private OpenAnswerJudgePort judgeFor(AiQuestion question) {
+    OpenAnswerJudgePort model = judge.getObject();
+    return question.teacherContext() == null ? model : model.withTeacherContext(question.teacherContext());
   }
 
   // El docente confirma siempre (D3); la cobertura sin IA queda para él.
@@ -177,6 +183,7 @@ public class AiCorrectionRefiner {
   // - studentAnswer: respuesta del alumno; suspectAnswer: si parece traer
   //   instrucciones a un modelo.
   // - criteria: criterios con peso, o null si la rúbrica es un solo texto.
+  // - teacherContext: aclaración del docente, o null; es dato, como la rúbrica.
   public record AiQuestion(
       UUID courseCohortId,
       String statement,
@@ -184,7 +191,8 @@ public class AiCorrectionRefiner {
       List<String> references,
       String studentAnswer,
       boolean suspectAnswer,
-      GradingCriteria criteria) {
+      GradingCriteria criteria,
+      String teacherContext) {
 
     /** Copia el material. */
     public AiQuestion {
