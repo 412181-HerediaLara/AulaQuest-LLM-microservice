@@ -10,148 +10,125 @@ import java.time.format.DateTimeParseException;
 import java.util.Set;
 import java.util.TreeSet;
 
-/** What the evaluator needs to know about how the student used the assistant: the highest level seen, the code
- * blocks handed over, the tools asked for, the edits the student kept and the time between first and last turn.
- * Turns without these fields (tutor turns of older attempts) count as plain socratic turns. */
-@SuppressWarnings({"PMD.AvoidFieldNameMatchingMethodName", "PMD.CognitiveComplexity", "PMD.CommentSize"})
-public final class AssistedTranscriptProfile {
-  /** Field with the assistance level of a turn. */
-  private static final String ASSISTANCE = "assistance";
-  /** Field with the code fragments returned in a turn. */
-  private static final String FRAGMENTS = "code_fragments";
-  /** Field with the tool calls of a turn. */
-  private static final String TOOL_CALLS = "tool_calls";
-  /** Field of a tool call that tells whether the student kept the edit. */
-  private static final String KEPT = "kept";
+// How the student used the assistant, read from the optional fields Tema 05
+// puts on each ATTEMPT_CLOSED turn: `profile` (ask, agent or tutor),
+// `returned_blocks` and `actions` (tool_name and the classification Tema 05
+// computes on its server from the evidence). Components: highest level seen,
+// evaluable turns, code blocks handed over, tool calls, edits the student
+// kept, distinct tool names (sorted) and time between first and last turn.
+// Turns without these fields (tutor turns, older attempts) count as socratic.
+public record AssistedTranscriptProfile(Assistance highestLevel, int turns, int codeBlocksReturned,
+    int toolCalls, int keptEdits, Set<String> toolNames, Duration span) {
   /** Key of the evaluator context that carries the profile. */
   public static final String CONTEXT_KEY = "assisted_usage";
-  /** Field with the instant of a turn. */
-  private static final String AT = "at";
+  /** Field with the assistant profile of a turn. */
+  private static final String PROFILE = "profile";
+  /** Field with the code blocks returned in a turn. */
+  private static final String BLOCKS = "returned_blocks";
+  /** Field with the actions of an agent turn. */
+  private static final String ACTIONS = "actions";
+  /** Profile of the agent turns. */
+  private static final String AGENT = "agent";
+  /** Profile of the ask (ASSISTED) turns. */
+  private static final String ASK = "ask";
+  /** Classifications of an edit the student kept, as Tema 05 names them. */
+  private static final Set<String> KEPT = Set.of("AGENT_APPLIED", "AGENT_APPLIED_THEN_EDITED");
 
-  /** highest. */
-  private final Assistance highest;
-  /** turns. */
-  private final int turns;
-  /** code blocks. */
-  private final int codeBlocks;
-  /** tool calls. */
-  private final int toolCalls;
-  /** kept edits. */
-  private final int keptEdits;
-  /** tool names. */
-  private final Set<String> toolNames;
-  /** span. */
-  private final Duration span;
-
-  private AssistedTranscriptProfile(Assistance highestParam, int turnsParam, int codeBlocksParam, int toolCallsParam,
-      int keptEditsParam, Set<String> toolNamesParam, Duration spanParam) {
-    this.highest = highestParam;
-    this.turns = turnsParam;
-    this.codeBlocks = codeBlocksParam;
-    this.toolCalls = toolCallsParam;
-    this.keptEdits = keptEditsParam;
-    this.toolNames = toolNamesParam;
-    this.span = spanParam;
+  /** Keeps the tool names immutable. */
+  public AssistedTranscriptProfile {
+    toolNames = Set.copyOf(toolNames);
   }
 
-  /** @param usable turns that can be evaluated, as selected by {@link EvaluableTranscript}
-   * @return the profile; an empty transcript gives the socratic level and zeros */
+  /** @param usable turns that can be evaluated, from {@link EvaluableTranscript}
+   * @return the profile; an empty transcript gives the socratic level */
   public static AssistedTranscriptProfile of(JsonNode usable) {
-    Assistance highest = Assistance.SOCRATIC_TUTOR;
-    int turns = 0;
-    int blocks = 0;
-    int calls = 0;
-    int kept = 0;
-    Set<String> names = new TreeSet<>();
-    Instant first = null;
-    Instant last = null;
+    var tally = new Tally();
     if (usable != null && usable.isArray()) {
-      for (JsonNode turn : usable) {
-        turns++;
-        highest = higher(highest, Assistance.parse(turn.path(ASSISTANCE).asText(null)).orElse(null));
-        blocks += turn.path(FRAGMENTS).size();
-        for (JsonNode call : turn.path(TOOL_CALLS)) {
-          calls++;
-          names.add(call.path("name").asText(""));
-          kept += call.path(KEPT).asBoolean(false) ? 1 : 0;
-        }
-        Instant at = instant(turn.path(AT).asText(null));
-        first = at != null && (first == null || at.isBefore(first)) ? at : first;
-        last = at != null && (last == null || at.isAfter(last)) ? at : last;
-      }
+      usable.forEach(tally::add);
     }
-    Duration span = first == null ? Duration.ZERO : Duration.between(first, last);
-    return new AssistedTranscriptProfile(highest, turns, blocks, calls, kept, names, span);
+    return tally.profile();
   }
 
-  private static Assistance higher(Assistance current, Assistance candidate) {
-    return candidate != null && candidate.ordinal() > current.ordinal() ? candidate : current;
-  }
-
-  private static Instant instant(String text) {
-    try {
-      return text == null ? null : Instant.parse(text);
-    } catch (DateTimeParseException invalid) {
-      return null;
+  /** @param profile assistant profile of a turn, may be {@code null}
+   * @return its level; anything else is the socratic tutor */
+  static Assistance level(String profile) {
+    if (AGENT.equals(profile)) {
+      return Assistance.AGENT;
     }
+    return ASK.equals(profile) ? Assistance.ASSISTED : Assistance.SOCRATIC_TUTOR;
   }
 
-  /** @return highest assistance level seen in the transcript */
-  public Assistance highestLevel() {
-    return highest;
-  }
-
-  /** @return evaluable turns */
-  public int turns() {
-    return turns;
-  }
-
-  /** @return code blocks the assistant handed to the student */
-  public int codeBlocksReturned() {
-    return codeBlocks;
-  }
-
-  /** @return tool calls the assistant asked for */
-  public int toolCalls() {
-    return toolCalls;
-  }
-
-  /** @return edits proposed by a tool that the student kept */
-  public int keptEdits() {
-    return keptEdits;
-  }
-
-  /** @return distinct tool names, sorted */
-  public Set<String> toolNames() {
-    return Set.copyOf(toolNames);
-  }
-
-  /** @return time between the first and the last timed turn */
-  public Duration span() {
-    return span;
-  }
-
-  /** @return the profile as evaluator context (snake_case keys), or an empty object when the student never
-   *     used more than the socratic tutor, so tutor-only prompts stay as they were */
+  /** @return the profile as evaluator context (snake_case keys), or an empty
+   *     object when only the socratic tutor was used */
   public ObjectNode asContext() {
     ObjectNode context = JsonNodeFactory.instance.objectNode();
     if (!usedCodeAssistance()) {
       return context;
     }
     ObjectNode usage = context.putObject(CONTEXT_KEY);
-    usage.put("highest_level", highest.name());
+    usage.put("highest_level", highestLevel.name());
     usage.put("turns", turns);
-    usage.put("code_blocks_returned", codeBlocks);
+    usage.put("code_blocks_returned", codeBlocksReturned);
     usage.put("tool_calls", toolCalls);
     usage.put("kept_edits", keptEdits);
     usage.put("span_seconds", span.toSeconds());
     var names = usage.putArray("tool_names");
-    toolNames.forEach(names::add);
+    new TreeSet<>(toolNames).forEach(names::add);
     return context;
   }
 
-  /** @return whether the student used the assistant beyond the socratic tutor */
+  /** @return whether the student used more than the socratic tutor */
   public boolean usedCodeAssistance() {
-    return highest != Assistance.SOCRATIC_TUTOR;
+    return highestLevel != Assistance.SOCRATIC_TUTOR;
+  }
+
+  /** Counts turn by turn. */
+  private static final class Tally {
+    /** Highest level so far. */
+    private Assistance highest = Assistance.SOCRATIC_TUTOR;
+    /** Turns so far. */
+    private int turns;
+    /** Code blocks so far. */
+    private int blocks;
+    /** Tool calls so far. */
+    private int calls;
+    /** Kept edits so far. */
+    private int kept;
+    /** Tool names so far. */
+    private final Set<String> names = new TreeSet<>();
+    /** Earliest instant. */
+    private Instant first;
+    /** Latest instant. */
+    private Instant last;
+
+    void add(JsonNode turn) {
+      turns++;
+      Assistance level = level(turn.path(PROFILE).asText(null));
+      highest = level.ordinal() > highest.ordinal() ? level : highest;
+      blocks += turn.path(BLOCKS).size();
+      for (JsonNode action : turn.path(ACTIONS)) {
+        calls++;
+        names.add(action.path("tool_name").asText(""));
+        kept += KEPT.contains(action.path("classification").asText("")) ? 1 : 0;
+      }
+      Instant at = instant(turn.path("at").asText(null));
+      if (at != null) {
+        first = first == null || at.isBefore(first) ? at : first;
+        last = last == null || at.isAfter(last) ? at : last;
+      }
+    }
+
+    AssistedTranscriptProfile profile() {
+      Duration span = first == null ? Duration.ZERO : Duration.between(first, last);
+      return new AssistedTranscriptProfile(highest, turns, blocks, calls, kept, names, span);
+    }
+
+    private static Instant instant(String text) {
+      try {
+        return text == null ? null : Instant.parse(text);
+      } catch (DateTimeParseException invalid) {
+        return null;
+      }
+    }
   }
 }

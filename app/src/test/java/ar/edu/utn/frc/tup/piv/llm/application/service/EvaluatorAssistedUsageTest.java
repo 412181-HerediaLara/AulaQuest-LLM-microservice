@@ -8,15 +8,17 @@ import org.junit.jupiter.api.Test;
 /** The evaluator sees how the assistant was used, and tutor-only prompts do not change. */
 class EvaluatorAssistedUsageTest {
   private static final ObjectMapper JSON = new ObjectMapper();
-  private static final String ASSISTED = "[{\"assistance\":\"ASSISTED\",\"code_fragments\":[{},{}],"
-      + "\"at\":\"2026-11-09T10:00:00Z\"},{\"assistance\":\"AGENT\",\"tool_calls\":[{\"name\":\"apply_patch\","
-      + "\"kept\":true}],\"at\":\"2026-11-09T10:05:00Z\"}]";
+  // The shape Tema 05 sends on ATTEMPT_CLOSED (TutorEvaluationSnapshot.Turn).
+  private static final String ASSISTED = "[{\"profile\":\"ask\",\"returned_blocks\":[{},{}],"
+      + "\"at\":\"2026-11-09T10:00:00Z\"},{\"profile\":\"agent\",\"actions\":[{\"tool_name\":\"apply_patch\","
+      + "\"classification\":\"AGENT_APPLIED\"}],\"at\":\"2026-11-09T10:05:00Z\"}]";
 
   @Test
   void anAssistedTranscriptAddsTheUsageAndTheNoticeToTheUserPrompt() throws Exception {
     var admission = new AttemptEvidenceGate.Admission(JSON.readTree(ASSISTED), null);
 
-    String prompt = EvaluatorPrompt.userPrompt(admission.profile().asContext(), JSON.readTree("[]"));
+    String prompt = EvaluatorPrompt.userPrompt(AssistedTranscriptProfile.of(admission.usable()).asContext(),
+        JSON.readTree("[]"));
 
     assertThat(prompt).contains("\"assisted_usage\"").contains("\"highest_level\":\"AGENT\"")
         .contains("\"code_blocks_returned\":2").contains("\"tool_calls\":1").contains("\"kept_edits\":1")
@@ -28,7 +30,8 @@ class EvaluatorAssistedUsageTest {
     var tutorOnly = JSON.readTree("[{\"question\":\"hola\",\"answer\":\"pensá\"}]");
     var admission = new AttemptEvidenceGate.Admission(tutorOnly, null);
 
-    String prompt = EvaluatorPrompt.userPrompt(admission.profile().asContext(), tutorOnly);
+    String prompt = EvaluatorPrompt.userPrompt(AssistedTranscriptProfile.of(admission.usable()).asContext(),
+        tutorOnly);
 
     assertThat(prompt).isEqualTo(EvaluatorPrompt.userPrompt(JSON.createObjectNode(), tutorOnly));
     assertThat(prompt).doesNotContain("assisted_usage").doesNotContain("USO DEL ASISTENTE");

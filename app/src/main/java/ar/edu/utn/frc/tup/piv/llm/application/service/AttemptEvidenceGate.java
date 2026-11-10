@@ -13,7 +13,6 @@ import org.slf4j.LoggerFactory;
  * resuelto una sola vez, con nota o sin ella: un aviso repetido no publica
  * nada de nuevo. Sin evidencia (chat vacío o solo preguntas sin ayuda) lo
  * cierra con `SCORE_NOT_EVALUATED`, sin llamar al modelo. */
-@SuppressWarnings("PMD.CommentSize")
 final class AttemptEvidenceGate {
   /** Logger de los cierres sin nota. */
   private static final Logger LOG = LoggerFactory.getLogger(AttemptEvidenceGate.class);
@@ -35,12 +34,6 @@ final class AttemptEvidenceGate {
    * @param usable turnos que van al modelo; solo si {@code closedAs} es nulo
    * @param closedAs resultado con que ya quedó cerrado, o {@code null} */
   record Admission(JsonNode usable, EvaluationOutcome closedAs) {
-    /** @return how the student used the assistant in the usable turns (level, code blocks returned, tool calls,
-     *     kept edits and time span); socratic-only when there are none */
-    AssistedTranscriptProfile profile() {
-      return AssistedTranscriptProfile.of(usable);
-    }
-
     /** @return si el intento ya quedó resuelto y no hay que evaluarlo */
     boolean closed() {
       return closedAs != null;

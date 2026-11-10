@@ -12,10 +12,10 @@ class AssistedTranscriptProfileTest {
 
   @Test
   void summarizesLevelBlocksToolsKeptEditsAndTime() throws Exception {
-    var transcript = JSON.readTree("[{\"assistance\":\"ASSISTED\",\"code_fragments\":[{},{}],"
-        + "\"at\":\"2026-11-09T10:00:00Z\"},{\"assistance\":\"AGENT\",\"tool_calls\":[{\"name\":\"apply_patch\","
-        + "\"kept\":true},{\"name\":\"run\",\"kept\":false}],\"at\":\"2026-11-09T10:10:00Z\"},"
-        + "{\"at\":\"not a date\"}]");
+    var transcript = JSON.readTree("[{\"profile\":\"ask\",\"returned_blocks\":[{},{}],"
+        + "\"at\":\"2026-11-09T10:00:00Z\"},{\"profile\":\"agent\",\"actions\":[{\"tool_name\":\"apply_patch\","
+        + "\"classification\":\"AGENT_APPLIED_THEN_EDITED\"},{\"tool_name\":\"run\",\"classification\":\"STUDENT\"}],"
+        + "\"at\":\"2026-11-09T10:10:00Z\"},{\"at\":\"not a date\"}]");
 
     var profile = AssistedTranscriptProfile.of(EvaluableTranscript.select(transcript).usable());
 
