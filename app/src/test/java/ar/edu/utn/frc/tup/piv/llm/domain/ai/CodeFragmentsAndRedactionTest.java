@@ -47,4 +47,26 @@ class CodeFragmentsAndRedactionTest {
     assertThat(SkeletonCode.isSkeleton("int f() {\n}")).isFalse();
     assertThat(SkeletonCode.isSkeleton("public int f()\n{\n  ___\n}")).isTrue();
   }
+
+  @Test
+  void aMarkerInACommentOrASpreadDoesNotTurnAStatementIntoAGap() {
+    assertThat(SkeletonCode.isSkeleton("def suma(a, b):\n    return a + b  # ...")).isFalse();
+    assertThat(SkeletonCode.isSkeleton("function join(a, b) {\n  return [...a, ...b];\n}")).isFalse();
+    assertThat(SkeletonCode.isSkeleton("int sum(int... values) {\n  return total(values); // TODO\n}")).isFalse();
+    assertThat(SkeletonCode.isSkeleton("def suma(a, b):\n    pass  # TODO")).isTrue();
+    assertThat(SkeletonCode.isSkeleton("int sum(int... values) {\n  return ...;\n}")).isTrue();
+    assertThat(SkeletonCode.isSkeleton("int r = compute(/* */);")).isTrue();
+  }
+
+  @Test
+  void onlyLiteralsAreRedactedSoTheCodeOfTheStudentStaysReadable() {
+    String code = "String nextToken = scanner.next();\npassword = input(\"Clave: \")\n"
+        + "if (token.equals(expected)) { return secretOf(user); }\npassword = \"hunter2\"\n";
+
+    String clean = SecretRedactor.redact(code);
+
+    assertThat(clean).contains("String nextToken = scanner.next();").contains("password = input(\"Clave: \")")
+        .contains("token.equals(expected)").contains("password = [redacted]").doesNotContain("hunter2");
+    assertThat(SecretRedactor.redact("DB_PASSWORD=supersecret123")).isEqualTo("DB_PASSWORD=[redacted]");
+  }
 }
