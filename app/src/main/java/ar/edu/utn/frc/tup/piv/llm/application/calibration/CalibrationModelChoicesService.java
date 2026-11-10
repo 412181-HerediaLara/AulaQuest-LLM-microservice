@@ -38,6 +38,11 @@ public class CalibrationModelChoicesService {
     return new Choices(preferred, List.copyOf(items.values()));
   }
 
+  /** @return los candidatos de la plataforma, sin importar el curso */
+  public List<UUID> platformCandidateIds() {
+    return runs.candidates().stream().map(Candidate::id).toList();
+  }
+
   // El modelo del curso puede no ser candidato: se lee por id.
   private void add(Map<UUID, Model> items, UUID id, Source source, List<Candidate> candidates) {
     if (items.containsKey(id)) {

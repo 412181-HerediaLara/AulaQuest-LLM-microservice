@@ -6,6 +6,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -13,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.DimensionRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringBlockedException;
@@ -45,8 +48,9 @@ class CourseRubricAssistControllerTest {
   private final RubricAssistService service = mock(RubricAssistService.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
+  private final CalibrationModelChoicesService models = mock(CalibrationModelChoicesService.class);
   private final CourseRubricAssistController controller =
-      new CourseRubricAssistController(service, auth, courses, BundleFixtures.MAPPER);
+      new CourseRubricAssistController(service, auth, courses, BundleFixtures.MAPPER, models);
 
   CourseRubricAssistControllerTest() {
     when(auth.requirePermittedUser()).thenReturn(ACTOR);
@@ -62,7 +66,7 @@ class CourseRubricAssistControllerTest {
     when(service.requestPreflight(any(), eq(ACTOR))).thenReturn(job(AuthoringJobKind.RUBRIC_PREFLIGHT,
         AuthoringJobStatus.QUEUED, null));
 
-    var response = controller.requestPreflight(COURSE, null, new AssistRequest("Evaluá", DIMS, null, null));
+    var response = controller.requestPreflight(COURSE, null, new AssistRequest("Evaluá", DIMS, null, null, null));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     assertThat(response.getBody().status()).isEqualTo("QUEUED");
@@ -108,14 +112,14 @@ class CourseRubricAssistControllerTest {
         AuthoringJobStatus.QUEUED, null));
     UUID preflight = UUID.randomUUID();
 
-    assertThat(controller.requestProposal(COURSE, null, new AssistRequest("Evaluá", DIMS, 5, preflight))
+    assertThat(controller.requestProposal(COURSE, null, new AssistRequest("Evaluá", DIMS, 5, preflight, null))
         .getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     verify(service).requestProposal(any(), eq(preflight), eq(ACTOR));
-    assertThatThrownBy(() -> controller.requestProposal(COURSE, null, new AssistRequest("Evaluá", DIMS, 3, null)))
+    assertThatThrownBy(() -> controller.requestProposal(COURSE, null, new AssistRequest("Evaluá", DIMS, 3, null, null)))
         .isInstanceOf(CodedException.class);
-    assertThatThrownBy(() -> controller.requestPreflight(COURSE, null, new AssistRequest(" ", DIMS, 3, null)))
+    assertThatThrownBy(() -> controller.requestPreflight(COURSE, null, new AssistRequest(" ", DIMS, 3, null, null)))
         .isInstanceOf(CodedException.class);
-    assertThatThrownBy(() -> controller.requestPreflight(COURSE, null, new AssistRequest("Evaluá", DIMS, 7, null)))
+    assertThatThrownBy(() -> controller.requestPreflight(COURSE, null, new AssistRequest("Evaluá", DIMS, 7, null, null)))
         .isInstanceOf(CodedException.class);
   }
 
@@ -130,7 +134,7 @@ class CourseRubricAssistControllerTest {
     var denied = mock(CourseAuthorization.class);
     doThrow(new CodedException("FORBIDDEN", "no")).when(denied).requireCourseMutation(COURSE, ACTOR);
     var blockedController = new CourseRubricAssistController(mock(RubricAssistService.class), auth, denied,
-        BundleFixtures.MAPPER);
+        BundleFixtures.MAPPER, models);
     assertThatThrownBy(() -> blockedController.lock(COURSE)).isInstanceOf(CodedException.class);
   }
 
@@ -147,5 +151,56 @@ class CourseRubricAssistControllerTest {
     assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("480");
     assertThat(response.getBody().getProperties()).containsEntry("code", "EVALUATION_AUTHORING_BLOCKED")
         .containsEntry("retry_after", 480L).containsEntry("blocked_until", "2026-10-30T12:10:00Z");
+  }
+
+  private void offering(UUID deployment) {
+    var model = new CalibrationModelChoicesService.Model(deployment, "groq", "cred", "llama", 1,
+        CalibrationModelChoicesService.Source.CANDIDATE);
+    when(models.choices(COURSE)).thenReturn(new CalibrationModelChoicesService.Choices(deployment, List.of(model)));
+  }
+
+  @Test
+  void aChosenModelTheCourseOffersTravelsInThePreflightAndTheProposal() {
+    UUID deployment = UUID.randomUUID();
+    offering(deployment);
+    when(service.requestPreflight(any(), eq(ACTOR))).thenReturn(job(AuthoringJobKind.RUBRIC_PREFLIGHT,
+        AuthoringJobStatus.QUEUED, null));
+    when(service.requestProposal(any(), any(), eq(ACTOR))).thenReturn(job(AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL,
+        AuthoringJobStatus.QUEUED, null));
+
+    controller.requestPreflight(COURSE, null, new AssistRequest("Evaluá", DIMS, null, null, deployment));
+    controller.requestProposal(COURSE, null, new AssistRequest("Evaluá", DIMS, 3, UUID.randomUUID(), deployment));
+
+    var preflight = ArgumentCaptor.forClass(RubricAssistService.Request.class);
+    verify(service).requestPreflight(preflight.capture(), eq(ACTOR));
+    assertThat(preflight.getValue().input().deploymentId()).isEqualTo(deployment);
+    var proposal = ArgumentCaptor.forClass(RubricAssistService.Request.class);
+    verify(service).requestProposal(proposal.capture(), any(), eq(ACTOR));
+    assertThat(proposal.getValue().input().deploymentId()).isEqualTo(deployment);
+  }
+
+  @Test
+  void withoutAModelTheInputKeepsTheGeneratorDefaultAndTheListIsNotRead() {
+    when(service.requestPreflight(any(), eq(ACTOR))).thenReturn(job(AuthoringJobKind.RUBRIC_PREFLIGHT,
+        AuthoringJobStatus.QUEUED, null));
+
+    controller.requestPreflight(COURSE, null, new AssistRequest("Evaluá", DIMS, null, null, null));
+
+    var request = ArgumentCaptor.forClass(RubricAssistService.Request.class);
+    verify(service).requestPreflight(request.capture(), eq(ACTOR));
+    assertThat(request.getValue().input().deploymentId()).isNull();
+    verifyNoInteractions(models);
+  }
+
+  @Test
+  void aModelTheCourseDoesNotOfferIs422OnDeploymentIdAndNothingIsQueued() {
+    offering(UUID.randomUUID());
+    var foreign = new AssistRequest("Evaluá", DIMS, 3, UUID.randomUUID(), UUID.randomUUID());
+
+    assertThatThrownBy(() -> controller.requestPreflight(COURSE, null, foreign)).isInstanceOf(CodedException.class)
+        .hasMessageContaining("candidato");
+    assertThatThrownBy(() -> controller.requestProposal(COURSE, null, foreign)).isInstanceOf(CodedException.class);
+    verify(service, never()).requestPreflight(any(), any());
+    verify(service, never()).requestProposal(any(), any(), any());
   }
 }

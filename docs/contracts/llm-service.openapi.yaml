@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.64.0
+  version: 4.65.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.65.0 (aditivo)
+
+    El docente o el admin puede elegir con qué modelo la IA genera los niveles y los casos de prueba de una rúbrica. `RubricAssistInput` suma `deployment_id` (uuid, optativo) en las validaciones previas y en las propuestas del curso (`POST /courses/{courseId}/rubric-authoring/preflights` y `/proposals`) y del admin (`POST /admin/rubric-authoring/preflights` y `/proposals`). En el curso tiene que ser uno de los items de `GET /courses/{courseId}/calibration-models`; en el admin, un candidato vigente de la plataforma (los mismos que acepta `POST /admin/institutional-calibration/runs`); si no, 422 `VALIDATION_INVALID_VALUE` en `deployment_id` y no se encola nada. Sin él rige el modelo del generador del curso o, si no, el global, como hasta ahora. La validación previa y la propuesta tienen que usar el mismo modelo (409 `AUTHORING_PREFLIGHT_REQUIRED` si cambia) y una misma `Idempotency-Key` con otro modelo es otro pedido (409 `LLM_IDEMPOTENCY_KEY_REUSED`). El modelo elegido solo genera: las notas de referencia de cada caso las sigue poniendo el evaluador del curso. Toda llamada sigue pasando por el AI Gateway. Sin migración; los pedidos ya encolados sin la clave siguen leyéndose con el modelo del generador.
 
     ## Cambios de la 4.64.0 (aditivo)
 
@@ -1220,7 +1224,7 @@ paths:
     post:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
       summary: Modo A - encola la propuesta de niveles y golden set (202 + consulta)
-      description: Exige `preflight_id` de la última validación previa suficiente y vigente de la persona para el mismo user prompt y dimensiones (409 si no).
+      description: Exige `preflight_id` de la última validación previa suficiente y vigente de la persona para el mismo user prompt, dimensiones y modelo elegido (409 si no).
       operationId: requestRubricProposalInstitutional
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/OptionalIdempotencyKey'}]
@@ -1394,7 +1398,7 @@ paths:
   /courses/{courseId}/rubric-authoring/proposals:
     post:
       summary: Modo A - encola la propuesta de niveles y golden set (202 + consulta)
-      description: Exige `preflight_id` de la última validación previa suficiente y vigente de la persona para el mismo user prompt y dimensiones (409 si no).
+      description: Exige `preflight_id` de la última validación previa suficiente y vigente de la persona para el mismo user prompt, dimensiones y modelo elegido (409 si no).
       operationId: requestRubricProposal
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
@@ -8114,7 +8118,7 @@ components:
     RubricBundleDimension: {type: object, required: [key, name, weight, description, levels], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number}, description: {type: string, maxLength: 1000}, levels: {type: object, required: [low, medium, high], description: 'low < medium < high en reference_score', properties: {low: {$ref: '#/components/schemas/RubricBundleLevel'}, medium: {$ref: '#/components/schemas/RubricBundleLevel'}, high: {$ref: '#/components/schemas/RubricBundleLevel'}}}}}
     RubricBundleLevel: {type: object, required: [behavior, example, reference_score], properties: {behavior: {type: string, maxLength: 1000}, example: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}}}
     RubricBundleCase: {type: object, required: [transcript, reference_scores], properties: {level_hint: {type: string, enum: [LOW, MEDIUM, HIGH]}, transcript: {type: array, minItems: 2, maxItems: 12, items: {type: object, required: [role, content], properties: {role: {type: string, enum: [STUDENT, TUTOR]}, content: {type: string, maxLength: 2000}}}}, reference_scores: {type: object, description: 'Exactamente las claves de las dimensiones', additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: [object, 'null'], description: 'Opcional; las justificaciones ausentes, nulas o vacías se guardan como "Puntaje asignado por el docente sin justificación adicional."', additionalProperties: {type: [string, 'null'], maxLength: 2000}}}}
-    RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}}}
+    RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se generan los niveles y los casos de prueba. Sin él rige el del generador del curso o, si no, el global. En el curso es uno de los items de GET /courses/{courseId}/calibration-models; en el admin, un candidato vigente de la plataforma (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se encola nada). La validación previa y la propuesta llevan el mismo; con otro, la propuesta responde 409 AUTHORING_PREFLIGHT_REQUIRED'}}}
     RubricAssistJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: en la validación previa {sufficient, missing[{dimension_key, reason}]}; en la propuesta, un RubricBundle', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {type: object, additionalProperties: true}}}
     RubricAuthoringLock: {type: object, required: [blocked, attempts_used], properties: {blocked: {type: boolean}, blocked_until: {type: string, format: date-time}, attempts_used: {type: integer}}}
     RubricBundleConfirmationInput: {type: object, required: [origin, bundle], description: 'rubric_name es obligatorio sin base_rubric_version_id; user_prompt es obligatorio salvo con origin MANUAL', properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, rubric_name: {type: string, minLength: 1, maxLength: 160, description: 'Con base_rubric_version_id es optativo y, si viene, debe ser el de la familia'}, user_prompt: {type: string, minLength: 1, maxLength: 4000, description: 'Queda como prompt detallado: GENERATED si es el de la plantilla, EDITED si no'}, bundle: {$ref: '#/components/schemas/RubricBundle'}, base_rubric_version_id: {type: string, format: uuid, description: 'Versión publicada del curso; la rúbrica se guarda como su versión siguiente'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración. En la confirmación institucional (admin) es uno de los items de GET /admin/evaluator-models y, sin él, rige el objetivo global de calibración'}}}

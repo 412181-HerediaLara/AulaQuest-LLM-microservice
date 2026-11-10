@@ -8,6 +8,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.LockResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
@@ -18,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -51,17 +54,21 @@ public class AdminRubricAssistController {
   private final PlatformAiBudget budget;
   /** Lector de los resultados guardados. */
   private final ObjectMapper mapper;
+  /** Candidatos vigentes de la plataforma, los de la calibración institucional. */
+  private final CalibrationModelChoicesService models;
 
   /** @param serviceParam modo A
    * @param authorizationParam identidad del llamador
    * @param budgetParam presupuesto de la plataforma
-   * @param mapperParam lector JSON */
+   * @param mapperParam lector JSON
+   * @param modelsParam candidatos de la plataforma */
   public AdminRubricAssistController(RubricAssistService serviceParam, GoldenSetAuthorization authorizationParam,
-      PlatformAiBudget budgetParam, ObjectMapper mapperParam) {
+      PlatformAiBudget budgetParam, ObjectMapper mapperParam, CalibrationModelChoicesService modelsParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.budget = budgetParam;
     this.mapper = mapperParam;
+    this.models = modelsParam;
   }
 
   /** @param idempotencyKey clave opcional
@@ -145,12 +152,18 @@ public class AdminRubricAssistController {
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
   }
 
+  private List<UUID> candidateIds() {
+    return models.platformCandidateIds();
+  }
+
   private RubricAuthoringInput input(AssistRequest request) {
     var dimensions = RubricAuthoringDtos.drafts(request.dimensions());
+    UUID deployment = CalibrationCandidateChoice.of(this::candidateIds, request.deploymentId()).orElse(null);
     try {
       int cases = UserPromptBuilder.requireCaseCount(
           request.caseCount() == null ? service.defaultCaseCount() : request.caseCount());
-      return new RubricAuthoringInput(UserPromptBuilder.accepted(request.userPrompt()), dimensions, cases);
+      return new RubricAuthoringInput(UserPromptBuilder.accepted(request.userPrompt()), dimensions, cases,
+          deployment);
     } catch (IllegalArgumentException invalid) {
       throw CatalogCodes.unprocessable(invalid);
     }

@@ -14,6 +14,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAssistDtos.
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
@@ -22,6 +24,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilde
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -55,17 +58,22 @@ public class CourseRubricAssistController {
   private final CourseAuthorization courseAuthorization;
   /** Lector de los resultados guardados. */
   private final ObjectMapper mapper;
+  /** Modelos que el docente puede elegir, los mismos de la calibración. */
+  private final CalibrationModelChoicesService models;
 
   /** @param serviceParam modo A
    * @param authorizationParam identidad del llamador
    * @param courseAuthorizationParam docente del curso
-   * @param mapperParam lector JSON */
+   * @param mapperParam lector JSON
+   * @param modelsParam modelos elegibles del curso */
   public CourseRubricAssistController(RubricAssistService serviceParam, GoldenSetAuthorization authorizationParam,
-      CourseAuthorization courseAuthorizationParam, ObjectMapper mapperParam) {
+      CourseAuthorization courseAuthorizationParam, ObjectMapper mapperParam,
+      CalibrationModelChoicesService modelsParam) {
     this.service = serviceParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
     this.mapper = mapperParam;
+    this.models = modelsParam;
   }
 
   /** @param courseId curso
@@ -80,8 +88,8 @@ public class CourseRubricAssistController {
       @RequestHeader(value = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
       @RequestBody AssistRequest request) {
     var actor = teacher(courseId);
-    var job = service.requestPreflight(new RubricAssistService.Request(courseId, input(request), idempotencyKey),
-        actor);
+    var job = service.requestPreflight(new RubricAssistService.Request(courseId, input(courseId, request),
+        idempotencyKey), actor);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(JobResponse.from(job, mapper));
   }
 
@@ -112,8 +120,8 @@ public class CourseRubricAssistController {
       throw CatalogCodes.unprocessable("Falta la validación previa", "preflight_id",
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
-    var job = service.requestProposal(new RubricAssistService.Request(courseId, input(request), idempotencyKey),
-        request.preflightId(), actor);
+    var job = service.requestProposal(new RubricAssistService.Request(courseId, input(courseId, request),
+        idempotencyKey), request.preflightId(), actor);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(JobResponse.from(job, mapper));
   }
 
@@ -144,18 +152,25 @@ public class CourseRubricAssistController {
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
   }
 
+  private List<UUID> offered(UUID courseId) {
+    return models.choices(courseId).items().stream().map(CalibrationModelChoicesService.Model::id).toList();
+  }
+
   private CallerIdentity teacher(UUID courseId) {
     CallerIdentity actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return actor;
   }
 
-  private RubricAuthoringInput input(AssistRequest request) {
+  // El modelo tiene que estar entre los que el curso ofrece para calibrar.
+  private RubricAuthoringInput input(UUID courseId, AssistRequest request) {
     var dimensions = RubricAuthoringDtos.drafts(request.dimensions());
+    UUID deployment = CalibrationCandidateChoice.of(() -> offered(courseId), request.deploymentId()).orElse(null);
     try {
       int cases = UserPromptBuilder.requireCaseCount(
           request.caseCount() == null ? service.defaultCaseCount() : request.caseCount());
-      return new RubricAuthoringInput(UserPromptBuilder.accepted(request.userPrompt()), dimensions, cases);
+      return new RubricAuthoringInput(UserPromptBuilder.accepted(request.userPrompt()), dimensions, cases,
+          deployment);
     } catch (IllegalArgumentException invalid) {
       throw CatalogCodes.unprocessable(invalid);
     }
