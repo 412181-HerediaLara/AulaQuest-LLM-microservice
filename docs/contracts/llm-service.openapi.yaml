@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.65.0
+  version: 4.66.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.66.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `teacher_context`, opcional: una aclaración del docente para esta corrección (la usa el re-análisis de la sugerencia de Tema 04). Se recorta; vacía o en blanco equivale a no mandarla, y de más de 1000 caracteres (code points, después de recortar) es 400. Solo la usa el camino con IA: con `ai_correction: false` se ignora. Llega al modelo en su propia etiqueta, como texto no confiable igual que la rúbrica: orienta qué mirar, pero no cambia las reglas, el formato ni el rango del puntaje. Nunca vuelve en la respuesta ni se escribe en logs. Forma parte del pedido: la misma `Idempotency-Key` con otra aclaración es `LLM_IDEMPOTENCY_KEY_REUSED`. Sin ella el pedido se corrige exactamente igual que antes, con el mismo prompt y el mismo `prompt_version`.
 
     ## Cambios de la 4.65.0 (aditivo)
 
@@ -8853,6 +8857,9 @@ components:
           maxItems: 10
           items: { $ref: '#/components/schemas/OpenAnswerGradingCriterion' }
           description: "4.36.0. Criterios de la rúbrica (criterion.criteria del ítem), de la versión de la pregunta que vio el alumno. Los pesos suman exactamente 100 y las claves no se repiten. Los nombres, descripciones y grading_instructions juntos no pasan de 4000 caracteres (code points). Solo los usa el camino con IA; con criterios, grading_instructions es una instrucción general. Un criterio inválido es 400 con una violación por ruta."
+        teacher_context:
+          type: string
+          description: "4.66.0. Aclaración del docente para esta corrección (re-análisis de Tema 04), de 1 a 1000 caracteres después de recortar; vacía o en blanco equivale a no mandarla y más larga es 400. Solo la usa el camino con IA (con ai_correction false se ignora). Para el modelo es texto no confiable, como la rúbrica: orienta, pero no cambia las reglas, el formato ni el rango del puntaje. No vuelve en la respuesta ni se escribe en logs. Entra en el fingerprint de idempotencia."
         ai_correction:
           type: boolean
           description: "4.48.0. Marca de la pregunta (ai_correction del ítem). false: solo corrección sin IA, sin consultar el modo del curso ni llamar a modelos o embeddings; la respuesta sale NO_AI con ai_outcome NOT_APPLIED. Ausente o true: decide el modo del curso, como antes."
