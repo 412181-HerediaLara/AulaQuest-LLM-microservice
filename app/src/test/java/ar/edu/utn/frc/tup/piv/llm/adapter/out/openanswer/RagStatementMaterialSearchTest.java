@@ -25,6 +25,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -32,6 +36,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.aop.framework.ProxyFactory;
 
 /** Búsqueda del material por enunciado (STATEMENT_SEARCH, registro 2026-10-23). */
 class RagStatementMaterialSearchTest {
@@ -186,6 +192,81 @@ class RagStatementMaterialSearchTest {
 
     assertThat(search.searchByStatement(COHORT, STATEMENT, false)).isEmpty();
     verify(embeddings, never()).embed(anyString(), any(), any(), any(), any());
+  }
+
+  // El log de debug dice qué búsqueda corrió y en qué implementación, sin el enunciado.
+  @Test
+  void theDebugLogNamesTheSearchAndTheImplementation() {
+    var adapter = new NamedLexicalSearch(List.of(chunk("una pila es LIFO", 0.3)));
+    var anyTerm = new RagStatementMaterialSearch(documents, embeddings, vectorStore, adapter,
+        PROPERTIES);
+    var allTerms = new RagStatementMaterialSearch(documents, embeddings, vectorStore, adapter,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, false));
+
+    List<String> messages = debugMessages(() -> {
+      anyTerm.searchByStatement(COHORT, STATEMENT, false);
+      allTerms.searchByStatement(COHORT, STATEMENT, false);
+    });
+
+    assertThat(messages).containsExactly(
+        "Búsqueda léxica por enunciado: cualquier término en NamedLexicalSearch, 1 fragmentos",
+        "Búsqueda léxica por enunciado: todos los términos en NamedLexicalSearch, 1 fragmentos");
+    assertThat(String.join(" ", messages)).doesNotContain(STATEMENT);
+  }
+
+  // Con un @Repository, Spring inyecta un proxy CGLIB: el log nombra la clase real.
+  @Test
+  void theDebugLogNamesTheRealClassBehindASpringProxy() {
+    var factory = new ProxyFactory(new NamedLexicalSearch(List.of()));
+    factory.setProxyTargetClass(true);
+    var proxied = (LexicalSearchPort) factory.getProxy();
+    assertThat(proxied.getClass().getSimpleName()).isNotEqualTo("NamedLexicalSearch");
+    var proxiedSearch = new RagStatementMaterialSearch(documents, embeddings, vectorStore,
+        proxied, PROPERTIES);
+
+    assertThat(debugMessages(() -> proxiedSearch.searchByStatement(COHORT, STATEMENT, false)))
+        .containsExactly(
+            "Búsqueda léxica por enunciado: cualquier término en NamedLexicalSearch, 0 fragmentos");
+  }
+
+  private static List<String> debugMessages(Runnable action) {
+    var logger = (Logger) LoggerFactory.getLogger(RagStatementMaterialSearch.class);
+    Level previous = logger.getLevel();
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    logger.setLevel(Level.DEBUG);
+    try {
+      action.run();
+    } finally {
+      logger.detachAppender(appender);
+      logger.setLevel(previous);
+    }
+    return appender.list.stream()
+        .filter(event -> event.getLevel() == Level.DEBUG)
+        .map(ILoggingEvent::getFormattedMessage)
+        .toList();
+  }
+
+  /** Implementación con nombre propio: un mock de Mockito no tiene un nombre estable. */
+  static class NamedLexicalSearch implements LexicalSearchPort {
+    private final List<DocumentChunk> result;
+
+    NamedLexicalSearch(List<DocumentChunk> result) {
+      this.result = result;
+    }
+
+    @Override
+    public List<DocumentChunk> searchTopK(
+        UUID courseCohortId, List<UUID> documentIds, String query, int topK) {
+      return result;
+    }
+
+    @Override
+    public List<DocumentChunk> searchAnyTermTopK(
+        UUID courseCohortId, List<UUID> documentIds, String query, int topK) {
+      return result;
+    }
   }
 
   private static DocumentChunk chunk(String text, double score) {

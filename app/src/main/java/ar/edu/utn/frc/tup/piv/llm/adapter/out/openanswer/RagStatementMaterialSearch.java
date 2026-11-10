@@ -19,6 +19,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.ClassUtils;
 
 // Vectorial: el enunciado se vectoriza dentro del scope del corrector y el
 // curso, así usa el modelo de embeddings del curso (el mismo con el que se
@@ -124,11 +125,12 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
     List<DocumentChunk> chunks = found == null ? List.of() : found;
     // Qué búsqueda corrió y en qué implementación: si una no sobrescribe
     // searchAnyTermTopK, el default exige todos los términos aunque el
-    // interruptor esté encendido. Sin el enunciado.
+    // interruptor esté encendido. getUserClass saltea el proxy CGLIB que Spring
+    // arma sobre un @Repository. Sin el enunciado.
     if (LOG.isDebugEnabled()) {
       LOG.debug("Búsqueda léxica por enunciado: {} en {}, {} fragmentos",
           properties.anyTermLexicalSearch() ? "cualquier término" : "todos los términos",
-          lexicalSearch.getClass().getSimpleName(), chunks.size());
+          ClassUtils.getUserClass(lexicalSearch).getSimpleName(), chunks.size());
     }
     return texts(chunks, properties.lexicalMinScore());
   }
