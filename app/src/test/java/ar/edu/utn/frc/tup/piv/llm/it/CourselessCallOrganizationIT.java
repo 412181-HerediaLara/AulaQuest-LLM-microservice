@@ -112,7 +112,8 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
   @EnumSource(Writer.class)
   @DisplayName("Una key sin organización (personal, desde V218) tampoco inventa una")
   void aKeyWithoutOrganizationDoesNotInventOne(Writer writer) {
-    write(writer, PLATFORM, key("USER", null, null), null);
+    // Desde V228 solo puede existir sin organización una key que no está activa (p. ej. deshabilitada).
+    write(writer, PLATFORM, key("USER", null, null, "DISABLED"), null);
 
     assertThat(storedOrganization()).isNull();
     assertThat(reportedCalls(keyOwner)).isZero();
@@ -212,13 +213,17 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
   }
 
   private UUID key(String scope, UUID course, UUID organization) {
+    return key(scope, course, organization, "ACTIVE");
+  }
+
+  private UUID key(String scope, UUID course, UUID organization, String state) {
     UUID id = UUID.randomUUID();
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
             + " secret_mask, created_by_user_id, state, scope, secret_source, secret_ref, secret_version,"
             + " course_cohort_id, organization_id, owner_user_id) values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave', ?,"
-            + " 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?, ?)",
-        id, "Key " + id, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, course, organization,
+            + " ?::llm.provider_credential_state, ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?, ?)",
+        id, "Key " + id, TEACHER, state, scope, "tpi/g03/llm-providers/it/" + id, course, organization,
         "USER".equals(scope) ? TEACHER : null);
     return id;
   }

@@ -391,14 +391,6 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
     var after = item(body(mvc.perform(inOrganization(TestOrganization.ID, get("/api/llm/me/provider-credentials")))
         .andExpect(status().isOk())), mine).get("funds");
     assertThat(after).isEqualTo(here);
-    // Una key personal todavía sin organización se ve y se fondea desde cualquiera hasta que se asigne.
-    UUID unassigned = credential("USER", TEACHER, null);
-    extra.add(unassigned);
-    String unassignedFunds = "/api/llm/me/provider-credentials/" + unassigned + "/funds";
-    assertThat(item(body(mvc.perform(inOrganization(otherOrganization, get("/api/llm/me/provider-credentials")))
-        .andExpect(status().isOk())), unassigned)).isNotNull();
-    mvc.perform(inOrganization(otherOrganization, put(unassignedFunds))
-        .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString()).content(body("3"))).andExpect(status().isOk());
     // La key global sigue siendo solo de su organización.
     mvc.perform(declare(global, "10", "saldo de la organización")).andExpect(status().isOk());
     var foreign = body(mvc.perform(user(UUID.randomUUID(), "ADMIN", get(CREDENTIALS))
