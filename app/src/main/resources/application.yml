@@ -137,6 +137,11 @@ llm:
     # Es idempotente; false la apaga.
     cleanup-overrides:
       enabled: ${LLM_PERSONAL_KEYS_CLEANUP_ENABLED:true}
+    # Cada noche consulta a Cursos la membresía del dueño de cada activación y apaga la de quien ya no es
+    # docente con escritura (respaldo del listener de courses.events). Si Cursos no responde, no apaga nada.
+    membership-reconciler:
+      enabled: ${LLM_PERSONAL_KEYS_MEMBERSHIP_RECONCILER_ENABLED:true}
+      cron: ${LLM_PERSONAL_KEYS_MEMBERSHIP_RECONCILER_CRON:0 30 3 * * *}
   # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
   course-ai:
     enforce: ${LLM_COURSE_AI_ENFORCE:true}
@@ -677,6 +682,9 @@ llm:
     ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
     ai-enabled-events:
       enabled: ${LLM_COURSES_AI_ENABLED_EVENTS_ENABLED:false}
+    # PROFESSOR_UNASSIGNED / PROFESSOR_ASSIGNED de solo lectura apagan las activaciones de la key personal.
+    membership-events:
+      enabled: ${LLM_COURSES_MEMBERSHIP_EVENTS_ENABLED:true}
     # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.
