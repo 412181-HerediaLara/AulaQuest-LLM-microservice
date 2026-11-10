@@ -60,7 +60,7 @@ class FlywayV226UserKeysOrganizationTest {
       int activationsBefore = jdbc.queryForObject(
           "select count(*) from llm.personal_key_course_activation", Integer.class);
 
-      flyway(postgres, null).migrate();
+      flyway(postgres, "226").migrate();
 
       assertThat(organizationOf(jdbc, oneOrg)).isEqualTo(ORG_A);
       assertThat(enabledActivations(jdbc, oneOrg)).isEqualTo(2);
