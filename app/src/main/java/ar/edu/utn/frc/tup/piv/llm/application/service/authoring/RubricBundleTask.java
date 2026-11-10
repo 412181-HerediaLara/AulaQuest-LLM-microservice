@@ -109,7 +109,7 @@ public class RubricBundleTask implements AuthoringTask {
     return RubricBundleJson.write(bundle).toString();
   }
 
-  // El modelo elegido rige solo para generar; la nota la sigue poniendo el evaluador.
+  // El modelo elegido rige solo para generar; la nota la pone el evaluador.
   private ModelInvocationResult ask(RubricAuthoringInput request, String system, String user) {
     return AuthoringModelScope.with(request.deploymentId(), () -> model.ask(system, user));
   }

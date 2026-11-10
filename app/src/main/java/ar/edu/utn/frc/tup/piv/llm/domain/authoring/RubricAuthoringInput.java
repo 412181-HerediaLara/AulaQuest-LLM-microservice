@@ -8,7 +8,7 @@ import java.util.UUID;
  * @param userPrompt user prompt aceptado, sin etiquetas nuestras
  * @param dimensions dimensiones ya validadas
  * @param caseCount casos de golden set a proponer, de 3 a 5
- * @param deploymentId modelo elegido para generar, o {@code null} para el del generador */
+ * @param deploymentId modelo elegido, o {@code null} para el del generador */
 public record RubricAuthoringInput(String userPrompt, List<DimensionDraft> dimensions, int caseCount,
     @JsonInclude(JsonInclude.Include.NON_NULL) UUID deploymentId) {
 
