@@ -216,7 +216,7 @@ class ProviderCredentialRepositoryTest {
   }
 
   @Test
-  void aCourseOrPersonalKeyWithoutOrganizationIsStillWritten() {
+  void aCourseKeyWithoutOrganizationIsStillWritten() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
     when(jdbc.query(contains("encrypted_secrets"), any(RowMapper.class), any(UUID.class))).thenReturn(List.of());
@@ -224,17 +224,45 @@ class ProviderCredentialRepositoryTest {
     var course = new ProviderCredentialPort.StoredCredential(
         new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "del curso"),
         UUID.randomUUID(), Map.of(), secret, "m");
-    var personal = new ProviderCredentialPort.StoredCredential(
-        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "mia"),
-        null, Map.of(), secret, "m", UUID.randomUUID());
 
     assertThatThrownBy(() -> repository.create(course, UUID.randomUUID())).isInstanceOf(NoSuchElementException.class);
-    assertThatThrownBy(() -> repository.create(personal, UUID.randomUUID())).isInstanceOf(NoSuchElementException.class);
 
     verify(jdbc).update(contains("owner_user_id,organization_id"), any(), any(), any(), any(), any(), any(),
         any(), any(), eq("COURSE"), any(), eq("VAULT"), any(), any(), any(), org.mockito.ArgumentMatchers.isNull());
+  }
+
+  @Test
+  void aPersonalKeyIsStampedWithTheOrganizationOfTheRequest() {
+    var jdbc = mock(JdbcTemplate.class);
+    var scope = new OrganizationScopeContext();
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper(), scope);
+    when(jdbc.query(contains("encrypted_secrets"), any(RowMapper.class), any(UUID.class))).thenReturn(List.of());
+    UUID organization = UUID.randomUUID();
+
+    try (var ignored = scope.bindOrganization(organization)) {
+      assertThatThrownBy(() -> repository.create(personalKey(), UUID.randomUUID()))
+          .isInstanceOf(NoSuchElementException.class);
+    }
+
     verify(jdbc).update(contains("owner_user_id,organization_id"), any(), any(), any(), any(), any(), any(),
-        any(), any(), eq("USER"), any(), eq("VAULT"), any(), any(), any(), org.mockito.ArgumentMatchers.isNull());
+        any(), any(), eq("USER"), any(), eq("VAULT"), any(), any(), any(), eq(organization));
+  }
+
+  @Test
+  void aPersonalKeyWithoutOrganizationIsNeverWritten() {
+    var jdbc = mock(JdbcTemplate.class);
+    var repository = new ProviderCredentialRepository(jdbc, new ObjectMapper());
+
+    assertThatThrownBy(() -> repository.create(personalKey(), UUID.randomUUID()))
+        .isInstanceOf(OrganizationScopeUnavailableException.class);
+
+    verifyNoInteractions(jdbc);
+  }
+
+  private static ProviderCredentialPort.StoredCredential personalKey() {
+    return new ProviderCredentialPort.StoredCredential(
+        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "openai", "mia"),
+        null, Map.of(), new VaultSecret("test/not-accessed", 1), "m", UUID.randomUUID());
   }
 
   @Test

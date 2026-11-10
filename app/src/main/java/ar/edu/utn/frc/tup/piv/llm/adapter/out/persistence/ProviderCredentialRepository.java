@@ -139,15 +139,16 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     return get(input.id()).orElseThrow();
   }
 
-  // Una key global no tiene curso del que heredar la organización: sin ella no
-  // sería de nadie, así que falla antes de escribirse. La de curso la completa
-  // el trigger de V196 con la dueña del curso si el contexto no la trae, y si el
-  // curso no tiene dueña el CHECK de V218 rechaza la fila: nunca queda una key
-  // de curso sin organización.
+  // Una key global o personal no tiene curso del que heredar la organización: sin
+  // ella no sería de nadie (y desde V228 el CHECK rechaza una key activa sin
+  // organización con un 500), así que falla antes de escribirse. La de curso la
+  // completa el trigger de V196 con la dueña del curso si el contexto no la trae,
+  // y si el curso no tiene dueña el CHECK de V218 rechaza la fila: nunca queda una
+  // key de curso sin organización.
   private UUID organizationOf(StoredCredential input) {
-    return "GLOBAL".equals(scopeOf(input))
-        ? organizations.organizationForWrite()
-        : organizations.optionalOrganizationFilter().orElse(null);
+    return "COURSE".equals(scopeOf(input))
+        ? organizations.optionalOrganizationFilter().orElse(null)
+        : organizations.organizationForWrite();
   }
 
   /** @return ids de las credenciales que todavía tienen el secreto cifrado en la base */

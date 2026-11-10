@@ -271,8 +271,8 @@ class AiCallLogIT extends AbstractIntegrationIT {
     UUID personal = UUID.randomUUID();
     var encrypted = crypto.encrypt("{}");
     jdbc.update("insert into llm.provider_credentials(id,provider_key,display_name,public_configuration,"
-        + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,owner_user_id)"
-        + " values (?,'fake',?,'{}'::jsonb,?,?,'synthetic',?,'ACTIVE','USER',?)",
+        + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,owner_user_id,organization_id)"
+        + " values (?,'fake',?,'{}'::jsonb,?,?,'synthetic',?,'ACTIVE','USER',?,'a0000000-0000-4000-8000-000000000001'::uuid)",
         personal, "synthetic-" + personal, encrypted.value(), encrypted.nonce(), TEACHER, TEACHER);
     jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,credential_id,"
         + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
