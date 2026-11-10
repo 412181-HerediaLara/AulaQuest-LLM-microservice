@@ -169,7 +169,9 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
         rs.getObject("pending_requested_at", OffsetDateTime.class).toInstant());
     String mode = rs.getString("mode");
     String period = rs.getString("fallback_cap_period");
+    // wasNull() se refiere a la última columna leída: va justo después de getInt.
     int hold = rs.getInt("ai_hold_hours");
+    boolean holdIsNull = rs.wasNull();
     return new FunctionAvailabilityPolicy(
         rs.getObject("organization_id", UUID.class),
         ModelFunction.valueOf(rs.getString("function").toUpperCase(Locale.ROOT)),
@@ -177,7 +179,7 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
         rs.getBoolean("fallback_to_org"),
         rs.getObject("fallback_cap_usd", BigDecimal.class),
         period == null ? null : FallbackCapPeriod.valueOf(period),
-        rs.wasNull() ? FunctionAvailabilityPolicy.DEFAULT_AI_HOLD_HOURS : hold,
+        holdIsNull ? FunctionAvailabilityPolicy.DEFAULT_AI_HOLD_HOURS : hold,
         pending,
         rs.getInt("version"),
         rs.getObject("updated_by", UUID.class),
