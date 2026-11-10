@@ -18,6 +18,8 @@ import java.util.Locale;
 
 /** Construye solicitudes HTTP para chat OpenAI-compatible. */
 final class OpenAiCompatibleRequestFactory {
+  /** Host of OpenAI, the only one documented to take a prompt cache key. */
+  private static final String OPENAI_HOST = "api.openai.com";
   /** Host de OpenRouter, que acepta preferencias de ruteo entre proveedores. */
   private static final String OPENROUTER_HOST = "openrouter.ai";
   /** Familia de modelos que acepta el esfuerzo de razonamiento. */
@@ -80,7 +82,13 @@ final class OpenAiCompatibleRequestFactory {
     }
     // OpenRouter reparte cada pedido entre varios proveedores y por defecto
     // elige el más barato; con latency elige el que responde primero.
-    boolean openRouter = OPENROUTER_HOST.equals(OpenAiModelCatalog.host(baseUrl));
+    String host = OpenAiModelCatalog.host(baseUrl);
+    // OpenAI routes its prompt cache by this key; other compatible hosts may
+    // reject an unknown field, so they never get it.
+    if (OPENAI_HOST.equals(host) && invocation.promptCacheKey() != null) {
+      payload.put("prompt_cache_key", invocation.promptCacheKey());
+    }
+    boolean openRouter = OPENROUTER_HOST.equals(host);
     if (openRouter) {
       payload.putObject("provider").put("sort", "latency");
     }

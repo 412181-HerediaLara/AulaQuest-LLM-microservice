@@ -181,8 +181,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   private static ProviderInvocation withRoles(ModelInvocationRequest request,
       ProviderInvocation invocation) {
     if (request.conversation() != null) {
-      return invocation.withConversation(
-          request.conversation().messages(), request.conversation().tools());
+      return invocation.withConversation(request.conversation().messages(), request.conversation().tools())
+          .withPromptCacheKey(request.conversation().cacheKey());
     }
     if (request.function() == ModelFunction.TUTOR && request.systemPrompt() != null
         && !request.systemPrompt().isBlank()) {

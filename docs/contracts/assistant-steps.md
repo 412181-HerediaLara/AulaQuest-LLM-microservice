@@ -122,6 +122,23 @@ conserva su valor en los dos niveles; uno sin variables toma los nuevos valores.
 (`daily-steps.*`) ya eran por nivel y no cambian. El wire JSON no cambia: un pedido que pasa el tope de su nivel
 responde el mismo 422 con `max`/`max_chars` del nivel.
 
+## Caché de prompt del proveedor
+
+Lo que llega al proveedor empieza siempre igual en todos los pasos de un intento: el prompt de sistema del nivel
+(texto fijo + modo del intento + lenguaje + notas `system` del cliente, sin fechas, ids ni orden aleatorio) y las
+tools ordenadas por nombre. Después va el historial, que solo crece. Así el prefijo se puede servir de la caché
+de prompt del proveedor entre pasos de un turno y entre turnos.
+
+| Proveedor | Qué se hace | `cached_tokens` |
+|---|---|---|
+| Anthropic | `cache_control: ephemeral` en el bloque de sistema (o en la última tool si no hay sistema), ya existente. | `cache_read_input_tokens` |
+| OpenAI (`api.openai.com`) | Caché automática por prefijo; además se envía `prompt_cache_key` = `tpi-assistant-` + 32 hex de SHA-256 de `nivel\|attempt_id` (estable por intento y nivel, sin revelar el id). | `usage.prompt_tokens_details.cached_tokens` |
+| Otros OpenAI-compatibles (Groq, OpenRouter, ...) | Solo el prefijo estable. No se envía `prompt_cache_key`: algunos hosts rechazan campos desconocidos con 400. | `prompt_tokens_details.cached_tokens`; si falta, `usage.cached_tokens` o `usage.prompt_cache_hit_tokens` |
+| Gemini | Caché implícita por prefijo; no se crean `cachedContents` explícitos. | `usageMetadata.cachedContentTokenCount` |
+
+`cached_tokens` aparece en `usage` (JSON y evento `done` del SSE) y en el registro (`assistant_step.cached_tokens`)
+solo cuando el proveedor lo informa.
+
 ## Reglas
 
 - Filtro de salida por nivel (`AssistanceGuard`): `ASSISTED`/`AGENT` dejan pasar bloques con tope

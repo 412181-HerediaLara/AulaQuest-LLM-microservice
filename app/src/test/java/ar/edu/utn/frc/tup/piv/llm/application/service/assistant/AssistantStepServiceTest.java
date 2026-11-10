@@ -459,4 +459,50 @@ class AssistantStepServiceTest {
     assertThat(sent.getAllValues().get(1).messages().get(1).text()).contains("x".repeat(10))
         .doesNotContain("x".repeat(11));
   }
+
+  @Test
+  void stepsOfOneAttemptSendTheSameSystemPrefixSortedToolsAndCacheKey() throws Exception {
+    modelSays(answer("ok"));
+    var attempt = new AssistantStepService.AttemptContext(UUID.randomUUID(), student, UUID.randomUUID(),
+        "PRACTICE", "java");
+    var call = new ToolCall("c1", "read_file", "{\"path\":\"Main.java\"}");
+    var first = new AssistantStepService.Command(UUID.randomUUID(), Assistance.AGENT,
+        List.of(ChatMessage.system("client note"), ChatMessage.user("arreglá el bug")),
+        List.of(new ToolDefinition("run", "run", "{}"), new ToolDefinition("apply_patch", "edit", "{}")), null,
+        attempt, "es");
+    var second = new AssistantStepService.Command(UUID.randomUUID(), Assistance.AGENT,
+        List.of(ChatMessage.system("client note"), ChatMessage.user("arreglá el bug"),
+            new ChatMessage(ChatMessage.Role.ASSISTANT,
+                List.of(new ar.edu.utn.frc.tup.piv.llm.provider.spi.ContentBlock.ToolUse(call))),
+            new ChatMessage(ChatMessage.Role.TOOL, List.of(
+                new ar.edu.utn.frc.tup.piv.llm.provider.spi.ContentBlock.ToolResult("c1", "class Main {}", false)))),
+        List.of(new ToolDefinition("apply_patch", "edit", "{}"), new ToolDefinition("run", "run", "{}")), null,
+        attempt, "es");
+    service.step(first, actor);
+    service.step(second, actor);
+    service.step(command(Assistance.AGENT, "otro intento", List.of(), null), actor);
+
+    ArgumentCaptor<AssistantConversation> sent = ArgumentCaptor.forClass(AssistantConversation.class);
+    verify(models, org.mockito.Mockito.times(3)).invokeAssistant(sent.capture(), any(), any(),
+        nullable(CallerIdentity.class));
+    var one = sent.getAllValues().get(0);
+    var two = sent.getAllValues().get(1);
+    var mapper = new ObjectMapper();
+    assertThat(mapper.writeValueAsString(List.of(two.messages().get(0), two.messages().get(1), two.tools())))
+        .isEqualTo(mapper.writeValueAsString(List.of(one.messages().get(0), one.messages().get(1), one.tools())));
+    assertThat(one.tools()).extracting(ToolDefinition::name).containsExactly("apply_patch", "run");
+    assertThat(one.cacheKey()).startsWith("tpi-assistant-").isEqualTo(two.cacheKey())
+        .doesNotContain(attempt.attemptId().toString());
+    assertThat(sent.getAllValues().get(2).cacheKey()).isNotEqualTo(one.cacheKey());
+  }
+
+  @Test
+  void theCachedInputTokensTheProviderReportedReachTheUsage() {
+    modelSays(new ModelInvocationResult("ok", "openai", "gpt", 120, 7).withCompletion(
+        new ModelInvocationResult.Completion(ModelRun.FinishReason.STOP, null, List.of(), 100)));
+
+    var result = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+
+    assertThat(result.usage().cachedTokens()).isEqualTo(100);
+  }
 }

@@ -11,11 +11,14 @@ import java.util.function.Supplier;
 // hard timeout; remaining aggregate deadline (or null); whether the adapter
 // may retry transient failures; typed decision question (or null); the
 // conversation with native roles (or null to send the prompt as one user
-// message); and the tools the model may ask for (empty for none).
+// message); the tools the model may ask for (empty for none); and a stable
+// key that groups calls sharing a prompt prefix, for providers that route
+// their prompt cache by it (or null; a provider that has no such field
+// ignores it).
 public record ProviderInvocation(
     String modelId, String prompt, InferenceSettings settings, Duration timeout,
     Supplier<Duration> remainingTime, boolean providerRetriesAllowed, DecisionRequest decision,
-    List<ChatMessage> messages, List<ToolDefinition> tools) {
+    List<ChatMessage> messages, List<ToolDefinition> tools, String promptCacheKey) {
 
   /** Separator between system messages. */
   private static final String SEPARATOR = "\n\n";
@@ -32,7 +35,7 @@ public record ProviderInvocation(
       Duration timeoutParam, Supplier<Duration> remainingTimeParam, boolean providerRetriesAllowedParam,
       DecisionRequest decisionParam) {
     this(modelIdParam, promptParam, settingsParam, timeoutParam, remainingTimeParam, providerRetriesAllowedParam,
-        decisionParam, null, List.of());
+        decisionParam, null, List.of(), null);
   }
 
   /** Construye una invocación sin plazo agregado.
@@ -69,7 +72,7 @@ public record ProviderInvocation(
    * @return nuevo {@code ProviderInvocation} con {@code decision = decisionParam} */
   public ProviderInvocation withDecision(DecisionRequest decisionParam) {
     return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
-        providerRetriesAllowed, decisionParam, messages, tools);
+        providerRetriesAllowed, decisionParam, messages, tools, promptCacheKey);
   }
 
   /** Crea una copia con la conversación por roles y las tools indicadas.
@@ -78,7 +81,14 @@ public record ProviderInvocation(
    * @return nuevo {@code ProviderInvocation} que se envía por roles nativos */
   public ProviderInvocation withConversation(List<ChatMessage> conversation, List<ToolDefinition> toolList) {
     return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
-        providerRetriesAllowed, decision, conversation, toolList);
+        providerRetriesAllowed, decision, conversation, toolList, promptCacheKey);
+  }
+
+  /** @param key key of the calls sharing this prompt prefix, or {@code null}
+   * @return the same call carrying that prompt cache key */
+  public ProviderInvocation withPromptCacheKey(String key) {
+    return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
+        providerRetriesAllowed, decision, messages, tools, key);
   }
 
   /** @return the system instructions of the conversation, joined; empty when there

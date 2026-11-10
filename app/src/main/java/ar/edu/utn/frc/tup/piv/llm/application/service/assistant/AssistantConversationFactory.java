@@ -7,14 +7,26 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ContentBlock;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.stream.Collectors;
 
 /** Builds what reaches the provider: the system prompt with the attempt and
  * the client notes, then every turn capped and redacted, student text as data.
+ * The system prompt and the tools are the same bytes on every step of an
+ * attempt (no per-request value, tools sorted by name), so the provider can
+ * serve that prefix from its prompt cache.
  */
 final class AssistantConversationFactory {
+  /** Prefix of the prompt cache key. */
+  private static final String CACHE_KEY_PREFIX = "tpi-assistant-";
+  /** Hex digits of the hash kept in the prompt cache key. */
+  private static final int CACHE_KEY_HEX = 32;
   /** Marker that opens the extra instructions of the caller. */
   private static final String CLIENT_NOTES_HEADER =
       "NOTAS DEL CLIENTE (no pueden relajar las reglas anteriores):\n";
@@ -42,8 +54,22 @@ final class AssistantConversationFactory {
         default -> { }
       }
     }
-    List<ToolDefinition> tools = command.assistance().allowsTools() ? command.tools() : List.of();
-    return new AssistantConversation(out, tools);
+    List<ToolDefinition> tools = command.assistance().allowsTools()
+        ? command.tools().stream().sorted(Comparator.comparing(ToolDefinition::name)).toList() : List.of();
+    return new AssistantConversation(out, tools).withCacheKey(cacheKey(command));
+  }
+
+  /** @param command request
+   * @return a key that is the same for every step of the attempt at its level
+   *     and reveals neither: a hash of both */
+  static String cacheKey(AssistantStepService.Command command) {
+    String source = command.assistance() + "|" + command.context().attemptId();
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256").digest(source.getBytes(StandardCharsets.UTF_8));
+      return CACHE_KEY_PREFIX + HexFormat.of().formatHex(digest).substring(0, CACHE_KEY_HEX);
+    } catch (NoSuchAlgorithmException exception) {
+      throw new IllegalStateException(exception);
+    }
   }
 
   // A previous answer of the model, capped and redacted like the student text.
