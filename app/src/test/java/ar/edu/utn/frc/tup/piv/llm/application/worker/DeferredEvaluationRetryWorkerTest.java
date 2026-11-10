@@ -79,6 +79,22 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
+  void legacyRowsWithoutOrganizationDoNotStopRecoveryOrRetries() {
+    var legacy = new DeferredRetryEntry(entry.attempt(), 5, "RETRY_EXHAUSTED", entry.leaseId(), null);
+    var recovered = entryIn("RETRY_EXHAUSTED", 5);
+    when(deferred.releaseStaleRunning(policy.lease())).thenReturn(List.of(legacy, recovered));
+    when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of(legacy, entry));
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
+
+    worker.retryDue();
+
+    verify(recorder).recordRetryExhausted(recovered);
+    verify(recorder, never()).recordRetryExhausted(legacy);
+    verify(evaluation).retry(any());
+    assertThat(scope.organizationId()).isEmpty();
+  }
+
+  @Test
   void everyRetryRunsWithTheOrganizationOfItsPersistedRow() {
     when(evaluation.retry(any())).thenAnswer(invocation -> {
       assertThat(scope.requireOrganizationId()).isEqualTo(entry.organizationId());

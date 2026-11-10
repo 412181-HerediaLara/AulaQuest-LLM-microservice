@@ -115,6 +115,10 @@ public class DeferredEvaluationRetryWorker {
           "El intento {} quedó RUNNING más allá del lease y se recuperó [estado={}]",
           released.attempt().attemptId(),
           released.state());
+      if (released.organizationId() == null) {
+        LOG.warn("El intento {} recuperado no tiene organizaci?n", released.attempt().attemptId());
+        continue;
+      }
       if (RETRY_EXHAUSTED_STATE.equals(released.state())) {
         try (var ignored = organizationScope.bindOrganization(released.organizationId())) {
           announceExhausted(released);
@@ -125,6 +129,10 @@ public class DeferredEvaluationRetryWorker {
 
   // Una fila que falla al prepararse queda RUNNING hasta el lease; las demás siguen.
   private void retrySafely(DeferredRetryEntry entry) {
+    if (entry.organizationId() == null) {
+      LOG.warn("El intento {} reclamado no tiene organizaci?n", entry.attempt().attemptId());
+      return;
+    }
     try {
       retry(entry);
     } catch (RuntimeException failure) {
