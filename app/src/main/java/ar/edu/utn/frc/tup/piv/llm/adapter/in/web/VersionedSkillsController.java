@@ -38,6 +38,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillTagService;
 import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillVisibilityService;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.net.URI;
 import java.util.List;
 import java.util.LinkedHashSet;
@@ -573,11 +574,11 @@ public class VersionedSkillsController {
         .stream().map(result -> toResponse(result, false)).toList();
   }
 
-  /** Returns active or historical use facts for an authorized course.
-   * @param courseId course/cohort partition
+  /** @param courseId course/cohort partition
    * @param challengeId optional challenge
    * @param skillVersionId optional exact version
    * @param includeHistorical include legacy history
+   * @param page window bound from the optional limit and offset query params
    * @return safe usage projections
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -588,11 +589,13 @@ public class VersionedSkillsController {
   public List<SkillUsageResponse> usage(@PathVariable UUID courseId,
       @RequestParam(name = "challenge_id", required = false) UUID challengeId,
       @RequestParam(name = "skill_version_id", required = false) UUID skillVersionId,
-      @RequestParam(name = "include_historical", defaultValue = "false") boolean includeHistorical) {
+      @RequestParam(name = "include_historical", defaultValue = "false") boolean includeHistorical,
+      UsagePage page) {
     CallerIdentity actor = actor();
     authorizeCourseRead(courseId, actor);
     return usageQuery.find(new SkillUsageQueryUseCase.UsageQuery(
-            courseId, challengeId, skillVersionId, includeHistorical, actor.delegatedUserId()))
+            courseId, challengeId, skillVersionId, includeHistorical, actor.delegatedUserId(),
+            page))
         .stream().map(view -> new SkillUsageResponse(view.skillVersionId(), view.courseId(),
             view.challengeId(), view.calibrationRunId(), view.attemptId(), view.usageKind(),
             view.snapshotHash(), view.usedAt())).toList();

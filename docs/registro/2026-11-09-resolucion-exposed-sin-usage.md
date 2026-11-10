@@ -31,12 +31,12 @@ consumo confirmado. Al registrar el timeout aparecía además `DataAccessResourc
 
 ## Cambios de persistencia y contrato
 
-- Migración **V224** `gateway_exposure_resolutions` (aditiva, sin backfill). Se numeró V224 porque
-  V221–V223 eran de `feature/llm-org-institucional-politicas`, que ya entró a `develop` (PR #454):
-  V224 aplica justo después. La tabla no tiene `organization_id` (hereda de
-  `gateway_economic_accounts`), así que el trigger de V223 no la alcanza. `feature/ai-policy-levels`
-  (PR #455) renumeró su migración a V225, después de esta.
-- OpenAPI 4.69.0 (aditivo): una ruta nueva. Ninguna ruta existente cambia.
+- Migración **V234** `gateway_exposure_resolutions` (aditiva, sin backfill). `develop` ya aplicó
+  V225 y Flyway no corre fuera de orden, así que tiene que ser posterior. V226–V231 y V233 están
+  tomadas por las ramas `feature/modos-por-funcion-*`, y V232 queda libre por si es de esa misma
+  serie. La tabla no tiene `organization_id` (hereda de `gateway_economic_accounts`), así que el
+  trigger de V223 no la alcanza.
+- OpenAPI 4.72.0 (aditivo): una ruta nueva. Ninguna ruta existente cambia.
 
 ## Aprobación (CLAUDE.md §3)
 

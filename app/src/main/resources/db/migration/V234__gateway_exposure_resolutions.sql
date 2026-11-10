@@ -1,5 +1,5 @@
--- V224: resolución administrativa de operaciones PROVIDER_COST que quedaron EXPOSED sin usage.
--- (Aplica después de V221–V223, el aislamiento por organización de #454.)
+-- V234: resolución administrativa de operaciones PROVIDER_COST que quedaron EXPOSED sin usage.
+-- (Aplica después de V225; V226–V233 están tomadas por las ramas feature/modos-por-funcion-*.)
 --
 -- Un despacho facturable que termina por timeout (u otro fallo posterior a la autorización) sin
 -- conteos del proveedor deja la operación EXPOSED y su reserva retenida sin cierre posible: el

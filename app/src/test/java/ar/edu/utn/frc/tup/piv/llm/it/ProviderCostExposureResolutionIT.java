@@ -49,6 +49,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -72,7 +73,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /** Retenciones PROVIDER_COST que quedan EXPOSED sin usage tras un timeout, y su resolución
- * administrativa como pérdida institucional. PostgreSQL/Flyway reales (incluye V221) y dos adapters
+ * administrativa como pérdida institucional. PostgreSQL/Flyway reales (incluye V234) y dos adapters
  * con conexiones independientes; sin proveedores. */
 class ProviderCostExposureResolutionIT {
   private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(
@@ -255,6 +256,21 @@ class ProviderCostExposureResolutionIT {
         new ExposureResolutionPort.Command(UUID.randomUUID(), course, timedOut.operation(), 1, decision, actor())));
     assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION, () -> first.resolveExposure(
         new ExposureResolutionPort.Command(organization, UUID.randomUUID(), timedOut.operation(), 1, decision, actor())));
+  }
+
+  @Test
+  void withoutAuditOrItsSerializerNothingIsReleased() {
+    var timedOut = moderatorTimeout();
+    var manager = new DataSourceTransactionManager(jdbc.getDataSource());
+    var withoutAudit = new JdbcEconomicLedgerAdapter(jdbc, manager);
+    var withoutMapper = new JdbcEconomicLedgerAdapter(jdbc, manager, new AuditRepository(jdbc));
+    assertReason(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE,
+        () -> withoutAudit.resolveExposure(command(timedOut.operation(), UUID.randomUUID(), "Sin auditoría")));
+    assertReason(EconomicFailure.Reason.PERSISTENCE_UNAVAILABLE,
+        () -> withoutMapper.resolveExposure(command(timedOut.operation(), UUID.randomUUID(), "Sin serializador")));
+    assertEquals(0, resolutions(timedOut.operation()));
+    assertEquals("EXPOSED", state(timedOut.operation()));
+    assertEquals(0, reserved().compareTo(MODERATOR_MAX));
   }
 
   @Test
@@ -584,7 +600,7 @@ class ProviderCostExposureResolutionIT {
 
   private JdbcEconomicLedgerAdapter adapter(JdbcTemplate template) {
     return new JdbcEconomicLedgerAdapter(template, new DataSourceTransactionManager(template.getDataSource()),
-        new AuditRepository(template));
+        new AuditRepository(template), null, new ObjectMapper());
   }
 
   // Margen amplio: el reloj de Postgres puede retroceder ~2 s (VM de Docker en WSL2).

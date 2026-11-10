@@ -1,14 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.69.0
+  version: 4.72.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.69.0 (aditivo)
+    ## Cambios de la 4.72.0 (aditivo)
 
     Nuevo `POST /courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions`, solo para un ADMIN humano (`llm.budget-admin.write`) de la organización dueña de la cohorte (`X-Organization-Id`): cierra una operación `PROVIDER_COST` que quedó `EXPOSED` sin usage del proveedor (p. ej. timeout del clasificador) y libera su reserva como pérdida asumida por la institución, sin crear consumo para el alumno ni afirmar costo cero del proveedor. Body `decision=INSTITUTIONAL_LOSS`, `expected_generation`, `reason` y `evidence_reference`; `Idempotency-Key` obligatoria (la misma clave devuelve la resolución original con `replay=true`). Otra cohorte u organización responde 404; los 409 informan `params.reason` (`NOT_EXPOSED`, `STALE_GENERATION`, `IN_FLIGHT`, `USAGE_KNOWN`, `IDEMPOTENCY_CONFLICT`). Ninguna ruta existente cambia.
+
+    ## Cambios de la 4.71.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `teacher_context`, opcional: una aclaración del docente para esta corrección (la usa el re-análisis de la sugerencia de Tema 04). Se recorta; vacía o en blanco equivale a no mandarla, y de más de 1000 caracteres (code points, después de recortar) es 400. Solo la usa el camino con IA: con `ai_correction: false` se ignora. Llega al modelo en su propia etiqueta, como texto no confiable igual que la rúbrica: orienta qué mirar, pero no cambia las reglas, el formato ni el rango del puntaje. Nunca vuelve en la respuesta ni se escribe en logs. Forma parte del pedido ya recortada: la misma `Idempotency-Key` con otra aclaración es `LLM_IDEMPOTENCY_KEY_REUSED`, pero una que solo difiere en los espacios de los bordes, una en blanco frente a ninguna, o cualquiera con `ai_correction: false` cuentan como el mismo pedido. Sin ella el pedido se corrige exactamente igual que antes, con el mismo prompt y el mismo `prompt_version`.
+
+    ## Cambios de la 4.70.0 (aditivo)
+
+    `GET /courses/{courseId}/evaluator-skill-usage` acepta `limit` (1 a 500, 100 por defecto) y `offset` (0 por defecto), aplicados en SQL sobre el orden de siempre (`used_at` descendente); el cuerpo sigue siendo el arreglo de usos. `include_historical=false` deja afuera los `LEGACY_UNKNOWN` en la consulta, así una página nunca queda corta. Un `limit` fuera de rango o un `offset` negativo es 400. Sin migración.
 
     ## Cambios de la 4.68.0 (aditivo)
 
@@ -4833,7 +4841,7 @@ paths:
         lease vencido, intentos terminales sin ningún conteo y la generación observada. Con usage conocido
         corresponde liquidar la evidencia, no esta resolución. La misma Idempotency-Key devuelve la resolución
         original (replay=true); otra decisión con la misma clave, o una segunda resolución, generan conflicto.
-        Desde 4.69.0.
+        Desde 4.72.0.
       operationId: resolveAiBudgetExposure
       security: [{gatewayUser: []}]
       parameters:
@@ -5980,8 +5988,11 @@ paths:
         - {name: challenge_id, in: query, schema: {type: string, format: uuid}}
         - {name: skill_version_id, in: query, schema: {type: string, format: uuid}}
         - {name: include_historical, in: query, schema: {type: boolean, default: false}}
+        - {name: limit, in: query, description: Tamaño de página (más recientes primero), schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+        - {name: offset, in: query, description: Filas a omitir, schema: {type: integer, minimum: 0, default: 0}}
       responses:
         '200': {description: Usos, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/SkillUsageResponse'}}}}}
+        '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
@@ -9073,6 +9084,9 @@ components:
           maxItems: 10
           items: { $ref: '#/components/schemas/OpenAnswerGradingCriterion' }
           description: "4.36.0. Criterios de la rúbrica (criterion.criteria del ítem), de la versión de la pregunta que vio el alumno. Los pesos suman exactamente 100 y las claves no se repiten. Los nombres, descripciones y grading_instructions juntos no pasan de 4000 caracteres (code points). Solo los usa el camino con IA; con criterios, grading_instructions es una instrucción general. Un criterio inválido es 400 con una violación por ruta."
+        teacher_context:
+          type: string
+          description: "4.71.0. Aclaración del docente para esta corrección (re-análisis de Tema 04), de 1 a 1000 caracteres después de recortar; vacía o en blanco equivale a no mandarla y más larga es 400. Solo la usa el camino con IA (con ai_correction false se ignora). Para el modelo es texto no confiable, como la rúbrica: orienta, pero no cambia las reglas, el formato ni el rango del puntaje. No vuelve en la respuesta ni se escribe en logs. Entra en el fingerprint de idempotencia ya recortada; en blanco o con ai_correction false no entra."
         ai_correction:
           type: boolean
           description: "4.48.0. Marca de la pregunta (ai_correction del ítem). false: solo corrección sin IA, sin consultar el modo del curso ni llamar a modelos o embeddings; la respuesta sale NO_AI con ai_outcome NOT_APPLIED. Ausente o true: decide el modo del curso, como antes."

@@ -46,8 +46,6 @@ final class ProviderCostExposureResolutions {
       from llm.gateway_economic_exposure_resolutions x
       join llm.gateway_economic_accounts a on a.id = x.account_id
       """;
-  /** Serialización del detalle de auditoría: solo un mapa de textos. */
-  private static final ObjectMapper JSON = new ObjectMapper();
   /** JDBC de la transacción del comando. */
   private final JdbcTemplate jdbc;
   /** Primitivas, reloj y eventos. */
@@ -56,18 +54,21 @@ final class ProviderCostExposureResolutions {
   private final EconomicOperations operations;
   /** Auditoría en la misma transacción que libera el dinero. */
   private final AuditLoggingPort audit;
+  /** Serialización del detalle de auditoría, la de la aplicación. */
+  private final ObjectMapper mapper;
 
   ProviderCostExposureResolutions(JdbcTemplate jdbcParam, EconomicSql sqlParam, EconomicOperations operationsParam,
-      AuditLoggingPort auditParam) {
+      AuditLoggingPort auditParam, ObjectMapper mapperParam) {
     jdbc = jdbcParam;
     sql = sqlParam;
     operations = operationsParam;
     audit = auditParam;
+    mapper = mapperParam;
   }
 
   ExposureResolutionPort.Resolution resolve(ExposureResolutionPort.Command command) {
-    if (audit == null) {
-      // Sin auditoría no se libera dinero: falla cerrada antes del ledger.
+    if (audit == null || mapper == null) {
+      // Sin auditoría ni su serializador no se libera dinero: falla cerrada.
       throw EconomicSql.failure(Reason.PERSISTENCE_UNAVAILABLE);
     }
     String fingerprint = fingerprint(command);
@@ -119,7 +120,7 @@ final class ProviderCostExposureResolutions {
     details.put("decision", ExposureResolutionPort.INSTITUTIONAL_LOSS);
     details.put("released_usd", released.toPlainString());
     try {
-      return JSON.writeValueAsString(details);
+      return mapper.writeValueAsString(details);
     } catch (JsonProcessingException failure) {
       throw new EconomicFailure(Reason.PERSISTENCE_UNAVAILABLE, failure);
     }
