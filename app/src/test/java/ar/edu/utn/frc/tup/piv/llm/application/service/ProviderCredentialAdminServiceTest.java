@@ -123,13 +123,13 @@ class ProviderCredentialAdminServiceTest {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
     var next = new VaultSecret(CURRENT.path(), 4);
-    when(secrets.store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
+    when(secrets.store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
 
     service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
 
     var order = inOrder(adapter, secrets, admin);
     order.verify(adapter).discoverModels(any());
-    order.verify(secrets).store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"));
+    order.verify(secrets).store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"));
     order.verify(admin).rotate(ID, next, "sk-a••••9Zz1", ACTOR);
   }
 

@@ -46,6 +46,19 @@ import org.junit.jupiter.params.provider.EnumSource;
  * corridas institucionales (courseId == null) sin cambios.
  */
 class RealCalibrationExecutorAiDisabledTest {
+  private static final ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext SCOPE = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding boundOrganization;
+
+  @org.junit.jupiter.api.BeforeEach
+  void bindInstitutionalOrganization() {
+    boundOrganization = SCOPE.bindOrganization(ORG);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void unbindInstitutionalOrganization() {
+    boundOrganization.close();
+  }
+
 
   private final ObjectMapper json = new ObjectMapper();
   private final CalibrationRunExecutionPort runs = mock(CalibrationRunExecutionPort.class);
@@ -62,10 +75,10 @@ class RealCalibrationExecutorAiDisabledTest {
     if (courseId != null) {
       when(owners.find(courseId)).thenReturn(Optional.of(ORG));
     }
-    var limits = new Par14Thresholds(null, owners);
+    var limits = new Par14Thresholds(null, owners, SCOPE);
     try {
       var configured = json.readTree("{\"average\":5,\"dimension\":10}");
-      limits.update(null, configured, 1L);
+      limits.update(ORG, configured, 1L);
       if (courseId != null) {
         limits.update(ORG, configured, 1L);
       }

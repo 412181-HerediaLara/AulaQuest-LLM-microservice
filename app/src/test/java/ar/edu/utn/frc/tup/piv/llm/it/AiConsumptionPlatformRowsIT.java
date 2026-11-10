@@ -38,6 +38,7 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
   @Test
   @DisplayName("Suma el consumo sin curso de la organización y el del curso propio, no el de un curso sin dueño")
   void platformConsumptionIsReportedButUnownedCoursesStayHidden() {
+    withoutAutoCourseOwnership("ai_call_log");
     UUID owned = UUID.randomUUID();
     ownCourse(owned);
     call(null, null, TestOrganization.ID);

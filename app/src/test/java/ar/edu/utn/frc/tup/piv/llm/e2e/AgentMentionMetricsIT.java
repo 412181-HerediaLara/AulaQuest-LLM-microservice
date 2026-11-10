@@ -48,6 +48,7 @@ class AgentMentionMetricsIT {
   @LocalServerPort private int port;
   @LocalManagementPort private int managementPort;
   @Autowired private TestRestTemplate restTemplate;
+  @Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
   @MockitoBean private CourseAiModePort modes;
 
   /** Courses no está levantado: por defecto el curso tiene IA, como antes de la guarda. */
@@ -57,6 +58,11 @@ class AgentMentionMetricsIT {
   }
 
   private HttpStatus mention(String cohortId, String senderRole) {
+    jdbc.update(
+        "insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
+            + " on conflict (course_id) do nothing",
+        UUID.fromString(cohortId),
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     HttpHeaders headers = new HttpHeaders();
     headers.setContentType(MediaType.APPLICATION_JSON);
     headers.set("X-Principal-Type", "service");

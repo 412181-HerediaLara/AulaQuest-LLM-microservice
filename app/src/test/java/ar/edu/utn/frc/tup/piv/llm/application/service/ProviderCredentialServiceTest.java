@@ -90,6 +90,20 @@ class ProviderCredentialServiceTest {
   }
 
   @Test
+  void aNewKeyIsStoredUnderTheOrganizationOfTheRequest() {
+    UUID organization = UUID.randomUUID();
+    when(repository.organizationForNewSecret()).thenReturn(java.util.Optional.of(organization));
+    when(secrets.store(any(), any())).thenReturn(new VaultSecret("p", 1));
+
+    service.create(groq(null), actor);
+
+    var slot = ArgumentCaptor.forClass(ProviderSecretStorePort.SecretSlot.class);
+    verify(secrets).store(slot.capture(), any());
+    assertThat(slot.getValue().organizationId()).isEqualTo(organization);
+    assertThat(slot.getValue().current()).isNull();
+  }
+
+  @Test
   void anInvalidCredentialWritesNothing() {
     doThrow(new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria", null)).when(adapter).validate(any());
 

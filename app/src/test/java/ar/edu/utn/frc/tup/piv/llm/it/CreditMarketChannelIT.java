@@ -91,8 +91,10 @@ class CreditMarketChannelIT {
         .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001")).dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .schemas("llm").defaultSchema("llm").load();
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
-    // V218 (modelos y fondos por organización), V219 (avisos de evaluador) y V220 (manuales de ayuda) y V225 (asistente por niveles), que no tocan el Mercado de Créditos.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(11);
+    // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
+    // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
+    // y V225 (asistente por niveles), que no tocan el Mercado de Créditos.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(14);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 

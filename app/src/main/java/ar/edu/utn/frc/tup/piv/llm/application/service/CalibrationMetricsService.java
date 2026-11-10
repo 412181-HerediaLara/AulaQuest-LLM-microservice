@@ -72,7 +72,7 @@ public final class CalibrationMetricsService {
    */
   public List<DimensionMetric> findPlatformDimensions(UUID runId) {
     requirePlatformRun(runId);
-    BigDecimal limit = BigDecimal.valueOf(limits.forPlatformRun().dimension());
+    BigDecimal limit = BigDecimal.valueOf(limits.forInstitutionalRun().dimension());
     return metrics.findDimensionsByRun(runId).stream()
         .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
             item.humanScore(), item.modelScore(), item.absoluteError(), limit))
