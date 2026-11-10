@@ -19,11 +19,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
+import org.springframework.scheduling.TaskScheduler;
 
 /**
  * Cubre los criterios de aceptación de LLM-EP01-H07 sobre un broker Kafka embebido:
@@ -75,6 +77,8 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
   @Autowired private KafkaConsumedEventsRepository consumedEventsRepository;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private EmbeddedKafkaBroker embeddedKafkaBroker;
+  @Autowired private TaskScheduler defaultScheduler;
+  @Autowired @Qualifier("outboxTaskScheduler") private TaskScheduler outboxScheduler;
 
   private KafkaConsumer<String, String> testConsumer;
   private KafkaProducer<String, String> testProducer;
@@ -108,6 +112,7 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
 
   @Test
   void producesEnvelopeWithCorrelationHeadersOnLlmEventsTopic() {
+    assertThat(outboxScheduler).isNotSameAs(defaultScheduler);
     MDC.put("requestId", "req-h07-1");
     MDC.put("traceparent", PARENT_TRACEPARENT);
     UUID eventId;

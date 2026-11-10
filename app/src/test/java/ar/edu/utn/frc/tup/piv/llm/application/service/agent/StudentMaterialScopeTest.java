@@ -122,4 +122,33 @@ class StudentMaterialScopeTest {
     CourseRosterPort rolesOnly = (course, caller) -> Map.of();
     assertThat(rolesOnly.groupsOf(COURSE, STUDENT, CALLER)).isEmpty();
   }
+
+  @Test
+  void aSectionWhoseDateWindowEndedLeavesItsDocumentsClosed() {
+    UUID expired = UUID.randomUUID();
+    UUID current = UUID.randomUUID();
+    UUID doc = UUID.randomUUID();
+    when(courses.structure(COURSE)).thenReturn(new CourseSectionsPort.Structure(
+        List.of(new PublicSections.Section(expired, null, true, true, 1, "Unidad 1"),
+            new PublicSections.Section(current, null, true, true, 2, "Unidad 2")),
+        Map.of(expired, new PublicSections.Restriction("ALL",
+            List.of(new PublicSections.Condition(PublicSections.DATE,
+                Instant.parse("2026-11-05T11:00:00Z"), Instant.parse("2026-11-05T11:55:00Z"))), "LOCKED"))));
+    when(roster.groupsOf(COURSE, STUDENT, CALLER)).thenReturn(Set.of());
+    when(materials.closedDocuments(COURSE, Set.of(current))).thenReturn(Set.of(doc));
+
+    assertThat(scope.closedDocuments(COURSE, STUDENT, CALLER)).containsExactly(doc);
+  }
+
+  @Test
+  void withoutCursosEverySectionIsClosedAndTheFailureIsNotCached() {
+    when(courses.structure(COURSE)).thenThrow(new IllegalStateException("caído"));
+    UUID doc = UUID.randomUUID();
+    when(materials.closedDocuments(COURSE, Set.of())).thenReturn(Set.of(doc));
+
+    assertThat(scope.closedDocuments(COURSE, STUDENT, CALLER)).containsExactly(doc);
+    assertThat(scope.closedDocuments(COURSE, STUDENT, CALLER)).containsExactly(doc);
+
+    verify(courses, times(2)).structure(COURSE);
+  }
 }
