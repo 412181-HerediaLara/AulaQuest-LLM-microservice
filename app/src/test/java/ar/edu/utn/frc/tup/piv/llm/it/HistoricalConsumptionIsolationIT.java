@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -33,6 +34,12 @@ class HistoricalConsumptionIsolationIT extends AbstractIntegrationIT {
   private final UUID student = UUID.randomUUID();
   private final String model = "fixture-historical-" + UUID.randomUUID();
   @Autowired private AiConsumptionQueryPort reports;
+
+  @BeforeEach
+  void unownedCourses() {
+    // El dueño de cada curso lo confirma el test, no el registro automático del fixture.
+    withoutAutoCourseOwnership("ai_call_log");
+  }
 
   @AfterEach
   void cleanup() {

@@ -51,6 +51,8 @@ class AiConsumptionPlatformRowsIT extends AbstractIntegrationIT {
   @Test
   @DisplayName("Recupera consumo histórico cuando se confirma el dueño, con aislamiento de organización")
   void historicalConsumptionIsVisibleOnlyToTheConfirmedOwner() {
+    // Las filas históricas tienen que quedar sin dueño hasta que el test lo confirme.
+    withoutAutoCourseOwnership("ai_call_log");
     UUID recovered = UUID.randomUUID();
     UUID foreign = UUID.randomUUID();
     UUID student = UUID.randomUUID();
