@@ -157,12 +157,12 @@ class EventOutboxRepositoryTest {
   }
 
   @Test
-  void markCorruptSetsTheCounterToTheMaximumSoTheRowLeavesThePoll() {
+  void markUnpublishableSetsTheCounterToTheMaximumSoTheRowLeavesThePoll() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new EventOutboxRepository(jdbc, new ObjectMapper());
     UUID eventId = UUID.randomUUID();
 
-    repository.markCorrupt(eventId);
+    repository.markUnpublishable(eventId);
 
     verify(jdbc)
         .update(

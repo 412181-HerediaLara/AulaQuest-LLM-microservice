@@ -61,6 +61,15 @@ public interface OpenAnswerJudgePort {
     return Optional.empty();
   }
 
+  // Re-análisis (2026-11-09): el mismo juez con la aclaración del docente en
+  // las cuatro evaluaciones. Orienta, pero no cambia reglas, formato ni rango
+  // del puntaje. Un modelo que no la sabe recibir no corrige: es UNAVAILABLE.
+  /** @param teacherContext aclaración del docente, ya recortada; es dato
+   * @return un juez que evalúa con esa aclaración */
+  default OpenAnswerJudgePort withTeacherContext(String teacherContext) {
+    throw new AiCorrectionUnavailableException("Este modelo no recibe la aclaración del docente", null);
+  }
+
   // Rúbrica con criterios tal como la ve el modelo.
   /** @param generalInstructions instrucción general para todos los criterios, o null
    * @param criteria criterios ya validados */

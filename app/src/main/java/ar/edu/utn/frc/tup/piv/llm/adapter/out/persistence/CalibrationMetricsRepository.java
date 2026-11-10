@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationMetric;
 import java.util.List;
 import java.util.UUID;
@@ -13,9 +14,16 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
   /** JDBC access. */
   private final JdbcTemplate jdbcTemplate;
 
-  /** @param jdbcParam JDBC access */
-  public CalibrationMetricsRepository(JdbcTemplate jdbcParam) {
+  /** Organización del pedido. */
+  private final OrganizationScopeContext organizations;
+
+  /**
+   * @param jdbcParam JDBC access
+   * @param organizationsParam organización del pedido
+   */
+  public CalibrationMetricsRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbcTemplate = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** @param metric metric to persist */
@@ -78,6 +86,16 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
                 resultSet.getBigDecimal("model_score"),
                 resultSet.getBigDecimal("absolute_error")),
         runId);
+  }
+
+  /** @param runId calibration run @return whether it is an institutional run */
+  @Override
+  public boolean isPlatformRun(UUID runId) {
+    return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+        "select exists(select 1 from llm.calibration_runs r where r.id=? and r.stage='PLATFORM' and "
+            + "coalesce(r.organization_id,(select c.organization_id from llm.model_deployments d"
+            + " join llm.provider_credentials c on c.id=d.credential_id where d.id=r.model_deployment_id))=?)",
+        Boolean.class, runId, organizations.organizationFilter()));
   }
 
   /** @param courseId owning course @param runId calibration run @return whether owned */

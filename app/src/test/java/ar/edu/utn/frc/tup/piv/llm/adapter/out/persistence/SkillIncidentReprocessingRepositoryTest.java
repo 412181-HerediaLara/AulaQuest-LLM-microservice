@@ -32,16 +32,16 @@ class SkillIncidentReprocessingRepositoryTest {
   @BeforeEach
   void setUp() {
     jdbc = mock(JdbcTemplate.class);
-    repository = new SkillIncidentReprocessingRepository(jdbc);
+    repository = new SkillIncidentReprocessingRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
   }
 
   @Test
   void findIncidentMapsStatusAndReason() throws SQLException {
-    when(jdbc.query(anyString(), any(RowMapper.class), any())).thenReturn(List.of());
+    when(jdbc.query(anyString(), any(RowMapper.class), any(), any())).thenReturn(List.of());
     ArgumentCaptor<RowMapper<IncidentSnapshot>> captor = ArgumentCaptor.forClass(RowMapper.class);
 
     assertThat(repository.findIncident(UUID.randomUUID())).isEmpty();
-    verify(jdbc).query(anyString(), captor.capture(), any());
+    verify(jdbc).query(anyString(), captor.capture(), any(), any());
 
     ResultSet rs = mock(ResultSet.class);
     when(rs.getString("status")).thenReturn("RESOLVED");
@@ -54,12 +54,12 @@ class SkillIncidentReprocessingRepositoryTest {
 
   @Test
   void findSkillVersionMapsState() throws SQLException {
-    when(jdbc.query(anyString(), any(RowMapper.class), any())).thenReturn(List.of());
+    when(jdbc.query(anyString(), any(RowMapper.class), any(), any())).thenReturn(List.of());
     ArgumentCaptor<RowMapper<SkillVersionSnapshot>> captor =
         ArgumentCaptor.forClass(RowMapper.class);
 
     repository.findSkillVersion(UUID.randomUUID());
-    verify(jdbc).query(anyString(), captor.capture(), any());
+    verify(jdbc).query(anyString(), captor.capture(), any(), any());
 
     ResultSet rs = mock(ResultSet.class);
     when(rs.getString("state")).thenReturn("AVAILABLE");
@@ -68,11 +68,11 @@ class SkillIncidentReprocessingRepositoryTest {
 
   @Test
   void findAttemptMapsPartitionSnapshotAndTranscriptHash() throws SQLException {
-    when(jdbc.query(anyString(), any(RowMapper.class), any())).thenReturn(List.of());
+    when(jdbc.query(anyString(), any(RowMapper.class), any(), any())).thenReturn(List.of());
     ArgumentCaptor<RowMapper<AttemptSnapshot>> captor = ArgumentCaptor.forClass(RowMapper.class);
 
     repository.findAttempt(UUID.randomUUID());
-    verify(jdbc).query(anyString(), captor.capture(), any());
+    verify(jdbc).query(anyString(), captor.capture(), any(), any());
 
     ResultSet rs = mock(ResultSet.class);
     UUID course = UUID.randomUUID();

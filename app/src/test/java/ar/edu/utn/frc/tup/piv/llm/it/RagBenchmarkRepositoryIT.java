@@ -24,6 +24,8 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
   @Test
   void persistsAndReadsBackBenchmarkCases() {
     UUID cohort = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", cohort,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     RagBenchmarkCase answer =
         new RagBenchmarkCase(
             UUID.randomUUID(), cohort, "consulta", UUID.randomUUID(), null, 3, false, true);
@@ -52,6 +54,8 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
   @Test
   void ordersCasesWithTheSameCreationTimeById() {
     UUID cohort = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", cohort,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     UUID lower = UUID.fromString("00000000-0000-0000-0000-000000000001");
     UUID higher = UUID.fromString("00000000-0000-0000-0000-000000000002");
     insertCaseWithCreatedAt(higher, cohort, "segunda");
@@ -75,6 +79,8 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
   @Test
   void rejectsADuplicateCaseForTheSameCohortAndQuery() {
     UUID cohort = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", cohort,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     RagBenchmarkCase first =
         new RagBenchmarkCase(
             UUID.randomUUID(), cohort, "consulta repetida", UUID.randomUUID(), null, null, false,
@@ -91,6 +97,8 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
   @Test
   void persistsAndReadsBackARunWithItsDetail() {
     UUID cohort = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", cohort,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     UUID firstChunk = UUID.randomUUID();
     UUID secondChunk = UUID.randomUUID();
     RagBenchmarkRun run =
@@ -147,6 +155,8 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
   @Test
   void readsADetailWhoseChunkArrayIsNull() {
     UUID cohort = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", cohort,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     UUID runId = UUID.randomUUID();
     jdbc.update(
         "insert into llm.rag_benchmark_runs (id, course_cohort_id, executed_at, total_cases,"
@@ -171,6 +181,8 @@ class RagBenchmarkRepositoryIT extends AbstractIntegrationIT {
   @Test
   void theIdempotencyKeyIsUniqueAndRetrievable() {
     UUID cohort = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)", cohort,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     RagBenchmarkRun run = emptyRun(cohort);
     repository.saveRun(run, "key-abc");
 

@@ -20,4 +20,10 @@ public interface SpringDataModerationRetentionPolicyRepository
   /** @param incidentType tipo de incidente a buscar
    * @return la política para ese tipo de incidente, si existe */
   Optional<ModerationRetentionPolicyEntity> findByIncidentType(String incidentType);
+
+  /** @param organizationId organización dueña de la política
+   * @param incidentType tipo de incidente a buscar
+   * @return la política de esa organización para ese tipo, si la tiene */
+  Optional<ModerationRetentionPolicyEntity> findByOrganizationIdAndIncidentType(
+      UUID organizationId, String incidentType);
 }

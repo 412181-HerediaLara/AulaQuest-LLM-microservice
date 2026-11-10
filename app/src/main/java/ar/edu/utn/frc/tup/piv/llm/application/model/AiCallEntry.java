@@ -48,19 +48,23 @@ public record AiCallEntry(
   }
 
   // Medicion de la llamada.
-  /** @param inputTokens tokens de entrada
-   * @param outputTokens tokens de salida
-   * @param costUsd costo exacto en USD
-   * @param latencyMs latencia observada
-   * @param outcome resultado
-   * @param attempts intentos */
+  // Tokens de entrada y de salida, costo exacto en USD, latencia observada,
+  // resultado, intentos y tokens de entrada servidos por la caché de prompts
+  // del proveedor (null si no lo informa).
   public record Measure(
       int inputTokens,
       int outputTokens,
       BigDecimal costUsd,
       long latencyMs,
       String outcome,
-      int attempts) { }
+      int attempts,
+      Integer cachedTokens) {
+    /** Measure of a call without cache information. */
+    public Measure(int inputTokensParam, int outputTokensParam, BigDecimal costUsdParam, long latencyMsParam,
+        String outcomeParam, int attemptsParam) {
+      this(inputTokensParam, outputTokensParam, costUsdParam, latencyMsParam, outcomeParam, attemptsParam, null);
+    }
+  }
 
   /** Trazabilidad de la solicitud que origino la llamada.
    * @param requestId valor de {@code X-Request-Id}, o {@code null}

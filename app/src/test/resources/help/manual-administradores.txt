@@ -1,0 +1,702 @@
+12. Monitoreo, reportes, configuración e inteligencia artificial de la plataforma
+12.1 Consultar el Resumen general del estado de la plataforma
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: El «Resumen» es la pantalla de inicio de la administración. Reúne en un solo lugar cómo está la plataforma y qué necesita tu atención: alertas abiertas, alumnos en riesgo alto, satisfacción de las encuestas y si la información de las demás áreas llega al día.
+Condiciones Previas: Necesitás una cuenta con rol de administrador dentro de tu organización.
+Reglas y Límites Operativos: La pantalla se actualiza sola cada 5 minutos. Si una actualización falla, sigue mostrando los últimos datos y avisa «Sin actualizar».
+Fórmulas o Criterios de Cálculo: El bloque «Riesgo académico» reparte a los alumnos del curso elegido entre riesgo alto, medio y bajo, con los mismos criterios del Panel docente (ver 12.7). La satisfacción es el porcentaje de respuestas positivas (4 y 5 estrellas) de las encuestas de cada curso.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Resumen».
+3. Procedimiento Paso a Paso
+Entrá a «Resumen» desde el menú lateral.
+Mirá los cuatro indicadores de «Estado de la plataforma»: alertas abiertas, alumnos en riesgo alto, satisfacción y datos al día.
+En el selector «Curso», elegí el curso que querés analizar. Si tu cuenta ve toda la plataforma, también podés elegir «Todos los cursos».
+Revisá «Para atender». Cada ítem lleva a su pantalla: una alerta abre «Alertas y umbrales», un alumno abre el «Panel docente» y una fuente de información abre el «Monitor de datos».
+Para ver el detalle completo de un bloque, tocá «Ver panel docente», «Ver encuestas», «Ver monitor de datos», «Ver auditoría» o «Ver todos».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Al cambiar el curso, el bloque de riesgo académico se recalcula en pantalla. Los últimos cambios de parámetros de tu organización aparecen en «Últimos cambios», junto con accesos directos a los Dashboards.
+Transición de Estados: Esta pantalla solo muestra información: no cambia nada en la plataforma ni lo ven otros usuarios.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes: Si ves «Sin actualizar», esperá a la próxima actualización automática o recargá la página. Si un curso no muestra riesgo académico, todavía no tiene alumnos con actividad suficiente para calcularlo.
+Límites de Capacidad: La información puede tener hasta 5 minutos de demora respecto de lo que pasa en la plataforma.
+Reversibilidad: No aplica: es una pantalla de consulta.
+12.2 Configurar umbrales de alerta para vigilar los indicadores de los cursos
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Un umbral fija el rango aceptable de un indicador. Cuando el valor medido sale de ese rango, la plataforma genera una alerta automática para que actúes a tiempo.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos:
+Los umbrales habilitados se miden cada 15 minutos.
+Podés crear umbrales para tres indicadores: «Tasa de reprobación», «Días de inactividad» y «Alumnos en alto riesgo».
+Solo puede existir un umbral por indicador y curso, y uno solo por indicador para toda la plataforma.
+Un umbral de «Toda la plataforma» se mide en cada curso por separado.
+Fórmulas o Criterios de Cálculo: Sin duración, la alerta se dispara en la primera medición fuera del rango. Con duración, se dispara recién cuando el valor sigue afuera pasado ese tiempo.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Alertas y umbrales» › pestaña «Umbrales configurados».
+3. Procedimiento Paso a Paso
+Tocá «Nuevo umbral».
+En «Indicador a monitorear» (obligatorio), elegí el indicador.
+En «Curso» (obligatorio), elegí un curso o «Toda la plataforma».
+Completá «Límite mínimo», «Límite máximo» o ambos. Al menos uno es obligatorio. Los porcentajes van de 0 a 100, y los días, en números enteros no negativos.
+Si querés, completá «Duración (minutos)»: mínimo 15 y en múltiplos de 15. Vacío significa que alerta en la primera medición fuera del rango.
+Dejá marcado «Umbral habilitado» y tocá «Crear umbral».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Aparece el mensaje «Umbral creado correctamente.» y el umbral se suma a la tabla, con su «Rango aceptable» y su «Estado».
+Transición de Estados: El umbral queda «Activo» y empieza a medirse en el siguiente ciclo de 15 minutos. Si lo desmarcás, queda «Deshabilitado» y no genera alertas.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«Ya existe un umbral para el indicador…»: editá el umbral existente en vez de crear otro.
+«El valor mínimo no puede ser mayor que el valor máximo.»: corregí los límites.
+«La duración debe ser de al menos 15 minutos y múltiplo de 15.»: usá 15, 30, 45, 60, etc.
+Límites de Capacidad: Al editar un umbral solo cambiás los límites, la duración y si está habilitado. El indicador y el curso no se pueden modificar: para cambiarlos, creá un umbral nuevo.
+Reversibilidad: Podés editarlo o deshabilitarlo cuando quieras. Eliminarlo pide confirmar con «Eliminar umbral» y no se puede deshacer.
+12.3 Revisar las alertas activas y notificar a los alumnos afectados
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: La pestaña «Alertas» lista las alertas que generaron los umbrales. Desde una alerta de un curso podés avisarles a los alumnos afectados para acompañarlos.
+Condiciones Previas: Rol de administrador y al menos un umbral habilitado (ver 12.2).
+Reglas y Límites Operativos:
+Una alerta sigue «Activa» mientras el valor esté fuera del rango, y pasa sola a «Inactiva» cuando vuelve.
+«Notificar Alumnos» aparece una sola vez por alerta, y solo en las alertas activas de un curso.
+Las alertas globales no se notifican a alumnos.
+Fórmulas o Criterios de Cálculo: Los alumnos afectados son los que superan el umbral. Si la plataforma no identifica alumnos individuales, el aviso va a todos los alumnos activos del curso.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Alertas y umbrales» › pestaña «Alertas».
+3. Procedimiento Paso a Paso
+Buscá la alerta con el campo «Buscar alertas» (indicador, curso o detalle) o filtrá por «Estado»: «Todas», «Activas» o «Inactivas».
+Elegí la vista «Tarjetas» o «Tabla».
+Revisá en cada alerta el «Último valor medido», la «Fecha de Emisión» y la «Duración configurada».
+En una alerta activa de un curso, tocá «Notificar Alumnos».
+En la ventana «Notificar alumnos en riesgo», revisá el indicador, el alcance y la lista de «Alumnos afectados».
+Si querés, escribí un texto en «Motivo o mensaje pedagógico (opcional)».
+Tocá «Enviar notificación».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Aparece «Notificación enviada a los alumnos afectados.» y la alerta muestra «Notificación enviada el (fecha) a las (hora)».
+Transición de Estados: Cada alumno recibe el aviso en la campana de notificaciones. La alerta sigue su ciclo normal: se vuelve «Inactiva» cuando el indicador vuelve al rango, y muestra «Inactiva desde».
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«No se pudieron cargar los alumnos afectados»: tocá reintentar antes de enviar. Si no, el aviso les llegaría a todos los alumnos activos del curso.
+«No se pudieron enviar los mensajes a los alumnos afectados»: esperá unos minutos y probá de nuevo.
+Límites de Capacidad: Una sola notificación por alerta.
+Reversibilidad: Una notificación enviada no se puede retirar. «Eliminar alerta» saca la alerta de las listas, pero conserva su registro. Si el indicador sigue fuera del rango, el monitoreo puede generar otra.
+12.4 Enviar una alerta manual a los alumnos de un curso
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Una alerta manual es un aviso que escribís vos para los alumnos de un curso, sin que un umbral lo dispare. Sirve para recordatorios, cambios de plazos o llamados de atención generales.
+Condiciones Previas: Rol de administrador y un curso con alumnos inscriptos.
+Reglas y Límites Operativos:
+El «Título» es interno: los alumnos no lo ven, solo reciben el mensaje.
+El título admite hasta 120 caracteres y el mensaje, hasta 450.
+Fórmulas o Criterios de Cálculo: Con «Todo el curso», el aviso llega a cada alumno inscripto. Con «Alumnos elegidos», solo a los que marques.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Alertas y umbrales» › pestaña «Alertas manuales».
+3. Procedimiento Paso a Paso
+Tocá «Nueva alerta».
+Completá «Título» (obligatorio): un nombre para identificar la alerta en la administración.
+Completá «Mensaje para los alumnos» (obligatorio).
+Elegí el «Curso» (obligatorio).
+En «Destinatarios», elegí «Todo el curso» o «Alumnos elegidos». Si elegís la segunda, marcá al menos un alumno en «Alumnos del curso».
+Tocá «Enviar alerta».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Aparece «Alerta enviada: (cantidad) avisos en camino a los alumnos.».
+Transición de Estados: Los alumnos reciben el mensaje en la campana de notificaciones como «Aviso de tu docente». La alerta queda en la lista «Alertas manuales enviadas», con las columnas «Alerta», «Curso», «Destinatarios», «Avisos», «Enviada» y «Autor».
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«Escribí un título.», «Escribí el mensaje para los alumnos.» o «Elegí un curso.»: completá el campo marcado.
+«Elegí al menos un alumno.»: marcá destinatarios o cambiá a «Todo el curso».
+«No pudimos cargar los alumnos del curso.»: tocá «Reintentar».
+«No podés enviar alertas a ese curso.»: el curso no pertenece a tu organización o no tenés acceso a él.
+Límites de Capacidad: Hasta 500 alumnos elegidos por alerta. Si el curso no tiene alumnos inscriptos, no hay a quién enviarla.
+Reversibilidad: Es definitiva: una alerta manual enviada no se edita ni se retira. Si te equivocaste, enviá una nueva alerta con la corrección.
+12.5 Verificar en el Monitor de datos que la información de la plataforma llega bien
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Los reportes, los paneles y las alertas se arman con la información que envían las demás áreas de la plataforma, como Desafíos, Cursos, Contabilidad, Roadmap o la evaluación con IA. Cada aviso de algo que pasó se llama «evento»: un intento, una inscripción, una calificación. El «Monitor de datos» te muestra si esos eventos llegan y se guardan bien.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos: La pantalla se actualiza sola cada 10 segundos. Las cifras corresponden al período elegido, salvo las marcadas como total.
+Fórmulas o Criterios de Cálculo: Cada fuente de información tiene uno de estos estados:
+Funcionando: envía eventos y se guardan sin errores.
+Con errores: algunos eventos no se pudieron guardar.
+Sin eventos: está conectada y sin errores, pero no envió nada en el período. Eso no es un problema por sí solo.
+Sin conexión: no se puede recibir su información.
+Apagada: la plataforma no recibe información de esa fuente, porque su recepción está desactivada. En cambio, «Sin conexión» significa que debería recibirla, pero no le está llegando.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Monitor de datos».
+3. Procedimiento Paso a Paso
+Elegí el período que querés revisar.
+En «Fuentes de eventos», buscá las que figuran «Sin conexión» o «Con errores»: son las que necesitan atención.
+Abrí una fuente para ver su detalle.
+En «Eventos recibidos» o en «Errores», abrí un evento para ver su detalle y, si falló, el motivo. Podés buscar por fuente, evento o motivo.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Las fuentes, los contadores y las listas se renuevan cada 10 segundos sin recargar la página.
+Transición de Estados: Un error queda sin resolver hasta que el mismo evento vuelve a llegar bien. Entonces deja de contarse como pendiente.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes: Si una fuente sigue «Sin conexión» o acumula errores, avisale al equipo responsable de esa área de la plataforma, con el motivo que muestra el detalle del evento. Mientras tanto, los reportes y paneles que dependen de ella pueden mostrar datos incompletos.
+Límites de Capacidad: Algunos contadores son de toda la plataforma, mientras que los errores y los eventos son los de tu organización.
+Reversibilidad: No aplica: es una pantalla de consulta y no modifica ningún dato.
+12.6 Comparar los indicadores académicos de los cursos en el Resumen académico
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: El «Resumen académico» compara los resultados de los cursos entre sí, sin mostrar datos de cada alumno. Sirve para detectar cursos con problemas de aprobación o de abandono.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos: Son datos agregados por curso: la pantalla nunca muestra información individual de los alumnos. El período se define con «Desde» y «Hasta».
+Fórmulas o Criterios de Cálculo: Por cada curso se muestran la aprobación, la desaprobación, la promoción, el abandono y las entregas tardías. Cada indicador se calcula con las actividades del período elegido. La «Fecha de cálculo» indica cuándo se calcularon los datos que estás viendo.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Resumen académico».
+3. Procedimiento Paso a Paso
+En los filtros, elegí las fechas «Desde» y «Hasta».
+Si querés, elegí un «Curso». Sin curso, se muestran todos los de tu organización.
+Escribí en la búsqueda el nombre de un curso o de un indicador para filtrar la lista.
+Elegí cómo verlo: «Tabla» para comparar cursos entre sí, o «Tarjetas» para leerlos de a uno.
+Revisá la «Fecha de cálculo» para saber qué tan recientes son los datos.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: La lista se actualiza con cada filtro que cambiás.
+Transición de Estados: La pantalla solo muestra información y no la ven otros usuarios. Los valores cambian a medida que los alumnos avanzan y la plataforma vuelve a calcularlos.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si un curso no aparece, revisá que el período elegido incluya fechas en las que el curso tuvo actividad.
+Si la búsqueda no encuentra nada, borrá el texto o ampliá las fechas.
+Límites de Capacidad: El período no puede incluir fechas futuras. Para ver el detalle de cada alumno, usá el «Panel docente» (ver 12.7).
+Reversibilidad: No aplica: es una pantalla de consulta.
+12.7 Identificar a los alumnos en riesgo académico con el Panel docente
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: El «Panel docente» lista a los alumnos de un curso con su nivel de riesgo académico, para saber a quién acompañar primero.
+Condiciones Previas: Rol de administrador. Como administrador, podés ver cualquier curso de tu organización o toda la plataforma.
+Reglas y Límites Operativos: Los alumnos aparecen ordenados por urgencia: primero el riesgo más alto y, dentro de cada nivel, quien lleva más tiempo sin actividad.
+Fórmulas o Criterios de Cálculo:
+Riesgo alto: más de 10 días sin actividad, o más del 60 % de desafíos reprobados.
+Riesgo medio: entre 5 y 10 días sin actividad, o entre 40 % y 60 % de desafíos reprobados. También queda en riesgo medio quien aprobó menos del 70 % («Rendimiento algo por debajo del esperado»).
+Riesgo bajo: aprobación del 70 % o más, o menos de 3 desafíos evaluados, porque con tan pocos los porcentajes todavía no se calculan.
+Un desafío cuenta cuando está aprobado o cuando se reprobó sin intentos restantes. Los días sin actividad se cuentan desde la última actividad o, si no hay, desde la inscripción.
+«Evolución» compara con la medición anterior: «Empeoró», «Mejoró», «Sin cambios» o «Primera medición».
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Panel docente».
+3. Procedimiento Paso a Paso
+En «Curso», elegí un curso o «Toda la plataforma».
+Revisá el resumen: «Alumnos», «Tasa de aprobación», «Empeoraron» y «Mejoraron».
+Usá los filtros «Riesgo» y «Evolución», o escribí en «Buscar alumno» un nombre o apellido (al menos 2 letras).
+En la fila de un alumno, tocá «Detalle» para ver sus desafíos, su riesgo, su gamificación y su actividad.
+Para poner a dos alumnos lado a lado, tocá «Comparar alumnos».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: El panel informa «Mostrando (cantidad) de (total) alumnos» según los filtros.
+Transición de Estados: El panel solo muestra información. Los profesores ven este mismo panel, limitado a sus propios cursos.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«Escribí al menos 2 letras para buscar.»: completá la búsqueda.
+«Alumnos sin nombre»: no se pudieron leer los datos de las cuentas. El riesgo se muestra igual.
+«No se pudo actualizar el panel»: se muestran los últimos datos.
+Límites de Capacidad: En «Toda la plataforma», un alumno de dos cursos aparece una vez por curso.
+Reversibilidad: No aplica. Para avisarles a los alumnos, ver 12.8.
+12.8 Enviar recordatorios pedagógicos a los alumnos desde el Panel docente
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Desde el «Panel docente» podés escribirle a un alumno, o a toda la lista filtrada, para ofrecerle ayuda o recordarle una tarea, sin salir del panel.
+Condiciones Previas: Rol de administrador y un curso elegido en el panel.
+Reglas y Límites Operativos:
+El «Motivo» es obligatorio y admite hasta 450 caracteres.
+«Avisar a la lista» llega hasta 500 alumnos y solo se ofrece con un curso elegido, no en «Toda la plataforma».
+Fórmulas o Criterios de Cálculo: «Avisar a la lista» envía el recordatorio a todos los alumnos que quedaron visibles con los filtros y la búsqueda aplicados. El número entre paréntesis indica cuántos son.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Panel docente» › elegir un «Curso».
+3. Procedimiento Paso a Paso
+Recordatorio a un alumno
+
+En la fila del alumno, tocá «Enviar recordatorio». También podés abrir su «Detalle» y tocar «Redactar recordatorio».
+En la ventana «Recordatorio pedagógico», revisá o cambiá el texto sugerido del campo «Motivo».
+Tocá «Enviar», o «Confirmar y enviar» si lo escribiste desde el detalle.
+
+Recordatorio a la lista filtrada
+
+Aplicá los filtros «Riesgo» y «Evolución», o la búsqueda, hasta dejar solo a los alumnos a los que querés escribir.
+Tocá «Avisar a la lista (cantidad)».
+Escribí el «Motivo» y tocá «Enviar».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Aparece «Recordatorio enviado.» o «Recordatorio enviado a (cantidad) alumnos.».
+Transición de Estados: Cada alumno recibe el recordatorio en la campana de notificaciones. El envío queda registrado entre los avisos del curso.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«El motivo es obligatorio.»: escribí el texto antes de enviar.
+«El motivo no puede superar los 450 caracteres.»: acortalo.
+«El aviso a la lista llega hasta 500 estudiantes.»: ajustá los filtros para achicar la lista.
+«No pudimos enviar el recordatorio.»: probá de nuevo en unos minutos.
+Límites de Capacidad: Hasta 500 alumnos por envío a la lista.
+Reversibilidad: Es definitivo: un recordatorio enviado no se puede editar ni retirar. «Cancelar» cierra la ventana sin enviar nada.
+12.9 Consultar los KPIs de satisfacción de las encuestas de los cursos
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Los «KPIs de encuestas» muestran la satisfacción de los alumnos con cada curso, a partir de las encuestas que responden.
+Condiciones Previas: Rol de administrador y cursos con encuestas cerradas.
+Reglas y Límites Operativos:
+Las respuestas son anónimas.
+Un curso oculta sus porcentajes si recibió menos respuestas que el mínimo (5 por defecto, definido en el parámetro «Mínimo de respuestas para encuesta») o si su encuesta todavía no cerró.
+Fórmulas o Criterios de Cálculo:
+Satisfacción: porcentaje de respuestas de 4 y 5 estrellas.
+Detractores: porcentaje de respuestas de 1 y 2 estrellas.
+NPS: porcentaje de promotores menos porcentaje de detractores.
+Participación: cuántos alumnos respondieron sobre los que podían hacerlo.
+Satisfacción y Detractores se calculan sobre las respuestas emitidas. Las abstenciones se informan aparte.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «KPIs de encuestas».
+3. Procedimiento Paso a Paso
+Elegí un curso o toda la plataforma.
+Elegí el período con las fechas «Desde» y «Hasta».
+Leé los indicadores: «Satisfacción», «Detractores», «NPS», «Respuestas», «Participación» y «Abstenciones».
+Revisá las distribuciones: cuántas respuestas recibió cada puntaje, de 1 a 5 estrellas, y cómo se reparten promotores, pasivos y detractores.
+En la sección de cursos, compará los KPIs de cada curso.
+Si necesitás los datos en un archivo, tocá «Descargar».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Los indicadores y gráficos se actualizan al cambiar el curso o las fechas. «Descargar» genera un archivo con los KPIs del curso elegido.
+Transición de Estados: La pantalla solo muestra información. Un curso con encuesta abierta muestra «Encuesta en curso» hasta que cierra.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«Resultados no disponibles por muestra mínima»: el curso todavía no llegó al mínimo de respuestas. Es una protección del anonimato, no un error.
+«Encuesta en curso»: esperá al cierre de la encuesta.
+Límites de Capacidad: El archivo descargado no incluye datos que identifiquen a quién respondió.
+Reversibilidad: No aplica: es una pantalla de consulta.
+12.10 Armar un reporte a medida y guardarlo como plantilla en el Constructor de reportes
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: El «Constructor de reportes» te permite elegir qué métricas ver, de qué curso y en qué período, y obtener una tabla a medida. Una plantilla guarda esa definición para volver a generarla sin armarla otra vez.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos:
+El período va de 7 a 180 días, sin fechas futuras, y arranca con los últimos 30 días. Estos valores se ajustan en «Configuración del sistema» › «Período de los reportes» (ver 12.16).
+Las plantillas son privadas: solo las ve quien las creó.
+Fórmulas o Criterios de Cálculo: Cada métrica elegida es una columna. «Agrupar por» divide las filas por semana, desafío, nivel de riesgo o curso.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Reportes y auditoría» › pestaña «Constructor de reportes» › «Constructor dinámico».
+3. Procedimiento Paso a Paso
+Elegí el período.
+Elegí las métricas que querés ver, como columnas del reporte.
+Elegí el curso, o dejá todos los cursos.
+Si querés, elegí un criterio en «Agrupar por».
+Generá el reporte y revisá la tabla de resultados. Podés buscar, filtrar por los valores de las métricas y pasar de página.
+Si vas a repetirlo, guardalo como plantilla desde «Plantillas», con un nombre que lo identifique.
+Para volver a usarlo, abrí la plantilla y generá el reporte con la misma definición.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: La tabla del reporte aparece en pantalla, con búsqueda, filtros y paginado.
+Transición de Estados: El reporte generado queda disponible para exportarlo (ver 12.11). La plantilla guardada aparece en tu lista de «Plantillas» y no la ven otros administradores.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si el período no se acepta, revisá que tenga entre 7 y 180 días y no incluya fechas futuras.
+Si la tabla sale vacía, ampliá el período o elegí otro curso: puede que no haya actividad en esas fechas.
+Límites de Capacidad: Un reporte de muchos cursos y un período largo tarda más en generarse.
+Reversibilidad: Generar un reporte no cambia ningún dato de la plataforma. Las plantillas se pueden volver a usar, cambiar o borrar cuando quieras.
+12.11 Exportar reportes a un archivo descargable
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: «Exportar archivos» genera un archivo con un reporte para guardarlo o compartirlo fuera de la plataforma.
+Condiciones Previas: Rol de administrador. Para «Métricas dinámicas», primero tenés que generar un reporte en «Constructor dinámico» (ver 12.10).
+Reglas y Límites Operativos:
+El archivo se genera en segundo plano y queda disponible para descargar durante 24 horas.
+Los formatos son CSV, PDF y XLSX.
+Los reportes disponibles son «Resumen de curso», «Panel docente», «Alumnos en riesgo», «Métricas dinámicas» y «Auditoría de parámetros».
+Fórmulas o Criterios de Cálculo: Cada exportación pasa por los estados «Pendiente», «Procesando», «Listo», «Falló» o «Vencido» (pasadas las 24 horas).
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Reportes y auditoría» › pestaña «Constructor de reportes» › «Exportar archivos».
+3. Procedimiento Paso a Paso
+En «Reporte», elegí qué querés exportar.
+En «Curso», elegí el curso. Es obligatorio en algunos reportes, y otros abarcan toda la plataforma. En «Métricas dinámicas», el curso sale del reporte que generaste.
+En «Formato», elegí CSV, PDF o XLSX.
+Tocá «Generar (formato)».
+Esperá el aviso «Tu archivo está listo» y tocá «Descargar ahora». También podés descargarlo más tarde desde «Exports de esta sesión», con «Descargar».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Aparece el aviso «Tu (formato) está listo», con la fecha «disponible hasta el».
+Transición de Estados: La exportación queda «Lista» durante 24 horas y después pasa a «Vencido». El archivo descargado queda en tu equipo: compartilo solo con las personas que deban ver esa información.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«Primero generá un reporte»: armalo en «Constructor dinámico» y volvé a esta pestaña.
+«El curso es obligatorio para este reporte.»: elegí un curso.
+«El enlace de descarga venció.»: generá el archivo de nuevo.
+«Falló»: si abarca muchos datos, probá con un período más corto o con un solo curso.
+Límites de Capacidad: 24 horas de disponibilidad por archivo.
+Reversibilidad: Exportar no modifica datos. Una exportación vencida no se recupera: generá una nueva.
+12.12 Consultar la auditoría de cambios de la organización
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: La «Auditoría» registra quién cambió qué y cuándo en tu organización: los valores de los parámetros y los movimientos sobre cuentas y accesos.
+Condiciones Previas: Rol de administrador y una organización activa.
+Reglas y Límites Operativos:
+Los registros no se pueden editar ni borrar.
+Lo que hace la propia plataforma, y no una persona, figura como responsable «Sistema».
+Fórmulas o Criterios de Cálculo: Cada registro guarda el valor anterior y el que quedó. Si el valor tiene varios campos, se marca cada campo que cambió. En un alta, o en el primer valor cargado, solo aparece el «Valor inicial».
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Reportes y auditoría» › pestaña «Auditoría».
+3. Procedimiento Paso a Paso
+Elegí la pestaña «Parámetros» o «Usuarios y accesos», según lo que quieras revisar.
+Acotá los registros con los filtros de la pestaña: período, responsable, cuenta afectada o módulo.
+Abrí un registro para ver el antes y el después del cambio.
+Para guardar una copia, exportá la auditoría en PDF. Se exportan los registros con los filtros aplicados.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: La lista se actualiza con cada filtro. El PDF se descarga con los registros filtrados.
+Transición de Estados: Consultar o exportar no cambia nada. Cada cambio nuevo sobre parámetros, cuentas o accesos se suma solo a la auditoría.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si la lista sale vacía, ampliá el período o quitá filtros.
+Si el PDF avisa que hay demasiados registros, se exportan los primeros. Acotá los filtros (por ejemplo, un período más corto) y exportá de nuevo.
+Límites de Capacidad: La auditoría se consulta dentro de una organización: no muestra cambios de otras organizaciones.
+Reversibilidad: La auditoría es de solo lectura. Para deshacer un cambio de parámetro, cargá un valor nuevo (ver 12.14): queda registrado como un cambio más.
+12.13 Analizar los Dashboards de usuarios, cursos, economía y mercado
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Los «Dashboards» muestran los indicadores generales de la plataforma en gráficos, separados por área.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos: El período no puede incluir fechas futuras. Al abrir la pantalla, el período es la última semana.
+Fórmulas o Criterios de Cálculo:
+Usuarios: cuentas registradas y activas, reparto por rol y por estado, y actividad de las últimas 24 horas, 7 días y 30 días.
+Cursos: cursos activos, planificados y finalizados, inscripciones y alumnos por profesor.
+Economía: monedas en circulación, emitidas y consumidas, y vidas de los alumnos, comparadas por curso.
+Mercado: monedas gastadas en compras, órdenes confirmadas y fallidas, y cursos con ventas.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Reportes y auditoría» › pestaña «Dashboards». También se llega desde los accesos directos del «Resumen».
+3. Procedimiento Paso a Paso
+Elegí la pestaña «Usuarios», «Cursos», «Economía» o «Mercado».
+Ajustá el período con «Desde» y «Hasta».
+Donde aparece el filtro «Curso», elegí uno para ver solo sus indicadores.
+Para volver al período inicial, tocá «Restablecer a una semana».
+Si un gráfico es difícil de leer, abrí su tabla accesible para ver los valores exactos.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Los gráficos y totales se recalculan con cada cambio de período o de curso.
+Transición de Estados: Los Dashboards solo muestran información: no cambian datos ni los ven otros usuarios.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si un gráfico aparece vacío, el período elegido no tiene actividad de esa área. Ampliá las fechas.
+Si una pestaña no carga, esa área de la plataforma puede no estar enviando información. Revisalo en el «Monitor de datos» (ver 12.5).
+Límites de Capacidad: Los números de monedas y vidas son totales del período. No reemplazan el detalle que muestra cada curso.
+Reversibilidad: No aplica: es una pantalla de consulta.
+12.14 Consultar y modificar los parámetros que definen las reglas de la plataforma
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Los parámetros son las reglas configurables de la plataforma, como «XP base por dificultad», «Precio de una vida», «Vidas iniciales y máximo», «Máximo de reintentos» o «Timeout de sesión». Cada uno tiene una clave, como PAR-01, y un valor vigente.
+Condiciones Previas: Solo un administrador puede editar parámetros.
+Reglas y Límites Operativos:
+Cada cambio crea una versión nueva y vale desde que se guarda.
+Los cambios no son retroactivos: no recalculan notas, XP, monedas ni nada ya registrado.
+El nombre y la descripción se definen al crear el parámetro: después solo cambia el valor.
+Fórmulas o Criterios de Cálculo:
+Los cursos que no personalizan un valor heredan el de la plataforma.
+El valor nuevo tiene que cumplir las restricciones del parámetro, como mínimo, máximo o estructura.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Configuración» › pestaña «Parámetros» › «Parámetros globales de cursos» o «Parámetros de sistema».
+3. Procedimiento Paso a Paso
+Elegí la lista: «Parámetros globales de cursos» para las reglas que usan los cursos, o «Parámetros de sistema» para los ajustes generales.
+Buscá por clave, nombre o descripción, y filtrá por «Activos», «Inactivos» o «Todos».
+En el menú de acciones de la fila, elegí «Editar».
+En «Modificar parámetro», compará el «Valor vigente actual» con el «Nuevo valor a aplicar» y completá el valor.
+Explicá el cambio en «Motivo del cambio», hasta 500 caracteres. Queda en el historial y en la auditoría.
+Revisá qué áreas de la plataforma usan el parámetro y tocá «Guardar cambio».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: El formulario recuerda «Este cambio no es retroactivo» y, al guardar, aparece «El parámetro (clave) fue actualizado exitosamente.».
+Transición de Estados: La versión nueva pasa a «Vigente» y las áreas de la plataforma empiezan a usarla en sus próximas operaciones.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si el valor no cumple sus restricciones, el formulario lo marca y no deja guardar. Corregilo según el mensaje.
+«XP menor que otras dificultades»: confirmá con «Confirmar y guardar» o tocá «Revisar el valor».
+El nivel 1 de la curva arranca en 0 XP y no se puede cambiar, y las dificultades base no se eliminan.
+Límites de Capacidad: Motivo de hasta 500 caracteres.
+Reversibilidad: Para volver atrás, cargá el valor anterior como un cambio nuevo. Las versiones anteriores se conservan en el «Historial» (ver 12.15).
+12.15 Revisar el historial, crear, exportar o dar de baja parámetros
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Además de editar valores, podés revisar todas las versiones de un parámetro, crear parámetros nuevos, descargar el catálogo y dar de baja los que ya no se usan.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos:
+Dar de baja un parámetro no lo borra: pasa a figurar como inactivo y se conserva su historia.
+Un parámetro creado por tu organización lleva el prefijo fijo «org.» y solo lo ve tu organización.
+El código único admite hasta 50 caracteres (letras, números, puntos, guiones y guiones bajos), y el nombre, hasta 100.
+Fórmulas o Criterios de Cálculo: «Restaurar valor compartido» quita el valor propio de tu organización y vuelve a aplicar el valor común de la plataforma.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Configuración» › pestaña «Parámetros».
+3. Procedimiento Paso a Paso
+Ver el historial
+
+En el menú de la fila, elegí «Historial». La versión de arriba, marcada «Vigente», es la que se usa hoy. Cada versión muestra cuándo y quién la cargó, el motivo y qué cambió.
+
+Crear un parámetro
+
+Tocá «Crear parámetro».
+Completá «Código único», «Nombre» y «Valor inicial», que son obligatorios, y «¿Para qué sirve?». Elegí el «Área de la plataforma» que lo va a usar, la «Clasificación» y el «Tipo de valor». En la clasificación, «Curso» significa que cada curso puede cambiarlo, y «Sistema», que es general.
+Si corresponde, completá los «Límites (opcional)» y tocá «Crear parámetro».
+
+Exportar o dar de baja
+
+Tocá «Exportar» para descargar el catálogo en JSON o CSV.
+En el menú de la fila, elegí «Eliminar» o «Restaurar valor compartido», revisá qué áreas dependen del parámetro y confirmá.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Aparece «El parámetro (clave) fue creado exitosamente.», «…fue eliminado exitosamente.» o «Se restauró el valor compartido de (clave).».
+Transición de Estados: Un parámetro dado de baja hace que las áreas que lo usan pasen al comportamiento previsto para su ausencia.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«Ya existe una definición con esta clave.»: editá el existente desde el catálogo.
+«Este parámetro ya usa el valor compartido»: no hay nada que restaurar.
+Límites de Capacidad: Ver las reglas de longitud del código y del nombre.
+Reversibilidad: Crear y restaurar quedan en la auditoría. La baja no borra la historia del parámetro.
+12.16 Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: La «Configuración del sistema» define los ajustes que valen para toda la plataforma: idioma, zona horaria, formatos de fecha y número, identidad de la organización, períodos de los reportes y vinculación de repositorios.
+Condiciones Previas: Solo un administrador puede cambiarla.
+Reglas y Límites Operativos:
+Los cambios se aplican apenas se guardan, para todos los usuarios.
+El «Logotipo de la organización» admite SVG, PNG o WebP de hasta 512 KB. El «Favicon de la organización» admite ICO, SVG, PNG o WebP de hasta 512 KB.
+El «Período de los reportes» va de 1 a 366 días.
+Con 0 en «Máximo de dispositivos por usuario», los dispositivos de confianza se desactivan.
+Fórmulas o Criterios de Cálculo: El «Idioma predeterminado» es el que ven quienes no eligieron otro idioma en su navegador. Las fechas y horas se muestran en la zona horaria elegida.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Configuración» › pestaña «Configuración del sistema».
+3. Procedimiento Paso a Paso
+Desplegá el grupo que querés cambiar:
+«Idioma y región»;
+«Formatos»;
+«Organización»;
+«Período de los reportes»;
+«Vinculación de repositorios» o «Integración con GitHub».
+Cambiá el valor. En los formatos, el ejemplo muestra cómo se va a ver.
+En «Dominios institucionales», escribí uno o varios dominios de correo separados por coma, por ejemplo institucion.edu.
+Tocá «Guardar cambios». La pantalla te muestra el antes y el después.
+Confirmá en «¿Aplicar el cambio a toda la plataforma?» con «Aplicar a toda la plataforma».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Los valores nuevos quedan guardados y la «Vista previa» refleja el cambio.
+Transición de Estados: Todos los usuarios ven el nuevo idioma predeterminado, formato o logotipo desde su próxima carga de pantalla. El cambio queda registrado en la auditoría.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si el logotipo no se acepta, revisá el formato y que pese menos de 512 KB.
+Si el período no se acepta, revisá que el mínimo no supere al de por defecto ni al máximo.
+Si la configuración no carga, la plataforma usa los valores por defecto. Recargá más tarde.
+Límites de Capacidad: Los períodos de reportes van de 1 a 366 días.
+Reversibilidad: Podés volver a cambiar cualquier valor. «Descartar cambios» vuelve a lo guardado antes de confirmar. Si salís con cambios pendientes, se te pide confirmar con «Salir sin guardar».
+12.17 Conectar los proveedores de inteligencia artificial y administrar sus claves
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Los «Proveedores LLM» son las empresas que ofrecen los modelos de inteligencia artificial que usa la plataforma, como OpenAI, Anthropic o Groq. Para usarlos, cargás la clave de acceso que te da cada proveedor.
+Condiciones Previas: Rol de administrador y una clave de acceso válida del proveedor.
+Reglas y Límites Operativos:
+Las claves se guardan en un depósito seguro y se cargan una sola vez. Después solo se ve una parte enmascarada, por ejemplo sk-****.
+La dirección del proveedor tiene que empezar con https.
+Fórmulas o Criterios de Cálculo: Al guardar un proveedor, la plataforma consulta qué modelos ofrece y te informa cuántos encontró.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «IA» › pestaña «Proveedores LLM».
+3. Procedimiento Paso a Paso
+Revisá el estado «Tus claves se guardan de forma segura»: indica si el depósito de claves responde.
+Tocá «Agregar proveedor» y elegí uno de la lista. Si el tuyo no está, usá «¿No está tu proveedor?».
+Completá el nombre, tal como va a aparecer en las listas de modelos, la dirección y la clave. Los tres son obligatorios.
+Guardá. La pantalla te informa cuántos modelos encontró.
+Para cambiar una clave vencida o comprometida, tocá «Rotar clave» en la tarjeta del proveedor y cargá la nueva.
+Para dejar de usar un proveedor, tocá «Quitar proveedor» y confirmá.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: El proveedor aparece en la lista o en las tarjetas, con su clave enmascarada.
+Transición de Estados: Al rotar una clave, las funciones siguen usando los mismos modelos. Al quitar un proveedor, su clave se borra del depósito.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«La clave no es válida» o «El proveedor rechazó la clave nueva»: revisá que la copiaste completa y que sigue activa en el proveedor.
+«No podemos acceder a las claves protegidas»: podés ver los proveedores, pero no agregar ni cambiar claves hasta que el depósito vuelva a responder.
+«Todavía lo usa: …»: reasigná esas funciones a otro modelo antes de quitarlo (ver 12.18).
+Límites de Capacidad: Cada proveedor puede tener hasta 3 modelos registrados.
+Reversibilidad: Una clave borrada no se recupera: para volver a usar el proveedor, cargá la clave otra vez.
+12.18 Asignar el modelo de inteligencia artificial que usa cada función de la plataforma
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: En «Modelos LLM» elegís qué modelo usa cada función de IA. Por ejemplo: el Tutor, los evaluadores, el clasificador, el Agente, la búsqueda de material y los generadores de desafíos.
+Condiciones Previas: Rol de administrador y al menos un proveedor conectado (ver 12.17).
+Reglas y Límites Operativos:
+Los cambios se usan desde la próxima respuesta, sin reiniciar nada.
+Si el Agente no tiene un modelo propio, usa el del Tutor.
+Para el evaluador hay hasta tres tarjetas de candidato. Un modelo nuevo tiene que aprobar la calibración antes de empezar a evaluar.
+Fórmulas o Criterios de Cálculo: La «Cadena de ejecución» define respaldos: si el modelo principal falla o no responde a tiempo, se usa el siguiente.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «IA» › pestaña «Modelos LLM».
+3. Procedimiento Paso a Paso
+En «Modelos por función», elegí la función. Cada tarjeta, o cada fila en la vista de lista, explica qué hace.
+Asigná uno de los modelos de los proveedores que cargaste.
+Si querés un respaldo, agregalo a la «Cadena de ejecución».
+Para probar la función, escribí un «Mensaje de prueba». Enter envía y Shift + Enter agrega un salto de línea.
+Tocá «Guardar».
+Para el evaluador, guardá el modelo como candidato y calibralo (ver 12.19). Recién al aprobar empieza a evaluar.
+En «Moderador del chat», elegí el clasificador que revisa los mensajes del chat entre personas y el que responde si ese falla.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: La función muestra el modelo asignado como «En uso».
+Transición de Estados: Alumnos y docentes reciben las respuestas del modelo nuevo desde la siguiente consulta. Las respuestas anteriores no cambian.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«Las 3 tarjetas de candidato están ocupadas»: quitá un candidato antes de proponer otro.
+«Sin clasificadores para elegir»: conectá un proveedor que ofrezca un modelo clasificador.
+«Hay que reindexar»: cambiaste el modelo que busca en el material del curso. Usá «Guardar y reindexar». Mientras se vuelve a preparar el material, el tutor responde sin consultarlo.
+Límites de Capacidad: Tres candidatos de evaluador como máximo.
+Reversibilidad: Podés reasignar el modelo anterior en cualquier momento. Si salís sin guardar, se te pide confirmar «¿Descartar los cambios sin guardar?».
+12.19 Calibrar el evaluador de inteligencia artificial institucional
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: La «Calibración» prueba al evaluador de IA con conversaciones de ejemplo. Así se comprueba si pone las notas que pondría un docente antes de usarlo con alumnos reales.
+Condiciones Previas: Rol de administrador, una plantilla de rúbrica publicada (ver 12.21) y una versión publicada de casos de prueba (ver 12.20).
+Reglas y Límites Operativos:
+La calibración tarda unos minutos.
+Al publicar una versión nueva de los casos de prueba, las calibraciones que usaban la anterior vencen y hay que volver a calibrar.
+Fórmulas o Criterios de Cálculo: El evaluador califica cada caso de prueba y la plataforma compara sus notas con las de referencia, dimensión por dimensión. Si aprueba, ese modelo pasa a evaluar todos los cursos que no tienen una calibración propia.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «IA» › pestaña «Calibración».
+3. Procedimiento Paso a Paso
+Etapa 1: preparar la rúbrica
+
+En «Cómo armar la rúbrica», elegí una de las tres formas: a mano, con la IA de la plataforma o con una IA externa a la que le copiás un texto.
+Si usás la IA de la plataforma, revisá los niveles y los casos que propone antes de aceptarlos.
+
+Etapa 2: lanzar la calibración
+
+Tocá «Lanzar calibración».
+Elegí la plantilla, la versión de casos de prueba y el modelo a calibrar. Los tres son obligatorios.
+Confirmá el lanzamiento.
+
+Etapa 3: revisar el resultado
+
+Cuando termine, revisá si aprobó y en qué casos se apartó de las notas de referencia.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: La calibración aparece en curso y, al terminar, muestra si aprobó.
+Transición de Estados: Si aprueba, el modelo figura en «Evaluador en uso» para los cursos sin calibración propia. Si no aprueba, el evaluador anterior sigue en uso.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si no podés lanzarla, revisá que la plantilla y los casos estén publicados.
+Si una calibración figura vencida, lanzala de nuevo con la versión vigente de los casos.
+Límites de Capacidad: Hasta tres candidatos de evaluador a la vez (ver 12.18).
+Reversibilidad: Una calibración no se edita: si el resultado no te convence, ajustá la rúbrica o los casos y lanzá otra.
+12.20 Cargar los casos de prueba (golden sets) para calibrar el evaluador
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Un golden set es un conjunto de conversaciones de ejemplo entre un alumno y el tutor, cada una con la nota que pondría un docente. Es la referencia contra la que se calibra el evaluador de IA.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos:
+Cada versión lleva entre 3 y 5 casos.
+Cada caso tiene una nota de referencia en cada una de las cinco dimensiones institucionales, con su justificación.
+Una versión publicada no se edita. Solo se puede borrar un borrador que ninguna calibración usó.
+Fórmulas o Criterios de Cálculo: Una versión está publicada, en borrador o reemplazada por una más nueva. Cada curso puede copiar una versión publicada como base para la suya.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «IA» › pestaña «Calibración» › «Casos de prueba».
+3. Procedimiento Paso a Paso
+Tocá «Nuevo golden set», escribí un nombre (obligatorio) y tocá «Crear borrador». Empieza vacío.
+Cargá entre 3 y 5 casos. En cada uno, completá la conversación, la nota de cada una de las cinco dimensiones y su justificación.
+Revisá los casos del borrador.
+Publicá la versión.
+Para cambiar una versión publicada, usá «Nueva versión»: se crea un borrador a partir de ella.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: La versión pasa de borrador a publicada en la lista «Golden sets institucionales».
+Transición de Estados: Al publicar, las calibraciones institucionales que usaban la versión anterior vencen y la anterior queda reemplazada. Los cursos ven la versión publicada para copiarla.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si no te deja publicar, revisá que haya entre 3 y 5 casos y que cada uno tenga sus cinco notas y su justificación.
+Si no podés borrar una versión, es porque está publicada o porque una calibración la usó.
+Límites de Capacidad: Máximo 5 casos por versión.
+Reversibilidad:
+Un borrador se edita libremente.
+Una versión publicada es definitiva y se conserva: solo se reemplaza por otra más nueva.
+12.21 Definir las plantillas de rúbrica institucionales para la evaluación con IA
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Una plantilla de rúbrica define cómo se evalúa una conversación con el tutor: qué criterios se miran, cuánto pesa cada uno y qué se espera en cada nivel. Los cursos parten de estas plantillas para armar sus propias rúbricas.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos:
+Cada plantilla tiene cinco criterios fijos.
+Los pesos son números enteros y suman exactamente 100.
+Cada criterio tiene tres niveles.
+Un curso solo ve las plantillas publicadas.
+Fórmulas o Criterios de Cálculo: La nota final pondera la calificación de cada criterio por su peso. Una plantilla nueva arranca con los cinco criterios al 20 % cada uno.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «IA» › pestaña «Calibración» › «Plantillas de rúbrica».
+3. Procedimiento Paso a Paso
+Tocá «Nueva plantilla», escribí un nombre (obligatorio) y tocá «Crear borrador».
+En el editor, completá en cada criterio qué mira y su peso.
+En cada uno de los tres niveles, describí qué hace el estudiante y con qué puntaje se califica.
+Comprobá que los pesos sumen exactamente 100.
+Tocá «Guardar borrador» para conservar los cambios sin publicarla.
+Tocá «Publicar» para dejarla disponible para los cursos.
+Para cambiar una plantilla publicada, usá «Nueva versión».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: La plantilla aparece en la lista, en vista de lista o de tarjetas, con su versión y su estado.
+Transición de Estados: Una plantilla publicada queda disponible para que los cursos creen su rúbrica a partir de ella. Publicar no cambia las rúbricas que los cursos ya crearon: conservan su copia.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si no te deja guardar o publicar, revisá que los pesos sean enteros y sumen 100, y que cada criterio y nivel tenga su descripción.
+Si un curso no ve la plantilla, todavía está en borrador: publicala.
+Límites de Capacidad: Cinco criterios y tres niveles por criterio.
+Reversibilidad:
+El borrador se puede cambiar cuantas veces quieras.
+Una versión publicada no se edita y se conserva para auditoría: se reemplaza con «Nueva versión».
+12.22 Controlar el consumo y el costo de la inteligencia artificial
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: El grupo «Consumo de IA» muestra cuánto se usa la IA y cuánto cuesta, para cuidar el presupuesto mensual.
+Condiciones Previas: Rol de administrador.
+Reglas y Límites Operativos:
+Los importes son estimados, así que pueden diferir de la factura del proveedor.
+No se cuentan los cursos con la IA desactivada.
+Llegar al límite mensual no corta el uso.
+En las vistas con «Desde» y «Hasta», el período por defecto son los últimos 7 días completos.
+Fórmulas o Criterios de Cálculo:
+El costo se estima con la cantidad de texto procesado, medida en tokens de entrada y de salida, y la tabla de precios de cada modelo.
+El uso del límite mensual es «normal» por debajo del 70 %. Pasa a «atención» desde el 70 %, a «crítico» desde el 90 % y a «alcanzado» desde el 100 %.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Consumo de IA» › pestañas:
+«Resumen»;
+«Saldo por proveedor»;
+«Funcionalidades»;
+«Evolución del costo»;
+«Consumo por curso»;
+«Créditos»;
+«Sistemas».
+3. Procedimiento Paso a Paso
+En «Resumen», elegí el mes: el actual, que es parcial, o uno de los once anteriores. Revisá el costo, la proyección de cierre y el uso del límite.
+En «Funcionalidades», compará el costo y la tasa de error de cada parte de la plataforma, como el tutor o el evaluador. «Plataforma» es el uso sin curso.
+En «Evolución del costo», elegí en «Agrupar por» la opción «Día», «Semana» o «Mes», y en «Funcionalidad» una sola si querés.
+En «Consumo por curso», cambiá entre «Cursos» y «Profesores» y abrí uno para ver su detalle.
+En «Sistemas», revisá los tokens por proveedor y por modelo, y el tiempo de respuesta: la mitad de las llamadas tarda menos que «p50», y el 95 %, menos que «p95».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Cada vista recalcula sus cifras al cambiar el período o los filtros.
+Transición de Estados: Estas vistas solo muestran información.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+Si la barra del límite está llena, mirá el porcentaje: la barra se detiene en 100 % aunque el uso sea mayor.
+Si un curso no aparece, puede tener la IA desactivada.
+Límites de Capacidad: El historial mensual llega a once meses hacia atrás.
+Reversibilidad: No aplica: son pantallas de consulta. Para cargar saldo o presupuesto, ver 12.23 y 12.24.
+12.23 Agregar o corregir el saldo de las claves de los proveedores de IA
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: El «Saldo por proveedor» lleva la cuenta de cuánto crédito se cargó y cuánto se consumió en cada proveedor y en cada clave. Así sabés cuándo hay que recargar.
+Condiciones Previas: Rol de administrador y un proveedor con clave cargada (ver 12.17).
+Reglas y Límites Operativos:
+Los importes se estiman con el texto procesado y la tabla de precios, así que pueden diferir de lo que cobra el proveedor.
+El consumo hecho sin clave no tiene saldo y se muestra aparte.
+Fórmulas o Criterios de Cálculo:
+El saldo de una clave es lo cargado menos el costo estimado de lo que usó.
+«% Consumido» es lo consumido sobre lo aportado.
+Cada proveedor suma sus claves de la plataforma y las de los cursos.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Consumo de IA» › pestaña «Saldo por proveedor».
+3. Procedimiento Paso a Paso
+Elegí el período: el gasto del período se calcula entre esas fechas.
+Revisá «Saldo por proveedor», «Saldo por key» y «Gasto del período».
+Cuando cargues crédito en la cuenta del proveedor, tocá «Agregar saldo» en la clave correspondiente.
+Completá «Monto a agregar (USD)», que es obligatorio y mayor que cero, y el «Motivo», también obligatorio; por ejemplo, el comprobante de la recarga. Revisá la vista previa «Quedará en…» y tocá «Agregar saldo».
+Si el saldo de la plataforma no coincide con el real del proveedor, tocá «Corregir saldo».
+Completá «Saldo actual de la key (USD)» con lo que muestra hoy la cuenta del proveedor, y el «Motivo». Tocá «Corregir saldo».
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: Aparece «Se agregó saldo a (clave).» o «Se corrigió el saldo de (clave).», y los saldos se actualizan.
+Transición de Estados: Con «Agregar saldo», el monto se suma a lo aportado. Con «Corregir saldo», el valor queda fijado y el consumo se empieza a contar desde ahí.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«El monto debe ser un número positivo con hasta 4 decimales.»: corregí el importe.
+«El motivo es obligatorio.»: escribí el motivo antes de guardar.
+Si el saldo baja más rápido de lo esperado, revisá «Funcionalidades» y «Consumo por curso» (ver 12.22).
+Límites de Capacidad: Motivo de hasta 500 caracteres. Montos con hasta 4 decimales.
+Reversibilidad: Un movimiento de saldo no se borra. Si cargaste un monto equivocado, usá «Corregir saldo» para dejar el valor correcto.
+12.24 Autorizar el presupuesto de IA de los alumnos de un curso (Créditos)
+1. Lógica del Sistema y Reglas de Negocio
+Propósito y Concepto: Los alumnos usan la asistencia con IA con un presupuesto por curso. Vos autorizás el presupuesto total de cada curso y los profesores lo reparten como créditos entre sus alumnos.
+Condiciones Previas: Rol de administrador y un curso existente.
+Reglas y Límites Operativos:
+El presupuesto se carga en dólares y se reparte en créditos: 1 USD equivale a 100.000 créditos.
+El valor que cargás es el total del curso, no se suma al actual.
+Los profesores solo pueden repartir los «Créditos disponibles para asignar».
+Fórmulas o Criterios de Cálculo: Los créditos de los alumnos se leen así:
+Disponible: lo que les queda.
+Asignado: lo que recibieron.
+Consumido: lo ya cobrado por el uso.
+Reservado: lo apartado mientras se resuelve una solicitud en curso.
+Deuda: lo gastado de más.
+2. Ubicación en la Interfaz
+Ruta de Navegación Exacta: Menú lateral › «Consumo de IA» › pestaña «Créditos».
+3. Procedimiento Paso a Paso
+Elegí el curso.
+Revisá el «Presupuesto estudiantil del curso» y los créditos de los alumnos.
+Tocá «Configurar presupuesto», o «Modificar presupuesto» si el curso ya tiene uno.
+Completá «Nuevo presupuesto total en USD», que es obligatorio, con 2 o 4 decimales.
+Completá «Motivo del cambio», también obligatorio, de hasta 500 caracteres.
+Tocá «Revisar cambio», compará con el «Presupuesto actual» y tocá «Confirmar cambio».
+Seguí el uso en «Uso de IA en el período»: los tokens, el costo que registró el proveedor y el uso por funcionalidad.
+4. Resultado Esperado y Estados del Sistema
+Respuesta Visual Inmediata: El «Presupuesto autorizado» del curso muestra el nuevo total y los créditos que representa.
+Transición de Estados: Los profesores del curso ven el nuevo presupuesto para repartir. Los créditos ya asignados a los alumnos no cambian solos.
+5. Errores Comunes, Límites y Reversibilidad
+Resolución de Errores Frecuentes:
+«No se pudo guardar el cambio. Revisá el importe y el motivo»: corregí el importe o completá el motivo («Ingresá un motivo.»).
+«Usá 2 o 4 decimales: con 3 se confunden con miles.»: corregí los decimales del importe.
+«Sin presupuesto configurado»: el curso todavía no tiene presupuesto y los profesores no pueden repartir créditos.
+Si los alumnos muestran «Deuda», gastaron más de lo asignado: el profesor puede asignarles más créditos.
+Límites de Capacidad: Un presupuesto por curso. Motivo de hasta 500 caracteres.
+Reversibilidad: Podés volver a configurar el presupuesto cuando quieras. Lo ya consumido no se devuelve.

@@ -92,7 +92,7 @@ public class RubricBundleConfirmationService {
       return new Confirmed(run.rubricVersionId(), run.goldenSetVersionId(), run.runId(), run.state());
     }
     if (deploymentId != null) {
-      calibrations.requireCandidate(deploymentId);
+      calibrations.requireCandidate(request.courseId(), deploymentId);
     }
     if (RubricAuthoringOrigin.AI_ASSISTED.name().equals(request.origin())) {
       locks.requireUnblocked(new AuthoringJob.Owner(request.courseId(), actor.delegatedUserId()));

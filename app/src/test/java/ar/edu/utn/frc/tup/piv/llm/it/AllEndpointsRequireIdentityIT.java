@@ -94,14 +94,19 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   //   y GET /me/ai-consumption/credentials.
   // - 4 rutas del retiro de gobierno de calibración (2026-10-25): GET /admin/audit-events,
   //   GET y PUT /admin/calibration-verification-policy y PUT /admin/calibration-limits.
+  // + 6 rutas del asistente de ayuda (/help/manuals GET/POST/DELETE, GET /{id}/file y /help/chat POST/DELETE).
   // + 2 rutas de administración de Créditos: bolsa distribuible y recarga incremental masiva.
   // + 4 rutas netas: casos de prueba nuevos del admin y modelos de calibración del curso.
+  // + 5 rutas del asistente por niveles: POST /assistant/steps (JSON y SSE) y DELETE /assistant/steps/{step_id}
+  //   (solo servicio a servicio: rol MS y scope llm.assistant.step; sin token de servicio responden 401/403).
+  // + 4 rutas: 3 que llegaron con develop sin actualizar el conteo y las métricas por caso
+  //   de una corrida de calibración institucional (descubiertas tras el merge: 351).
   // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 341;
+  private static final int INVENTARIO_ESPERADO = 356;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

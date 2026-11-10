@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InstitutionalRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
@@ -29,7 +28,7 @@ public class GoldenCasesPackSource {
    * @param versionId versión pedida
    * @return la rúbrica, si es del curso (o institucional) y está publicada */
   GoldenCasesPack published(UUID courseId, UUID versionId) {
-    if (!PlatformAuthoringScope.isPlatform(courseId)) {
+    if (!InstitutionalOwner.is(courseId)) {
       return GoldenCasesPack.published(packs, courseId, versionId);
     }
     return templates.publishedDimensions(versionId).map(dimensions -> new GoldenCasesPack(versionId, dimensions))

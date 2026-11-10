@@ -53,6 +53,19 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class RealCalibrationExecutorTest {
+  private static final ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext SCOPE = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding boundOrganization;
+
+  @org.junit.jupiter.api.BeforeEach
+  void bindInstitutionalOrganization() {
+    boundOrganization = SCOPE.bindOrganization(ORG);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void unbindInstitutionalOrganization() {
+    boundOrganization.close();
+  }
+
   private final ObjectMapper json = new ObjectMapper();
   /** Outbox de resultados que comparten los ejecutores de cada test. */
   private final CalibrationResultEventPort events = mock(CalibrationResultEventPort.class);
@@ -63,10 +76,10 @@ class RealCalibrationExecutorTest {
   private Par14Thresholds configuredThresholds() {
     var owners = mock(CourseOrganizationQueryPort.class);
     when(owners.find(any(UUID.class))).thenReturn(Optional.of(ORG));
-    var limits = new Par14Thresholds(null, owners);
+    var limits = new Par14Thresholds(null, owners, SCOPE);
     try {
       var value = json.readTree("{\"average\":5,\"dimension\":10}");
-      limits.update(null, value, 1L);
+      limits.update(ORG, value, 1L);
       limits.update(ORG, value, 1L);
     } catch (Exception invalidFixture) {
       throw new IllegalStateException(invalidFixture);

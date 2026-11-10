@@ -42,6 +42,12 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       acks: all
+      # Bound metadata/buffer waits too: KafkaTemplate.send can block before
+      # returning the future awaited by the transactional outbox relay.
+      properties:
+        max.block.ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:1500}
+        delivery.timeout.ms: ${KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:5000}
+        request.timeout.ms: ${KAFKA_PRODUCER_REQUEST_TIMEOUT_MS:3000}
     consumer:
       group-id: tema-07-llm-service-group
       auto-offset-reset: earliest
@@ -345,6 +351,13 @@ llm:
         onnx-toxicity-moderation-queue: 0.0
         fake: 0.0
         onnx-local: 0.0
+  help:
+    # Los manuales y la pregunta del chat se vectorizan siempre con el mismo modelo local (ADR-023),
+    # sin depender de la configuración de IA de ninguna organización.
+    embedding:
+      provider: ${LLM_HELP_EMBEDDING_PROVIDER:onnx-local}
+    manuals:
+      max-segments: ${LLM_HELP_MANUALS_MAX_SEGMENTS:5000}
   provider:
     groq:
       api-key: ${GROQ_API_KEY:}
@@ -546,6 +559,22 @@ llm:
     # por proceso; los que superan el tope se cuentan como course_cohort_id="other".
     metrics:
       max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
+  # Asistente por niveles (POST /assistant/steps, ADR-033): solo practical-challenge-service con el
+  # scope llm.assistant.step. Cuotas diarias persistentes por alumno y nivel, topes del pedido y del
+  # historial que llega al proveedor, y tope de líneas de un bloque de código devuelto.
+  assistant:
+    trusted-service: ${LLM_ASSISTANT_TRUSTED_SERVICE:practical-challenge-service}
+    daily-steps:
+      assisted: ${LLM_ASSISTANT_DAILY_STEPS_ASSISTED:150}
+      agent: ${LLM_ASSISTANT_DAILY_STEPS_AGENT:300}
+      socratic: ${LLM_ASSISTANT_DAILY_STEPS_SOCRATIC:60}
+    max-output-tokens: ${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:1024}
+    step-timeout-ms: ${LLM_ASSISTANT_STEP_TIMEOUT_MS:60000}
+    max-block-lines: ${LLM_ASSISTANT_MAX_BLOCK_LINES:30}
+    max-context-chars: ${LLM_ASSISTANT_MAX_CONTEXT_CHARS:40000}
+    max-request-chars: ${LLM_ASSISTANT_MAX_REQUEST_CHARS:200000}
+    max-messages: ${LLM_ASSISTANT_MAX_MESSAGES:60}
+    max-tool-calls: ${LLM_ASSISTANT_MAX_TOOL_CALLS:8}
   # LLM-EP12-H01: corrector de preguntas abiertas para Tema 04 (camino sin IA). Apagado por defecto:
   # sin la propiedad la ruta no existe (404). Los umbrales son provisorios hasta calibrarlos con
   # respuestas reales corregidas a mano (docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
@@ -576,6 +605,16 @@ llm:
     # acuerdo en el examen del acervo léxico. En false todo se lee en español y sin stemmer, como v2.
     language:
       detect: ${LLM_OPEN_ANSWER_DETECT_LANGUAGE:true}
+    # Cobertura del camino sin IA (registro 2026-11-08, paso 5). negation: un término que sigue a una
+    # negación en la misma cláusula ("no elimina la redundancia"; la puntuación fuerte y los
+    # conectores "y", "pero", "sino" la cortan) cuenta solo si la respuesta modelo también lo niega;
+    # encendida por defecto: en el acervo léxico las negadas dejan de quedar parciales.
+    # term-weights: con respuesta modelo, cada término pesa por su rareza en la pregunta; apagado,
+    # porque bajó el acuerdo. corrector_version es v4 con la detección y la negación; otra combinación
+    # suma -neg o -weighted a la versión.
+    coverage:
+      negation: ${LLM_OPEN_ANSWER_NEGATION:true}
+      term-weights: ${LLM_OPEN_ANSWER_TERM_WEIGHTS:false}
     # STATEMENT_SEARCH: material de las preguntas sin origin, buscado en el RAG de la cohorte con el
     # enunciado (nunca con la respuesta). Con el camino con IA encendido y un curso con IA, búsqueda
     # vectorial con el modelo de embeddings del curso (cuota del corrector) y, si falla o no
@@ -590,6 +629,10 @@ llm:
       # más frecuentes del fragmento (fragmentos multi-tema). Apagarlo vuelve al
       # comportamiento anterior sin recompilar.
       statement-terms-first: ${LLM_OPEN_ANSWER_MATERIAL_STATEMENT_TERMS_FIRST:true}
+      # Paso 6 del plan léxico: sin respuesta modelo ni fragmento de origen, la búsqueda léxica por
+      # enunciado acepta cualquier término (OR) y ordena por coincidencia, en lugar de exigirlos todos.
+      # Encendido: con todos los términos no encontraba material para ninguna pregunta del acervo.
+      lexical-any-term: ${LLM_OPEN_ANSWER_MATERIAL_ANY_TERM:true}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.
@@ -688,6 +731,13 @@ llm:
       enabled: ${LLM_RAG_UNITSCOPE_ENABLED:false}
       # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
       sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
+    # Disponibilidad de secciones (apagado por defecto). Solo cuentan los documentos de secciones conocidas.
+    # - Tutor del alumno: excluye el material de las secciones que ese alumno no tiene disponibles
+    #   (fechas, grupo o completitud); si Cursos no responde, toda sección cuenta como cerrada.
+    # - Generador del docente: excluye solo las secciones cuya ventana de fechas ya terminó; una sección
+    #   futura o con condiciones de grupo sigue disponible, y si Cursos no responde no se excluye nada.
+    section-availability:
+      enabled: ${LLM_RAG_SECTION_AVAILABILITY_ENABLED:false}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
@@ -1001,6 +1051,9 @@ llm:
     # con LLM_KAFKA_ENABLED=true (ver compose.yaml, servicio "kafka-local"; bus real: event-bus:29092).
     enabled: ${LLM_KAFKA_ENABLED:false}
     outbox-poll-ms: ${LLM_KAFKA_OUTBOX_POLL_MS:2000}
+    # Each row retains its database lock until the broker acknowledges it.
+    # A failed send ends this poll; subsequent polls retry the same event id.
+    outbox-send-timeout-ms: ${LLM_KAFKA_OUTBOX_SEND_TIMEOUT_MS:5000}
     # Registro de recursos requeridos (Fase 6 WP2). El topic real provisto por Cursos NO
     # está confirmado, así que no hay default: con LLM_KAFKA_ENABLED=true y sin
     # llm.kafka.required-resources.topic, el consumidor no se construye (falla explícita,
@@ -1069,6 +1122,9 @@ eureka:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${server.port}
 app:
+  http:
+    connect-timeout-ms: ${APP_HTTP_CONNECT_TIMEOUT_MS:1500}
+    read-timeout-ms: ${APP_HTTP_READ_TIMEOUT_MS:3000}
   api:
     public-path: /api/llm/public
     private-path: /api/llm
@@ -1078,7 +1134,7 @@ app:
   jwks-url: ${JWKS_URL:http://users-service:8082/.well-known/jwks.json}
   jwks-refresh-ms: ${JWKS_REFRESH_MS:300000}
   security:
-    # El Bearer se decodifica SIN verificar firma; solo para dev/tests (ver GatewayIdentityFilter).
+    # UnsignedBearerProfileGuard permits this only with dev active and prod absent.
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
 authz:
   mode: ${AUTHZ_MODE:off}

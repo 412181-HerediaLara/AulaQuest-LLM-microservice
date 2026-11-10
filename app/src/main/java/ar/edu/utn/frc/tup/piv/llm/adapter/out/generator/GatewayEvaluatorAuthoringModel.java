@@ -8,9 +8,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AuthoringModelScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -19,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,7 +30,8 @@ import org.springframework.stereotype.Component;
 /**
  * Llama al modelo del generador para el asistente del evaluador del tutor, por
  * el AI Gateway ({@link GatewayExecutor}: presupuesto, breaker, timeout,
- * reintentos y uso). Rige el modelo del curso si tiene uno, si no el global.
+ * reintentos y uso). Rige el modelo elegido en el pedido; sin él, el del curso
+ * si tiene uno, si no el global.
  */
 @Component
 @DetailedPromptEnabled
@@ -90,11 +94,7 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
 
   private ModelInvocationResult call(String systemPrompt, String userPrompt, Integer maxOutputTokens) {
     var scope = AiCallScope.current();
-    var config = configs.find(ModelFunction.GENERATOR, scope.courseCohortId())
-        .filter(c -> c.enabled())
-        .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo habilitado"));
-    var deployment = deployments.byId(config.modelDeploymentId())
-        .orElseThrow(() -> new IllegalStateException("El despliegue asignado a generator ya no existe"));
+    var deployment = deploymentOf(scope.courseCohortId());
     var invocation = new ResolvedModelInvocation(new ModelInvocationRequest(
         ModelFunction.GENERATOR, systemPrompt, userPrompt, TIMEOUT, deployment.modelId()), deployment, null,
         maxOutputTokens);
@@ -117,6 +117,21 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
             true),
         scope);
     return runWithRetries(spec, deployment.modelId());
+  }
+
+  // El modelo elegido manda; sin elección rige el del generador (curso o
+  // global). Ambos caminos terminan en el mismo AI Gateway.
+  private ModelDeploymentSummary deploymentOf(UUID courseCohortId) {
+    var config = configs.find(ModelFunction.GENERATOR, courseCohortId)
+        .filter(c -> c.enabled())
+        .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo habilitado"));
+    var chosen = AuthoringModelScope.current();
+    if (chosen.isPresent()) {
+      return deployments.byId(chosen.get())
+          .orElseThrow(() -> new IllegalStateException("El modelo elegido para generar ya no existe"));
+    }
+    return deployments.byId(config.modelDeploymentId())
+        .orElseThrow(() -> new IllegalStateException("El despliegue asignado a generator ya no existe"));
   }
 
   // Una propuesta hace varias llamadas seguidas (niveles y un caso por nivel):

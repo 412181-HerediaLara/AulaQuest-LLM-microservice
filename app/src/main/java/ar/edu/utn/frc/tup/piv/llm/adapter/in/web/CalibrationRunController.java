@@ -202,7 +202,7 @@ public class CalibrationRunController {
     // El modelo elegido manda; sin elección, lo que muestra "Modelos LLM": el
     // evaluador del curso, el evaluador en uso y, sin ninguno, el candidato.
     UUID target =
-        CalibrationCandidateChoice.of(this::candidateIds, request.deploymentId())
+        CalibrationCandidateChoice.of(() -> candidateIds(courseId), request.deploymentId())
             .or(() -> courseEvaluator(courseId))
             .or(() -> deployments.activeCandidate().map(ProviderCredentialRepository.Deployment::id))
             .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
@@ -268,9 +268,13 @@ public class CalibrationRunController {
     return courseEvaluators == null ? Optional.empty() : courseEvaluators.courseEvaluator(courseId);
   }
 
-  /** @return ids de los candidatos de calibración vigentes */
-  private List<UUID> candidateIds() {
-    return deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList();
+  /** @param courseId curso
+   * @return ids de los candidatos vigentes y el modelo propio del curso */
+  private List<UUID> candidateIds(UUID courseId) {
+    var ids = new java.util.ArrayList<>(
+        deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList());
+    courseEvaluator(courseId).ifPresent(ids::add);
+    return ids;
   }
 
   private CallerIdentity authorize(UUID courseId) {

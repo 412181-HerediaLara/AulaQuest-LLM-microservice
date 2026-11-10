@@ -1,0 +1,1 @@
+ESCALÓN DE ESTE TURNO: 3, pseudocódigo. Escribe los pasos del algoritmo en un bloque ```pseudocode, en lenguaje natural estructurado y sin sintaxis de ningún lenguaje real. No incluyas código real.

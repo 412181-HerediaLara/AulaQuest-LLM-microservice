@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionPath;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageCorrector;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTerms;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.KeyTermsRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.LanguageDetector;
@@ -60,6 +61,10 @@ public class OpenAnswerCorrectionService {
   /** Versión con el idioma detectado (registros 2026-11-07): las reglas de
    * v2 con las palabras vacías del idioma de cada texto y su raíz. */
   static final String LANGUAGE_CORRECTOR_VERSION = "open-answer-no-ai-v3";
+
+  /** Versión con la negación (registro 2026-11-08): v3 y un término negado
+   * no cuenta si la respuesta modelo lo afirma. */
+  static final String NEGATION_CORRECTOR_VERSION = "open-answer-no-ai-v4";
 
   /** Versión del camino con IA: evaluación con la rúbrica del docente
    * (registro 2026-10-23). La v1 era similitud por embeddings y juez. */
@@ -115,6 +120,12 @@ public class OpenAnswerCorrectionService {
   /** Si se detecta el idioma de la pregunta y de la respuesta. */
   private boolean detectLanguage;
 
+  /** Si un término negado deja de contar. */
+  private boolean negation;
+
+  /** Si los términos pesan por su rareza. */
+  private boolean termWeights;
+
   /** @param referencesParam material de referencia
    * @param idempotencyParam registro de idempotencia
    * @param mapperParam mapper Jackson
@@ -161,6 +172,14 @@ public class OpenAnswerCorrectionService {
     this.detectLanguage = languageProperties != null && languageProperties.detects();
   }
 
+  /** Lee la negación y el peso; sin configuración, ninguno de los dos.
+   * @param coverageProperties configuración de la cobertura */
+  @Autowired(required = false)
+  void setCoverageProperties(OpenAnswerCoverageProperties coverageProperties) {
+    this.negation = coverageProperties != null && coverageProperties.negates();
+    this.termWeights = coverageProperties != null && coverageProperties.weighs();
+  }
+
   /** Sugiere la corrección de una respuesta abierta.
    * @param command pedido de corrección
    * @param key clave de idempotencia
@@ -172,7 +191,7 @@ public class OpenAnswerCorrectionService {
         CorrectionCommandValidator.validate(command, properties.defaultTolerance());
     CallerIdentity owner = new CallerIdentity(
         caller.serviceId(), NO_DELEGATED_USER, caller.requestId(), caller.traceparent());
-    Optional<JsonNode> stored = reserve(owner, key, fingerprint(command));
+    Optional<JsonNode> stored = reserve(owner, key, fingerprint(canonical(command, valid)));
     if (stored.isPresent()) {
       return read(stored.get());
     }
@@ -212,9 +231,11 @@ public class OpenAnswerCorrectionService {
     }
     List<String> keyTerms = KeyTerms.of(reference.fragments(), valid.referenceAnswer(),
         valid.questionStatement(), rules, questionTerms);
+    CoverageRules coverage = CoverageRules.of(negation, termWeights, valid.referenceAnswer(),
+        reference.fragments(), keyTerms, questionTerms);
     // Se compara por raíz, pero el docente ve las palabras del material.
     CorrectionVerdict verdict = CoverageCorrector.correct(
-        valid.studentAnswer(), keyTerms, valid.tolerance(), answerTerms)
+        valid.studentAnswer(), keyTerms, valid.tolerance(), answerTerms, coverage)
         .withTermsAs(questionTerms.surfaceForms(referenceTexts(valid, reference)));
     boolean suspect = TEXT_SCREEN.rejectionReason(valid.studentAnswer()).isPresent()
         || TEXT_SCREEN.hasInstructionEvasion(valid.studentAnswer());
@@ -222,7 +243,7 @@ public class OpenAnswerCorrectionService {
         ? refiner.refine(
             new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
                 valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect,
-                valid.criteria()),
+                valid.criteria(), valid.teacherContext()),
             verdict)
         : AiCorrectionRefiner.AiRefinement.notApplied();
     if (withAi.outcome() == AiOutcome.APPLIED) {
@@ -232,7 +253,7 @@ public class OpenAnswerCorrectionService {
           suspect, version, AiOutcome.APPLIED, withAi.evaluation());
     }
     return new OpenAnswerCorrectionResult(verdict, CorrectionPath.NO_AI, reference.kind(), suspect,
-        correctorVersion(rules, detectLanguage), withAi.outcome(), null);
+        correctorVersion(rules, detectLanguage, coverage), withAi.outcome(), null);
   }
 
   // De dónde salen los términos clave: la respuesta modelo,
@@ -254,10 +275,21 @@ public class OpenAnswerCorrectionService {
         excludeStatementTerms);
   }
 
+  // v4 es v3 con la negación; otra combinación suma -neg y -weighted.
+  private static String correctorVersion(KeyTermsRules rules, boolean detect,
+      CoverageRules coverage) {
+    String version = keyTermsVersion(rules, detect);
+    if (coverage.negation()) {
+      version = LANGUAGE_CORRECTOR_VERSION.equals(version)
+          ? NEGATION_CORRECTOR_VERSION : version + "-neg";
+    }
+    return coverage.weights().isEmpty() ? version : version + "-weighted";
+  }
+
   // v1, v2 y v3 solo con sus valores; otra combinación lleva los suyos en la
   // versión, para no mezclar reglas distintas al auditar por versión. v3 es
   // v2 con el idioma detectado y el stemmer.
-  private static String correctorVersion(KeyTermsRules rules, boolean detect) {
+  private static String keyTermsVersion(KeyTermsRules rules, boolean detect) {
     if (!detect && rules.equals(
         KeyTermsRules.legacy(rules.maxFragmentTerms(), rules.statementTermsFirst()))) {
       return LEGACY_CORRECTOR_VERSION;
@@ -293,6 +325,17 @@ public class OpenAnswerCorrectionService {
     } catch (JsonProcessingException exception) {
       throw new IllegalStateException("La respuesta guardada no se puede leer", exception);
     }
+  }
+
+  // El fingerprint ve teacher_context como el validador: recortada, y en
+  // blanco o con la IA apagada no cuenta (contrato 4.71.0). Sin ella, el
+  // JSON queda igual que antes por el NON_EMPTY del componente.
+  private static OpenAnswerCorrectionCommand canonical(OpenAnswerCorrectionCommand command,
+      ValidCorrection valid) {
+    return new OpenAnswerCorrectionCommand(command.courseCohortId(), command.questionStatement(),
+        command.studentAnswer(), command.referenceAnswer(), command.origin(), command.tolerance(),
+        command.gradingInstructions(), command.rubricRef(), command.criteria(), command.aiCorrection(),
+        valid.teacherContext());
   }
 
   private String fingerprint(OpenAnswerCorrectionCommand command) {

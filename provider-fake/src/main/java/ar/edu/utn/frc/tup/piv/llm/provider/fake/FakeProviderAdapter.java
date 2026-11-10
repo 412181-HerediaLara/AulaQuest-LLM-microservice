@@ -121,7 +121,7 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   /** Capacidades declaradas: sin streaming real, sin parámetros de muestreo,
    * con salida estructurada (el evaluador siempre responde JSON). */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, false, true, false, false, false, false, false);
+      new ProviderCapabilities(true, false, true, false, false, false, false, false, false);
 
   /** Serializador usado para las respuestas JSON fake. */
   private final ObjectMapper json;

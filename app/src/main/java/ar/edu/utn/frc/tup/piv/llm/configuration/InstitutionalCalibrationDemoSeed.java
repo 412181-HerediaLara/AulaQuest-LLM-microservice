@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -45,16 +46,20 @@ public class InstitutionalCalibrationDemoSeed implements ApplicationRunner {
   private final CalibrationRunRepository runs;
   /** Serializa transcripciones, contexto y referencias. */
   private final ObjectMapper json;
+  /** Organización de lo sembrado: {@code DEV_ORGANIZATION_ID}, sin default. */
+  private final UUID organizationId;
 
   /** @param goldenSetsParam persistencia de la siembra
    * @param runsParam repositorio del perfil institucional
-   * @param jsonParam serializador JSON */
+   * @param jsonParam serializador JSON
+   * @param organizationIdParam organización dueña de lo sembrado */
   public InstitutionalCalibrationDemoSeed(
       InstitutionalGoldenSetSeedRepository goldenSetsParam, CalibrationRunRepository runsParam,
-      ObjectMapper jsonParam) {
+      ObjectMapper jsonParam, @Value("${DEV_ORGANIZATION_ID}") UUID organizationIdParam) {
     this.goldenSets = goldenSetsParam;
     this.runs = runsParam;
     this.json = jsonParam;
+    this.organizationId = organizationIdParam;
   }
 
   /** Siembra el Golden Set demo una sola vez y configura el perfil solo si no
@@ -67,12 +72,13 @@ public class InstitutionalCalibrationDemoSeed implements ApplicationRunner {
     // dos
     // instancias arrancan a la vez y ambas ven la tabla vacía.
     goldenSets.lockSeeding(LOCK_KEY);
-    if (goldenSets.platformFamilyExists(FAMILY_NAME)) {
+    if (goldenSets.platformFamilyExists(organizationId, FAMILY_NAME)) {
       return;
     }
-    UUID version = goldenSets.createPublishedPlatformFamily(FAMILY_NAME, ACTOR, seedCases());
-    if (runs.profile().isEmpty()) {
-      runs.profile(version, RUBRIC, ACTOR);
+    UUID version = goldenSets.createPublishedPlatformFamily(organizationId, FAMILY_NAME, ACTOR,
+        seedCases());
+    if (runs.profile(organizationId).isEmpty()) {
+      runs.profile(organizationId, version, RUBRIC, ACTOR);
     }
   }
 

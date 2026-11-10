@@ -56,6 +56,13 @@ public final class ModerationIncidentEntity {
   @Column(name = "purged_at")
   private OffsetDateTime purgedAt;
 
+  /**
+   * Organización del curso del incidente; nula si el curso no tiene dueña
+   *     registrada.
+   */
+  @Column(name = "organization_id", insertable = false, updatable = false)
+  private UUID organizationId;
+
   /** A qué mensaje, alumno y curso pertenece el incidente.
    * @param messageId id del mensaje moderado
    * @param userId id del alumno autor del mensaje
@@ -196,6 +203,19 @@ public final class ModerationIncidentEntity {
   /** @param createdAtParam momento de creación del incidente */
   public void setCreatedAt(OffsetDateTime createdAtParam) {
     this.createdAt = createdAtParam;
+  }
+
+  /** @return la organización del incidente, o {@code null} si su curso no tiene dueña */
+  public UUID getOrganizationId() {
+    return organizationId;
+  }
+
+  /**
+   * @param organizationIdParam organización del incidente (la fija la base al
+   *     insertar)
+   */
+  public void setOrganizationId(UUID organizationIdParam) {
+    this.organizationId = organizationIdParam;
   }
 
   /** @return momento en que se purgó el detalle del incidente, o {@code null} */

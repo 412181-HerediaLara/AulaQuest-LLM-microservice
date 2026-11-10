@@ -641,6 +641,39 @@ components:
                         description: >
                           Resultado conocido al fijar el snapshot. Una pregunta `unavailable` no lleva turno del
                           tutor y no se evalúa. Sin `outcome` (eventos v1) el turno cuenta como utilizable.
+                      profile:
+                        type: string
+                        enum: [tutor, ask, agent]
+                        description: >
+                          Opcional (aditivo, 2026-11-10). Asistente que respondió el turno: `tutor` (socrático),
+                          `ask` (ASSISTED) o `agent` (AGENT). Ausente equivale a `tutor`. El evaluador toma el
+                          nivel más alto del intento.
+                      returned_blocks:
+                        type: array
+                        description: >
+                          Opcional (aditivo). Solo en turnos `tutor` de `ask`/`agent`: los bloques de código que el
+                          asistente devolvió, por huella, nunca el código. El evaluador cuenta cuántos fueron.
+                        items:
+                          type: object
+                          properties:
+                            fingerprint: { type: string }
+                            normalized_fingerprint: { type: string }
+                            lines: { type: integer, minimum: 0 }
+                      actions:
+                        type: array
+                        description: >
+                          Opcional (aditivo). Solo en turnos de `agent`: las tools que corrió el agente.
+                          `classification` la calcula Tema 05 en su servidor, cruzando la evidencia firmada del
+                          entorno con los cambios del workspace (no la declara el cliente del alumno);
+                          `AGENT_APPLIED` y `AGENT_APPLIED_THEN_EDITED` cuentan como ediciones conservadas.
+                        items:
+                          type: object
+                          properties:
+                            tool_name: { type: string }
+                            path: { type: string }
+                            at: { type: string, format: date-time }
+                            allowed: { type: boolean }
+                            classification: { type: string }
     CourseCohortArchivedEvent:
       description: >
         IMPLEMENTADO (2026-11-01, LLM-002). Evento real de courses-service (CourseEventTypes.COURSE_COHORT_ARCHIVED,

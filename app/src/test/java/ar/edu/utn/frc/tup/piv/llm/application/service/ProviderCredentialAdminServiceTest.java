@@ -51,7 +51,7 @@ import org.junit.jupiter.api.Test;
 /** ADR-027: lo que hace cada botón de la maqueta de Proveedores LLM, para cualquier protocolo. */
 class ProviderCredentialAdminServiceTest {
   private static final ProviderCapabilities CAPS =
-      new ProviderCapabilities(true, true, true, false, false, false, false, false);
+      new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
   private static final UUID ID = UUID.randomUUID();
   private static final UUID ACTOR = UUID.randomUUID();
   private static final VaultSecret CURRENT = new VaultSecret("tpi/g03/llm-providers/global/" + ID, 3);
@@ -123,13 +123,13 @@ class ProviderCredentialAdminServiceTest {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
     var next = new VaultSecret(CURRENT.path(), 4);
-    when(secrets.store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
+    when(secrets.store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
 
     service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
 
     var order = inOrder(adapter, secrets, admin);
     order.verify(adapter).discoverModels(any());
-    order.verify(secrets).store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"));
+    order.verify(secrets).store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"));
     order.verify(admin).rotate(ID, next, "sk-a••••9Zz1", ACTOR);
   }
 

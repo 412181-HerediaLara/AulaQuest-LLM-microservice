@@ -68,11 +68,11 @@ class ParameterEventListenerTest {
 
   @Test
   void theRealBackofficePayloadUpdatesPar14FromItsJsonText() {
-    listener.onMessage(real("PAR-14", "\"{\\\"average\\\":4,\\\"dimension\\\":9}\"",
+    listener.onMessage(eventFor(ORG_A, "PAR-14", "\"{\\\"average\\\":4,\\\"dimension\\\":9}\"",
         "2026-10-25T10:00:00Z"));
 
-    assertThat(par14.forPlatformRun().dimension()).isEqualTo(9);
-    assertThat(par14.forPlatformRun().average()).isEqualByComparingTo("4");
+    assertThat(par14.current(COURSE_A).dimension()).isEqualTo(9);
+    assertThat(par14.current(COURSE_A).average()).isEqualByComparingTo("4");
   }
 
   @Test
@@ -118,19 +118,17 @@ class ParameterEventListenerTest {
 
   @Test
   void par14GoesToTheCalibrationThresholdsNotToTheCache() {
-    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED",
-        "{\"param_key\":\"PAR-14\",\"value\":{\"average\":4,\"dimension\":9},\"version\":3}"));
+    listener.onMessage(eventFor(ORG_A, "PAR-14", "{\"average\":4,\"dimension\":9}", "2026-10-25T10:00:00Z"));
 
-    assertThat(par14.forPlatformRun().dimension()).isEqualTo(9);
-    assertThat(par14.forPlatformRun().average()).isEqualByComparingTo("4");
+    assertThat(par14.current(COURSE_A).dimension()).isEqualTo(9);
+    assertThat(par14.current(COURSE_A).average()).isEqualByComparingTo("4");
   }
 
   @Test
   void anInvalidPar14DoesNotCreateAFallbackThreshold() {
-    listener.onMessage(event("GLOBAL_CONFIGURATION_CHANGED",
-        "{\"param_key\":\"PAR-14\",\"value\":{\"promedio\":4},\"version\":3}"));
+    listener.onMessage(eventFor(ORG_A, "PAR-14", "{\"promedio\":4}", "2026-10-25T10:00:00Z"));
 
-    assertThatThrownBy(par14::forPlatformRun)
+    assertThatThrownBy(() -> par14.current(COURSE_A))
         .isInstanceOf(CodedException.class)
         .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));
   }
@@ -230,9 +228,6 @@ class ParameterEventListenerTest {
 
     assertThat(par14.current(COURSE_A).dimension()).isEqualTo(9);
     assertThatThrownBy(() -> par14.current(COURSE_B))
-        .isInstanceOf(CodedException.class)
-        .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));
-    assertThatThrownBy(par14::forPlatformRun)
         .isInstanceOf(CodedException.class)
         .satisfies(error -> assertThat(((CodedException) error).code()).isEqualTo("SERVICE_UNAVAILABLE"));
   }
