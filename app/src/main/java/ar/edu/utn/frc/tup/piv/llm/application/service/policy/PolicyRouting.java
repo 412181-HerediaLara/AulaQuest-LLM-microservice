@@ -45,7 +45,12 @@ public final class PolicyRouting {
    * @return la decisión, ya cortada si la política corta
    * @throws FunctionUnavailableException si la política corta la función */
   public Decision decide(Query query) {
-    return availability.decide(query).requireServable();
+    var decision = availability.decide(query);
+    var context = availability.policyContext();
+    if (context != null) {
+      context.announceCapReached(decision);
+    }
+    return decision.requireServable();
   }
 
   /** @param <T> respuesta

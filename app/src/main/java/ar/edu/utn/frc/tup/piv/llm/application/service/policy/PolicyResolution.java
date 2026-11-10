@@ -121,7 +121,8 @@ final class PolicyResolution {
       return shaped(base, mode, pending, routed(RoutingReason.ORG_FALLBACK, true), null);
     }
     if (fallbackOn) {
-      return shaped(Decision.unavailable(Reason.FALLBACK_CAP), mode, pending, byPolicy(), capReopens());
+      return shaped(Decision.unavailable(Reason.FALLBACK_CAP), mode, pending,
+          new Detail(null, null, true, cap()), capReopens());
     }
     return switch (key.state()) {
       case SUSPENDED -> shaped(Decision.unavailable(Reason.KEY_SUSPENDED), mode, pending, byPolicy(),
@@ -194,9 +195,10 @@ final class PolicyResolution {
   }
 
   private FunctionAvailabilityResolver.FallbackCap cap() {
-    if (organization == null || policy.fallbackCapUsd() == null) {
+    if (organization == null) {
       return null;
     }
+    // Sin tope viaja la clave igual (para el aviso), con usd nulo.
     return new FunctionAvailabilityResolver.FallbackCap(
         policies.spendKey(organization, scope.courseCohortId(), policy), policy.fallbackCapUsd(), capReopens());
   }

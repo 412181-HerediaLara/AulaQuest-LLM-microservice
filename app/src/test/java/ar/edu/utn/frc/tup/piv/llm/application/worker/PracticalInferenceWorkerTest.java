@@ -3,6 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -12,6 +16,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.inference.ExecuteInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ExpireHeldInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ReconcileInference;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
@@ -116,6 +122,46 @@ class PracticalInferenceWorkerTest {
     var broken = key();
     when(operations.claimExpiredHolds(5, Duration.ofSeconds(60))).thenReturn(List.of(broken, held));
     when(expiry.expire(broken)).thenThrow(new IllegalStateException("db"));
+
+    worker.expireHolds();
+
+    verify(expiry).expire(held);
+  }
+
+  // Adenda §6.10: un aviso por curso y pasada con los prácticos que pasaron a manual.
+  @Test
+  void theHeldPracticalsThatExpiredAreAnnouncedPerCourseAndTheOnesThatDidNotAreNot() {
+    var notices = mock(TeacherNoticePort.class);
+    worker.setNotices(notices);
+    UUID course = UUID.randomUUID();
+    var first = new InferenceKey("practical-challenge-service", course, UUID.randomUUID());
+    var second = new InferenceKey("practical-challenge-service", course, UUID.randomUUID());
+    var advanced = new InferenceKey("practical-challenge-service", UUID.randomUUID(), UUID.randomUUID());
+    when(operations.claimExpiredHolds(5, Duration.ofSeconds(60))).thenReturn(List.of(first, second, advanced));
+    when(expiry.expire(first)).thenReturn(true);
+    when(expiry.expire(second)).thenReturn(true);
+    when(expiry.expire(advanced)).thenReturn(false);
+
+    worker.expireHolds();
+
+    verify(notices).gradingMovedToManual(isNull(), eq(course), eq(ModelFunction.PRACTICAL_GRADER), eq(2),
+        anyString());
+    verify(notices, times(1)).gradingMovedToManual(any(), any(), any(), anyInt(), anyString());
+  }
+
+  @Test
+  void aNoticeThatFailsDoesNotUndoTheExpiryAndNothingExpiredNotifiesNobody() {
+    var notices = mock(TeacherNoticePort.class);
+    worker.setNotices(notices);
+    var held = key();
+    when(operations.claimExpiredHolds(5, Duration.ofSeconds(60))).thenReturn(List.of());
+    worker.expireHolds();
+    verify(notices, never()).gradingMovedToManual(any(), any(), any(), anyInt(), anyString());
+
+    when(operations.claimExpiredHolds(5, Duration.ofSeconds(60))).thenReturn(List.of(held));
+    when(expiry.expire(held)).thenReturn(true);
+    org.mockito.Mockito.doThrow(new IllegalStateException("outbox caído")).when(notices)
+        .gradingMovedToManual(any(), any(), any(), anyInt(), anyString());
 
     worker.expireHolds();
 

@@ -2,9 +2,16 @@ package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiHoldPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationOutcomeRecorder;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +40,8 @@ public class AiHoldExpiryWorker {
   private final TransactionTemplate transactions;
   /** Filas que vence por pasada. */
   private final int batchSize;
+  /** Avisos in-app de lo que pasa a manual, o {@code null}. */
+  private TeacherNoticePort notices;
 
   /** @param holdsParam trabajos retenidos
    * @param recorderParam eventos de salida del evaluador
@@ -50,23 +59,61 @@ public class AiHoldExpiryWorker {
     this.batchSize = batchSizeParam;
   }
 
+  /** @param noticesParam avisos in-app de lo que pasa a manual */
+  @Autowired(required = false)
+  void setNotices(TeacherNoticePort noticesParam) {
+    this.notices = noticesParam;
+  }
+
   /** Vence lo retenido cuyo plazo pasó. */
   @Scheduled(initialDelayString = "${llm.ai-hold.expiry.delay-ms:60000}",
       fixedDelayString = "${llm.ai-hold.expiry.delay-ms:60000}")
   public void expire() {
-    for (int done = 0; done < batchSize; done++) {
-      List<DeferredRetryEntry> expired;
-      try {
-        expired = transactions.execute(status -> expireOne());
-      } catch (RuntimeException failure) {
-        // La fila queda retenida y se reintenta en la próxima pasada.
-        LOG.error("No se pudo vencer una evaluación retenida [tipo={}]", failure.getClass().getSimpleName());
-        return;
+    List<DeferredRetryEntry> moved = new ArrayList<>();
+    try {
+      for (int done = 0; done < batchSize; done++) {
+        List<DeferredRetryEntry> expired;
+        try {
+          expired = transactions.execute(status -> expireOne());
+        } catch (RuntimeException failure) {
+          // La fila queda retenida y se reintenta en la próxima pasada.
+          LOG.error("No se pudo vencer una evaluación retenida [tipo={}]", failure.getClass().getSimpleName());
+          return;
+        }
+        if (expired == null || expired.isEmpty()) {
+          return;
+        }
+        moved.addAll(expired);
       }
-      if (expired == null || expired.isEmpty()) {
-        return;
-      }
+    } finally {
+      announce(moved);
     }
+  }
+
+  // Un aviso por curso y pasada (adenda §6.10), no uno por evaluación: el
+  // docente se entera de cuántas pasaron a manual. Si el aviso falla, las
+  // evaluaciones ya vencidas siguen vencidas.
+  private void announce(List<DeferredRetryEntry> moved) {
+    if (notices == null || moved.isEmpty()) {
+      return;
+    }
+    Map<UUID, List<DeferredRetryEntry>> byCourse = new LinkedHashMap<>();
+    moved.forEach(entry -> byCourse.computeIfAbsent(entry.attempt().courseCohortId(), id -> new ArrayList<>())
+        .add(entry));
+    byCourse.forEach((course, entries) -> {
+      try {
+        transactions.executeWithoutResult(status -> notices.gradingMovedToManual(entries.get(0).organizationId(),
+            course, ModelFunction.EVALUATOR, entries.size(), batchId(entries)));
+      } catch (RuntimeException failure) {
+        LOG.warn("No se pudo avisar las correcciones pasadas a manual [tipo={}]",
+            failure.getClass().getSimpleName());
+      }
+    });
+  }
+
+  private static String batchId(List<DeferredRetryEntry> entries) {
+    return entries.stream().map(entry -> entry.attempt().attemptId().toString()).sorted()
+        .collect(Collectors.joining(","));
   }
 
   // Una fila por transacción: si el aviso falla se deshace también el cambio de

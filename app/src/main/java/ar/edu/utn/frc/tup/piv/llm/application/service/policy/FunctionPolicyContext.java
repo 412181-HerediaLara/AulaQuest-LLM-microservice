@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FallbackSpendPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyOrganization;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -27,8 +28,11 @@ import java.time.temporal.IsoFields;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -38,6 +42,8 @@ import org.springframework.stereotype.Component;
  * resolver sigan creándolo igual. */
 @Component
 public class FunctionPolicyContext {
+  /** Logger del contexto de política. */
+  private static final Logger LOG = LoggerFactory.getLogger(FunctionPolicyContext.class);
   /** Políticas guardadas por organización y función. */
   private final FunctionPolicyPort policies;
   /** Organización de cada curso (la misma regla que las keys personales). */
@@ -52,6 +58,8 @@ public class FunctionPolicyContext {
   private ProviderCostQuotes quotes;
   /** Reloj, para la vigencia de los cambios pendientes. */
   private final Clock clock;
+  /** Avisos in-app del respaldo, o {@code null}. */
+  private TeacherNoticePort notices;
 
   /** @param policiesParam políticas por organización y función
    * @param organizationsParam organización de cada curso
@@ -65,6 +73,12 @@ public class FunctionPolicyContext {
     this.spend = spendParam;
     this.deployments = deploymentsParam;
     this.clock = clockParam;
+  }
+
+  /** @param noticesParam avisos in-app del respaldo (adenda §6.5 y §6.6) */
+  @Autowired(required = false)
+  void setNotices(TeacherNoticePort noticesParam) {
+    this.notices = noticesParam;
   }
 
   /** @param costsParam calculadora del costo real de una llamada */
@@ -93,24 +107,62 @@ public class FunctionPolicyContext {
     var reason = decision.primary() == Source.PERSONAL
         ? RoutingReason.ORG_FALLBACK : decision.routingReason();
     var cap = reason == RoutingReason.ORG_FALLBACK ? decision.cap() : null;
-    if (cap == null) {
-      return reason == null ? call.get()
-          : RoutingReasonScope.with(reason, call);
+    if (cap == null || cap.usd() == null) {
+      if (reason == null) {
+        return call.get();
+      }
+      T result = RoutingReasonScope.with(reason, call);
+      announceFallbackUsed(cap);
+      return result;
     }
     BigDecimal reserved = estimate(deploymentId);
     if (!spend.reserve(cap.key(), cap.usd(), reserved)) {
+      announce(n -> n.fallbackCapReached(cap.key(), cap.usd()));
       throw FunctionUnavailableException.fallbackCapReached(cap.reopens());
     }
+    T result;
     try {
-      T result = RoutingReasonScope.with(RoutingReason.ORG_FALLBACK, call);
+      result = RoutingReasonScope.with(RoutingReason.ORG_FALLBACK, call);
       spend.settle(cap.key(), reserved, cost.apply(result));
-      return result;
     } catch (ModelTimeoutException | InferenceOutcomeUnknownException unsure) {
       spend.settle(cap.key(), reserved, reserved);
       throw unsure;
     } catch (RuntimeException failure) {
       spend.release(cap.key(), reserved);
       throw failure;
+    }
+    announceFallbackUsed(cap);
+    return result;
+  }
+
+  /** Avisa al dueño de la activación que se alcanzó el tope de respaldo (adenda
+   * §6.6): un aviso por curso, función y período. No hace nada si la decisión
+   * no es un corte por tope.
+   * @param decision decisión del resolver */
+  public void announceCapReached(Decision decision) {
+    var cap = decision.cap();
+    if (decision.reason() == FunctionAvailabilityResolver.Reason.FALLBACK_CAP && cap != null && cap.usd() != null) {
+      announce(n -> n.fallbackCapReached(cap.key(), cap.usd()));
+    }
+  }
+
+  // Salió por la organización porque la key del docente no pudo: avisa a su
+  // dueño, como máximo una vez por día (adenda §6.5).
+  private void announceFallbackUsed(FunctionAvailabilityResolver.FallbackCap cap) {
+    if (cap != null) {
+      announce(n -> n.fallbackUsed(cap.key()));
+    }
+  }
+
+  // Un aviso que falla no cambia la respuesta que ya se generó ni el corte.
+  private void announce(Consumer<TeacherNoticePort> notice) {
+    if (notices == null) {
+      return;
+    }
+    try {
+      notice.accept(notices);
+    } catch (RuntimeException failure) {
+      LOG.warn("No se pudo escribir el aviso del respaldo [tipo={}]", failure.getClass().getSimpleName());
     }
   }
 

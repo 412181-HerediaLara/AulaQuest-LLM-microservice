@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import java.math.BigDecimal;
@@ -16,6 +17,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,10 +58,18 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Avisos in-app al dueño de la activación, o {@code null}. */
+  private TeacherNoticePort notices;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio */
   public PersonalKeyActivationRepository(JdbcTemplate jdbcParam) {
     this.jdbc = jdbcParam;
+  }
+
+  /** @param noticesParam avisos in-app al dueño de la activación */
+  @Autowired(required = false)
+  void setNotices(TeacherNoticePort noticesParam) {
+    this.notices = noticesParam;
   }
 
   /** {@inheritDoc} */
@@ -100,9 +111,14 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
       return;
     }
     if (!current.isEmpty()) {
-      deactivate("a.course_cohort_id=? and a.function=?" + (use.sharedByCourse() ? "" : " and a.owner_user_id=?"),
+      var replaced = closeAll("a.course_cohort_id=? and a.function=?"
+          + (use.sharedByCourse() ? "" : " and a.owner_user_id=?"),
           use.sharedByCourse() ? new Object[] {course, use.wire()} : new Object[] {course, use.wire(), owner},
           owner, REASON_REPLACED, EVENT_REPLACED);
+      // Quien se reemplaza a sí mismo no recibe aviso.
+      replaced.stream().filter(closed -> !closed.owner().equals(owner)).forEach(closed -> announce(
+          n -> n.keyReplaced(course, use.function(), closed.owner(),
+              closed.deactivatedAt())));
     }
     jdbc.query("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
         + "model_deployment_id,student_cap_usd,student_cap_period,terms_version,terms_accepted_at)"
@@ -158,16 +174,30 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
   @Transactional
   @Override
   public int deleteByCredential(UUID credentialId) {
-    return deactivate("a.model_deployment_id in (select d.id from llm.model_deployments d where d.credential_id=?)",
-        new Object[] {credentialId}, null, REASON_KEY_REMOVED, EVENT_AUTO_DEACTIVATED);
+    return autoDeactivate("a.model_deployment_id in (select d.id from llm.model_deployments d"
+        + " where d.credential_id=?)", new Object[] {credentialId}, REASON_KEY_REMOVED);
   }
 
   /** {@inheritDoc} */
   @Transactional
   @Override
   public int deleteByDeployment(UUID deploymentId) {
-    return deactivate("a.model_deployment_id=?", new Object[] {deploymentId}, null, REASON_MODEL_REMOVED,
-        EVENT_AUTO_DEACTIVATED);
+    return autoDeactivate("a.model_deployment_id=?", new Object[] {deploymentId}, REASON_MODEL_REMOVED);
+  }
+
+  // Baja por quitar key o modelo: avisa al dueño (adenda §6.4).
+  private int autoDeactivate(String where, Object[] args, String reason) {
+    var closed = closeAll(where, args, null, reason, EVENT_AUTO_DEACTIVATED);
+    closed.forEach(c -> announce(n -> n.keyAutoDeactivated(c.course(),
+        PersonalKeyUse.parse(c.function()).function(), c.owner(), TeacherNoticePort.AutoDeactivation.MODEL_REMOVED,
+        c.deactivatedAt())));
+    return closed.size();
+  }
+
+  private void announce(Consumer<TeacherNoticePort> notice) {
+    if (notices != null) {
+      notice.accept(notices);
+    }
   }
 
   // Baja lógica: la fila queda con quién, cuándo y por qué, y se escribe su evento.

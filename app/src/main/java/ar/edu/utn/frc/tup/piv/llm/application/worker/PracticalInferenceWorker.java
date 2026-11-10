@@ -6,12 +6,20 @@ import ar.edu.utn.frc.tup.piv.llm.application.inference.ExpireHeldInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ReconcileInference;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
@@ -44,6 +52,8 @@ public class PracticalInferenceWorker {
   private final Clock clock;
   /** Organización del curso de cada operación mientras avanza. */
   private final RowOrganizationScope rows;
+  /** Avisos in-app de lo que pasa a manual, o {@code null}. */
+  private TeacherNoticePort notices;
 
   // Parámetros: operaciones guardadas, ejecución, reconciliación, vencimiento
   // de las retenidas, operaciones por ciclo, espera antes de volver a mirar una
@@ -68,6 +78,12 @@ public class PracticalInferenceWorker {
     this.rows = rowsParam;
   }
 
+  /** @param noticesParam avisos in-app de los prácticos que pasan a manual */
+  @Autowired(required = false)
+  void setNotices(TeacherNoticePort noticesParam) {
+    this.notices = noticesParam;
+  }
+
   /** Ejecuta lo aceptado o en espera cuyo turno llegó. */
   @Scheduled(initialDelayString = "${llm.inference.practical.poll-delay-ms:1000}",
       fixedDelayString = "${llm.inference.practical.poll-delay-ms:1000}")
@@ -86,7 +102,29 @@ public class PracticalInferenceWorker {
   @Scheduled(initialDelayString = "${llm.inference.practical.hold-expiry-delay-ms:60000}",
       fixedDelayString = "${llm.inference.practical.hold-expiry-delay-ms:60000}")
   public void expireHolds() {
-    each(operations.claimExpiredHolds(batch.size(), batch.backoff()), expiry::expire);
+    Map<UUID, List<String>> moved = new LinkedHashMap<>();
+    each(operations.claimExpiredHolds(batch.size(), batch.backoff()), key -> {
+      if (expiry.expire(key)) {
+        moved.computeIfAbsent(key.courseCohortId(), course -> new ArrayList<>()).add(key.inferenceId().toString());
+      }
+    });
+    announce(moved);
+  }
+
+  // Un aviso por curso y pasada (adenda §6.10). La organización la deduce el
+  // adaptador del curso. Si falla, los prácticos ya vencidos siguen vencidos.
+  private void announce(Map<UUID, List<String>> moved) {
+    if (notices == null) {
+      return;
+    }
+    moved.forEach((course, ids) -> {
+      try {
+        notices.gradingMovedToManual(null, course, ModelFunction.PRACTICAL_GRADER, ids.size(),
+            ids.stream().sorted().collect(Collectors.joining(",")));
+      } catch (RuntimeException failure) {
+        LOG.warn("No se pudo avisar los prácticos pasados a manual [tipo={}]", failure.getClass().getSimpleName());
+      }
+    });
   }
 
   /** Borra salidas vencidas y marcas de idempotencia de más de un año. */
