@@ -177,11 +177,13 @@ class GatewayEvaluatorAuthoringModelTest {
   }
 
   @Test
-  void aChosenModelIsUsedThroughTheGatewayWithoutAskingTheGeneratorConfig() {
+  void aChosenModelIsUsedThroughTheGatewayWhenGeneratorIsEnabled() {
     UUID chosenId = UUID.randomUUID();
     UUID credential = UUID.randomUUID();
     var chosen = new ModelDeploymentSummary(chosenId, "Groq", "llama-3.3-70b", "1", "enabled");
     var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
     var deployments = mock(ModelDeploymentRepository.class);
     when(deployments.byId(chosenId)).thenReturn(Optional.of(chosen));
     when(deployments.credentialOf(chosenId)).thenReturn(Optional.of(credential));
@@ -202,13 +204,16 @@ class GatewayEvaluatorAuthoringModelTest {
       assertThat(target.model()).isEqualTo("llama-3.3-70b");
       assertThat(target.function()).isEqualTo(ModelFunction.GENERATOR);
     });
-    org.mockito.Mockito.verifyNoInteractions(configs);
+    org.mockito.Mockito.verify(deployments).byId(chosenId);
+    org.mockito.Mockito.verify(deployments, org.mockito.Mockito.never()).byId(DEPLOYMENT_ID);
   }
 
   @Test
   void aChosenModelThatNoLongerExistsFailsTheCallWithoutFallingBackToAnotherModel() {
     UUID gone = UUID.randomUUID();
     var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any()))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, true)));
     var deployments = mock(ModelDeploymentRepository.class);
     when(deployments.byId(gone)).thenReturn(Optional.empty());
     var executor = mock(GatewayExecutor.class);
@@ -216,7 +221,32 @@ class GatewayEvaluatorAuthoringModelTest {
 
     assertThatThrownBy(() -> AuthoringModelScope.with(gone, () -> model.ask("s", "u")))
         .isInstanceOf(IllegalStateException.class).hasMessageContaining("elegido");
-    org.mockito.Mockito.verifyNoInteractions(executor, configs);
+    org.mockito.Mockito.verifyNoInteractions(executor);
+  }
+
+  @Test
+  void aChosenModelCannotBypassDisabledGenerator() {
+    assertChosenModelRequiresEnabledGenerator(
+        Optional.of(new FunctionModelConfigRepository.Config(DEPLOYMENT_ID, false)));
+  }
+
+  @Test
+  void aChosenModelCannotBypassMissingGeneratorConfig() {
+    assertChosenModelRequiresEnabledGenerator(Optional.empty());
+  }
+
+  private void assertChosenModelRequiresEnabledGenerator(Optional<FunctionModelConfigRepository.Config> config) {
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(eq(ModelFunction.GENERATOR), any())).thenReturn(config);
+    var deployments = mock(ModelDeploymentRepository.class);
+    var port = mock(ModelInvocationPort.class);
+    var executor = mock(GatewayExecutor.class);
+    var model = new GatewayEvaluatorAuthoringModel(configs, deployments, port, executor);
+
+    assertThatThrownBy(() -> AuthoringModelScope.with(UUID.randomUUID(), () -> model.ask("s", "u")))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("La función generator no tiene modelo habilitado");
+    org.mockito.Mockito.verifyNoInteractions(deployments, port, executor);
   }
 
   @Test

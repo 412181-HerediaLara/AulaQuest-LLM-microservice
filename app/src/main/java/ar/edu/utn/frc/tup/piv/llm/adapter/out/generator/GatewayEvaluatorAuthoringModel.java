@@ -122,14 +122,14 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
   // El modelo elegido manda; sin elección rige el del generador (curso o
   // global). Ambos caminos terminan en el mismo AI Gateway.
   private ModelDeploymentSummary deploymentOf(UUID courseCohortId) {
+    var config = configs.find(ModelFunction.GENERATOR, courseCohortId)
+        .filter(c -> c.enabled())
+        .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo habilitado"));
     var chosen = AuthoringModelScope.current();
     if (chosen.isPresent()) {
       return deployments.byId(chosen.get())
           .orElseThrow(() -> new IllegalStateException("El modelo elegido para generar ya no existe"));
     }
-    var config = configs.find(ModelFunction.GENERATOR, courseCohortId)
-        .filter(c -> c.enabled())
-        .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo habilitado"));
     return deployments.byId(config.modelDeploymentId())
         .orElseThrow(() -> new IllegalStateException("El despliegue asignado a generator ya no existe"));
   }
