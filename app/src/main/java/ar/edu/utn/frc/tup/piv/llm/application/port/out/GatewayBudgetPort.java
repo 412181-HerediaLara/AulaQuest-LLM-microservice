@@ -13,6 +13,10 @@ public interface GatewayBudgetPort {
   /** @return versionado de políticas, más reciente primero. */
   List<BudgetPolicyVersion> listPolicies();
 
+  /** @param function función administrada
+   * @return límites de la política vigente */
+  Optional<BudgetPolicyLimits> currentLimits(ModelFunction function);
+
   /** Persiste la siguiente versión de política y devuelve la versión vigente.
    * @param change datos y auditoría del cambio
    * @return versión guardada */

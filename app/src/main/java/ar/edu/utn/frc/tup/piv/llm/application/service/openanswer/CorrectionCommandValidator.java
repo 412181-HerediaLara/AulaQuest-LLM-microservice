@@ -26,6 +26,9 @@ final class CorrectionCommandValidator {
   /** Largo máximo de la rúbrica o instrucción del docente, en code points,
    * como Tema 04 (registro 2026-10-31, R2). */
   static final int GRADING_INSTRUCTIONS_MAX_CHARS = 4000;
+  /** Largo máximo de la aclaración del docente, en code points, después
+   * de recortar los espacios (re-análisis, 2026-11-09). */
+  static final int TEACHER_CONTEXT_MAX_CHARS = 1000;
   /** Largo máximo del id de una rúbrica predefinida. */
   static final int RUBRIC_ID_MAX_CHARS = 100;
 
@@ -54,6 +57,8 @@ final class CorrectionCommandValidator {
     if (command.criteria() != null) {
       violations.addAll(GradingCriteria.problems(command.criteria(), command.gradingInstructions()));
     }
+    // Solo sirve al camino con IA: con la IA apagada se ignora, sin validarla.
+    String teacherContext = command.aiRequested() ? teacherContext(command.teacherContext(), violations) : null;
     Optional<AnswerOrigin> origin = origin(command.origin(), violations);
     CoverageTolerance tolerance = tolerance(command.tolerance(), defaults, violations);
     if (!violations.isEmpty()) {
@@ -66,7 +71,17 @@ final class CorrectionCommandValidator {
         origin,
         tolerance,
         blankToNull(command.gradingInstructions()),
-        command.criteria() == null ? null : new GradingCriteria(command.criteria()));
+        command.criteria() == null ? null : new GradingCriteria(command.criteria()),
+        teacherContext);
+  }
+
+  // Recortada; en blanco equivale a no mandarla. El motivo nunca repite el texto.
+  private static String teacherContext(String text, List<String> violations) {
+    String trimmed = blankToNull(text) == null ? null : text.strip();
+    if (trimmed != null && trimmed.codePointCount(0, trimmed.length()) > TEACHER_CONTEXT_MAX_CHARS) {
+      violations.add(String.format("teacher_context supera los %d caracteres", TEACHER_CONTEXT_MAX_CHARS));
+    }
+    return trimmed;
   }
 
   // Solo informativa, pero si viene tiene que poder identificar la rúbrica y
@@ -144,6 +159,7 @@ final class CorrectionCommandValidator {
   // - gradingInstructions: rúbrica del docente (con criterios, instrucción
   //   general), o null para la predefinida.
   // - criteria: criterios con peso, o null si la rúbrica es un solo texto.
+  // - teacherContext: aclaración del docente, recortada, o null.
   record ValidCorrection(
       String questionStatement,
       String studentAnswer,
@@ -151,5 +167,6 @@ final class CorrectionCommandValidator {
       Optional<AnswerOrigin> origin,
       CoverageTolerance tolerance,
       String gradingInstructions,
-      GradingCriteria criteria) { }
+      GradingCriteria criteria,
+      String teacherContext) { }
 }

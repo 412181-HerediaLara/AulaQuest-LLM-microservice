@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillAttachment;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
@@ -696,14 +697,17 @@ public class VersionedSkillRepository
   /** {@inheritDoc} */
   @Override
   public List<SkillUsagePort.Usage> findUsage(UUID courseId, UUID challengeId,
-      UUID skillVersionId) {
+      UUID skillVersionId, boolean includeHistorical, UsagePage page) {
+    // The history only grows, so every read is bounded. LEGACY_UNKNOWN rows
+    // are filtered in SQL, not after the fetch, so a page is never left short.
     return jdbc.query(
         "select skill_version_id, course_id, challenge_id, calibration_run_id, attempt_id,"
             + " usage_kind, snapshot_hash, used_at, request_id, traceparent"
             + " from llm.evaluator_skill_usage_history where course_id = ?"
             + " and (cast(? as uuid) is null or challenge_id = cast(? as uuid))"
             + " and (cast(? as uuid) is null or skill_version_id = cast(? as uuid))"
-            + " order by used_at desc, usage_id desc",
+            + " and (? or usage_kind <> 'LEGACY_UNKNOWN')"
+            + " order by used_at desc, usage_id desc limit ? offset ?",
         (rs, row) -> new SkillUsagePort.Usage(
           rs.getObject(SKILL_VERSION_ID_COLUMN, UUID.class),
             rs.getObject("course_id", UUID.class),
@@ -715,7 +719,8 @@ public class VersionedSkillRepository
             instant(rs.getTimestamp("used_at")),
             rs.getString("request_id"),
             rs.getString("traceparent")),
-        courseId, challengeId, challengeId, skillVersionId, skillVersionId);
+        courseId, challengeId, challengeId, skillVersionId, skillVersionId,
+        includeHistorical, page.effectiveLimit(), page.effectiveOffset());
   }
 
   private String versionSelect() {

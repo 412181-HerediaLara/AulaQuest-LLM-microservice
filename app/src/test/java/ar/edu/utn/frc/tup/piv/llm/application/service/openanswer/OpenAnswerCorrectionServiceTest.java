@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -109,7 +110,7 @@ class OpenAnswerCorrectionServiceTest {
   @Test
   void aQuestionWithAiOffIsCorrectedWithoutAiAndStored() {
     var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        GOOD_ANSWER, null, null, null, RUBRIC, null, null, false);
+        GOOD_ANSWER, null, null, null, RUBRIC, null, null, false, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -127,7 +128,7 @@ class OpenAnswerCorrectionServiceTest {
   void aQuestionWithAiOnOrUnsetGoesThroughTheAiPath() {
     for (Boolean aiCorrection : java.util.Arrays.asList(true, null)) {
       service.correct(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", GOOD_ANSWER, null, null, null,
-          RUBRIC, null, null, aiCorrection), UUID.randomUUID(), CALLER);
+          RUBRIC, null, null, aiCorrection, null), UUID.randomUUID(), CALLER);
     }
 
     verify(refiner, org.mockito.Mockito.times(2)).refine(any(), any());
@@ -138,7 +139,7 @@ class OpenAnswerCorrectionServiceTest {
   void anUnsetAiCorrectionKeepsTheFingerprintOfOlderRequests() throws Exception {
     var unset = mapper.writeValueAsString(command(GOOD_ANSWER, null, null));
     var off = mapper.writeValueAsString(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", GOOD_ANSWER,
-        null, null, null, RUBRIC, null, null, false));
+        null, null, null, RUBRIC, null, null, false, null));
 
     assertThat(unset).doesNotContain("aiCorrection");
     assertThat(off).contains("\"aiCorrection\":false");
@@ -148,7 +149,7 @@ class OpenAnswerCorrectionServiceTest {
   void aReferenceAnswerWithoutMaterialStillContributesTerms() {
     when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(ReferenceMaterial.none());
     var command = new OpenAnswerCorrectionCommand(
-        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null, null);
+        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -377,7 +378,7 @@ class OpenAnswerCorrectionServiceTest {
     var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
     when(refiner.refine(any(), any())).thenReturn(AiCorrectionRefiner.AiRefinement.applied(verdict, evaluation));
     var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria, null);
+        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -490,7 +491,7 @@ class OpenAnswerCorrectionServiceTest {
     var answer = "Una transacción aislada no ve los cambios intermedios de otras concurrentes.";
     var withModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
         answer, "Una transacción aislada no ve cambios intermedios de otras concurrentes.", null, null,
-        RUBRIC, null, null, null);
+        RUBRIC, null, null, null, null);
 
     var today = service.correct(withModel, KEY, CALLER);
     service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(10, false));
@@ -533,9 +534,9 @@ class OpenAnswerCorrectionServiceTest {
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("El aislamiento se implementa con"
             + " bloqueos, versiones de filas y niveles como lectura confirmada o serializable.")));
     var shortModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        "Evita las lecturas sucias.", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null);
+        "Evita las lecturas sucias.", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null, null);
     var wordList = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        "evita lecturas sucias", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null);
+        "evita lecturas sucias", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null, null);
 
     var result = service.correct(shortModel, KEY, CALLER);
     var list = service.correct(wordList, UUID.randomUUID(), CALLER);
@@ -556,7 +557,7 @@ class OpenAnswerCorrectionServiceTest {
         new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("An index speeds up reads.")));
     var english = new OpenAnswerCorrectionCommand(COURSE, "Why is an index useful?",
         "It avoids a full scan of the whole table.", "The index avoids a full scan of the table.", null,
-        null, RUBRIC, null, null, null);
+        null, RUBRIC, null, null, null, null);
 
     var spanish = service.correct(english, KEY, CALLER);
     service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
@@ -622,7 +623,7 @@ class OpenAnswerCorrectionServiceTest {
     service.setCoverageProperties(new OpenAnswerCoverageProperties(true, true));
     var withoutModelAnswer = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
     var withModelAnswer = service.correct(new OpenAnswerCorrectionCommand(COURSE,
-        "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, GOOD_ANSWER, null, null, RUBRIC, null, null, null),
+        "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, GOOD_ANSWER, null, null, RUBRIC, null, null, null, null),
         UUID.randomUUID(), CALLER);
     service.setCoverageProperties(null);
     var off = service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
@@ -638,6 +639,94 @@ class OpenAnswerCorrectionServiceTest {
       OpenAnswerCorrectionCommand.Origin origin,
       OpenAnswerCorrectionCommand.Tolerance tolerance) {
     return new OpenAnswerCorrectionCommand(
-        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null, null);
+        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null, null, null);
+  }
+
+  // Re-análisis (2026-11-09): la aclaración del docente llega recortada al camino con IA.
+  @Test
+  void theTeacherContextReachesTheAiPathTrimmed() {
+    service.correct(withTeacherContext("  Pedía dos ejemplos.  "), KEY, CALLER);
+
+    var question = ArgumentCaptor.forClass(AiCorrectionRefiner.AiQuestion.class);
+    verify(refiner).refine(question.capture(), any());
+    assertThat(question.getValue().teacherContext()).isEqualTo("Pedía dos ejemplos.");
+  }
+
+  // La aclaración es parte del pedido: otra aclaración es otro fingerprint (la misma clave da
+  // LLM_IDEMPOTENCY_KEY_REUSED), y sin ella el fingerprint es el de siempre.
+  @Test
+  void theTeacherContextIsPartOfTheFingerprintOnlyWhenItComes() throws Exception {
+    service.correct(withTeacherContext("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("Pedía tres ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext(null), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext(""), UUID.randomUUID(), CALLER);
+    service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
+
+    var fingerprints = ArgumentCaptor.forClass(String.class);
+    verify(idempotency, times(6)).replay(anyString(), any(), any(), fingerprints.capture());
+    var all = fingerprints.getAllValues();
+    assertThat(all.get(0)).isEqualTo(all.get(1)).isNotEqualTo(all.get(2)).isNotEqualTo(all.get(3));
+    assertThat(all.get(3)).isEqualTo(all.get(4)).isEqualTo(all.get(5));
+    assertThat(mapper.writeValueAsString(withTeacherContext(null))).doesNotContain("teacherContext");
+  }
+
+  // Nunca va a los logs ni a la respuesta guardada.
+  @Test
+  void theTeacherContextIsNeverStored() {
+    var stored = ArgumentCaptor.forClass(JsonNode.class);
+
+    service.correct(withTeacherContext("Pedía dos ejemplos."), KEY, CALLER);
+
+    verify(idempotency).complete(anyString(), any(), eq(KEY), any(), stored.capture());
+    assertThat(stored.getValue().toString()).doesNotContain("Pedía dos ejemplos.");
+  }
+
+  // El fingerprint normaliza como el validador (contrato 4.71.0): en blanco es no mandarla, los
+  // espacios de los bordes no cuentan y con la IA apagada se ignora. Así un reintento con la misma
+  // clave y el mismo pedido no da LLM_IDEMPOTENCY_KEY_REUSED.
+  @Test
+  void theFingerprintSeesTheTeacherContextNormalized() {
+    service.correct(withTeacherContext(null), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("   "), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("  Pedía dos ejemplos.  "), UUID.randomUUID(), CALLER);
+    service.correct(withoutAi(null), UUID.randomUUID(), CALLER);
+    service.correct(withoutAi("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+
+    var fingerprints = ArgumentCaptor.forClass(String.class);
+    verify(idempotency, times(6)).replay(anyString(), any(), any(), fingerprints.capture());
+    var all = fingerprints.getAllValues();
+    assertThat(all.get(1)).isEqualTo(all.get(0));
+    assertThat(all.get(3)).isEqualTo(all.get(2)).isNotEqualTo(all.get(0));
+    assertThat(all.get(5)).isEqualTo(all.get(4)).isNotEqualTo(all.get(0));
+  }
+
+  // La misma clave con el mismo pedido salvo espacios en la aclaración devuelve lo guardado.
+  @Test
+  void aRetryWhoseTeacherContextDiffersOnlyInSpacesReplaysTheStoredResult() {
+    service.correct(withTeacherContext("Pedía dos ejemplos."), KEY, CALLER);
+    var fingerprint = ArgumentCaptor.forClass(String.class);
+    verify(idempotency).replay(anyString(), any(), eq(KEY), fingerprint.capture());
+    var stored = ArgumentCaptor.forClass(JsonNode.class);
+    verify(idempotency).complete(anyString(), any(), eq(KEY), any(), stored.capture());
+    when(idempotency.replay(anyString(), any(), eq(KEY), eq(fingerprint.getValue())))
+        .thenReturn(Optional.of(stored.getValue()));
+
+    var replayed = service.correct(withTeacherContext("  Pedía dos ejemplos.\n"), KEY, CALLER);
+
+    JsonNode replayedTree = mapper.valueToTree(replayed);
+    assertThat(replayedTree).isEqualTo(stored.getValue());
+    verify(refiner, times(1)).refine(any(), any());
+  }
+
+  private static OpenAnswerCorrectionCommand withoutAi(String teacherContext) {
+    return new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, null,
+        null, null, RUBRIC, null, null, false, teacherContext);
+  }
+
+  private static OpenAnswerCorrectionCommand withTeacherContext(String teacherContext) {
+    return new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, null,
+        null, null, RUBRIC, null, null, null, teacherContext);
   }
 }

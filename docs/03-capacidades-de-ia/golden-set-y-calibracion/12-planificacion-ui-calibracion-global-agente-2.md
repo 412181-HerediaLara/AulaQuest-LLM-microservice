@@ -334,7 +334,7 @@ Base `app.api.private-path = /api/llm` (`application.yml:180`). `IK` = `Idempote
 | Rúbricas del curso | GET | `/courses/{courseId}/rubrics` | — | `{items: RubricVersion[]}` |
 | Golden Sets | GET | `/courses/{courseId}/golden-sets` | — | `{items: CourseGoldenSetVersion[]}` |
 | Golden Set detalle | GET | `/courses/{courseId}/golden-sets/{versionId}` | — | `GoldenSetDetail` |
-| Skills activas/uso | GET | `/courses/{courseId}/evaluator-skill-usage` | query | `SkillUsageResponse[]` |
+| Skills activas/uso | GET | `/courses/{courseId}/evaluator-skill-usage` | query (`limit`, `offset` opcionales) | `SkillUsageResponse[]` |
 | Fijar skills del curso | POST | `/courses/{courseId}/evaluator-skill-attachments` | `{challengeId?, skillVersionIds[]}` | `SkillVersionResponse[]` |
 | Estimar contexto | POST | `/evaluator-skill-context/estimate` | `?model=…` + map | `ContextBudgetEstimateResponse` |
 | Iniciar corrida | POST | `/courses/{courseId}/calibrations` | `{rubricVersionId, goldenSetVersionId}` + **IK** | **202** `Run` |

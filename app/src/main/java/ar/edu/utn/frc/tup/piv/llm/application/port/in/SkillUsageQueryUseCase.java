@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.in;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -12,15 +13,15 @@ public interface SkillUsageQueryUseCase {
    */
   List<UsageView> find(UsageQuery query);
 
-  /** Query filters supplied by the web adapter.
-   * @param courseId course/cohort partition
+  /** @param courseId course/cohort partition
    * @param challengeId optional challenge
    * @param skillVersionId optional exact version
    * @param includeHistorical include legacy history
    * @param actorId caller identifier
+   * @param page newest-first page window
    */
   record UsageQuery(UUID courseId, UUID challengeId, UUID skillVersionId,
-                    boolean includeHistorical, UUID actorId) { }
+                    boolean includeHistorical, UUID actorId, UsagePage page) { }
 
   record UsageView(
       UUID skillVersionId,

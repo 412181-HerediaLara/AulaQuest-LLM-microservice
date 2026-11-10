@@ -58,6 +58,13 @@ final class CourseAiEnabledEntries {
     }
   }
 
+  /** Conserva un rechazo y exige renovar una confirmación positiva.
+   * @param lastKnown última entrada conocida, o {@code null}
+   * @return rechazo confirmado o estado desconocido */
+  static Boolean failedAiEnabled(CachedValue lastKnown) {
+    return lastKnown != null && Boolean.FALSE.equals(lastKnown.aiEnabled()) ? Boolean.FALSE : null;
+  }
+
   record CachedValue(
       Boolean aiEnabled,
       String calibrationStatus,
