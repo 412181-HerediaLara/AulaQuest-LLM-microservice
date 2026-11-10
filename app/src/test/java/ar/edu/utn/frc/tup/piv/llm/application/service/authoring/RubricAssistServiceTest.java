@@ -167,4 +167,32 @@ class RubricAssistServiceTest {
     assertThat(service.lock(COURSE, ACTOR)).isEqualTo(status);
     assertThat(service.defaultCaseCount()).isEqualTo(3);
   }
+
+  @Test
+  void aProposalWithAnotherModelThanThePreflightNeedsANewPreflight() {
+    UUID chosen = UUID.randomUUID();
+    var withModel = new RubricAuthoringInput(PROMPT, drafts(), 3, chosen);
+    var otherModel = new RubricAuthoringInput(PROMPT, drafts(), 3, UUID.randomUUID());
+    UUID id = UUID.randomUUID();
+    when(store.recentCompleted(OWNER, AuthoringJobKind.RUBRIC_PREFLIGHT, 1))
+        .thenReturn(List.of(preflight(id, true, fingerprint(withModel), 5)));
+
+    assertThat(service.requestProposal(new RubricAssistService.Request(COURSE, withModel, null), id, ACTOR))
+        .isSameAs(queued);
+    assertThatThrownBy(() -> service.requestProposal(new RubricAssistService.Request(COURSE, otherModel, null), id,
+        ACTOR)).isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("AUTHORING_PREFLIGHT_REQUIRED"));
+    assertThatThrownBy(() -> service.requestProposal(new RubricAssistService.Request(COURSE, input(PROMPT), null), id,
+        ACTOR)).isInstanceOfSatisfying(CodedException.class,
+            e -> assertThat(e.code()).isEqualTo("AUTHORING_PREFLIGHT_REQUIRED"));
+  }
+
+  @Test
+  void theModelIsPartOfTheFingerprintButARequestWithoutOneKeepsTheOldOne() {
+    var plain = input(PROMPT);
+    var chosen = new RubricAuthoringInput(PROMPT, drafts(), 3, UUID.randomUUID());
+
+    assertThat(fingerprint(chosen)).isNotEqualTo(fingerprint(plain));
+    assertThat(fingerprint(new RubricAuthoringInput(PROMPT, drafts(), 5))).isEqualTo(fingerprint(plain));
+  }
 }

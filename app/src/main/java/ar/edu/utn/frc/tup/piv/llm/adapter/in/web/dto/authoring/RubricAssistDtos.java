@@ -28,9 +28,11 @@ public final class RubricAssistDtos {
   /** @param userPrompt user prompt aceptado
    * @param dimensions dimensiones
    * @param caseCount casos a proponer, de 3 a 5 (por defecto, el configurado)
-   * @param preflightId validación previa suficiente (solo en la propuesta) */
+   * @param preflightId validación previa suficiente (solo en la propuesta)
+   * @param deploymentId modelo con el que se genera; sin él rige el del generador */
   public record AssistRequest(@JsonProperty("user_prompt") String userPrompt, List<DimensionRequest> dimensions,
-      @JsonProperty("case_count") Integer caseCount, @JsonProperty("preflight_id") UUID preflightId) { }
+      @JsonProperty("case_count") Integer caseCount, @JsonProperty("preflight_id") UUID preflightId,
+      @JsonProperty("deployment_id") UUID deploymentId) { }
 
   /** @param id trabajo
    * @param status QUEUED, RUNNING, COMPLETED o FAILED

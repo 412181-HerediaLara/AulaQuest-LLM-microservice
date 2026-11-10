@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AuthoringModelScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
@@ -50,7 +51,8 @@ public class RubricPreflightTask implements AuthoringTask {
   @Override
   public String run(String input) {
     RubricAuthoringInput request = json.read(input, RubricAuthoringInput.class);
-    var reply = model.ask(SYSTEM, RubricAuthoringData.of(request, json), properties.getPreflightMaxOutputTokens());
+    var reply = AuthoringModelScope.with(request.deploymentId(),
+        () -> model.ask(SYSTEM, RubricAuthoringData.of(request, json), properties.getPreflightMaxOutputTokens()));
     JsonNode node = json.modelObject(reply.text());
     JsonNode sufficient = node.get("sufficient");
     if (sufficient == null || !sufficient.isBoolean()) {
