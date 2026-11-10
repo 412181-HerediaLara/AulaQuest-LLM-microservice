@@ -19,15 +19,19 @@ public class PersonalCredentialOrganizationRepository implements PersonalCredent
 
   /** {@inheritDoc} */
   @Override
-  public List<Unassigned> lockUnassigned(int limit) {
+  public List<Unassigned> lockUnassigned(int limit, Unassigned after) {
     return jdbc.query(
-        "select k.id,k.owner_user_id from llm.provider_credentials k"
+        "select k.id,k.owner_user_id,k.created_at from llm.provider_credentials k"
             + " where k.scope='USER' and k.organization_id is null and k.state='ACTIVE'"
             + " and not exists (select 1 from llm.personal_key_course_activation a"
             + " join llm.model_deployments d on d.id=a.model_deployment_id"
             + " where d.credential_id=k.id and a.enabled)"
+            + (after == null ? "" : " and (k.created_at,k.id) > (?,?)")
             + " order by k.created_at,k.id limit ? for update of k skip locked",
-        (rs, row) -> new Unassigned(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)), limit);
+        (rs, row) -> new Unassigned(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+            rs.getTimestamp(3).toInstant()),
+        after == null ? new Object[] {limit}
+            : new Object[] {java.sql.Timestamp.from(after.createdAt()), after.credentialId(), limit});
   }
 
   /** {@inheritDoc} */

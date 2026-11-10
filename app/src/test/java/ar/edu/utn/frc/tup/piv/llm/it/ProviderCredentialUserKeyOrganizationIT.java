@@ -48,6 +48,29 @@ class ProviderCredentialUserKeyOrganizationIT extends AbstractIntegrationIT {
     }
   }
 
+  @Autowired
+  private ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PersonalCredentialOrganizationRepository unassigned;
+
+  @Test
+  void theBackfillCursorWalksTheKeysWithoutOrganizationInCreationOrder() {
+    jdbc.update("update llm.provider_credentials set organization_id=? where scope='USER' and organization_id is null",
+        ORG_A);
+    UUID first = userKey(null);
+    UUID second = userKey(null);
+    UUID third = userKey(null);
+    jdbc.update("update llm.provider_credentials set created_at=now()-interval '3 day' where id=?", first);
+    jdbc.update("update llm.provider_credentials set created_at=now()-interval '2 day' where id=?", second);
+    jdbc.update("update llm.provider_credentials set created_at=now()-interval '1 day' where id=?", third);
+
+    var page = unassigned.lockUnassigned(2, null);
+    var next = unassigned.lockUnassigned(2, page.get(1));
+
+    assertThat(page).extracting(k -> k.credentialId()).containsExactly(first, second);
+    assertThat(next).extracting(k -> k.credentialId()).containsExactly(third);
+    assertThat(unassigned.assign(third, ORG_B)).isTrue();
+    assertThat(unassigned.assign(third, ORG_A)).isFalse();
+  }
+
   private UUID userKey(UUID organization) {
     return jdbc.queryForObject(
         "insert into llm.provider_credentials (provider_key, display_name, encrypted_secrets, secret_nonce,"
