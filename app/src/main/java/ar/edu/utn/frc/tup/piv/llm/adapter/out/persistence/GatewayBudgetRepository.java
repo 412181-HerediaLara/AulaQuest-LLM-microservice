@@ -303,6 +303,21 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
         evaluatorDefault.maxCostUsd().doubleValue()));
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public Optional<BudgetPolicyLimits> currentLimits(ModelFunction function) {
+    return organizations.organizationId().flatMap(organization -> persistedLimits(organization, function.name()));
+  }
+
+  private Optional<BudgetPolicyLimits> persistedLimits(UUID organization, String function) {
+    return jdbc.query(
+        "select max_calls, max_tokens, max_cost_usd from llm.gateway_budget_policies "
+            + "where organization_id = ? and function_key = ? and period_kind = 'UTC_DAY' and effective_to is null",
+        (rs, row) -> new BudgetPolicyLimits(rs.getLong(POLICY_CALLS_COLUMN),
+            rs.getLong(POLICY_TOKENS_COLUMN), rs.getBigDecimal(POLICY_COST_COLUMN)),
+        organization, function).stream().findFirst();
+  }
+
   private Optional<BudgetReservation> find(UUID id) {
     return jdbc.query("select reservation_id,function_key,period_start,owner_user_id,calibration_run_id,"
         + "course_cohort_id,status,reserved_calls,reserved_tokens,reserved_cost_usd,held_at,lease_until "
