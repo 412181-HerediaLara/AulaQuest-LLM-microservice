@@ -2,9 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AuthoringModelScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
@@ -83,7 +85,7 @@ public class RubricBundleTask implements AuthoringTask {
   public String run(String input) {
     RubricAuthoringInput request = json.read(input, RubricAuthoringInput.class);
     String data = RubricAuthoringData.of(request, json);
-    var levelsReply = model.ask(LEVELS, data);
+    var levelsReply = ask(request, LEVELS, data);
     JsonNode levels = json.modelObject(levelsReply.text()).get("dimensions");
     ObjectNode root = mapper.createObjectNode();
     root.put("schema_version", RubricBundle.SCHEMA_VERSION);
@@ -93,7 +95,7 @@ public class RubricBundleTask implements AuthoringTask {
     String modelId = levelsReply.model();
     for (int i = 0; i < request.caseCount(); i++) {
       String level = ProposedGoldenCase.LEVELS.get(i % ProposedGoldenCase.LEVELS.size());
-      var reply = model.ask(CASE, casePrompt + "NIVEL: " + level + "\n");
+      var reply = ask(request, CASE, casePrompt + "NIVEL: " + level + "\n");
       cases.add(goldenCase(level, json.modelObject(reply.text())));
       modelId = reply.model();
     }
@@ -105,6 +107,11 @@ public class RubricBundleTask implements AuthoringTask {
     RubricBundle bundle = validated(root, request, modelId);
     bundle.goldenCases().forEach(c -> requireCoherent(c, bundle));
     return RubricBundleJson.write(bundle).toString();
+  }
+
+  // El modelo elegido rige solo para generar; la nota la sigue poniendo el evaluador.
+  private ModelInvocationResult ask(RubricAuthoringInput request, String system, String user) {
+    return AuthoringModelScope.with(request.deploymentId(), () -> model.ask(system, user));
   }
 
   // La calibración compara la nota de referencia con la del evaluador: si la
@@ -160,7 +167,7 @@ public class RubricBundleTask implements AuthoringTask {
 
   private Optional<ObjectNode> redrafted(String level, Drafting context) {
     try {
-      var reply = model.ask(CASE, context.casePrompt() + "NIVEL: " + level + "\n");
+      var reply = ask(context.request(), CASE, context.casePrompt() + "NIVEL: " + level + "\n");
       return Optional.of(goldenCase(level, json.modelObject(reply.text())));
     } catch (InvalidAuthoringOutputException | InvalidModelResponseException | ModelTimeoutException
         | BudgetExceededException | FunctionModelNotAssignedException | IllegalStateException failure) {

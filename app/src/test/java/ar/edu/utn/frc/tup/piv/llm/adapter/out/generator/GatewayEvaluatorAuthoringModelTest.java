@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.generator;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AuthoringModelScope;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -173,5 +174,62 @@ class GatewayEvaluatorAuthoringModelTest {
     var provider = new ProviderException("PROVIDER_HTTP_" + metadata.httpStatus(), "Proveedor", null, metadata);
     return new ModelUnavailableException("Fallo al invocar el modelo del asistente del evaluador",
         new RuntimeException("Proveedor", provider));
+  }
+
+  @Test
+  void aChosenModelIsUsedThroughTheGatewayWithoutAskingTheGeneratorConfig() {
+    UUID chosenId = UUID.randomUUID();
+    UUID credential = UUID.randomUUID();
+    var chosen = new ModelDeploymentSummary(chosenId, "Groq", "llama-3.3-70b", "1", "enabled");
+    var configs = mock(FunctionModelConfigRepository.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(chosenId)).thenReturn(Optional.of(chosen));
+    when(deployments.credentialOf(chosenId)).thenReturn(Optional.of(credential));
+    var targets = new ArrayList<GatewayExecutor.Target>();
+    var reply = new ModelInvocationResult("ok", "groq", "llama-3.3-70b", 10, 5);
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      targets.add(call.<GatewayExecutor.Spec<?>>getArgument(0).target());
+      return reply;
+    });
+    var model = new GatewayEvaluatorAuthoringModel(configs, deployments, mock(ModelInvocationPort.class), executor);
+
+    var answer = AuthoringModelScope.with(chosenId, () -> model.ask("s", "u"));
+
+    assertThat(answer).isSameAs(reply);
+    assertThat(targets).singleElement().satisfies(target -> {
+      assertThat(target.credentialId()).isEqualTo(credential);
+      assertThat(target.model()).isEqualTo("llama-3.3-70b");
+      assertThat(target.function()).isEqualTo(ModelFunction.GENERATOR);
+    });
+    org.mockito.Mockito.verifyNoInteractions(configs);
+  }
+
+  @Test
+  void aChosenModelThatNoLongerExistsFailsTheCallWithoutFallingBackToAnotherModel() {
+    UUID gone = UUID.randomUUID();
+    var configs = mock(FunctionModelConfigRepository.class);
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(gone)).thenReturn(Optional.empty());
+    var executor = mock(GatewayExecutor.class);
+    var model = new GatewayEvaluatorAuthoringModel(configs, deployments, mock(ModelInvocationPort.class), executor);
+
+    assertThatThrownBy(() -> AuthoringModelScope.with(gone, () -> model.ask("s", "u")))
+        .isInstanceOf(IllegalStateException.class).hasMessageContaining("elegido");
+    org.mockito.Mockito.verifyNoInteractions(executor, configs);
+  }
+
+  @Test
+  void theScopeIsRestoredSoALaterCallUsesTheGeneratorAgain() {
+    UUID chosenId = UUID.randomUUID();
+    AuthoringModelScope.with(chosenId, () -> AuthoringModelScope.with(null, () -> {
+      assertThat(AuthoringModelScope.current()).isEmpty();
+      return null;
+    }));
+    assertThat(AuthoringModelScope.current()).isEmpty();
+    AuthoringModelScope.with(chosenId, () -> {
+      assertThat(AuthoringModelScope.current()).contains(chosenId);
+      return null;
+    });
   }
 }
