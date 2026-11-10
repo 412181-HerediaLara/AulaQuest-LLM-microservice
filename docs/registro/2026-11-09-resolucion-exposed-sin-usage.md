@@ -35,7 +35,7 @@ consumo confirmado. Al registrar el timeout aparecía además `DataAccessResourc
   V221–V223 ya están tomadas en `feature/ai-policy-levels` (V221) y
   `feature/llm-org-institucional-politicas` (V221–V223); si alguna de esas ramas entra después,
   no choca con esta.
-- OpenAPI 4.65.0 (aditivo): una ruta nueva. Ninguna ruta existente cambia.
+- OpenAPI 4.66.0 (aditivo): una ruta nueva. Ninguna ruta existente cambia.
 
 ## Aprobación (CLAUDE.md §3)
 
