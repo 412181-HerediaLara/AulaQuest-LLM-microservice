@@ -314,6 +314,8 @@ propagan `traceparent` y `X-Request-Id`.
 | `DELETE /help/manuals/{id}` | `llm.help-manual.write` | Borra un manual `FAILED`. El activo **no se puede retirar** (409) ni uno en `INDEXING` (409). |
 | `POST /help/chat` (`sessionId?`, `message`) | cualquiera de `llm.help-{student,professor,gestor,admin}.read` | Envía un mensaje. Sin `sessionId` abre una sesión. Responde `sessionId` y el texto. |
 | `DELETE /help/chat/{sessionId}` | cualquiera de `llm.help-*.read` | Cierra la sesión y borra el historial (el frontend lo llama al cerrar sesión). |
+| `GET /help/features` | cualquiera de `llm.help-*.read` | Índice de guías del manual activo de la audiencia, agrupado por capítulo (lectura estructurada, sin RAG). |
+| `GET /help/features/{featureNumber}` | cualquiera de `llm.help-*.read` | Detalle de una guía: ubicación, apartados en ítems y guías relacionadas. `400` por formato, `404` si no existe. |
 
 Errores esperables: 400 (mensaje vacío o demasiado largo, PDF inválido, audiencia desconocida),
 403 (sin permiso o rol no reconocido), 404 (sesión inexistente, ajena o de otra organización),

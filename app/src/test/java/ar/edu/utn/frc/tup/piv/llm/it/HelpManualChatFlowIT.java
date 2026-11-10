@@ -144,7 +144,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
     var first = mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.2\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
-            "«Configurar umbrales de alerta» (12.2)")))
+            "«Configurar umbrales de alerta»")))
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("1. Toca Nuevo umbral.")))
         .andReturn();
     String sessionId = sessionOf(first);
@@ -251,7 +251,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
     var first = mvc.perform(chat("ADMIN", organization, "{\"message\":\"la 12.16\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
-            "«Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización» (12.16)")))
+            "«Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización»")))
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("«seguir»")))
         .andReturn();
     String session = sessionOf(first);
@@ -263,7 +263,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
 
     mvc.perform(chat("ADMIN", organization, "{\"message\":\"¿Qué puedo hacer?\"}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("(12) podés consultar:")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("» podés consultar:")))
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("…y 14 más.")));
 
     mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.16\"}"))
@@ -294,7 +294,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
     assertThat(statusOf(active)).isEqualTo("ACTIVE");
     assertThat(statusOf(failed)).isEqualTo("FAILED");
     mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.2\"}"))
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("(12.2)")));
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("«Configurar umbrales de alerta»")));
 
     upload("STUDENT", "alumnos-v2.pdf", pdf());
     assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals where id = ?::uuid", Integer.class, failed))

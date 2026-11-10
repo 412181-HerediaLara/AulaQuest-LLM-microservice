@@ -15,9 +15,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSession;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSearchResult;
 import java.text.Normalizer;
@@ -134,6 +136,15 @@ class HelpAdminManualChatTest {
       return audience != HelpAudience.ADMIN ? List.of() : chunks.stream()
           .filter(c -> c.section().featureNumber().equals(number))
           .sorted(Comparator.comparingInt(HelpManualChunk::chunkIndex)).toList();
+    }
+
+    @Override
+    public Map<String, String> listFeaturePurposes(HelpAudience audience, UUID organizationId) {
+      Map<String, String> logic = new LinkedHashMap<>();
+      chunks.stream().filter(c -> c.section().blockType() == HelpBlockType.LOGICA)
+          .sorted(Comparator.comparingInt(HelpManualChunk::chunkIndex))
+          .forEach(c -> logic.putIfAbsent(c.section().featureNumber(), c.content()));
+      return audience == HelpAudience.ADMIN ? logic : Map.of();
     }
 
     @Override
@@ -268,11 +279,18 @@ class HelpAdminManualChatTest {
     return whole.toString();
   }
 
+  // La respuesta ya no muestra el número: se identifica la funcionalidad por el título citado.
   private static String feature(String reply) {
     String first = reply.lines().findFirst().orElse("");
-    int open = first.lastIndexOf('(');
-    int close = first.lastIndexOf(')');
-    return open > 0 && close > open ? first.substring(open + 1, close) : "-";
+    int open = first.indexOf('«');
+    int close = first.lastIndexOf('»');
+    if (open < 0 || close < open) {
+      return "-";
+    }
+    String title = first.substring(open + 1, close);
+    return store.chunks.stream().map(HelpManualChunk::section)
+        .filter(section -> section.featureTitle().equals(title))
+        .map(HelpSectionRef::featureNumber).findFirst().orElse("-");
   }
 
   /** Pregunta suelta y funcionalidad que debe contestarla. */
@@ -352,10 +370,10 @@ class HelpAdminManualChatTest {
     String generic = ask(null, "¿Qué puedo hacer?").reply();
 
     // Con muchas funcionalidades el índice muestra las primeras y avisa cuántas faltan.
-    assertThat(reply).contains("(12) podés consultar:").contains("- 12.1 Consultar el Resumen general")
+    assertThat(reply).contains("» podés consultar:").contains("- Consultar el Resumen general")
         .contains("…y 14 más.").doesNotContain("- 12.24");
-    assertThat(reply.lines().filter(l -> l.startsWith("- 12.")).count()).isEqualTo(10);
-    assertThat(generic).contains("(12) podés consultar:").contains("…y 14 más.");
+    assertThat(reply.lines().filter(l -> l.startsWith("- ") && !l.startsWith("- …")).count()).isEqualTo(10);
+    assertThat(generic).contains("» podés consultar:").contains("…y 14 más.");
   }
 
   @Test
@@ -383,9 +401,9 @@ class HelpAdminManualChatTest {
     // Cada respuesta cabe en el tope; el resto llega con «seguir».
     assertThat(first.reply().length()).isLessThanOrEqualTo(700);
     assertThat(pages).isGreaterThan(1);
-    assertThat(reply).contains("«Enviar recordatorios pedagógicos a los alumnos desde el Panel docente» (12.8)")
-        .contains("Cómo funciona:\nPropósito y Concepto: Desde el «Panel docente»")
-        .contains("Dónde encontrarlo:\nRuta de Navegación Exacta: Menú lateral › «Monitoreo»")
+    assertThat(reply).contains("«Enviar recordatorios pedagógicos a los alumnos desde el Panel docente»")
+        .contains("Cómo funciona:\nDesde el «Panel docente»")
+        .contains("Dónde encontrarlo:\nMenú lateral › «Monitoreo»")
         .contains("Paso a paso:\nRecordatorio a un alumno\n1. En la fila del alumno")
         .contains("Recordatorio a la lista filtrada\n1. Aplicá los filtros")
         .doesNotContain("Condiciones Previas");

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSearchResult;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -59,4 +60,13 @@ public interface HelpManualChunkRepositoryPort {
    * @return funcionalidades en orden de aparición
    */
   List<HelpFeatureRef> listFeatures(HelpAudience audience, UUID organizationId, Integer groupNumber);
+
+  /**
+   * Texto del apartado de lógica de cada funcionalidad, en una consulta.
+   *
+   * @param audience audiencia autorizada
+   * @param organizationId organización del llamador
+   * @return texto de lógica por clave de funcionalidad, en orden
+   */
+  Map<String, String> listFeaturePurposes(HelpAudience audience, UUID organizationId);
 }

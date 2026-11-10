@@ -95,6 +95,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // - 4 rutas del retiro de gobierno de calibración (2026-10-25): GET /admin/audit-events,
   //   GET y PUT /admin/calibration-verification-policy y PUT /admin/calibration-limits.
   // + 6 rutas del asistente de ayuda (/help/manuals GET/POST/DELETE, GET /{id}/file y /help/chat POST/DELETE).
+  // + 2 rutas de lectura del Centro de ayuda (GET /help/features y GET /help/features/{featureNumber}).
   // + 2 rutas de administración de Créditos: bolsa distribuible y recarga incremental masiva.
   // + 4 rutas netas: casos de prueba nuevos del admin y modelos de calibración del curso.
   // 333: inventario de controladores de producción. El descubrimiento filtra
@@ -102,7 +103,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 347;
+  private static final int INVENTARIO_ESPERADO = 349;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
