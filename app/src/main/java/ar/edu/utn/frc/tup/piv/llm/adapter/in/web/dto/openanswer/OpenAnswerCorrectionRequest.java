@@ -18,7 +18,7 @@ import java.util.UUID;
 // - rubricRef: rúbrica predefinida de la que salió, opcional.
 // - criteria: criterios con nombre, descripción y peso, opcionales (4.36.0).
 // - aiCorrection: false para corregir solo sin IA, opcional (4.48.0).
-// - teacherContext: aclaración del docente, solo con IA, opcional (4.69.0).
+// - teacherContext: aclaración del docente, solo con IA, opcional (4.71.0).
 public record OpenAnswerCorrectionRequest(
     @JsonProperty("question_statement") String questionStatement,
     @JsonProperty("student_answer") String studentAnswer,

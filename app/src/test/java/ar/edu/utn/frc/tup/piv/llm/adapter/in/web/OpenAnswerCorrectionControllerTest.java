@@ -214,7 +214,7 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.criteria_scores").doesNotExist());
   }
 
-  // 4.69.0: teacher_context llega al camino con IA y nunca vuelve en la respuesta.
+  // 4.71.0: teacher_context llega al camino con IA y nunca vuelve en la respuesta.
   @Test
   void theTeacherContextIsAcceptedAndNotReturned() throws Exception {
     String withContext = BODY.substring(0, BODY.length() - 1) + ",\"teacher_context\":\"  Pedía dos ejemplos.  \"}";

@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillAttachment;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillCatalogTag;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -48,7 +49,8 @@ class VersionedSkillsIT extends AbstractIntegrationIT {
     assertThat(repository.findAttachments(courseId, attachment.challengeId()))
         .extracting(SkillAttachment::skillVersionId)
         .containsExactly(versionId);
-    assertThat(repository.findUsage(courseId, attachment.challengeId(), versionId))
+    assertThat(repository.findUsage(courseId, attachment.challengeId(), versionId, true,
+            new UsagePage(null, null)))
         .extracting(SkillUsagePort.Usage::usageKind)
         .containsExactly("ATTACHMENT");
     assertThat(jdbc.queryForObject(
@@ -120,7 +122,8 @@ class VersionedSkillsIT extends AbstractIntegrationIT {
           + "where f.user_id=? and f.skill_version_id=? and h.previous_status='AVAILABLE' "
           + "and h.new_status='UNAVAILABLE_PRIVATE_EXTERNAL' and h.reason_code=?", Integer.class,
           userId, versionId, "ORIGIN_TURNED_PRIVATE")).isEqualTo(1);
-      assertThat(repository.findUsage(courseId, null, versionId)).hasSize(1);
+      assertThat(repository.findUsage(courseId, null, versionId, true,
+          new UsagePage(null, null))).hasSize(1);
     } finally {
       repository.updateMetadata("test_runner", new SkillVersionPort.SkillMetadata(
           "Test runner", "", "PUBLIC"));
