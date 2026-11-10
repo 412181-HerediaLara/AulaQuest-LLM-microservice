@@ -181,6 +181,7 @@ EvaluatorSkillsController.listFavorites	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROF
 EvaluatorSkillsController.listTags	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.removeFavorite	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.updateCourseSkills	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+FallbackUsageController.usage	llm.catalog.read	ADMIN
 GatewayUsageController.policies	llm.consumption.read	ADMIN
 GatewayUsageController.updatePolicy	llm.consumption.write	ADMIN
 GenerationDraftController.approve	llm.generation.write	ADMIN,PROFESSOR

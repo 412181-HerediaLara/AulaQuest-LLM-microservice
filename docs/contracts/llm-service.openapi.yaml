@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.67.0
+  version: 4.69.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.69.0 (aditivo)
+
+    `GET /function-policies/fallback-usage`: informe de solo lectura del uso del respaldo con la key de la organización (ADR-032, fase 5). Solo ADMIN, `llm.catalog.read`, de la organización del request; nunca datos de alumnos. Sin cambios en los demás cuerpos. La rama que lo trae no incluye la 4.68.0 (`/function-policies`): el orden de versiones lo resuelve el merge.
 
     ## Cambios de la 4.66.0 (aditivo)
 
@@ -3920,6 +3924,25 @@ paths:
         '409': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {description: 'Monto inválido (`invalid_amount`: negativo, más de 4 decimales o ilegible), `reason` vacío o de más de 500 caracteres, o `Idempotency-Key` ausente o que no es UUID (`invalid_parameter`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /function-policies/fallback-usage:
+    get:
+      tags: [AI consumption]
+      summary: Uso del respaldo con la key de la organización
+      description: |-
+        Un renglón por curso, función y período del tope, de la organización del request. `calls_fallback` cuenta las llamadas con `routing_reason = ORG_FALLBACK` de `ai_call_log` dentro del período; `spent_usd` es el gasto liquidado del ledger `course_fallback_spend` (sin la reserva en vuelo) y `cap_usd` su tope, ausente si no tiene.
+        `from` y `to` (inclusivos, UTC) eligen los renglones cuyo ledger tuvo actividad en ese rango; las cifras de cada renglón son siempre las del período completo. Sin parámetros, todos los renglones. `function` admite minúsculas.
+      operationId: getFallbackUsage
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {name: function, in: query, required: false, schema: {type: string}}
+        - {name: from, in: query, required: false, description: 'Primer día de actividad (ISO-8601, inclusivo).', schema: {type: string, format: date}}
+        - {name: to, in: query, required: false, description: 'Último día de actividad (ISO-8601, inclusivo).', schema: {type: string, format: date}}
+      responses:
+        '200': {description: Renglones del informe, content: {application/json: {schema: {$ref: '#/components/schemas/FallbackUsageList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
   /admin/consumption/domains:
     get:
       tags: [AI consumption]
@@ -9742,6 +9765,23 @@ components:
         avg_cost_per_call_usd: {$ref: '#/components/schemas/UsdAmount'}
         errors: {type: integer}
         error_rate_pct: {type: string, example: '1.33'}
+    FallbackUsageList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/FallbackUsageItem'}
+    FallbackUsageItem:
+      type: object
+      required: [function, course_id, period, calls_fallback, spent_usd]
+      properties:
+        function: {type: string, example: GENERATOR}
+        course_id: {type: string, format: uuid}
+        period: {type: string, description: 'Período del tope: `2026-11`, `2026-W46` o `COURSE`.', example: 2026-11}
+        calls_fallback: {type: integer, format: int64, minimum: 0}
+        spent_usd: {type: number}
+        cap_usd: {type: number, description: Ausente si el período no tiene tope.}
     DomainConsumptionList:
       type: object
       required: [period, include_non_ai, estimated, items]
