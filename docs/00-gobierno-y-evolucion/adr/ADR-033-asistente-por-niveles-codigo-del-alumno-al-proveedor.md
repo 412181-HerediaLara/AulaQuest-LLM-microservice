@@ -1,4 +1,4 @@
-# ADR-032 — Asistente por niveles: código del alumno al proveedor y retención
+# ADR-033 — Asistente por niveles: código del alumno al proveedor y retención
 
 Estado: propuesto con la implementación de `/assistant/steps` (rama `feature/ai-policy-levels`).
 Fecha: 2026-11-09.

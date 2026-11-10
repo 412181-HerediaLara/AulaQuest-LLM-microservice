@@ -42,27 +42,74 @@ Respuesta 200:
 }
 ```
 
-Errores: 401 (servicio o scope), 403 (delegado inválido), 422 (cuerpo), 429 `Cuota diaria` con `Retry-After`,
-503 `SERVICE_UNAVAILABLE` si la cadena de modelos falla (la clave de idempotencia se libera).
+Errores (ProblemDetail): 401 (servicio o scope), 403 (delegado inválido o sin rol `MS`), 409
+`LLM_REQUEST_IN_PROGRESS` si la clave sigue en curso o ya corresponde a un paso completado o cancelado, 422
+(cuerpo; `messages` debe terminar en un `user` no vacío o en un `tool`, sin contar las notas `system`), 429
+`Cuota diaria` con `Retry-After`, 503 `SERVICE_UNAVAILABLE` si la cadena de modelos falla.
+
+Idempotencia y reintentos:
+
+- Una clave completada devuelve la misma respuesta. Un paso que falló (503) libera la clave y la fila `FAILED`
+  del registro: el reintento con la misma `Idempotency-Key` vuelve a correr y reutiliza esa fila.
+- Un paso cancelado nunca queda como respuesta de su clave y su fila `CANCELLED` se conserva (es el registro de
+  lo que el alumno ya vio); un reintento con esa clave responde 409, el cliente usa una clave nueva.
+- El tamaño (`llm.assistant.max-request-chars`), la huella de idempotencia y `request_hash`/`request_bytes` del
+  registro cuentan también los argumentos de tools y los resultados de tools; `request_bytes` son bytes UTF-8.
+- El historial que llega al proveedor (mensajes `user`, `assistant`, argumentos de tool calls y resultados de
+  tools) pasa por el mismo tope `llm.assistant.max-context-chars` y por `SecretRedactor`, que solo quita
+  literales (valores entre comillas y formas conocidas de token), no expresiones como `input("...")`.
 
 ## SSE
 
-Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_id}`, extra, para poder cancelar),
-`text_delta`, `tool_call` (`allowed`), `usage` y `end` (`finish_reason`, `code_fragments`). La respuesta se filtra
-completa antes de emitir (el filtro anti-fuga necesita bloques de código enteros), así que los deltas se cortan de
-la respuesta ya filtrada.
+Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_id}`, para poder cancelar),
+`text_delta` (`text`), `tool_call` (`tool_call`, `allowed`), `usage` y `end` (`finish_reason`, `code_fragments`).
+
+- La validación, la clave de idempotencia y la cuota se resuelven **antes** de abrir el stream: 422, 409 y 429
+  (con `Retry-After`) son respuestas HTTP normales, sin eventos.
+- El paso se registra para poder cancelarlo antes del evento `step`; un `DELETE` desde ese momento lo detiene.
+- El texto llega en vivo desde el proveedor, filtrado por partes (`AssistantStreamGuard`):
+  - la prosa sale de a una línea completa; una línea con forma de código se reemplaza por el aviso de código
+    oculto;
+  - un bloque de código sale recién cuando cerró y pasó por `AssistanceGuard` (tope de líneas y solución
+    esperada);
+  - **antes de liberar cualquier pieza** se comprueba, junto con todo lo ya emitido, contra `expected_solution`:
+    como texto completo y como el código de todos los bloques juntos. Si revela la solución, en lugar de esa
+    pieza sale el aviso fijo, el resto de la respuesta se descarta y el paso termina con
+    `finish_reason: content_filter`.
+  - Límite conocido: lo que ya salió antes de la pieza que completa la fuga no se puede retirar (una parte de la
+    solución puede haber llegado), y una solución dicha con otras palabras que no coincide por texto ni por
+    estructura no se detecta, igual que en JSON.
+- `tool_call` sale cuando la llamada llega completa, con el mismo filtro que `tool_calls` de la respuesta JSON
+  (solo `AGENT`, solo tools declaradas, tope por paso).
+- `usage` lleva `prompt_tokens` y `completion_tokens` (los que suma el cliente) y además `latency_ms`, y cuando se
+  conocen `provider`, `model` y `cached_tokens`.
+- Un fallo después de abierto el stream llega como `event: error` con miembros de ProblemDetail (`type`,
+  `title`, `status`, `detail`, `code`, `retry_after` si corresponde, `step_id` si el paso ya existía) y el campo
+  `error` de la primera versión. El stream siempre se cierra después.
+- Si el cliente se desconecta (timeout, error o cierre del stream) el paso se cancela y se corta la llamada al
+  proveedor.
+- Si el primer proveedor falla sin haber emitido nada, el respaldo usa un control y un filtro nuevos (un timeout
+  del primero no impide el segundo). Si el primero ya emitió texto o tool calls, o dejó texto o un bloque sin
+  cerrar, no hay segundo intento.
 
 ## `DELETE /api/llm/assistant/steps/{step_id}`
 
 Cancela un paso en curso en esta réplica (interrumpe la llamada al proveedor). 204 si había un paso en curso de la
-organización; 404 si no. El paso cancelado devuelve `finish_reason: cancelled` y queda registrado como `CANCELLED`.
+organización; 404 si no (también si es de otra organización); 401/403 sin servicio, scope o rol `MS`. El paso
+cancelado devuelve `finish_reason: cancelled` y queda registrado como `CANCELLED` con lo que el alumno ya recibió:
+el texto emitido, las huellas de sus bloques de código, las tool calls enviadas y el uso conocido. Si no llegó a
+entregar nada, el paso se devuelve a la cuota diaria.
 
 ## Reglas
 
 - Filtro de salida por nivel (`AssistanceGuard`): `ASSISTED`/`AGENT` dejan pasar bloques con tope
   `llm.assistant.max-block-lines`; `expected_solution` se detecta siempre. `asks_solution` no corta en
   `ASSISTED`/`AGENT`; la etiqueta se devuelve siempre.
-- Cuota persistente por alumno, nivel y día (`assistant_usage_daily`): `llm.assistant.daily-steps.*`.
-- Registro (`assistant_turn`, `assistant_step`, `assistant_tool_call`): hashes y tamaños, sin contenido. Ver ADR-032.
+- Cuota persistente por alumno, nivel y día (`assistant_usage_daily`): `llm.assistant.daily-steps.*`. Las
+  propiedades `llm.assistant.*` y sus valores por defecto están en `application.yml` y en `.env.example`.
+- La intención se clasifica una vez por turno del alumno; los pasos que solo traen resultados de tools no
+  vuelven a llamar al clasificador.
+- Un paso fallido se registra como `FAILED` con `finish_reason: error`.
+- Registro (`assistant_turn`, `assistant_step`, `assistant_tool_call`): hashes y tamaños, sin contenido. Ver ADR-033.
 - Economía: dominio `assistant` en `ai_call_log`; presupuesto individual por el mismo camino del tutor
   (operación lógica `assistant.step`).

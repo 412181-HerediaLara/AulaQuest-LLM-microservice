@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.67.0
+  version: 4.68.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.68.0 (aditivo)
+
+    Asistente por niveles: se documenta la respuesta `text/event-stream` de `POST /assistant/steps` con sus eventos (`step`, `text_delta`, `tool_call`, `usage`, `end` y `error` con miembros de ProblemDetail), el 409 de una clave en curso o ya usada, y el 403 de `DELETE /assistant/steps/{step_id}`. El evento `usage` suma `latency_ms` y, cuando se conocen, `provider`, `model` y `cached_tokens`. Ningún campo existente cambia.
 
     ## Cambios de la 4.67.0 (aditivo)
 
@@ -2445,22 +2449,37 @@ paths:
       summary: One step of the levelled assistant (practical-challenge-service only)
       description: |
         Servicio a servicio (rol `MS`, scope `llm.assistant.step`). Con `Accept: text/event-stream` el mismo pedido
-        entrega los eventos `step`, `text_delta`, `tool_call`, `usage` y `end`. Detalle en `docs/contracts/assistant-steps.md`.
+        entrega los eventos `step`, `text_delta`, `tool_call`, `usage` y `end`; validación, clave y cuota se
+        resuelven antes de abrir el stream (422, 409 y 429 son respuestas HTTP), y un fallo posterior llega como
+        `event: error`. Detalle en `docs/contracts/assistant-steps.md`.
       operationId: createAssistantStep
       security: [{gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}, {$ref: '#/components/parameters/AcceptLanguage'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AssistantStepRequest'}}}}
       responses:
-        '200': { description: Respuesta del paso, content: { application/json: { schema: { $ref: '#/components/schemas/AssistantStepResponse' } } } }
+        '200':
+          description: Respuesta del paso, en JSON o como eventos SSE
+          content:
+            application/json: { schema: { $ref: '#/components/schemas/AssistantStepResponse' } }
+            text/event-stream:
+              schema:
+                type: string
+                description: >
+                  Eventos `step` ({step_id}), `text_delta` ({step_id, text}), `tool_call` ({step_id, tool_call:
+                  {id, name, arguments}, allowed}), `usage` ({step_id, prompt_tokens, completion_tokens,
+                  latency_ms, provider?, model?, cached_tokens?}), `end` ({step_id, finish_reason,
+                  code_fragments}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
+                  title, status, detail, code, retry_after?, error}). Cada `data:` es un objeto JSON.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '409': { description: 'La Idempotency-Key sigue en curso o ya corresponde a un paso completado o cancelado (LLM_REQUEST_IN_PROGRESS)', content: { application/problem+json: { schema: { type: object } } } }
         '422': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /assistant/steps/{step_id}:
     delete:
       summary: Cancel a running assistant step
-      description: Cancela un paso en curso en esta réplica. 204 si había un paso en curso de la organización; 404 si no.
+      description: Cancela un paso en curso en esta réplica. 204 si había un paso en curso de la organización; 404 si no (también si es de otra organización); 403 sin rol `MS` o sin el scope.
       operationId: cancelAssistantStep
       security: [{gatewayService: []}]
       parameters:
@@ -2468,6 +2487,7 @@ paths:
       responses:
         '204': { description: Paso cancelado }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
   /attempts/{attemptId}/evaluation:
     get:
