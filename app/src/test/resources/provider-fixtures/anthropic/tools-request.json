@@ -1,0 +1,20 @@
+{
+  "model": "m",
+  "max_tokens": 64,
+  "system": [{"type": "text", "text": "Be brief", "cache_control": {"type": "ephemeral"}}],
+  "messages": [
+    {"role": "user", "content": "Fix the bug"},
+    {"role": "assistant", "content": [
+      {"type": "text", "text": "Let me look."},
+      {"type": "tool_use", "id": "call_1", "name": "read_file", "input": {"path": "Main.java"}}
+    ]},
+    {"role": "user", "content": [
+      {"type": "tool_result", "tool_use_id": "call_1", "content": "public class Main {}"}
+    ]}
+  ],
+  "tools": [{
+    "name": "read_file",
+    "description": "Reads a file",
+    "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}
+  }]
+}

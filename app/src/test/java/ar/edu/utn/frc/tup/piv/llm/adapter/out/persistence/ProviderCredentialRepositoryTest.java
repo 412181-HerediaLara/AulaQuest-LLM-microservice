@@ -64,7 +64,7 @@ class ProviderCredentialRepositoryTest {
   }
 
   private static final ProviderCapabilities CAPS =
-      new ProviderCapabilities(true, true, true, false, false, false, false, false);
+      new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
 
   private static void stubCredentialQuery(JdbcTemplate jdbc, ResultSetConfigurer config) {
     when(jdbc.query(contains("encrypted_secrets"), any(RowMapper.class), any(UUID.class)))

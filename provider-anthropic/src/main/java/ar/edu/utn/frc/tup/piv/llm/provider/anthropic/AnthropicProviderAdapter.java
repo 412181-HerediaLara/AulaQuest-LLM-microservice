@@ -2,7 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.provider.anthropic;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.HttpStreamTransport;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.JdkHttpStreamTransport;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -13,6 +14,9 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureNormalizer;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.SseStreaming;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.langchain4j.exception.AuthenticationException;
@@ -39,7 +43,7 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
   private static final String API_KEY_FIELD = "apiKey";
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, false, false, true, true, true, false);
+      new ProviderCapabilities(true, true, false, false, true, true, true, false, true);
   /** Timeout de conexión para todas las llamadas HTTP al proveedor. */
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */
@@ -50,8 +54,12 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API de Anthropic. */
   private final ObjectMapper json;
+  /** Translates invocations to the Messages API payload. */
+  private final AnthropicRequestFactory requests;
   /** Transporte HTTP sustituible para pruebas de respuestas del proveedor. */
   private final Function<HttpRequest, String> responseTransport;
+  /** Opens the streaming calls; replaceable in tests. */
+  private final HttpStreamTransport streamTransport;
   /** Cliente HTTP usado para las llamadas que no pasan por el SDK de LangChain4j. */
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
@@ -61,7 +69,17 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
   }
 
   AnthropicProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
+    this(jsonParam, transport, null);
+  }
+
+  AnthropicProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport,
+      HttpStreamTransport streamingTransport) {
     this.json = jsonParam;
+    this.streamTransport = streamingTransport == null
+        ? new JdkHttpStreamTransport(http, (status, body) -> httpFailure(status),
+            "No se pudo conectar con Anthropic")
+        : streamingTransport;
+    this.requests = new AnthropicRequestFactory(jsonParam);
     this.responseTransport = transport == null ? this::send : transport;
   }
 
@@ -111,30 +129,42 @@ final class AnthropicProviderAdapter implements AiProviderAdapter {
       ProviderCredentialMaterial credential, ProviderInvocation invocation) {
     validate(credential);
     try {
-      InferenceSettings settings = invocation.settings();
-      var payload = json.createObjectNode();
-      payload.put("model", invocation.modelId());
-      payload.put("max_tokens", settings.maxOutputTokens());
-      payload.putArray("messages").addObject().put("role", "user").put("content", invocation.prompt());
-      if (settings.temperature() != null) {
-        payload.put("temperature", settings.temperature());
-      }
-      if (settings.topP() != null) {
-        payload.put("top_p", settings.topP());
-      }
-      if (settings.topK() != null) {
-        payload.put("top_k", settings.topK());
-      }
-      HttpRequest request = HttpRequest.newBuilder(URI.create("https://api.anthropic.com/v1/messages"))
-          .timeout(invocation.effectiveTimeout())
-          .headers("x-api-key", credential.secret(API_KEY_FIELD), "anthropic-version", "2023-06-01",
-              "content-type", "application/json")
-          .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
-      return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)));
+      return ChatReplyMapper.map(json.readTree(responseTransport.apply(
+          chatRequest(credential, invocation, false, invocation.effectiveTimeout()))));
     } catch (Exception exception) {
       throw ProviderFailureNormalizer.normalize(
           "Anthropic no pudo responder", exception, AnthropicProviderAdapter::sdkSignal);
     }
+  }
+
+  @Override
+  public ProviderReply stream(ProviderCredentialMaterial credential, ProviderInvocation invocation,
+      ProviderStreamListener listener, StreamControl control) {
+    validate(credential);
+    try {
+      Duration deadline = invocation.effectiveTimeout();
+      HttpRequest request = chatRequest(credential, invocation, true, deadline);
+      return SseStreaming.run(new SseStreaming.Target(streamTransport, request, deadline), control, listener,
+          new AnthropicStreamParser(json));
+    } catch (Exception exception) {
+      throw SseStreaming.failure(exception, failure -> ProviderFailureNormalizer.normalize(
+          "Anthropic no pudo responder", failure, AnthropicProviderAdapter::sdkSignal));
+    }
+  }
+
+  private HttpRequest chatRequest(ProviderCredentialMaterial credential, ProviderInvocation invocation,
+      boolean stream, Duration timeout) throws com.fasterxml.jackson.core.JsonProcessingException {
+    var payload = requests.payload(invocation, stream);
+    return HttpRequest.newBuilder(URI.create("https://api.anthropic.com/v1/messages"))
+        .timeout(timeout)
+        .headers("x-api-key", credential.secret(API_KEY_FIELD), "anthropic-version", "2023-06-01",
+            "content-type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build();
+  }
+
+  private static ProviderException httpFailure(int status) {
+    return new ProviderException("PROVIDER_HTTP_" + status, "El proveedor respondió HTTP " + status, null,
+        ProviderFailure.http(status));
   }
 
   private static ProviderFailure sdkSignal(Throwable cause) {

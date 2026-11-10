@@ -313,7 +313,7 @@ class ProviderInvocationGatewayTest {
     public ProviderDescriptor descriptor() {
       return new ProviderDescriptor(
           "text-only", "Solo texto", "1", List.of(),
-          new ProviderCapabilities(false, false, false, false, false, false, false, false));
+          new ProviderCapabilities(false, false, false, false, false, false, false, false, false));
     }
 
     @Override

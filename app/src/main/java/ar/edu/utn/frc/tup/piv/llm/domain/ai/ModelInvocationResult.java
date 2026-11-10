@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
+import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 
@@ -72,12 +75,42 @@ public record ModelInvocationResult(
   public record EvaluatorContext(UUID deploymentId, String profileHash, UUID profileSnapshotId,
       String systemPrompt, String userPrompt) { }
 
+  /** @return the tools the model asked to run; empty for a plain answer */
+  public List<ToolCall> toolCalls() {
+    return completion.toolCalls();
+  }
+
   /** @param finish por qué terminó la generación, o {@code null} si se ignora
-   * @param reasoningTokens parte de la salida que fue razonamiento, ya incluida
-   *     en {@code outputTokens}, o {@code null} si no se informó */
-  public record Completion(ModelRun.FinishReason finish, Integer reasoningTokens) {
+   * @param reasoningTokens parte de la salida que fue razonamiento, ya incluida en
+   *     {@code outputTokens}, o {@code null} si no se informó
+   * @param toolCalls tools the model asked to run; empty when it asked for none
+   * @param cachedTokens input tokens served from the provider's prompt cache, or
+   *     {@code null} if not reported */
+  public record Completion(ModelRun.FinishReason finish, Integer reasoningTokens, List<ToolCall> toolCalls,
+      Integer cachedTokens) {
     /** Cierre que el proveedor no informó. */
     public static final Completion UNKNOWN = new Completion(null, null);
+
+    /** Keeps the tool calls immutable and non-null. */
+    public Completion {
+      toolCalls = List.copyOf(Objects.requireNonNullElse(toolCalls, List.of()));
+    }
+
+    /** Completion with tool calls and no cache information.
+     * @param finishParam por qué terminó la generación
+     * @param reasoningTokensParam tokens de razonamiento, o {@code null}
+     * @param toolCallsParam tools the model asked to run */
+    public Completion(ModelRun.FinishReason finishParam, Integer reasoningTokensParam,
+        List<ToolCall> toolCallsParam) {
+      this(finishParam, reasoningTokensParam, toolCallsParam, null);
+    }
+
+    /** Completion of an answer that asked for no tools.
+     * @param finishParam por qué terminó la generación
+     * @param reasoningTokensParam tokens de razonamiento, o {@code null} */
+    public Completion(ModelRun.FinishReason finishParam, Integer reasoningTokensParam) {
+      this(finishParam, reasoningTokensParam, List.of());
+    }
   }
 
 }

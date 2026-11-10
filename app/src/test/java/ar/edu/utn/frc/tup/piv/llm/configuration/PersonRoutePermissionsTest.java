@@ -66,7 +66,7 @@ class PersonRoutePermissionsTest {
 
   /** Handlers that only a trusted service reaches (scope rules) or that expose no data of a person. */
   private static final Set<String> SERVICE_ONLY = Set.of(
-      "AuthoringRequestController", "InferenceController", "ModerationDecisionController",
+      "AssistantStepController", "AuthoringRequestController", "InferenceController", "ModerationDecisionController",
       "ModerationDemoConsoleController", "GatewayDiagnosticsController", "JwksStatusController",
       // B8 candidate: technical callers only; MarketChannelAuthorization denies every person,
       // proven per route by MarketCreditChannelControllerTest.everyRouteRejectsPeopleAndDelegatedUsersBeforeTheService.

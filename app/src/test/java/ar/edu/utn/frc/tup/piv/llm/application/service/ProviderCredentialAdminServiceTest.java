@@ -51,7 +51,7 @@ import org.junit.jupiter.api.Test;
 /** ADR-027: lo que hace cada botón de la maqueta de Proveedores LLM, para cualquier protocolo. */
 class ProviderCredentialAdminServiceTest {
   private static final ProviderCapabilities CAPS =
-      new ProviderCapabilities(true, true, true, false, false, false, false, false);
+      new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
   private static final UUID ID = UUID.randomUUID();
   private static final UUID ACTOR = UUID.randomUUID();
   private static final VaultSecret CURRENT = new VaultSecret("tpi/g03/llm-providers/global/" + ID, 3);

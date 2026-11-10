@@ -66,7 +66,7 @@ class EmbeddingCredentialSecrecyTest {
       return new ProviderDescriptor(
           "leaky-embed", "Proveedor con errores verbosos", "1",
           List.of(new CredentialField("apiKey", "API key", true, true, "")),
-          new ProviderCapabilities(false, false, false, false, false, false, false, false));
+          new ProviderCapabilities(false, false, false, false, false, false, false, false, false));
     }
 
     @Override
