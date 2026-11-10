@@ -28,8 +28,8 @@ public class PersonalCredentialOrganizationRepository implements PersonalCredent
             + " where d.credential_id=k.id and a.enabled)"
             + (after == null ? "" : " and (k.created_at,k.id) > (?,?)")
             + " order by k.created_at,k.id limit ? for update of k skip locked",
-        (rs, row) -> new Unassigned(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-            rs.getTimestamp(3).toInstant()),
+        (rs, row) -> new Unassigned(rs.getObject("id", UUID.class), rs.getObject("owner_user_id", UUID.class),
+            rs.getTimestamp("created_at").toInstant()),
         after == null ? new Object[] {limit}
             : new Object[] {java.sql.Timestamp.from(after.createdAt()), after.credentialId(), limit});
   }
