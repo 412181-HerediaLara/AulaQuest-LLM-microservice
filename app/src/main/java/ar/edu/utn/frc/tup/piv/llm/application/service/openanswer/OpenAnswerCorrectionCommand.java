@@ -20,6 +20,8 @@ import java.util.UUID;
 // - aiCorrection: false si el docente apagó la IA en la pregunta; null o
 //   true dejan decidir al modo del curso (2026-11-03). Sin él, el JSON del
 //   fingerprint queda igual que antes.
+// - teacherContext: aclaración del docente para el camino con IA (re-análisis,
+//   2026-11-09); nunca va a logs. Ausente o vacío, el fingerprint no cambia.
 public record OpenAnswerCorrectionCommand(
     UUID courseCohortId,
     String questionStatement,
@@ -30,7 +32,8 @@ public record OpenAnswerCorrectionCommand(
     String gradingInstructions,
     RubricRef rubricRef,
     List<GradingCriterion> criteria,
-    @JsonInclude(JsonInclude.Include.NON_NULL) Boolean aiCorrection) {
+    @JsonInclude(JsonInclude.Include.NON_NULL) Boolean aiCorrection,
+    @JsonInclude(JsonInclude.Include.NON_EMPTY) String teacherContext) {
 
   /** @return true salvo que el docente haya apagado la IA en la pregunta */
   public boolean aiRequested() {

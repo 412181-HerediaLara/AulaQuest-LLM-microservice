@@ -243,7 +243,7 @@ public class OpenAnswerCorrectionService {
         ? refiner.refine(
             new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
                 valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect,
-                valid.criteria()),
+                valid.criteria(), valid.teacherContext()),
             verdict)
         : AiCorrectionRefiner.AiRefinement.notApplied();
     if (withAi.outcome() == AiOutcome.APPLIED) {
