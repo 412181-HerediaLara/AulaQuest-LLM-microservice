@@ -45,11 +45,50 @@ class LegacyPlatformRowsMigrationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void noInstitutionalRunKeepsAnEmptyOrganizationAfterTheStatement() throws IOException {
-    jdbc.execute(statement("UPDATE llm.calibration_runs r"));
-
-    assertThat(jdbc.queryForObject("select count(*) from llm.calibration_runs where organization_id is null"
-        + " and stage = 'PLATFORM' and course_id is null", Long.class)).isZero();
+  void institutionalRunsInheritTheirCredentialOwnerOrTheExistingDataOwner() throws IOException {
+    UUID actor = UUID.randomUUID();
+    UUID owner = UUID.randomUUID();
+    UUID credential = UUID.randomUUID();
+    UUID withCredential = UUID.randomUUID();
+    UUID withoutCredential = UUID.randomUUID();
+    UUID goldenFamily = UUID.randomUUID();
+    UUID golden = UUID.randomUUID();
+    UUID rubric = UUID.fromString("10000000-0000-0000-0000-000000000002");
+    jdbc.update("insert into llm.provider_credentials (id, provider_key, display_name, encrypted_secrets,"
+        + " secret_nonce, secret_mask, created_by_user_id, scope, organization_id)"
+        + " values (?, 'fake', ?, ?, ?, 'x', ?, 'GLOBAL', ?)",
+        credential, credential.toString(), new byte[] {0}, new byte[] {0}, actor, owner);
+    jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
+        + " model_version, capabilities) values (?, ?, 'fake', '1', ?, '1', '{}'::jsonb),"
+        + " (?, null, 'fake', '1', ?, '1', '{}'::jsonb)",
+        withCredential, credential, withCredential.toString(), withoutCredential, withoutCredential.toString());
+    jdbc.update("insert into llm.golden_set_families (id, scope, name, created_by_user_id, organization_id)"
+        + " values (?, 'PLATFORM', ?, ?, ?)", goldenFamily, goldenFamily.toString(), actor, owner);
+    jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, created_by_user_id)"
+        + " values (?, ?, 1, ?)", golden, goldenFamily, actor);
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    jdbc.update("insert into llm.calibration_runs (id, stage, rubric_version_id, golden_set_version_id,"
+        + " model_deployment_id, reason, created_by_user_id) values"
+        + " (?, 'PLATFORM', ?, ?, ?, 'MANUAL', ?), (?, 'PLATFORM', ?, ?, ?, 'MANUAL', ?)",
+        first, rubric, golden, withCredential, actor, second, rubric, golden, withoutCredential, actor);
+    try {
+      assertThat(jdbc.queryForObject("select organization_id from llm.calibration_runs where id = ?",
+          UUID.class, first)).isNull();
+      assertThat(jdbc.queryForObject("select organization_id from llm.calibration_runs where id = ?",
+          UUID.class, second)).isNull();
+      jdbc.execute(statement("UPDATE llm.calibration_runs r"));
+      assertThat(jdbc.queryForObject("select organization_id from llm.calibration_runs where id = ?",
+          UUID.class, first)).isEqualTo(owner);
+      assertThat(jdbc.queryForObject("select organization_id from llm.calibration_runs where id = ?",
+          UUID.class, second)).isEqualTo(TestOrganization.ID);
+    } finally {
+      jdbc.update("delete from llm.calibration_runs where id in (?, ?)", first, second);
+      jdbc.update("delete from llm.golden_set_versions where id = ?", golden);
+      jdbc.update("delete from llm.golden_set_families where id = ?", goldenFamily);
+      jdbc.update("delete from llm.model_deployments where id in (?, ?)", withCredential, withoutCredential);
+      jdbc.update("delete from llm.provider_credentials where id = ?", credential);
+    }
   }
 
   /** Una sentencia de V221, con el placeholder de Flyway reemplazado por la organización de test. */
