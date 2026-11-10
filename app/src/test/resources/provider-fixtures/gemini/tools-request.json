@@ -1,0 +1,19 @@
+{
+  "systemInstruction": {"parts": [{"text": "Be brief"}]},
+  "contents": [
+    {"role": "user", "parts": [{"text": "Fix the bug"}]},
+    {"role": "model", "parts": [
+      {"text": "Let me look."},
+      {"functionCall": {"name": "read_file", "args": {"path": "Main.java"}}}
+    ]},
+    {"role": "user", "parts": [
+      {"functionResponse": {"name": "read_file", "response": {"output": "public class Main {}"}}}
+    ]}
+  ],
+  "generationConfig": {"maxOutputTokens": 64},
+  "tools": [{"functionDeclarations": [{
+    "name": "read_file",
+    "description": "Reads a file",
+    "parametersJsonSchema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}
+  }]}]
+}

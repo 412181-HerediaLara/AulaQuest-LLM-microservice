@@ -9,7 +9,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class OpenAiModelCatalogTest {
   private static final ProviderCapabilities BASE =
-      new ProviderCapabilities(true, true, true, true, true, true, false, true);
+      new ProviderCapabilities(true, true, true, true, true, true, false, true, false);
 
   @ParameterizedTest
   @ValueSource(strings = {"gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-5-mini", "o3-mini",

@@ -19,6 +19,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.ClassUtils;
 
 // Vectorial: el enunciado se vectoriza dentro del scope del corrector y el
 // curso, así usa el modelo de embeddings del curso (el mismo con el que se
@@ -114,9 +115,24 @@ public class RagStatementMaterialSearch implements OpenAnswerMaterialSearchPort 
     }
   }
 
+  // Con lexicalAnyTerm, cualquier término del enunciado alcanza y se ordena por
+  // coincidencia; si no, la búsqueda del tutor, que exige todos.
   private List<String> lexical(UUID courseCohortId, List<UUID> active, String statement) {
-    return texts(lexicalSearch.searchTopK(courseCohortId, active, statement, properties.topK()),
-        properties.lexicalMinScore());
+    List<DocumentChunk> found = properties.anyTermLexicalSearch()
+        ? lexicalSearch.searchAnyTermTopK(courseCohortId, active, statement, properties.topK())
+        : lexicalSearch.searchTopK(courseCohortId, active, statement, properties.topK());
+    // Un resultado nulo es "nada", igual para el log y para el material.
+    List<DocumentChunk> chunks = found == null ? List.of() : found;
+    // Qué búsqueda corrió y en qué implementación: si una no sobrescribe
+    // searchAnyTermTopK, el default exige todos los términos aunque el
+    // interruptor esté encendido. getUserClass saltea el proxy CGLIB que Spring
+    // arma sobre un @Repository. Sin el enunciado.
+    if (LOG.isDebugEnabled()) {
+      LOG.debug("Búsqueda léxica por enunciado: {} en {}, {} fragmentos",
+          properties.anyTermLexicalSearch() ? "cualquier término" : "todos los términos",
+          ClassUtils.getUserClass(lexicalSearch).getSimpleName(), chunks.size());
+    }
+    return texts(chunks, properties.lexicalMinScore());
   }
 
   // Solo lo que supera el piso, sin instrucciones embebidas y sin repetidos.

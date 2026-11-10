@@ -36,7 +36,7 @@ class ProviderCredentialServiceTest {
           List.of(
               new CredentialField("baseUrl", "URL base", false, true, null),
               new CredentialField("apiKey", "API key", true, true, null)),
-          new ProviderCapabilities(true, true, true, false, false, false, false, false));
+          new ProviderCapabilities(true, true, true, false, false, false, false, false, false));
 
   private final ProviderCredentialRepository repository = mock(ProviderCredentialRepository.class);
   private final ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialAdminRepository admin =

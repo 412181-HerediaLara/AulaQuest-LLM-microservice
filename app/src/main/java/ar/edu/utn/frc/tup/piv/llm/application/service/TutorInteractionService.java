@@ -17,6 +17,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.HintStep;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -122,7 +125,7 @@ public class TutorInteractionService {
   /** Detecta jailbreak/prompt injection en el mensaje del alumno. */
   private final InputGuard inputGuard = new InputGuard();
   /** Evita que la respuesta filtre la solución esperada o código completo. */
-  private final OutputAntiLeakGuard outputGuard = new OutputAntiLeakGuard();
+  private final AssistanceGuard outputGuard = new AssistanceGuard();
   /** Métricas de resultados y guardarraíles. */
   private final TutorMetrics metrics;
   /** Plazo de todo el turno, contado desde que llega el pedido. */
@@ -472,7 +475,8 @@ public class TutorInteractionService {
             request.courseSectionId(),
             request.message(),
             AiCallScope.current(), selected);
-    var decision = intentGate.decide(request.message(), left(arrived), request.language());
+    var decision = intentGate.decide(request.message(), left(arrived), request.language(),
+        request.hintStep() >= HintStep.STRATEGY);
     var found = decision.blocked() == null ? null : blockedMaterial(decision, lookup);
     if (decision.blocks(found)) {
       return new TurnResult(block(decision.blocked(), request, conversation, traceId), decision.guard());
@@ -656,11 +660,9 @@ public class TutorInteractionService {
     var verdict =
         STATE_COMPLETED.equals(outcome.response().state())
             ? outputGuard.review(
-                outcome.response().message(),
-                request.expectedSolution(),
-                request.riskLevel(),
-                request.message(),
-                request.language())
+                new AssistanceGuard.Review(request.assistance(), request.hintStep(), request.expectedSolution(),
+                    request.riskLevel(), request.message(), request.language()),
+                outcome.response().message())
             : null;
     if (verdict != null) {
       Guardrail guard = Guardrail.forOutput(verdict.reason());
@@ -738,7 +740,8 @@ public class TutorInteractionService {
             request.message(),
             input.history(),
             input.fragments(),
-            request.language());
+            request.language(),
+            request.hintStep());
     String userPrompt = prompt.user();
     String system = prompt.system();
     long start = System.currentTimeMillis();
@@ -902,8 +905,28 @@ public class TutorInteractionService {
 
     /** Riesgo y dato de evaluación interna.
      * @param riskLevel nivel de riesgo aplicado
-     * @param expectedSolution solución esperada, si fue provista */
-    public record Safety(String riskLevel, String expectedSolution) { }
+     * @param expectedSolution solución esperada, si fue provista
+     * @param assistance level the request is served at, {@code null} meaning the
+     *     socratic tutor
+     * @param hintStep hint ladder rung requested, {@code null} meaning rung 1 */
+    public record Safety(String riskLevel, String expectedSolution, Assistance assistance, Integer hintStep) {
+      /** Safety without assistance level: today's socratic behaviour.
+       * @param riskLevelParam nivel de riesgo aplicado
+       * @param expectedSolutionParam solución esperada, si fue provista */
+      public Safety(String riskLevelParam, String expectedSolutionParam) {
+        this(riskLevelParam, expectedSolutionParam, null, null);
+      }
+    }
+
+    /** @return assistance level of the request; absent means the socratic tutor */
+    public Assistance assistance() {
+      return safety.assistance() == null ? Assistance.SOCRATIC_TUTOR : safety.assistance();
+    }
+
+    /** @return hint ladder rung of the request; absent means 1 */
+    public int hintStep() {
+      return HintStep.orDefault(safety.hintStep());
+    }
 
     /** @return intento relacionado */
     public UUID attemptId() {
@@ -979,6 +1002,9 @@ public class TutorInteractionService {
         }
         if (documentIds != null) {
           full.append('|').append(documentIds.stream().distinct().sorted().toList());
+        }
+        if (hintStep() != HintStep.IDEA) {
+          full.append("|hint=").append(hintStep());
         }
         return HexFormat.of().formatHex(digest.digest(full.toString().getBytes(StandardCharsets.UTF_8)));
       } catch (NoSuchAlgorithmException exception) {

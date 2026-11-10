@@ -483,7 +483,8 @@ public class AttemptEvaluationService {
     // intento, reintentos incluidos; la constancia y las señales las registra
     // evaluate() una sola vez por intento.
     var screened = EvaluatorTranscriptScreen.screen(usable);
-    var userPrompt = EvaluatorPrompt.userPrompt(mapper.createObjectNode(), screened.sanitized());
+    var userPrompt = EvaluatorPrompt.userPrompt(AssistedTranscriptProfile.of(usable).asContext(),
+        screened.sanitized());
     var expectedKeys = rubric.keys().stream().toList();
     try {
       return AiCallScope.with(

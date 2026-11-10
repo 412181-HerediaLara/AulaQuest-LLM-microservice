@@ -328,6 +328,8 @@ public class GatewayExecutor {
    * @param spec especificación de la llamada a ejecutar
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec) {
+    // A cache count left by an earlier call never reaches this call's log.
+    CachedTokensScope.clear();
     checkCourseAiGuard(spec);
     return revisions.dispatch(spec, resolved ->
         LocalProviderCall.with(resolved.provider(), () -> GatewayPhysicalScope.operation(
@@ -343,6 +345,8 @@ public class GatewayExecutor {
    * @param deadline tiempo restante de la operación, o {@code null} si no hay
    * @return resultado de la llamada, ya validado */
   public <T> T run(Spec<T> spec, OperationDeadline deadline) {
+    // A cache count left by an earlier call never reaches this call's log.
+    CachedTokensScope.clear();
     checkCourseAiGuard(spec);
     return revisions.dispatch(spec, resolved ->
         LocalProviderCall.with(resolved.provider(), () -> GatewayPhysicalScope.operation(
@@ -370,6 +374,8 @@ public class GatewayExecutor {
    * @param observer receptor de hechos seguros, en el hilo llamador
    * @return resultado validado, o el error controlado compatible */
   public <T> T runTutor(Spec<T> spec, Consumer<FailureObservation> observer) {
+    // A cache count left by an earlier call never reaches this call's log.
+    CachedTokensScope.clear();
     checkCourseAiGuard(spec);
     return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
         () -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer)));
@@ -383,6 +389,8 @@ public class GatewayExecutor {
    * @return respuesta validada */
   public <T> T runTutor(Spec<T> spec, TutorOperation operation,
       Consumer<FailureObservation> observer) {
+    // A cache count left by an earlier call never reaches this call's log.
+    CachedTokensScope.clear();
     checkCourseAiGuard(spec);
     return revisions.dispatch(spec, resolved -> GatewayPhysicalScope.operation(
         () -> new TutorGatewayExecution(this, policy, breakers).run(resolved, observer, operation)));
