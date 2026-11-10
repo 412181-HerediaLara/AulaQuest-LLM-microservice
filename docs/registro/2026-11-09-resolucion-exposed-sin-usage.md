@@ -42,29 +42,26 @@ consumo confirmado. Al registrar el timeout aparecía además `DataAccessResourc
 - **Pedido y aprobación del alcance** (migración Flyway posterior a V220 y punto de entrada
   administrativo en `/api/llm/**`): `412785-Tejerina-Ridder` (G03), 2026-11-09, al pedir de forma
   explícita implementar el mecanismo "incluyendo una migración Flyway posterior a V220 si realmente
-  hace falta" y reutilizando los mecanismos administrativos existentes.
-- **Aprobación de merge**: pendiente de la review de la PR #457 contra `develop`.
+  hace falta" y reutilizando los mecanismos administrativos existentes. Cubre la tabla
+  `gateway_economic_exposure_resolutions` y la ruta nueva.
 
-## Revisión de la PR #457 (412139-Chachagua)
+## Decisiones de diseño
 
-- **Aprobación (alto):** es la de la sección anterior, y cubre la tabla
-  `gateway_economic_exposure_resolutions` y la ruta nueva. La migración es V224 (la descripción
-  de la PR decía V221).
-- **Sin asiento en `entries` (medio):** `gateway_economic_entries` registra solo consumo. La
-  retención vive en `attempt_balances.held_usd` y la leen directo `credit_canonical_facts` (V203) y
-  las posiciones de V165. Un asiento de 0 afirmaría un consumo nulo, que es justo lo que la decisión
-  no dice. El IT verifica que la vista canónica cierra en 0/0 y, en MANAGED, `credit_facts_match`.
-- **Interrupción en toda escritura de evidencia (medio):** se mantiene también para `VALID`,
-  porque perder el usage de un éxito dejaría la operación EXPOSED. La demora está acotada por el
-  timeout de la transacción del ledger (2 s). Queda documentado y con test del caso exitoso.
-- **Clave de idempotencia (bajo):** una clave de otra organización o cohorte responde 404, no 409.
-- **Lock (bajo):** la pertenencia se valida sin lock; una operación ajena nunca bloquea otra cohorte.
-- **Trigger (bajo):** `WHEN (NEW.delta_usd > 0)` evita invocarlo fuera de los débitos.
-- **Contrato (bajo):** el 400 incluye cuerpo ausente o malformado. `X-Organization-Id` no se
-  declara como parámetro porque lo escribe el Gateway, como en el resto del contrato.
-  `released_credits` es exacto: el redondeo solo afecta al campo de Créditos enteros, que no se expone.
-- **Cohorte en la tabla (bajo):** no se agrega. Se deriva de la cuenta (inmutable) y viaja en la
-  auditoría; §2 la exige en chunks, evaluaciones, eventos y trabajos de cola.
+- **Sin asiento en `entries`:** `gateway_economic_entries` registra solo consumo. La retención vive
+  en `attempt_balances.held_usd`, que leen directo `credit_canonical_facts` (V203) y las posiciones
+  de V165. Un asiento de 0 afirmaría un consumo nulo, que es justo lo que la decisión no dice.
+- **Evidencia sin el flag de interrupción, también en `VALID`:** perder el usage de un éxito
+  dejaría la operación EXPOSED. La demora está acotada por el timeout de la transacción del ledger
+  (2 s); las escrituras previas al despacho siguen fallando si el hilo fue interrumpido.
+- **Pertenencia antes del lock:** organización y cohorte se validan sin lock, así una operación
+  ajena nunca bloquea otra cohorte. Otra cohorte u organización responde 404, también cuando reusa
+  una `Idempotency-Key` existente.
+- **`Idempotency-Key` única global:** el replay se busca por clave antes de conocer la cuenta, y con
+  UUID aleatorios una colisión entre organizaciones es despreciable.
+- **Cohorte fuera de la tabla:** se deriva de la cuenta (inmutable) y viaja en la auditoría; AGENTS
+  §2 la exige en chunks, evaluaciones, eventos y trabajos de cola, no en esta decisión.
+- **`X-Organization-Id` no es parámetro del contrato:** lo escribe el Gateway, como en el resto del
+  contrato.
 
 ## Pendientes
 

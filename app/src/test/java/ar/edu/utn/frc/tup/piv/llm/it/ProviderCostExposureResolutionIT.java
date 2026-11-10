@@ -81,6 +81,10 @@ class ProviderCostExposureResolutionIT {
   private static final UUID ADMIN = UUID.fromString("20000000-0000-4000-8000-000000000002");
   private static final BigDecimal MODERATOR_MAX = new BigDecimal("0.4");
   private static final BigDecimal TUTOR_MAX = new BigDecimal("0.3");
+  private static final int RACE_ROUNDS = 6;
+  // Peor caso de la carrera: la evidencia gana todas las rondas y cada una debita a lo sumo
+  // la reserva del Moderator; con una reserva más de margen el saldo nunca decide el resultado.
+  private static final BigDecimal ALLOCATED_USD = MODERATOR_MAX.multiply(BigDecimal.valueOf(RACE_ROUNDS + 1L));
   private JdbcTemplate jdbc;
   private UUID course;
   private UUID organization;
@@ -117,10 +121,9 @@ class ProviderCostExposureResolutionIT {
         POSTGRES.getPassword())));
     jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, organization);
     jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,1,10,?)", course, TEACHER);
-    // 5 USD: la carrera de 6 rondas reserva 0,4 por ronda y debita cuando gana la evidencia.
     jdbc.update("insert into llm.student_ai_allocation"
         + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
-        + " values (?,?,5,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
+        + " values (?,?,?,'ADMIN_POOL',?,?,clock_timestamp())", course, student, ALLOCATED_USD, UUID.randomUUID(), TEACHER);
     first.open(new AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "synthetic-opening"));
     jdbc.queryForObject("select llm.credit_import_cohort(?,?,?,'exposure-it','00-11111111111111111111111111111111-1111111111111111-01')",
         Object.class, course, organization, "exposure-it-checkpoint");
@@ -371,7 +374,7 @@ class ProviderCostExposureResolutionIT {
 
   @Test
   void lateEvidenceRacingTheResolutionNeverEndsAsDebitPlusRelease() throws Exception {
-    for (int round = 0; round < 6; round++) {
+    for (int round = 0; round < RACE_ROUNDS; round++) {
       var timedOut = moderatorTimeout();
       var outcomes = race(
           () -> outcome(first, command(timedOut.operation(), UUID.randomUUID(), "Carrera " + timedOut.operation())),
@@ -395,6 +398,7 @@ class ProviderCostExposureResolutionIT {
         assertTrue(Set.of("OPERATION_CLOSED", "INVALID_EVIDENCE").contains(outcomes.getFirst()), outcomes.getFirst());
         assertEquals(1, debits);
         assertEquals("CONFIRMED", state(timedOut.operation()));
+        assertTrue(entryTotal(timedOut.attempt()).compareTo(MODERATOR_MAX) <= 0, "el débito supera la reserva");
       }
       trackingMatches();
     }
@@ -621,6 +625,11 @@ class ProviderCostExposureResolutionIT {
 
   private int entries(UUID attempt) {
     return jdbc.queryForObject("select count(*) from llm.gateway_economic_entries where attempt_id = ?", Integer.class, attempt);
+  }
+
+  private BigDecimal entryTotal(UUID attempt) {
+    return jdbc.queryForObject("select coalesce(sum(delta_usd), 0) from llm.gateway_economic_entries where attempt_id = ?",
+        BigDecimal.class, attempt);
   }
 
   private int resolutions(UUID operation) {

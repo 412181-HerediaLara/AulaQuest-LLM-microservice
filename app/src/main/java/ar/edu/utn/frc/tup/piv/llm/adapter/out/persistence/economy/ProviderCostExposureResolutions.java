@@ -46,14 +46,14 @@ final class ProviderCostExposureResolutions {
       from llm.gateway_economic_exposure_resolutions x
       join llm.gateway_economic_accounts a on a.id = x.account_id
       """;
+  /** Serialización del detalle de auditoría: solo un mapa de textos. */
+  private static final ObjectMapper JSON = new ObjectMapper();
   /** JDBC de la transacción del comando. */
   private final JdbcTemplate jdbc;
   /** Primitivas, reloj y eventos. */
   private final EconomicSql sql;
   /** Lock y cierre de operaciones. */
   private final EconomicOperations operations;
-  /** Serialización del detalle de auditoría: solo un mapa de textos. */
-  private static final ObjectMapper JSON = new ObjectMapper();
   /** Auditoría en la misma transacción que libera el dinero. */
   private final AuditLoggingPort audit;
 
