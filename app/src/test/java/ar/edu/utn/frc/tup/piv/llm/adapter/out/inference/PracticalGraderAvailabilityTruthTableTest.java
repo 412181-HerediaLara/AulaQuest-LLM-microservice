@@ -82,4 +82,46 @@ class PracticalGraderAvailabilityTruthTableTest {
     // Lo que ve el solicitante antes de enviar el trabajo no mira la key personal.
     assertThat(model.available(COURSE)).as("available " + scenario).isEqualTo(scenario.enabled());
   }
+
+  /** Una falla del proveedor con la key personal cae al modelo del curso; un timeout es resultado incierto y no cae. */
+  @TestFactory
+  List<DynamicTest> aFailingPersonalCallFollowsTheCurrentFallbackRules() {
+    return List.of(
+        DynamicTest.dynamicTest("PRACTICAL_GRADER | error del proveedor", () -> {
+          var served = failing(new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException("X", "la key falló", null,
+              ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.http(401)));
+          assertThat(served).isEqualTo(PolicyTruthTable.ORG_MODEL);
+        }),
+        DynamicTest.dynamicTest("PRACTICAL_GRADER | timeout", () -> {
+          org.assertj.core.api.Assertions.assertThatThrownBy(() -> failing(
+              new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException("timeout")))
+              .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.inference.InferenceOutcomeUnknownException.class);
+        }));
+  }
+
+  private String failing(RuntimeException failure) {
+    var served = new AtomicReference<String>();
+    var org = new ModelDeploymentSummary(UUID.randomUUID(), "FAKE", PolicyTruthTable.ORG_MODEL, "v1", "ENABLED");
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.PRACTICAL_GRADER, COURSE))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(org.id(), true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(org.id())).thenReturn(Optional.of(org));
+    var usage = mock(GatewayUsageLog.class);
+    when(usage.costOf(eq("fake"), any(), anyInt(), anyInt())).thenReturn(new BigDecimal("0.01"));
+    var executor = mock(GatewayExecutor.class);
+    when(executor.run(any())).thenAnswer(call -> {
+      GatewayExecutor.Spec<?> spec = call.getArgument(0);
+      if (spec.target().credentialId() != null) {
+        throw failure;
+      }
+      served.set(spec.target().model());
+      return new ModelInvocationResult("{}", "fake", spec.target().model(), 3, 2);
+    });
+    var model = new GatewayPracticalGraderModel(configs, deployments, mock(ModelInvocationPort.class), executor,
+        usage, new PracticalInferenceLimits(10, Duration.ofSeconds(5)));
+    model.setPersonalKeys(PolicyTruthTable.routing(PolicyTruthTable.Key.PRESENT, PersonalKeyUse.PRACTICAL_GRADER, COURSE));
+    model.invoke(KEY, PAYLOAD);
+    return served.get();
+  }
 }

@@ -78,11 +78,41 @@ class ModelInvocationAvailabilityTruthTableTest {
     return tests;
   }
 
+  /** Falla de la llamada con la key personal. */
+  private enum Failure { NONE, PROVIDER, TIMEOUT }
+
+  /** La key personal se elige y la llamada falla: un error del proveedor cae a la organización; un timeout o
+   * resultado incierto se propaga sin caer (no repite la inferencia con la key de la plataforma). */
+  @TestFactory
+  List<DynamicTest> aFailingPersonalCallFollowsTheCurrentFallbackRules() {
+    var tests = new ArrayList<DynamicTest>();
+    var present = new Case(PolicyTruthTable.Key.PRESENT, true, CourseOverride.NONE);
+    for (Route route : ROUTES) {
+      tests.add(DynamicTest.dynamicTest(route.name() + " | error del proveedor",
+          () -> check(route, present, Failure.PROVIDER, Served.ORGANIZATION)));
+      tests.add(DynamicTest.dynamicTest(route.name() + " | timeout",
+          () -> check(route, present, Failure.TIMEOUT, Served.REFUSED)));
+    }
+    return tests;
+  }
+
   private void check(Route route, Case scenario) {
+    check(route, scenario, Failure.NONE, scenario.expected(route.personalFirst()));
+  }
+
+  private void check(Route route, Case scenario, Failure failure, Served expected) {
     var served = new AtomicReference<String>();
     var adapter = mock(ModelInvocationPort.class);
     when(adapter.invoke(any(ResolvedModelInvocation.class))).thenAnswer(call -> {
       ResolvedModelInvocation invocation = call.getArgument(0);
+      if (failure != Failure.NONE && PolicyTruthTable.PERSONAL_MODEL.equals(invocation.modelId())) {
+        if (failure == Failure.TIMEOUT && !route.chain()) {
+          // Timeout real: el proveedor tarda más que el plazo de la llamada.
+          Thread.sleep(1500);
+          return new ModelInvocationResult(route.reply(), "fake", invocation.modelId());
+        }
+        throw failure(route, failure);
+      }
       served.set(invocation.modelId());
       return new ModelInvocationResult(route.reply(), "fake", invocation.modelId());
     });
@@ -111,9 +141,20 @@ class ModelInvocationAvailabilityTruthTableTest {
     }
     service.setPersonalKeys(PolicyTruthTable.routing(scenario.key(), route.use(), COURSE));
 
-    Served actual = call(service, route, served);
+    Served actual = call(service, route, served, failure == Failure.TIMEOUT ? Duration.ofMillis(150) : Duration.ofSeconds(1));
 
-    assertThat(actual).as(route.name() + " | " + scenario).isEqualTo(scenario.expected(route.personalFirst()));
+    assertThat(actual).as(route.name() + " | " + scenario + " | " + failure).isEqualTo(expected);
+  }
+
+  private static RuntimeException failure(Route route, Failure failure) {
+    if (route.chain()) {
+      return new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException("synthetic", "safe", null,
+          ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.of(failure == Failure.TIMEOUT
+              ? ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.TIMEOUT
+              : ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.ACCESS_DENIED));
+    }
+    return failure == Failure.TIMEOUT ? new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException("timeout")
+        : new ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException("vacía");
   }
 
   private static void assign(FunctionModelAssignmentPort configs, ModelFunction function, UUID deployment,
@@ -125,12 +166,13 @@ class ModelInvocationAvailabilityTruthTableTest {
         ? global : new FunctionModelConfiguration(deployment, scenario.override() == CourseOverride.ENABLED)));
   }
 
-  private static Served call(ModelInvocationService service, Route route, AtomicReference<String> served) {
+  private static Served call(ModelInvocationService service, Route route, AtomicReference<String> served,
+      Duration timeout) {
     var attribution = new AiCallAttribution(route.domain(), COURSE, UUID.randomUUID());
     try {
       AiCallScope.with(attribution, () -> route.scoreKeys() == null
-          ? service.invoke(route.function(), "sistema", "pedido", Duration.ofSeconds(1))
-          : service.invoke(route.function(), "sistema", "pedido", Duration.ofSeconds(1), route.scoreKeys()));
+          ? service.invoke(route.function(), "sistema", "pedido", timeout)
+          : service.invoke(route.function(), "sistema", "pedido", timeout, route.scoreKeys()));
     } catch (RuntimeException refused) {
       assertThat(served.get()).as("una función cortada no llama a ningún modelo").isNull();
       return Served.REFUSED;

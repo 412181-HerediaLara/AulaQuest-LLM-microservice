@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.generator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -20,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -71,5 +73,43 @@ class GeneratorAvailabilityTruthTableTest {
     }
 
     assertThat(actual).as(scenario.toString()).isEqualTo(scenario.expected(true));
+  }
+
+  /** Hoy el generador NO cae a la organización cuando falla su key personal: error explicado, sea cual sea la falla. */
+  @TestFactory
+  List<DynamicTest> aFailingPersonalCallNeverFallsBackToTheOrganization() {
+    var tests = new ArrayList<DynamicTest>();
+    tests.add(DynamicTest.dynamicTest("GENERATOR | error del proveedor",
+        () -> failing(new IllegalStateException("401 del proveedor"))));
+    tests.add(DynamicTest.dynamicTest("GENERATOR | timeout",
+        () -> failing(new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException("timeout"))));
+    return tests;
+  }
+
+  private void failing(RuntimeException failure) {
+    var adapter = mock(ModelInvocationPort.class);
+    var orgCalled = new AtomicReference<String>();
+    when(adapter.invoke(any(ResolvedModelInvocation.class))).thenAnswer(call -> {
+      ResolvedModelInvocation invocation = call.getArgument(0);
+      if (PolicyTruthTable.PERSONAL_MODEL.equals(invocation.modelId())) {
+        throw failure;
+      }
+      orgCalled.set(invocation.modelId());
+      return new ModelInvocationResult("{}", "fake", invocation.modelId(), 3, 2);
+    });
+    var org = new ModelDeploymentSummary(UUID.randomUUID(), "Fake", PolicyTruthTable.ORG_MODEL, "1", "ENABLED");
+    var configs = mock(FunctionModelConfigRepository.class);
+    when(configs.find(ModelFunction.GENERATOR, COURSE))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(org.id(), true)));
+    var deployments = mock(ModelDeploymentRepository.class);
+    when(deployments.byId(org.id())).thenReturn(Optional.of(org));
+    var model = new GatewayQuestionModel(configs, deployments, adapter, GatewayExecutor.disabled(),
+        Duration.ofSeconds(2)).withPersonalKeys(
+            PolicyTruthTable.routing(PolicyTruthTable.Key.PRESENT, PersonalKeyUse.GENERATOR, COURSE));
+
+    assertThatThrownBy(() -> AiCallScope.with(
+        new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, UUID.randomUUID()), () -> model.ask("s", "u")))
+        .isInstanceOf(PersonalKeyFailureException.class);
+    assertThat(orgCalled.get()).isNull();
   }
 }
