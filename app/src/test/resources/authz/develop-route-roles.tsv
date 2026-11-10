@@ -188,6 +188,7 @@ FunctionPolicyController.change	llm.catalog.write	ADMIN
 FunctionPolicyController.history	llm.catalog.read	ADMIN
 FunctionPolicyController.impact	llm.catalog.read	ADMIN
 FunctionPolicyController.list	llm.catalog.read	ADMIN
+FallbackUsageController.usage	llm.catalog.read	ADMIN
 GatewayUsageController.policies	llm.consumption.read	ADMIN
 GatewayUsageController.updatePolicy	llm.consumption.write	ADMIN
 GenerationDraftController.approve	llm.generation.write	ADMIN,PROFESSOR
