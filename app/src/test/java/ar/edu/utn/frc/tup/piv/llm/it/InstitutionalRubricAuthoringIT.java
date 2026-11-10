@@ -629,6 +629,13 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
       assertThat(count("select count(*) from llm.rubric_version_v2 v join llm.rubric_families f on f.id = v.family_id"
           + " where v.id = ?::uuid and f.organization_id = ?", theirs.path("rubric_version_id").asText(), other))
           .isEqualTo(1);
+      // Una versión ajena y una inexistente dan lo mismo aquí (409 "no publicada").
+      for (String version : java.util.List.of(theirs.path("rubric_version_id").asText(),
+          UUID.randomUUID().toString())) {
+        mvc.perform(asHumanAdmin(post(TEMPLATES + "/" + version + "/golden-set-authoring/prompt-previews"))
+            .content("{}"))
+            .andExpect(status().isConflict());
+      }
       var listedByOther = mvc.perform(asHumanAdminOf(other, get(TEMPLATES))).andReturn().getResponse()
           .getContentAsString();
       assertThat(listedByOther).doesNotContain(mine.path("rubric_version_id").asText());

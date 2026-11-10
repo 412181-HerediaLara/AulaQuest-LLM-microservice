@@ -167,12 +167,21 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void anotherOrganizationsIncidentIsInvisibleToTheReprocessing() {
+  void anotherOrganizationsIncidentIsInvisibleToTheReprocessing() throws Exception {
     UUID incident = UUID.randomUUID();
     jdbc.update("insert into llm.evaluator_incidents (organization_id, id, status, reason_code, resolved_at)"
         + " values (?, ?, 'RESOLVED', 'SKILL_INCIDENT', now())", other, incident);
     try {
       assertThat(reprocessing.findIncident(incident)).isEmpty();
+      for (UUID id : java.util.List.of(incident, UUID.randomUUID())) {
+        assertThat(call(asHumanAdmin(post("/api/llm/admin/skill-incidents/" + id + "/reprocess")
+            .header("X-Request-Id", "organization-regression")
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .header("traceparent", "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01")
+            .content("{\"origin_skill_version_id\":\"" + UUID.randomUUID()
+                + "\",\"target_attempt_id\":\"" + UUID.randomUUID() + "\",\"reason\":\"audit\"}")))
+            .getStatus()).isEqualTo(404);
+      }
       jdbc.update("update llm.evaluator_incidents set organization_id = ? where id = ?", TestOrganization.ID, incident);
       assertThat(reprocessing.findIncident(incident)).isPresent();
     } finally {

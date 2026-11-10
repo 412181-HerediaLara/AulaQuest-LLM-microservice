@@ -110,6 +110,11 @@ class PolicyOrganizationIsolationIT extends AbstractIntegrationIT {
 
     mvc.perform(asHumanAdminOf(orgB, get("/api/llm/courses/" + course + "/ai-budget")))
         .andExpect(status().isNotFound());
+    for (UUID id : List.of(course, UUID.randomUUID())) {
+      mvc.perform(asHumanAdminOf(orgB, put("/api/llm/admin/courses/" + id + "/ai-budget"))
+              .content("{\"total_usd\":\"1\",\"reason\":\"audit\"}"))
+          .andExpect(status().isNotFound());
+    }
   }
 
   @Test
