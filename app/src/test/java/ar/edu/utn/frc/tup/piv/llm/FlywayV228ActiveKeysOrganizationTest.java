@@ -37,7 +37,7 @@ class FlywayV228ActiveKeysOrganizationTest {
       assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("227");
 
       jdbc.update("update llm.provider_credentials set organization_id = ? where id = ?", DEFAULT_ORG, orphan);
-      flyway(postgres, null).migrate();
+      flyway(postgres, "228").migrate();
       assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("228");
       assertThat(jdbc.queryForObject("select count(*) from llm.provider_credentials", Integer.class)).isEqualTo(3);
 
