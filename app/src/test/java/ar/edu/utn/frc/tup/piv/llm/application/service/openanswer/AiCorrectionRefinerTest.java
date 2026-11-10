@@ -113,7 +113,7 @@ class AiCorrectionRefinerTest {
   void everyAnswerGoesThroughTheRubricEvenWithoutMaterial() {
     when(judge.evaluate(any(), any(), anyList(), any(), any())).thenReturn(MET);
     var full = new CorrectionVerdict(true, true, ReviewReason.FULL_COVERAGE, 1.0, List.of(), List.of());
-    var withoutMaterial = new AiQuestion(COURSE, STATEMENT, null, List.of(), ANSWER, false, null);
+    var withoutMaterial = new AiQuestion(COURSE, STATEMENT, null, List.of(), ANSWER, false, null, null);
 
     assertThat(refiner.refine(question(false), full).outcome()).isEqualTo(AiOutcome.APPLIED);
     assertThat(refiner.refine(withoutMaterial, CorrectionVerdict.noSupport()).outcome())
@@ -360,11 +360,11 @@ class AiCorrectionRefinerTest {
       List.of(new GradingCriterion("concepto", "Concepto", "Explica el aislamiento", BigDecimal.valueOf(100))));
 
   private static AiQuestion criteriaQuestion() {
-    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, false, CRITERIA);
+    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, false, CRITERIA, null);
   }
 
   private static AiQuestion question(boolean suspect) {
-    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, suspect, null);
+    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, suspect, null, null);
   }
 
   @SuppressWarnings("unchecked")
@@ -372,5 +372,69 @@ class AiCorrectionRefinerTest {
     ObjectProvider<T> provider = mock(ObjectProvider.class);
     when(provider.getObject()).thenReturn(value);
     return provider;
+  }
+
+  // Re-análisis (2026-11-09): con aclaración del docente evalúa el juez que la recibe, en las
+  // cuatro variantes; sin ella, el de siempre.
+  @Test
+  void withATeacherContextTheTextAndCriteriaEvaluationsUseTheJudgeThatReceivesIt() {
+    OpenAnswerJudgePort withContext = mock(OpenAnswerJudgePort.class);
+    when(judge.withTeacherContext("Pedía dos ejemplos.")).thenReturn(withContext);
+    when(withContext.evaluate(eq(STATEMENT), eq(RUBRIC), eq(List.of(FRAGMENT)), eq(ANSWER), any()))
+        .thenReturn(MET);
+    when(withContext.evaluateCriteria(eq(STATEMENT), any(), eq(List.of(FRAGMENT)), eq(ANSWER), any()))
+        .thenReturn(MET);
+
+    assertThat(refiner.refine(withContext(null), PARTIAL).outcome()).isEqualTo(AiOutcome.APPLIED);
+    assertThat(refiner.refine(withContext(CRITERIA), PARTIAL).outcome()).isEqualTo(AiOutcome.APPLIED);
+
+    verify(judge, never()).evaluate(any(), any(), anyList(), any(), any());
+    verify(judge, never()).evaluateCriteria(any(), any(), anyList(), any(), any());
+  }
+
+  @Test
+  void withATeacherContextAnExhaustedBudgetUsesTheTeachersKeyWithIt() {
+    when(budget.exhausted(COURSE)).thenReturn(true);
+    OpenAnswerJudgePort withContext = mock(OpenAnswerJudgePort.class);
+    when(judge.withTeacherContext("Pedía dos ejemplos.")).thenReturn(withContext);
+    when(withContext.evaluateWithPersonalKey(any(), any(), anyList(), any(), any())).thenReturn(Optional.of(MET));
+    when(withContext.evaluateCriteriaWithPersonalKey(any(), any(), anyList(), any(), any()))
+        .thenReturn(Optional.of(MET));
+
+    assertThat(refiner.refine(withContext(null), PARTIAL).outcome()).isEqualTo(AiOutcome.APPLIED);
+    assertThat(refiner.refine(withContext(CRITERIA), PARTIAL).outcome()).isEqualTo(AiOutcome.APPLIED);
+  }
+
+  @Test
+  void withoutATeacherContextTheJudgeIsNeverAskedForOne() {
+    when(judge.evaluate(any(), any(), anyList(), any(), any())).thenReturn(MET);
+
+    refiner.refine(question(false), PARTIAL);
+
+    verify(judge, never()).withTeacherContext(any());
+  }
+
+  // Un modelo que no sabe recibir la aclaración no corrige sin ella: es UNAVAILABLE.
+  @Test
+  void aJudgeThatCannotReceiveTheContextIsUnavailable() {
+    OpenAnswerJudgePort plain = new OpenAnswerJudgePort() {
+      @Override
+      public RubricEvaluation evaluate(String statement, String gradingInstructions, List<String> references,
+          String studentAnswer, ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline deadline) {
+        return MET;
+      }
+    };
+    var withPlainJudge = new AiCorrectionRefiner(modes, provider(plain),
+        new OpenAnswerAiProperties(true, Duration.ofSeconds(1), DEADLINE, JUDGE_MIN_TIME,
+            new OpenAnswerAiProperties.CourseBudget(false)),
+        budget, clock::get);
+
+    assertThat(withPlainJudge.refine(withContext(null), PARTIAL).outcome()).isEqualTo(AiOutcome.UNAVAILABLE);
+    assertThat(withPlainJudge.refine(question(false), PARTIAL).outcome()).isEqualTo(AiOutcome.APPLIED);
+  }
+
+  private static AiQuestion withContext(GradingCriteria criteria) {
+    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, false, criteria,
+        "Pedía dos ejemplos.");
   }
 }

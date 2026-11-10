@@ -26,6 +26,8 @@ public final class UntrustedText {
   public static final String TEACHER_PROMPT_TAG = "prompt_docente";
   /** Etiqueta de la rúbrica en el asistente del evaluador. */
   public static final String RUBRIC_TAG = "rubrica";
+  /** Etiqueta de la aclaración del docente para una corrección de abierta. */
+  public static final String TEACHER_CONTEXT_TAG = "contexto_docente";
   /** Tag that wraps the files and metadata the assistant receives from the
    * student's workspace. */
   public static final String CONTEXT_TAG = "contexto_alumno";
@@ -50,6 +52,8 @@ public final class UntrustedText {
               + TEACHER_PROMPT_TAG
               + "|"
               + RUBRIC_TAG
+              + "|"
+              + TEACHER_CONTEXT_TAG
               + "|"
               + CONTEXT_TAG
               + ")\\b)",
