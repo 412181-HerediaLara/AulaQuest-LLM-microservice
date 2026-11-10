@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFixtures;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
 import java.util.UUID;
@@ -149,5 +150,26 @@ class EvaluatorAuthoringServiceTest {
   void anUnserializableInputIsAClientError() {
     assertThatThrownBy(() -> service.submit(new EvaluatorAuthoringService.Submission(COURSE,
         AuthoringJobKind.PROMPT_DRAFT, new Object(), null), ACTOR)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void theChosenModelChangesTheRequestHashSoAKeyCannotBeReusedWithAnotherOne() {
+    UUID id = UUID.randomUUID();
+    when(store.enqueue(any())).thenReturn(new AuthoringJobStore.Enqueued(id, true));
+    when(store.find(COURSE, AuthoringJobKind.RUBRIC_PREFLIGHT, id)).thenReturn(Optional.of(queued(id)));
+    UUID key = UUID.randomUUID();
+    var plain = new RubricAuthoringInput("Evaluá", BundleFixtures.drafts(), 3);
+    var chosen = new RubricAuthoringInput("Evaluá", BundleFixtures.drafts(), 3, UUID.randomUUID());
+
+    service.submit(new EvaluatorAuthoringService.Submission(COURSE, AuthoringJobKind.RUBRIC_PREFLIGHT, plain, key),
+        ACTOR);
+    service.submit(new EvaluatorAuthoringService.Submission(COURSE, AuthoringJobKind.RUBRIC_PREFLIGHT, chosen, key),
+        ACTOR);
+
+    var captor = ArgumentCaptor.forClass(AuthoringJobStore.NewJob.class);
+    verify(store, org.mockito.Mockito.times(2)).enqueue(captor.capture());
+    assertThat(captor.getAllValues().get(0).input()).doesNotContain("deploymentId");
+    assertThat(captor.getAllValues().get(1).input()).contains("deploymentId");
+    assertThat(captor.getAllValues().get(0).requestHash()).isNotEqualTo(captor.getAllValues().get(1).requestHash());
   }
 }
