@@ -37,6 +37,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
 /** Conversations, streaming and the prompt-cache hit through the model adapter. */
@@ -49,9 +51,11 @@ class LangChain4jModelAdapterConversationTest {
   @BeforeEach
   void setUp() {
     UUID credentialId = UUID.randomUUID();
-    when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.of(new Deployment(
+    var deployment = new Deployment(
         new DeploymentIdentity(deploymentId, credentialId, "anthropic", "API", "claude"),
-        new DeploymentStatus("ACTIVE", Instant.now(), null, null, Map.of()))));
+        new DeploymentStatus("ACTIVE", Instant.now(), null, null, Map.of()));
+    when(deployments.runtimeDeployment(deploymentId)).thenReturn(Optional.of(deployment));
+    when(deployments.forId(deploymentId)).thenReturn(Optional.of(deployment));
     when(deployments.get(credentialId)).thenReturn(Optional.of(new Credential(
         new CredentialIdentity(credentialId, "anthropic", "API"),
         new CredentialSecrets(new byte[] {}, new byte[] {}, "mask"),
@@ -91,7 +95,10 @@ class LangChain4jModelAdapterConversationTest {
     var attempts = new AtomicInteger();
     var listener = new ProviderStreamListener() { };
     var control = new StreamControl();
-    var streaming = new AssistantStreaming(listener, control, attempts::incrementAndGet);
+    var streaming = new AssistantStreaming(() -> {
+      attempts.incrementAndGet();
+      return new AssistantStreaming.Attempt(listener, control);
+    });
     var conversation = new AssistantConversation(List.of(ChatMessage.user("q")), List.of(), streaming);
     var call = new ToolCall("c1", "apply_patch", "{}");
     when(gateway.stream(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class), eq(listener),
@@ -117,7 +124,7 @@ class LangChain4jModelAdapterConversationTest {
   }
 
   @Test
-  void aLegacySystemPlusUserRequestNowTravelsAsSystemAndUserWithTheSamePrompt() {
+  void theTutorKeepsSystemAndUserRolesWithTheSameLegacyPrompt() {
     when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
         .thenReturn(new ProviderReply("hi", 5, 7, "fp"));
     var request = new ModelInvocationRequest(ModelFunction.TUTOR, "rules", "question", Duration.ofSeconds(5));
@@ -132,5 +139,23 @@ class LangChain4jModelAdapterConversationTest {
         .containsExactly(ChatMessage.Role.SYSTEM, ChatMessage.Role.USER);
     assertThat(sent.getValue().systemText()).isEqualTo("rules");
     assertThat(sent.getValue().messages().get(1).text()).isEqualTo("question");
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = ModelFunction.class, names = {"EVALUATOR", "MODERATOR", "GENERATOR", "PRACTICAL_GRADER",
+      "AUTHORING", "AGENT"})
+  void aRequestWithoutConversationOutsideTheTutorSendsTheSinglePromptOfDevelop(ModelFunction function) {
+    when(gateway.invoke(eq(deploymentId), any(Credential.class), any(ProviderInvocation.class)))
+        .thenReturn(new ProviderReply("{}", 5, 7, "fp"));
+    var request = new ModelInvocationRequest(function, "rules", "question", Duration.ofSeconds(5));
+
+    adapter.invoke(new ResolvedModelInvocation(request,
+        new ModelDeploymentSummary(deploymentId, "anthropic", "claude", "1", "ENABLED")));
+
+    ArgumentCaptor<ProviderInvocation> sent = ArgumentCaptor.forClass(ProviderInvocation.class);
+    verify(gateway).invoke(eq(deploymentId), any(Credential.class), sent.capture());
+    assertThat(sent.getValue().prompt()).isEqualTo("rules\n\nquestion");
+    assertThat(sent.getValue().messages()).isNull();
+    assertThat(sent.getValue().tools()).isEmpty();
   }
 }

@@ -28,12 +28,11 @@ final class ChatReplyMapper {
     }
     String text = visible.toString();
     JsonNode usage = response.path("usage");
-    Integer fresh = reportedToken(usage, "input_tokens");
+    // Plain input only: cache reads and writes have their own prices, so they
+    // travel apart and are never billed at the flat input price.
+    Integer input = reportedToken(usage, "input_tokens");
     Integer cacheRead = reportedToken(usage, "cache_read_input_tokens");
     Integer cacheWrite = reportedToken(usage, "cache_creation_input_tokens");
-    // Cached tokens come apart from input_tokens; the SPI input is the whole prompt.
-    Integer input = fresh == null ? null : fresh + (cacheRead == null ? 0 : cacheRead)
-        + (cacheWrite == null ? 0 : cacheWrite);
     Integer output = reportedToken(usage, "output_tokens");
     String fingerprint = normalized(response.path("model").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,

@@ -57,10 +57,11 @@ class AnthropicToolsTest {
     ProviderReply reply = new AnthropicProviderAdapter(JSON, request -> body)
         .invoke(CREDENTIAL, ToolConversationFixture.invocation());
 
-    assertThat(reply.reportedUsage().inputTokens()).isEqualTo(124);
+    assertThat(reply.reportedUsage().inputTokens()).isEqualTo(4);
+    assertThat(reply.reportedUsage().cacheWriteTokens()).isEqualTo(20);
     assertThat(reply.reportedUsage().cacheReadTokens()).isEqualTo(100);
     assertThat(reply.reportedUsage().cacheWriteTokens()).isEqualTo(20);
-    assertThat(reply.inputTokens()).isEqualTo(124);
+    assertThat(reply.inputTokens()).isEqualTo(4);
   }
 
   @Test

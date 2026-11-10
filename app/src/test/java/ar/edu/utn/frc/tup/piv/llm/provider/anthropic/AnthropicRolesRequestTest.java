@@ -43,6 +43,23 @@ class AnthropicRolesRequestTest {
   }
 
   @Test
+  void aRequestWithoutConversationIsExactlyTheBodyOfDevelopWithoutPromptCaching() throws Exception {
+    JsonNode body = send(new ProviderInvocation("m", "rules\n\nhello", SETTINGS, Duration.ofSeconds(1)));
+
+    assertThat(body).isEqualTo(JSON.readTree(
+        "{\"model\":\"m\",\"max_tokens\":64,\"messages\":[{\"role\":\"user\",\"content\":\"rules\\n\\nhello\"}]}"));
+    assertThat(body.toString()).doesNotContain("cache_control");
+  }
+
+  @Test
+  void onlyAConversationMarksItsFixedPartForThePromptCache() {
+    var invocation = new ProviderInvocation("m", "q", SETTINGS, Duration.ofSeconds(1), null, true, null)
+        .withConversation(List.of(ChatMessage.system("rules"), ChatMessage.user("q")), List.of());
+
+    assertThat(send(invocation).at("/system/0/cache_control/type").asText()).isEqualTo("ephemeral");
+  }
+
+  @Test
   void conversationSendsSystemOutOfBandAndHistoryWithNativeRoles() {
     var conversation = List.of(ChatMessage.system("be brief"), ChatMessage.user("q1"),
         ChatMessage.assistant("a1"), ChatMessage.user("q2"));

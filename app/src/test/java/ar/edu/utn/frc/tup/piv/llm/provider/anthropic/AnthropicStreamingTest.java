@@ -43,7 +43,7 @@ class AnthropicStreamingTest {
     assertThat(reply.text()).isEqualTo("Reading it.");
     assertThat(reply.finishReason()).isEqualTo(ProviderReply.FinishReason.TOOL_USE);
     assertThat(reply.toolCalls()).isEqualTo(recorder.calls());
-    assertThat(reply.reportedUsage().inputTokens()).isEqualTo(104);
+    assertThat(reply.reportedUsage().inputTokens()).isEqualTo(4);
     assertThat(reply.reportedUsage().outputTokens()).isEqualTo(15);
     assertThat(reply.reportedUsage().cacheReadTokens()).isEqualTo(100);
     assertThat(reply.providerFingerprint()).isEqualTo("claude-test");

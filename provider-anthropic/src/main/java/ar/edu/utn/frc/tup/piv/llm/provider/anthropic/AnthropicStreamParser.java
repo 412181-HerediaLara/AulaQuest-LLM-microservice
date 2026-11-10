@@ -7,9 +7,10 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ReplyAssembler;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.SseStreaming;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 
-/** Reads the Messages API event stream: message_start, content_block_*, message_delta and error. */
-@SuppressWarnings("PMD.CommentSize")
+/** Reads the Messages API event stream: message_start, content_block_*,
+ * message_delta and error. */
 final class AnthropicStreamParser implements SseStreaming.EventParser {
   /** Key of the type of an event or block. */
   private static final String TYPE = "type";
@@ -23,7 +24,7 @@ final class AnthropicStreamParser implements SseStreaming.EventParser {
   }
 
   @Override
-  public void parse(String event, String data, ReplyAssembler out) throws Exception {
+  public void parse(String event, String data, ReplyAssembler out) throws IOException {
     JsonNode node = json.readTree(data);
     switch (node.path(TYPE).asText(event == null ? "" : event)) {
       case "message_start" -> start(node.path("message"), out);
@@ -41,13 +42,10 @@ final class AnthropicStreamParser implements SseStreaming.EventParser {
   private static void start(JsonNode message, ReplyAssembler out) {
     out.fingerprint(message.path("model").asText(null));
     JsonNode usage = message.path("usage");
-    Integer fresh = token(usage, "input_tokens");
-    Integer cacheRead = token(usage, "cache_read_input_tokens");
-    Integer cacheWrite = token(usage, "cache_creation_input_tokens");
-    // The SPI input is the whole prompt, cached part included.
-    Integer input = fresh == null ? null : fresh + (cacheRead == null ? 0 : cacheRead)
-        + (cacheWrite == null ? 0 : cacheWrite);
-    out.usage(input, token(usage, "output_tokens"), null, cacheRead, cacheWrite);
+    // Plain input only: cache reads and writes have their own prices, so they
+    // travel apart and are never billed at the flat input price.
+    out.usage(token(usage, "input_tokens"), token(usage, "output_tokens"), null,
+        token(usage, "cache_read_input_tokens"), token(usage, "cache_creation_input_tokens"));
   }
 
   private static void blockStart(JsonNode node, ReplyAssembler out) {
