@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
@@ -117,6 +118,32 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
             + "pending_requested_by=null,pending_requested_at=null,version=version+1,updated_by=?,updated_at=now()"
             + " where organization_id=? and function=? and version=?",
         actor, organizationId, key(function), expectedVersion);
+    conflictUnless(rows == 1, organizationId, function, expectedVersion);
+    return reload(organizationId, function);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<FunctionAvailabilityPolicy> lockNextDue(Instant now) {
+    return jdbc
+        .query("select " + COLUMNS + " from llm.function_availability_policy where pending_mode is not null"
+            + " and pending_effective_at <= ? order by pending_effective_at, organization_id, function"
+            + " limit 1 for update skip locked", (rs, n) -> map(rs), Timestamp.from(now))
+        .stream()
+        .findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public FunctionAvailabilityPolicy applyPending(
+      UUID organizationId, ModelFunction function, int expectedVersion) {
+    assertScope(organizationId);
+    int rows = jdbc.update(
+        "update llm.function_availability_policy set mode=pending_mode,pending_mode=null,"
+            + "pending_effective_at=null,pending_requested_by=null,pending_requested_at=null,"
+            + "version=version+1,updated_by=null,updated_at=now()"
+            + " where organization_id=? and function=? and version=? and pending_mode is not null",
+        organizationId, key(function), expectedVersion);
     conflictUnless(rows == 1, organizationId, function, expectedVersion);
     return reload(organizationId, function);
   }
