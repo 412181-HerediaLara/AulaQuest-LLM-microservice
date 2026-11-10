@@ -51,6 +51,7 @@ class TutorPromptAndMetricsComprehensiveTest {
       assertThat(new String(classifier.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
           .contains("archivos mostrados en la bienvenida no es off_topic",
               "aunque su tema no sea programación; todavía puede ser manipulation, offensive o asks_solution")
+          .contains("Pedir que se ejecute un comando", "no es offensive: no ofende a nadie")
           .doesNotContain("salvo que corresponda una categoría de mayor prioridad");
     }
   }
