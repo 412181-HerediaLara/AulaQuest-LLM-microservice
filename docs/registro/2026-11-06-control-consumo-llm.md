@@ -117,26 +117,22 @@ de convertirlo.
 
 | Área | Cobertura incorporada |
 |---|---|
-| Tutor web | Longitudes desde uno hasta cien mil en transporte local, Unicode, tipos, documentos, riesgo, campos sensibles y normalización de idioma. |
-| Tutor operativo | Política por organización, tokens, costo, permisos cruzados, cierre repetido, recuperación del circuito y medianoche UTC. |
+|| Tutor operativo | Política por organización, tokens, costo, permisos cruzados, cierre repetido, recuperación del circuito y medianoche UTC. |
 | Cursos | Fronteras de vigencia, precedencia de fallas y diferencia entre habilitar IA y permitir calibración. |
 | Calibración | Respuestas inválidas antes o después de otra respuesta, conciliación parcial, diagnóstico original y rechazo de enteros ambiguos. |
-| Evaluador | Tipos y rango de puntajes, perfil exacto, dimensiones, propiedades repetidas y formato de la respuesta. |
-| Moderación | Bordes de candidato y contexto, scope, contingencias y respuestas ambiguas del proveedor sobre HTTP local. |
-| Persistencia | Políticas y reconstrucción de uso por organización, coherencia de reportes y fronteras UTC. |
+||| Persistencia | Políticas y reconstrucción de uso por organización, coherencia de reportes y fronteras UTC. |
 
-El [paquete de regresión operativa](../06-operacion-calidad-y-pruebas/regresion-llm/README.md)
-describe la preparación de los fixtures, los procedimientos por rol y
-qué evidencia corresponde a cada capa. Los recorridos manuales que
-requieren un Gateway, Cursos y Backoffice reales se documentan como
-procedimientos reproducibles, no como resultados ya ejecutados.
+La [guía de verificación](../06-operacion-calidad-y-pruebas/07-verificacion-consumo-llm.md)
+describe los recorridos manuales que requieren un Gateway, Cursos y
+Backoffice reales como procedimientos reproducibles, no como resultados
+ya ejecutados.
 
 ### Resultado de la ampliación
 
 Se validó el árbol de código de `d607df92a` con `develop` en
 `66dbb3a03`. El merge de integración es `f3a50b690`. El diff
-de esa versión contiene 5.063 líneas agregadas en 47 archivos, sin
-contar los cambios incorporados desde la base.
+de esa versión, ya sin los documentos y pruebas ajenos a este cambio,
+queda en 36 archivos.
 
 | Control | Resultado |
 |---|---|
@@ -145,7 +141,7 @@ contar los cambios incorporados desde la base.
 | `mvn -o -B verify jacoco:report javadoc:javadoc` | BUILD SUCCESS en los 11 módulos; 54 min 5 s. |
 | Unitarias | 11.002 registradas, cero fallos y errores; 18 omitidas. |
 | Integración | 2.186 registradas, cero fallos y errores; 31 omitidas. |
-| Casos de las 12 clases agregadas en la rama | 330 aprobados, incluidos 13 con PostgreSQL. |
+| Casos de las 9 clases agregadas en la rama | 150 aprobados, incluidos 13 con PostgreSQL. |
 | Checkstyle y PMD | Aprobados con las reglas versionadas. |
 | JaCoCo de `app` | Líneas 96,17 %, instrucciones 96,53 %, ramas 86,21 %; umbrales configurados aprobados. |
 | Javadoc | HTML generado, con advertencias de documentación y sin errores. |

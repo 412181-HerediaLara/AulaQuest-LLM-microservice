@@ -2,10 +2,6 @@
 
 Esta guía cubre los cambios de presupuesto operativo del tutor, conciliación de consumo por organización, renovación del permiso de IA de la cohorte y precondiciones de calibración. Los contratos vigentes de HTTP y Kafka siguen en [docs/contracts](../contracts/).
 
-El [paquete de regresión operativa](regresion-llm/README.md) amplía los casos
-de tutor, calibración, evaluación, moderación y aislamiento con procedimientos
-de laboratorio y pruebas focalizadas.
-
 ## Preparar el entorno
 
 Usá una base de LLM y un broker descartables. Cargá una cohorte con dueño confirmado, un profesor miembro, un alumno y un administrador. Para comprobar el aislamiento, agregá otra organización y un profesor que no sea miembro. Los ejemplos de esta guía usan modelos simulados y material de prueba. Las identidades en las solicitudes deben salir del Gateway del laboratorio.
