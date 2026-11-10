@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.67.0
+  version: 4.68.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.68.0 (aditivo)
+
+    API admin de la política de cada función de IA por organización (ADR-032, modos por función). Cinco operaciones nuevas bajo `/function-policies`, todas sobre la organización del request y con `llm.catalog.read` (lectura) o `llm.catalog.write` (escritura): `GET /function-policies`, `PUT /function-policies/{function}`, `GET /function-policies/{function}/impact`, `DELETE /function-policies/{function}/pending` y `GET /function-policies/{function}/history`. `{function}` acepta mayúsculas o minúsculas; la moderación social no tiene política (422 `LLM_FUNCTION_POLICY_INVALID`).
+
+    `PUT`: ORGANIZATION rige en el acto; TEACHER_KEY_ONLY y OFF quedan pendientes con `effective_at` (omitido, +7 días; una fecha pasada rige en el acto). Pasar el MODERATOR a TEACHER_KEY_ONLY u OFF sin `acknowledge_dependents` responde 422 `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED`. Concurrencia optimista con `If-Match: <version>` (optativo); una versión vieja responde 409 `CONFLICT`. `DELETE .../pending` no borra la fila: limpia los `pending_*` y anota CANCELLED en el historial; sin cambio programado responde 409 `CONFLICT`.
+
+    `LLM_TEACHER_KEY_UNAVAILABLE` (503) sale con el header `Retry-After`. Los demás códigos de la adenda de modos por función ya estaban en el catálogo.
 
     ## Cambios de la 4.66.0 (aditivo)
 
@@ -2328,6 +2336,52 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Candidate archived}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /function-policies:
+    get:
+      summary: Política de cada función de IA de la organización (ADMIN)
+      description: Una entrada por función, nunca `SOCIAL_MODERATION*`. Las funciones sin fila salen con el default (`is_default` true).
+      operationId: listFunctionPolicies
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses: {'200': {description: Políticas por función, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /function-policies/{function}:
+    put:
+      summary: Cambia el modo y el respaldo de una función (ADMIN)
+      description: ORGANIZATION rige en el acto. TEACHER_KEY_ONLY y OFF quedan pendientes hasta `effective_at` (+7 días si se omite; una fecha pasada rige en el acto). El respaldo y la retención se guardan en el acto. Cambiar el MODERATOR a TEACHER_KEY_ONLY u OFF exige `acknowledge_dependents`. AGENT no tiene modo propio.
+      operationId: putFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/FunctionPolicyFunction'}
+        - {name: If-Match, in: header, required: false, description: Versión leída de la política; sin ella se usa la vigente, schema: {type: integer, minimum: 0}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyChange'}}}}
+      responses: {'200': {description: La política resultante, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'La política cambió desde la versión leída (`CONFLICT`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID` o `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/impact:
+    get:
+      summary: Impacto de cambiar la función a un modo (ADMIN)
+      description: Con lo que llm-service sabe de la organización (cursos registrados y activaciones de key personal). No considera el respaldo a la organización. `courses_without_tutor` y `dependent_functions` solo aparecen para MODERATOR.
+      operationId: getFunctionPolicyImpact
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/FunctionPolicyFunction'}
+        - {name: mode, in: query, required: true, schema: {$ref: '#/components/schemas/FunctionPolicyMode'}}
+      responses: {'200': {description: Impacto, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyImpact'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`: modo desconocido, AGENT o moderación social', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/pending:
+    delete:
+      summary: Cancela el cambio programado (ADMIN)
+      description: 'No borra la fila de política: limpia los campos `pending_*` y anota CANCELLED en el historial. 409 si no hay cambio programado o si ya rige.'
+      operationId: cancelFunctionPolicyPending
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/FunctionPolicyFunction'}
+        - {name: reason, in: query, required: false, description: 'Motivo de la cancelación (hasta 500 caracteres); sin él se guarda uno por defecto', schema: {type: string, maxLength: 500}}
+      responses: {'200': {description: La política sin cambio programado, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'No hay cambio programado, ya rige o la política cambió (`CONFLICT`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/history:
+    get:
+      summary: Historial de la política de una función (ADMIN)
+      description: Solo de inserción, del cambio más nuevo al más viejo.
+      operationId: listFunctionPolicyHistory
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
+      responses: {'200': {description: Cambios, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyHistoryList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /model-assignments/{function}:
     get:
       summary: Get the deployment assigned to an internal LLM function
@@ -6326,6 +6380,12 @@ components:
     gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
     gatewayService: {type: apiKey, in: header, name: X-Service-Id, description: 'Principal M2M que el API Gateway valida e inyecta con X-Principal-Type: service y sus scopes autorizados en X-Service-Scopes. El cliente no envía estas cabeceras.'}
   parameters:
+    FunctionPolicyFunction:
+      name: function
+      in: path
+      required: true
+      description: Función de IA; acepta mayúsculas o minúsculas. La moderación social no tiene política.
+      schema: {type: string, enum: [tutor, agent, moderator, evaluator, open_answer_grader, generator, authoring, practical_grader, embedding, TUTOR, AGENT, MODERATOR, EVALUATOR, OPEN_ANSWER_GRADER, GENERATOR, AUTHORING, PRACTICAL_GRADER, EMBEDDING]}
     AcceptLanguage:
       name: Accept-Language
       in: header
@@ -6567,6 +6627,83 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    FunctionPolicyMode:
+      type: string
+      enum: [ORGANIZATION, TEACHER_KEY_ONLY, OFF]
+      description: ORGANIZATION sirve la key de la organización (la del docente tiene prioridad); TEACHER_KEY_ONLY solo la del docente; OFF apaga la función.
+    FunctionPolicyCapPeriod:
+      type: string
+      enum: [MONTH, WEEK, COURSE]
+    FunctionPolicy:
+      type: object
+      required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, is_default]
+      properties:
+        function: {type: string}
+        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: Nulo solo en AGENT, que hereda del TUTOR}
+        fallback_to_organization: {type: boolean}
+        fallback_cap_usd: {type: number, nullable: true}
+        fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
+        ai_hold_hours: {type: integer, minimum: 1}
+        pending_mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true}
+        pending_effective_at: {type: string, format: date-time, nullable: true}
+        pending_requested_by: {type: string, format: uuid, nullable: true}
+        pending_requested_at: {type: string, format: date-time, nullable: true}
+        version: {type: integer, minimum: 0, description: 0 mientras la función no tiene fila (default)}
+        updated_by: {type: string, format: uuid, nullable: true}
+        updated_at: {type: string, format: date-time, nullable: true}
+        is_default: {type: boolean, description: La función no tiene fila y rige el default}
+    FunctionPolicyList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/FunctionPolicy'}}
+    FunctionPolicyChange:
+      type: object
+      required: [fallback_to_organization, reason]
+      properties:
+        mode: {$ref: '#/components/schemas/FunctionPolicyMode'}
+        effective_at: {type: string, format: date-time, description: 'Omitida, +7 días para TEACHER_KEY_ONLY y OFF. Para ORGANIZATION se ignora. Una fecha pasada rige en el acto'}
+        fallback_to_organization: {type: boolean}
+        fallback_cap_usd: {type: number, exclusiveMinimum: 0, nullable: true, description: Exige respaldo habilitado y período}
+        fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
+        ai_hold_hours: {type: integer, minimum: 1, maximum: 8760, nullable: true, description: Por defecto conserva el valor vigente (72 en el default)}
+        acknowledge_dependents: {type: boolean, description: Obligatorio al pasar el MODERATOR a TEACHER_KEY_ONLY u OFF}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    FunctionPolicyDependent:
+      type: object
+      required: [function, courses]
+      properties:
+        function: {type: string}
+        courses: {type: integer, minimum: 0}
+    FunctionPolicyImpact:
+      type: object
+      required: [function, mode, courses_affected, teacher_keys_affected]
+      properties:
+        function: {type: string}
+        mode: {$ref: '#/components/schemas/FunctionPolicyMode'}
+        courses_affected: {type: integer, minimum: 0}
+        courses_without_tutor: {type: integer, minimum: 0, description: Solo para MODERATOR}
+        dependent_functions: {type: array, items: {$ref: '#/components/schemas/FunctionPolicyDependent'}, description: Solo para MODERATOR}
+        teacher_keys_affected: {type: integer, minimum: 0}
+    FunctionPolicyHistoryEntry:
+      type: object
+      required: [action, fallback_to_organization, ai_hold_hours, reason, changed_at]
+      properties:
+        action: {type: string, enum: [CHANGED, SCHEDULED, APPLIED, CANCELLED]}
+        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: En CANCELLED, el cambio cancelado}
+        effective_at: {type: string, format: date-time, nullable: true}
+        fallback_to_organization: {type: boolean}
+        fallback_cap_usd: {type: number, nullable: true}
+        fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
+        ai_hold_hours: {type: integer}
+        reason: {type: string}
+        changed_by: {type: string, format: uuid, nullable: true, description: Nulo si lo aplicó el sistema}
+        changed_at: {type: string, format: date-time}
+    FunctionPolicyHistoryList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/FunctionPolicyHistoryEntry'}}
     CourseMutationForbiddenProblem:
       type: object
       description: 'Problem Details de la 403 de mutación sobre un curso. `params.reason` solo aparece cuando Cursos respondió la membresía y esta no habilita la mutación.'
