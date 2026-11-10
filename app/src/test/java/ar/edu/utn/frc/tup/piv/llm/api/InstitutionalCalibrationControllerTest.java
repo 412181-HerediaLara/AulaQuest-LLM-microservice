@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.api;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,7 +38,7 @@ class InstitutionalCalibrationControllerTest {
   private final ProviderCredentialRepository deployments = mock(ProviderCredentialRepository.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final InstitutionalCalibrationController controller =
-      new InstitutionalCalibrationController(runs, deployments, auth, mock(CalibrationAuditPort.class));
+      new InstitutionalCalibrationController(runs, deployments, auth, mock(CalibrationAuditPort.class), TestOrganization.scope());
   private final HttpHeaders headers = new HttpHeaders();
   private final UUID actor = UUID.randomUUID();
 
@@ -56,14 +57,14 @@ class InstitutionalCalibrationControllerTest {
   void profileReturnsConfiguredProfile() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     assertThat(controller.profile().goldenSetVersionId()).isEqualTo(p.goldenSetVersionId());
     assertThat(controller.profile().rubricVersionId()).isEqualTo(p.rubricVersionId());
   }
 
   @Test
   void profileFailsWhenNotConfigured() {
-    when(runs.profile()).thenReturn(Optional.empty());
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.profile())
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
             .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
@@ -72,9 +73,9 @@ class InstitutionalCalibrationControllerTest {
 
   @Test
   void readsUseTheReaderGuardAndWritesKeepTheAdminGuard() {
-    when(runs.profile()).thenReturn(Optional.empty());
-    when(runs.listPlatform()).thenReturn(List.of());
-    when(runs.byId(any())).thenReturn(Optional.empty());
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.empty());
+    when(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).thenReturn(List.of());
+    when(runs.platformById(any(), any())).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> controller.profile()).isInstanceOf(CodedException.class);
     controller.list(null, null);
@@ -92,14 +93,14 @@ class InstitutionalCalibrationControllerTest {
     var req =
         new InstitutionalCalibrationController.ProfileRequest(UUID.randomUUID(), UUID.randomUUID());
     controller.configure(req);
-    verify(runs).profile(req.goldenSetVersionId(), req.rubricVersionId(), actor);
+    verify(runs).profile(TestOrganization.ID, req.goldenSetVersionId(), req.rubricVersionId(), actor);
   }
 
   @Test
   void listReturnsPlatformRuns() {
     var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 0);
-    when(runs.listPlatform()).thenReturn(List.of(run));
-    when(runs.countPlatform()).thenReturn(1L);
+    when(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).thenReturn(List.of(run));
+    when(runs.countPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).thenReturn(1L);
     var page = controller.list(null, null);
     assertThat(page.items()).extracting("id").containsExactly(run.id());
     assertThat(page.total()).isEqualTo(1L);
@@ -110,8 +111,8 @@ class InstitutionalCalibrationControllerTest {
   @Test
   void listPagesWithLimitAndOffset() {
     var run = new CalibrationRunRepository.Run(UUID.randomUUID(), "PASSED", 0);
-    when(runs.listPlatform(5, 10L)).thenReturn(List.of(run));
-    when(runs.countPlatform()).thenReturn(42L);
+    when(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, 5, 10L)).thenReturn(List.of(run));
+    when(runs.countPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).thenReturn(42L);
     var page = controller.list(5, 10L);
     assertThat(page.items()).hasSize(1);
     assertThat(page.total()).isEqualTo(42L);
@@ -121,13 +122,13 @@ class InstitutionalCalibrationControllerTest {
 
   @Test
   void listWithOnlyOffsetReadsToTheEnd() {
-    when(runs.listPlatform(Integer.MAX_VALUE, 3L)).thenReturn(List.of());
+    when(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, Integer.MAX_VALUE, 3L)).thenReturn(List.of());
     assertThat(controller.list(null, 3L).items()).isEmpty();
   }
 
   @Test
   void listWithOnlyLimitStartsAtZero() {
-    when(runs.listPlatform(20, 0L)).thenReturn(List.of());
+    when(runs.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, 20, 0L)).thenReturn(List.of());
     assertThat(controller.list(20, null).items()).isEmpty();
   }
 
@@ -143,7 +144,7 @@ class InstitutionalCalibrationControllerTest {
   void createSavesPlatformRun() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     var d =
         new ProviderCredentialRepository.Deployment(
         new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-4"),
@@ -166,7 +167,7 @@ class InstitutionalCalibrationControllerTest {
   void createUsesTheChosenCandidateWithoutTouchingTheGlobalTarget() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     var chosen =
         new ProviderCredentialRepository.Deployment(
         new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-5"),
@@ -191,7 +192,7 @@ class InstitutionalCalibrationControllerTest {
   void createRejectsAModelThatIsNotACandidate() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     when(deployments.deployments()).thenReturn(List.of());
 
     assertThatThrownBy(() -> controller.create(UUID.randomUUID(),
@@ -205,7 +206,7 @@ class InstitutionalCalibrationControllerTest {
   void aRepeatedKeyWithAnotherChosenModelIsRejected() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     var chosen =
         new ProviderCredentialRepository.Deployment(
         new ProviderCredentialRepository.DeploymentIdentity(UUID.randomUUID(), UUID.randomUUID(), "openai", "gpt", "gpt-5"),
@@ -232,7 +233,7 @@ class InstitutionalCalibrationControllerTest {
 
   @Test
   void createFailsWithoutProfile() {
-    when(runs.profile()).thenReturn(Optional.empty());
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.create(UUID.randomUUID(), null))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
             .isEqualTo("LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED:409"))
@@ -243,7 +244,7 @@ class InstitutionalCalibrationControllerTest {
   void createFailsWithoutTarget() {
     var p =
         new CalibrationRunRepository.Profile(UUID.randomUUID(), UUID.randomUUID(), Instant.now());
-    when(runs.profile()).thenReturn(Optional.of(p));
+    when(runs.profile(TestOrganization.ID)).thenReturn(Optional.of(p));
     when(deployments.calibrationTarget()).thenReturn(Optional.empty());
     assertThatThrownBy(() -> controller.create(UUID.randomUUID(), null))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(codeAndStatus(e))
@@ -261,7 +262,7 @@ class InstitutionalCalibrationControllerTest {
         new CalibrationRunRepository.RunTargets(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()),
         new CalibrationRunRepository.RunMetrics(null, null),
         new CalibrationRunRepository.RunAudit(null, null, null, null, null, null));
-    when(runs.byId(runId)).thenReturn(Optional.of(run));
+    when(runs.platformById(TestOrganization.ID, runId)).thenReturn(Optional.of(run));
     var errors =
         java.util.Map.of(
             ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension.AUTONOMY,

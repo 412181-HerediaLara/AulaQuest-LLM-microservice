@@ -79,6 +79,9 @@ class AllocationReplayIsolationIT {
     bookkeeping = new AllocationBookkeeping(new IdempotencyRepository(jdbc, mapper), mock(AuditLoggingPort.class),
         mapper, new TransactionTemplate(new DataSourceTransactionManager(source)));
     service = new CourseBudgetService(budgets, mock(AiConsumptionQueryPort.class), memberships, bookkeeping);
+    for (UUID owned : java.util.List.of(course, otherCourse)) {
+      jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,'a0000000-0000-4000-8000-000000000001') on conflict do nothing", owned);
+    }
     budgets.appendBudget(course, 1, BigDecimal.TEN, "synthetic", actor);
     budgets.appendBudget(otherCourse, 1, BigDecimal.TEN, "synthetic", actor);
   }

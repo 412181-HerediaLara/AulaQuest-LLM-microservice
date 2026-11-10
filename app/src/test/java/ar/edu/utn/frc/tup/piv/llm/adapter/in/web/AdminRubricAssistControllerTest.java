@@ -19,13 +19,16 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricAssistService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiBudget;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
@@ -48,12 +51,24 @@ class AdminRubricAssistControllerTest {
   AdminRubricAssistControllerTest() {
     when(auth.requireHumanAdminOrInstitutionalManager()).thenReturn(ACTOR);
     when(service.defaultCaseCount()).thenReturn(3);
-    var owner = new AuthoringJob.Owner(PlatformAuthoringScope.ID, ACTOR.delegatedUserId());
+    var owner = new AuthoringJob.Owner(UUID.randomUUID(), ACTOR.delegatedUserId());
     when(service.requestPreflight(any(), eq(ACTOR))).thenReturn(new AuthoringJob(UUID.randomUUID(), owner,
         AuthoringJobKind.RUBRIC_PREFLIGHT, AuthoringJobStatus.QUEUED, 0, new AuthoringJob.Payload("{}", null, null)));
     when(service.requestProposal(any(), any(), eq(ACTOR))).thenReturn(new AuthoringJob(UUID.randomUUID(), owner,
         AuthoringJobKind.RUBRIC_BUNDLE_PROPOSAL, AuthoringJobStatus.QUEUED, 0,
         new AuthoringJob.Payload("{}", null, null)));
+  }
+
+  private OrganizationScopeContext.Binding institutionalOwner;
+
+  @BeforeEach
+  void bindInstitutionalOwner() {
+    institutionalOwner = new OrganizationScopeContext().bindOrganization(TestOrganization.ID);
+  }
+
+  @AfterEach
+  void unbindInstitutionalOwner() {
+    institutionalOwner.close();
   }
 
   private void candidates(UUID... ids) {

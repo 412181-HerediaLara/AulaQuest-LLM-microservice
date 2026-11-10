@@ -20,6 +20,7 @@ class InstitutionalCalibrationMetricsIT extends AbstractIntegrationIT {
   void platformPar14() {
     var limits = json.createObjectNode().put("average", 3.5).put("dimension", 8);
     par14.update(null, limits, System.currentTimeMillis());
+    par14.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, limits, System.currentTimeMillis());
   }
 
   /** Corrida terminada con un caso: humano 80, modelo 70 en una dimensión. */
@@ -41,9 +42,9 @@ class InstitutionalCalibrationMetricsIT extends AbstractIntegrationIT {
         family, stage, "PLATFORM".equals(stage) ? null : course, "RF-" + family, TEACHER);
     jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, state, created_by_user_id,"
         + " published_at, name) values (?,?,1,'PUBLISHED',?, now(), ?)", rubric, family, TEACHER, "R-" + rubric);
-    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id)"
-        + " values (?, ?, ?, ?, ?)",
-        goldenFamily, stage, "PLATFORM".equals(stage) ? null : course, "GF-" + goldenFamily, TEACHER);
+    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id, organization_id)"
+        + " values (?, ?, ?, ?, ?, ?)",
+        goldenFamily, stage, "PLATFORM".equals(stage) ? null : course, "GF-" + goldenFamily, TEACHER, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)"
         + " values (?,?,1,'DRAFT',?)", golden, goldenFamily, TEACHER);
     jdbc.update("insert into llm.golden_set_cases (id, golden_set_version_id, case_order, transcript,"
@@ -56,9 +57,10 @@ class InstitutionalCalibrationMetricsIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.model_deployments (id, adapter_id, model_id, model_version, provider_key)"
         + " values (?, ?, 'metrics-model', 'v1', 'fake')", model, adapter);
     jdbc.update("insert into llm.calibration_runs (id, course_id, rubric_version_id, golden_set_version_id,"
-        + " model_deployment_id, state, reason, created_by_user_id, finished_at, stage)"
-        + " values (?, ?, ?, ?, ?, 'PASSED', 'MANUAL', ?, now(), cast(? as llm.calibration_stage))",
-        run, "PLATFORM".equals(stage) ? null : course, rubric, golden, model, TEACHER, stage);
+        + " model_deployment_id, state, reason, created_by_user_id, finished_at, stage, organization_id)"
+        + " values (?, ?, ?, ?, ?, 'PASSED', 'MANUAL', ?, now(), cast(? as llm.calibration_stage), ?)",
+        run, "PLATFORM".equals(stage) ? null : course, rubric, golden, model, TEACHER, stage,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     jdbc.update("insert into llm.calibration_case_results (calibration_run_id, golden_set_case_id, model_scores,"
         + " human_final_score, model_final_score, dimension_errors, final_error)"
         + " values (?, ?, '{\"autonomy\":70}', 80, 70, '{\"autonomy\":10}', 10)", run, goldenCase);

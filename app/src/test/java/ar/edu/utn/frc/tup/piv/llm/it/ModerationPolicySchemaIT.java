@@ -12,21 +12,23 @@ import org.springframework.dao.DataAccessException;
 /** MOD-H10a (H10a-T02) contra la base real: lo que la migración V95 garantiza por sí sola. */
 class ModerationPolicySchemaIT extends AbstractIntegrationIT {
   private static final String INSERT_VERSION =
-      "insert into llm.moderation_policy_versions (version, policy_hash, corpus_policy,"
+      "insert into llm.moderation_policy_versions (organization_id, version, policy_hash, corpus_policy,"
           + " provider_thresholds, provider_categories, category_map, golden_version, parent_version,"
-          + " reason, actor) values (?, repeat('a', 64), '{\"insult\":\"MEDIA\"}'::jsonb,"
+          + " reason, actor) values ('a0000000-0000-4000-8000-000000000001', ?, repeat('a', 64), '{\"insult\":\"MEDIA\"}'::jsonb,"
           + " '{\"omni-moderation\":{\"media\":0.86,\"alta\":0.92}}'::jsonb,"
           + " '{\"llama-guard\":{\"THREAT\":\"ALTA\"}}'::jsonb, '{\"insult\":\"INSULT\"}'::jsonb,"
           + " 1, ?, ?, ?)";
   private static final String INSERT_ACTIVATION =
-      "insert into llm.moderation_policy_activations (policy_version, previous_version, action,"
-          + " actor, reason, exception_reason, idempotency_key) values (?, ?, ?, ?, ?, ?, ?)";
+      "insert into llm.moderation_policy_activations (organization_id, policy_version, previous_version,"
+          + " action, actor, reason, exception_reason, idempotency_key)"
+          + " values ('a0000000-0000-4000-8000-000000000001', ?, ?, ?, ?, ?, ?, ?)";
 
   @BeforeEach
   void aGoldenVersionToPairWith() {
     jdbc.update(
-        "insert into llm.moderation_golden_versions (version, labels_hash, reason, case_count)"
-            + " values (1, repeat('g', 64), 'it', 0) on conflict (version) do nothing");
+        "insert into llm.moderation_golden_versions (organization_id, version, labels_hash, reason, case_count)"
+            + " values ('a0000000-0000-4000-8000-000000000001', 1, repeat('g', 64), 'it', 0)"
+            + " on conflict (organization_id, version) do nothing");
   }
 
   private int newVersion() {

@@ -89,10 +89,11 @@ public class CourseGoldenSetService {
     return goldenSets.list(courseId);
   }
 
-  /** @return versiones publicadas del Golden Set base que un curso puede copiar */
+  /** @param courseId curso que copia: solo ve las bases de su organización
+   * @return versiones publicadas del Golden Set base que el curso puede copiar */
   @Transactional(readOnly = true)
-  public List<BaseGoldenSetVersion> listBaseVersions() {
-    return maintenance.listPublishedPlatformVersions();
+  public List<BaseGoldenSetVersion> listBaseVersions(UUID courseId) {
+    return maintenance.listPublishedPlatformVersions(courseId);
   }
 
   /** The copied family belongs exclusively to the course; subsequent edits.

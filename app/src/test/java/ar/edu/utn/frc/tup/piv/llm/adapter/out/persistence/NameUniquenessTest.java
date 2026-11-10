@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -32,7 +33,7 @@ class NameUniquenessTest {
   void coursePackNameIgnoresCaseAccentsAndSpaces() {
     var jdbc = mock(JdbcTemplate.class);
     existing(jdbc, "llm.rubric_families", List.of("Rúbrica  de Código"));
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     assertThat(repository.courseFamilyNameTaken(UUID.randomUUID(), "rubrica de codigo")).isTrue();
     assertThat(repository.courseFamilyNameTaken(UUID.randomUUID(), "Otra")).isFalse();
@@ -46,7 +47,7 @@ class NameUniquenessTest {
     when(jdbc.query(contains("select family_id"), any(RowMapper.class), any(Object[].class)))
         .thenReturn(List.of(UUID.randomUUID()));
     existing(jdbc, "llm.rubric_families\n", List.of("Algoritmos"));
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     assertThatThrownBy(() -> repository.updateCoursePack(UUID.randomUUID(), UUID.randomUUID(), 1, "  ALGORITMOS ",
         List.of()))
@@ -57,8 +58,8 @@ class NameUniquenessTest {
   @Test
   void institutionalNameIgnoresCaseAccentsAndSpaces() {
     var jdbc = mock(JdbcTemplate.class);
-    when(jdbc.query(contains("llm.rubric_families"), any(RowMapper.class))).thenReturn((List) List.of("Plantilla Ética"));
-    var repository = new JdbcInstitutionalRubricRepository(jdbc, mock(RubricVersionRepository.class));
+    when(jdbc.query(contains("llm.rubric_families"), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn((List) List.of("Plantilla Ética"));
+    var repository = new JdbcInstitutionalRubricRepository(jdbc, mock(RubricVersionRepository.class), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     assertThat(repository.nameTaken("plantilla   etica")).isTrue();
     assertThat(repository.nameTaken("Otra")).isFalse();
@@ -79,7 +80,7 @@ class NameUniquenessTest {
   void creatingAPackWithAVariantOfAnExistingNameIsRejectedBeforeInserting() {
     var jdbc = mock(JdbcTemplate.class);
     existing(jdbc, "llm.rubric_families", List.of("Álgebra"));
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     assertThatThrownBy(() -> repository.createCoursePack(UUID.randomUUID(), " algebra ", List.of(),
         UUID.randomUUID()))
@@ -93,7 +94,7 @@ class NameUniquenessTest {
     var jdbc = mock(JdbcTemplate.class);
     existing(jdbc, "llm.rubric_families", List.of("Otra"));
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
-    var repository = new RubricVersionRepository(jdbc, new ObjectMapper());
+    var repository = new RubricVersionRepository(jdbc, new ObjectMapper(), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
 
     assertThat(repository.createCoursePack(UUID.randomUUID(), "Álgebra", List.of(), UUID.randomUUID()).name())
         .isEqualTo("Álgebra");

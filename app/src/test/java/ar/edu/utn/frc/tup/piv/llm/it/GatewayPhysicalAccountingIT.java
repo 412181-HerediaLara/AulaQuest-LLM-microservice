@@ -710,6 +710,7 @@ class GatewayPhysicalAccountingIT {
     var student = UUID.randomUUID();
     var account = new ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount(
         ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount.Kind.STUDENT, course, student);
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,'a0000000-0000-4000-8000-000000000001') on conflict do nothing", course);
     jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,1,10,?)",
         course, student);
     jdbc.update("insert into llm.student_ai_allocation"

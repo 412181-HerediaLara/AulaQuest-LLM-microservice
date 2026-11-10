@@ -183,6 +183,12 @@ class RagLexicalIndexIT {
   private static void seedDocument(
       Connection connection, UUID id, UUID cohort, String fileName, boolean active)
       throws Exception {
+    try (PreparedStatement owner = connection.prepareStatement(
+        "insert into llm.course_organizations (course_id, organization_id)"
+            + " values (?, 'a0000000-0000-4000-8000-000000000001') on conflict do nothing")) {
+      owner.setObject(1, cohort);
+      owner.executeUpdate();
+    }
     try (PreparedStatement statement =
         connection.prepareStatement(
             "insert into llm.rag_documents (id, course_cohort_id, file_name, file_size_bytes,"

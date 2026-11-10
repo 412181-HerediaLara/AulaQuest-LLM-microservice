@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -40,14 +41,22 @@ import org.junit.jupiter.api.Test;
  */
 class CalibrationEvaluationRunnerTest {
   private final ObjectMapper mapper = new ObjectMapper();
-  private final Par14Thresholds limits = new Par14Thresholds();
+  private final ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext scope = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
+  private final Par14Thresholds limits = new Par14Thresholds(null, null, scope);
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding boundOrganization;
   private final UUID runId = UUID.randomUUID();
   private final UUID rubricVersionId = UUID.randomUUID();
   private final UUID goldenSetVersionId = UUID.randomUUID();
 
   @BeforeEach
   void publishEffectivePlatformThresholds() throws Exception {
-    limits.update(null, mapper.readTree("{\"average\":5,\"dimension\":10}"), 0L);
+    boundOrganization = scope.bindOrganization(TestOrganization.ID);
+    limits.update(TestOrganization.ID, mapper.readTree("{\"average\":5,\"dimension\":10}"), 0L);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void unbindInstitutionalOrganization() {
+    boundOrganization.close();
   }
 
   @Test
@@ -118,7 +127,7 @@ class CalibrationEvaluationRunnerTest {
 
   @Test
   void aStricterPar14MakesTheSameCloseRunFail() throws Exception {
-    limits.update(null, mapper.readTree("{\"average\":0.5,\"dimension\":0}"), 1);
+    limits.update(TestOrganization.ID, mapper.readTree("{\"average\":0.5,\"dimension\":0}"), 1);
     var models = mock(ModelInvocationService.class);
     when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
         .thenAnswer(invocation -> new ModelInvocationResult(
@@ -132,7 +141,7 @@ class CalibrationEvaluationRunnerTest {
 
   @Test
   void aLooserPar14MakesTheSameFarRunPass() throws Exception {
-    limits.update(null, mapper.readTree("{\"average\":100,\"dimension\":100}"), 1);
+    limits.update(TestOrganization.ID, mapper.readTree("{\"average\":100,\"dimension\":100}"), 1);
     var models = mock(ModelInvocationService.class);
     when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
         .thenAnswer(invocation -> new ModelInvocationResult(
@@ -349,8 +358,8 @@ class CalibrationEvaluationRunnerTest {
         mapper.readTree("{\"argumentacion\":70,\"evidencia\":70}"));
     when(goldenSets.casesOf(goldenSetVersionId)).thenReturn(List.of(testCase));
 
-    var platformLimits = new Par14Thresholds();
-    platformLimits.update(null, mapper.readTree("{\"average\":5,\"dimension\":10}"), 0L);
+    var platformLimits = new Par14Thresholds(null, null, scope);
+    platformLimits.update(TestOrganization.ID, mapper.readTree("{\"average\":5,\"dimension\":10}"), 0L);
     var runner = new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(
                 runs,

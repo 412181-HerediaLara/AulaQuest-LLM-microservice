@@ -16,6 +16,15 @@ public interface ProviderCredentialPort {
    * @return la credencial creada */
   Credential create(StoredCredential input, UUID actor);
 
+  /**
+   * @return organización del pedido en curso, que define la ruta de una key
+   *     nueva en el Vault (M10); vacía si no hay una (alta personal, trabajo
+   *     de fondo)
+   */
+  default Optional<UUID> organizationForNewSecret() {
+    return Optional.empty();
+  }
+
   /** @param id credencial a leer
    * @return la credencial, si existe */
   Optional<Credential> get(UUID id);

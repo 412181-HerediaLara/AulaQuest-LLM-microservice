@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,15 +28,15 @@ public class JdbcAgentChat implements AgentChatPort {
   /** Últimos mensajes del alumno en el curso; en un mismo instante, la
    * pregunta antes que la respuesta. */
   private static final String RECENT_SQL = "select " + COLUMNS + " from llm.agent_chat_messages"
-      + " where course_cohort_id = ? and learner_id = ?"
+      + " where organization_id = ? and course_cohort_id = ? and learner_id = ?"
       + " order by created_at desc, (role = 'student') asc limit ?";
   /** Las dos filas de un turno. */
   private static final String TURN_SQL = "select " + COLUMNS + " from llm.agent_chat_messages"
-      + " where course_cohort_id = ? and learner_id = ? and request_key = ?";
+      + " where organization_id = ? and course_cohort_id = ? and learner_id = ? and request_key = ?";
   /** Alta de un mensaje. */
-  private static final String INSERT = "insert into llm.agent_chat_messages (course_cohort_id,"
+  private static final String INSERT = "insert into llm.agent_chat_messages (organization_id, course_cohort_id,"
       + " learner_id, role, content, reply_kind, citations, request_key, request_id, traceparent,"
-      + " created_at) values (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)";
+      + " created_at) values (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?)";
   /** Tipo de la lista de citas en JSON. */
   private static final TypeReference<List<Citation>> CITATION_LIST = new TypeReference<>() { };
 
@@ -45,11 +46,16 @@ public class JdbcAgentChat implements AgentChatPort {
   private final ObjectMapper json;
   /** Las dos filas del turno van juntas o no va ninguna. */
   private final TransactionTemplate transactions;
+  /** Organización del pedido. */
+  private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC del datasource propio
    * @param jsonParam serializador de las citas
-   * @param manager transacciones del datasource propio */
-  public JdbcAgentChat(JdbcTemplate jdbcParam, ObjectMapper jsonParam, PlatformTransactionManager manager) {
+   * @param manager transacciones del datasource propio
+   * @param organizationsParam organización del pedido */
+  public JdbcAgentChat(JdbcTemplate jdbcParam, ObjectMapper jsonParam, PlatformTransactionManager manager,
+      OrganizationScopeContext organizationsParam) {
+    this.organizations = organizationsParam;
     this.jdbc = jdbcParam;
     this.json = jsonParam;
     this.transactions = new TransactionTemplate(manager);
@@ -59,7 +65,7 @@ public class JdbcAgentChat implements AgentChatPort {
   @Override
   public List<Message> recent(UUID courseCohortId, UUID learnerId, int limit) {
     List<Message> newestFirst = new ArrayList<>(
-        jdbc.query(RECENT_SQL, (rs, n) -> message(rs), courseCohortId, learnerId, limit));
+        jdbc.query(RECENT_SQL, (rs, n) -> message(rs), organizations.organizationFilter(), courseCohortId, learnerId, limit));
     Collections.reverse(newestFirst);
     return List.copyOf(newestFirst);
   }
@@ -69,7 +75,8 @@ public class JdbcAgentChat implements AgentChatPort {
   public Optional<Turn> turn(UUID courseCohortId, UUID learnerId, UUID requestKey) {
     Message question = null;
     Message reply = null;
-    for (Message message : jdbc.query(TURN_SQL, (rs, n) -> message(rs), courseCohortId, learnerId, requestKey)) {
+    for (Message message : jdbc.query(TURN_SQL, (rs, n) -> message(rs), organizations.organizationFilter(), courseCohortId, learnerId,
+        requestKey)) {
       if (STUDENT.equals(message.role())) {
         question = message;
       } else {
@@ -84,11 +91,12 @@ public class JdbcAgentChat implements AgentChatPort {
   public Turn save(UUID courseCohortId, UUID learnerId, NewTurn turn) {
     AgentChatPort.Answer answer = turn.answer();
     String citations = citationsJson(answer.citations());
+    UUID organization = organizations.organizationForWrite();
     try {
       transactions.executeWithoutResult(status -> {
-        jdbc.update(INSERT, courseCohortId, learnerId, STUDENT, turn.question(), null, "[]",
+        jdbc.update(INSERT, organization, courseCohortId, learnerId, STUDENT, turn.question(), null, "[]",
             turn.requestKey(), turn.requestId(), turn.traceparent(), turn.askedAt());
-        jdbc.update(INSERT, courseCohortId, learnerId, AGENT, answer.text(), answer.kind(), citations,
+        jdbc.update(INSERT, organization, courseCohortId, learnerId, AGENT, answer.text(), answer.kind(), citations,
             turn.requestKey(), turn.requestId(), turn.traceparent(), answer.at());
       });
     } catch (DuplicateKeyException repeated) {

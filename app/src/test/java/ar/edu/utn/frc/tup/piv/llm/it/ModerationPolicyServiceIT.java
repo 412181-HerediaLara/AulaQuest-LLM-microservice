@@ -39,8 +39,9 @@ class ModerationPolicyServiceIT extends AbstractIntegrationIT {
   @BeforeEach
   void aGoldenVersionToPairWith() {
     jdbc.update(
-        "insert into llm.moderation_golden_versions (version, labels_hash, reason, case_count)"
-            + " values (1, repeat('g', 64), 'it', 0) on conflict (version) do nothing");
+        "insert into llm.moderation_golden_versions (organization_id, version, labels_hash, reason, case_count)"
+            + " values ('a0000000-0000-4000-8000-000000000001', 1, repeat('g', 64), 'it', 0)"
+            + " on conflict (organization_id, version) do nothing");
   }
 
   private static ChangeContext by(String reason) {
@@ -254,7 +255,8 @@ class ModerationPolicyServiceIT extends AbstractIntegrationIT {
   private Callable<String> racer(CountDownLatch go, ActivatePolicyCommand command) {
     return () -> {
       go.await();
-      try {
+      try (var ignored = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()
+          .bindOrganization(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)) {
         service.activate(command);
         return "ok";
       } catch (PolicyRuleViolation e) {

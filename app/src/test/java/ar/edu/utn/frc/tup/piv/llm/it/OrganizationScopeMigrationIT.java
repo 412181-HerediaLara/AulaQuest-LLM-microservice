@@ -23,28 +23,31 @@ class OrganizationScopeMigrationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aConversationWithoutOrganizationKeepsNoTenant() {
-    UUID conversation = UUID.randomUUID();
-    jdbc.update(
-        "insert into llm.conversations (id, course_cohort_id, learner_id, titulo)"
-            + " values (?, ?, ?, 'chat')",
-        conversation, UUID.randomUUID(), UUID.randomUUID());
-
-    assertThat(jdbc.queryForObject(
-            "select organization_id from llm.conversations where id = ?",
-            UUID.class, conversation))
-        .isNull();
+  void aConversationOfAnUnregisteredCourseIsRejected() {
+    assertRejectedWithoutRegisteringTheCourse(null,
+        "insert into llm.conversations (id, course_cohort_id, learner_id, titulo) values (?, ?, ?, 'chat')",
+        UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
   }
 
   @Test
-  void aCourseKeyedRowOfAnUnregisteredCourseKeepsNoTenant() {
-    UUID course = UUID.randomUUID();
-    jdbc.update("insert into llm.course_agent_settings (course_cohort_id) values (?)", course);
+  void aCourseKeyedRowOfAnUnregisteredCourseIsRejected() {
+    assertRejectedWithoutRegisteringTheCourse("course_agent_settings",
+        "insert into llm.course_agent_settings (course_cohort_id) values (?)", UUID.randomUUID());
+  }
 
-    assertThat(jdbc.queryForObject(
-            "select organization_id from llm.course_agent_settings where course_cohort_id = ?",
-            UUID.class, course))
-        .isNull();
+  /** The IT base registers courses on first write; this test needs the real behavior. */
+  private void assertRejectedWithoutRegisteringTheCourse(String table, String sql, Object... args) {
+    if (table != null) {
+      jdbc.execute("alter table llm." + table + " disable trigger a_it_register_course");
+    }
+    try {
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(sql, args))
+          .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    } finally {
+      if (table != null) {
+        jdbc.execute("alter table llm." + table + " enable trigger a_it_register_course");
+      }
+    }
   }
 
   @Test

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillIncidentReprocessingPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,10 +21,14 @@ public class SkillIncidentReprocessingRepository implements SkillIncidentReproce
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
+  /** Organización del pedido: el incidente, la skill y el intento son los de ella. */
+  private final OrganizationScopeContext organizations;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public SkillIncidentReprocessingRepository(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param organizationsParam organización del pedido */
+  public SkillIncidentReprocessingRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** {@inheritDoc}
@@ -33,9 +38,9 @@ public class SkillIncidentReprocessingRepository implements SkillIncidentReproce
   public Optional<IncidentSnapshot> findIncident(UUID incidentId) {
     return jdbc
         .query(
-            "select status, reason_code from llm.evaluator_incidents where id = ?",
+            "select status, reason_code from llm.evaluator_incidents where id = ? and organization_id = ?",
             (rs, row) -> new IncidentSnapshot(rs.getString(STATUS_COLUMN), rs.getString("reason_code")),
-            incidentId)
+            incidentId, organizations.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -47,9 +52,12 @@ public class SkillIncidentReprocessingRepository implements SkillIncidentReproce
   public Optional<SkillVersionSnapshot> findSkillVersion(UUID skillVersionId) {
     return jdbc
         .query(
-            "select state from llm.evaluator_skill_versions where skill_version_id = ?",
+            "select v.state from llm.evaluator_skill_versions v"
+                + " join llm.evaluator_skill_artifacts a on a.artifact_id = v.artifact_id"
+                + " join llm.evaluator_skills s on s.skill_key = a.skill_key"
+                + " where v.skill_version_id = ? and (s.organization_id = ? or s.organization_id is null)",
             (rs, row) -> new SkillVersionSnapshot(rs.getString("state")),
-            skillVersionId)
+            skillVersionId, organizations.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -71,7 +79,7 @@ public class SkillIncidentReprocessingRepository implements SkillIncidentReproce
               from llm.deferred_evaluations d
               left join llm.evaluation_profile_snapshots s
                 on s.id = d.evaluation_profile_snapshot_id
-             where d.attempt_id = ?
+             where d.attempt_id = ? and d.organization_id = ?
             """,
             (rs, row) ->
                 new AttemptSnapshot(
@@ -80,7 +88,7 @@ public class SkillIncidentReprocessingRepository implements SkillIncidentReproce
                     rs.getString("profile_content"),
                     rs.getString("transcript_hash"),
                     rs.getString("state")),
-            attemptId)
+            attemptId, organizations.organizationFilter())
         .stream()
         .findFirst();
   }
