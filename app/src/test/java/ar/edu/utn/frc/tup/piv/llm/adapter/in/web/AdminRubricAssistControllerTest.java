@@ -22,7 +22,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiBudget;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -48,7 +47,7 @@ class AdminRubricAssistControllerTest {
   AdminRubricAssistControllerTest() {
     when(auth.requireHumanAdminOrInstitutionalManager()).thenReturn(ACTOR);
     when(service.defaultCaseCount()).thenReturn(3);
-    var owner = new AuthoringJob.Owner(PlatformAuthoringScope.ID, ACTOR.delegatedUserId());
+    var owner = new AuthoringJob.Owner(UUID.randomUUID(), ACTOR.delegatedUserId());
     when(service.requestPreflight(any(), eq(ACTOR))).thenReturn(new AuthoringJob(UUID.randomUUID(), owner,
         AuthoringJobKind.RUBRIC_PREFLIGHT, AuthoringJobStatus.QUEUED, 0, new AuthoringJob.Payload("{}", null, null)));
     when(service.requestProposal(any(), any(), eq(ACTOR))).thenReturn(new AuthoringJob(UUID.randomUUID(), owner,
