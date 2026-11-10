@@ -263,6 +263,7 @@ PersonalKeyController.activate	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,P
 PersonalKeyController.deactivate	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 PersonalKeyController.list	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 PersonalKeyController.probe	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+PersonalKeyController.reindexEstimate	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 PersonalKeyController.updateStudentCap	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 PersonalKeyTermsController.terms	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ProviderCredentialAdminController.registerModel	llm.provider.write	ADMIN

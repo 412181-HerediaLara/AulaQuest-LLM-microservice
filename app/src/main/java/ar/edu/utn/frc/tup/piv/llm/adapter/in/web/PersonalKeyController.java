@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagReindexStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyActivationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyProbeService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
@@ -71,14 +72,21 @@ public class PersonalKeyController {
    */
   private final CourseMembershipPort memberships;
 
+  /**
+   * Tamaño del índice del RAG, para estimar el reindexado.
+   */
+  private final RagReindexStore reindex;
+
   /** @param serviceParam activaciones por curso
    * @param probesParam "Probar" la key del docente
    * @param authorizationParam autorización base
    * @param coursesParam autorización de docente del curso
-   * @param membershipsParam membresía del curso */
+   * @param membershipsParam membresía del curso
+   * @param reindexParam tamaño del índice del RAG */
   public PersonalKeyController(PersonalKeyActivationService serviceParam, PersonalKeyProbeService probesParam,
       GoldenSetAuthorization authorizationParam, CourseAuthorization coursesParam,
-      CourseMembershipPort membershipsParam) {
+      CourseMembershipPort membershipsParam, RagReindexStore reindexParam) {
+    this.reindex = reindexParam;
     this.service = serviceParam;
     this.probes = probesParam;
     this.authorization = authorizationParam;
@@ -95,6 +103,18 @@ public class PersonalKeyController {
     GatewayUserSupport.requireHumanAccount();
     var viewer = courses.requireCourseManager(courseId, authorization::require);
     return new Page(service.view(courseId, viewer.delegatedUserId()).stream().map(PersonalKeyController::view).toList());
+  }
+
+  /** @param courseId curso
+   * @return fragmentos a reindexar al cambiar de modelo y modelo actual */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.personal-key.read", legacyRoles = {GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @GetMapping("/embedding/reindex-estimate")
+  public ReindexEstimate reindexEstimate(@PathVariable UUID courseId) {
+    GatewayUserSupport.requireHumanAccount();
+    courses.requireCourseManager(courseId, authorization::require);
+    var size = reindex.indexSize(courseId);
+    return new ReindexEstimate(size.chunks(), size.currentModel());
   }
 
   /** @param courseId curso
@@ -238,6 +258,11 @@ public class PersonalKeyController {
       @JsonProperty("student_cap_period") String studentCapPeriod,
       @JsonProperty("terms_version") String termsVersion,
       @JsonProperty("terms_accepted_at") Instant termsAcceptedAt) { }
+
+  /** @param chunksToReindex fragmentos de los documentos activos del curso
+   * @param currentModel modelo vigente del índice, o {@code null} */
+  public record ReindexEstimate(@JsonProperty("chunks_to_reindex") long chunksToReindex,
+      @JsonProperty("current_model") String currentModel) { }
 
   /** @param modelDeploymentId modelo
    * @param modelId id del modelo en el proveedor

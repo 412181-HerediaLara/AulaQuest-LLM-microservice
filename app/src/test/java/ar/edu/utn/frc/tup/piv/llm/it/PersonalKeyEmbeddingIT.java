@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
@@ -74,6 +75,38 @@ class PersonalKeyEmbeddingIT extends AbstractIntegrationIT {
     assertThat(models(doc)).containsOnly(ORGANIZATION_MODEL);
     assertThat(jdbc.queryForObject("select count(*) from llm.personal_key_course_activation where"
         + " course_cohort_id = ? and function = 'embedding' and not enabled", Integer.class, course)).isEqualTo(1);
+  }
+
+  @Test
+  void theEstimateIsTheNumberOfActiveChunksOfTheCourseAndTheCurrentModel() throws Exception {
+    indexedDocument("uno", "dos", "tres");
+    UUID retired = indexedDocument("retirado");
+    jdbc.update("update llm.rag_documents set active = false where id = ?", retired);
+    var teacher = UUID.randomUUID();
+
+    var estimate = call(teacher, get(path() + "/reindex-estimate"), 200);
+
+    assertThat(estimate.path("chunks_to_reindex").asLong()).isEqualTo(3);
+    assertThat(estimate.path("current_model").asText()).isEqualTo(ORGANIZATION_MODEL);
+    assertThat(jdbc.queryForObject("select count(*) from llm.personal_key_course_activation where"
+        + " course_cohort_id = ?", Integer.class, course)).isZero();
+  }
+
+  @Test
+  void aCourseWithoutDocumentsEstimatesZero() throws Exception {
+    var estimate = call(UUID.randomUUID(), get(path() + "/reindex-estimate"), 200);
+
+    assertThat(estimate.path("chunks_to_reindex").asLong()).isZero();
+  }
+
+  @Test
+  void anAdminOfAnotherOrganizationDoesNotSeeTheCourseEstimate() throws Exception {
+    indexedDocument("uno");
+
+    var response = mvc.perform(asHumanAdminOf(UUID.randomUUID(), get(path() + "/reindex-estimate")))
+        .andReturn().getResponse();
+
+    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(404);
   }
 
   @Test
