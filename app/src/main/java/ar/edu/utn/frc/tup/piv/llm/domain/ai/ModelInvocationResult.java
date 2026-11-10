@@ -3,10 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 
-@SuppressWarnings({"PMD.CommentSize", "PMD.UnusedAssignment"})
 public record ModelInvocationResult(
     String text, String provider, String model, Integer inputTokens, Integer outputTokens,
     UUID deploymentId, String profileHash, UUID profileSnapshotId,
@@ -81,10 +81,11 @@ public record ModelInvocationResult(
   }
 
   /** @param finish por qué terminó la generación, o {@code null} si se ignora
-   * @param reasoningTokens parte de la salida que fue razonamiento, ya incluida
-   *     en {@code outputTokens}, o {@code null} si no se informó
+   * @param reasoningTokens parte de la salida que fue razonamiento, ya incluida en
+   *     {@code outputTokens}, o {@code null} si no se informó
    * @param toolCalls tools the model asked to run; empty when it asked for none
-   * @param cachedTokens input tokens served from the provider's prompt cache, or {@code null} if not reported */
+   * @param cachedTokens input tokens served from the provider's prompt cache, or
+   *     {@code null} if not reported */
   public record Completion(ModelRun.FinishReason finish, Integer reasoningTokens, List<ToolCall> toolCalls,
       Integer cachedTokens) {
     /** Cierre que el proveedor no informó. */
@@ -92,7 +93,7 @@ public record ModelInvocationResult(
 
     /** Keeps the tool calls immutable and non-null. */
     public Completion {
-      toolCalls = toolCalls == null ? List.of() : List.copyOf(toolCalls);
+      toolCalls = List.copyOf(Objects.requireNonNullElse(toolCalls, List.of()));
     }
 
     /** Completion with tool calls and no cache information.

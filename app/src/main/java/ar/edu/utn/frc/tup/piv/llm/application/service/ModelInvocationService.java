@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CachedTokensScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.FallbackInvocationExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayFailureSignal;
@@ -28,7 +27,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelResponseSchema;
@@ -54,7 +52,6 @@ import org.springframework.stereotype.Service;
  * {@link GatewayExecutor} (presupuesto, breaker, timeout, reintentos, registro
  * de uso), validando la respuesta contra el schema. Permite alternar
  * proveedores en runtime sin redespliegue (CA2). */
-@SuppressWarnings({"PMD.CommentSize", "PMD.GodClass"})
 @Service
 public class ModelInvocationService {
   /** Prefijo para mensajes de configuración ligados a una función. */
@@ -274,7 +271,7 @@ public class ModelInvocationService {
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(function, adapter.invoke(invocation), schema),
-                result -> usageOf(result, estimatedIn), result -> validated(function, result, schema))),
+                result -> ConversationInvocations.usageOf(result, estimatedIn), result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy(
             "El adaptador de " + name(function) + " superó el timeout de " + timeout.toMillis() + "ms",
             "Fallo al invocar el modelo de " + name(function), ModelTimeoutException::new,
@@ -295,8 +292,7 @@ public class ModelInvocationService {
   private record InvocationOptions(String profileHash, TutorOperation operation,
       boolean requireExplanation) { }
 
-  /** Opciones accesorias para la invocación interna sin superar el tope de
-   * parámetros de Checkstyle.
+  /** Opciones accesorias de la invocación interna.
    * @param expectedScoreKeys claves de rúbrica esperadas, o {@code null}
    * @param outputCapOverride tope de tokens de salida, o {@code null}
    * @param decision pregunta de decisión tipada, o {@code null}
@@ -379,19 +375,16 @@ public class ModelInvocationService {
         new InvocationExtras(null, outputCapOverride, null), actor);
   }
 
-  /** One step of the assistant: the TUTOR chain, breakers, fallback and ledger, with the conversation sent
-   * by native roles and the tools the caller allows.
+  /** One step of the assistant over the TUTOR chain, with native roles.
    * @param conversation messages with roles (system first) and tools
    * @param timeout deadline of the step
    * @param outputCapOverride cap of output tokens, or {@code null}
    * @param actor authenticated caller
-   * @return the answer; its {@code toolCalls()} are not empty when the model asked for tools */
+   * @return the answer, with the tool calls the model asked for */
   public ModelInvocationResult invokeAssistant(
       AssistantConversation conversation, Duration timeout, Integer outputCapOverride, CallerIdentity actor) {
-    String system = conversation.messages().stream()
-        .filter(message -> message.role() == ChatMessage.Role.SYSTEM)
-        .map(ChatMessage::text).collect(java.util.stream.Collectors.joining("\n\n"));
-    return invokeInternal(ModelFunction.TUTOR, system, conversation.lastUserText(), timeout,
+    return invokeInternal(ModelFunction.TUTOR, ConversationInvocations.systemText(conversation),
+        conversation.lastUserText(), timeout,
         new InvocationExtras(null, outputCapOverride, null, true, conversation), actor);
   }
 
@@ -459,8 +452,7 @@ public class ModelInvocationService {
             .withDecision(extras.decision()).withConversation(extras.conversation());
     var invocation = new ResolvedModelInvocation(request, deployment, null, null,
         extras.outputCapOverride());
-    int estimatedIn =
-        GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
+    int estimatedIn = ConversationInvocations.estimatedInput(systemPrompt, userPrompt, extras.conversation());
     var callSchema =
         extras.expectedScoreKeys() != null
             ? new ModelResponseSchema(extras.expectedScoreKeys())
@@ -565,7 +557,7 @@ public class ModelInvocationService {
         new GatewayExecutor.Execution<>(estimatedIn, timeout,
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(function, adapter.invoke(invocation), schema),
-                result -> usageOf(result, estimatedIn),
+                result -> ConversationInvocations.usageOf(result, estimatedIn),
                 result -> validated(function, result, schema))),
         new GatewayExecutor.FailurePolicy("El adaptador de " + name(function) + " superó el timeout de "
             + timeout.toMillis() + "ms", "Fallo al invocar el modelo de " + name(function),
@@ -783,8 +775,8 @@ public class ModelInvocationService {
     var deployment = candidate.deployment();
     var schema = request.expectedScoreKeys() == null
         ? new ModelResponseSchema() : new ModelResponseSchema(request.expectedScoreKeys());
-    int estimatedIn = GatewayUsageLog.estimateTokens(request.systemPrompt())
-        + GatewayUsageLog.estimateTokens(request.userPrompt());
+    int estimatedIn = ConversationInvocations.estimatedInput(request.systemPrompt(), request.userPrompt(),
+        request.conversation());
     Function<Duration, ModelInvocationResult> timedCall = effectiveTimeout -> normalized(ModelFunction.TUTOR,
         adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR,
             request.systemPrompt(), request.userPrompt(), effectiveTimeout, deployment.modelId(), false)
@@ -800,8 +792,8 @@ public class ModelInvocationService {
                         request.userPrompt(), request.timeout(), deployment.modelId())
                         .withConversation(request.conversation()), deployment,
                     null, null, request.outputCapOverride())), schema),
-                result -> usageOf(result, estimatedIn),
-                result -> validateTutorResult(schema, result)), timedCall),
+                result -> ConversationInvocations.usageOf(result, estimatedIn),
+                result -> ConversationInvocations.validateTutorResult(schema, result)), timedCall),
         new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
             + request.timeout().toMillis() + "ms", "Fallo al invocar el modelo de tutor",
             ModelTimeoutException::new, false),
@@ -809,12 +801,9 @@ public class ModelInvocationService {
     return executor.runTutor(spec, operation, observation::set);
   }
 
-  /** @param systemPrompt instrucciones del sistema
-   * @param userPrompt contenido del usuario
-   * @param timeout plazo de la invocación
-   * @param expectedScoreKeys claves de la rúbrica, o {@code null}
-   * @param outputCapOverride tope de salida propio, o {@code null}
-   * @param conversation conversation sent by native roles, or {@code null} for one flattened prompt */
+  // Pedido del tutor: instrucciones del sistema, contenido del usuario, plazo,
+  // claves de la rúbrica (o null), tope de salida propio (o null) y la
+  // conversación por roles nativos (o null para un único prompt).
   private record TutorRequest(
       String systemPrompt, String userPrompt, Duration timeout,
       List<String> expectedScoreKeys, Integer outputCapOverride, AssistantConversation conversation) {
@@ -827,21 +816,6 @@ public class ModelInvocationService {
     TutorRequest(String systemParam, String userParam, Duration timeoutParam, List<String> keysParam,
         Integer capParam) {
       this(systemParam, userParam, timeoutParam, keysParam, capParam, null);
-    }
-  }
-
-  // Tokens for the usage record. It runs on the thread that records the call (the model call itself runs on
-  // a worker thread), so the prompt-cache hit is handed over here for the call log.
-  private static int[] usageOf(ModelInvocationResult result, int estimatedIn) {
-    CachedTokensScope.set(result.completion().cachedTokens());
-    return new int[] {result.inputTokens() != null ? result.inputTokens() : estimatedIn,
-        result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text())};
-  }
-
-  // A step that only asks for tools has no text: it is valid when it carries tool calls.
-  private static void validateTutorResult(ModelResponseSchema schema, ModelInvocationResult result) {
-    if (result.toolCalls().isEmpty()) {
-      schema.validate(ModelFunction.TUTOR, result.text());
     }
   }
 
