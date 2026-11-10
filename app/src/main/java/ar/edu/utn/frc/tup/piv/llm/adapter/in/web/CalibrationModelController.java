@@ -49,6 +49,9 @@ public class CalibrationModelController {
     var actor = authorization.requirePermittedUser();
     courseAuthorization.requireCourseTeacher(courseId, actor);
     var found = choices.choices(courseId, actor.delegatedUserId());
+    if (found == null) {
+      return new ModelPage(null, List.of());
+    }
     return new ModelPage(found.defaultDeploymentId(), found.items().stream().map(ModelItem::from).toList());
   }
 
