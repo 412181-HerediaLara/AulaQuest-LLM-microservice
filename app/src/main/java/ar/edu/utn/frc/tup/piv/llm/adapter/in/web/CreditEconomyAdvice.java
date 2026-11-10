@@ -26,7 +26,8 @@ import org.slf4j.MDC;
  * Every mapped failure is logged with its request id, so an
  * internal defect is not mistaken for a client error. */
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {CreditFundingController.class, CreditEconomyController.class})
+@RestControllerAdvice(assignableTypes = {CreditFundingController.class, CreditEconomyController.class,
+    MarketPoolController.class})
 public class CreditEconomyAdvice {
   /** Type and request id only; clients never see the message. */
   private final Logger logger;

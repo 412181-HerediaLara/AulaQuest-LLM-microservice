@@ -378,6 +378,7 @@ CreditFundingController.decide	llm.budget-admin.write	ADMIN
 CreditFundingController.limit	llm.budget-admin.write	ADMIN
 CreditFundingController.request	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditFundingController.substitute	llm.budget-admin.write	ADMIN
+MarketPoolController.provision	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CreditEconomyController.fundingEconomy	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.ownRequests	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.limits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

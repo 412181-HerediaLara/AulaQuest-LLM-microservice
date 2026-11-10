@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.68.0
+  version: 4.69.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.69.0 (aditivo)
+
+    Créditos de IA en el Mercado (B8, #416): `POST /v2/credits/courses/{course}/market/pools`, con el que el docente reserva parte de la capacidad de la cohorte como cupo de una oferta de Mercado y fija su paquete (detalle en `credit-economy.openapi.json` 0.3.0). Existe solo con `llm.credits.market.enabled=true`. Ningún campo existente cambia.
 
     ## Cambios de la 4.68.0 (aditivo)
 
@@ -819,6 +823,8 @@ paths:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1sources'
   /v2/credits/courses/{course}/funding/substitutions:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1substitutions'
+  /v2/credits/courses/{course}/market/pools:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools'
   /v2/credits/courses/{course}/me:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1me'
   /v2/credits/courses/{course}/me/history:
