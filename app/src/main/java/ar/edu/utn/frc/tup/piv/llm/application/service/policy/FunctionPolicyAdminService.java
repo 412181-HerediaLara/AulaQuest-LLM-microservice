@@ -32,6 +32,10 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 public class FunctionPolicyAdminService {
+  /** Clave de params con la función. */
+  private static final String FUNCTION = "function";
+  /** Clave de params con el campo inválido. */
+  private static final String FIELD = "field";
   /** Tope de las horas de retención: un año (propuesto). */
   static final int MAX_AI_HOLD_HOURS = 24 * 365;
   /** Tope del monto de respaldo: lo que admite NUMERIC(12,4). */
@@ -44,7 +48,7 @@ public class FunctionPolicyAdminService {
   /** Políticas guardadas. */
   private final FunctionPolicyPort policies;
   /** Historial solo de inserción. */
-  private final FunctionPolicyHistoryPort history;
+  private final FunctionPolicyHistoryPort historyLog;
   /** Cursos y activaciones que conoce este servicio. */
   private final FunctionPolicyImpactPort impacts;
   /** Reloj, para fijar la fecha efectiva y el pedido. */
@@ -59,7 +63,7 @@ public class FunctionPolicyAdminService {
   public FunctionPolicyAdminService(FunctionPolicyPort policiesParam, FunctionPolicyHistoryPort historyParam,
       FunctionPolicyImpactPort impactsParam, Clock clockParam) {
     this.policies = policiesParam;
-    this.history = historyParam;
+    this.historyLog = historyParam;
     this.impacts = impactsParam;
     this.clock = clockParam;
   }
@@ -69,15 +73,9 @@ public class FunctionPolicyAdminService {
    * @param defaulted {@code true} si la función no tiene fila */
   public record PolicyView(FunctionAvailabilityPolicy policy, boolean defaulted) { }
 
-  /** Pedido de cambio, ya sin la sintaxis HTTP.
-   * @param mode modo pedido; {@code null} solo en AGENT
-   * @param effectiveAt fecha efectiva pedida, o {@code null}
-   * @param fallbackToOrganization si la key de la organización sirve de respaldo
-   * @param fallbackCapUsd tope opcional
-   * @param fallbackCapPeriod período del tope
-   * @param aiHoldHours horas de retención, o {@code null} para conservar
-   * @param acknowledgeDependents si confirmó las funciones que dependen
-   * @param reason motivo, obligatorio */
+  // Pedido de cambio sin sintaxis HTTP: mode (null solo en AGENT), effectiveAt
+  // (null: la regla por defecto), respaldo y tope, aiHoldHours (null: conserva),
+  // acknowledgeDependents y reason (obligatorio).
   public record Change(FunctionMode mode, Instant effectiveAt, boolean fallbackToOrganization,
       BigDecimal fallbackCapUsd, FallbackCapPeriod fallbackCapPeriod, Integer aiHoldHours,
       boolean acknowledgeDependents, String reason) { }
@@ -87,8 +85,7 @@ public class FunctionPolicyAdminService {
    * @param courses cursos alcanzados */
   public record Dependent(ModelFunction function, int courses) { }
 
-  /** Impacto de cambiar una función a un modo.
-   * @param function función consultada
+  /** @param function función consultada
    * @param mode modo simulado
    * @param coursesAffected cursos cuya función cambia de comportamiento
    * @param coursesWithoutTutor cursos sin tutor ni agente (solo MODERATOR)
@@ -121,19 +118,14 @@ public class FunctionPolicyAdminService {
     return views;
   }
 
-  /**
-   * Cambia modo y respaldo. ORGANIZATION (o una fecha ya vencida) rige en el
-   * acto; TEACHER_KEY_ONLY y OFF quedan pendientes con su fecha efectiva. El
-   * respaldo y la retención se guardan en el acto: el pendiente solo lleva
-   * el modo.
-   *
-   * @param organizationId organización del pedido
+  // Cambia modo y respaldo: ORGANIZATION rige en el acto; los demás quedan
+  // pendientes con su fecha. Respaldo y retención se guardan en el acto.
+  /** @param organizationId organización del pedido
    * @param function función a cambiar
    * @param change pedido
    * @param actor quien lo pide
    * @param ifMatch versión que el cliente leyó, o {@code null} para usar la vigente
-   * @return la política resultante
-   */
+   * @return la política resultante */
   @Transactional
   public PolicyView change(UUID organizationId, ModelFunction function, Change change, UUID actor,
       Integer ifMatch) {
@@ -153,25 +145,21 @@ public class FunctionPolicyAdminService {
     try {
       return apply(organizationId, current, target, change, actor, new Timing(now, effective, immediate));
     } catch (FunctionPolicyConflictException conflict) {
-      throw staleVersion(function, current.version());
+      throw staleVersion(function, current.version(), conflict);
     }
   }
 
-  /**
-   * Impacto de cambiar la función a {@code mode}, con lo que este servicio
-   * sabe: sus cursos registrados y las activaciones de key personal. No
-   * considera el respaldo a la organización: cuenta el peor caso.
-   *
+  /** Impacto de cambiar la función a {@code mode}; cuenta el peor caso.
    * @param organizationId organización del pedido
    * @param function función a cambiar
    * @param mode modo simulado
-   * @return el impacto
-   */
+   * @return el impacto */
+
   @Transactional(readOnly = true)
   public Impact impact(UUID organizationId, ModelFunction function, FunctionMode mode) {
     requireManaged(function);
     if (function == ModelFunction.AGENT) {
-      throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of("function", function.name()));
+      throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of(FUNCTION, function.name()));
     }
     FunctionMode today = policies.find(organizationId, function)
         .flatMap(policy -> policy.effectiveAt(clock.instant()))
@@ -188,28 +176,25 @@ public class FunctionPolicyAdminService {
         dependents(function, withoutTutor), keys);
   }
 
-  /**
-   * Cancela el cambio programado: limpia los {@code pending_*}, deja la fila y
-   * anota CANCELLED en el historial.
-   *
+  /** Cancela el cambio programado y anota CANCELLED en el historial.
    * @param organizationId organización del pedido
    * @param function función
    * @param actor quien cancela
    * @param reason motivo; en blanco usa uno por defecto
-   * @return la política sin cambio programado
-   */
+   * @return la política sin cambio programado */
+
   @Transactional
   public PolicyView cancelPending(UUID organizationId, ModelFunction function, UUID actor, String reason) {
     requireManaged(function);
     FunctionAvailabilityPolicy current = policies.find(organizationId, function).orElse(null);
     if (current == null || current.pending() == null) {
       throw new CodedException(CatalogCodes.CONFLICT, "La función no tiene un cambio programado",
-          Map.of("function", function.name()));
+          Map.of(FUNCTION, function.name()));
     }
     PendingModeChange pending = current.pending();
     if (pending.isDue(clock.instant())) {
       throw new CodedException(CatalogCodes.CONFLICT, "El cambio programado ya rige y no se puede cancelar",
-          Map.of("function", function.name()));
+          Map.of(FUNCTION, function.name()));
     }
     String why = reason == null || reason.isBlank() ? DEFAULT_CANCEL_REASON : reason.strip();
     requireReasonLength(why);
@@ -217,9 +202,9 @@ public class FunctionPolicyAdminService {
     try {
       cleared = policies.clearPending(organizationId, function, actor, current.version());
     } catch (FunctionPolicyConflictException conflict) {
-      throw staleVersion(function, current.version());
+      throw staleVersion(function, current.version(), conflict);
     }
-    history.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), pending.mode(),
+    historyLog.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), pending.mode(),
         pending.effectiveAt(), actor, why));
     return new PolicyView(cleared, false);
   }
@@ -232,12 +217,18 @@ public class FunctionPolicyAdminService {
   @Transactional(readOnly = true)
   public List<FunctionPolicyHistoryEntry> history(UUID organizationId, ModelFunction function) {
     requireManaged(function);
-    List<FunctionPolicyHistoryEntry> entries = new ArrayList<>(history.list(organizationId, function));
+    List<FunctionPolicyHistoryEntry> entries = new ArrayList<>(historyLog.list(organizationId, function));
     java.util.Collections.reverse(entries);
     return entries;
   }
 
-  /** Cuándo se pidió, desde cuándo rige y si rige ya. */
+  /**
+   * Cuándo se pidió, desde cuándo rige y si rige ya.
+   *
+   * @param now instante del pedido
+   * @param effective instante desde el que rige
+   * @param immediate si rige ya
+   */
   private record Timing(Instant now, Instant effective, boolean immediate) { }
 
   private PolicyView apply(UUID organizationId, FunctionAvailabilityPolicy current, FunctionAvailabilityPolicy target,
@@ -251,19 +242,19 @@ public class FunctionPolicyAdminService {
     if (immediate) {
       if (replaced != null) {
         saved = policies.clearPending(organizationId, current.function(), actor, saved.version());
-        history.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), replaced.mode(),
+        historyLog.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), replaced.mode(),
             replaced.effectiveAt(), actor, supersededReason(change.reason())));
       }
-      history.append(entry(saved, PolicyHistoryAction.CHANGED, current.mode(), mode, now, actor, change.reason()));
+      historyLog.append(entry(saved, PolicyHistoryAction.CHANGED, current.mode(), mode, now, actor, change.reason()));
       return new PolicyView(saved, false);
     }
     if (replaced != null) {
-      history.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), replaced.mode(),
+      historyLog.append(entry(current, PolicyHistoryAction.CANCELLED, current.mode(), replaced.mode(),
           replaced.effectiveAt(), actor, supersededReason(change.reason())));
     }
     FunctionAvailabilityPolicy scheduled = policies.schedulePending(organizationId, current.function(),
         new PendingModeChange(mode, effective, actor, now), saved.version());
-    history.append(entry(scheduled, PolicyHistoryAction.SCHEDULED, current.mode(), mode, effective, actor,
+    historyLog.append(entry(scheduled, PolicyHistoryAction.SCHEDULED, current.mode(), mode, effective, actor,
         change.reason()));
     return new PolicyView(scheduled, false);
   }
@@ -278,38 +269,43 @@ public class FunctionPolicyAdminService {
           change.fallbackToOrganization(), change.fallbackCapUsd(), change.fallbackCapPeriod(), hold, null,
           current.version(), actor, null);
     } catch (IllegalArgumentException invalid) {
-      throw invalid(invalid.getMessage(), Map.of());
+      throw invalid(invalid.getMessage(), Map.of(), invalid);
     }
   }
 
   private static void validate(ModelFunction function, Change change) {
     if (function == ModelFunction.AGENT && change.mode() != null) {
-      throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of("field", "mode"));
+      throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of(FIELD, "mode"));
     }
     if (function != ModelFunction.AGENT && change.mode() == null) {
-      throw invalid("El modo es obligatorio", Map.of("field", "mode"));
+      throw invalid("El modo es obligatorio", Map.of(FIELD, "mode"));
     }
     if (change.reason() == null || change.reason().isBlank()) {
-      throw invalid("El motivo es obligatorio", Map.of("field", "reason"));
+      throw invalid("El motivo es obligatorio", Map.of(FIELD, "reason"));
     }
     requireReasonLength(change.reason());
     if (change.aiHoldHours() != null && (change.aiHoldHours() <= 0 || change.aiHoldHours() > MAX_AI_HOLD_HOURS)) {
-      throw invalid("Las horas de retención van de 1 a " + MAX_AI_HOLD_HOURS, Map.of("field", "ai_hold_hours"));
+      throw invalid("Las horas de retención van de 1 a " + MAX_AI_HOLD_HOURS, Map.of(FIELD, "ai_hold_hours"));
     }
     BigDecimal cap = change.fallbackCapUsd();
     if (cap != null && (cap.compareTo(MAX_CAP_USD) > 0 || cap.stripTrailingZeros().scale() > CAP_SCALE)) {
-      throw invalid("El tope de respaldo excede lo que se puede guardar", Map.of("field", "fallback_cap_usd"));
+      throw invalid("El tope de respaldo excede lo que se puede guardar", Map.of(FIELD, "fallback_cap_usd"));
     }
   }
 
   private static void requireReasonLength(String reason) {
     if (reason.strip().length() > FunctionPolicyHistoryEntry.MAX_REASON_LENGTH) {
       throw invalid("El motivo admite hasta " + FunctionPolicyHistoryEntry.MAX_REASON_LENGTH + " caracteres",
-          Map.of("field", "reason"));
+          Map.of(FIELD, "reason"));
     }
   }
 
-  /** Decisión 4: apagar o limitar el moderador deja tutor y agente bloqueados. */
+  /**
+   * Decisión 4: apagar o limitar el moderador deja tutor y agente bloqueados.
+   *
+   * @param function función a cambiar
+   * @param change cambio pedido
+   */
   private static void requireAcknowledged(ModelFunction function, Change change) {
     boolean leavesDependentsBlocked = function == ModelFunction.MODERATOR
         && change.mode() != null && !change.mode().takesEffectImmediately();
@@ -353,18 +349,28 @@ public class FunctionPolicyAdminService {
   private static void requireManaged(ModelFunction function) {
     if (!managed(function)) {
       throw invalid("La moderación social es de toda la plataforma y no tiene política",
-          Map.of("function", function.name()));
+          Map.of(FUNCTION, function.name()));
     }
   }
 
   private static CodedException invalid(
       String detail, Map<String, Object> params) {
-    return new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_INVALID, detail, params);
+    return invalid(detail, params, null);
+  }
+
+  private static CodedException invalid(
+      String detail, Map<String, Object> params, Throwable cause) {
+    return new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_INVALID, detail, params, List.of(), cause);
   }
 
   private static CodedException staleVersion(
       ModelFunction function, int version) {
+    return staleVersion(function, version, null);
+  }
+
+  private static CodedException staleVersion(
+      ModelFunction function, int version, Throwable cause) {
     return new CodedException(CatalogCodes.CONFLICT, "La política cambió: recargá y volvé a intentar",
-        Map.of("function", function.name(), "version", version));
+        Map.of(FUNCTION, function.name(), "version", version), List.of(), cause);
   }
 }

@@ -135,7 +135,7 @@ public final class ApiExceptionHandler {
 
   /** Nombre de la propiedad RFC 9457 con el código corto histórico. */
   private static final String PROP_ERROR = "error";
-  /** Espera por defecto del 503 de la key del docente si la falla no trae una (propuesto). */
+  /** Espera por defecto del 503 de la key del docente (propuesto). */
   private static final long TEACHER_KEY_RETRY_AFTER_SECONDS = 60L;
   /** Nombre de la propiedad RFC 7807 con la lista de violaciones. */
   private static final String PROP_VIOLATIONS = "violations";
@@ -1091,6 +1091,7 @@ public final class ApiExceptionHandler {
    * Un código desconocido nunca expone su mensaje y responde 500.
    * @param exception falla codificada.
    * @param request petición HTTP en curso, usada para propagar el request id.
+   * @param response respuesta HTTP en curso.
    * @return problema RFC 9457 con el código, params y errors de la falla. */
   @ExceptionHandler(CodedException.class)
   ProblemDetail codedException(

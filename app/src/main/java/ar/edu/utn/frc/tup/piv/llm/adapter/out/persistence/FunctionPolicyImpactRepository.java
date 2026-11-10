@@ -62,7 +62,12 @@ public class FunctionPolicyImpactRepository implements FunctionPolicyImpactPort 
     return total == null ? 0 : total;
   }
 
-  /** La función puede tener key personal si algún uso la invoca con ella. */
+  /**
+   * La función puede tener key personal si algún uso la invoca con ella.
+   *
+   * @param function función a consultar
+   * @return el uso de key personal de la función, si existe
+   */
   private static Optional<PersonalKeyUse> use(ModelFunction function) {
     for (PersonalKeyUse candidate : PersonalKeyUse.values()) {
       if (candidate.function() == function) {
