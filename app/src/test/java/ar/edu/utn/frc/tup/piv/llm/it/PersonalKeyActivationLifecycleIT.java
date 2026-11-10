@@ -162,6 +162,23 @@ class PersonalKeyActivationLifecycleIT extends AbstractIntegrationIT {
     call(administrator, "ADMIN", post(admin).content("{\"reason\":\"otra vez\"}"), 422);
   }
 
+  @Test
+  void anAdminOfAnotherOrganizationCannotDeactivateTheKeyOfThisCourse() throws Exception {
+    var course = course();
+    ownCourse(course);
+    var owner = teacher(course);
+    call(owner.id(), "PROFESSOR", put(keys(course) + "/tutor").content(body(owner.tutorModel(), "v2")), 200);
+    int events = events(course).size();
+
+    var response = mvc.perform(asHumanAdminOf(UUID.randomUUID(),
+        post("/api/llm/admin/courses/" + course + "/personal-keys/tutor/deactivate")
+            .content("{\"reason\":\"intento cruzado\"}"))).andReturn().getResponse();
+
+    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(404);
+    assertThat(enabledOwners(course)).containsExactly(owner.id());
+    assertThat(events(course)).hasSize(events);
+  }
+
   private UUID course() {
     UUID course = UUID.randomUUID();
     CURSOS_DEL_DOCENTE.add(course);
