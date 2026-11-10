@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProblemDetailsFactory;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
@@ -76,7 +77,12 @@ public class SecurityConfig {
         .addFilterAfter(courseGate, OrganizationReceivingFilter.class)
         .authorizeHttpRequests(
             a ->
-                a.requestMatchers(publicPath, publicPath + "/**")
+                // The ASYNC dispatch only completes a response (SSE, DeferredResult) whose
+                // REQUEST dispatch was already authorized; the identity filters do not run
+                // again on it, so authorizing it would deny a response being finished.
+                a.dispatcherTypeMatchers(DispatcherType.ASYNC)
+                    .permitAll()
+                    .requestMatchers(publicPath, publicPath + "/**")
                     .permitAll()
                     .requestMatchers("/actuator/health/**", "/actuator/info/**")
                     .permitAll()
