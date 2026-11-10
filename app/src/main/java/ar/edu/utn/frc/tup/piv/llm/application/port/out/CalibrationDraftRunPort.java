@@ -23,6 +23,10 @@ public interface CalibrationDraftRunPort {
   /** @return every non-archived candidate model, in slot order */
   List<Candidate> candidates();
 
+  /** @param deploymentId deployment to read, candidate or not
+   * @return the model with its provider data, if it exists */
+  Optional<Candidate> deployment(UUID deploymentId);
+
   /** @param goldenSetVersionId selected Golden Set
    * @return number of published cases */
   int countCases(UUID goldenSetVersionId);
