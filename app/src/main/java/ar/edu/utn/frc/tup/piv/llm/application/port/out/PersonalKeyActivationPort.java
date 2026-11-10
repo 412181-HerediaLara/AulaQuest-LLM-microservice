@@ -26,7 +26,8 @@ public interface PersonalKeyActivationPort {
    *     ni el dueño */
   List<Activation> findAll(UUID course);
 
-  /** Activa el modelo de una key propia. Un uso por curso reemplaza el del curso.
+  /** Activa el modelo de una key propia. Un uso por curso reemplaza el del curso:
+   * la anterior se desactiva (evento REPLACED) y la nueva es otra fila.
    * @param owner docente dueño de la key
    * @param course curso
    * @param use función de la key personal
@@ -35,18 +36,18 @@ public interface PersonalKeyActivationPort {
 
   /** @param course curso
    * @param use función de la key personal
-   * @param owner docente; para un uso por curso no se tiene en cuenta
-   * @return si había una activación */
+   * @param owner docente que la desactiva (en un uso por curso, solo el actor)
+   * @return si había una habilitada (baja lógica: la fila se conserva) */
   boolean delete(UUID course, PersonalKeyUse use, UUID owner);
 
-  /** Al quitar una key: sus activaciones dejan de existir.
+  /** Al quitar una key: sus activaciones se desactivan (AUTO_DEACTIVATED).
    * @param credentialId key personal
-   * @return cuántas había */
+   * @return cuántas había habilitadas */
   int deleteByCredential(UUID credentialId);
 
-  /** Al quitar un modelo de una key: sus activaciones dejan de existir.
+  /** Al quitar un modelo de una key: se desactivan sus activaciones.
    * @param deploymentId modelo
-   * @return cuántas había */
+   * @return cuántas había habilitadas */
   int deleteByDeployment(UUID deploymentId);
 
   /** @param course curso

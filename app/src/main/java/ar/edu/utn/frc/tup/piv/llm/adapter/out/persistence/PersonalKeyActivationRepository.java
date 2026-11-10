@@ -20,7 +20,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Adaptador JDBC de las activaciones de la key personal por curso (V175). */
+/** Adaptador JDBC de las activaciones de la key personal por curso (V175, V229). */
 @Repository
 public class PersonalKeyActivationRepository implements PersonalKeyActivationPort {
   /** Activación con su modelo y su key. */
@@ -32,6 +32,23 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
           + " join llm.model_deployments d on d.id=a.model_deployment_id"
           + " join llm.provider_credentials c on c.id=d.credential_id"
           + " where a.enabled and a.course_cohort_id=?";
+
+  /** Evento o motivo de la baja lógica. */
+  private static final String EVENT_ACTIVATED = "ACTIVATED";
+  /** Evento o motivo de la baja lógica. */
+  private static final String EVENT_REPLACED = "REPLACED";
+  /** Evento o motivo de la baja lógica. */
+  private static final String EVENT_DEACTIVATED = "DEACTIVATED";
+  /** Evento o motivo de la baja lógica. */
+  private static final String EVENT_AUTO_DEACTIVATED = "AUTO_DEACTIVATED";
+  /** Evento o motivo de la baja lógica. */
+  private static final String REASON_REPLACED = "REPLACED_BY_NEW_ACTIVATION";
+  /** Evento o motivo de la baja lógica. */
+  private static final String REASON_DEACTIVATED = "DEACTIVATED_BY_USER";
+  /** Evento o motivo de la baja lógica. */
+  private static final String REASON_KEY_REMOVED = "KEY_REMOVED";
+  /** Evento o motivo de la baja lógica. */
+  private static final String REASON_MODEL_REMOVED = "MODEL_REMOVED";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -60,47 +77,92 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
 
   // Un uso por curso (el tutor, el agente...) es uno solo: el lock serializa
   // dos docentes que lo activan a la vez y la última activación reemplaza a
-  // la anterior.
+  // la anterior, que queda desactivada (baja lógica) con su evento REPLACED.
   /** {@inheritDoc} */
   @Transactional
   @Override
   public void put(UUID owner, UUID course, PersonalKeyUse use, UUID deploymentId) {
-    if (use.sharedByCourse()) {
-      jdbc.query("select pg_advisory_xact_lock(hashtextextended(?,0))", rs -> { },
-          "personal-key:" + use.wire() + ":" + course);
-      jdbc.update("delete from llm.personal_key_course_activation where course_cohort_id=? and function=?",
-          course, use.wire());
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?,0))", rs -> { },
+        "personal-key:" + use.wire() + ":" + course + (use.sharedByCourse() ? "" : ":" + owner));
+    var current = jdbc.query("select owner_user_id,model_deployment_id from llm.personal_key_course_activation"
+        + " where enabled and course_cohort_id=? and function=?" + (use.sharedByCourse() ? "" : " and owner_user_id=?"),
+        (rs, row) -> new Held(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)),
+        use.sharedByCourse() ? new Object[] {course, use.wire()} : new Object[] {course, use.wire(), owner});
+    if (current.stream().anyMatch(held -> held.owner().equals(owner) && held.deployment().equals(deploymentId))) {
+      jdbc.update("update llm.personal_key_course_activation set updated_at=now() where enabled"
+          + " and course_cohort_id=? and function=? and owner_user_id=?", course, use.wire(), owner);
+      return;
     }
-    jdbc.update(
-        "insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,model_deployment_id)"
-            + " values(?,?,?,?) on conflict (owner_user_id,course_cohort_id,function)"
-            + " do update set model_deployment_id=excluded.model_deployment_id,enabled=true,updated_at=now()",
-        owner, course, use.wire(), deploymentId);
+    if (!current.isEmpty()) {
+      deactivate("a.course_cohort_id=? and a.function=?" + (use.sharedByCourse() ? "" : " and a.owner_user_id=?"),
+          use.sharedByCourse() ? new Object[] {course, use.wire()} : new Object[] {course, use.wire(), owner},
+          owner, REASON_REPLACED, EVENT_REPLACED);
+    }
+    jdbc.query("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
+        + "model_deployment_id) values(?,?,?,?) returning organization_id", rs -> {
+          recordEvent(new Event(EVENT_ACTIVATED, rs.getObject(1, UUID.class), course, use.wire(), owner,
+              deploymentId, owner, null));
+        }, owner, course, use.wire(), deploymentId);
   }
 
   /** {@inheritDoc} */
+  @Transactional
   @Override
   public boolean delete(UUID course, PersonalKeyUse use, UUID owner) {
-    if (use.sharedByCourse()) {
-      return jdbc.update("delete from llm.personal_key_course_activation where course_cohort_id=? and function=?",
-          course, use.wire()) > 0;
-    }
-    return jdbc.update("delete from llm.personal_key_course_activation"
-        + " where course_cohort_id=? and function=? and owner_user_id=?", course, use.wire(), owner) > 0;
+    String where = "a.course_cohort_id=? and a.function=?" + (use.sharedByCourse() ? "" : " and a.owner_user_id=?");
+    Object[] args = use.sharedByCourse() ? new Object[] {course, use.wire()}
+        : new Object[] {course, use.wire(), owner};
+    return deactivate(where, args, owner, REASON_DEACTIVATED, EVENT_DEACTIVATED) > 0;
   }
 
   /** {@inheritDoc} */
+  @Transactional
   @Override
   public int deleteByCredential(UUID credentialId) {
-    return jdbc.update("delete from llm.personal_key_course_activation a using llm.model_deployments d"
-        + " where d.id=a.model_deployment_id and d.credential_id=?", credentialId);
+    return deactivate("a.model_deployment_id in (select d.id from llm.model_deployments d where d.credential_id=?)",
+        new Object[] {credentialId}, null, REASON_KEY_REMOVED, EVENT_AUTO_DEACTIVATED);
   }
 
   /** {@inheritDoc} */
+  @Transactional
   @Override
   public int deleteByDeployment(UUID deploymentId) {
-    return jdbc.update("delete from llm.personal_key_course_activation where model_deployment_id=?", deploymentId);
+    return deactivate("a.model_deployment_id=?", new Object[] {deploymentId}, null, REASON_MODEL_REMOVED,
+        EVENT_AUTO_DEACTIVATED);
   }
+
+  // Baja lógica: la fila queda con quién, cuándo y por qué, y se escribe su evento.
+  // Sin actor (la causa es quitar la key o el modelo) la da de baja su dueño.
+  private int deactivate(String where, Object[] args, UUID actor, String reason, String eventType) {
+    var params = new ArrayList<>();
+    params.add(actor);
+    params.add(reason);
+    params.addAll(List.of(args));
+    var closed = jdbc.query("update llm.personal_key_course_activation a set enabled=false,updated_at=now(),"
+        + "deactivated_at=now(),deactivated_by=coalesce(?,a.owner_user_id),deactivation_reason=?"
+        + " where a.enabled and " + where
+        + " returning a.organization_id,a.course_cohort_id,a.function,a.owner_user_id,a.model_deployment_id",
+        (rs, row) -> new Closed(rs.getObject("organization_id", UUID.class),
+            rs.getObject("course_cohort_id", UUID.class), rs.getString("function"),
+            rs.getObject("owner_user_id", UUID.class), rs.getObject("model_deployment_id", UUID.class)),
+        params.toArray());
+    closed.forEach(c -> recordEvent(new Event(eventType, c.organization(), c.course(), c.function(), c.owner(),
+        c.deployment(), actor == null ? c.owner() : actor, reason)));
+    return closed.size();
+  }
+
+  private void recordEvent(Event e) {
+    jdbc.update("insert into llm.personal_key_activation_events(event_type,organization_id,course_cohort_id,"
+        + "function,owner_user_id,model_deployment_id,actor_user_id,reason) values(?,?,?,?,?,?,?,?)",
+        e.type(), e.organization(), e.course(), e.function(), e.owner(), e.deployment(), e.actor(), e.reason());
+  }
+
+  private record Event(String type, UUID organization, UUID course, String function, UUID owner, UUID deployment,
+      UUID actor, String reason) { }
+
+  private record Held(UUID owner, UUID deployment) { }
+
+  private record Closed(UUID organization, UUID course, String function, UUID owner, UUID deployment) { }
 
   /** {@inheritDoc} */
   @Override
