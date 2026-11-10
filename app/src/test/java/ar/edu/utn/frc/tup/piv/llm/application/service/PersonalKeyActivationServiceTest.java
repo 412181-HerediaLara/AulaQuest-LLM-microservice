@@ -44,7 +44,7 @@ class PersonalKeyActivationServiceTest {
   private final CourseModelAssignmentPort models = mock(CourseModelAssignmentPort.class);
   private final ProviderAvailabilityPort providers = mock(ProviderAvailabilityPort.class);
   private final PersonalKeyActivationService service =
-      new PersonalKeyActivationService(activations, models, providers, Clock.fixed(NOW, ZoneOffset.UTC));
+      new PersonalKeyActivationService(activations, models, providers, sameOrganization(), Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
   void installedProvider() {
@@ -266,5 +266,12 @@ class PersonalKeyActivationServiceTest {
   private static Activation activation(PersonalKeyUse use) {
     return new Activation(TEACHER, COURSE, use, new Model(new ModelDeploymentSummary(DEPLOYMENT, "fake", "m", "1",
         "ENABLED"), false, CREDENTIAL, "Mi Groq", "ACTIVE", TEACHER), NOW);
+  }
+
+  private static PersonalKeyOrganization sameOrganization() {
+    var organization = mock(PersonalKeyOrganization.class);
+    when(organization.credentialInCourseOrganization(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+        .thenReturn(true);
+    return organization;
   }
 }

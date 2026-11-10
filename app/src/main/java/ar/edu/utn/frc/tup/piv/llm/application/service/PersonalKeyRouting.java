@@ -26,14 +26,18 @@ public class PersonalKeyRouting {
 
   /** Activaciones por curso. */
   private final PersonalKeyActivationPort activations;
+  /** Una key personal solo sale en cursos de su organización. */
+  private final PersonalKeyOrganization organizations;
   /** Suspensión de la key por saldo agotado o fallas seguidas, o {@code null}. */
   private CredentialEconomicAvailability availability;
   /** Mismo modelo que el evaluador activo del curso, o {@code null}. */
   private EvaluatorModelEquivalence equivalence;
 
-  /** @param activationsParam activaciones por curso */
-  public PersonalKeyRouting(PersonalKeyActivationPort activationsParam) {
+  /** @param activationsParam activaciones por curso
+   * @param organizationsParam organización de las keys y de los cursos */
+  public PersonalKeyRouting(PersonalKeyActivationPort activationsParam, PersonalKeyOrganization organizationsParam) {
     this.activations = activationsParam;
+    this.organizations = organizationsParam;
   }
 
   /** @param equivalenceParam regla de "mismo modelo" de los evaluadores */
@@ -89,17 +93,19 @@ public class PersonalKeyRouting {
    * @param function función con la que se llama
    * @param credentialId key con la que se llama
    * @param owner dueño de la key
-   * @return si esa llamada puede usar esa key */
+   * @return si esa llamada puede usar esa key; nunca una de otra organización
+   *     que la del curso */
   public boolean admits(AiCallAttribution attribution, ModelFunction function, UUID credentialId, UUID owner) {
     var use = PersonalKeyUse.of(attribution.domain(), function);
     UUID course = attribution.courseCohortId();
     if (use.isEmpty() || course == null || credentialId == null || owner == null) {
       return false;
     }
-    return activations.find(course, use.get(), attribution.userId())
-        .filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId()))
-        .filter(a -> sameModelWhenEvaluator(use.get(), course, a))
-        .isPresent();
+    return organizations.credentialInCourseOrganization(credentialId, course)
+        && activations.find(course, use.get(), attribution.userId())
+            .filter(a -> owner.equals(a.owner()) && credentialId.equals(a.model().credentialId()))
+            .filter(a -> sameModelWhenEvaluator(use.get(), course, a))
+            .isPresent();
   }
 
   // El evaluador usa la key solo si sigue siendo el modelo calibrado del curso

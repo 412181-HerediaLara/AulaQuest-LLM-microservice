@@ -44,6 +44,8 @@ public class PersonalKeyActivationService {
   private final CourseModelAssignmentPort models;
   /** Protocolos instalados. */
   private final ProviderAvailabilityPort providers;
+  /** Una key personal solo se activa en cursos de su organización. */
+  private final PersonalKeyOrganization organizations;
   /** Reloj de la ventana de fallas. */
   private final Clock clock;
   /** Suspensión de las keys por saldo agotado o fallas seguidas, o {@code null}. */
@@ -54,12 +56,15 @@ public class PersonalKeyActivationService {
   /** @param activationsParam activaciones por curso
    * @param modelsParam modelos con su key
    * @param providersParam protocolos instalados
+   * @param organizationsParam organización de las keys y de los cursos
    * @param clockParam reloj */
   public PersonalKeyActivationService(PersonalKeyActivationPort activationsParam,
-      CourseModelAssignmentPort modelsParam, ProviderAvailabilityPort providersParam, Clock clockParam) {
+      CourseModelAssignmentPort modelsParam, ProviderAvailabilityPort providersParam,
+      PersonalKeyOrganization organizationsParam, Clock clockParam) {
     this.activations = activationsParam;
     this.models = modelsParam;
     this.providers = providersParam;
+    this.organizations = organizationsParam;
     this.clock = clockParam;
   }
 
@@ -104,7 +109,7 @@ public class PersonalKeyActivationService {
    * @param deploymentId modelo de una de las keys personales del docente
    * @param actor docente
    * @return la activación como queda; 422 si el modelo no es de chat de una
-   *     key propia habilitada */
+   *     key propia habilitada, o si la key es de otra organización que el curso */
   public Entry activate(UUID course, PersonalKeyUse use, UUID deploymentId, UUID actor) {
     var candidate = models.candidates(List.of(deploymentId)).stream().findFirst()
         .orElseThrow(() -> new CodedException(CatalogCodes.LLM_DEPLOYMENT_NOT_FOUND, "El modelo no existe",
@@ -112,6 +117,10 @@ public class PersonalKeyActivationService {
     if (!actor.equals(candidate.ownerUserId())) {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
           "Elegí un modelo de una de tus keys personales", Map.of(DEPLOYMENT_ID, deploymentId));
+    }
+    if (!organizations.credentialInCourseOrganization(candidate.credentialId(), course)) {
+      throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_FOREIGN_SCOPE,
+          "Tu key no pertenece a la organización de este curso", Map.of(DEPLOYMENT_ID, deploymentId));
     }
     if (!candidate.usable() || !providers.isInstalled(candidate.providerKey())) {
       throw new CodedException(CatalogCodes.LLM_DEPLOYMENT_DISABLED, "El modelo no está habilitado",
