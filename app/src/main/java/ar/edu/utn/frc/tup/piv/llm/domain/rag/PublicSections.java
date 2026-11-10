@@ -150,6 +150,64 @@ public final class PublicSections {
     return false;
   }
 
+  /** Secciones con la ventana de fechas vencida, propia o de un padre. Una
+   * ventana futura, grupo, prerrequisito u operador desconocido no cuentan.
+   * @param sections secciones activas o no de la cohorte
+   * @param restrictions restricción propia de cada sección que tenga una
+   * @param now instante de la evaluación
+   * @return ids de las secciones con la ventana de fechas vencida */
+  public static Set<UUID> expired(
+      List<Section> sections, Map<UUID, Restriction> restrictions, Instant now) {
+    Map<UUID, Section> byId = new HashMap<>();
+    for (Section section : sections) {
+      byId.put(section.id(), section);
+    }
+    Set<UUID> expired = new HashSet<>();
+    Set<UUID> seen = new HashSet<>();
+    for (Section section : sections) {
+      seen.clear();
+      if (branchEnded(section, byId, restrictions, seen, now)) {
+        expired.add(section.id());
+      }
+    }
+    return Set.copyOf(expired);
+  }
+
+  private static boolean branchEnded(Section start, Map<UUID, Section> byId,
+      Map<UUID, Restriction> restrictions, Set<UUID> seen, Instant now) {
+    Section current = start;
+    while (current != null && seen.add(current.id())) {
+      if (dateEnded(restrictions.get(current.id()), now)) {
+        return true;
+      }
+      if (current.parentId() == null) {
+        return false;
+      }
+      current = byId.get(current.parentId());
+    }
+    return false;
+  }
+
+  /** @param restriction restricción de una sección, o {@code null}
+   * @param now instante de la evaluación
+   * @return si por fechas ya no puede cumplirse: con ALL basta una fecha
+   *     vencida; con ANY tienen que ser todas fechas y todas vencidas */
+  private static boolean dateEnded(Restriction restriction, Instant now) {
+    if (restriction == null || restriction.conditions().isEmpty()) {
+      return false;
+    }
+    if (ALL.equalsIgnoreCase(restriction.operator())) {
+      return restriction.conditions().stream().anyMatch(condition -> endedDate(condition, now));
+    }
+    return ANY.equalsIgnoreCase(restriction.operator())
+        && restriction.conditions().stream().allMatch(condition -> endedDate(condition, now));
+  }
+
+  private static boolean endedDate(Condition condition, Instant now) {
+    return DATE.equalsIgnoreCase(condition.type())
+        && condition.until() != null && !now.isBefore(condition.until());
+  }
+
   /** @param restriction restricción de una sección, o {@code null}
    * @param now instante de la evaluación
    * @return si cualquier alumno la cumple ahora */

@@ -6,6 +6,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillContentRejected;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -19,6 +22,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestControllerAdvice(assignableTypes = VersionedSkillsController.class)
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public final class SkillProblemHandler {
+  /** Params del rechazo de Cursos que se exponen en la 403 de skills. */
+  private static final List<String> EXPOSED_FORBIDDEN_PARAMS = List.of("reason", "courseId");
+
   /** Creates the RFC 7807 handler. */
   @Autowired
   public SkillProblemHandler() {
@@ -91,7 +97,11 @@ public final class SkillProblemHandler {
   @ExceptionHandler(SkillManagementService.SkillForbiddenException.class)
   ProblemDetail forbidden(SkillManagementService.SkillForbiddenException exception,
       HttpServletRequest request) {
-    return problem(HttpStatus.FORBIDDEN, "SKILL_FORBIDDEN", null, request);
+    ProblemDetail detail = problem(HttpStatus.FORBIDDEN, "SKILL_FORBIDDEN", null, request);
+    if (exception.getCause() instanceof CodedException cause) {
+      withParams(detail, cause);
+    }
+    return detail;
   }
 
   /** Courses/Gateway timeout or downstream server failure.
@@ -126,7 +136,28 @@ public final class SkillProblemHandler {
     HttpStatus status = LlmErrorCode.statusOf(exception);
     String code = status.is5xxServerError() ? "SKILL_DEPENDENCY_FAILURE"
         : status == HttpStatus.FORBIDDEN ? "SKILL_FORBIDDEN" : "SKILL_REQUEST_INVALID";
-    return problem(status, code, null, request);
+    ProblemDetail detail = problem(status, code, null, request);
+    if (status == HttpStatus.FORBIDDEN) {
+      withParams(detail, exception);
+    }
+    return detail;
+  }
+
+  /** Propaga solo {@code reason} y {@code courseId} del rechazo de Cursos;
+   * cualquier otro param queda fuera hasta que se decida exponerlo.
+   * @param detail problema al que se agregan los params
+   * @param cause falla codificada de origen */
+  private static void withParams(ProblemDetail detail, CodedException cause) {
+    Map<String, Object> exposed = new LinkedHashMap<>();
+    for (String key : EXPOSED_FORBIDDEN_PARAMS) {
+      Object value = cause.params().get(key);
+      if (value != null) {
+        exposed.put(key, value);
+      }
+    }
+    if (!exposed.isEmpty()) {
+      detail.setProperty(ProblemDetailsFactory.PARAMS, exposed);
+    }
   }
 
   private ProblemDetail problem(HttpStatus status, String code, String rule,

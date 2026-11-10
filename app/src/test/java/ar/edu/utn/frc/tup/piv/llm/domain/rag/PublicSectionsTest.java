@@ -108,4 +108,50 @@ class PublicSectionsTest {
     assertThatThrownBy(() -> new PublicSections.Section(null, null, true, true))
         .isInstanceOf(NullPointerException.class);
   }
+
+  @Test
+  void onlyASectionWhoseDateWindowAlreadyEndedIsExpired() {
+    UUID ended = UUID.randomUUID();
+    UUID future = UUID.randomUUID();
+    UUID openEnded = UUID.randomUUID();
+    var restrictions = Map.of(
+        ended, restriction("ALL", date("2026-10-01T00:00:00Z", "2026-10-20T00:00:00Z")),
+        future, restriction("ALL", date("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z")),
+        openEnded, restriction("ALL", date("2026-10-01T00:00:00Z", null)));
+
+    var expired = PublicSections.expired(List.of(section(ended, null, true), section(future, null, true),
+        section(openEnded, null, true), section(ROOT, null, false)), restrictions, NOW);
+
+    assertThat(expired).containsExactly(ended);
+  }
+
+  @Test
+  void anEndedParentExpiresItsChildrenAndGroupConditionsDoNot() {
+    UUID grouped = UUID.randomUUID();
+    var restrictions = Map.of(
+        ROOT, restriction("ALL", date(null, "2026-10-20T00:00:00Z")),
+        grouped, restriction("ALL", new PublicSections.Condition("GROUP", null, null, UUID.randomUUID())));
+
+    var expired = PublicSections.expired(List.of(section(ROOT, null, true), section(CHILD, ROOT, true),
+        section(grouped, null, true)), restrictions, NOW);
+
+    assertThat(expired).containsExactlyInAnyOrder(ROOT, CHILD);
+  }
+
+  @Test
+  void withAnyEveryConditionMustBeAnEndedDateAndAnUnknownOperatorNeverExpires() {
+    UUID mixed = UUID.randomUUID();
+    UUID allEnded = UUID.randomUUID();
+    UUID unknown = UUID.randomUUID();
+    var restrictions = Map.of(
+        mixed, restriction("ANY", date(null, "2026-10-20T00:00:00Z"),
+            new PublicSections.Condition("GROUP", null, null, UUID.randomUUID())),
+        allEnded, restriction("ANY", date(null, "2026-10-20T00:00:00Z"), date(null, "2026-10-21T00:00:00Z")),
+        unknown, restriction("SOMEDAY", date(null, "2026-10-20T00:00:00Z")));
+
+    var expired = PublicSections.expired(List.of(section(mixed, null, true), section(allEnded, null, true),
+        section(unknown, null, true)), restrictions, NOW);
+
+    assertThat(expired).containsExactly(allEnded);
+  }
 }
