@@ -4,9 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import java.util.List;
 import java.util.Locale;
 
-/** Maps what the classifier decided, and the words of the message, to the intent label of the contract:
- * asks_solution, asks_how_to, asks_explanation, asks_debug, off_topic or other. */
-@SuppressWarnings("PMD.CommentSize")
+/** Maps what the classifier decided, and the words of the message, to the intent
+ * label of the contract: asks_solution, asks_how_to, asks_explanation,
+ * asks_debug, off_topic or other. */
 final class IntentLabels {
   /** asks solution. */
   static final String ASKS_SOLUTION = "asks_solution";

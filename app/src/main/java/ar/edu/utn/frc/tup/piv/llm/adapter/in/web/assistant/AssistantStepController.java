@@ -8,8 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.TutorInteractionController;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayIdentitySupport;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
-import java.io.IOException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -27,11 +26,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** {@code /assistant/steps}: machine-to-machine endpoint of the levelled assistant. Only the practical service,
- * with the {@code llm.assistant.step} scope, reaches it; the organization comes from the gateway like every
- * other route. JSON by default; with {@code Accept: text/event-stream} the same step is delivered as events
- * {@code text_delta}, {@code tool_call}, {@code usage} and {@code end}. {@code DELETE /{step_id}} cancels it. */
-@SuppressWarnings("PMD.CommentSize")
+/** {@code /assistant/steps}: endpoint of the levelled assistant for the
+ * practical service with the {@code llm.assistant.step} scope. JSON by
+ * default; with {@code Accept: text/event-stream} the same step as events.
+ * {@code DELETE /{step_id}} cancels a running step. */
 @RestController
 @RequestMapping("${app.api.private-path}/assistant/steps")
 public class AssistantStepController {
@@ -43,23 +41,17 @@ public class AssistantStepController {
   private static final String PERMISSION = "llm.conversation.write";
   /** Time the event stream may stay open, in milliseconds. */
   private static final long EMITTER_TIMEOUT_MS = 330_000L;
-  /** Characters sent in one {@code text_delta}. */
-  private static final int DELTA_CHARS = 80;
 
   /** service. */
   private final AssistantStepService service;
-  /** organizations. */
-  private final OrganizationScopeContext organizations;
   /** trusted service. */
   private final String trustedService;
 
   /** @param serviceParam step use case
-   * @param organizationsParam organization of the caller
    * @param trustedServiceParam service allowed to call this endpoint */
-  public AssistantStepController(AssistantStepService serviceParam, OrganizationScopeContext organizationsParam,
+  public AssistantStepController(AssistantStepService serviceParam,
       @Value("${llm.assistant.trusted-service:practical-challenge-service}") String trustedServiceParam) {
     this.service = serviceParam;
-    this.organizations = organizationsParam;
     this.trustedService = trustedServiceParam;
   }
 
@@ -82,8 +74,8 @@ public class AssistantStepController {
     return AssistantStepDtos.StepResponse.from(service.step(command, actor));
   }
 
-  /** Same step delivered as server-sent events. The answer is filtered as a whole before any text is sent:
-   * the leak guard needs complete code blocks, so deltas are cut from the filtered answer.
+  /** Same step as server-sent events. Validation, key and quota come first
+   * (HTTP 422, 409, 429); a later failure is an {@code error} event.
    * @param body request
    * @param idempotencyKey id of the step
    * @param acceptLanguage language of fixed notices
@@ -100,16 +92,20 @@ public class AssistantStepController {
     var command = body.toCommand(idempotencyKey, TutorInteractionController.normalizeLanguage(acceptLanguage));
     var actor = GatewayIdentitySupport.requireServiceAndScopeForLearner(trustedService, SCOPE,
         command.context().studentId());
+    var admission = service.admit(command, actor);
     var emitter = new SseEmitter(EMITTER_TIMEOUT_MS);
-    UUID organization = organizations.organizationId().orElse(null);
+    // A client that goes away stops the provider call like a cancel.
+    emitter.onTimeout(() -> service.abandon(admission));
+    emitter.onError(failure -> service.abandon(admission));
+    emitter.onCompletion(() -> service.abandon(admission));
     SecurityContext security = SecurityContextHolder.getContext();
     var contextual = AiCallScope.propagate(() -> {
-      run(command, actor, emitter);
+      run(admission, emitter);
       return null;
     });
     Thread.ofVirtual().start(() -> {
       SecurityContextHolder.setContext(security);
-      try (var ignored = organization == null ? null : organizations.bindOrganization(organization)) {
+      try {
         contextual.get();
       } finally {
         SecurityContextHolder.clearContext();
@@ -131,36 +127,34 @@ public class AssistantStepController {
     return ResponseEntity.status(service.cancel(stepId) ? HttpStatus.NO_CONTENT : HttpStatus.NOT_FOUND).build();
   }
 
-  private void run(AssistantStepService.Command command, ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity actor,
-      SseEmitter emitter) {
-    var live = new LiveEvents(emitter);
+  // The emitter is completed whatever happens, an Error included.
+  private void run(AssistantStepService.Admission admission, SseEmitter emitter) {
+    var events = new AssistantStepEvents(emitter);
+    var live = new LiveEvents(events);
     try {
-      var result = service.stream(command, actor, live);
+      var result = service.stream(admission, live);
       String id = result.stepId();
       if (!live.textSent) {
-        sendText(emitter, id, result.content());
+        events.wholeText(id, result.content());
       }
       if (!live.toolSent) {
-        for (var call : result.toolCalls()) {
-          sendToolCall(emitter, id, call);
-        }
+        result.toolCalls().forEach(call -> events.toolCall(id, call));
       }
-      var usage = result.usage();
-      send(emitter, "usage", java.util.Map.of(STEP_ID, id, "prompt_tokens", usage.promptTokens(),
-          "completion_tokens", usage.completionTokens()));
-      send(emitter, "end", java.util.Map.of(STEP_ID, id, "finish_reason", result.finishReason(),
-          "code_fragments", result.codeFragments().stream().map(AssistantStepDtos.Fragment::of).toList()));
-      emitter.complete();
+      events.finished(result);
     } catch (RuntimeException failure) {
-      send(emitter, "error", java.util.Map.of("error", failure.getClass().getSimpleName()));
+      events.failed(live.stepId, failure);
+    } catch (Error fatal) {
+      events.failed(live.stepId, fatal);
+      throw fatal;
+    } finally {
       emitter.complete();
     }
   }
 
   /** Forwards what the step releases while it runs. */
   private static final class LiveEvents implements AssistantStepService.Events {
-    /** emitter. */
-    private final SseEmitter emitter;
+    /** events. */
+    private final AssistantStepEvents events;
     /** step id. */
     private String stepId;
     /** text sent. */
@@ -168,47 +162,26 @@ public class AssistantStepController {
     /** tool sent. */
     private boolean toolSent;
 
-    LiveEvents(SseEmitter emitterParam) {
-      this.emitter = emitterParam;
+    LiveEvents(AssistantStepEvents eventsParam) {
+      this.events = eventsParam;
     }
 
     @Override
     public void started(String id) {
       this.stepId = id;
-      send(emitter, "step", java.util.Map.of(STEP_ID, id));
+      events.step(id);
     }
 
     @Override
     public void textDelta(String text) {
       textSent = true;
-      send(emitter, "text_delta", java.util.Map.of(STEP_ID, stepId, "text", text));
+      events.text(stepId, text);
     }
 
     @Override
-    public void toolCall(ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall call) {
+    public void toolCall(ToolCall call) {
       toolSent = true;
-      sendToolCall(emitter, stepId, call);
-    }
-  }
-
-  private static void sendText(SseEmitter emitter, String id, String content) {
-    for (int from = 0; from < content.length(); from += DELTA_CHARS) {
-      send(emitter, "text_delta", java.util.Map.of(STEP_ID, id,
-          "text", content.substring(from, Math.min(content.length(), from + DELTA_CHARS))));
-    }
-  }
-
-  private static void sendToolCall(SseEmitter emitter, String id,
-      ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall call) {
-    send(emitter, "tool_call", java.util.Map.of(STEP_ID, id, "tool_call", AssistantStepDtos.Call.of(call),
-        "allowed", true));
-  }
-
-  private static void send(SseEmitter emitter, String event, Object data) {
-    try {
-      emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
-    } catch (IOException | IllegalStateException ignored) {
-      // The client went away: the step still finishes and is recorded; nothing else to deliver.
+      events.toolCall(stepId, call);
     }
   }
 }

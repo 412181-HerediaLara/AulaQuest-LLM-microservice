@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.assistant;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -11,19 +11,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -31,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -42,25 +44,27 @@ class AssistantStepControllerTest {
 
   private final AssistantStepService service = mock(AssistantStepService.class);
   private final UUID student = UUID.randomUUID();
+  private AssistantStepService.Result result;
   private MockMvc mvc;
 
   @BeforeEach
   void setUp() {
-    var organizations = mock(OrganizationScopeContext.class);
-    when(organizations.organizationId()).thenReturn(Optional.of(UUID.randomUUID()));
     var fragment = new CodeFragments.Fragment("java", 1, "sha256:aa", "sha256:bb");
-    var result = new AssistantStepService.Result("step_" + "a".repeat(32), "Usá entrySet().", List.of(fragment),
+    result = new AssistantStepService.Result("step_" + "a".repeat(32), "Usá entrySet().", List.of(fragment),
         List.of(new ToolCall("call_1", "apply_patch", "{\"path\":\"a\"}")), "asks_how_to", "tool_calls",
         new AssistantStepService.Usage(812, 96, 4210L, "anthropic", "claude"));
     when(service.step(any(), any())).thenReturn(result);
-    when(service.stream(any(), any(), any())).thenAnswer(call -> {
-      AssistantStepService.Events events = call.getArgument(2);
-      events.started(result.stepId());
-      events.textDelta("Usá entrySet().");
-      events.toolCall(result.toolCalls().get(0));
-      return result;
-    });
-    var controller = new AssistantStepController(service, organizations, TRUSTED);
+    when(service.admit(any(), any())).thenReturn(new AssistantStepService.Admission(null, null, null,
+        UUID.randomUUID(), null, null, null, false, new java.util.concurrent.atomic.AtomicBoolean()));
+    when(service.stream(any(AssistantStepService.Admission.class), any(AssistantStepService.Events.class)))
+        .thenAnswer(call -> {
+          AssistantStepService.Events events = call.getArgument(1);
+          events.started(result.stepId());
+          events.textDelta("Usá entrySet().");
+          events.toolCall(result.toolCalls().get(0));
+          return result;
+        });
+    var controller = new AssistantStepController(service, TRUSTED);
     mvc = MockMvcBuilders.standaloneSetup(controller)
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
@@ -74,13 +78,22 @@ class AssistantStepControllerTest {
   }
 
   private MockHttpServletRequestBuilder call(String scopes, String body) {
+    return call(scopes, body, UUID.randomUUID());
+  }
+
+  private MockHttpServletRequestBuilder call(String scopes, String body, UUID key) {
     return post(PATH)
         .header("X-Principal-Type", "service")
         .header("X-Service-Id", TRUSTED)
         .header("X-Service-Scopes", scopes)
-        .header("Idempotency-Key", UUID.randomUUID().toString())
+        .header("Idempotency-Key", key.toString())
         .contentType(MediaType.APPLICATION_JSON)
         .content(body);
+  }
+
+  private MockHttpServletRequestBuilder cancel(String stepId, String scopes) {
+    return delete(PATH + "/" + stepId).header("X-Principal-Type", "service").header("X-Service-Id", TRUSTED)
+        .header("X-Service-Scopes", scopes);
   }
 
   private String body(String assistance) {
@@ -89,6 +102,14 @@ class AssistantStepControllerTest {
         + "\"description\":\"edit\",\"parameters\":{\"type\":\"object\"}}],\"expected_solution\":\"secret\","
         + "\"attempt_context\":{\"attempt_id\":\"" + UUID.randomUUID() + "\",\"student_id\":\"" + student
         + "\",\"course_id\":\"" + UUID.randomUUID() + "\",\"attempt_mode\":\"PRACTICE\",\"language\":\"java\"}}";
+  }
+
+  private String streamed(MockHttpServletRequestBuilder request) throws Exception {
+    MvcResult started = mvc.perform(request.accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(request().asyncStarted()).andReturn();
+    started.getAsyncResult(5000);
+    return mvc.perform(asyncDispatch(started)).andExpect(status().isOk()).andReturn()
+        .getResponse().getContentAsString();
   }
 
   @Test
@@ -133,35 +154,94 @@ class AssistantStepControllerTest {
   }
 
   @Test
-  void streamsTheStepAsEventsInOrder() throws Exception {
-    var started = mvc.perform(call(SCOPES, body("AGENT")).accept(MediaType.TEXT_EVENT_STREAM))
-        .andExpect(request().asyncStarted()).andReturn();
-    started.getAsyncResult(5000);
-    String stream = mvc.perform(asyncDispatch(started)).andExpect(status().isOk()).andReturn()
-        .getResponse().getContentAsString();
+  void anExhaustedQuotaIs429WithRetryAfter() throws Exception {
+    when(service.step(any(), any())).thenThrow(new QuotaExceededException("assistant.assisted", 3600L,
+        "Cuota diaria del asistente alcanzada (150 pasos)"));
 
-    org.assertj.core.api.Assertions.assertThat(stream)
-        .contains("event:step").contains("event:text_delta").contains("event:tool_call")
-        .contains("event:usage").contains("event:end")
-        .contains("\"finish_reason\":\"tool_calls\"").contains("\"allowed\":true")
-        .contains("\"prompt_tokens\":812");
-    org.assertj.core.api.Assertions.assertThat(stream.indexOf("event:text_delta"))
-        .isLessThan(stream.indexOf("event:tool_call"));
-    org.assertj.core.api.Assertions.assertThat(stream.indexOf("event:usage"))
-        .isLessThan(stream.indexOf("event:end"));
+    mvc.perform(call(SCOPES, body("ASSISTED")))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().string("Retry-After", "3600"))
+        .andExpect(jsonPath("$.code").value("LLM_QUOTA_EXCEEDED"))
+        .andExpect(jsonPath("$.retry_after").value(3600));
   }
 
   @Test
-  void cancelsAStepWith204AndAnUnknownOneWith404() throws Exception {
+  void aProviderOutageIs503AndARetryWithTheSameKeyIsServed() throws Exception {
+    UUID key = UUID.randomUUID();
+    when(service.step(any(), any()))
+        .thenThrow(CatalogCodes.unavailable("El asistente no está disponible en este momento", "llm-provider",
+            new IllegalStateException("down")))
+        .thenReturn(result);
+
+    mvc.perform(call(SCOPES, body("ASSISTED"), key)).andExpect(status().isServiceUnavailable())
+        .andExpect(jsonPath("$.status").value(503));
+    mvc.perform(call(SCOPES, body("ASSISTED"), key)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.step_id").value(result.stepId()));
+    verify(service, org.mockito.Mockito.times(2)).step(argThat(command -> key.equals(command.idempotencyKey())),
+        any());
+  }
+
+  @Test
+  void streamsTheStepAsEventsInOrderWithTheUsageOfTheJsonAnswer() throws Exception {
+    String stream = streamed(call(SCOPES, body("AGENT")));
+
+    assertThat(stream)
+        .contains("event:step").contains("event:text_delta").contains("event:tool_call")
+        .contains("event:usage").contains("event:end")
+        .contains("\"finish_reason\":\"tool_calls\"").contains("\"allowed\":true")
+        .contains("\"prompt_tokens\":812").contains("\"latency_ms\":4210")
+        .contains("\"provider\":\"anthropic\"").contains("\"model\":\"claude\"");
+    assertThat(stream.indexOf("event:text_delta")).isLessThan(stream.indexOf("event:tool_call"));
+    assertThat(stream.indexOf("event:usage")).isLessThan(stream.indexOf("event:end"));
+  }
+
+  @Test
+  void aStreamOverTheQuotaIsAPlainHttp429BeforeAnyEvent() throws Exception {
+    when(service.admit(any(), any())).thenThrow(new QuotaExceededException("assistant.agent", 120L,
+        "Cuota diaria del asistente alcanzada (300 pasos)"));
+
+    mvc.perform(call(SCOPES, body("AGENT")).accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().string("Retry-After", "120"));
+    verify(service, never()).stream(any(AssistantStepService.Admission.class),
+        any(AssistantStepService.Events.class));
+  }
+
+  @Test
+  void aFailureAfterTheStreamOpenedIsAnErrorEventWithProblemDetailMembers() throws Exception {
+    when(service.stream(any(AssistantStepService.Admission.class), any(AssistantStepService.Events.class)))
+        .thenAnswer(call -> {
+          AssistantStepService.Events events = call.getArgument(1);
+          events.started(result.stepId());
+          throw CatalogCodes.unavailable("El asistente no está disponible en este momento", "llm-provider",
+              new IllegalStateException("down"));
+        });
+
+    String stream = streamed(call(SCOPES, body("ASSISTED")));
+
+    assertThat(stream).contains("event:step").contains("event:error")
+        .contains("\"status\":503").contains("\"code\":").contains("\"type\":")
+        .contains("\"detail\":\"El asistente no ").contains("\"code\":\"SERVICE_UNAVAILABLE\"")
+        .contains("\"step_id\":\"" + result.stepId() + "\"").contains("\"error\":")
+        .doesNotContain("event:end");
+  }
+
+  @Test
+  void anErrorInTheStreamThreadStillClosesTheStreamWithAnErrorEvent() throws Exception {
+    when(service.stream(any(AssistantStepService.Admission.class), any(AssistantStepService.Events.class)))
+        .thenThrow(new LinkageError("broken class"));
+
+    String stream = streamed(call(SCOPES, body("ASSISTED")));
+
+    assertThat(stream).contains("event:error").contains("\"status\":500");
+  }
+
+  @Test
+  void cancelsAStepWith204AndAnUnknownOrForeignOneWith404() throws Exception {
     when(service.cancel("step_known")).thenReturn(true);
-    mvc.perform(delete(PATH + "/step_known").header("X-Principal-Type", "service").header("X-Service-Id", TRUSTED)
-            .header("X-Service-Scopes", SCOPES))
-        .andExpect(status().isNoContent()).andExpect(content().string(""));
-    mvc.perform(delete(PATH + "/step_other").header("X-Principal-Type", "service").header("X-Service-Id", TRUSTED)
-            .header("X-Service-Scopes", SCOPES))
-        .andExpect(status().isNotFound());
-    mvc.perform(delete(PATH + "/step_known").header("X-Principal-Type", "service").header("X-Service-Id", TRUSTED)
-            .header("X-Service-Scopes", "MS,llm.tutor.interact"))
-        .andExpect(status().isUnauthorized());
+    mvc.perform(cancel("step_known", SCOPES)).andExpect(status().isNoContent()).andExpect(content().string(""));
+    // A step of another organization is reported like an unknown one.
+    mvc.perform(cancel("step_other", SCOPES)).andExpect(status().isNotFound());
+    mvc.perform(cancel("step_known", "MS,llm.tutor.interact")).andExpect(status().isUnauthorized());
   }
 }

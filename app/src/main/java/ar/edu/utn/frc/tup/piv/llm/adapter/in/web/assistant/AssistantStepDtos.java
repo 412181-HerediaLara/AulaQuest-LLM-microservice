@@ -16,9 +16,7 @@ import java.util.Map;
 import java.util.UUID;
 
 /** Wire shapes of {@code /assistant/steps}. Every key is snake_case. */
-@SuppressWarnings({"PMD.CommentSize", "PMD.MissingStaticMethodInNonInstantiatableClass"})
-final class AssistantStepDtos {
-  private AssistantStepDtos() { }
+interface AssistantStepDtos {
 
   /** Request body.
    * @param assistance SOCRATIC_TUTOR, ASSISTED or AGENT
@@ -131,14 +129,8 @@ final class AssistantStepDtos {
       @JsonProperty("attempt_mode") String attemptMode,
       @JsonProperty("language") String language) { }
 
-  /** Response body.
-   * @param stepId step id
-   * @param content text for the student
-   * @param codeFragments fingerprints of the code blocks
-   * @param toolCalls tools to run
-   * @param intentLabel label of the request
-   * @param finishReason why the step ended
-   * @param usage tokens, time and model */
+  // Response body: step id, text for the student, fingerprints of the code
+  // blocks, tools to run, label of the request, why the step ended, usage.
   record StepResponse(
       @JsonProperty("step_id") String stepId,
       @JsonProperty("content") String content,

@@ -12,6 +12,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
@@ -262,5 +263,120 @@ class AssistantStepServiceTest {
     assertThat(AssistantStepService.parseStepId("step_zzzz")).isNull();
     assertThat(AssistantStepService.parseStepId(null)).isNull();
     assertThat(service.cancel("nope")).isFalse();
+  }
+
+  private AssistantStepService.Command toolStep(String toolResult) {
+    var call = new ToolCall("c1", "read_file", "{\"path\":\"Main.java\"}");
+    return new AssistantStepService.Command(UUID.randomUUID(), Assistance.AGENT,
+        List.of(ChatMessage.user("Fix it"), ChatMessage.assistantToolUse("", List.of(call)),
+            ChatMessage.toolResult("c1", toolResult, false)),
+        List.of(new ToolDefinition("read_file", "read", null)), null,
+        new AssistantStepService.AttemptContext(UUID.randomUUID(), student, null, "PRACTICE", "java"), "es");
+  }
+
+  @Test
+  void toolResultsCountForTheSizeTheFingerprintAndTheRegisteredBytes() {
+    modelSays(answer("ok"));
+    var small = toolStep("class Main {}");
+    var other = toolStep("class Main { int x; }");
+
+    assertThat(AssistantRequests.fingerprint(small)).isNotEqualTo(AssistantRequests.fingerprint(other));
+    assertThat(AssistantRequests.chars(other)).isGreaterThan(AssistantRequests.chars(small));
+    assertThat(AssistantRequests.bytes(toolStep("ñandú"))).isEqualTo(AssistantRequests.chars(toolStep("ñandú")) + 2);
+
+    var huge = toolStep("x".repeat(100_001));
+    assertThatThrownBy(() -> service.step(huge, actor)).isInstanceOf(CodedException.class);
+
+    service.step(small, actor);
+    ArgumentCaptor<AssistantRegistryPort.StepStart> start = ArgumentCaptor.forClass(AssistantRegistryPort.StepStart.class);
+    verify(registry).startStep(any(), eq(false), start.capture());
+    assertThat(start.getValue().requestBytes()).isEqualTo(AssistantRequests.bytes(small));
+    assertThat(start.getValue().requestHash()).isEqualTo(AssistantRequests.fingerprint(small));
+  }
+
+  @Test
+  void aToolResultStepDoesNotRunTheClassifierAgain() {
+    var intent = mock(TutorIntentClassifier.class);
+    when(intent.isEnabled()).thenReturn(true);
+    modelSays(answer("ok"));
+
+    service(intent).step(toolStep("class Main {}"), actor);
+
+    verify(intent, never()).classify(anyString(), any(Duration.class));
+  }
+
+  @Test
+  void aConversationMustEndWithAUserMessageOrAToolResult() {
+    var endsWithAssistant = new AssistantStepService.Command(UUID.randomUUID(), Assistance.ASSISTED,
+        List.of(ChatMessage.user("hola"), ChatMessage.assistant("¿qué probaste?")), List.of(), null,
+        new AssistantStepService.AttemptContext(UUID.randomUUID(), student, null, "PRACTICE", "java"), "es");
+
+    assertThatThrownBy(() -> service.step(endsWithAssistant, actor)).isInstanceOf(CodedException.class);
+    verify(models, never()).invokeAssistant(any(), any(), any(), any());
+  }
+
+  @Test
+  void historyAnswersAndToolArgumentsAreCappedAndRedactedLikeTheStudentText() {
+    modelSays(answer("ok"));
+    var secretCall = new ToolCall("c1", "write_file", "{\"content\":\"token = 'ghp_abcdefghijklmnopqrstuvwx12'\"}");
+    var command = new AssistantStepService.Command(UUID.randomUUID(), Assistance.AGENT,
+        List.of(ChatMessage.user("hola"), ChatMessage.assistantToolUse("x".repeat(3000), List.of(secretCall)),
+            ChatMessage.toolResult("c1", "done", false), ChatMessage.user("¿y ahora?")),
+        List.of(new ToolDefinition("write_file", "write", null)), null,
+        new AssistantStepService.AttemptContext(UUID.randomUUID(), student, null, "PRACTICE", "java"), "es");
+
+    service.step(command, actor);
+
+    ArgumentCaptor<AssistantConversation> sent = ArgumentCaptor.forClass(AssistantConversation.class);
+    verify(models).invokeAssistant(sent.capture(), any(), any(), nullable(CallerIdentity.class));
+    var assistant = sent.getValue().messages().stream()
+        .filter(message -> message.role() == ChatMessage.Role.ASSISTANT).findFirst().orElseThrow();
+    assertThat(assistant.text()).hasSize(2000);
+    assertThat(assistant.toolCalls().get(0).argumentsJson()).doesNotContain("ghp_").contains("[redacted]");
+  }
+
+  @Test
+  void aKeyAlreadyUsedByAStepIsAConflictThatGivesTheQuotaAndTheKeyBack() {
+    org.mockito.Mockito.doThrow(new CodedException("LLM_REQUEST_IN_PROGRESS", "busy"))
+        .when(registry).startStep(any(), org.mockito.ArgumentMatchers.anyBoolean(), any());
+
+    assertThatThrownBy(() -> service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor))
+        .isInstanceOf(CodedException.class);
+    verify(registry).release(eq(student), eq(Assistance.ASSISTED), any());
+    verify(idempotency).release(eq("assistant.step"), eq(actor), any());
+    verify(models, never()).invokeAssistant(any(), any(), any(), any());
+  }
+
+  @Test
+  void aFailedStepIsRecordedAsAnErrorNotAsCancelled() {
+    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class)))
+        .thenThrow(new IllegalStateException("provider down"));
+
+    assertThatThrownBy(() -> service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor))
+        .isInstanceOf(RuntimeException.class);
+    ArgumentCaptor<AssistantRegistryPort.StepEnd> end = ArgumentCaptor.forClass(AssistantRegistryPort.StepEnd.class);
+    verify(registry).stepEnded(any(), end.capture());
+    assertThat(end.getValue().status()).isEqualTo("FAILED");
+    assertThat(end.getValue().finishReason()).isEqualTo("error");
+  }
+
+  @Test
+  void aCancelledJsonStepIsNotStoredGivesTheQuotaBackAndLeavesNoInterruptFlag() {
+    var started = new java.util.concurrent.atomic.AtomicReference<String>();
+    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      assertThat(service.cancel(started.get())).isTrue();
+      assertThat(service.cancel(started.get())).isTrue();
+      return answer("late");
+    });
+
+    var result = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor, started::set);
+
+    assertThat(result.finishReason()).isEqualTo("cancelled");
+    assertThat(result.content()).isEmpty();
+    assertThat(Thread.currentThread().isInterrupted()).isFalse();
+    verify(idempotency, never()).complete(anyString(), any(), any(), any(), any());
+    verify(idempotency).release(eq("assistant.step"), eq(actor), any());
+    verify(registry).release(eq(student), eq(Assistance.ASSISTED), any());
+    assertThat(service.cancel(started.get())).isFalse();
   }
 }
