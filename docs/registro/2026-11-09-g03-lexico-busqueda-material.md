@@ -11,6 +11,11 @@ mejorar el léxico. Sigue al [paso 5](2026-11-08-g03-lexico-peso-negacion.md).
 > **Revisado el mismo día tras la revisión del PR #456.** Se midió el efecto en la corrección, que faltaba: con el
 > material que trae la búsqueda nueva ninguna incorrecta sale correcta, y el acuerdo solo con material pasa de 0 a
 > 41 de 120 en práctica. Queda encendido. Ver [Revisión del PR #456](#revisión-del-pr-456).
+>
+> **Segunda revisión del PR #456.** El costo es alto: sin respuesta modelo, 39 de las 60 correctas de práctica salen
+> sugeridas como incorrectas. Afinar la búsqueda casi no lo baja (36 en el mejor caso) y el ajuste de fondo está en
+> las reglas del corrector, que va como paso aparte. El responsable de LLM decide dejarlo encendido porque la
+> sugerencia nunca decide la nota. Ver [Segunda revisión](#segunda-revisión-del-pr-456).
 
 ## Decisión anterior
 
@@ -156,6 +161,41 @@ Los otros puntos de la revisión:
   con `core.autocrlf=true` (13 errores en `HelpAdminManualParsingTest` y `HelpAdminManualChatTest`, también en
   `develop`). Es un commit propio (`fix(help)`) y se puede revertir aparte.
 - **Paso 7** (índice por idioma) sigue pendiente en el plan, con migración y aprobación.
+
+## Segunda revisión del PR #456
+
+El revisor señaló que, solo con material, cerca de la mitad de las correctas salen sugeridas como incorrectas, y
+pidió dejar explícito cómo llega esa sugerencia y quién aprueba dejarlo encendido.
+
+- **Los números exactos.** El acervo tiene 60 correctas en práctica y 30 en el examen. Con la búsqueda nueva, solo
+  con material, salen sugeridas como incorrectas **39 de 60 (65 %)** en práctica y **19 de 30** en el examen. Con
+  el material escrito son 21 de 60 y 22 de 30. Antes, con la búsqueda actual, las 90 quedaban "sin material".
+- **Cómo llega al docente.** En el camino sin IA la sugerencia va siempre con `needs_review: true` y el docente
+  decide la nota ([registro del 2026-10-16](2026-10-16-corrector-preguntas-abiertas-en-alcance.md), P-03). La
+  sugerencia es binaria (`correct`), con `review_reason` `NO_COVERAGE` o `PARTIAL_COVERAGE` y los términos
+  encontrados y faltantes. Ninguna nota cambia sin el docente.
+- **Se probó afinar la búsqueda**, sin cambiar el corrector (solo material; acuerdo / incorrectas como correctas
+  / correctas como incorrectas):
+
+  | Variante | Práctica | Examen |
+  |---|---|---|
+  | 3 fragmentos (vigente) | 41 / 0 / 39 | 19 / 0 / 19 |
+  | 2 fragmentos | 41 / 0 / 38 | 18 / 0 / 19 |
+  | 1 fragmento | 42 / 0 / 36 | 18 / 0 / 17 |
+  | Corte al 70 %, 80 % o 90 % del mejor score | 42 / 0 / 36 | 18–19 / 0 / 17–18 |
+
+  Con un solo fragmento, casi siempre el propio, ya no hay ruido y siguen saliendo 36: la causa principal es que
+  sin respuesta modelo el corrector exige cubrir buena parte de los términos del material (con el material escrito
+  ya marca 21 de 60), y con un fragmento le falta la mitad del material. No se adopta ninguna variante: 3 puntos
+  no justifican un parámetro más. Se decidió con práctica; el examen solo confirma que ninguna incorrecta sale
+  correcta.
+- **Decisión.** El responsable de LLM (Tema 07) lo deja **encendido**: el docente pasa de no tener ninguna
+  sugerencia a tener una que acierta en 41 de 120, nunca aprueba una incorrecta y siempre pasa por su revisión.
+- **Pendiente, como paso aparte:** ajustar las reglas del corrector para el caso solo material (por ejemplo, el
+  umbral de aceptación 0,6 que el paso 5 dejó medido, o menos términos del material), con su medición y su
+  `corrector_version`.
+- **El `null` del log.** `RagStatementMaterialSearch` toma un resultado nulo como lista vacía antes del log y del
+  filtro, así los dos dicen lo mismo.
 
 ## Regla vigente
 
