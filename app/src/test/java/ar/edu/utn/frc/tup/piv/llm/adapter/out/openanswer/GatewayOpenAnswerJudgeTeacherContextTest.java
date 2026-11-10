@@ -23,6 +23,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -95,6 +97,28 @@ class GatewayOpenAnswerJudgeTeacherContextTest {
     return new GatewayOpenAnswerJudge(configs, deployments, port, GatewayExecutor.disabled(),
         new ObjectMapper(), new GatewayOpenAnswerJudge.Calls(Duration.ofSeconds(2),
             GradingCriteria.DEFAULT_CORRECT_THRESHOLD));
+  }
+
+  // La copia de withTeacherContext se arma campo por campo: conserva todo el estado del juez
+  // (también la key personal) salvo la aclaración. Un campo nuevo que no se copie rompe este test.
+  @Test
+  void theCopyKeepsEveryFieldButTheTeacherContext() throws IllegalAccessException {
+    GatewayOpenAnswerJudge source = replying(TEXT_REPLY);
+    source.setPersonalKeys(mock(PersonalKeyRouting.class));
+
+    Object copy = source.withTeacherContext(CONTEXT);
+
+    for (Field field : GatewayOpenAnswerJudge.class.getDeclaredFields()) {
+      if (Modifier.isStatic(field.getModifiers())) {
+        continue;
+      }
+      field.setAccessible(true);
+      if ("teacherContext".equals(field.getName())) {
+        assertThat(field.get(copy)).isEqualTo(CONTEXT);
+      } else {
+        assertThat(field.get(copy)).as(field.getName()).isNotNull().isSameAs(field.get(source));
+      }
+    }
   }
 
   @Test

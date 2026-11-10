@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -663,7 +664,7 @@ class OpenAnswerCorrectionServiceTest {
     service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
 
     var fingerprints = ArgumentCaptor.forClass(String.class);
-    verify(idempotency, org.mockito.Mockito.times(6)).replay(anyString(), any(), any(), fingerprints.capture());
+    verify(idempotency, times(6)).replay(anyString(), any(), any(), fingerprints.capture());
     var all = fingerprints.getAllValues();
     assertThat(all.get(0)).isEqualTo(all.get(1)).isNotEqualTo(all.get(2)).isNotEqualTo(all.get(3));
     assertThat(all.get(3)).isEqualTo(all.get(4)).isEqualTo(all.get(5));
@@ -673,12 +674,55 @@ class OpenAnswerCorrectionServiceTest {
   // Nunca va a los logs ni a la respuesta guardada.
   @Test
   void theTeacherContextIsNeverStored() {
-    var stored = ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
+    var stored = ArgumentCaptor.forClass(JsonNode.class);
 
     service.correct(withTeacherContext("Pedía dos ejemplos."), KEY, CALLER);
 
     verify(idempotency).complete(anyString(), any(), eq(KEY), any(), stored.capture());
     assertThat(stored.getValue().toString()).doesNotContain("Pedía dos ejemplos.");
+  }
+
+  // El fingerprint normaliza como el validador (contrato 4.66.0): en blanco es no mandarla, los
+  // espacios de los bordes no cuentan y con la IA apagada se ignora. Así un reintento con la misma
+  // clave y el mismo pedido no da LLM_IDEMPOTENCY_KEY_REUSED.
+  @Test
+  void theFingerprintSeesTheTeacherContextNormalized() {
+    service.correct(withTeacherContext(null), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("   "), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("  Pedía dos ejemplos.  "), UUID.randomUUID(), CALLER);
+    service.correct(withoutAi(null), UUID.randomUUID(), CALLER);
+    service.correct(withoutAi("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+
+    var fingerprints = ArgumentCaptor.forClass(String.class);
+    verify(idempotency, times(6)).replay(anyString(), any(), any(), fingerprints.capture());
+    var all = fingerprints.getAllValues();
+    assertThat(all.get(1)).isEqualTo(all.get(0));
+    assertThat(all.get(3)).isEqualTo(all.get(2)).isNotEqualTo(all.get(0));
+    assertThat(all.get(5)).isEqualTo(all.get(4)).isNotEqualTo(all.get(0));
+  }
+
+  // La misma clave con el mismo pedido salvo espacios en la aclaración devuelve lo guardado.
+  @Test
+  void aRetryWhoseTeacherContextDiffersOnlyInSpacesReplaysTheStoredResult() {
+    service.correct(withTeacherContext("Pedía dos ejemplos."), KEY, CALLER);
+    var fingerprint = ArgumentCaptor.forClass(String.class);
+    verify(idempotency).replay(anyString(), any(), eq(KEY), fingerprint.capture());
+    var stored = ArgumentCaptor.forClass(JsonNode.class);
+    verify(idempotency).complete(anyString(), any(), eq(KEY), any(), stored.capture());
+    when(idempotency.replay(anyString(), any(), eq(KEY), eq(fingerprint.getValue())))
+        .thenReturn(Optional.of(stored.getValue()));
+
+    var replayed = service.correct(withTeacherContext("  Pedía dos ejemplos.\n"), KEY, CALLER);
+
+    JsonNode replayedTree = mapper.valueToTree(replayed);
+    assertThat(replayedTree).isEqualTo(stored.getValue());
+    verify(refiner, times(1)).refine(any(), any());
+  }
+
+  private static OpenAnswerCorrectionCommand withoutAi(String teacherContext) {
+    return new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, null,
+        null, null, RUBRIC, null, null, false, teacherContext);
   }
 
   private static OpenAnswerCorrectionCommand withTeacherContext(String teacherContext) {

@@ -191,7 +191,7 @@ public class OpenAnswerCorrectionService {
         CorrectionCommandValidator.validate(command, properties.defaultTolerance());
     CallerIdentity owner = new CallerIdentity(
         caller.serviceId(), NO_DELEGATED_USER, caller.requestId(), caller.traceparent());
-    Optional<JsonNode> stored = reserve(owner, key, fingerprint(command));
+    Optional<JsonNode> stored = reserve(owner, key, fingerprint(canonical(command, valid)));
     if (stored.isPresent()) {
       return read(stored.get());
     }
@@ -325,6 +325,17 @@ public class OpenAnswerCorrectionService {
     } catch (JsonProcessingException exception) {
       throw new IllegalStateException("La respuesta guardada no se puede leer", exception);
     }
+  }
+
+  // El fingerprint ve teacher_context como el validador: recortada, y en
+  // blanco o con la IA apagada no cuenta (contrato 4.66.0). Sin ella, el
+  // JSON queda igual que antes por el NON_EMPTY del componente.
+  private static OpenAnswerCorrectionCommand canonical(OpenAnswerCorrectionCommand command,
+      ValidCorrection valid) {
+    return new OpenAnswerCorrectionCommand(command.courseCohortId(), command.questionStatement(),
+        command.studentAnswer(), command.referenceAnswer(), command.origin(), command.tolerance(),
+        command.gradingInstructions(), command.rubricRef(), command.criteria(), command.aiCorrection(),
+        valid.teacherContext());
   }
 
   private String fingerprint(OpenAnswerCorrectionCommand command) {

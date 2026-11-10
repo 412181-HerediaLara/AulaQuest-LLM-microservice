@@ -43,6 +43,11 @@
 > total ponderado y decide `correct`; `grading_instructions` queda como instrucción general. Las rúbricas
 > guardadas para reutilizar viven en Tema 04 y no pasan por este contrato. Un pedido sin `criteria` no
 > cambia.
+>
+> **Actualización 2026-11-10 (OpenAPI 4.66.0, aditivo):** el pedido suma `teacher_context`, una
+> aclaración del docente para el **re-análisis** de la sugerencia
+> ([registro](../../registro/2026-11-10-g03-reanalisis-con-aclaracion-del-docente.md)). Solo la usa el
+> camino con IA; sin ella el pedido se corrige exactamente igual que antes (sección 4.2).
 
 ---
 
@@ -165,6 +170,7 @@ omitidos, errores `application/problem+json` con `error` y `request_id`.
 | `criteria[].name` | sí | Nombre visible, 1 a 100 caracteres |
 | `criteria[].description` | sí | Qué evalúa el criterio, 1 a 1000 caracteres |
 | `criteria[].weight` | sí | Peso mayor que 0 y hasta 100; acepta decimales, como en prácticos. Los pesos de todos los criterios suman exactamente 100 |
+| `teacher_context` | no | Desde la 4.66.0. Aclaración del docente para esta corrección, la que escribe al pedir el re-análisis de la sugerencia. Se recorta; vacía o en blanco equivale a no mandarla, y de más de 1000 caracteres (code points, después de recortar) es `400`. Solo la usa el camino con IA: con `ai_correction: false` se ignora, sin validarla. Para el modelo es texto no confiable, como la rúbrica: orienta qué mirar, pero no cambia las reglas, el formato ni el rango del puntaje. **Nunca vuelve en la respuesta ni se escribe en logs.** Cuenta para la idempotencia (sección 4.5) |
 
 Topes conjuntos: la suma de todos los `name`, `description` y `grading_instructions` no pasa de 4000
 caracteres. Los topes se cuentan en code points (un emoji cuenta como uno), igual que en Tema 04. Un
@@ -309,6 +315,10 @@ Un valor desconocido de `ai_outcome` se trata como `UNAVAILABLE`.
 - La misma clave con el mismo cuerpo devuelve **la respuesta guardada**, aunque el material haya
   cambiado después. No vuelve a calcular.
 - La misma clave con otro cuerpo responde `422` `idempotency_key_reused`.
+- `teacher_context` entra al cuerpo comparado **ya recortado** (desde la 4.66.0): otra aclaración es otro
+  cuerpo, pero una que solo cambia los espacios de los bordes, una en blanco frente a ninguna, o
+  cualquiera con `ai_correction: false`, son el mismo pedido. Para un re-análisis con otra aclaración,
+  Tema 04 usa otra clave.
 - La misma clave mientras el primer pedido sigue en curso responde `409` `request_in_progress`.
 - Un pedido rechazado (`400`) no reserva la clave: se puede corregir y reenviar con la misma.
 - **Una respuesta con `ai_outcome: UNAVAILABLE` no se guarda bajo la clave** (desde la 4.15.0). Un
@@ -554,6 +564,9 @@ inventada** (HU91 · CA3).
   `criteria_scores` en la respuesta, ambos opcionales. Un pedido sin `criteria` se corrige igual que
   antes (`open-answer-rubric-v1`). `correct` sigue siendo una sugerencia; con criterios lo decide el
   total ponderado (sección 4.3).
+- **Lo que suma la 4.66.0 (re-análisis, 2026-11-10), sin romper:** `teacher_context` en el pedido,
+  opcional. Un pedido sin el campo tiene el mismo prompt, el mismo `prompt_version` y la misma huella de
+  idempotencia que antes, así un reintento de un pedido viejo no cambia de resultado.
 
 ---
 

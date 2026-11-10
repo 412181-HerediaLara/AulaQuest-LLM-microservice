@@ -21,7 +21,8 @@ import java.util.UUID;
 //   true dejan decidir al modo del curso (2026-11-03). Sin él, el JSON del
 //   fingerprint queda igual que antes.
 // - teacherContext: aclaración del docente para el camino con IA (re-análisis,
-//   2026-11-09); nunca va a logs. Ausente o vacío, el fingerprint no cambia.
+//   2026-11-09); nunca va a logs. El fingerprint la toma recortada y sin
+//   ella si viene en blanco o con la IA apagada.
 public record OpenAnswerCorrectionCommand(
     UUID courseCohortId,
     String questionStatement,
