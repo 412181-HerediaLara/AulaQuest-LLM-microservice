@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingModeChange;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -56,4 +57,19 @@ public interface FunctionPolicyPort {
    * @return la política sin cambio programado */
   FunctionAvailabilityPolicy clearPending(UUID organizationId,
       ModelFunction function, UUID actor, int expectedVersion);
+
+  /** Toma con candado una política con cambio vencido, de cualquier
+   * organización, y salta las que otra instancia ya tiene tomada. Debe
+   * llamarse dentro de una transacción: el candado dura hasta que termina.
+   * @param now instante contra el que vence el cambio
+   * @return la política vencida más antigua; vacío si no hay o están tomadas */
+  Optional<FunctionAvailabilityPolicy> lockNextDue(Instant now);
+
+  /** Aplica el cambio vencido y sube la versión, sin borrar la fila.
+   * @param organizationId organización
+   * @param function función
+   * @param expectedVersion versión leída
+   * @return la política con el modo nuevo y sin cambio programado */
+  FunctionAvailabilityPolicy applyPending(UUID organizationId,
+      ModelFunction function, int expectedVersion);
 }
