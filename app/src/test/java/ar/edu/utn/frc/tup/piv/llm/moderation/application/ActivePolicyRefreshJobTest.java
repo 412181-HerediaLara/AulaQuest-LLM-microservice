@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.moderation.application;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.ReloadableSeverityClassifier;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.SeverityClassifier;
 import java.util.Map;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -14,7 +13,7 @@ class ActivePolicyRefreshJobTest {
 
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
       .withBean(ActivePolicyReloader.class, () -> new ActivePolicyReloader(
-          Optional::empty, new ReloadableSeverityClassifier(new SeverityClassifier(Map.of()))))
+          Map::of, new ReloadableSeverityClassifier(new SeverityClassifier(Map.of()))))
       .withUserConfiguration(ActivePolicyRefreshJob.class);
 
   @Test

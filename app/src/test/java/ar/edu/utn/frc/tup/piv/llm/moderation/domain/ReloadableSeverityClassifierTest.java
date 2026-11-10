@@ -72,6 +72,18 @@ class ReloadableSeverityClassifierTest {
   }
 
   @Test
+  void evictingAnOrganizationReturnsItToTheFallback() {
+    var org = java.util.UUID.randomUUID();
+    var policy = new ReloadableSeverityClassifier(byScore(0.5, 0.9), () -> java.util.Optional.of(org));
+    policy.replace(org, byScore(0.5, 0.6));
+    assertThat(policy.assess(OMNI_070).severity()).isEqualTo(ModerationSeverity.ALTA);
+
+    policy.evict(org);
+
+    assertThat(policy.assess(OMNI_070).severity()).isEqualTo(ModerationSeverity.MEDIA);
+  }
+
+  @Test
   void rejectsMissingOrSelfReferencingPolicies() {
     var policy = new ReloadableSeverityClassifier(byScore(0.5, 0.9));
 

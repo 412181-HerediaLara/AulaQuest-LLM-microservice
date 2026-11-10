@@ -59,7 +59,7 @@ class RagAbstentionH04BddIT extends AbstractIntegrationIT {
   void restoreLabPolicy() {
     jdbc.update(
         "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 1,"
-            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where organization_id = 'a0000000-0000-4000-8000-000000000001'");
     reset(models);
   }
 

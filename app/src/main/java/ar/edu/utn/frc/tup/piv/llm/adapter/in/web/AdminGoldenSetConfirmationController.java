@@ -12,7 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEn
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenSetConfirmationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
@@ -72,7 +72,7 @@ public class AdminGoldenSetConfirmationController {
     }
     var traced = new CallerIdentity(actor.serviceId(), actor.delegatedUserId(), requestId, traceparent, actor.user());
     try {
-      var done = confirmation.confirmGoldenSet(new GoldenSetConfirmationService.Confirmation(PlatformAuthoringScope.ID,
+      var done = confirmation.confirmGoldenSet(new GoldenSetConfirmationService.Confirmation(InstitutionalOwner.current(),
           versionId, request.origin(), request.name(), request.goldenCases(), idempotencyKey),
           request.deploymentId(), traced);
       String run = AdminRubricAuthoringController.runLink(privatePath, done.calibrationRunId());

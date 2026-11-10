@@ -16,7 +16,7 @@ class VersionedSkillRepositoryLatestTest {
   @Test
   void familyVersionAllocationUsesTransactionScopedDatabaseLock() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    new VersionedSkillRepository(jdbc).lockVersionFamily("key");
+    new VersionedSkillRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope()).lockVersionFamily("key");
 
     org.mockito.ArgumentCaptor<String> sql = org.mockito.ArgumentCaptor.forClass(String.class);
     verify(jdbc).queryForList(sql.capture(), eq("llm:skill-version:key"));
@@ -27,12 +27,12 @@ class VersionedSkillRepositoryLatestTest {
   @Test
   void latestVersionUsesSingleRowDescendingQuery() {
     JdbcTemplate jdbc = mock(JdbcTemplate.class);
-    when(jdbc.query(anyString(), any(RowMapper.class), eq("key"))).thenReturn(List.of());
+    when(jdbc.query(anyString(), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq("key"))).thenReturn(List.of());
 
-    new VersionedSkillRepository(jdbc).findLatestVersion("key");
+    new VersionedSkillRepository(jdbc, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope()).findLatestVersion("key");
 
     org.mockito.ArgumentCaptor<String> sql = org.mockito.ArgumentCaptor.forClass(String.class);
-    verify(jdbc).query(sql.capture(), any(RowMapper.class), eq("key"));
+    verify(jdbc).query(sql.capture(), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq("key"));
     org.assertj.core.api.Assertions.assertThat(sql.getValue())
         .contains("order by v.version_number desc", "limit 1");
   }

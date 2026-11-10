@@ -16,7 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCasesAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiBudget;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -69,7 +69,7 @@ public class AdminGoldenSetAuthoringController {
   public PromptPreviewResponse promptPreview(@PathVariable UUID versionId,
       @RequestBody(required = false) PromptPreviewRequest request) {
     authorization.requireHumanAdminOrInstitutionalManager();
-    return GoldenSetAuthoringDtos.response(service.promptPreview(PlatformAuthoringScope.ID, versionId,
+    return GoldenSetAuthoringDtos.response(service.promptPreview(InstitutionalOwner.current(), versionId,
         request == null ? null : request.caseCount()));
   }
 
@@ -82,7 +82,7 @@ public class AdminGoldenSetAuthoringController {
   public ExternalTemplateResponse externalTemplate(@PathVariable UUID versionId,
       @RequestBody ExternalTemplateRequest request) {
     authorization.requireHumanAdminOrInstitutionalManager();
-    return GoldenSetAuthoringDtos.response(service.externalTemplate(PlatformAuthoringScope.ID, versionId,
+    return GoldenSetAuthoringDtos.response(service.externalTemplate(InstitutionalOwner.current(), versionId,
         request.userPrompt(), request.caseCount()));
   }
 
@@ -95,7 +95,7 @@ public class AdminGoldenSetAuthoringController {
   public ExternalValidationResponse externalValidation(@PathVariable UUID versionId,
       @RequestBody ExternalValidationRequest request) {
     authorization.requireHumanAdminOrInstitutionalManager();
-    return GoldenSetAuthoringDtos.response(service.externalValidation(PlatformAuthoringScope.ID, versionId,
+    return GoldenSetAuthoringDtos.response(service.externalValidation(InstitutionalOwner.current(), versionId,
         request.pastedText()));
   }
 
@@ -110,12 +110,12 @@ public class AdminGoldenSetAuthoringController {
       @RequestHeader(value = IDEMPOTENCY_KEY, required = false) UUID idempotencyKey,
       @RequestBody ProposalRequest request) {
     CallerIdentity actor = authorization.requireHumanAdminOrInstitutionalManager();
-    if (!service.isReplay(PlatformAuthoringScope.ID, idempotencyKey, actor)) {
+    if (!service.isReplay(InstitutionalOwner.current(), idempotencyKey, actor)) {
       budget.requireRoom();
     }
-    var job = service.requestProposal(new GoldenCasesAuthoringService.ProposalRequest(PlatformAuthoringScope.ID,
+    var job = service.requestProposal(new GoldenCasesAuthoringService.ProposalRequest(InstitutionalOwner.current(),
         versionId, request.userPrompt(), request.statement(), request.caseCount(), idempotencyKey), actor);
-    var queued = service.findProposal(PlatformAuthoringScope.ID, versionId, job.id(), actor)
+    var queued = service.findProposal(InstitutionalOwner.current(), versionId, job.id(), actor)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(GoldenSetAuthoringDtos.response(queued));
   }
@@ -128,7 +128,7 @@ public class AdminGoldenSetAuthoringController {
   @GetMapping("/proposals/{proposalId}")
   public JobResponse proposal(@PathVariable UUID versionId, @PathVariable UUID proposalId) {
     CallerIdentity actor = authorization.requireHumanAdminOrInstitutionalManager();
-    return service.findProposal(PlatformAuthoringScope.ID, versionId, proposalId, actor)
+    return service.findProposal(InstitutionalOwner.current(), versionId, proposalId, actor)
         .map(GoldenSetAuthoringDtos::response)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
   }

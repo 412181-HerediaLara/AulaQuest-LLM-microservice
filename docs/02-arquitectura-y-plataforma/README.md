@@ -53,6 +53,10 @@ servicios o dependencias.
 21. [Moderación: servicio de toxicidad ONNX](21-moderacion-servicio-toxicidad-onnx.md): el clasificador que
    vive en su propio repositorio y en Azure Container Apps; contrato, despliegue, cómo se enciende por entorno
    o desde Back Office, errores y rotación de la key.
+22. [Aislamiento por organización](22-aislamiento-por-organizacion.md): cómo llega la organización a cada
+   pedido y worker, las decisiones M1 a M12, qué es de cada organización (keys, modelos, plata, contenido
+   institucional, evaluador y políticas), catálogo y valores por defecto, tablas, tests de guarda,
+   migraciones, despliegue y pendientes. Leelo antes de agregar una tabla, una ruta `/admin` o un worker.
 
 15. [AI Gateway interno y economía durable](15-ai-gateway-y-economia-durable.md): entrada para
     entender ejecución, perfiles, once diagramas, ledger, intentos físicos e integraciones/ownership.

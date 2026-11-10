@@ -35,7 +35,9 @@ class Par14ThresholdsRemoteTest {
   private static final UUID COURSE_A = UUID.fromString("cccccccc-0000-4000-8000-00000000000a");
   private static final UUID COURSE_B = UUID.fromString("cccccccc-0000-4000-8000-00000000000b");
   private final CourseOrganizationQueryPort owners = mock(CourseOrganizationQueryPort.class);
-  private final Par14Thresholds par14 = new Par14Thresholds(source, owners, clock);
+  private final ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext scope =
+      new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
+  private final Par14Thresholds par14 = new Par14Thresholds(source, owners, scope, clock);
 
   Par14ThresholdsRemoteTest() {
     when(owners.find(COURSE_A)).thenReturn(Optional.of(ORG_A));
@@ -113,20 +115,24 @@ class Par14ThresholdsRemoteTest {
   }
 
   @Test
-  void aPlatformDefaultMustComeFromTheEffectiveValueEndpoint() throws Exception {
-    when(source.read(null, "PAR-14"))
-        .thenReturn(Optional.of(json("{\"average\":6,\"dimension\":9}")));
+  void anInstitutionalRunReadsTheEffectiveValueOfTheOrganizationThatQueuedIt() throws Exception {
+    when(source.read(ORG_A, "PAR-14")).thenReturn(Optional.of(json("{\"average\":6,\"dimension\":9}")));
 
-    assertThat(par14.forPlatformRun()).isEqualTo(new Thresholds(new BigDecimal("6"), 9));
+    try (var ignored = scope.bindOrganization(ORG_A)) {
+      assertThat(par14.forInstitutionalRun()).isEqualTo(new Thresholds(new BigDecimal("6"), 9));
+    }
 
-    verify(source).read(null, "PAR-14");
+    verify(source).read(ORG_A, "PAR-14");
   }
 
   @Test
-  void anAbsentPlatformDefaultFailsClosed() {
-    when(source.read(null, "PAR-14")).thenReturn(Optional.empty());
+  void anInstitutionalRunWithoutOrganizationOrWithoutValueFailsClosed() {
+    assertUnavailable(par14::forInstitutionalRun);
+    when(source.read(ORG_A, "PAR-14")).thenReturn(Optional.empty());
 
-    assertUnavailable(par14::forPlatformRun);
+    try (var ignored = scope.bindOrganization(ORG_A)) {
+      assertUnavailable(par14::forInstitutionalRun);
+    }
   }
 
   @Test
@@ -180,11 +186,10 @@ class Par14ThresholdsRemoteTest {
 
     assertThat(par14.current(COURSE_A).dimension()).isEqualTo(2);
     assertThat(par14.current(COURSE_B).dimension()).isEqualTo(8);
-    assertUnavailable(par14::forPlatformRun);
   }
 
   @Test
-  void anEventWithoutOrganizationSetsThePlatformDefaultAndMakesEveryOrganizationReadAgain() throws Exception {
+  void anEventWithoutOrganizationMakesEveryOrganizationReadAgain() throws Exception {
     when(source.read(ORG_A, "PAR-14")).thenReturn(Optional.of(json("{\"average\":3,\"dimension\":7}")));
     when(source.read(ORG_B, "PAR-14")).thenReturn(Optional.of(json("{\"average\":4,\"dimension\":8}")));
     par14.current(COURSE_A);
@@ -192,7 +197,6 @@ class Par14ThresholdsRemoteTest {
 
     par14.update(null, json("{\"average\":9,\"dimension\":9}"), 2_000L);
 
-    assertThat(par14.forPlatformRun().dimension()).isEqualTo(9);
     // A and B keep what Backoffice answers for them (their override or the new default).
     when(source.read(ORG_A, "PAR-14")).thenReturn(Optional.of(json("{\"average\":3,\"dimension\":7}")));
     when(source.read(ORG_B, "PAR-14")).thenReturn(Optional.of(json("{\"average\":9,\"dimension\":9}")));
@@ -204,10 +208,8 @@ class Par14ThresholdsRemoteTest {
 
   @Test
   void aReplayedGlobalEventAndAnOrganizationEventKeepTheirOwnOrder() throws Exception {
-    assertThat(par14.update(null, json("{\"average\":1,\"dimension\":2}"), 2_000L)).isTrue();
-    assertThat(par14.update(null, json("{\"average\":5,\"dimension\":5}"), 1_000L)).isFalse();
     assertThat(par14.update(ORG_A, json("{\"average\":5,\"dimension\":5}"), 1_000L)).isTrue();
-    assertThat(par14.forPlatformRun().dimension()).isEqualTo(2);
+    assertThat(par14.current(COURSE_A).dimension()).isEqualTo(5);
   }
 
   @Test

@@ -45,6 +45,7 @@ join llm.golden_set_versions course_version on course_version.based_on_version_i
 join llm.golden_set_families course_family on course_family.id = course_version.family_id
 where base.id = ? and base.state = 'PUBLISHED' and base_family.scope = 'PLATFORM'
   and course_family.scope = 'COURSE' and course_family.course_id is not null
+  and course_family.organization_id = base_family.organization_id
   and not exists (select 1 from llm.golden_set_versions already_copied
     where already_copied.family_id = course_family.id and already_copied.based_on_version_id = base.id)
 on conflict (course_id, base_version_id) do nothing

@@ -137,6 +137,7 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
   @EnumSource(Writer.class)
   @DisplayName("Con curso sin dueño, ni la key ni el contexto lo abren a una organización")
   void anUnownedCourseStaysUnscoped(Writer writer) {
+    withoutAutoCourseOwnership("ai_call_log");
     var attribution = new AiCallAttribution(AiCallDomain.TUTOR, UUID.randomUUID(), null);
 
     write(writer, attribution, key("GLOBAL", null, keyOwner), caller);

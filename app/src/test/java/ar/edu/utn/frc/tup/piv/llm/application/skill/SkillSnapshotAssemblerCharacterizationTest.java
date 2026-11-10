@@ -68,6 +68,11 @@ class SkillSnapshotAssemblerCharacterizationTest {
     private final java.util.Map<UUID, SkillVersion> values = new java.util.HashMap<>();
 
     @Override
+    public boolean keyInUse(String skillKey) {
+      return false;
+    }
+
+    @Override
     public Optional<SkillVersion> findVersion(UUID skillVersionId) {
       return Optional.ofNullable(values.get(skillVersionId));
     }

@@ -12,11 +12,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatSources;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentMentionLimits;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -81,6 +83,19 @@ public class AgentChatController {
   }
 
   /** @param courseId curso
+   * @return las fuentes del material que el alumno tiene disponible, para
+   *     elegir en cuáles se basa el agente; 409 si el agente no responde en
+   *     el curso, como al preguntar */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @GetMapping("/materials")
+  public SourcesView materials(@PathVariable UUID courseId) {
+    CallerIdentity student = student(courseId);
+    requireAvailable(courseId);
+    return new SourcesView(chat.sources(courseId, student).stream().map(SourceView::of).toList());
+  }
+
+  /** @param courseId curso
    * @param idempotencyKey clave del turno: un reintento con la misma clave
    *     devuelve la misma respuesta sin volver a preguntarle al modelo
    * @param request pregunta del alumno
@@ -92,11 +107,8 @@ public class AgentChatController {
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
       @Valid @RequestBody Question request) {
     CallerIdentity student = student(courseId);
-    if (!available(courseId)) {
-      throw LlmErrorCode.LLM_AGENT_CHAT_UNAVAILABLE.exception("El agente no está disponible en este curso",
-          Map.of("courseId", courseId.toString()));
-    }
-    var turn = chat.ask(courseId, student, request.text(), idempotencyKey);
+    requireAvailable(courseId);
+    var turn = chat.ask(courseId, student, request.text(), request.documentIds(), idempotencyKey);
     return new TurnView(MessageView.of(turn.question()), MessageView.of(turn.reply()));
   }
 
@@ -109,12 +121,39 @@ public class AgentChatController {
     return enabled && enablement.isEnabled(courseId) && guard.allows(courseId);
   }
 
-  /** @param text pregunta del alumno */
+  // Mismo corte para preguntar y para listar las fuentes: un agente que no
+  // responde no ofrece fuentes para elegir.
+  private void requireAvailable(UUID courseId) {
+    if (!available(courseId)) {
+      throw LlmErrorCode.LLM_AGENT_CHAT_UNAVAILABLE.exception("El agente no está disponible en este curso",
+          Map.of("courseId", courseId.toString()));
+    }
+  }
+
+  /** @param text pregunta del alumno
+   * @param documentIds fuentes en las que se basa el agente; sin el campo,
+   *     todo el material disponible */
   public record Question(
       @NotBlank(message = "text es obligatorio")
       @Size(max = AgentMentionLimits.CHAT_QUESTION_MAX_CHARS,
           message = "text admite hasta " + AgentMentionLimits.CHAT_QUESTION_MAX_CHARS + " caracteres")
-      String text) { }
+      String text,
+      @JsonProperty("document_ids")
+      @Size(max = AgentMentionLimits.CHAT_MAX_SOURCES,
+          message = "document_ids admite hasta " + AgentMentionLimits.CHAT_MAX_SOURCES + " fuentes")
+      List<@NotNull UUID> documentIds) { }
+
+  /** @param items fuentes del material disponible, por unidad y por nombre */
+  public record SourcesView(List<SourceView> items) { }
+
+  /** @param id documento, el que acepta {@code document_ids}
+   * @param name nombre visible
+   * @param unit título de su unidad, o {@code null} */
+  public record SourceView(UUID id, String name, String unit) {
+    static SourceView of(AgentChatSources.Source source) {
+      return new SourceView(source.id(), source.name(), source.unit());
+    }
+  }
 
   /** @param available si el agente responde en el curso
    * @param remainingQuestions preguntas que le quedan hoy al alumno

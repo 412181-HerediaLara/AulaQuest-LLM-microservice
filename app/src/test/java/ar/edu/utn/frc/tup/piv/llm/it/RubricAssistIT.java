@@ -83,6 +83,8 @@ class RubricAssistIT extends AbstractIntegrationIT {
             + " values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'fake', ?, '{}'::jsonb, ?, ?, 'fake', ?, 'ACTIVE')",
         credentialId, "rubric-assist-" + credentialId, encrypted.value(), encrypted.nonce(), TEACHER);
     jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    // El evaluador en uso gana sobre el objetivo de calibración: se aparta el que dejó otro IT.
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE' where evaluator_state='ACTIVE'");
     jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"
             + " model_version, capabilities, evaluator_state, calibration_target) values (?, ?, 'fake', '1', ?,"
             + " 'provider-managed', cast(? as jsonb), 'CANDIDATE', true)",

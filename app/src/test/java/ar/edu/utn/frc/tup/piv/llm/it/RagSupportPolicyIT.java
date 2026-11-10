@@ -31,7 +31,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   void restoreLabDefaults() {
     jdbc.update(
         "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 1,"
-            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where organization_id = 'a0000000-0000-4000-8000-000000000001'");
   }
 
   private static MockHttpServletRequestBuilder asRagAdmin(MockHttpServletRequestBuilder request) {
@@ -49,7 +49,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
     // Un estado más duro que el de laboratorio: no depende del default exacto de V145.
     jdbc.update(
         "update llm.rag_support_settings set min_score = 0.9, top_k = 8, min_chunks = 3,"
-            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where organization_id = 'a0000000-0000-4000-8000-000000000001'");
     labSeed.run(new DefaultApplicationArguments());
 
     var view = body(mvc.perform(asRagAdmin(get(URL))).andExpect(status().isOk()));
@@ -66,9 +66,9 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
   void theLabSeedRealignsMinChunksWhenTheThresholdIsAlreadyAtTheFloor() {
     jdbc.update(
         "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 2,"
-            + " exclude_suspect_chunks = false, updated_by_user_id = null where id = 1");
+            + " exclude_suspect_chunks = false, updated_by_user_id = null where organization_id = 'a0000000-0000-4000-8000-000000000001'");
 
-    assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isTrue();
+    assertThat(settings.lowerThresholdIfNeverEdited(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, -1.0, 1)).isTrue();
     assertThat(settings.current().minChunks()).isEqualTo(1);
   }
 
@@ -90,7 +90,7 @@ class RagSupportPolicyIT extends AbstractIntegrationIT {
     mvc.perform(asRagAdmin(put(URL)).content("{\"min_score\":0.9,\"top_k\":8,\"min_chunks\":1}"))
         .andExpect(status().isOk());
 
-    assertThat(settings.lowerThresholdIfNeverEdited(-1.0, 1)).isFalse();
+    assertThat(settings.lowerThresholdIfNeverEdited(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, -1.0, 1)).isFalse();
     assertThat(settings.current().minScore()).isEqualTo(0.9);
   }
 

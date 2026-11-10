@@ -7,8 +7,9 @@ import java.util.UUID;
 /** Golden Set de un curso desde la UI del docente: la base a copiar y
  * quitar casos de un borrador. */
 public interface CourseGoldenSetMaintenancePort {
-  /** @return versiones publicadas del Golden Set base de la plataforma */
-  List<BaseGoldenSetVersion> listPublishedPlatformVersions();
+  /** @param courseId curso que copia
+   * @return versiones publicadas del Golden Set base de la organización del curso */
+  List<BaseGoldenSetVersion> listPublishedPlatformVersions(UUID courseId);
 
   /** @param courseId curso propietario
    * @param versionId versión en borrador

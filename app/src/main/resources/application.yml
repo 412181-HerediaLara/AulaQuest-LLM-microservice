@@ -42,6 +42,12 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       acks: all
+      # Bound metadata/buffer waits too: KafkaTemplate.send can block before
+      # returning the future awaited by the transactional outbox relay.
+      properties:
+        max.block.ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:1500}
+        delivery.timeout.ms: ${KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:5000}
+        request.timeout.ms: ${KAFKA_PRODUCER_REQUEST_TIMEOUT_MS:3000}
     consumer:
       group-id: tema-07-llm-service-group
       auto-offset-reset: earliest
@@ -705,6 +711,13 @@ llm:
       enabled: ${LLM_RAG_UNITSCOPE_ENABLED:false}
       # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
       sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
+    # Disponibilidad de secciones (apagado por defecto). Solo cuentan los documentos de secciones conocidas.
+    # - Tutor del alumno: excluye el material de las secciones que ese alumno no tiene disponibles
+    #   (fechas, grupo o completitud); si Cursos no responde, toda sección cuenta como cerrada.
+    # - Generador del docente: excluye solo las secciones cuya ventana de fechas ya terminó; una sección
+    #   futura o con condiciones de grupo sigue disponible, y si Cursos no responde no se excluye nada.
+    section-availability:
+      enabled: ${LLM_RAG_SECTION_AVAILABILITY_ENABLED:false}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
@@ -1018,6 +1031,9 @@ llm:
     # con LLM_KAFKA_ENABLED=true (ver compose.yaml, servicio "kafka-local"; bus real: event-bus:29092).
     enabled: ${LLM_KAFKA_ENABLED:false}
     outbox-poll-ms: ${LLM_KAFKA_OUTBOX_POLL_MS:2000}
+    # Each row retains its database lock until the broker acknowledges it.
+    # A failed send ends this poll; subsequent polls retry the same event id.
+    outbox-send-timeout-ms: ${LLM_KAFKA_OUTBOX_SEND_TIMEOUT_MS:5000}
     # Registro de recursos requeridos (Fase 6 WP2). El topic real provisto por Cursos NO
     # está confirmado, así que no hay default: con LLM_KAFKA_ENABLED=true y sin
     # llm.kafka.required-resources.topic, el consumidor no se construye (falla explícita,
@@ -1086,6 +1102,9 @@ eureka:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${server.port}
 app:
+  http:
+    connect-timeout-ms: ${APP_HTTP_CONNECT_TIMEOUT_MS:1500}
+    read-timeout-ms: ${APP_HTTP_READ_TIMEOUT_MS:3000}
   api:
     public-path: /api/llm/public
     private-path: /api/llm
@@ -1095,7 +1114,7 @@ app:
   jwks-url: ${JWKS_URL:http://users-service:8082/.well-known/jwks.json}
   jwks-refresh-ms: ${JWKS_REFRESH_MS:300000}
   security:
-    # El Bearer se decodifica SIN verificar firma; solo para dev/tests (ver GatewayIdentityFilter).
+    # UnsignedBearerProfileGuard permits this only with dev active and prod absent.
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
 authz:
   mode: ${AUTHZ_MODE:off}

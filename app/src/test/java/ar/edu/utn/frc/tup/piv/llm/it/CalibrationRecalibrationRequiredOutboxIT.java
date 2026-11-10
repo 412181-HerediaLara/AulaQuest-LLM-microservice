@@ -56,8 +56,8 @@ class CalibrationRecalibrationRequiredOutboxIT extends AbstractIntegrationIT {
     UUID runId = UUID.randomUUID();
 
     jdbc.update(
-        "insert into llm.rubric_families (id, scope, name, next_version, created_by_user_id)"
-            + " values (?, 'PLATFORM', 'familia IT D-165', 2, ?)",
+        "insert into llm.rubric_families (id, scope, name, next_version, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', 'familia IT D-165', 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         rubricFamily,
         TEACHER);
     jdbc.update(
@@ -67,8 +67,8 @@ class CalibrationRecalibrationRequiredOutboxIT extends AbstractIntegrationIT {
         rubricFamily,
         TEACHER);
     jdbc.update(
-        "insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id)"
-            + " values (?, 'PLATFORM', null, 'golden IT D-165', ?)",
+        "insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', null, 'golden IT D-165', ?, 'a0000000-0000-4000-8000-000000000001')",
         goldenFamily,
         TEACHER);
     jdbc.update(

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Boundary owned by courses-service. Tema 07 never derives course membership
@@ -60,13 +61,34 @@ public interface CourseMembershipPort {
     /** @return true si es docente con permiso de escritura en una cohorte
      *     activa o en borrador: los de solo lectura no mutan el curso */
     public boolean canMutate() {
-      boolean active = ActiveStatus.forTeacher(status);
-      String normalized = role == null ? "" : role.trim().toUpperCase(java.util.Locale.ROOT);
+      return mutationDenial().isEmpty();
+    }
+
+    /**
+     * Motivo por el que no puede mutar el curso; fuente única de
+     * {@link #canMutate()}. Orden: rol, estado de cohorte, rol docente, permisos.
+     * @return motivo de rechazo, o vacío si puede mutar
+     */
+    public Optional<CourseMutationDenialReason> mutationDenial() {
+      if (role == null || role.isBlank()) {
+        return Optional.of(CourseMutationDenialReason.NO_COHORT_ROLE);
+      }
+      if (!ActiveStatus.forTeacher(status)) {
+        return Optional.of(CourseMutationDenialReason.COHORT_NOT_ACTIVE);
+      }
+      String normalized = role.trim().toUpperCase(java.util.Locale.ROOT);
       boolean writer = "TEACHER".equals(normalized) || "DOCENTE".equals(normalized)
           || "PROFESSOR".equals(normalized) || "GESTOR".equals(normalized);
-      boolean readable = !Boolean.FALSE.equals(canRead);
-      boolean writable = Boolean.TRUE.equals(canWrite);
-      return active && writer && readable && writable;
+      if (!writer) {
+        return Optional.of(CourseMutationDenialReason.ROLE_NOT_AUTHORIZED);
+      }
+      if (Boolean.FALSE.equals(canRead)) {
+        return Optional.of(CourseMutationDenialReason.NO_READ_PERMISSION);
+      }
+      if (!Boolean.TRUE.equals(canWrite)) {
+        return Optional.of(CourseMutationDenialReason.READ_ONLY_NO_WRITE);
+      }
+      return Optional.empty();
     }
   }
 }
