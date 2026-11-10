@@ -66,6 +66,10 @@ class AssistantStepServiceTest {
   }
 
   private AssistantStepService service(TutorIntentClassifier intent) {
+    return service(intent, sharedSettings());
+  }
+
+  private static AssistantSettings sharedSettings() {
     var settings = new AssistantSettings();
     settings.setStepTimeoutMs(Duration.ofSeconds(30).toMillis());
     settings.setMaxBlockLines(10);
@@ -77,6 +81,10 @@ class AssistantStepServiceTest {
     settings.setAgentDailySteps(300);
     settings.setSocraticDailySteps(60);
     settings.setMaxOutputTokens(1024);
+    return settings;
+  }
+
+  private AssistantStepService service(TutorIntentClassifier intent, AssistantSettings settings) {
     return new AssistantStepService(models,
         new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
         new AssistantStepService.Gates(intent, null, inFlight), settings, organizations,
@@ -378,5 +386,77 @@ class AssistantStepServiceTest {
     verify(idempotency).release(eq("assistant.step"), eq(actor), any());
     verify(registry).release(eq(student), eq(Assistance.ASSISTED), any());
     assertThat(service.cancel(started.get())).isFalse();
+  }
+
+  // ASSISTED and AGENT with caps of their own; the socratic level keeps the shared ones.
+  private AssistantStepService levelled() {
+    var settings = sharedSettings();
+    settings.setAssistedMaxOutputTokens(2048);
+    settings.setAssistedStepTimeoutMs(40_000);
+    settings.setAssistedMaxMessages(2);
+    settings.setAssistedMaxContextChars(10);
+    settings.setAgentMaxOutputTokens(4096);
+    settings.setAgentStepTimeoutMs(90_000);
+    settings.setAgentMaxMessages(5);
+    settings.setAgentMaxContextChars(50);
+    settings.setAgentMaxToolCalls(3);
+    return service(classifier, settings);
+  }
+
+  private AssistantStepService.Command conversation(Assistance level, int userTurns) {
+    var messages = new java.util.ArrayList<ChatMessage>();
+    for (int turn = 0; turn < userTurns; turn++) {
+      messages.add(ChatMessage.user("pregunta " + turn));
+    }
+    return new AssistantStepService.Command(UUID.randomUUID(), level, messages, List.of(), null,
+        new AssistantStepService.AttemptContext(UUID.randomUUID(), student, UUID.randomUUID(), "PRACTICE", "java"),
+        "es");
+  }
+
+  @Test
+  void eachLevelSendsItsOwnOutputCapAndTimeLimitAndSocraticKeepsTheSharedOnes() {
+    modelSays(answer("ok"));
+    var levelled = levelled();
+    levelled.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+    levelled.step(command(Assistance.AGENT, "hola", List.of(), null), actor);
+    levelled.step(command(Assistance.SOCRATIC_TUTOR, "hola", List.of(), null), actor);
+
+    verify(models).invokeAssistant(any(), eq(Duration.ofSeconds(40)), eq(2048), nullable(CallerIdentity.class));
+    verify(models).invokeAssistant(any(), eq(Duration.ofSeconds(90)), eq(4096), nullable(CallerIdentity.class));
+    verify(models).invokeAssistant(any(), eq(Duration.ofSeconds(30)), eq(1024), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void assistedStillStopsAtItsOwnMessageCapWhileAgentAcceptsMore() {
+    modelSays(answer("ok"));
+    var levelled = levelled();
+
+    assertThatThrownBy(() -> levelled.step(conversation(Assistance.ASSISTED, 3), actor))
+        .isInstanceOf(CodedException.class);
+    levelled.step(conversation(Assistance.AGENT, 3), actor);
+    assertThatThrownBy(() -> levelled.step(conversation(Assistance.AGENT, 6), actor))
+        .isInstanceOf(CodedException.class);
+    verify(models).invokeAssistant(any(), any(), eq(4096), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void theContextCapAndTheToolCallCapFollowTheLevel() {
+    var declared = List.of(new ToolDefinition("run", "run", null));
+    modelSays(answer("", new ToolCall("c1", "run", "{}"), new ToolCall("c2", "run", "{}"),
+        new ToolCall("c3", "run", "{}"), new ToolCall("c4", "run", "{}")));
+    var levelled = levelled();
+    String longText = "x".repeat(200);
+
+    var agent = levelled.step(command(Assistance.AGENT, longText, declared, null), actor);
+    levelled.step(command(Assistance.ASSISTED, longText, List.of(), null), actor);
+
+    assertThat(agent.toolCalls()).hasSize(3);
+    ArgumentCaptor<AssistantConversation> sent = ArgumentCaptor.forClass(AssistantConversation.class);
+    verify(models, org.mockito.Mockito.times(2)).invokeAssistant(sent.capture(), any(), any(),
+        nullable(CallerIdentity.class));
+    assertThat(sent.getAllValues().get(0).messages().get(1).text()).contains("x".repeat(50))
+        .doesNotContain("x".repeat(51));
+    assertThat(sent.getAllValues().get(1).messages().get(1).text()).contains("x".repeat(10))
+        .doesNotContain("x".repeat(11));
   }
 }

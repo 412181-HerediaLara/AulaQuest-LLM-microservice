@@ -575,6 +575,24 @@ llm:
     max-request-chars: ${LLM_ASSISTANT_MAX_REQUEST_CHARS:200000}
     max-messages: ${LLM_ASSISTANT_MAX_MESSAGES:60}
     max-tool-calls: ${LLM_ASSISTANT_MAX_TOOL_CALLS:8}
+    # Topes propios de ASSISTED y AGENT. Sin la variable del nivel vale la compartida de arriba
+    # (LLM_ASSISTANT_MAX_OUTPUT_TOKENS, ...) y, sin esa, el valor por defecto del nivel. El nivel
+    # socrático del asistente sigue usando los topes compartidos.
+    levels:
+      assisted:
+        max-output-tokens: ${LLM_ASSISTANT_ASSISTED_MAX_OUTPUT_TOKENS:${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:2048}}
+        step-timeout-ms: ${LLM_ASSISTANT_ASSISTED_STEP_TIMEOUT_MS:${LLM_ASSISTANT_STEP_TIMEOUT_MS:60000}}
+        max-context-chars: ${LLM_ASSISTANT_ASSISTED_MAX_CONTEXT_CHARS:${LLM_ASSISTANT_MAX_CONTEXT_CHARS:60000}}
+        max-request-chars: ${LLM_ASSISTANT_ASSISTED_MAX_REQUEST_CHARS:${LLM_ASSISTANT_MAX_REQUEST_CHARS:300000}}
+        max-messages: ${LLM_ASSISTANT_ASSISTED_MAX_MESSAGES:${LLM_ASSISTANT_MAX_MESSAGES:60}}
+        max-tool-calls: ${LLM_ASSISTANT_ASSISTED_MAX_TOOL_CALLS:${LLM_ASSISTANT_MAX_TOOL_CALLS:8}}
+      agent:
+        max-output-tokens: ${LLM_ASSISTANT_AGENT_MAX_OUTPUT_TOKENS:${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:4096}}
+        step-timeout-ms: ${LLM_ASSISTANT_AGENT_STEP_TIMEOUT_MS:${LLM_ASSISTANT_STEP_TIMEOUT_MS:90000}}
+        max-context-chars: ${LLM_ASSISTANT_AGENT_MAX_CONTEXT_CHARS:${LLM_ASSISTANT_MAX_CONTEXT_CHARS:120000}}
+        max-request-chars: ${LLM_ASSISTANT_AGENT_MAX_REQUEST_CHARS:${LLM_ASSISTANT_MAX_REQUEST_CHARS:600000}}
+        max-messages: ${LLM_ASSISTANT_AGENT_MAX_MESSAGES:${LLM_ASSISTANT_MAX_MESSAGES:120}}
+        max-tool-calls: ${LLM_ASSISTANT_AGENT_MAX_TOOL_CALLS:${LLM_ASSISTANT_MAX_TOOL_CALLS:12}}
   # LLM-EP12-H01: corrector de preguntas abiertas para Tema 04 (camino sin IA). Apagado por defecto:
   # sin la propiedad la ruta no existe (404). Los umbrales son provisorios hasta calibrarlos con
   # respuestas reales corregidas a mano (docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).

@@ -21,7 +21,7 @@ final class AssistantRequests {
   private AssistantRequests() { }
 
   /** @param command request
-   * @param settings limits
+   * @param settings limits, read at the level of the step
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     422 when the request is not valid */
   static void validate(AssistantStepService.Command command, AssistantSettings settings) {
@@ -29,14 +29,15 @@ final class AssistantRequests {
       throw CatalogCodes.unprocessable("assistance es obligatorio", "assistance",
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
+    AssistantSettings.StepCaps caps = settings.caps(command.assistance());
     List<ChatMessage> messages = command.messages();
-    if (messages.isEmpty() || messages.size() > settings.maxMessages() || !endsWithTurn(messages)) {
+    if (messages.isEmpty() || messages.size() > caps.maxMessages() || !endsWithTurn(messages)) {
       throw CatalogCodes.unprocessable("messages debe terminar en un mensaje del usuario o un resultado de tool",
-          MESSAGES, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("max", settings.maxMessages()));
+          MESSAGES, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("max", caps.maxMessages()));
     }
-    if (chars(command) > settings.maxRequestChars()) {
+    if (chars(command) > caps.maxRequestChars()) {
       throw CatalogCodes.unprocessable("El pedido supera el tamaño máximo", MESSAGES,
-          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("max_chars", settings.maxRequestChars()));
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("max_chars", caps.maxRequestChars()));
     }
     var context = command.context();
     if (context == null || context.attemptId() == null || context.studentId() == null) {
