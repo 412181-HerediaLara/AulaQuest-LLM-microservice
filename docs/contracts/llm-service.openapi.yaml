@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.65.0
+  version: 4.66.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.66.0 (aditivo)
+
+    Aislamiento por organización del contenido institucional y las políticas (migraciones V221 a V223). Sin cambios en los cuerpos.
+
+    Toda ruta `/admin/**` exige organización: un pedido sin organización responde `404`, igual que un recurso inexistente. Antes las rutas `/admin/**` que no eran de un curso funcionaban sin organización. Las operaciones `/admin` que no lo tenían declaran `404`.
+
+    Las plantillas y versiones de rúbrica institucionales, los golden sets institucionales, el perfil y las corridas de calibración institucional, las skills y etiquetas del evaluador, la política de RAG (`/admin/rag/support-policy`), el benchmark RAG y el corpus, golden y política de moderación son de la organización del pedido: los listados muestran solo lo propio, y un id de otra organización responde el mismo `404` que uno inexistente. Las plantillas de catálogo (sin organización) las leen todas; crear una versión a partir de una de ellas crea una familia de la organización. Una organización que nunca guardó su política de RAG, de reintentos diferidos o de retención de moderación lee los valores por defecto del servicio.
+
+    El evaluador vigente, el objetivo de calibración y los tres slots de candidatos pasan a ser de cada organización. Lo descrito en la 4.55.0 deja de valer: `activate`, `select-for-calibration` y `POST /admin/provider-credentials/{credentialId}/deployments` ya no responden 409 `CONFLICT` por lo que use otra organización, porque ya no comparten nada. El 409 de un candidato no activable sigue igual. `default_deployment_id` de `GET /courses/{courseId}/calibration-models` sale del objetivo de calibración de la organización del curso.
+
+    Al crear una skill con una clave que ya usa otra organización, la skill se guarda con un sufijo aleatorio en la clave, en vez de responder 409: no se revela que esa clave existe en otra organización. Una clave repetida dentro de la propia organización sigue respondiendo 409.
 
     ## Cambios de la 4.65.0 (aditivo)
 
@@ -21,18 +33,6 @@ info:
     ## Cambios de la 4.62.0 (aditivo)
 
     Las operaciones de mutación sobre un curso que exigen permiso de escritura responden la 403 con `CourseMutationForbidden`: el mismo Problem Details de siempre más `params.reason`, opcional, que solo viene cuando Cursos respondió la membresía y esta no habilita la mutación (`NO_COHORT_ROLE`, `COHORT_NOT_ACTIVE`, `NO_READ_PERMISSION`, `READ_ONLY_NO_WRITE`, `ROLE_NOT_AUTHORIZED`). Las rutas de skills propagan el mismo `params.reason` en su 403 `SKILL_FORBIDDEN`. Una membresía que Cursos no devuelve pasa de 500 a 403. `responses/Problem` no cambia. Sin migración.
-
-    ## Cambios de la 4.61.0 (aditivo)
-
-    Aislamiento por organización del contenido institucional y las políticas (migraciones V221 a V223). Sin cambios en los cuerpos.
-
-    Toda ruta `/admin/**` exige organización: un pedido sin organización responde `404`, igual que un recurso inexistente. Antes las rutas `/admin/**` que no eran de un curso funcionaban sin organización. Las operaciones `/admin` que no lo tenían declaran `404`.
-
-    Las plantillas y versiones de rúbrica institucionales, los golden sets institucionales, el perfil y las corridas de calibración institucional, las skills y etiquetas del evaluador, la política de RAG (`/admin/rag/support-policy`), el benchmark RAG y el corpus, golden y política de moderación son de la organización del pedido: los listados muestran solo lo propio, y un id de otra organización responde el mismo `404` que uno inexistente. Las plantillas de catálogo (sin organización) las leen todas; crear una versión a partir de una de ellas crea una familia de la organización. Una organización que nunca guardó su política de RAG, de reintentos diferidos o de retención de moderación lee los valores por defecto del servicio.
-
-    El evaluador vigente, el objetivo de calibración y los tres slots de candidatos pasan a ser de cada organización. Lo descrito en la 4.55.0 deja de valer: `activate`, `select-for-calibration` y `POST /admin/provider-credentials/{credentialId}/deployments` ya no responden 409 `CONFLICT` por lo que use otra organización, porque ya no comparten nada. El 409 de un candidato no activable sigue igual. `default_deployment_id` de `GET /courses/{courseId}/calibration-models` sale del objetivo de calibración de la organización del curso.
-
-    Al crear una skill con una clave que ya usa otra organización, la skill se guarda con un sufijo aleatorio en la clave, en vez de responder 409: no se revela que esa clave existe en otra organización. Una clave repetida dentro de la propia organización sigue respondiendo 409.
 
     ## Cambios de la 4.60.0 (aditivo)
 

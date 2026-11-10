@@ -178,7 +178,7 @@ H10.
 
 ## Contratos y datos
 
-- **OpenAPI 4.61.0, aditivo.** Las 67 operaciones `/admin` que no lo tenían declaran `404`. El
+- **OpenAPI 4.66.0, aditivo.** Las 67 operaciones `/admin` que no lo tenían declaran `404`. El
   changelog deja sin efecto el 409 por organización de la 4.55.0 y documenta la clave de skill con
   sufijo. Sin cambios en cuerpos ni eventos.
 - **Migraciones `V221`, `V222` y `V223`.** Sin UUID escrito: lo existente sin curso pasa a la

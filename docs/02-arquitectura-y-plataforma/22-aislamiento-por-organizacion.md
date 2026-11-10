@@ -179,7 +179,7 @@ Una llamada de moderación sin organización en el hilo (algún proceso de fondo
 
 ### 5.5 Rutas `/admin`
 
-- Todas exigen organización; sin ella responden 404 (OpenAPI 4.59.0 lo declara en todas).
+- Todas exigen organización; sin ella responden 404 (OpenAPI 4.66.0 lo declara en todas).
 - `AdminRouteOrganizationCoverageTest` clasifica cada handler como aislado, con el IT que lo
   prueba, o global con su motivo. El único global es `GET /admin/model-adapters` (M12).
 
