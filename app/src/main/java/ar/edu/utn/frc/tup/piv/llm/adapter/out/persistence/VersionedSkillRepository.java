@@ -698,8 +698,8 @@ public class VersionedSkillRepository
   @Override
   public List<SkillUsagePort.Usage> findUsage(UUID courseId, UUID challengeId,
       UUID skillVersionId, boolean includeHistorical, UsagePage page) {
-    // The history only grows, so every read is bounded. LEGACY_UNKNOWN rows are filtered
-    // in SQL (not after the fetch) so a page is never left short by rows dropped later.
+    // The history only grows, so every read is bounded. LEGACY_UNKNOWN rows
+    // are filtered in SQL, not after the fetch, so a page is never left short.
     return jdbc.query(
         "select skill_version_id, course_id, challenge_id, calibration_run_id, attempt_id,"
             + " usage_kind, snapshot_hash, used_at, request_id, traceparent"

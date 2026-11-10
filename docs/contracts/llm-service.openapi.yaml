@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.68.0
+  version: 4.70.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.70.0 (aditivo)
+
+    `GET /courses/{courseId}/evaluator-skill-usage` acepta `limit` (1 a 500, 100 por defecto) y `offset` (0 por defecto), aplicados en SQL sobre el orden de siempre (`used_at` descendente); el cuerpo sigue siendo el arreglo de usos. `include_historical=false` deja afuera los `LEGACY_UNKNOWN` en la consulta, así una página nunca queda corta. Un `limit` fuera de rango o un `offset` negativo es 400. Sin migración.
 
     ## Cambios de la 4.68.0 (aditivo)
 
