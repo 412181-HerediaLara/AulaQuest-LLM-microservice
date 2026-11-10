@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalOpenAnswerAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -109,6 +110,9 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   /** Key personal que un docente activó para el corrector de abiertas del curso. */
   private PersonalOpenAnswerAttempt personalKeys = PersonalOpenAnswerAttempt.NONE;
 
+  /** Qué key personal y modelo de la organización rigen. */
+  private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
+
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
    * @param adapterParam puerto runtime del proveedor
@@ -152,6 +156,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   @Autowired(required = false)
   void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
     this.personalKeys = new PersonalOpenAnswerAttempt(new PersonalKeyAttempt(personalKeysParam));
+    this.availability = new FunctionAvailabilityResolver(personalKeysParam);
   }
 
   /** {@inheritDoc} */
@@ -215,6 +220,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     boolean ownGraderModel = configs.find(ModelFunction.OPEN_ANSWER_GRADER,
         AiCallScope.current().courseCohortId()).isPresent();
     return personalKeys.attempt(ownGraderModel,
+        use -> availability.personal(FunctionAvailabilityResolver.query(ModelFunction.OPEN_ANSWER_GRADER, use,
+            Optional::empty)),
         candidate -> run(ModelFunction.OPEN_ANSWER_GRADER, candidate.deployment(), candidate.credentialId(),
             question, deadline),
         candidate -> run(ModelFunction.EVALUATOR, candidate.deployment(), candidate.credentialId(), question,
@@ -226,10 +233,14 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     if (personal.isPresent()) {
       return personal.get();
     }
-    var config = modelFor(AiCallScope.current().courseCohortId());
-    if (!config.enabled()) {
+    var course = AiCallScope.current().courseCohortId();
+    var organization = availability.organization(FunctionAvailabilityResolver.query(
+        ModelFunction.OPEN_ANSWER_GRADER, null,
+        () -> Optional.of(modelFor(course).toConfiguration())));
+    if (organization.unavailable()) {
       throw new IllegalStateException("El modelo del corrector está deshabilitado");
     }
+    var config = organization.organizationConfig().orElseThrow();
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
     return run(ModelFunction.OPEN_ANSWER_GRADER, deployment,

@@ -9,12 +9,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.PersonalKeyFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.QuestionModelFailureException;
 import java.time.Duration;
@@ -50,7 +52,7 @@ public final class GatewayQuestionModel implements QuestionModelPort {
   /** Espera máxima por llamada. */
   private final Duration timeout;
   /** Key personal del docente que pide; sin ella, siempre la asignación global. */
-  private PersonalKeyRouting personalKeys;
+  private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
 
   /**
    * Crea el adaptador con la espera máxima por defecto.
@@ -101,7 +103,13 @@ public final class GatewayQuestionModel implements QuestionModelPort {
     // Decisión del 2026-10-21: si el docente que pidió la generación activó su
     // key personal en el curso, sale con esa; si falla, error explicado, sin
     // caer a la del sistema.
-    var personal = personalKeys == null ? null : personalKeys.generator(AiCallScope.current()).orElse(null);
+    var courseCohortId = AiCallScope.current().courseCohortId();
+    var query = FunctionAvailabilityResolver.query(ModelFunction.GENERATOR, PersonalKeyUse.GENERATOR,
+        () -> (courseCohortId == null
+                ? configs.find(ModelFunction.GENERATOR)
+                : configs.find(ModelFunction.GENERATOR, courseCohortId))
+            .map(FunctionModelConfigRepository.Config::toConfiguration));
+    var personal = availability.personal(query).orElse(null);
     if (personal != null) {
       try {
         return run(personal.deployment(), personal.credentialId(), systemPrompt, userPrompt);
@@ -109,15 +117,9 @@ public final class GatewayQuestionModel implements QuestionModelPort {
         throw new PersonalKeyFailureException(e);
       }
     }
-    var courseCohortId = AiCallScope.current().courseCohortId();
-    var config =
-        (courseCohortId == null
-                ? configs.find(ModelFunction.GENERATOR)
-                : configs.find(ModelFunction.GENERATOR, courseCohortId))
-            .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo asignado"));
-    if (!config.enabled()) {
-      throw new IllegalStateException("La función generator está deshabilitada");
-    }
+    var config = availability.organization(query).configOrThrow(
+        "La función generator no tiene modelo asignado", "La función generator está deshabilitada",
+        IllegalStateException::new);
     var deployment =
         deployments
             .byId(config.modelDeploymentId())
@@ -136,7 +138,7 @@ public final class GatewayQuestionModel implements QuestionModelPort {
   /** @param personalKeysParam activaciones de la key personal del docente
    * @return este mismo adaptador, que la consulta antes de la asignación global */
   public GatewayQuestionModel withPersonalKeys(PersonalKeyRouting personalKeysParam) {
-    this.personalKeys = personalKeysParam;
+    this.availability = new FunctionAvailabilityResolver(personalKeysParam);
     return this;
   }
 

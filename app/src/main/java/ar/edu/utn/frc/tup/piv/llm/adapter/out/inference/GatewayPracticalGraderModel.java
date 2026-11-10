@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -61,6 +62,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   private final PracticalInferenceLimits limits;
   /** Key personal que un docente activó para el evaluador de prácticos del curso. */
   private PersonalKeyAttempt personalKeys = PersonalKeyAttempt.NONE;
+  /** Qué key personal y modelo de la organización rigen. */
+  private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
 
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
@@ -83,6 +86,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   @Autowired(required = false)
   void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
     this.personalKeys = new PersonalKeyAttempt(personalKeysParam);
+    this.availability = new FunctionAvailabilityResolver(personalKeysParam);
   }
 
   /** {@inheritDoc} */
@@ -125,7 +129,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     // con la key de la plataforma.
     var personal = AiCallScope.with(attribution, () -> {
       try {
-        return personalKeys.attempt(PersonalKeyUse.PRACTICAL_GRADER,
+        return availability.personal(query(key.courseCohortId())).flatMap(chosen -> personalKeys.attempt(chosen,
+            PersonalKeyUse.PRACTICAL_GRADER,
             candidate -> {
               try {
                 return call(candidate.deployment(), candidate.credentialId(), payload, attribution);
@@ -135,7 +140,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
                 throw InferenceProviderFailures.classify(key,
                     provider(candidate.deployment()) + "/" + candidate.deployment().modelId(), e);
               }
-            });
+            }));
       } catch (ModelTimeoutException e) {
         throw new InferenceOutcomeUnknownException("provider timeout", e);
       }
@@ -245,10 +250,17 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     return result.outputTokens() >= outputCap ? ModelRun.FinishReason.LENGTH : ModelRun.FinishReason.STOP;
   }
 
+  // Disponibilidad que ve el solicitante: solo la organización,
+  // nunca la key personal (comportamiento de siempre).
   private Optional<ModelDeploymentSummary> deployment(UUID courseCohortId) {
-    return configs.find(ModelFunction.PRACTICAL_GRADER, courseCohortId)
-        .filter(FunctionModelConfigRepository.Config::enabled)
+    return availability.organization(query(courseCohortId)).organizationConfig()
         .flatMap(config -> deployments.byId(config.modelDeploymentId()));
+  }
+
+  private FunctionAvailabilityResolver.Query query(UUID courseCohortId) {
+    return FunctionAvailabilityResolver.query(ModelFunction.PRACTICAL_GRADER, PersonalKeyUse.PRACTICAL_GRADER,
+        () -> configs.find(ModelFunction.PRACTICAL_GRADER, courseCohortId)
+            .map(FunctionModelConfigRepository.Config::toConfiguration));
   }
 
   private static int inputTokens(List<InferenceOperation.Message> messages) {

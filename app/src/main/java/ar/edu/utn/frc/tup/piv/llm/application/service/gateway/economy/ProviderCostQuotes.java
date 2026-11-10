@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings.TokenBound;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -117,7 +118,8 @@ public final class ProviderCostQuotes {
 
   private BigDecimal selectMaximum(UUID course, ModelFunction function, BigDecimal remaining) {
     var chain = chains.loadRuntime(function, course);
-    if (!chain.enabled()) {
+    if (FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(
+        FunctionAvailabilityResolver.chainQuery(function, null, () -> chain)).unavailable()) {
       throw unpriced();
     }
     var candidates = chain.candidates().stream().filter(this::quoteableCandidate).toList();
@@ -178,8 +180,9 @@ public final class ProviderCostQuotes {
   }
 
   private BigDecimal stageMaximum(UUID course, ModelFunction function) {
-    var config = assignments.findConfiguration(function, course).filter(value -> value.enabled())
-        .orElseThrow(ProviderCostQuotes::unpriced);
+    var config = FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
+            function, null, () -> assignments.findConfiguration(function, course)))
+        .organizationConfig().orElseThrow(ProviderCostQuotes::unpriced);
     var model = deployments.byId(config.modelDeploymentId()).orElseThrow(ProviderCostQuotes::unpriced);
     if (function == ModelFunction.EMBEDDING && localModel(model.id())) {
       return EconomicMoney.nonNegative(BigDecimal.ZERO);

@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingPort;
@@ -191,12 +192,11 @@ public class EmbeddingInvocationService {
    *     usar el alcance de la llamada
    * @return el deployment asignado y habilitado para la función embedding */
   private ModelDeploymentSummary requireEnabled(UUID courseOverride) {
-    var config = configurationFor(courseOverride).orElseThrow(
-        () -> new EmbeddingConfigurationException(
-            "La función embedding no tiene modelo asignado"));
-    if (!config.enabled()) {
-      throw new EmbeddingConfigurationException("La función embedding está deshabilitada");
-    }
+    // EMBEDDING aún no admite key personal: decide solo la organización.
+    var config = FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(
+        FunctionAvailabilityResolver.query(ModelFunction.EMBEDDING, null, () -> configurationFor(courseOverride)))
+        .configOrThrow("La función embedding no tiene modelo asignado",
+            "La función embedding está deshabilitada", EmbeddingConfigurationException::new);
     return deployments
         .byId(config.modelDeploymentId())
         .orElseThrow(

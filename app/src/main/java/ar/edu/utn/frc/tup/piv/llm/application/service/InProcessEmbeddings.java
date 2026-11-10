@@ -1,8 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderKeys;
 import java.util.UUID;
@@ -44,9 +44,10 @@ public class InProcessEmbeddings {
       return false;
     }
     try {
-      return configs.findConfiguration(ModelFunction.EMBEDDING, courseCohortId)
-          .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING))
-          .filter(FunctionModelConfiguration::enabled)
+      return FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
+              ModelFunction.EMBEDDING, null, () -> configs.findConfiguration(ModelFunction.EMBEDDING, courseCohortId)
+                  .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING))))
+          .organizationConfig()
           .flatMap(config -> deployments.byId(config.modelDeploymentId()))
           .map(deployment -> PROVIDER.equals(deployment.provider()))
           .orElse(false);
