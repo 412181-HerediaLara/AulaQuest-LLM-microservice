@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateCh
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -55,20 +56,25 @@ public class InstitutionalCalibrationController {
   private final GoldenSetAuthorization authorization;
   /** Rastro de la reasignación del evaluador que dejó cada corrida aprobada. */
   private final CalibrationAuditPort audit;
+  /** Organización del admin: cada una tiene su perfil institucional. */
+  private final OrganizationScopeContext organizations;
 
   /** @param runsParam repositorio de corridas de calibración institucional.
    * @param deploymentsParam repositorio del que se obtiene el modelo candidato
    * @param authorizationParam resolución de identidad y autorización
-   * @param auditParam rastro de la reasignación del evaluador por corrida */
+   * @param auditParam rastro de la reasignación del evaluador por corrida
+   * @param organizationsParam organización del admin */
   public InstitutionalCalibrationController(
       CalibrationRunRepository runsParam,
       ProviderCredentialRepository deploymentsParam,
       GoldenSetAuthorization authorizationParam,
-      CalibrationAuditPort auditParam) {
+      CalibrationAuditPort auditParam,
+      OrganizationScopeContext organizationsParam) {
     this.runs = runsParam;
     this.deployments = deploymentsParam;
     this.authorization = authorizationParam;
     this.audit = auditParam;
+    this.organizations = organizationsParam;
   }
 
   /** Obtiene el perfil de calibración institucional configurado (rúbrica y
@@ -84,7 +90,7 @@ public class InstitutionalCalibrationController {
   public InstitutionalProfileResponse profile() {
     authorization.requireInstitutionalReader();
     return toProfileResponse(
-        runs.profile()
+        runs.profile(organizations.organizationFilter())
             .orElseThrow(() -> LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
                 "No hay perfil institucional configurado")));
   }
@@ -100,7 +106,8 @@ public class InstitutionalCalibrationController {
   @PostMapping("/profile")
   public void configure(@RequestBody ProfileRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
-    runs.profile(request.goldenSetVersionId(), request.rubricVersionId(), actor.delegatedUserId());
+    runs.profile(organizations.organizationForWrite(), request.goldenSetVersionId(),
+        request.rubricVersionId(), actor.delegatedUserId());
   }
 
   /** Lista las corridas de calibración institucional (a nivel plataforma).
@@ -118,12 +125,13 @@ public class InstitutionalCalibrationController {
       @RequestParam(required = false) Long offset) {
     authorization.requireInstitutionalReader();
     validatePaging(limit, offset);
+    UUID organization = organizations.organizationFilter();
     List<Run> found =
         limit == null && offset == null
-            ? runs.listPlatform()
-            : runs.listPlatform(
+            ? runs.listPlatform(organization)
+            : runs.listPlatform(organization,
                 limit == null ? Integer.MAX_VALUE : limit, offset == null ? 0 : offset);
-    return new Page(toRunResponses(found), runs.countPlatform(), limit, offset);
+    return new Page(toRunResponses(found), runs.countPlatform(organization), limit, offset);
   }
 
   /** @return ids de los candidatos de calibración vigentes */
@@ -163,7 +171,7 @@ public class InstitutionalCalibrationController {
       @RequestBody(required = false) RunRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
     var profile =
-        runs.profile()
+        runs.profile(organizations.organizationFilter())
             .orElseThrow(
                 () ->
                     LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
@@ -204,8 +212,8 @@ public class InstitutionalCalibrationController {
   public RunDetail get(@PathVariable UUID runId) {
     authorization.requireInstitutionalReader();
     var run =
-        runs.byId(runId)
-            .filter(r -> "PLATFORM".equals(r.stage()))
+        // La de otra organización responde el mismo 404 que la inexistente.
+        runs.platformById(organizations.organizationFilter(), runId)
             .orElseThrow(() -> new ResourceNotFoundException("La corrida institucional no existe"));
     return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId), promotionOf(run));
   }

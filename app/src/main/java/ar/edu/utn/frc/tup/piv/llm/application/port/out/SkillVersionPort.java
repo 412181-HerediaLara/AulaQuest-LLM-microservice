@@ -15,6 +15,13 @@ public interface SkillVersionPort {
    */
   Optional<SkillArtifact> findArtifact(String skillKey);
 
+  /**
+   * @param skillKey clave de la skill
+   * @return si la clave está tomada en todo el servicio, también por otra
+   *     organización
+   */
+  boolean keyInUse(String skillKey);
+
   /** @param skillVersionId immutable version identifier
    * @return version when present
    */

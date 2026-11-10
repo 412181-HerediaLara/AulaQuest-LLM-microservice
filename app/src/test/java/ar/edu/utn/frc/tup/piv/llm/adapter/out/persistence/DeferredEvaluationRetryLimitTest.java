@@ -28,9 +28,9 @@ class DeferredEvaluationRetryLimitTest {
 
   @Test
   void aQueuedAttemptGetsTheConfiguredLimit() {
-    when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
-        .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
-            3, Duration.ofMinutes(5), Duration.ofHours(4)));
+    when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+        .thenReturn(java.util.List.of(new DeferredEvaluationRepository.DeferredRetryPolicy(
+            3, Duration.ofMinutes(5), Duration.ofHours(4))));
     var repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
     var attempt =
         new DeferredAttempt(
@@ -54,9 +54,9 @@ class DeferredEvaluationRetryLimitTest {
 
   @Test
   void aQueuedAttemptStoresItsChallengeToRevalidateTheCalibrationOnRetry() {
-    when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
-        .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
-            3, Duration.ofMinutes(5), Duration.ofHours(4)));
+    when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+        .thenReturn(java.util.List.of(new DeferredEvaluationRepository.DeferredRetryPolicy(
+            3, Duration.ofMinutes(5), Duration.ofHours(4))));
     var repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
     var challengeId = UUID.randomUUID();
     var attempt =
@@ -81,9 +81,9 @@ class DeferredEvaluationRetryLimitTest {
 
   @Test
   void policyComesFromTheDatabaseInsteadOfAPropertyDefault() {
-    when(jdbc.queryForObject(anyString(), any(RowMapper.class)))
-        .thenReturn(new DeferredEvaluationRepository.DeferredRetryPolicy(
-            3, Duration.ofMinutes(5), Duration.ofHours(4)));
+    when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+        .thenReturn(java.util.List.of(new DeferredEvaluationRepository.DeferredRetryPolicy(
+            3, Duration.ofMinutes(5), Duration.ofHours(4))));
     var repository = new DeferredEvaluationRepository(jdbc, mapper, new FixedOrganizationScope());
 
     assertThat(repository.currentPolicy().maxRetries()).isEqualTo(3);

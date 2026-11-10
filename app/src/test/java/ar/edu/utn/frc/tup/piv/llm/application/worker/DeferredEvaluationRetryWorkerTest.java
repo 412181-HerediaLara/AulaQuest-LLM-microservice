@@ -79,11 +79,42 @@ class DeferredEvaluationRetryWorkerTest {
   }
 
   @Test
+  void legacyRowsWithoutOrganizationDoNotStopRecoveryOrRetries() {
+    var legacy = new DeferredRetryEntry(entry.attempt(), 5, "RETRY_EXHAUSTED", entry.leaseId(), null);
+    var recovered = entryIn("RETRY_EXHAUSTED", 5);
+    when(deferred.releaseStaleRunning(policy.lease())).thenReturn(List.of(legacy, recovered));
+    when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of(legacy, entry));
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
+
+    worker.retryDue();
+
+    verify(recorder).recordRetryExhausted(recovered);
+    verify(recorder, never()).recordRetryExhausted(legacy);
+    verify(evaluation).retry(any());
+    assertThat(scope.organizationId()).isEmpty();
+  }
+
+  @Test
   void everyRetryRunsWithTheOrganizationOfItsPersistedRow() {
     when(evaluation.retry(any())).thenAnswer(invocation -> {
       assertThat(scope.requireOrganizationId()).isEqualTo(entry.organizationId());
       return EvaluationOutcome.COMPLETED;
     });
+
+    worker.retryDue();
+
+    verify(evaluation).retry(any());
+    assertThat(scope.organizationId()).isEmpty();
+  }
+
+  @Test
+  void aFailureReadingThePolicyOfOneRowDoesNotStopTheRestOfTheBatch() {
+    var second = entryIn("RETRY_PENDING", 0);
+    when(deferred.claimDueRetries(10, policy.lease())).thenReturn(List.of(entry, second));
+    when(deferred.currentPolicy())
+        .thenThrow(new IllegalStateException("db caída"))
+        .thenReturn(new DeferredRetryConfiguration(5, Duration.ofMinutes(30), Duration.ofMinutes(240)));
+    when(evaluation.retry(any())).thenReturn(EvaluationOutcome.COMPLETED);
 
     worker.retryDue();
 

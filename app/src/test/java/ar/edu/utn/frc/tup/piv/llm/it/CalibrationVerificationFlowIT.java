@@ -138,16 +138,16 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     UUID rubricFamily = UUID.randomUUID();
     UUID rubricId = UUID.randomUUID();
     createdRubrics.add(rubricId);
-    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id) "
-        + "values (?, 'COURSE', ?, 'R', 2, ?)", rubricFamily, cohortId, TEACHER);
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id, organization_id) "
+        + "values (?, 'COURSE', ?, 'R', 2, ?, 'a0000000-0000-4000-8000-000000000001')", rubricFamily, cohortId, TEACHER);
     jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, state, created_by_user_id, published_at, name) "
         + "values (?, ?, 1, 'PUBLISHED', ?, now(), 'R')", rubricId, rubricFamily, TEACHER);
 
     UUID goldenFamily = UUID.randomUUID();
     UUID goldenId = UUID.randomUUID();
     createdGoldens.add(goldenId);
-    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id) "
-        + "values (?, 'COURSE', ?, 'G', 2, ?)", goldenFamily, cohortId, TEACHER);
+    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id, organization_id) "
+        + "values (?, 'COURSE', ?, 'G', 2, ?, 'a0000000-0000-4000-8000-000000000001')", goldenFamily, cohortId, TEACHER);
     jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id, published_at) "
         + "values (?, ?, 1, 'PUBLISHED', ?, now())", goldenId, goldenFamily, TEACHER);
 
@@ -245,16 +245,16 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     UUID rubricFamily = UUID.randomUUID();
     UUID rubricId = UUID.randomUUID();
     createdRubrics.add(rubricId);
-    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id) "
-        + "values (?, 'COURSE', ?, 'R', 2, ?)", rubricFamily, cohortId, TEACHER);
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id, organization_id) "
+        + "values (?, 'COURSE', ?, 'R', 2, ?, 'a0000000-0000-4000-8000-000000000001')", rubricFamily, cohortId, TEACHER);
     jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, state, created_by_user_id, published_at, name) "
         + "values (?, ?, 1, 'PUBLISHED', ?, now(), 'R')", rubricId, rubricFamily, TEACHER);
 
     UUID goldenFamily = UUID.randomUUID();
     UUID goldenId = UUID.randomUUID();
     createdGoldens.add(goldenId);
-    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id) "
-        + "values (?, 'COURSE', ?, 'G', 2, ?)", goldenFamily, cohortId, TEACHER);
+    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id, organization_id) "
+        + "values (?, 'COURSE', ?, 'G', 2, ?, 'a0000000-0000-4000-8000-000000000001')", goldenFamily, cohortId, TEACHER);
     jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id, published_at) "
         + "values (?, ?, 1, 'PUBLISHED', ?, now())", goldenId, goldenFamily, TEACHER);
 
@@ -304,16 +304,16 @@ class CalibrationVerificationFlowIT extends AbstractIntegrationIT {
     UUID rubricFamily = UUID.randomUUID();
     UUID rubricId = UUID.randomUUID();
     createdRubrics.add(rubricId);
-    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id) "
-        + "values (?, 'COURSE', ?, 'R', 2, ?)", rubricFamily, cohortId, TEACHER);
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, next_version, created_by_user_id, organization_id) "
+        + "values (?, 'COURSE', ?, 'R', 2, ?, 'a0000000-0000-4000-8000-000000000001')", rubricFamily, cohortId, TEACHER);
     jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, state, created_by_user_id, published_at, name) "
         + "values (?, ?, 1, 'PUBLISHED', ?, now(), 'R')", rubricId, rubricFamily, TEACHER);
 
     UUID goldenFamily = UUID.randomUUID();
     UUID goldenId = UUID.randomUUID();
     createdGoldens.add(goldenId);
-    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id) "
-        + "values (?, 'COURSE', ?, 'G', 2, ?)", goldenFamily, cohortId, TEACHER);
+    jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name, next_version, created_by_user_id, organization_id) "
+        + "values (?, 'COURSE', ?, 'G', 2, ?, 'a0000000-0000-4000-8000-000000000001')", goldenFamily, cohortId, TEACHER);
     jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id, published_at) "
         + "values (?, ?, 1, 'PUBLISHED', ?, now())", goldenId, goldenFamily, TEACHER);
 

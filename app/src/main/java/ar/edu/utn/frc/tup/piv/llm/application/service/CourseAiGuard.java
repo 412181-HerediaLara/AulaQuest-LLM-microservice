@@ -11,7 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -128,7 +128,7 @@ public class CourseAiGuard {
     if (courseCohortId == null) {
       return CourseAiMode.UNKNOWN;
     }
-    if (PlatformAuthoringScope.isPlatform(courseCohortId)) {
+    if (InstitutionalOwner.is(courseCohortId)) {
       return platformEnabled() ? CourseAiMode.AI_ENABLED : CourseAiMode.NO_AI;
     }
     try {
@@ -147,7 +147,7 @@ public class CourseAiGuard {
     if (courseCohortId == null) {
       return CalibrationPermission.UNAVAILABLE;
     }
-    if (PlatformAuthoringScope.isPlatform(courseCohortId)) {
+    if (InstitutionalOwner.is(courseCohortId)) {
       return platformEnabled() ? CalibrationPermission.ALLOWED : CalibrationPermission.DENIED;
     }
     try {

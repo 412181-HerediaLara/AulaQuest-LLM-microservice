@@ -178,8 +178,8 @@ class RequiredResourceCalibrationStatusAdapterIT extends AbstractIntegrationIT {
     UUID family = UUID.randomUUID();
     UUID version = UUID.randomUUID();
     jdbc.update(
-        "insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id)"
-            + " values (?, 'COURSE', ?, ?, ?)",
+        "insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id, organization_id)"
+            + " values (?, 'COURSE', ?, ?, ?, 'a0000000-0000-4000-8000-000000000001')",
         family,
         course,
         "RF-" + family,
@@ -198,8 +198,8 @@ class RequiredResourceCalibrationStatusAdapterIT extends AbstractIntegrationIT {
     UUID family = UUID.randomUUID();
     UUID version = UUID.randomUUID();
     jdbc.update(
-        "insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id)"
-            + " values (?, 'COURSE', ?, ?, ?)",
+        "insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id, organization_id)"
+            + " values (?, 'COURSE', ?, ?, ?, 'a0000000-0000-4000-8000-000000000001')",
         family,
         course,
         "GF-" + family,

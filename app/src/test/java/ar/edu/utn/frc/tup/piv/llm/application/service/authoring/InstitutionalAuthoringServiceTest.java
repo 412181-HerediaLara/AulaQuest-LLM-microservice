@@ -28,7 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PlatformGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.DimensionDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import java.util.List;
@@ -42,6 +42,19 @@ import org.mockito.ArgumentCaptor;
 class InstitutionalAuthoringServiceTest {
   private static final java.time.Clock CLOCK =
       java.time.Clock.fixed(java.time.Instant.parse("2026-11-08T12:00:00Z"), java.time.ZoneOffset.UTC);
+  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding institutionalOwner;
+
+  @org.junit.jupiter.api.BeforeEach
+  void bindInstitutionalOwner() {
+    institutionalOwner = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()
+        .bindOrganization(TestOrganization.ID);
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void unbindInstitutionalOwner() {
+    institutionalOwner.close();
+  }
+
   private static final UUID KEY = UUID.randomUUID();
   private static final UUID RUBRIC = UUID.randomUUID();
   private static final UUID GOLDEN = UUID.randomUUID();
@@ -69,13 +82,13 @@ class InstitutionalAuthoringServiceTest {
   }
 
   private static RubricBundleConfirmationService.Confirmation bundleRequest(String origin, String name, UUID base) {
-    return new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, origin,
+    return new RubricBundleConfirmationService.Confirmation(TestOrganization.ID, origin,
         new RubricBundleConfirmationService.Target(name, base), "Evaluá la autonomía con criterio estricto.",
         bundle(3), KEY);
   }
 
   private static GoldenSetConfirmationService.Confirmation casesRequest(String origin, int cases) {
-    return new GoldenSetConfirmationService.Confirmation(PlatformAuthoringScope.ID, RUBRIC, origin, "Casos",
+    return new GoldenSetConfirmationService.Confirmation(TestOrganization.ID, RUBRIC, origin, "Casos",
         bundle(cases).get("golden_cases"), KEY);
   }
 
@@ -120,7 +133,7 @@ class InstitutionalAuthoringServiceTest {
     assertThat(content.getValue().detailed()).isEqualTo(
         new InstitutionalRubricPort.Detailed("EDITED", null, CLOCK.instant()));
     var order = inOrder(keys, goldenSets, calibration);
-    order.verify(keys).lockKey(PlatformAuthoringScope.ID, KEY);
+    order.verify(keys).lockKey(TestOrganization.ID, KEY);
     order.verify(goldenSets).createPreparedDraft("Institucional", RUBRIC, KEYS, ACTOR);
     order.verify(goldenSets, times(3)).addPreparedCase(eq(GOLDEN), eq(KEYS), any(), eq(ACTOR));
     order.verify(goldenSets).publish(GOLDEN, ACTOR);
@@ -196,7 +209,7 @@ class InstitutionalAuthoringServiceTest {
   void aBlockedAdminCannotConfirmAnAssistedBundle() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
     doThrow(new AuthoringBlockedException(java.time.Instant.now(), 3)).when(locks)
-        .requireUnblocked(new AuthoringJob.Owner(PlatformAuthoringScope.ID, ACTOR.delegatedUserId()));
+        .requireUnblocked(new AuthoringJob.Owner(TestOrganization.ID, ACTOR.delegatedUserId()));
 
     assertThatThrownBy(() -> confirmBundle(bundleRequest("AI_ASSISTED", "Institucional", null), ACTOR))
         .isInstanceOf(AuthoringBlockedException.class);
@@ -206,7 +219,7 @@ class InstitutionalAuthoringServiceTest {
   @Test
   void anInvalidBundleCreatesNothing() {
     when(calibration.findByKey(KEY)).thenReturn(Optional.empty());
-    var request = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
+    var request = new RubricBundleConfirmationService.Confirmation(TestOrganization.ID, "MANUAL",
         new RubricBundleConfirmationService.Target("Institucional", null), null, bundle(1), KEY);
 
     assertThatThrownBy(() -> confirmBundle(request, ACTOR)).isInstanceOf(InvalidRubricBundleException.class);
@@ -460,7 +473,7 @@ class InstitutionalAuthoringServiceTest {
     var inverted = BundleFixtures.MAPPER.createObjectNode();
     java.util.Collections.reverse(fields);
     fields.forEach(name -> inverted.set(name, shuffled.get(name)));
-    var again = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
+    var again = new RubricBundleConfirmationService.Confirmation(TestOrganization.ID, "MANUAL",
         new RubricBundleConfirmationService.Target("Institucional", null),
         "Evaluá la autonomía con criterio estricto.", inverted, KEY);
     assertThat(confirmBundle(again, ACTOR).calibrationRunId()).isEqualTo(RUN);
@@ -470,13 +483,13 @@ class InstitutionalAuthoringServiceTest {
   void theSameKeyWithAnotherPromptOrOtherCasesIs409() {
     String stored = storedHashOfTheFirstBundle();
     replayOf(stored);
-    var otherPrompt = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
+    var otherPrompt = new RubricBundleConfirmationService.Confirmation(TestOrganization.ID, "MANUAL",
         new RubricBundleConfirmationService.Target("Institucional", null),
         "Evaluá la claridad con criterio laxo.", bundle(3), KEY);
     assertThatThrownBy(() -> confirmBundle(otherPrompt, ACTOR))
         .isInstanceOfSatisfying(CodedException.class,
             e -> assertThat(e.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
-    var otherCases = new RubricBundleConfirmationService.Confirmation(PlatformAuthoringScope.ID, "MANUAL",
+    var otherCases = new RubricBundleConfirmationService.Confirmation(TestOrganization.ID, "MANUAL",
         new RubricBundleConfirmationService.Target("Institucional", null),
         "Evaluá la autonomía con criterio estricto.", bundle(4), KEY);
     assertThatThrownBy(() -> confirmBundle(otherCases, ACTOR))

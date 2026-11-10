@@ -63,11 +63,11 @@ del servidor no se modifican.
 | H03 | Bloqueado por coordinación (ver abajo). |
 | H04 | Resuelto para operaciones de curso: requireDelegatedActor con AUTHZ ON; cobertura de rutas verificada por test. |
 | H05 | Resuelto: organization_id de servicio validado y retirado de los filtros de créditos. |
-| H06 | Bloqueado por coordinación (ver abajo). |
+| H06 | Resuelto en el PR 3 (2026-11): sin autoridad de plataforma; ADMIN de cada organización (ver abajo). |
 | H07 | Bloqueado por coordinación (ver abajo). |
 | H08 | Parcial: contradicción header/envelope en cinco ingresos; el resto depende de H07/H10. |
 | H09 | Bloqueado por coordinación (ver abajo). |
-| H10 | Bloqueado por coordinación (ver abajo). |
+| H10 | Resuelto en el PR 3 (2026-11) para filas nuevas: V223 (ver abajo). |
 | H11 | Resuelto: overlay workbench y smoke de reinicio en verde. |
 | H12 | Diferido justificadamente (ver abajo). |
 | H13 | Diferido justificadamente (ver abajo). |
@@ -78,7 +78,7 @@ del servidor no se modifican.
 - H03: BLOQUEADO POR COORDINACIÓN. OpenAPI 4.34.0 y el test de compatibilidad permiten
   heredar dueño de una cohorte registrada sin organización afirmada. Endurecerlo exige
   acordar el contrato; OFF se conserva. #345 modifica recorridos salientes relacionados.
-- H06: BLOQUEADO POR COORDINACIÓN con Identidad/Plataforma: autoridad de plataforma
+- H06: RESUELTO en el PR 3 (2026-11). Se decidió no crear autoridad de plataforma ni permisos: cada organización administra lo suyo con su ADMIN, y `/admin/**` exige organización. Texto original: autoridad de plataforma
   para credenciales, catálogo, deployments y políticas GLOBAL. No crear permisos.
 - H07: BLOQUEADO POR COORDINACIÓN: EnvelopeEntrante, additionalProperties=false y
   ausencia de organization_id deben alinearse con productores sin editar unilateralmente AsyncAPI.
@@ -86,7 +86,7 @@ del servidor no se modifican.
   obligatoriedad restantes de eventos globales/notificaciones siguen pendientes con H07/H10.
 - H09: BLOQUEADO POR COORDINACIÓN: confirmar servicio/ruta/audience/scope del listado de
   Desafíos y del directorio de destinatarios. No se inventan contratos ni se cambia un token.
-- H10: BLOQUEADO POR COORDINACIÓN: V192–V197 permiten filas sin organización. No se
+- H10: RESUELTO en el PR 3 (2026-11) para filas nuevas: V223 agrega a las tablas con organización un trigger que rechaza un INSERT sin organización, salvo catálogo y tablas que pueden registrar sin organización; el historial con NULL no se toca ni se bloquea. Texto original: V192–V197 permiten filas sin organización. No se
   editan migraciones históricas, hace backfill, crea TUP ni agrega NOT NULL indiscriminado.
 - H12: DIFERIDO JUSTIFICADAMENTE: el responder del starter conserva status/detail/error,
   pero no todas las extensiones comunes. No se demostró un bloqueo frontend que autorice

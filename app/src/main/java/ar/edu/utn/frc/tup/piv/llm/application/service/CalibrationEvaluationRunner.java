@@ -131,7 +131,7 @@ public class CalibrationEvaluationRunner {
   }
 
   private void evaluate(UUID runId, CalibrationRun run) {
-    var thresholds = limits.forPlatformRun();
+    var thresholds = limits.forInstitutionalRun();
     String kind = rubrics.rubricKindOf(run.rubricVersionId());
     if (KIND_MODULAR_CUSTOM.equalsIgnoreCase(kind)) {
       evaluateModular(runId, run, thresholds);
