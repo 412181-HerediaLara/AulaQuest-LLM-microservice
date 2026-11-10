@@ -146,6 +146,18 @@ class PersonalKeyActivationServiceTest {
   }
 
   @Test
+  void anActivationWakesWhatThePolicyWasHoldingInTheCourse() {
+    var wakeup = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup.class);
+    service.setHoldWakeup(wakeup);
+    when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
+
+    service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER, ACCEPT);
+
+    verify(wakeup).wake(COURSE);
+  }
+
+  @Test
   void rejectsSomeoneElsesKeyAPlatformKeyAndUnusableOrNonChatModels() {
     assertRejected(List.of(), "no existe");
     assertRejected(List.of(candidate(OTHER, true, "chat")), "tus keys personales");

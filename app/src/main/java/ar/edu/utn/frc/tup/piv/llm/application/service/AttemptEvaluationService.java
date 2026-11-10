@@ -115,6 +115,9 @@ public class AttemptEvaluationService {
     CALIBRATION_PENDING,
     /** La bolsa del curso se gastó: espera estacionado, sin publicar nada. */
     BUDGET_PENDING,
+    /** La política de la organización corta el evaluador: espera retenida con
+     * su causa y su plazo, sin publicar nada. */
+    POLICY_PENDING,
     /** Cursos no informó si el curso usa IA: espera estacionado, sin modelo. */
     RULES_PENDING,
     /** El curso es sin IA: no hay nota, evento ni cola; se confirma sin efectos. */

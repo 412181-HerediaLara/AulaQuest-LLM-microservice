@@ -14,11 +14,22 @@ import java.util.Map;
 public final class FunctionUnavailableException extends CodedException {
   private static final long serialVersionUID = 1L;
 
-  /** @param code código del catálogo
+  /** Motivo del resolver que cortó la función. */
+  private final Reason cutReason;
+
+  /** @param reasonParam motivo del resolver
+   * @param code código del catálogo
    * @param detail texto para humanos
    * @param params datos variables: función, dependencia, desde cuándo reintentar */
-  private FunctionUnavailableException(String code, String detail, Map<String, Object> params) {
+  private FunctionUnavailableException(Reason reasonParam, String code, String detail, Map<String, Object> params) {
     super(code, detail, params);
+    this.cutReason = reasonParam;
+  }
+
+  /** @return el motivo del resolver que cortó la función (distingue la key
+   *     suspendida de la sin saldo, que comparten código) */
+  public Reason reason() {
+    return cutReason;
   }
 
   /** @param decision decisión UNAVAILABLE tomada por la política
@@ -30,13 +41,13 @@ public final class FunctionUnavailableException extends CodedException {
       params.put("dependency", decision.dependency().name());
     }
     retry(params, decision.retryAfter());
-    return new FunctionUnavailableException(codeOf(reason), detailOf(reason), params);
+    return new FunctionUnavailableException(reason, codeOf(reason), detailOf(reason), params);
   }
 
   /** La key del docente falló en la llamada y no hay respaldo.
    * @return la excepción de key del docente no disponible */
   public static FunctionUnavailableException teacherKeyFailed() {
-    return new FunctionUnavailableException(CatalogCodes.LLM_TEACHER_KEY_UNAVAILABLE,
+    return new FunctionUnavailableException(Reason.KEY_SUSPENDED, CatalogCodes.LLM_TEACHER_KEY_UNAVAILABLE,
         detailOf(Reason.KEY_SUSPENDED), Map.of());
   }
 
@@ -46,8 +57,8 @@ public final class FunctionUnavailableException extends CodedException {
   public static FunctionUnavailableException fallbackCapReached(Instant reopens) {
     var params = new LinkedHashMap<String, Object>();
     retry(params, reopens);
-    return new FunctionUnavailableException(CatalogCodes.LLM_FALLBACK_CAP_REACHED, detailOf(Reason.FALLBACK_CAP),
-        params);
+    return new FunctionUnavailableException(Reason.FALLBACK_CAP, CatalogCodes.LLM_FALLBACK_CAP_REACHED,
+        detailOf(Reason.FALLBACK_CAP), params);
   }
 
   private static void retry(Map<String, Object> params, Instant retryAfter) {

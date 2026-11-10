@@ -199,13 +199,15 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         deadline));
   }
 
-  // Cualquier falla del camino con IA sale como no disponible, sin su detalle.
+  // Cualquier falla del camino con IA sale como no disponible, sin su detalle;
+  // si la cortó la política de la organización, con su motivo (4.70.0).
   private static <T> T unavailableOnFailure(Supplier<T> evaluation) {
     try {
       return evaluation.get();
     } catch (RuntimeException failure) {
       throw new AiCorrectionUnavailableException(
-          "Evaluación con rúbrica no disponible (" + failure.getClass().getSimpleName() + ")", failure);
+          "Evaluación con rúbrica no disponible (" + failure.getClass().getSimpleName() + ")", failure,
+          PolicyUnavailableReason.of(failure));
     }
   }
 

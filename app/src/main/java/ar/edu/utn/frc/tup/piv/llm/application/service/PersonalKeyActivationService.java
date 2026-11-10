@@ -65,6 +65,8 @@ public class PersonalKeyActivationService {
   private CredentialEconomicAvailability availability;
   /** Mismo modelo que el evaluador activo del curso, o {@code null}. */
   private EvaluatorModelEquivalence equivalence;
+  /** Despierta lo que la política retenía en el curso, o {@code null}. */
+  private ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup holdWakeup;
 
   /** @param activationsParam activaciones por curso
    * @param modelsParam modelos con su key
@@ -87,6 +89,12 @@ public class PersonalKeyActivationService {
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setEquivalence(EvaluatorModelEquivalence equivalenceParam) {
     this.equivalence = equivalenceParam;
+  }
+
+  /** @param wakeupParam despierta lo que la política retenía en el curso */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setHoldWakeup(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup wakeupParam) {
+    this.holdWakeup = wakeupParam;
   }
 
   /** @param availabilityParam suspensión de las keys personales */
@@ -136,6 +144,10 @@ public class PersonalKeyActivationService {
     requireReplaceConfirmation(course, use, actor, options.replace());
     activations.put(actor, course, use, deploymentId, new Settings(cap.usd(), cap.period(),
         terms.current().version(), clock.instant()));
+    // Una activación nueva puede dejar servir lo que la política retenía.
+    if (holdWakeup != null) {
+      holdWakeup.wake(course);
+    }
     return activations.find(course, use, actor).map(activation -> entry(activation, actor))
         .orElseThrow(() -> new IllegalStateException("La activación no quedó guardada"));
   }

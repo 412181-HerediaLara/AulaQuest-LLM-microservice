@@ -45,6 +45,25 @@ class PersonalKeyProbeServiceTest {
   }
 
   @Test
+  void aSuccessfulProbeWakesWhatThePolicyWasHoldingInTheCourseAndAFailedOneDoesNot() {
+    var wakeup = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup.class);
+    service.setHoldWakeup(wakeup);
+    var entry = new PersonalKeyActivationService.Entry(PersonalKeyUse.TUTOR, TEACHER, true, "ACTIVE", null, null,
+        Instant.EPOCH, null, null);
+    when(activations.probeTarget(COURSE, PersonalKeyUse.TUTOR, TEACHER))
+        .thenReturn(new PersonalKeyActivationService.ProbeTarget(CREDENTIAL, "m"));
+    when(activations.entryOf(COURSE, PersonalKeyUse.TUTOR, TEACHER)).thenReturn(Optional.of(entry));
+
+    service.probe(COURSE, PersonalKeyUse.TUTOR, ACTOR);
+
+    verify(wakeup).wake(COURSE);
+    doThrow(new ProviderException("PROVIDER_HTTP_500", "rechazada", null, ProviderFailure.http(500)))
+        .when(port).probe(eq(CREDENTIAL), eq("m"), any());
+    assertThatThrownBy(() -> service.probe(COURSE, PersonalKeyUse.TUTOR, ACTOR)).isInstanceOf(ProviderException.class);
+    verify(wakeup, org.mockito.Mockito.times(1)).wake(COURSE);
+  }
+
+  @Test
   void anActivationThatDisappearedDuringTheProbeIsNotA500() {
     when(activations.probeTarget(COURSE, PersonalKeyUse.TUTOR, TEACHER))
         .thenReturn(new PersonalKeyActivationService.ProbeTarget(CREDENTIAL, "m"));

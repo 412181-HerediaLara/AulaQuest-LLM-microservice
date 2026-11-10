@@ -39,6 +39,13 @@ public class DeferredEvaluationRepository {
   /** Estado terminal: se agotaron los reintentos ("pendiente prolongada"). */
   public static final String RETRY_EXHAUSTED = "RETRY_EXHAUSTED";
 
+  /** Causa de retención: la key del docente no sirve y no hay respaldo. */
+  public static final String HOLD_TEACHER_KEY_UNAVAILABLE = "TEACHER_KEY_UNAVAILABLE";
+  /** Causa de retención: la política apagó la función. */
+  public static final String HOLD_FUNCTION_OFF = "FUNCTION_OFF";
+  /** Causa de retención: la función exige key de docente y el curso no la tiene. */
+  public static final String HOLD_FUNCTION_REQUIRES_TEACHER_KEY = "FUNCTION_REQUIRES_TEACHER_KEY";
+
   /** Columnas que devuelven las lecturas de la cola. */
   private static final String COLUMNS =
       "attempt_id, course_cohort_id, learner_id, challenge_id, transcript, retry_count,"
@@ -110,6 +117,7 @@ public class DeferredEvaluationRepository {
           lease_id = case when deferred_evaluations.state = 'RUNNING' then deferred_evaluations.lease_id else null end,
           lease_until = case when deferred_evaluations.state = 'RUNNING' then deferred_evaluations.lease_until else null end,
           deferral_cause = excluded.deferral_cause,
+          ai_hold_until = null,
           incident_id = coalesce(excluded.incident_id, deferred_evaluations.incident_id),
           updated_at = now()
         where ?::uuid is null or deferred_evaluations.organization_id is null
@@ -165,6 +173,9 @@ public class DeferredEvaluationRepository {
           next_attempt_at = null,
           lease_id = null,
           lease_until = null,
+          deferral_cause = case when deferred_evaluations.ai_hold_until is not null then null
+                                else deferred_evaluations.deferral_cause end,
+          ai_hold_until = null,
           updated_at = now()
         where ?::uuid is null or deferred_evaluations.organization_id is null
            or deferred_evaluations.organization_id = excluded.organization_id
@@ -257,7 +268,7 @@ public class DeferredEvaluationRepository {
         update llm.deferred_evaluations
         set state = 'COMPLETED', transcript = null, next_retry_at = null,
             next_attempt_at = null, lease_id = null, lease_until = null,
-            completed_at = now(), updated_at = now()
+            ai_hold_until = null, completed_at = now(), updated_at = now()
         where course_cohort_id = ? and state = 'DEFERRED'
           and next_retry_at is null and next_attempt_at is null and last_reason = ?
         returning attempt_id
@@ -265,6 +276,126 @@ public class DeferredEvaluationRepository {
         UUID.class,
         courseCohortId,
         reason);
+  }
+
+  /** Retiene un intento que la política no deja evaluar: DEFERRED sin próxima
+   * fecha, con causa y plazo; como park, no cobra el reintento. Si ya estaba
+   * retenido conserva su plazo original.
+   * @param attempt intento con su transcripción
+   * @param cause causa de la retención
+   * @param holdUntil hasta cuándo espera si no lo estaba ya */
+  @Transactional
+  public void hold(DeferredAttempt attempt, String cause, Instant holdUntil) {
+    int maxRetries = currentPolicy().maxRetries();
+    int rows = jdbc.update(
+        """
+        insert into llm.deferred_evaluations (
+          attempt_id, course_cohort_id, learner_id, challenge_id, transcript, state,
+          last_reason, next_retry_at, incident_id, max_retries, deferral_cause, ai_hold_until,
+          organization_id
+        ) values (?, ?, ?, ?, ?::jsonb, 'DEFERRED', ?, null, null, ?, ?, ?, ?)
+        on conflict (attempt_id) do update set
+          transcript = excluded.transcript,
+          challenge_id = coalesce(excluded.challenge_id, deferred_evaluations.challenge_id),
+          retry_count = case
+            when deferred_evaluations.state = 'RUNNING'
+              then greatest(deferred_evaluations.retry_count - 1, 0)
+            when deferred_evaluations.state in ('COMPLETED', 'RETRY_EXHAUSTED') then 0
+            else deferred_evaluations.retry_count
+          end,
+          max_retries = case
+            when deferred_evaluations.state in ('COMPLETED', 'RETRY_EXHAUSTED')
+              then excluded.max_retries
+            else deferred_evaluations.max_retries
+          end,
+          state = 'DEFERRED',
+          last_reason = excluded.last_reason,
+          next_retry_at = null,
+          next_attempt_at = null,
+          lease_id = null,
+          lease_until = null,
+          deferral_cause = excluded.deferral_cause,
+          ai_hold_until = case
+            when deferred_evaluations.state in ('COMPLETED', 'RETRY_EXHAUSTED') then excluded.ai_hold_until
+            else coalesce(deferred_evaluations.ai_hold_until, excluded.ai_hold_until)
+          end,
+          updated_at = now()
+        where ?::uuid is null or deferred_evaluations.organization_id is null
+           or deferred_evaluations.organization_id = excluded.organization_id
+        """,
+        attempt.attemptId(),
+        attempt.courseCohortId(),
+        attempt.learnerId(),
+        attempt.challengeId(),
+        toJson(attempt.transcript()),
+        cause,
+        maxRetries,
+        cause,
+        Timestamp.from(holdUntil),
+        organizationScope.organizationForWrite(),
+        organizationScope.organizationFilter());
+    requireOwnedRow(rows);
+  }
+
+  /** @param limit máximo de cursos a devolver
+   * @return cursos con intentos retenidos por la política */
+  public List<UUID> heldCohorts(int limit) {
+    return jdbc.queryForList(
+        """
+        select distinct course_cohort_id from llm.deferred_evaluations
+        where state = 'DEFERRED' and next_retry_at is null and next_attempt_at is null
+          and ai_hold_until is not null
+        limit ?
+        """,
+        UUID.class,
+        limit);
+  }
+
+  /** Devuelve a la cola los intentos retenidos de un curso cuya política ya los
+   * deja servir: quedan vencidos ahora y conservan su plazo hasta que se evalúen.
+   * @param courseCohortId curso cuya retención terminó
+   * @return intentos despertados */
+  public int wakeHeld(UUID courseCohortId) {
+    return jdbc.update(
+        """
+        update llm.deferred_evaluations
+        set next_retry_at = now(), next_attempt_at = now(), updated_at = now()
+        where course_cohort_id = ? and state = 'DEFERRED'
+          and next_retry_at is null and next_attempt_at is null and ai_hold_until is not null
+        """,
+        courseCohortId);
+  }
+
+  /** Vence los intentos retenidos cuyo plazo pasó: quedan {@code RETRY_EXHAUSTED}
+   * (corrección manual) y su transcripción se descarta, como al agotar los
+   * reintentos. Toma las filas con {@code FOR UPDATE SKIP LOCKED}.
+   * @param limit máximo de filas a vencer
+   * @return las filas vencidas */
+  public List<DeferredEvaluationEntry> expireHolds(int limit) {
+    return jdbc.query(
+        """
+        with due as (
+          select attempt_id
+          from llm.deferred_evaluations
+          where state = 'DEFERRED' and next_retry_at is null and next_attempt_at is null
+            and ai_hold_until <= now()
+          order by ai_hold_until
+          limit ?
+          for update skip locked
+        )
+        update llm.deferred_evaluations d
+        set state = 'RETRY_EXHAUSTED', transcript = null, next_retry_at = null,
+            next_attempt_at = null, lease_id = null, lease_until = null,
+            ai_hold_until = null, last_failure_at = now(), updated_at = now()
+        from due
+        where d.attempt_id = due.attempt_id
+        returning d.attempt_id, d.course_cohort_id, d.learner_id, d.challenge_id,
+                  d.transcript, d.retry_count, d.max_retries, d.state, d.last_reason,
+                  d.last_attempt_at, d.next_retry_at, d.incident_id, d.lease_id,
+                  d.organization_id
+        """,
+        (rs, row) -> mapEntry(rs),
+        limit);
   }
 
   /** Completes the pending retry after receiving the source transcript.
@@ -434,7 +565,7 @@ public class DeferredEvaluationRepository {
                                        else cast(? as timestamptz) end,
                 last_reason = coalesce(cast(? as varchar), last_reason),
                 last_failure_at = now(), lease_id = null, lease_until = null,
-                updated_at = now()
+                ai_hold_until = null, updated_at = now()
             where attempt_id = ? and state in ('RUNNING', 'DEFERRED')
             returning attempt_id, resume_epoch, retry_count, state, last_reason,
                       next_attempt_at
@@ -512,7 +643,7 @@ public class DeferredEvaluationRepository {
             update llm.deferred_evaluations
             set state = 'COMPLETED', transcript = null, next_retry_at = null,
                 next_attempt_at = null, lease_id = null, lease_until = null,
-                completed_at = now(), updated_at = now()
+                ai_hold_until = null, completed_at = now(), updated_at = now()
             where attempt_id = ? and state <> 'COMPLETED'
             returning incident_id
             """,
@@ -582,6 +713,7 @@ public class DeferredEvaluationRepository {
       case "EVALUATOR_UNAVAILABLE", "MODEL_UNAVAILABLE" -> "EVALUATOR_UNAVAILABLE";
       case "CALIBRATION_RECALIBRATION_REQUIRED" -> "CALIBRATION_RECALIBRATION_REQUIRED";
       case "PROFILE_SECURITY_SUSPENDED" -> "PROFILE_SECURITY_SUSPENDED";
+      case HOLD_TEACHER_KEY_UNAVAILABLE, HOLD_FUNCTION_OFF, HOLD_FUNCTION_REQUIRES_TEACHER_KEY -> reason;
       default -> null;
     };
   }

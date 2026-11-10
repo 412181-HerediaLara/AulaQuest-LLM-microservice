@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.69.0
+  version: 4.70.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.70.0 (aditivo; evaluaciones y correcciones retenidas por la política de la organización)
+
+    Migración V233 (plan ADR-032, fase 4a). Si la política de la organización corta `EVALUATOR` (función en OFF, TEACHER_KEY_ONLY sin key usable, o la key del docente sin servir y sin respaldo), el intento no se evalúa ni cuenta como evaluador caído: no publica `SCORE_DEFERRED`, no abre incidente y no gasta reintentos. Queda diferido con su causa (`TEACHER_KEY_UNAVAILABLE`, `FUNCTION_OFF` o `FUNCTION_REQUIRES_TEACHER_KEY`) y espera `ai_hold_hours` de la política (72 por defecto). Si la key o la política vuelve a servir (un "Probar" exitoso, una activación, la rotación de la key, el paso a ORGANIZATION, el respaldo habilitado o el fin de una suspensión; además una revisión cada 5 minutos), el intento vuelve a la cola de reintentos y se evalúa. Pasado el plazo sin que sirva, queda `RETRY_EXHAUSTED` y se publica `SCORE_DEFERRED_RETRY_EXHAUSTED`, como cualquier agotamiento: corrección manual. `GET /courses/{courseId}/deferred-evaluation-summary` suma `held_count`, `held_by_cause` y `next_hold_expires_at` (los retenidos ya cuentan dentro de `pending_count`). La corrección de preguntas abiertas con `ai_outcome: UNAVAILABLE` suma `unavailable_reason` cuando lo cortó la política: `KEY_SUSPENDED`, `KEY_NO_BALANCE`, `STUDENT_CAP`, `FALLBACK_CAP`, `FUNCTION_OFF`, `FUNCTION_REQUIRES_TEACHER_KEY` o `DEPENDENCY_UNAVAILABLE`; ausente si la IA falló por otra causa. Los clientes que no conocen el campo siguen tratando `UNAVAILABLE` igual. Sin fila de política nada cambia.
 
     ## Cambios de la 4.69.0 (aditivo; el recibo de la inferencia de prácticos retenida por la política)
 
@@ -9012,6 +9016,7 @@ components:
         missing_terms: { type: array, items: { type: string }, description: Términos clave faltantes, normalizados. Solo para el docente. }
         suspect_answer: { type: boolean, description: La respuesta parece traer instrucciones dirigidas a un modelo. No cambia correct ni review_reason. }
         corrector_version: { type: string, description: Versión de las reglas aplicadas. }
+        unavailable_reason: { type: string, enum: [KEY_SUSPENDED, KEY_NO_BALANCE, STUDENT_CAP, FALLBACK_CAP, FUNCTION_OFF, FUNCTION_REQUIRES_TEACHER_KEY, DEPENDENCY_UNAVAILABLE], description: "4.70.0. Solo con ai_outcome UNAVAILABLE cuando lo cortó la política de la organización (la key del docente suspendida o sin saldo, el alumno o el respaldo en su tope, la función apagada o que exige la key de un docente, o una función de la que depende). Ausente si la IA falló por otra causa o si ai_outcome es otro. Un valor desconocido se ignora: ai_outcome UNAVAILABLE manda." }
         ai_outcome: { type: string, enum: [APPLIED, NOT_APPLIED, UNAVAILABLE], description: "Qué pasó con la IA. APPLIED - corrigió con la rúbrica. NOT_APPLIED - no correspondía (curso sin IA, IA apagada o respuesta sospechosa). UNAVAILABLE - debía corregir y no pudo (proveedor, plazo, salida inválida, bolsa o cuota agotadas, o el modo del curso no se pudo confirmar), sin decir cuál; no se guarda bajo la clave de idempotencia y nunca se asienta sin el docente. Un valor desconocido se trata como UNAVAILABLE. Ausente en respuestas guardadas antes de la 4.15.0." }
         score: { type: number, minimum: 0, maximum: 1, description: Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. }
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
@@ -10572,6 +10577,13 @@ components:
         retry_exhausted_count: {type: integer, format: int64, minimum: 0}
         has_retry_exhausted: {type: boolean}
         updated_at: {type: [string, 'null'], format: date-time}
+        held_count: {type: integer, format: int64, minimum: 0, description: 'Since 4.70.0. Evaluations the organization policy holds until the teacher key is back (already counted in pending_count).'}
+        held_by_cause:
+          type: object
+          description: 'Since 4.70.0. Held evaluations per cause; only causes with work appear.'
+          additionalProperties: {type: integer, format: int64, minimum: 1}
+          propertyNames: {enum: [TEACHER_KEY_UNAVAILABLE, FUNCTION_OFF, FUNCTION_REQUIRES_TEACHER_KEY]}
+        next_hold_expires_at: {type: string, format: date-time, description: 'Since 4.70.0. Soonest ai_hold_until among the held evaluations: when the first one goes to manual correction. Absent with nothing held.'}
     ChallengeCalibrationRequest:
       type: object
       required: [baseline_run_id]
