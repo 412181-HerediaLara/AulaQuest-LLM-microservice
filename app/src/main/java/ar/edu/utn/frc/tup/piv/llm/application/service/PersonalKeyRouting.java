@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibrationScope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CredentialEconomicAvailabilityPort.Suspension;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
@@ -193,6 +194,11 @@ public class PersonalKeyRouting {
   public boolean admits(AiCallAttribution attribution, ModelFunction function, UUID credentialId, UUID owner) {
     var use = PersonalKeyUse.of(attribution.domain(), function);
     UUID course = attribution.courseCohortId();
+    // C13: la corrida de calibración que paga el docente usa su key antes de
+    // tener la activación EVALUATOR, que nace al aprobarla. Solo esa corrida.
+    if (function == ModelFunction.EVALUATOR && TeacherKeyCalibrationScope.admits(course, credentialId, owner)) {
+      return organizations.credentialInCourseOrganization(credentialId, course);
+    }
     if (use.isEmpty() || course == null || credentialId == null || owner == null) {
       return false;
     }

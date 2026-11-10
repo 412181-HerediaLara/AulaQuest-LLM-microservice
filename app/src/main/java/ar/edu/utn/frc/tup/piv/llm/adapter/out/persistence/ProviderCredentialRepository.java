@@ -303,6 +303,17 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         organizations.organizationFilter());
   }
 
+  /** @param owner docente dueño de las keys
+   * @return modelos de chat de sus keys activas, en la organización en curso */
+  public List<Deployment> personalDeployments(UUID owner) {
+    return jdbc.query(
+        deploymentSql()
+            + " where c.owner_user_id=? and c.state='ACTIVE' and d.state='ENABLED'"
+            + " and coalesce(d.capabilities->>'kind','chat')='chat' and c.organization_id=?"
+            + " order by c.display_name, d.model_id",
+        (rs, row) -> deploymentRow(rs), owner, organizations.organizationFilter());
+  }
+
   // Altas, activaciones y selecciones de una misma organización se ordenan con
   // un bloqueo por organización, en la transacción del llamador (también la
   // promoción por calibración).

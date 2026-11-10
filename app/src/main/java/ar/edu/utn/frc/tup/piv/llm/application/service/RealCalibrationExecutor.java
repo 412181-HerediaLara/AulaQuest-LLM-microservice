@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibrationScope;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFundingPort;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -28,6 +30,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,6 +89,10 @@ public class RealCalibrationExecutor {
   private final CourseAiGuard guard;
   /** Umbrales de PAR-14 con los que se decide si la corrida aprueba. */
   private final Par14Thresholds limits;
+  /** Quién paga cada corrida, o {@code null}: paga la organización. */
+  private CalibrationRunFundingPort funding;
+  /** Pagador de la corrida en curso, para las llamadas de {@code invokeCase}. */
+  private final ThreadLocal<TeacherKeyCalibrationScope.Run> teacherRun = new ThreadLocal<>();
 
   @Autowired
   RealCalibrationExecutor(
@@ -126,6 +133,12 @@ public class RealCalibrationExecutor {
         promotionParam, null);
   }
 
+  /** @param fundingParam quién paga cada corrida (fase 4c) */
+  @Autowired(required = false)
+  void setFunding(CalibrationRunFundingPort fundingParam) {
+    this.funding = fundingParam;
+  }
+
   /** Ejecuta una corrida ya reclamada contra el proveedor asignado.
    * @param runId id de la corrida de calibración a ejecutar */
   public void execute(UUID runId) {
@@ -154,7 +167,9 @@ public class RealCalibrationExecutor {
                   execution.run().deployment().providerKey(), execution.run().deployment().modelId()),
               execution.inference().seed() == null ? 0L : execution.inference().seed());
 
-      if (quota != null) {
+      boolean paidByTeacher = bindTeacherFunding(runId, execution, credential);
+      // La paga el docente con su key: no consume la cuota de la organización.
+      if (quota != null && !paidByTeacher) {
         CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), execution.content().cases().size());
         if (!attempt.proceed()) {
           return;
@@ -183,7 +198,19 @@ public class RealCalibrationExecutor {
       }
     } catch (Exception failure) {
       handleFailure(runId, execution, reservationId, executionCompleted, failure);
+    } finally {
+      teacherRun.remove();
     }
+  }
+
+  // Si la paga la key de un docente, deja esa key admitida para sus llamadas.
+  private boolean bindTeacherFunding(UUID runId, CalibrationRunExecution execution,
+      CalibrationCredential credential) {
+    var paid = funding == null ? Optional.<CalibrationRunFundingPort.TeacherFunding>empty()
+        : funding.teacherFunding(runId);
+    paid.ifPresent(found -> teacherRun.set(new TeacherKeyCalibrationScope.Run(execution.courseId(),
+        credential.identity().id(), found.owner())));
+    return paid.isPresent();
   }
 
   /** Cierra la corrida con el código que corresponde al permiso informado por Cursos.
@@ -313,12 +340,15 @@ public class RealCalibrationExecutor {
       CalibrationCredential credential,
       String prompt,
       CalibrationInferencePolicy.EffectiveSettings settings) {
-    return AiCallScope.with(
+    Supplier<CalibrationProviderReply> call = () -> AiCallScope.with(
         new AiCallAttribution(AiCallDomain.PLATFORM, execution.courseId(), null), () -> provider.invoke(
         execution.run().deployment().id(),
         credential,
         new CalibrationProviderInvocation(execution.run().deployment().modelId(), prompt,
             settings.settings(), Duration.ofSeconds(EVALUATION_TIMEOUT_SECONDS))));
+    var paidByTeacher = teacherRun.get();
+    // C13: la key del docente se admite solo para las llamadas de esta corrida.
+    return paidByTeacher == null ? call.get() : TeacherKeyCalibrationScope.with(paidByTeacher, call);
   }
 
   /** Ejecuta y registra la evaluación de una rúbrica modular.
