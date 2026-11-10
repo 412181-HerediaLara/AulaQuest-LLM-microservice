@@ -1,27 +1,31 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
-/** Steps running on this instance, so that one can be cancelled while the model is answering.
- * A step runs on one replica only; cancelling reaches it when the request lands on the same replica. */
-@SuppressWarnings({"PMD.AtLeastOneConstructor", "PMD.CommentSize"})
+/** Steps running on this instance, so one can be cancelled while the model
+ * answers. A step runs on one replica: a cancel reaches it on that replica. */
 @Component
 public class AssistantInFlight {
   /** Running steps by id. */
-  private final Map<UUID, Running> running = new ConcurrentHashMap<>();
+  private final Map<UUID, Running> running;
+
+  /** Starts with no running step. */
+  public AssistantInFlight() {
+    this.running = new ConcurrentHashMap<>();
+  }
 
   /** A step being answered.
    * @param organizationId organization of the step
    * @param learnerId student of the step
    * @param thread thread answering it
-   * @param control handle that aborts a streamed provider call, or {@code null} when not streaming
+   * @param canceller stops a streamed call, or {@code null} to interrupt
    * @param cancelled whether a cancel was requested */
-  private record Running(UUID organizationId, UUID learnerId, Thread thread, StreamControl control,
-      boolean cancelled) { }
+  private record Running(UUID organizationId, UUID learnerId, Thread thread,
+      Runnable canceller, boolean cancelled) { }
 
   /** Marks a step as running on the current thread.
    * @param stepId step
@@ -31,13 +35,15 @@ public class AssistantInFlight {
     register(stepId, organizationId, learnerId, null);
   }
 
-  /** Marks a streamed step as running on the current thread.
+  /** Marks a step as running on the current thread.
    * @param stepId step
    * @param organizationId organization of the step
    * @param learnerId student of the step
-   * @param control aborts the provider call of the stream, or {@code null} */
-  public void register(UUID stepId, UUID organizationId, UUID learnerId, StreamControl control) {
-    running.put(stepId, new Running(organizationId, learnerId, Thread.currentThread(), control, false));
+   * @param canceller stops a streamed call, or {@code null} to interrupt */
+  public void register(UUID stepId, UUID organizationId, UUID learnerId,
+      Runnable canceller) {
+    running.put(stepId, new Running(organizationId, learnerId,
+        Thread.currentThread(), canceller, false));
   }
 
   /** @param stepId step that finished or failed
@@ -45,29 +51,36 @@ public class AssistantInFlight {
   public boolean finish(UUID stepId) {
     Running removed = running.remove(stepId);
     boolean wasCancelled = removed != null && removed.cancelled();
-    if (wasCancelled && removed.control() == null) {
+    if (wasCancelled && removed.canceller() == null) {
       Thread.interrupted();
     }
     return wasCancelled;
   }
 
-  /** Asks the step to stop: its thread is interrupted, which aborts the provider call.
+  /** Asks the step to stop, once: it aborts the stream or interrupts the
+   * thread. Atomic with {@link #finish}, so a finished step is never touched.
    * @param stepId step to cancel
    * @param organizationId organization of the caller
-   * @return {@code true} when the step was running here, in the caller's organization */
+   * @return {@code true} when the step runs here, in that organization */
   public boolean cancel(UUID stepId, UUID organizationId) {
-    Running current = running.get(stepId);
-    if (current == null || !current.organizationId().equals(organizationId)) {
-      return false;
-    }
-    running.put(stepId, new Running(current.organizationId(), current.learnerId(), current.thread(),
-        current.control(), true));
-    if (current.control() == null) {
-      current.thread().interrupt();
-    } else {
-      current.control().cancel();
-    }
-    return true;
+    boolean[] found = {false};
+    running.computeIfPresent(stepId, (id, current) -> {
+      if (!Objects.equals(current.organizationId(), organizationId)) {
+        return current;
+      }
+      found[0] = true;
+      if (current.cancelled()) {
+        return current;
+      }
+      if (current.canceller() == null) {
+        current.thread().interrupt();
+      } else {
+        current.canceller().run();
+      }
+      return new Running(current.organizationId(), current.learnerId(),
+          current.thread(), current.canceller(), true);
+    });
+    return found[0];
   }
 
   /** @param stepId step to check
