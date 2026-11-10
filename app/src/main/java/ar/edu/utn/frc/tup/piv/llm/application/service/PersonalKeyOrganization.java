@@ -24,7 +24,7 @@ public class PersonalKeyOrganization {
 
   /** @param coursesParam registro de la organización de cada curso
    * @param credentialsParam catálogo de keys
-   * @param defaultOrganizationParam organización por defecto (la misma variable que usa V218) */
+   * @param defaultOrganizationParam organización por defecto (la de V218) */
   @Autowired
   public PersonalKeyOrganization(CourseOrganizationQueryPort coursesParam, ProviderCredentialPort credentialsParam,
       @Value("${spring.flyway.placeholders.existing_data_organization_id:}") String defaultOrganizationParam) {

@@ -93,8 +93,7 @@ public class PersonalKeyRouting {
    * @param function función con la que se llama
    * @param credentialId key con la que se llama
    * @param owner dueño de la key
-   * @return si esa llamada puede usar esa key; nunca una de otra organización
-   *     que la del curso */
+   * @return si esa llamada puede usar esa key (nunca de otra organización) */
   public boolean admits(AiCallAttribution attribution, ModelFunction function, UUID credentialId, UUID owner) {
     var use = PersonalKeyUse.of(attribution.domain(), function);
     UUID course = attribution.courseCohortId();
