@@ -238,11 +238,12 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     var course = AiCallScope.current().courseCohortId();
     // Sin modelo propio el corrector usa la key y el respaldo del evaluador.
     boolean own = configs.find(ModelFunction.OPEN_ANSWER_GRADER, course).isPresent();
-    var decision = policyRouting.decide(FunctionAvailabilityResolver.query(
+    var decision = policyRouting.decideIfActive(FunctionAvailabilityResolver.query(
         ModelFunction.OPEN_ANSWER_GRADER,
         own ? PersonalKeyUse.OPEN_ANSWER_GRADER : PersonalKeyUse.EVALUATOR,
         () -> Optional.of(modelFor(course).toConfiguration())));
-    var personal = decision.primary() == FunctionAvailabilityResolver.Source.PERSONAL
+    var personal = decision == null
+        || decision.primary() == FunctionAvailabilityResolver.Source.PERSONAL
         ? FunctionPolicyContext.underPersonal(() -> personalEvaluation(question, deadline))
         : Optional.<RubricEvaluation>empty();
     if (personal.isPresent()) {

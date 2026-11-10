@@ -36,6 +36,12 @@ public final class PolicyRouting {
   }
 
   /** @param query función y fuentes de configuración
+   * @return la decisión, o null si no hay política (rige el camino de antes) */
+  public Decision decideIfActive(Query query) {
+    return active() ? decide(query) : null;
+  }
+
+  /** @param query función y fuentes de configuración
    * @return la decisión, ya cortada si la política corta
    * @throws FunctionUnavailableException si la política corta la función */
   public Decision decide(Query query) {
@@ -62,7 +68,7 @@ public final class PolicyRouting {
    * @throws FunctionUnavailableException si la key del docente falló y no
    *     hay respaldo a la organización */
   public void requireFallback(Decision decision) {
-    if (decision.primary() == Source.PERSONAL
+    if (decision != null && decision.primary() == Source.PERSONAL
         && decision.secondary() != Source.ORGANIZATION) {
       throw FunctionUnavailableException.teacherKeyFailed();
     }
@@ -83,7 +89,7 @@ public final class PolicyRouting {
   public <T> T organization(Decision decision, Supplier<T> call,
       Function<T, BigDecimal> cost) {
     var context = availability.policyContext();
-    return context == null ? call.get()
+    return context == null || decision == null ? call.get()
         : context.underOrganization(decision, deploymentOf(decision), call, cost);
   }
 

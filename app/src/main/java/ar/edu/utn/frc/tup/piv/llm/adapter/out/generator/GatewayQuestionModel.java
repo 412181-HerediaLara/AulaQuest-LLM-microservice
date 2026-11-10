@@ -116,8 +116,8 @@ public final class GatewayQuestionModel implements QuestionModelPort {
                 ? configs.find(ModelFunction.GENERATOR)
                 : configs.find(ModelFunction.GENERATOR, courseCohortId))
             .map(FunctionModelConfigRepository.Config::toConfiguration));
-    var decision = policyRouting.decide(query);
-    var personal = decision.personalOrNull();
+    var decision = policyRouting.decideIfActive(query);
+    var personal = decision == null ? availability.personal(query).orElse(null) : decision.personalOrNull();
     if (personal != null) {
       var viaKey = personalAnswer(decision, personal, systemPrompt, userPrompt);
       if (viaKey.isPresent()) {
@@ -136,7 +136,7 @@ public final class GatewayQuestionModel implements QuestionModelPort {
       return Optional.of(FunctionPolicyContext.underPersonal(
           () -> run(personal.deployment(), personal.credentialId(), systemPrompt, userPrompt)));
     } catch (RuntimeException e) {
-      if (!policyRouting.fallsBack(decision) || uncertain(e)) {
+      if (decision == null || !policyRouting.fallsBack(decision) || uncertain(e)) {
         throw new PersonalKeyFailureException(e);
       }
       return Optional.empty();
