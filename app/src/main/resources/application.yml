@@ -559,6 +559,22 @@ llm:
     # por proceso; los que superan el tope se cuentan como course_cohort_id="other".
     metrics:
       max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
+  # Asistente por niveles (POST /assistant/steps, ADR-033): solo practical-challenge-service con el
+  # scope llm.assistant.step. Cuotas diarias persistentes por alumno y nivel, topes del pedido y del
+  # historial que llega al proveedor, y tope de líneas de un bloque de código devuelto.
+  assistant:
+    trusted-service: ${LLM_ASSISTANT_TRUSTED_SERVICE:practical-challenge-service}
+    daily-steps:
+      assisted: ${LLM_ASSISTANT_DAILY_STEPS_ASSISTED:150}
+      agent: ${LLM_ASSISTANT_DAILY_STEPS_AGENT:300}
+      socratic: ${LLM_ASSISTANT_DAILY_STEPS_SOCRATIC:60}
+    max-output-tokens: ${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:1024}
+    step-timeout-ms: ${LLM_ASSISTANT_STEP_TIMEOUT_MS:60000}
+    max-block-lines: ${LLM_ASSISTANT_MAX_BLOCK_LINES:30}
+    max-context-chars: ${LLM_ASSISTANT_MAX_CONTEXT_CHARS:40000}
+    max-request-chars: ${LLM_ASSISTANT_MAX_REQUEST_CHARS:200000}
+    max-messages: ${LLM_ASSISTANT_MAX_MESSAGES:60}
+    max-tool-calls: ${LLM_ASSISTANT_MAX_TOOL_CALLS:8}
   # LLM-EP12-H01: corrector de preguntas abiertas para Tema 04 (camino sin IA). Apagado por defecto:
   # sin la propiedad la ruta no existe (404). Los umbrales son provisorios hasta calibrarlos con
   # respuestas reales corregidas a mano (docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
