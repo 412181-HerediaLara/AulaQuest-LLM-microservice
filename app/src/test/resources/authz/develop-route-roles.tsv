@@ -86,6 +86,7 @@ ConversationController.messages	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 CourseAgentController.availability	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 CourseAgentController.get	llm.course-agent.read	DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseAgentController.put	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseAiFunctionsController.list	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseAiSetupController.apply	llm.provider-credential.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseBudgetController.assign	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseBudgetController.assignBulk	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

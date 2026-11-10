@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.71.0
+  version: 4.72.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.72.0 (aditivo)
+
+    Nuevo `GET /courses/{courseId}/ai-functions` (ADR-032, adenda 2.1): estado de las funciones de IA del curso para el docente, solo lectura y sin llamadas a IA. Una entrada por función (nunca la moderación social) con `effective_status`, `effective_mode`, `pending_change`, `fallback` y, para el docente que mira, su `activation`. Sin migración.
 
     ## Cambios de la 4.71.0 (aditivo)
 
@@ -1688,6 +1692,14 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       responses: {'401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/ai-functions:
+    get:
+      summary: 'Course AI functions panel for the teacher: effective status, scheduled change, fallback and own activation'
+      description: 'Read only, no AI calls. Same permission and teachers as GET /courses/{courseId}/personal-keys (llm.personal-key.read; active human teacher of the course, in the organization of the course; a course of another organization answers 404). One item per function except the social moderation. effective_status comes from the single availability resolver (AVAILABLE, DEGRADED or UNAVAILABLE). activation is only the caller''s own enabled activation: it never shows another teacher''s key. rag_index_model only in EMBEDDING and calibrated_model only in EVALUATOR. No student data.'
+      operationId: listCourseAiFunctions
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: One item per function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAiFunctionPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/personal-keys:
     get:
       summary: '"Tu key en este curso": the caller''s generator activation and the activations of the course'
@@ -9846,6 +9858,47 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/PersonalKeyActivation'}}
+    CourseAiFunctionPage:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/CourseAiFunction'}}
+    CourseAiFunction:
+      type: object
+      required: [function, effective_status, effective_mode, fallback]
+      properties:
+        function: {type: string, enum: [TUTOR, EVALUATOR, MODERATOR, GENERATOR, AUTHORING, EMBEDDING, OPEN_ANSWER_GRADER, PRACTICAL_GRADER, AGENT]}
+        effective_status: {type: string, enum: [AVAILABLE, DEGRADED, UNAVAILABLE]}
+        effective_mode: {type: string, enum: [ORGANIZATION, TEACHER_KEY_ONLY, OFF], description: Mode that applies today}
+        pending_change:
+          type: object
+          description: Scheduled mode change, if any
+          required: [mode, effective_at]
+          properties:
+            mode: {type: string}
+            effective_at: {type: string, format: date-time}
+        fallback:
+          type: object
+          required: [enabled]
+          properties:
+            enabled: {type: boolean}
+            cap_usd: {type: number}
+            cap_period: {type: string, enum: [MONTH, WEEK, COURSE]}
+            remaining_usd: {type: number, description: 'Balance of the fallback in the current period; only with a cap'}
+        activation:
+          type: object
+          description: The caller's own enabled activation of the function; absent if they have none
+          required: [enabled, status]
+          properties:
+            enabled: {type: boolean}
+            status: {type: string, enum: [ACTIVE, UNAVAILABLE, SUSPENDED]}
+            suspended_reason: {type: string}
+            student_cap_usd: {type: number}
+            student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE]}
+            terms_version: {type: string}
+            accepted_at: {type: string, format: date-time}
+        rag_index_model: {type: string, description: 'Model the RAG index of the course was built with; only EMBEDDING'}
+        calibrated_model: {type: string, description: 'Model of the active evaluator of the course; only EVALUATOR'}
     PersonalKeyActivation:
       type: object
       required: [function, owner_user_id, mine, status, updated_at]
