@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.function.Function;
@@ -15,15 +16,16 @@ import java.util.function.Supplier;
 /** Única puerta para saber si una función de IA está disponible.
  * Replica lo que decidía cada llamador: key personal del curso, modelo de
  * la organización y los {@code enabled} de la función, del override del
- * curso y de la cadena del tutor. Sin políticas todavía: el modo es siempre
- * ORGANIZATION y no hay cambios pendientes. Solo acá se lee {@code enabled}. */
+ * curso y de la cadena del tutor. Solo acá se lee {@code enabled}. */
 public final class FunctionAvailabilityResolver {
   /** Sin key personal: decide solo la configuración de la organización. */
   public static final FunctionAvailabilityResolver ORGANIZATION_ONLY =
-      new FunctionAvailabilityResolver(null);
+      new FunctionAvailabilityResolver(null, null);
 
   /** Activaciones de la key personal, o {@code null}. */
   private final PersonalKeyRouting personalKeys;
+  /** Política, ledger y reloj, o {@code null}: rige el default. */
+  private final FunctionPolicyContext policies;
 
   /** @return un resolver sin key personal: decide solo la organización */
   public static FunctionAvailabilityResolver none() {
@@ -51,7 +53,14 @@ public final class FunctionAvailabilityResolver {
 
   /** @param personalKeysParam activaciones de la key personal, o null */
   public FunctionAvailabilityResolver(PersonalKeyRouting personalKeysParam) {
+    this(personalKeysParam, personalKeysParam == null ? null : personalKeysParam.policies());
+  }
+
+  /** @param personalKeysParam activaciones de la key personal, o null
+   * @param policiesParam política, ledger y reloj, o null (rige el default) */
+  public FunctionAvailabilityResolver(PersonalKeyRouting personalKeysParam, FunctionPolicyContext policiesParam) {
     this.personalKeys = personalKeysParam;
+    this.policies = policiesParam;
   }
 
   /** @param function función de IA
@@ -145,20 +154,36 @@ public final class FunctionAvailabilityResolver {
   public enum Reason {
     /** La función no tiene modelo asignado. */
     NOT_ASSIGNED,
-    /** La función está apagada (función, override o cadena). */
-    FUNCTION_OFF
+    /** La función está apagada (política OFF, override del curso o cadena). */
+    FUNCTION_OFF,
+    /** TEACHER_KEY_ONLY y el curso no tiene una key activa. */
+    REQUIRES_TEACHER_KEY,
+    /** La key del docente está suspendida por fallas seguidas. */
+    KEY_SUSPENDED,
+    /** La key del docente no tiene saldo en el proveedor. */
+    KEY_NO_BALANCE,
+    /** El alumno llegó al tope de la key del docente. */
+    STUDENT_CAP,
+    /** El curso agotó el tope de respaldo a la organización. */
+    FALLBACK_CAP,
+    /** Una función de la que depende esta no está disponible. */
+    DEPENDENCY
   }
 
-  /** Modo efectivo; hoy no hay políticas, así que es ORGANIZATION. */
-  public enum Mode {
-    /** Sirve la key de la organización; la del docente tiene prioridad. */
-    ORGANIZATION
+  /** Por dónde salió la llamada (columna {@code routing_reason}). */
+  public enum RoutingReason {
+    /** La key del docente. */
+    PERSONAL,
+    /** La key de la organización, por ser el camino normal. */
+    ORG,
+    /** La key de la organización porque la del docente no pudo. */
+    ORG_FALLBACK
   }
 
   /** Cambio de modo programado; hoy no existe ninguno.
    * @param mode modo al que pasa
    * @param effectiveAt desde cuándo */
-  public record PendingChange(Mode mode, Instant effectiveAt) { }
+  public record PendingChange(FunctionMode mode, Instant effectiveAt) { }
 
   /** @param function función consultada
    * @param use uso de key personal, o null
@@ -239,13 +264,23 @@ public final class FunctionAvailabilityResolver {
     }
 
     /** @return modo efectivo */
-    public Mode effectiveMode() {
+    public FunctionMode effectiveMode() {
       return outcome.effectiveMode();
     }
 
     /** @return cambio de modo programado, si hay */
     public Optional<PendingChange> pending() {
       return outcome.pending();
+    }
+
+    /** @return la función de la que depende y no está disponible, o null */
+    public ModelFunction dependency() {
+      return null;
+    }
+
+    /** @return por dónde sale la llamada, o null si no sale */
+    public RoutingReason routingReason() {
+      return null;
     }
 
     /** @return desde cuándo reintentar, o null */
@@ -269,10 +304,10 @@ public final class FunctionAvailabilityResolver {
    * @param pending cambio de modo programado
    * @param retryAfter desde cuándo reintentar, o null
    * @param chosen key o modelo elegido */
-  public record Outcome(Mode effectiveMode, Optional<PendingChange> pending,
+  public record Outcome(FunctionMode effectiveMode, Optional<PendingChange> pending,
       Instant retryAfter, Chosen chosen) {
     private static Outcome of(Chosen chosen) {
-      return new Outcome(Mode.ORGANIZATION, Optional.empty(), null, chosen);
+      return new Outcome(FunctionMode.ORGANIZATION, Optional.empty(), null, chosen);
     }
   }
 

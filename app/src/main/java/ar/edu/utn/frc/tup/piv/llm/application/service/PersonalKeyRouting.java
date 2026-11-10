@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.M
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.PersonalKeyActivationPort.Activation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
@@ -32,6 +33,8 @@ public class PersonalKeyRouting {
   private CredentialEconomicAvailability availability;
   /** Mismo modelo que el evaluador activo del curso, o {@code null}. */
   private EvaluatorModelEquivalence equivalence;
+  /** Política de disponibilidad, ledger y reloj, o {@code null}. */
+  private FunctionPolicyContext policies;
 
   /** @param activationsParam activaciones por curso
    * @param organizationsParam organización de las keys y de los cursos */
@@ -44,6 +47,17 @@ public class PersonalKeyRouting {
   @Autowired(required = false)
   void setEquivalence(EvaluatorModelEquivalence equivalenceParam) {
     this.equivalence = equivalenceParam;
+  }
+
+  /** @param policiesParam política por función y ledger del respaldo */
+  @Autowired(required = false)
+  void setPolicies(FunctionPolicyContext policiesParam) {
+    this.policies = policiesParam;
+  }
+
+  /** @return la política que el resolver aplica, o {@code null} si no hay (rige el default) */
+  public FunctionPolicyContext policies() {
+    return policies;
   }
 
   /** @param availabilityParam suspensión de las keys personales */
