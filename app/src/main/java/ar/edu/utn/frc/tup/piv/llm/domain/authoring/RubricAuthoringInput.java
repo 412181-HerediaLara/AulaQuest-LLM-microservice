@@ -18,11 +18,11 @@ public record RubricAuthoringInput(String userPrompt, List<DimensionDraft> dimen
   }
 
   /** Pedido sin modelo elegido: rige el del generador.
-   * @param userPrompt user prompt aceptado
-   * @param dimensions dimensiones ya validadas
-   * @param caseCount casos de golden set a proponer */
-  public RubricAuthoringInput(String userPrompt, List<DimensionDraft> dimensions, int caseCount) {
-    this(userPrompt, dimensions, caseCount, null);
+   * @param userPromptParam user prompt aceptado
+   * @param dimensionsParam dimensiones ya validadas
+   * @param caseCountParam casos de golden set a proponer */
+  public RubricAuthoringInput(String userPromptParam, List<DimensionDraft> dimensionsParam, int caseCountParam) {
+    this(userPromptParam, dimensionsParam, caseCountParam, null);
   }
 
   /** @return las claves, en orden */
