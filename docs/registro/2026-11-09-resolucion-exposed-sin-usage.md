@@ -45,6 +45,27 @@ consumo confirmado. Al registrar el timeout aparecía además `DataAccessResourc
   hace falta" y reutilizando los mecanismos administrativos existentes.
 - **Aprobación de merge**: pendiente de la review de la PR #457 contra `develop`.
 
+## Revisión de la PR #457 (412139-Chachagua)
+
+- **Aprobación (alto):** es la de la sección anterior, y cubre la tabla
+  `gateway_economic_exposure_resolutions` y la ruta nueva. La migración es V224 (la descripción
+  de la PR decía V221).
+- **Sin asiento en `entries` (medio):** `gateway_economic_entries` registra solo consumo. La
+  retención vive en `attempt_balances.held_usd` y la leen directo `credit_canonical_facts` (V203) y
+  las posiciones de V165. Un asiento de 0 afirmaría un consumo nulo, que es justo lo que la decisión
+  no dice. El IT verifica que la vista canónica cierra en 0/0 y, en MANAGED, `credit_facts_match`.
+- **Interrupción en toda escritura de evidencia (medio):** se mantiene también para `VALID`,
+  porque perder el usage de un éxito dejaría la operación EXPOSED. La demora está acotada por el
+  timeout de la transacción del ledger (2 s). Queda documentado y con test del caso exitoso.
+- **Clave de idempotencia (bajo):** una clave de otra organización o cohorte responde 404, no 409.
+- **Lock (bajo):** la pertenencia se valida sin lock; una operación ajena nunca bloquea otra cohorte.
+- **Trigger (bajo):** `WHEN (NEW.delta_usd > 0)` evita invocarlo fuera de los débitos.
+- **Contrato (bajo):** el 400 incluye cuerpo ausente o malformado. `X-Organization-Id` no se
+  declara como parámetro porque lo escribe el Gateway, como en el resto del contrato.
+  `released_credits` es exacto: el redondeo solo afecta al campo de Créditos enteros, que no se expone.
+- **Cohorte en la tabla (bajo):** no se agrega. Se deriva de la cuenta (inmutable) y viaja en la
+  auditoría; §2 la exige en chunks, evaluaciones, eventos y trabajos de cola.
+
 ## Pendientes
 
 - Resolver la operación histórica `c2e883fb…` con este mecanismo una vez desplegado.

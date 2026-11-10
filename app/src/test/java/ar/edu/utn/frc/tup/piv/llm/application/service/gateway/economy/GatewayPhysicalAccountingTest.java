@@ -249,6 +249,30 @@ class GatewayPhysicalAccountingTest {
   }
 
   @Test
+  void successfulEvidenceOfAnInterruptedThreadIsAlsoWrittenAndTheInterruptIsRestored() {
+    // Un apagado que interrumpe tras la respuesta no debe perder el usage: sin él la operación queda EXPOSED.
+    var interruptedDuringWrite = new AtomicBoolean(true);
+    doAnswer(invocation -> {
+      interruptedDuringWrite.set(Thread.currentThread().isInterrupted());
+      return null;
+    }).when(physical).record(any(), any());
+    var interruptedAfterWrite = new AtomicBoolean();
+    GatewayPhysicalScope.operation(() -> observer.execute(ModelFunction.MODERATOR, AiCallAttribution.NONE,
+        Duration.ofSeconds(5), session -> {
+          session.prepare(target);
+          Thread.currentThread().interrupt();
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          interruptedAfterWrite.set(Thread.interrupted());
+          return null;
+        }));
+    assertThat(interruptedDuringWrite).isFalse();
+    assertThat(interruptedAfterWrite).isTrue();
+    var evidence = ArgumentCaptor.forClass(PhysicalEvidence.class);
+    verify(physical).record(any(), evidence.capture());
+    assertThat(evidence.getValue().outcome()).isEqualTo(PhysicalEvidence.Outcome.VALID);
+  }
+
+  @Test
   void anInterruptedThreadNeverAuthorizesADispatchThatWasAlreadyCancelled() {
     var interruptedDuringPrepare = new AtomicBoolean();
     when(physical.prepare(any())).thenAnswer(invocation -> {

@@ -1,5 +1,5 @@
 -- V224: resolución administrativa de operaciones PROVIDER_COST que quedaron EXPOSED sin usage.
--- (V221–V223 están reservadas por feature/ai-policy-levels y feature/llm-org-institucional-politicas.)
+-- (Aplica después de V221–V223, el aislamiento por organización de #454.)
 --
 -- Un despacho facturable que termina por timeout (u otro fallo posterior a la autorización) sin
 -- conteos del proveedor deja la operación EXPOSED y su reserva retenida sin cierre posible: el
@@ -67,5 +67,6 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+-- WHEN evita invocar la función en el camino caliente salvo para débitos.
 CREATE TRIGGER gateway_entry_after_resolution_guard BEFORE INSERT ON llm.gateway_economic_entries
-  FOR EACH ROW EXECUTE FUNCTION llm.gateway_entry_after_resolution_guard();
+  FOR EACH ROW WHEN (NEW.delta_usd > 0) EXECUTE FUNCTION llm.gateway_entry_after_resolution_guard();

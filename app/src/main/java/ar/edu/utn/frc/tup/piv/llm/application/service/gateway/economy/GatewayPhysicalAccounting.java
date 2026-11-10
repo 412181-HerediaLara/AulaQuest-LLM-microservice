@@ -373,10 +373,11 @@ public final class GatewayPhysicalAccounting {
     }
   }
 
-  // Un plazo vencido interrumpe este hilo y el driver corta el socket:
-  // se perdía la evidencia del fallo ya despachado. Solo esta escritura
-  // corta corre sin el flag, que se restaura enseguida; las previas al
-  // despacho siguen fallando y nunca autorizan un despacho cancelado.
+  // Con el hilo interrumpido el driver corta el socket y se perdía la
+  // evidencia ya despachada; también la de un éxito, que deja EXPOSED.
+  // Toda escritura de evidencia corre sin el flag y lo restaura: demora
+  // a lo sumo el timeout de la transacción del ledger (2 s). Las previas
+  // al despacho siguen fallando y nunca autorizan un despacho cancelado.
   private <T> T durableEvidence(Supplier<T> action) {
     boolean interrupted = Thread.interrupted();
     try {

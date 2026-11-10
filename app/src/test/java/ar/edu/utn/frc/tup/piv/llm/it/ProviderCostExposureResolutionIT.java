@@ -117,9 +117,10 @@ class ProviderCostExposureResolutionIT {
         POSTGRES.getPassword())));
     jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, organization);
     jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by) values (?,1,10,?)", course, TEACHER);
+    // 5 USD: la carrera de 6 rondas reserva 0,4 por ronda y debita cuando gana la evidencia.
     jdbc.update("insert into llm.student_ai_allocation"
         + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
-        + " values (?,?,1,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
+        + " values (?,?,5,'ADMIN_POOL',?,?,clock_timestamp())", course, student, UUID.randomUUID(), TEACHER);
     first.open(new AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "synthetic-opening"));
     jdbc.queryForObject("select llm.credit_import_cohort(?,?,?,'exposure-it','00-11111111111111111111111111111111-1111111111111111-01')",
         Object.class, course, organization, "exposure-it-checkpoint");
@@ -186,6 +187,12 @@ class ProviderCostExposureResolutionIT {
     trackingMatches();
     assertEquals(0, lotReserved().signum());
     assertEquals(0, lotConsumed().signum());
+    // Sin asiento en entries (solo registran consumo), la vista canónica cierra:
+    // el intento ya no reserva ni consume nada.
+    var fact = jdbc.queryForMap("select consumption_usd, reservation_usd from llm.credit_canonical_facts"
+        + " where reference_type = 'ATTEMPT' and reference_id = ?", timedOut.attempt());
+    assertEquals(0, ((BigDecimal) fact.get("consumption_usd")).signum());
+    assertEquals(0, ((BigDecimal) fact.get("reservation_usd")).signum());
   }
 
   @Test
@@ -239,6 +246,12 @@ class ProviderCostExposureResolutionIT {
     assertEquals(1, events(timedOut.operation(), "RELEASED"));
     assertReason(EconomicFailure.Reason.IDEMPOTENCY_CONFLICT,
         () -> first.resolveExposure(command(timedOut.operation(), key, "Otro motivo")));
+    // La misma clave desde otra organización o cohorte no revela que existe.
+    var decision = new ExposureResolutionPort.Decision("Timeout", "TICKET-G03-1", key);
+    assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION, () -> first.resolveExposure(
+        new ExposureResolutionPort.Command(UUID.randomUUID(), course, timedOut.operation(), 1, decision, actor())));
+    assertReason(EconomicFailure.Reason.MISSING_CONFIGURATION, () -> first.resolveExposure(
+        new ExposureResolutionPort.Command(organization, UUID.randomUUID(), timedOut.operation(), 1, decision, actor())));
   }
 
   @Test

@@ -4819,7 +4819,7 @@ paths:
                   evidence_reference: {type: string}
                   created_at: {type: string, format: date-time}
                   replay: {type: boolean}
-        '400': {description: Cabecera Idempotency-Key ausente}
+        '400': {description: 'Cabecera Idempotency-Key ausente, o cuerpo ausente o con JSON malformado'}
         '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
         '403': {$ref: '#/components/responses/ConsumptionProblem'}
         '404': {description: 'La operación no existe en esa cohorte, la cohorte no es de la organización del ADMIN (X-Organization-Id) o no hay organización afirmada', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
