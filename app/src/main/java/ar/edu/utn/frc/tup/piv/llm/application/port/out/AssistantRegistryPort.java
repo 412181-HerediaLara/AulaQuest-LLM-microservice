@@ -5,9 +5,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
-/** Persistence of the assistant: the daily quota per student and level, and the registry of turns, steps and
- * tool calls. The registry holds hashes and sizes, never the text of a prompt, an answer or a tool argument. */
-@SuppressWarnings("PMD.CommentSize")
+/** Persistence of the assistant: the daily quota per student and level, and
+ * the registry of turns, steps and tool calls. The registry holds hashes and
+ * sizes, never the text of a prompt, an answer or a tool argument. */
 public interface AssistantRegistryPort {
   /** Who a turn belongs to.
    * @param attemptId attempt of the student
@@ -20,7 +20,7 @@ public interface AssistantRegistryPort {
    * @param stepId identity of the step
    * @param idempotencyKey key of the request
    * @param requestHash hash of the request
-   * @param requestBytes size of the request in bytes */
+   * @param requestBytes UTF-8 size of the request, tool results included */
   record StepStart(UUID stepId, UUID idempotencyKey, String requestHash, int requestBytes) { }
 
   /** One tool call, by hash.
@@ -30,26 +30,15 @@ public interface AssistantRegistryPort {
    * @param argumentsBytes size of the arguments */
   record ToolCallRow(String callId, String toolName, String argumentsHash, int argumentsBytes) { }
 
-  /** How a step ended.
-   * @param status COMPLETED, CANCELLED or FAILED
-   * @param intentLabel intent label of the request
-   * @param finishReason finish reason of the answer
-   * @param responseHash hash of the answer text
-   * @param responseBytes size of the answer text
-   * @param codeBlocks code blocks handed to the student
-   * @param usage tokens, latency and model
-   * @param promptVersion prompt version used
-   * @param toolCalls tool calls the answer asked for */
-  record StepEnd(String status, String intentLabel, String finishReason, String responseHash, int responseBytes,
-      int codeBlocks, Usage usage, String promptVersion, List<ToolCallRow> toolCalls) { }
+  // How a step ended: COMPLETED, CANCELLED or FAILED; intent label of the
+  // request; finish reason of the answer; hash and size of the answer text;
+  // code blocks handed to the student; tokens, latency and model; prompt
+  // version used; and the tool calls the answer asked for.
+  record StepEnd(String status, String intentLabel, String finishReason, String responseHash,
+      int responseBytes, int codeBlocks, Usage usage, String promptVersion, List<ToolCallRow> toolCalls) { }
 
-  /** Usage of a step.
-   * @param promptTokens input tokens, or {@code null}
-   * @param completionTokens output tokens, or {@code null}
-   * @param cachedTokens input tokens served from the prompt cache, or {@code null}
-   * @param latencyMs elapsed time
-   * @param provider provider key
-   * @param model model id */
+  // Usage of a step: input, output and prompt-cache tokens (each null when
+  // unknown), elapsed time, provider key and model id.
   record Usage(Integer promptTokens, Integer completionTokens, Integer cachedTokens, long latencyMs,
       String provider, String model) { }
 
@@ -58,24 +47,33 @@ public interface AssistantRegistryPort {
    * @param assistance level
    * @param day usage day
    * @param cap maximum steps per day
-   * @return {@code true} when the step was counted; {@code false} when the cap was reached */
+   * @return {@code true} when counted; {@code false} at the cap */
   boolean tryConsume(UUID learnerId, Assistance assistance, LocalDate day, int cap);
 
-  /** Gives back a step counted by {@link #tryConsume} that did not run.
+  /** Gives back a step counted by {@link #tryConsume} that gave nothing.
    * @param learnerId student
    * @param assistance level
    * @param day usage day */
   void release(UUID learnerId, Assistance assistance, LocalDate day);
 
   /** @param owner owner of the turn
-   * @param startsNewTurn whether the request begins a turn; otherwise it continues the latest one
+   * @param startsNewTurn whether it begins a turn or continues the latest one
    * @return the turn the step belongs to */
   UUID turnFor(TurnOwner owner, boolean startsNewTurn);
 
-  /** Records that a step started.
+  /** Records that a step started. A key whose step FAILED is reused; any
+   * other step of the same key is a conflict.
    * @param turnId turn of the step
    * @param start step data */
   void stepStarted(UUID turnId, StepStart start);
+
+  /** Finds or opens the turn and records the step, in one transaction.
+   * @param owner owner of the turn
+   * @param startsNewTurn whether it begins a turn or continues the latest one
+   * @param start step data */
+  default void startStep(TurnOwner owner, boolean startsNewTurn, StepStart start) {
+    stepStarted(turnFor(owner, startsNewTurn), start);
+  }
 
   /** Records how a step ended.
    * @param stepId step

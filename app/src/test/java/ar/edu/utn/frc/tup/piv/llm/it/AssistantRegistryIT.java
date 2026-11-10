@@ -3,7 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -12,7 +15,6 @@ import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DuplicateKeyException;
 
 /** V225 and {@code JdbcAssistantRegistry} against the real PostgreSQL with every Flyway migration. */
 class AssistantRegistryIT extends AbstractIntegrationIT {
@@ -20,6 +22,9 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
 
   @Autowired
   private AssistantRegistryPort registry;
+
+  @Autowired
+  private VerificationIdempotencyPort idempotency;
 
   private AssistantRegistryPort.TurnOwner owner(UUID attempt, UUID learner, Assistance level) {
     return new AssistantRegistryPort.TurnOwner(attempt, learner, UUID.randomUUID(), level);
@@ -84,16 +89,69 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
         .isEqualTo(1);
   }
 
-  @Test
-  void theSameIdempotencyKeyCannotStartTwoStepsInOneOrganization() {
-    UUID turn = registry.turnFor(owner(UUID.randomUUID(), UUID.randomUUID(), Assistance.ASSISTED), true);
-    UUID key = UUID.randomUUID();
-    String hash = CodeFragments.hash("x").substring(CodeFragments.PREFIX.length());
-    registry.stepStarted(turn, new AssistantRegistryPort.StepStart(UUID.randomUUID(), key, hash, 1));
+  private static AssistantRegistryPort.StepEnd ended(String status) {
+    return new AssistantRegistryPort.StepEnd(status, "other", "FAILED".equals(status) ? "error" : "stop",
+        CodeFragments.hash(""), 0, 0, new AssistantRegistryPort.Usage(0, 0, null, 1L, null, null), null,
+        List.of());
+  }
 
-    assertThatThrownBy(() -> registry.stepStarted(turn,
-        new AssistantRegistryPort.StepStart(UUID.randomUUID(), key, hash, 1)))
-        .isInstanceOf(DuplicateKeyException.class);
+  @Test
+  void aKeyStillRunningCompletedOrCancelledCannotStartAnotherStep() {
+    var owner = owner(UUID.randomUUID(), UUID.randomUUID(), Assistance.ASSISTED);
+    String hash = CodeFragments.hash("x").substring(CodeFragments.PREFIX.length());
+    for (String status : List.of("RUNNING", "COMPLETED", "CANCELLED")) {
+      UUID key = UUID.randomUUID();
+      UUID step = UUID.randomUUID();
+      registry.startStep(owner, true, new AssistantRegistryPort.StepStart(step, key, hash, 1));
+      if (!"RUNNING".equals(status)) {
+        registry.stepEnded(step, ended(status));
+      }
+      long turns = jdbc.queryForObject("select count(*) from llm.assistant_turn where organization_id = ?",
+          Long.class, TestOrganization.ID);
+
+      assertThatThrownBy(() -> registry.startStep(owner, true,
+          new AssistantRegistryPort.StepStart(UUID.randomUUID(), key, hash, 1)))
+          .isInstanceOf(CodedException.class)
+          .extracting(failure -> ((CodedException) failure).code()).isEqualTo("LLM_REQUEST_IN_PROGRESS");
+      // The refused step leaves no turn behind: turn and step share one transaction.
+      assertThat(jdbc.queryForObject("select count(*) from llm.assistant_turn where organization_id = ?",
+          Long.class, TestOrganization.ID)).isEqualTo(turns);
+      assertThat(jdbc.queryForObject("select status from llm.assistant_step where id = ?", String.class, step))
+          .isEqualTo(status);
+    }
+  }
+
+  @Test
+  void aStepThatFailedIsRetriedWithTheSameKeyAndEndsCompleted() {
+    var owner = owner(UUID.randomUUID(), UUID.randomUUID(), Assistance.ASSISTED);
+    var actor = new CallerIdentity("practical-challenge-service", owner.learnerId(), "req-retry", null);
+    UUID key = UUID.randomUUID();
+    String hash = CodeFragments.hash("retry").substring(CodeFragments.PREFIX.length());
+
+    // First try: the key is reserved, the step starts and the provider fails (503).
+    assertThat(idempotency.replay("assistant.step", actor, key, hash)).isEmpty();
+    UUID failed = UUID.randomUUID();
+    registry.startStep(owner, true, new AssistantRegistryPort.StepStart(failed, key, hash, 10));
+    registry.stepEnded(failed, ended("FAILED"));
+    idempotency.release("assistant.step", actor, key);
+
+    // Retry with the same key: it runs again on the same row and completes.
+    assertThat(idempotency.replay("assistant.step", actor, key, hash)).isEmpty();
+    UUID retried = UUID.randomUUID();
+    registry.startStep(owner, true, new AssistantRegistryPort.StepStart(retried, key, hash, 12));
+    assertThat(jdbc.queryForObject("select status from llm.assistant_step where id = ?", String.class, retried))
+        .isEqualTo("RUNNING");
+    registry.stepEnded(retried, ended("COMPLETED"));
+    idempotency.complete("assistant.step", actor, key, retried,
+        new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("step_id", "s"));
+
+    var row = jdbc.queryForMap("select id, status, finish_reason, request_bytes from llm.assistant_step"
+        + " where organization_id = ? and idempotency_key = ?", TestOrganization.ID, key);
+    assertThat(row.get("id")).isEqualTo(retried);
+    assertThat(row.get("status")).isEqualTo("COMPLETED");
+    assertThat(row.get("finish_reason")).isEqualTo("stop");
+    assertThat(row.get("request_bytes")).isEqualTo(12);
+    assertThat(idempotency.replay("assistant.step", actor, key, hash)).isPresent();
   }
 
   @Test
