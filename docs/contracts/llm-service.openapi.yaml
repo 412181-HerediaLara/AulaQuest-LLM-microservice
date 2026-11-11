@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.73.0
+  version: 4.74.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.74.0 (aditivo)
+
+    Las credenciales de protocolo `openai-compatible` aceptan `sessionHeader` opcional en `configuration`: si no está vacío ni en blanco, debe cumplir `^[A-Za-z0-9-]{1,64}$` y no ser `authorization`, `content-type`, `connection`, `content-length`, `expect`, `host` ni `upgrade` (sin distinguir mayúsculas); un valor inválido produce `INVALID_CONFIGURATION`. En cada pedido de chat normal (`invoke` y `stream`) se envía ese header con un UUID nuevo; las invocaciones de decisión siguen otra ruta. `GET /api/llm/admin/providers` lo expone en `credential_fields` como campo público y no obligatorio. Ningún campo existente cambia.
 
     ## Cambios de la 4.73.0 (aditivo)
 
@@ -8551,7 +8555,7 @@ components:
         id: {type: string, format: uuid}
         provider_key: {type: string, description: 'Installed protocol: openai-compatible, anthropic, gemini, onnx-local, fake…'}
         display_name: {type: string}
-        configuration: {type: object, additionalProperties: {type: string}, description: 'Public configuration, e.g. baseUrl for openai-compatible'}
+        configuration: {type: object, additionalProperties: {type: string}, description: 'Public configuration, e.g. baseUrl for openai-compatible; optional sessionHeader (session header name sent with a fresh UUID on each chat request)'}
         mask: {type: string, description: 'First and last 4 characters of the key (gsk_••••a91F), ••••••••, or "No necesita clave"'}
         state: {type: string, enum: [ACTIVE, DISABLED]}
         created_at: {type: string, format: date-time}
