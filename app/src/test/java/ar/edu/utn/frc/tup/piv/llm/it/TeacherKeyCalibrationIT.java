@@ -279,7 +279,7 @@ class TeacherKeyCalibrationIT extends AbstractIntegrationIT {
         crypto.encrypt("{\"apiKey\":\"sk-local-1234567\"}"), "sk-4567"), TEACHER);
     var deployment = models.createCandidate(credential.id(), new ar.edu.utn.frc.tup.piv.llm.provider.spi
         .ModelDescriptor("modelo-org", "modelo-org", null, new ar.edu.utn.frc.tup.piv.llm.provider.spi
-        .ProviderCapabilities(true, true, true, true, true, true, false, false), java.util.Map.of()), 3);
+        .ProviderCapabilities(true, true, true, true, true, true, false, false, false), java.util.Map.of()), 3);
     models.markChatVerified(deployment.id());
     return deployment.id();
   }

@@ -189,14 +189,7 @@ public class RealCalibrationExecutor {
       // El gasto ya ocurrió: se liquida antes de promover, así una promoción
       // que falla no deja la reserva tomada ni el consumo sin registrar. Una
       // liquidación que falla tampoco impide promover al modelo aprobado.
-      RuntimeException billingFailure = null;
-      if (reservationId != null) {
-        try {
-          quota.consume(reservationId, measuredUsage.total());
-        } catch (RuntimeException failure) {
-          billingFailure = failure;
-        }
-      }
+      RuntimeException billingFailure = consumeReservation(reservationId, measuredUsage);
       settlePlatformOutcome(execution, passed);
       if (billingFailure != null) {
         throw billingFailure;
@@ -205,6 +198,19 @@ public class RealCalibrationExecutor {
       handleFailure(runId, execution, reservationId, executionCompleted, measuredUsage, failure);
     } finally {
       teacherRun.remove();
+    }
+  }
+
+  // Liquida la reserva tomada, si hay; devuelve la falla sin lanzarla para que la promoción siga.
+  private RuntimeException consumeReservation(UUID reservationId, CalibrationUsage measuredUsage) {
+    if (reservationId == null) {
+      return null;
+    }
+    try {
+      quota.consume(reservationId, measuredUsage.total());
+      return null;
+    } catch (RuntimeException failure) {
+      return failure;
     }
   }
 

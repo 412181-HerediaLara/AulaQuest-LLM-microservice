@@ -152,9 +152,9 @@ class CourseAiFunctionsIT extends AbstractIntegrationIT {
     UUID beto = UUID.randomUUID();
     String model = personalModel(ana);
     call(ana, put("/api/llm/courses/" + course + "/personal-keys/generator")
-        .content("{\"model_deployment_id\":\"" + model + "\"}"), 200);
+        .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 200);
     call(ana, put("/api/llm/courses/" + course + "/personal-keys/tutor")
-        .content("{\"model_deployment_id\":\"" + model + "\"}"), 200);
+        .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 200);
     jdbc.update("update llm.personal_key_course_activation set student_cap_usd=1.5, student_cap_period='WEEK',"
         + " terms_version='2026-11', terms_accepted_at=now() where owner_user_id=? and function='generator'", ana);
 

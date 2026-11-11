@@ -171,6 +171,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     this.timeout = source.timeout;
     this.criteriaThreshold = source.criteriaThreshold;
     this.personalKeys = source.personalKeys;
+    this.availability = source.availability;
+    this.policyRouting = source.policyRouting;
     this.teacherContext = teacherContextParam;
   }
 
