@@ -422,9 +422,9 @@ class AssistantStepServiceTest {
     levelled.step(command(Assistance.AGENT, "hola", List.of(), null), actor);
     levelled.step(command(Assistance.SOCRATIC_TUTOR, "hola", List.of(), null), actor);
 
-    verify(models).invokeAssistant(any(), eq(Duration.ofSeconds(40)), eq(2048), nullable(CallerIdentity.class));
-    verify(models).invokeAssistant(any(), eq(Duration.ofSeconds(90)), eq(4096), nullable(CallerIdentity.class));
-    verify(models).invokeAssistant(any(), eq(Duration.ofSeconds(30)), eq(1024), nullable(CallerIdentity.class));
+    verify(models).invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), eq(Duration.ofSeconds(40)), eq(2048), nullable(CallerIdentity.class));
+    verify(models).invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), eq(Duration.ofSeconds(90)), eq(4096), nullable(CallerIdentity.class));
+    verify(models).invokeAssistant(eq(ModelFunction.TUTOR), any(), eq(Duration.ofSeconds(30)), eq(1024), nullable(CallerIdentity.class));
   }
 
   @Test
@@ -437,7 +437,7 @@ class AssistantStepServiceTest {
     levelled.step(conversation(Assistance.AGENT, 3), actor);
     assertThatThrownBy(() -> levelled.step(conversation(Assistance.AGENT, 6), actor))
         .isInstanceOf(CodedException.class);
-    verify(models).invokeAssistant(any(), any(), eq(4096), nullable(CallerIdentity.class));
+    verify(models).invokeAssistant(eq(ModelFunction.CODE_AGENT), any(), any(), eq(4096), nullable(CallerIdentity.class));
   }
 
   @Test
@@ -453,7 +453,7 @@ class AssistantStepServiceTest {
 
     assertThat(agent.toolCalls()).hasSize(3);
     ArgumentCaptor<AssistantConversation> sent = ArgumentCaptor.forClass(AssistantConversation.class);
-    verify(models, org.mockito.Mockito.times(2)).invokeAssistant(sent.capture(), any(), any(),
+    verify(models, org.mockito.Mockito.times(2)).invokeAssistant(eq(ModelFunction.CODE_AGENT), sent.capture(), any(), any(),
         nullable(CallerIdentity.class));
     assertThat(sent.getAllValues().get(0).messages().get(1).text()).contains("x".repeat(50))
         .doesNotContain("x".repeat(51));
@@ -484,7 +484,7 @@ class AssistantStepServiceTest {
     service.step(command(Assistance.AGENT, "otro intento", List.of(), null), actor);
 
     ArgumentCaptor<AssistantConversation> sent = ArgumentCaptor.forClass(AssistantConversation.class);
-    verify(models, org.mockito.Mockito.times(3)).invokeAssistant(sent.capture(), any(), any(),
+    verify(models, org.mockito.Mockito.times(3)).invokeAssistant(eq(ModelFunction.CODE_AGENT), sent.capture(), any(), any(),
         nullable(CallerIdentity.class));
     var one = sent.getAllValues().get(0);
     var two = sent.getAllValues().get(1);
