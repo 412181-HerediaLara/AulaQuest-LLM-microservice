@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
@@ -747,7 +748,8 @@ public class TutorInteractionService {
     long start = System.currentTimeMillis();
     try {
         var result = economy.model(actor, idempotencyKey, request.fingerprint(), budget,
-            () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor));
+            () -> ProviderSessionScope.with(conversation.id(),
+                () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor)));
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
       return new InvocationOutcome(
           new Response(result.text(), STATE_COMPLETED, conversation.id()),

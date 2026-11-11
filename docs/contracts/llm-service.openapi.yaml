@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.75.0
+  version: 4.76.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.76.0 (aditivo)
+
+    Con `sessionHeader` configurado en una credencial `openai-compatible`, los pedidos de chat que nacen de una conversación del tutor (tutor del desafío y chat RAG) envían en ese header un UUID estable por conversación, derivado del id de la conversación (nunca el id interno); cualquier otro pedido sigue enviando un UUID nuevo por pedido. No cambia ningún esquema ni campo: solo el valor que se envía en el header.
 
     ## Cambios de la 4.75.0 (aditivo)
 
@@ -8602,7 +8606,7 @@ components:
         id: {type: string, format: uuid}
         provider_key: {type: string, description: 'Installed protocol: openai-compatible, anthropic, gemini, onnx-local, fake…'}
         display_name: {type: string}
-        configuration: {type: object, additionalProperties: {type: string}, description: 'Public configuration, e.g. baseUrl for openai-compatible; optional sessionHeader (session header name sent with a fresh UUID on each chat request)'}
+        configuration: {type: object, additionalProperties: {type: string}, description: 'Public configuration, e.g. baseUrl for openai-compatible; optional sessionHeader (session header name; its value is a stable UUID per tutor conversation, otherwise a fresh UUID on each chat request)'}
         mask: {type: string, description: 'First and last 4 characters of the key (gsk_••••a91F), ••••••••, or "No necesita clave"'}
         state: {type: string, enum: [ACTIVE, DISABLED]}
         created_at: {type: string, format: date-time}
