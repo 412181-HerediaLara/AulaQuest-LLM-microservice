@@ -216,6 +216,9 @@ public enum LlmErrorCode {
   /** El chat del agente no está disponible en el curso: el docente lo apagó,
    * el curso no tiene IA o el chat está desactivado. */
   LLM_AGENT_CHAT_UNAVAILABLE(HttpStatus.CONFLICT),
+  /** El alumno no eligió ninguna fuente que tenga disponible en el chat del
+   * agente: el chat no arranca hasta que elija al menos una. */
+  LLM_AGENT_CHAT_NO_SOURCES(HttpStatus.UNPROCESSABLE_ENTITY),
 
   // Skills ------------------------------------------------------------------
 
@@ -381,6 +384,8 @@ public enum LlmErrorCode {
   LLM_RUBRIC_NAME_TAKEN(HttpStatus.CONFLICT),
   /** Los criterios son iguales a los de otra rúbrica del curso. */
   LLM_RUBRIC_DUPLICATE_CONTENT(HttpStatus.CONFLICT),
+  /** La versión nueva repite criterios, niveles y casos de su base. */
+  LLM_RUBRIC_VERSION_UNCHANGED(HttpStatus.CONFLICT),
   /** Se agotó el presupuesto mensual de IA de la plataforma. */
   LLM_PLATFORM_BUDGET_EXCEEDED(HttpStatus.TOO_MANY_REQUESTS),
   /** La versión institucional sobre la que se decide ya no es la vigente. */

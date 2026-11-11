@@ -29,6 +29,12 @@ class CredentialFlowIT extends AbstractIntegrationIT {
   @Test
   void credentialToActiveEvaluatorModel() throws Exception {
     UUID c = UUID.randomUUID();
+    // La base es compartida: otros ITs dejan un evaluador vigente u objetivo
+    // con un modelo sin key, que para este test es de otra organización y
+    // frenaría select-for-calibration con 409. Se libera como lo haría el
+    // propio activate de este flujo, que ya los reemplazaba.
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE', calibration_target=false"
+        + " where evaluator_state='ACTIVE' or calibration_target");
     // Desde la HU 10087 el alta prueba la key con el proveedor: el flujo usa el proveedor fake,
     // que responde sin red, en vez de Anthropic con una key de mentira.
     String credentialId = credential(c, "fake");
@@ -123,10 +129,11 @@ class CredentialFlowIT extends AbstractIntegrationIT {
             asTeacher(post(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/chat"), c)
                 .content("{\"message\":\"hola\"}"))
         .andExpect(status().isNotFound());
+    // Lo inexistente responde el mismo 404 que lo de otra organización, para no revelar cuál es.
     mvc.perform(asTeacher(post(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/activate"), c))
-        .andExpect(status().isConflict());
+        .andExpect(status().isNotFound());
     mvc.perform(asTeacher(get(ADMIN + "/evaluator-models/" + UUID.randomUUID() + "/usage"), c))
-        .andExpect(status().is2xxSuccessful());
+        .andExpect(status().isNotFound());
     mvc.perform(get(ADMIN + "/provider-credentials")).andExpect(status().isUnauthorized());
   }
 }

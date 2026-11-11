@@ -61,7 +61,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
   private static final Pattern PROFILE_HASH_PATTERN =
       Pattern.compile("\\\"profileHash\\\":\\\"([0-9a-f]{64})\\\"");
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, true, true, true, true, false, true);
+      new ProviderCapabilities(true, true, true, true, true, true, false, true, false);
 
   @Autowired ModelInvocationService models;
   @Autowired ProviderCredentialRepository credentials;
@@ -283,8 +283,9 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
             mapper.readTree("{\"autonomy\":80,\"clarity\":80,\"progression\":80,\"compliance\":80,\"efficiency\":80}"))));
     var workflow = org.mockito.Mockito.mock(CalibrationWorkflowService.class);
     // Sin PAR-14 publicado por Backoffice la corrida falla: el runner no inventa umbrales.
-    var limits = new Par14Thresholds();
-    limits.update(null, mapper.createObjectNode().put("average", 3.5).put("dimension", 8), 1L);
+    var limits = new Par14Thresholds(null, null, organizationScope);
+    limits.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID,
+        mapper.createObjectNode().put("average", 3.5).put("dimension", 8), 1L);
     var runner =
         new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(
@@ -358,8 +359,8 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
             TEACHER);
     var model = new ModelDescriptor(modelId, modelId, "test", CAPABILITIES, Map.of("runtime", "local-openai-compatible"));
     var deployment = credentials.createCandidate(credential.id(), model, 1);
-    jdbc.update("insert into llm.function_model_config (function, model_deployment_id, enabled, updated_at) "
-            + "values (?, ?, true, now()) on conflict (function) do update set "
+    jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled, updated_at) "
+            + "values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, ?, true, now()) on conflict (organization_id, function) do update set "
             + "model_deployment_id=excluded.model_deployment_id, enabled=true, updated_at=now()",
         function, deployment.id());
   }

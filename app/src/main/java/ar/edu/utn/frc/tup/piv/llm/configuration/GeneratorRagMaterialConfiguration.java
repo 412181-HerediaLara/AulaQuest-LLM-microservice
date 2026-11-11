@@ -2,7 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcGeneratorMaterialAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorSectionAvailability;
+import ar.edu.utn.frc.tup.piv.llm.application.service.agent.PublicMaterialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.GenerationJobsEnabled;
+import ar.edu.utn.frc.tup.piv.llm.application.service.generator.SectionAvailabilityGeneratorMaterial;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -21,6 +26,8 @@ public class GeneratorRagMaterialConfiguration {
    * Lectura del material desde las tablas del RAG, sin escribir en ellas.
    *
    * @param jdbc acceso JDBC
+   * @param availability disponibilidad de las secciones en Cursos
+   * @param sectionAvailability si se excluye material de secciones cerradas
    * @return puerto de lectura del material del curso
    */
   @Bean
@@ -28,7 +35,13 @@ public class GeneratorRagMaterialConfiguration {
       prefix = "llm.generator.material",
       name = "source",
       havingValue = "rag")
-  GeneratorMaterialPort generatorRagMaterial(JdbcTemplate jdbc) {
-    return new JdbcGeneratorMaterialAdapter(jdbc);
+  GeneratorMaterialPort generatorRagMaterial(
+      JdbcTemplate jdbc,
+      ObjectProvider<PublicMaterialService> availability,
+      @Value("${" + TutorSectionAvailability.PROPERTY + ":false}") boolean sectionAvailability) {
+    GeneratorMaterialPort material = new JdbcGeneratorMaterialAdapter(jdbc);
+    return sectionAvailability
+        ? new SectionAvailabilityGeneratorMaterial(material, availability.getObject())
+        : material;
   }
 }

@@ -47,6 +47,20 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
+  void adminRoutesWithoutOrganizationAreHiddenToo() throws ServletException, IOException {
+    var filter = new GatewayIdentityFilter();
+    for (String path : new String[] {"/api/llm/admin/rag/support-policy", "/api/llm/admin/evaluator-models"}) {
+      var response = new MockHttpServletResponse();
+      var chain = new MockFilterChain();
+
+      filter.doFilter(userRequest(path), response, chain);
+
+      assertThat(response.getStatus()).as(path).isEqualTo(404);
+      assertThat(chain.getRequest()).as(path).isNull();
+    }
+  }
+
+  @Test
   void permitsAValidOrganizationAndLeavesPublicRoutesOutsideTheRequirement()
       throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();
@@ -160,18 +174,6 @@ class GatewayIdentityOrganizationContextTest {
   }
 
   @Test
-  void globalAdminRoutesStayPlatformLevelAndDoNotNeedAnOrganization()
-      throws ServletException, IOException {
-    var filter = new GatewayIdentityFilter();
-    var platform = userRequest("/api/llm/admin/consumption");
-    var chain = new MockFilterChain();
-
-    filter.doFilter(platform, new MockHttpServletResponse(), chain);
-
-    assertThat(chain.getRequest()).isSameAs(platform);
-  }
-
-  @Test
   void courseAdminRoutesStillNeedAnOrganization() throws ServletException, IOException {
     var filter = new GatewayIdentityFilter();
     var response = new MockHttpServletResponse();
@@ -225,5 +227,26 @@ class GatewayIdentityOrganizationContextTest {
     request.addHeader(IdentityHeaders.PRINCIPAL_TYPE, "user");
     request.addHeader(IdentityHeaders.USER_ID, USER_ID);
     return request;
+  }
+
+  @Test
+  void helpManualRoutesAreGlobalButTheChatAndLookalikesStillNeedAnOrganization()
+      throws ServletException, IOException {
+    var filter = new GatewayIdentityFilter();
+
+    for (String path : new String[] {"/api/llm/v1/help/manuals", "/api/llm/v1/help/manuals/" + USER_ID}) {
+      var request = userRequest(path);
+      var chain = new MockFilterChain();
+      filter.doFilter(request, new MockHttpServletResponse(), chain);
+      assertThat(chain.getRequest()).as(path).isSameAs(request);
+    }
+    for (String path : new String[] {
+        "/api/llm/v1/help/chat", "/api/llm/v1/help/manuals-x", "/api/llm/v1/help/manualsX/1"}) {
+      var response = new MockHttpServletResponse();
+      var chain = new MockFilterChain();
+      filter.doFilter(userRequest(path), response, chain);
+      assertThat(response.getStatus()).as(path).isEqualTo(404);
+      assertThat(chain.getRequest()).as(path).isNull();
+    }
   }
 }

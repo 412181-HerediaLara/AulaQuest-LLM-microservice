@@ -66,6 +66,33 @@ class CourseMaterialIngestionAsyncApiContractTest {
   }
 
   @Test
+  void courseMaterialPublishedDeclaresSectionOriginAndInlineContent() throws IOException {
+    // LLM-008 / v1.9.0: source_type suma SECTION y el payload transporta section_content inline.
+    Map<?, ?> payload = payloadProperties(readContract(), "CourseMaterialPublishedEvent");
+    assertThat((Set<String>) (Set<?>) payload.keySet()).contains("source_type", "section_content");
+
+    Map<?, ?> sourceType = map(payload.get("source_type"));
+    List<?> sourceTypes = (List<?>) sourceType.get("enum");
+    assertThat(sourceTypes.stream().map(String::valueOf).toList())
+        .containsExactlyInAnyOrder("FILE", "LINK", "VIDEO", "REPOSITORY", "SECTION");
+
+    Map<?, ?> sectionContent = map(payload.get("section_content"));
+    Map<?, ?> sectionProps = map(sectionContent.get("properties"));
+    assertThat((Set<String>) (Set<?>) sectionProps.keySet()).containsExactly("format", "text");
+
+    Map<?, ?> text = map(sectionProps.get("text"));
+    assertThat(text.get("type")).isEqualTo("string");
+    assertThat(text.get("minLength")).isEqualTo(1);
+    assertThat(text.get("maxLength")).isEqualTo(100000);
+
+    Map<?, ?> format = map(sectionProps.get("format"));
+    assertThat(format.get("type")).isEqualTo("string");
+    List<?> formats = (List<?>) format.get("enum");
+    assertThat(formats.stream().map(String::valueOf).toList())
+        .containsExactlyInAnyOrder("HTML", "MARKDOWN");
+  }
+
+  @Test
   void canonicalOperationsAreImplemented() throws IOException {
     Map<?, ?> operations = map(readContract().get("operations"));
 

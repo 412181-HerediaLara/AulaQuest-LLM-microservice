@@ -3,9 +3,150 @@
   "info": {
     "title": "G03 Credit economy HTTP",
     "description": "Contrato propio aditivo. Rollout llm.credits.http-enabled=false por defecto; exige authz ON, permisos efectivos y transición frontend acreditada. No concede permisos Identity ni define M2M. Cada ruta exige además el permiso general de presupuesto declarado en llm-service y el permiso efectivo específico indicado por x-required-effective-permission. Las lecturas financieras requieren llm.budget.read más su capacidad económica específica. No hay fallback por roles dentro de estas operaciones. Las respuestas monetarias son strings de Créditos CREDITS_V1 (100000 por USD); amount_usd en los comandos mantiene USD exactos con hasta cuatro decimales.",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
+    "/api/llm/v2/credits/courses/{course}/market/pools": {
+      "post": {
+        "security": [
+          {
+            "gatewayUser": []
+          }
+        ],
+        "operationId": "credits_market_pool_provision",
+        "description": "B8 (PROPUESTO). Existe solo con llm.credits.market.enabled=true. Requiere identidad humana, organización verificada, llm.budget.write efectivo y fresco y membresía docente con escritura en la cohorte. La cohorte debe estar en la economía MANAGED. Reserva parte de la capacidad propia de la cohorte como cupo DIRECT_PURCHASE de una oferta de Mercado y fija su paquete inmutable; no crea Créditos. Repetirlo devuelve el mismo cupo; otro package_credits para la misma oferta responde 409 credit_state_conflict, igual que la capacidad insuficiente o la cohorte no MANAGED. Mercado lo vincula después con POST /pools/link.",
+        "x-required-effective-permission": "llm.budget.write",
+        "parameters": [
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "path",
+            "name": "course",
+            "required": true
+          },
+          {
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "X-Request-Id"
+          },
+          {
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "name": "traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cupo aprovisionado o existente",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketPool"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ProblemDetail correlacionado, sin secretos"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketPoolProvision"
+              }
+            }
+          }
+        },
+        "x-required-general-permission": "llm.budget.write"
+      }
+    },
     "/api/llm/v2/credits/courses/{course}/economy": {
       "get": {
         "security": [{"gatewayUser": []}],
@@ -1931,6 +2072,84 @@
   },
   "components": {"securitySchemes": {"gatewayUser": {"type": "apiKey", "in": "header", "name": "X-User-Id", "description": "Identidad humana verificada por el API Gateway; no admite M2M."}},
     "schemas": {
+      "MarketPoolProvision": {
+        "additionalProperties": false,
+        "properties": {
+          "offer_id": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,18}$",
+            "description": "Id de la oferta de Mercado en decimal canónico",
+            "example": "42"
+          },
+          "package_credits": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 10,
+            "description": "Créditos CREDITS_V1 de un paquete (múltiplo de 10)",
+            "example": 5000
+          },
+          "packages": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "Paquetes que el cupo puede vender",
+            "example": 20
+          },
+          "evidence": {
+            "type": "string",
+            "description": "Motivo opcional; por defecto market-offer:{offer_id}"
+          }
+        },
+        "type": "object",
+        "required": [
+          "offer_id",
+          "package_credits",
+          "packages"
+        ],
+        "example": {
+          "offer_id": "42",
+          "package_credits": 5000,
+          "packages": 20
+        }
+      },
+      "MarketPool": {
+        "additionalProperties": false,
+        "properties": {
+          "capacity_pool_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "offer_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "OPEN",
+              "CLOSING",
+              "CLOSED"
+            ]
+          },
+          "package_credits": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "packages_available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Estimación de paquetes reservables ahora"
+          }
+        },
+        "type": "object",
+        "required": [
+          "capacity_pool_id",
+          "offer_id",
+          "state",
+          "package_credits",
+          "packages_available"
+        ]
+      },
       "Acquired": {
         "additionalProperties": false,
         "properties": {

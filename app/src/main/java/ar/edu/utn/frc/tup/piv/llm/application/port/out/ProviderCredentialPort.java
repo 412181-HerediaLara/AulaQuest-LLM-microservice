@@ -16,9 +16,25 @@ public interface ProviderCredentialPort {
    * @return la credencial creada */
   Credential create(StoredCredential input, UUID actor);
 
+  /**
+   * @return organización del pedido en curso, que define la ruta de una key
+   *     nueva en el Vault (M10); vacía si no hay una (alta personal, trabajo
+   *     de fondo)
+   */
+  default Optional<UUID> organizationForNewSecret() {
+    return Optional.empty();
+  }
+
   /** @param id credencial a leer
    * @return la credencial, si existe */
   Optional<Credential> get(UUID id);
+
+  /** Whether a key belongs to the organization of the current request: its own
+   * organization or, when the column is empty, the owner of its course. Without
+   * an organization in the request it answers the generic 404.
+   * @param id key to check
+   * @return {@code true} only if the key exists and belongs to that organization */
+  boolean inRequestOrganization(UUID id);
 
   /** @param id credencial a deshabilitar */
   void disable(UUID id);
@@ -29,8 +45,17 @@ public interface ProviderCredentialPort {
   /** Identidad visible de una credencial: id, proveedor y nombre.
    * @param id id de la credencial
    * @param providerKey clave del proveedor
-   * @param displayName nombre visible de la credencial */
-  record CredentialIdentity(UUID id, String providerKey, String displayName) { }
+   * @param displayName nombre visible de la credencial
+   * @param organizationId organización dueña, o {@code null} si es personal */
+  record CredentialIdentity(UUID id, String providerKey, String displayName, UUID organizationId) {
+    /** Sin organización conocida (alta, fixtures y keys personales).
+     * @param idParam id de la credencial
+     * @param providerKeyParam clave del proveedor
+     * @param displayNameParam nombre visible */
+    public CredentialIdentity(UUID idParam, String providerKeyParam, String displayNameParam) {
+      this(idParam, providerKeyParam, displayNameParam, null);
+    }
+  }
 
   /** @param encryptedSecrets secretos cifrados (solo legado local)
    * @param nonce nonce usado para cifrar los secretos (solo legado local)
@@ -166,6 +191,11 @@ public interface ProviderCredentialPort {
     /** @return docente dueño ("Mis keys"), o {@code null} */
     public UUID ownerUserId() {
       return status.ownerUserId();
+    }
+
+    /** @return organización dueña, o {@code null} si es personal */
+    public UUID organizationId() {
+      return identity.organizationId();
     }
 
     // Un solo lugar para el alcance: sin curso no siempre es global, una key

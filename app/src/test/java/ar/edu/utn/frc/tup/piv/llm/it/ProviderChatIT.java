@@ -58,7 +58,7 @@ class ProviderChatIT extends AbstractIntegrationIT {
     server.start();
     var cred =
         models.create(
-            new ProviderCredentialRepository.NewCredential("openai-compatible", "local", java.util.Map.of(
+            new ProviderCredentialRepository.NewCredential("openai-compatible", "local-" + java.util.UUID.randomUUID(), java.util.Map.of(
                 "baseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"), crypto.encrypt("{\"apiKey\":\"sk-local-1234567\"}"), "sk-4567"), TEACHER);
     credentialId = cred.id();
     deploymentId = models.createCandidate(cred.id(), descriptorDeModelo("modelo-local"), 2).id();
@@ -146,6 +146,17 @@ class ProviderChatIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void streamingChatIsRecordedWithTheCallerOrganizationAlthoughItRunsOnAnotherThread() throws Exception {
+    jdbc.update("delete from llm.ai_call_log where model = 'modelo-local'");
+
+    assertThat(streamed("hola")).contains("event:done");
+
+    assertThat(jdbc.queryForObject(
+            "select organization_id from llm.ai_call_log where model = 'modelo-local'", UUID.class))
+        .isEqualTo(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
+  }
+
+  @Test
   void streamingChatReportsProviderFailuresAsErrorEvents() throws Exception {
     assertThat(streamed("caido")).contains("event:error");
   }
@@ -166,7 +177,7 @@ class ProviderChatIT extends AbstractIntegrationIT {
         modelId,
         null,
         new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities(
-            true, true, true, true, true, true, false, false),
+            true, true, true, true, true, true, false, false, false),
         java.util.Map.of());
   }
 }

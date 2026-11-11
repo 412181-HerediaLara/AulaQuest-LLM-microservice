@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -80,8 +81,8 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
     jdbc.update(
         "insert into llm.gateway_budget_policies "
-            + "(policy_id, function_key, period_kind, max_calls, max_tokens, max_cost_usd, reason) "
-            + "values (?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Platform Calibration IT')",
+            + "(organization_id, policy_id, function_key, period_kind, max_calls, max_tokens, max_cost_usd, reason) "
+            + "values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Platform Calibration IT')",
         UUID.randomUUID());
   }
 
@@ -165,9 +166,17 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
           ex.close();
         });
     server.start();
+    // La base es compartida: otros ITs dejan un evaluador vigente, un objetivo
+    // o la tarjeta 3 con un modelo de otra organización (o sin key), y el
+    // freno del repositorio rechazaría el alta y la selección con 409. Se
+    // liberan como ya lo hacían createCandidate y selectForCalibration.
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE', calibration_target=false"
+        + " where evaluator_state='ACTIVE' or calibration_target");
+    jdbc.update("update llm.model_deployments set candidate_archived_at=now(), candidate_slot=null"
+        + " where candidate_slot=3 and candidate_archived_at is null");
     var cred =
         models.create(
-            new ProviderCredentialRepository.NewCredential("openai-compatible", "local-platform", java.util.Map.of(
+            new ProviderCredentialRepository.NewCredential("openai-compatible", "local-platform-" + java.util.UUID.randomUUID(), java.util.Map.of(
                 "baseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"), crypto.encrypt("{\"apiKey\":\"sk-local-1234567\"}"), "sk-4567"), TEACHER);
     var dep = models.createCandidate(cred.id(), descriptorDeModelo("modelo-local-platform"), 3);
     if (chatVerified) {
@@ -259,7 +268,7 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     var seed = new ar.edu.utn.frc.tup.piv.llm.configuration.InstitutionalCalibrationDemoSeed(
         new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.InstitutionalGoldenSetSeedRepository(
             jdbc),
-        runs, new com.fasterxml.jackson.databind.ObjectMapper());
+        runs, new com.fasterxml.jackson.databind.ObjectMapper(), TestOrganization.ID);
     seed.run(null);
     seed.run(null);
 
@@ -268,8 +277,8 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
         UUID.class);
     assertThat(jdbc.queryForObject("select count(*) from llm.golden_set_cases where golden_set_version_id=?",
         Integer.class, version)).isEqualTo(5);
-    runs.profile(version, UUID.fromString("10000000-0000-0000-0000-000000000002"), TEACHER);
-    assertThat(runs.profile().orElseThrow().goldenSetVersionId()).isEqualTo(version);
+    runs.profile(TestOrganization.ID, version, UUID.fromString("10000000-0000-0000-0000-000000000002"), TEACHER);
+    assertThat(runs.profile(TestOrganization.ID).orElseThrow().goldenSetVersionId()).isEqualTo(version);
   }
 
   @Test
@@ -313,8 +322,8 @@ class PlatformCalibrationIT extends AbstractIntegrationIT {
     UUID version = UUID.randomUUID();
     jdbc.update(
         """
-        insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id)
-        values (?, 'PLATFORM', null, 'Golden set institucional de prueba', ?)""",
+        insert into llm.golden_set_families (id, scope, course_id, name, created_by_user_id, organization_id)
+        values (?, 'PLATFORM', null, 'Golden set institucional de prueba', ?, 'a0000000-0000-4000-8000-000000000001')""",
         family,
         TEACHER);
     jdbc.update(
@@ -458,7 +467,7 @@ values (?, ?, ?, 'REVIEWED', cast(? as jsonb), cast(? as jsonb), 'Docente', cast
         modelId,
         null,
         new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities(
-            true, true, true, true, true, true, false, false),
+            true, true, true, true, true, true, false, false, false),
         java.util.Map.of());
   }
 

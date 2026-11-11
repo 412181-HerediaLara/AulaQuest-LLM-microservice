@@ -37,7 +37,19 @@ public class RagMaterialIngestionService {
    * @param source material a procesar (incluye su trazabilidad)
    * @return el trabajo encolado, o vacío si ese material ya tenía uno pendiente */
   public Optional<RagIngestionJob> enqueue(UUID courseCohortId, RagIngestionJob.Source source) {
-    Optional<RagIngestionJob> enqueued = jobs.enqueue(courseCohortId, source);
+    return enqueue(courseCohortId, source, null);
+  }
+
+  /** Encola un material con contenido inline de sección (SDD 10).
+   * @param courseCohortId cohorte propietaria
+   * @param source material a procesar (incluye su trazabilidad)
+   * @param section contenido de la sección, o {@code null}
+   * @return el trabajo encolado, o vacío si ese material ya tenía uno pendiente */
+  public Optional<RagIngestionJob> enqueue(
+      UUID courseCohortId,
+      RagIngestionJob.Source source,
+      ar.edu.utn.frc.tup.piv.llm.domain.rag.SectionContent section) {
+    Optional<RagIngestionJob> enqueued = jobs.enqueue(courseCohortId, source, section);
     enqueued.ifPresent(job -> {
       metrics.recordJobStateTransition(
           RagMaterialMetricContext.from(job).orElse(null), RagJobState.QUEUED);

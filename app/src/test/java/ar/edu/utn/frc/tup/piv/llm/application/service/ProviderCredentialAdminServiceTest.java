@@ -51,7 +51,7 @@ import org.junit.jupiter.api.Test;
 /** ADR-027: lo que hace cada botón de la maqueta de Proveedores LLM, para cualquier protocolo. */
 class ProviderCredentialAdminServiceTest {
   private static final ProviderCapabilities CAPS =
-      new ProviderCapabilities(true, true, true, false, false, false, false, false);
+      new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
   private static final UUID ID = UUID.randomUUID();
   private static final UUID ACTOR = UUID.randomUUID();
   private static final VaultSecret CURRENT = new VaultSecret("tpi/g03/llm-providers/global/" + ID, 3);
@@ -66,6 +66,7 @@ class ProviderCredentialAdminServiceTest {
   @BeforeEach
   void setUp() {
     service = service(List.of());
+    when(repository.inRequestOrganization(any())).thenReturn(true);
     // Sin lista fija salvo en los tests que la prueban.
     when(registry.required(any())).thenReturn(adapter);
     when(adapter.isRegistrable(any(), any())).thenReturn(true);
@@ -122,13 +123,13 @@ class ProviderCredentialAdminServiceTest {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);
     var next = new VaultSecret(CURRENT.path(), 4);
-    when(secrets.store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
+    when(secrets.store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"))).thenReturn(next);
 
     service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
 
     var order = inOrder(adapter, secrets, admin);
     order.verify(adapter).discoverModels(any());
-    order.verify(secrets).store(new SecretSlot(ID, null), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"));
+    order.verify(secrets).store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1"));
     order.verify(admin).rotate(ID, next, "sk-a••••9Zz1", ACTOR);
   }
 
@@ -181,6 +182,57 @@ class ProviderCredentialAdminServiceTest {
 
     when(repository.get(ID)).thenReturn(Optional.empty());
     assertThatThrownBy(() -> service.rotate(null, ID, Map.of(), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+  }
+
+  @Test
+  void aGlobalKeyOfAnotherOrganizationDoesNotExistForTheCaller() {
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(repository.inRequestOrganization(ID)).thenReturn(false);
+    var edit = new ProviderCredentialAdminService.CredentialEdit("Otro", null);
+
+    assertThatThrownBy(() -> service.update(null, ID, edit, ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.rotate(null, ID, Map.of("apiKey", "sk"), ACTOR)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.remove(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.testConnection(null, ID)).isInstanceOf(ResourceNotFoundException.class);
+    assertThatThrownBy(() -> service.registerModel(null, ID, "claude", null)).isInstanceOf(ResourceNotFoundException.class);
+
+    verify(admin, never()).updateDetails(any(), any(), any(), any());
+    verify(admin, never()).rotate(any(), any(), any(), any());
+    verify(admin, never()).register(any(), any(), any(), any());
+    verify(secrets, never()).store(any(), any());
+    verify(secrets, never()).destroy(any());
+    verify(secrets, never()).resolve(any());
+    verify(repository, never()).disable(any());
+    verify(adapter, never()).discoverModels(any());
+  }
+
+  @Test
+  void aModelOfAnotherScopeAnswersLikeOneThatDoesNotExist() {
+    UUID deployment = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(admin.credentialOf(deployment)).thenReturn(ID);
+    when(repository.inRequestOrganization(ID)).thenReturn(false);
+
+    assertThatThrownBy(() -> service.removeModel(null, deployment))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El modelo no existe");
+    assertThatThrownBy(() -> service.removeModel(UUID.randomUUID(), deployment))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El modelo no existe");
+    assertThatThrownBy(() -> service.removeModel(null, UUID.randomUUID()))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El modelo no existe");
+
+    verify(repository, never()).archiveCandidate(any());
+  }
+
+  @Test
+  void courseAndPersonalKeysDoNotDependOnTheOrganizationCheck() {
+    UUID course = UUID.randomUUID();
+    stored("anthropic", Map.of(), "ACTIVE", course);
+    when(repository.inRequestOrganization(ID)).thenReturn(false);
+    when(adapter.discoverModels(any())).thenReturn(List.of());
+
+    assertThat(service.testConnection(course, ID).models()).isEmpty();
+
+    verify(repository, never()).inRequestOrganization(any());
   }
 
   @Test

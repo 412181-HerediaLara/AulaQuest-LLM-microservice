@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ProviderCredentialController.ChatRequest;
@@ -80,6 +81,9 @@ class ProviderCredentialControllerCoverageTest {
 
     static Harness build(ObjectMapper json) {
       ProviderCredentialRepository repository = mock(ProviderCredentialRepository.class);
+      when(repository.inRequestOrganization(any())).thenReturn(true);
+      // Las rutas por candidato primero comprueban que exista y sea de la organización.
+      when(repository.runtimeDeployment(any())).thenReturn(Optional.of(activeDeployment(UUID.randomUUID())));
       EncryptedSecretService crypto = mock(EncryptedSecretService.class);
       ProviderRegistry registry = mock(ProviderRegistry.class);
       ProviderInvocationGateway gateway = mock(ProviderInvocationGateway.class);
@@ -112,7 +116,7 @@ class ProviderCredentialControllerCoverageTest {
   }
 
   private static ProviderCapabilities capabilities() {
-    return new ProviderCapabilities(true, true, true, false, false, false, false, false);
+    return new ProviderCapabilities(true, true, true, false, false, false, false, false, false);
   }
 
   private static AiProviderAdapter adapter(String key) {
@@ -315,6 +319,23 @@ class ProviderCredentialControllerCoverageTest {
   }
 
   @Test
+  void anotherOrganizationsKeyIsNotFoundOnEveryRouteThatTakesItsId() {
+    var h = Harness.build();
+    UUID id = UUID.randomUUID();
+    when(h.repository().inRequestOrganization(id)).thenReturn(false);
+
+    assertThatThrownBy(() -> h.controller().discover(id))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El proveedor no existe");
+    assertThatThrownBy(() -> h.controller().testModel(id, new CreateDeployment("model-1", 1)))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El proveedor no existe");
+    assertThatThrownBy(() -> h.controller().deployment(id, new CreateDeployment("model-1", 1)))
+        .isInstanceOf(ResourceNotFoundException.class).hasMessage("El proveedor no existe");
+
+    verify(h.repository(), never()).get(any());
+    verifyNoInteractions(h.gateway(), h.registry());
+  }
+
+  @Test
   void discoverRequiresAnActiveCredential() {
     var h = Harness.build();
     UUID id = UUID.randomUUID();
@@ -448,7 +469,7 @@ class ProviderCredentialControllerCoverageTest {
   void eventsSubscribesThroughTheEmitterHub() {
     var h = Harness.build();
     SseEmitter emitter = new SseEmitter(0L);
-    when(h.events().subscribe()).thenReturn(emitter);
+    when(h.events().subscribe(null)).thenReturn(emitter);
 
     assertThat(h.controller().subscribeToEvents()).isSameAs(emitter);
   }
@@ -574,7 +595,8 @@ class ProviderCredentialControllerCoverageTest {
 
     assertThat(result).isEqualTo(expectedDeployment(deployment));
     verify(h.repository()).activate(id);
-    verify(h.events()).activeModelChanged(expectedDeployment(deployment));
+    // Sin organización en el contexto del harness: el evento no va a nadie.
+    verify(h.events()).activeModelChanged(null, expectedDeployment(deployment));
   }
 
   @Test
@@ -587,7 +609,7 @@ class ProviderCredentialControllerCoverageTest {
     h.controller().activate(id);
 
     ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
-    verify(h.events()).activeModelChanged(payload.capture());
+    verify(h.events()).activeModelChanged(any(), payload.capture());
     ObjectMapper mapper = new ObjectMapper().registerModule(new JavaTimeModule());
     Map<String, Object> keys =
         mapper.readValue(mapper.writeValueAsString(payload.getValue()), new TypeReference<>() { });

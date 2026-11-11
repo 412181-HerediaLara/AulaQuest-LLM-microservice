@@ -62,7 +62,7 @@ class ProviderErrorRedactionTest {
       return new ProviderDescriptor(
           "leaky-test", "Leaky test provider", "1",
           List.of(new CredentialField("apiKey", "API key", true, true, "")),
-          new ProviderCapabilities(true, true, true, false, false, false, false, false));
+          new ProviderCapabilities(true, true, true, false, false, false, false, false, false));
     }
 
     @Override
@@ -118,6 +118,8 @@ class ProviderErrorRedactionTest {
     var repository = mock(ProviderCredentialRepository.class);
     when(repository.get(credentialId)).thenReturn(Optional.of(credential));
     when(repository.deployment(deploymentId)).thenReturn(Optional.of(deployment));
+    when(repository.runtimeDeployment(deploymentId)).thenReturn(Optional.of(deployment));
+    when(repository.inRequestOrganization(credentialId)).thenReturn(true);
     var adapter = new LeakyProvider();
     var gateway = new ProviderInvocationGateway(
         new ProviderRegistry(List.of(adapter)), crypto, new ObjectMapper());

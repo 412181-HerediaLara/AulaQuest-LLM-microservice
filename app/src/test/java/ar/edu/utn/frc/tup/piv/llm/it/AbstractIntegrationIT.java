@@ -30,6 +30,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
     properties = {
       "llm.credentials.master-key=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
       "llm.scheduling.enabled=false",
+      // Los manuales y la pregunta de ayuda usan el proveedor determinístico en vez del ONNX local.
+      "llm.help.embedding.provider=fake",
       "app.jwks-refresh-ms=3600000",
       "spring.task.scheduling.enabled=false",
       // spring.task.scheduling.enabled no apaga @Scheduled: espaciamos los workers para que no le
@@ -87,9 +89,11 @@ public abstract class AbstractIntegrationIT {
   protected ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.EncryptedSecretService crypto;
 
   @org.springframework.beans.factory.annotation.Autowired
-  private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
+  protected ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext organizationScope;
 
   private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding organizationBinding;
+
+  private final java.util.Set<String> tablesWithoutAutoOwnership = new java.util.HashSet<>();
 
   /**
    * Los ITs invocan casos de uso desde el hilo del test, donde en producción ya actuó el filtro o
@@ -104,6 +108,76 @@ public abstract class AbstractIntegrationIT {
   @org.junit.jupiter.api.AfterEach
   void releaseDefaultOrganization() {
     organizationBinding.close();
+  }
+
+  /**
+   * Para los tests que necesitan un curso sin dueño: apaga, hasta el final del test, el registro
+   * automático de cursos de {@code registerCoursesOnFirstWrite} en esas tablas.
+   * @param tables tablas con curso donde el curso debe seguir sin dueño
+   */
+  protected void withoutAutoCourseOwnership(String... tables) {
+    for (String table : tables) {
+      jdbc.execute("alter table llm." + table + " disable trigger a_it_register_course");
+      tablesWithoutAutoOwnership.add(table);
+    }
+  }
+
+  @org.junit.jupiter.api.AfterEach
+  void restoreAutoCourseOwnership() {
+    tablesWithoutAutoOwnership.forEach(
+        table -> jdbc.execute("alter table llm." + table + " enable trigger a_it_register_course"));
+    tablesWithoutAutoOwnership.clear();
+  }
+
+  /**
+   * El objetivo de calibración es uno por organización y la base se comparte entre las clases de
+   * un mismo proceso: un objetivo que dejó otro test (sin límites certificados, por ejemplo) le
+   * ganaría al que arma este, y lo mismo pasa con un evaluador activo o un trabajo de autoría sin
+   * terminar. Cada test parte sin nada de eso y siembra lo suyo.
+   */
+  @BeforeEach
+  void startWithoutEvaluatorLeftovers() {
+    jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE' where evaluator_state='ACTIVE'");
+    jdbc.update("delete from llm.evaluator_authoring_jobs where status in ('QUEUED', 'RUNNING')");
+  }
+
+  /**
+   * Desde V223 una fila con curso sin dueño registrado se rechaza. Los ITs escriben filas de
+   * cursos al azar sin pasar por el evento de Cursos: este trigger, solo de test y anterior al
+   * que llena la organización, registra el curso como propio de la organización de test.
+   */
+  @BeforeEach
+  void registerCoursesOnFirstWrite() {
+    if (jdbc.queryForObject("select to_regprocedure('llm.it_register_course()') is not null", Boolean.class)) {
+      return;
+    }
+    jdbc.execute("""
+        CREATE OR REPLACE FUNCTION llm.it_register_course() RETURNS trigger AS $$
+        DECLARE course_text TEXT;
+        BEGIN
+          course_text := to_jsonb(NEW) ->> TG_ARGV[0];
+          IF NEW.organization_id IS NULL AND course_text ~ '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' THEN
+            INSERT INTO llm.course_organizations (course_id, organization_id)
+            VALUES (course_text::uuid, '%s') ON CONFLICT (course_id) DO NOTHING;
+          END IF;
+          RETURN NEW;
+        END $$ LANGUAGE plpgsql
+        """.formatted(TestOrganization.ID));
+    jdbc.execute("""
+        DO $$
+        DECLARE rec RECORD;
+        BEGIN
+          FOR rec IN
+            SELECT t.tgrelid::regclass AS rel, convert_from(substring(t.tgargs FROM 1 FOR length(t.tgargs) - 1), 'UTF8') AS col
+              FROM pg_trigger t WHERE t.tgname = 'fill_organization_id' AND NOT t.tgisinternal
+          LOOP
+            EXECUTE format('DROP TRIGGER IF EXISTS a_it_register_course ON %s', rec.rel);
+            EXECUTE format('CREATE TRIGGER a_it_register_course BEFORE INSERT ON %s FOR EACH ROW'
+                           ' EXECUTE FUNCTION llm.it_register_course(%L)', rec.rel, rec.col);
+          END LOOP;
+        END $$
+        """);
   }
 
   /**
@@ -170,12 +244,13 @@ public abstract class AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name,"
             + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
-            + " created_by_user_id, state) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
-            + " 'ACTIVE') on conflict (id) do nothing",
+            + " created_by_user_id, state, organization_id) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
+            + " 'ACTIVE', ?) on conflict (id) do nothing",
         FAKE_CREDENTIAL,
         encrypted.value(),
         encrypted.nonce(),
-        TEACHER);
+        TEACHER,
+        TestOrganization.ID);
     for (String function : java.util.List.of("tutor", "evaluator", "embedding")) {
       java.util.UUID deployment = fakeDeployment(function);
       String modelId =
@@ -189,9 +264,10 @@ public abstract class AbstractIntegrationIT {
           FAKE_CREDENTIAL,
           modelId);
       jdbc.update(
-          "insert into llm.function_model_config (function, model_deployment_id, enabled,"
-              + " updated_at) values (?, ?, true, now()) on conflict (function) do update set"
+          "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
+              + " updated_at) values (?, ?, ?, true, now()) on conflict (organization_id, function) do update set"
               + " model_deployment_id=excluded.model_deployment_id, enabled=true, updated_at=now()",
+          TestOrganization.ID,
           function,
           deployment);
     }
@@ -209,13 +285,14 @@ public abstract class AbstractIntegrationIT {
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name,"
             + " public_configuration, encrypted_secrets, secret_nonce, secret_mask,"
-            + " created_by_user_id, state) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
-            + " 'ACTIVE') on conflict (id) do update set encrypted_secrets=excluded.encrypted_secrets,"
+            + " created_by_user_id, state, organization_id) values (?, 'fake', 'fake', '{}'::jsonb, ?, ?, 'fake', ?,"
+            + " 'ACTIVE', ?) on conflict (id) do update set encrypted_secrets=excluded.encrypted_secrets,"
             + " secret_nonce=excluded.secret_nonce, state='ACTIVE'",
         FAKE_CREDENTIAL,
         encrypted.value(),
         encrypted.nonce(),
-        TEACHER);
+        TEACHER,
+        TestOrganization.ID);
     java.util.UUID deployment =
         java.util.UUID.nameUUIDFromBytes(
             ("it-fake-deployment-" + function + "-" + modelId)
@@ -229,9 +306,10 @@ public abstract class AbstractIntegrationIT {
         FAKE_CREDENTIAL,
         modelId);
     jdbc.update(
-        "insert into llm.function_model_config (function, model_deployment_id, enabled,"
-            + " updated_at) values (?, ?, true, now()) on conflict (function) do update set"
+        "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
+            + " updated_at) values (?, ?, ?, true, now()) on conflict (organization_id, function) do update set"
             + " model_deployment_id=excluded.model_deployment_id, enabled=true, updated_at=now()",
+        TestOrganization.ID,
         function,
         deployment);
   }
@@ -291,10 +369,20 @@ public abstract class AbstractIntegrationIT {
   /** Identidad humana de administrador (principal {@code user} con rol ADMIN). */
   protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
       asHumanAdmin(org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
+    return asHumanAdminOf(TestOrganization.ID, request);
+  }
+
+  /** Identidad humana de administrador de una organización dada.
+   * @param organization organización que el gateway firma en el token
+   * @param request pedido a completar
+   * @return el pedido con la identidad */
+  protected static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+      asHumanAdminOf(java.util.UUID organization,
+          org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder request) {
     resetIdentityStubs();
     USUARIOS_ADMIN.add(TEACHER.toString());
     return GatewayHeaders.humanAs(TEACHER, "ADMIN").apply(request)
-        .header("X-Organization-Id", TestOrganization.ID.toString())
+        .header("X-Organization-Id", organization.toString())
         .contentType(org.springframework.http.MediaType.APPLICATION_JSON);
   }
 

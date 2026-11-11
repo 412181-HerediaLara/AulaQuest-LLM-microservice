@@ -49,6 +49,18 @@ class CalibrationMetricsServiceTest {
   }
 
   @Test
+  void anInstitutionalRunShowsThePlatformLimitWithoutAskingForACourse() {
+    var limits = mock(Par14Thresholds.class);
+    when(limits.forInstitutionalRun()).thenReturn(new ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Thresholds(
+        BigDecimal.valueOf(5), 9));
+    when(port.isPlatformRun(run)).thenReturn(true);
+    when(port.findDimensionsByRun(run)).thenReturn(List.of(error()));
+
+    assertThat(new CalibrationMetricsService(port, limits).findPlatformDimensions(run)).singleElement()
+        .extracting(DimensionMetric::threshold).isEqualTo(BigDecimal.valueOf(9));
+  }
+
+  @Test
   void rejectsDimensionMetricsOfARunFromAnotherCourse() {
     var service = new CalibrationMetricsService(port, new Par14Thresholds());
     when(port.belongsToCourse(course, run)).thenReturn(false);
@@ -77,6 +89,11 @@ class CalibrationMetricsServiceTest {
       @Override
       public boolean belongsToCourse(UUID courseId, UUID runId) {
         return true;
+      }
+
+      @Override
+      public boolean isPlatformRun(UUID runId) {
+        return false;
       }
     };
 

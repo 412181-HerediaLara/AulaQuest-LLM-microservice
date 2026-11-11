@@ -38,6 +38,7 @@ class RagSupportPolicyDefaultMigrationIT {
             DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
       postgres.start();
       Flyway.configure()
+        .placeholders(java.util.Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001"))
           .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
           .schemas("llm")
           .defaultSchema("llm")
@@ -50,7 +51,9 @@ class RagSupportPolicyDefaultMigrationIT {
                   postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
 
       String migration =
-          new ClassPathResource(MIGRATION).getContentAsString(StandardCharsets.UTF_8);
+          new ClassPathResource(MIGRATION).getContentAsString(StandardCharsets.UTF_8)
+              // V222 reemplazó la clave id = 1 por la organización: se reejecuta la misma guarda sobre ella.
+              .replace("WHERE id = 1", "WHERE organization_id = 'a0000000-0000-4000-8000-000000000001'");
 
       // Caso feliz: base nueva, nadie editó la fila todavía.
       assertThat(minScore(jdbc)).as("min_score calibrado").isEqualTo(CALIBRATED_MIN_SCORE);
@@ -67,7 +70,7 @@ class RagSupportPolicyDefaultMigrationIT {
       UUID actor = UUID.randomUUID();
       jdbc.update(
           "update llm.rag_support_settings set min_score = 0.5, top_k = 4, min_chunks = 1,"
-              + " updated_by_user_id = ? where id = 1",
+              + " updated_by_user_id = ? where organization_id = 'a0000000-0000-4000-8000-000000000001'",
           actor);
       jdbc.execute(migration);
 
@@ -81,7 +84,7 @@ class RagSupportPolicyDefaultMigrationIT {
       UUID secondActor = UUID.randomUUID();
       jdbc.update(
           "update llm.rag_support_settings set min_score = ?, top_k = ?, min_chunks = ?,"
-              + " updated_by_user_id = ? where id = 1",
+              + " updated_by_user_id = ? where organization_id = 'a0000000-0000-4000-8000-000000000001'",
           CALIBRATED_MIN_SCORE,
           CALIBRATED_TOP_K,
           CALIBRATED_MIN_CHUNKS,
@@ -102,26 +105,26 @@ class RagSupportPolicyDefaultMigrationIT {
 
   private static OffsetDateTime updatedAt(JdbcTemplate jdbc) {
     return jdbc.queryForObject(
-        "select updated_at from llm.rag_support_settings where id = 1", OffsetDateTime.class);
+        "select updated_at from llm.rag_support_settings where organization_id = 'a0000000-0000-4000-8000-000000000001'", OffsetDateTime.class);
   }
 
   private static Double minScore(JdbcTemplate jdbc) {
     return jdbc.queryForObject(
-        "select min_score from llm.rag_support_settings where id = 1", Double.class);
+        "select min_score from llm.rag_support_settings where organization_id = 'a0000000-0000-4000-8000-000000000001'", Double.class);
   }
 
   private static Integer topK(JdbcTemplate jdbc) {
     return jdbc.queryForObject(
-        "select top_k from llm.rag_support_settings where id = 1", Integer.class);
+        "select top_k from llm.rag_support_settings where organization_id = 'a0000000-0000-4000-8000-000000000001'", Integer.class);
   }
 
   private static Integer minChunks(JdbcTemplate jdbc) {
     return jdbc.queryForObject(
-        "select min_chunks from llm.rag_support_settings where id = 1", Integer.class);
+        "select min_chunks from llm.rag_support_settings where organization_id = 'a0000000-0000-4000-8000-000000000001'", Integer.class);
   }
 
   private static UUID updatedBy(JdbcTemplate jdbc) {
     return jdbc.queryForObject(
-        "select updated_by_user_id from llm.rag_support_settings where id = 1", UUID.class);
+        "select updated_by_user_id from llm.rag_support_settings where organization_id = 'a0000000-0000-4000-8000-000000000001'", UUID.class);
   }
 }

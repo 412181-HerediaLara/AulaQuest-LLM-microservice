@@ -527,11 +527,12 @@ class GatewayCourseAiEnabledClientTest {
   }
 
   @Test
-  void findStatusPreservesCachedValueWhenCoursesTimesOutAfterApproved() throws Exception {
+  void findStatusRequiresNewConfirmationWhenCoursesTimesOutAfterApproved() throws Exception {
     Chain chain = chain();
     when(chain.responseSpec().body(any(Class.class)))
         .thenAnswer(inv -> cohort(true, "APPROVED", null))
-        .thenThrow(new ResourceAccessException("timeout"));
+        .thenThrow(new ResourceAccessException("timeout"))
+        .thenAnswer(inv -> cohort(false, "PENDING", null));
 
     var status = chain.client().findStatus(COHORT);
     assertThat(status).isPresent();
@@ -542,20 +543,18 @@ class GatewayCourseAiEnabledClientTest {
     // Vence el TTL normal (60 s configurados en el test)
     chain.clock().advanceSeconds(61);
 
-    // Ante timeout de Courses, se activa el backoff pero se preserva el último valor conocido
-    var statusAfterTimeout = chain.client().findStatus(COHORT);
-    assertThat(statusAfterTimeout).isPresent();
-    assertThat(statusAfterTimeout.get().aiEnabled()).isTrue();
-    assertThat(statusAfterTimeout.get().calibrationStatus()).isEqualTo("APPROVED");
-    assertThat(statusAfterTimeout.get().isEffective()).isTrue();
+    assertThat(chain.client().findStatus(COHORT)).isEmpty();
+    assertThat(chain.client().findAiEnabled(COHORT)).isEmpty();
 
-    // Dentro de la ventana de backoff de falla no reintenta ni descarta el valor cacheado
     chain.clock().advanceSeconds(5);
-    var statusInBackoff = chain.client().findStatus(COHORT);
-    assertThat(statusInBackoff).isPresent();
-    assertThat(statusInBackoff.get().aiEnabled()).isTrue();
-    assertThat(statusInBackoff.get().calibrationStatus()).isEqualTo("APPROVED");
+    assertThat(chain.client().findStatus(COHORT)).isEmpty();
     verify(chain.responseSpec(), times(2)).body(any(Class.class));
+
+    chain.clock().advanceSeconds(6);
+    assertThat(chain.client().findAiEnabled(COHORT)).contains(false);
+    assertThat(chain.client().findStatus(COHORT)).hasValueSatisfying(
+        recovered -> assertThat(recovered.isEffective()).isFalse());
+    verify(chain.responseSpec(), times(3)).body(any(Class.class));
   }
 
   @Test

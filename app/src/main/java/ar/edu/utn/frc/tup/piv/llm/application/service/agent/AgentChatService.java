@@ -38,9 +38,10 @@ import org.springframework.stereotype.Service;
 // si el curso cobra créditos, se cobra al alumno como el resto de la
 // asistencia.
 /** Chat 1 a 1 del agente del curso con cada alumno: cada pregunta busca solo
- * en el material que el alumno tiene disponible ({@link StudentMaterialScope}),
- * responde con la conversación del agente (etiquetas, citas y aviso) y queda en
- * el historial del alumno. Es privado: no pasa por la moderación de lo que se
+ * en el material que el alumno tiene disponible ({@link StudentMaterialScope})
+ * y, si eligió fuentes ({@link AgentChatSources}), solo en esas; responde con
+ * la conversación del agente (etiquetas, citas y aviso) y queda en el
+ * historial del alumno. Es privado: no pasa por la moderación de lo que se
  * publica en el curso. */
 @Service
 public class AgentChatService {
@@ -58,8 +59,8 @@ public class AgentChatService {
   /** Registro de diagnóstico; nunca incluye el texto del alumno. */
   private static final Logger LOG = LoggerFactory.getLogger(AgentChatService.class);
 
-  /** Material disponible del alumno. */
-  private final StudentMaterialScope materials;
+  /** Material disponible del alumno y las fuentes que eligió. */
+  private final AgentChatSources materials;
   /** Recuperación con la SupportPolicy compartida. */
   private final TutorRagContextPort ragContext;
   /** Invocación al modelo, siempre por el AI Gateway. */
@@ -86,17 +87,17 @@ public class AgentChatService {
   public record Limits(QuotaRegistry quota, MultidomainBudgetGate budget, RagQueryGuardrail guardrail,
       AgentMentionMetrics metrics, Clock clock, AgentModelSelection selection) { }
 
-  /** @param materialsParam material disponible del alumno
+  /** @param sourcesParam material disponible del alumno y las fuentes que eligió
    * @param ragContextParam recuperación con la SupportPolicy
    * @param modelsParam invocación al modelo
    * @param chatsParam historial del chat
    * @param limitsParam cuota, créditos, guardarraíles y reloj
    * @param modelTimeoutMs plazo de cada llamada al modelo */
   @Autowired
-  public AgentChatService(StudentMaterialScope materialsParam, TutorRagContextPort ragContextParam,
+  public AgentChatService(AgentChatSources sourcesParam, TutorRagContextPort ragContextParam,
       ModelInvocationService modelsParam, AgentChatPort chatsParam, Limits limitsParam,
       @Value("${llm.agent.chat.invocation-timeout-ms:20000}") long modelTimeoutMs) {
-    this.materials = materialsParam;
+    this.materials = sourcesParam;
     this.ragContext = ragContextParam;
     this.models = modelsParam;
     this.chats = chatsParam;
@@ -110,8 +111,15 @@ public class AgentChatService {
    * @param student alumno
    * @return los últimos mensajes del alumno con el agente en ese curso */
   public List<AgentChatPort.Message> history(UUID courseCohortId, CallerIdentity student) {
-    var scope = materials.of(courseCohortId, student.delegatedUserId(), student);
+    var scope = materials.scope(courseCohortId, student);
     return visible(chats.recent(courseCohortId, student.delegatedUserId(), HISTORY_LIMIT), scope.documents());
+  }
+
+  /** @param courseCohortId cohorte
+   * @param student alumno
+   * @return las fuentes que el alumno puede elegir */
+  public List<AgentChatSources.Source> sources(UUID courseCohortId, CallerIdentity student) {
+    return materials.list(courseCohortId, student);
   }
 
   /** @param learnerId alumno
@@ -121,13 +129,15 @@ public class AgentChatService {
   }
 
   // Un reintento con la misma clave devuelve el turno ya guardado, sin cuota
-  // ni modelo.
+  // ni modelo. Sin fuentes elegidas busca en todo el material disponible.
   /** @param courseCohortId cohorte, ya autorizada para el alumno
    * @param student alumno autenticado
    * @param question texto del alumno
+   * @param documentIds fuentes elegidas, o {@code null} para todas
    * @param requestKey Idempotency-Key, o {@code null} para un turno nuevo
    * @return la pregunta y la respuesta guardadas */
-  public AgentChatPort.Turn ask(UUID courseCohortId, CallerIdentity student, String question, UUID requestKey) {
+  public AgentChatPort.Turn ask(UUID courseCohortId, CallerIdentity student, String question,
+      List<UUID> documentIds, UUID requestKey) {
     UUID learner = student.delegatedUserId();
     UUID key = requestKey != null ? requestKey : UUID.randomUUID();
     String text = question.strip();
@@ -141,12 +151,17 @@ public class AgentChatService {
     OffsetDateTime askedAt = OffsetDateTime.now(clock);
     guard(text, learner);
     limits.quota().ensureAvailable(QuotaRegistry.FUNCTION_AGENT_CHAT, learner.toString());
+    // A propósito antes del budget gate y fuera del AiCallScope: resolver las
+    // fuentes (dos consultas, sin modelo) es lo que permite cortar con 422 sin
+    // gastar la pregunta del día ni créditos; su costo queda fuera del plazo
+    // y la atribución de la llamada de IA.
+    AgentChatSources.Selection selection = materials.select(courseCohortId, student, documentIds);
     var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner);
     Reply reply = limits.budget().invoke(Flow.AGENT_CHAT,
         LogicalInvocationRequest.agentChat(student, attribution, key, fingerprint(courseCohortId, learner, key, text)),
         new MultidomainBudgetGate.Plan(modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN),
             List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR)),
-        () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text)));
+        () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, selection)));
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
     return chats.save(courseCohortId, learner,
         new AgentChatPort.NewTurn(key, text, askedAt, answer, student.requestId(), student.traceparent()));
@@ -165,12 +180,12 @@ public class AgentChatService {
     }
   }
 
-  private Reply answer(UUID courseCohortId, CallerIdentity student, String text) {
-    var scope = materials.of(courseCohortId, student.delegatedUserId(), student);
+  private Reply answer(UUID courseCohortId, CallerIdentity student, String text,
+      AgentChatSources.Selection selection) {
     List<DocumentChunk> evidence = List.of();
     List<DocumentChunk> nearby = List.of();
-    if (!scope.documents().isEmpty()) {
-      var context = ragContext.contextFor(courseCohortId, text, scope.documents());
+    if (!selection.documents().isEmpty()) {
+      var context = ragContext.contextFor(courseCohortId, text, selection.documents());
       if (context.support() instanceof SupportAssessment.Supported supported) {
         evidence = supported.evidence();
       } else {
@@ -180,7 +195,7 @@ public class AgentChatService {
     String learnerId = student.delegatedUserId().toString();
     var chargedDay = limits.quota().consume(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId);
     try {
-      return generateReply(courseCohortId, student, text, scope, evidence, nearby);
+      return generateReply(courseCohortId, student, text, selection, evidence, nearby);
     } catch (RuntimeException | Error failure) {
       limits.quota().release(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId, chargedDay);
       throw failure;
@@ -188,12 +203,16 @@ public class AgentChatService {
   }
 
   private Reply generateReply(UUID courseCohortId, CallerIdentity student, String text,
-      StudentMaterialScope.Scope scope, List<DocumentChunk> evidence, List<DocumentChunk> nearby) {
+      AgentChatSources.Selection selection, List<DocumentChunk> evidence, List<DocumentChunk> nearby) {
+    // El historial y las unidades salen de todo el material disponible: elegir
+    // otras fuentes no esconde lo que ya se habló.
+    StudentMaterialScope.Scope scope = selection.scope();
     boolean supported = !evidence.isEmpty();
     List<DocumentChunk> material = supported ? evidence : nearby.stream().limit(NEARBY_MAX).toList();
     var background = new MentionContext.Background(null, null, priorMessages(courseCohortId, student, scope.documents()));
-    String userPrompt = AgentPromptBuilder.chatUserPrompt(material, supported, scope.units(),
-        scope.unitOfDocument(), new AgentPromptBuilder.ChatTurn(background, text));
+    String userPrompt = AgentPromptBuilder.chatUserPrompt(material, supported,
+        new AgentPromptBuilder.ChatMaterial(scope.units(), scope.unitOfDocument(), selection.chosen()),
+        new AgentPromptBuilder.ChatTurn(background, text));
     AgentConversation.Model model = (system, user) -> generate(courseCohortId, student, system, user);
     AgentReply.Parsed parsed = AgentReply.parse(
         model.generate(AgentPromptBuilder.CHAT_SYSTEM_PROMPT, userPrompt), supported, !material.isEmpty());
@@ -231,6 +250,9 @@ public class AgentChatService {
     return result != null && result.text() != null ? result.text() : "";
   }
 
+  // La clave identifica el turno, no las fuentes: un reintento con la misma
+  // clave devuelve el turno guardado aunque cambien las fuentes (chats.turn), y
+  // la huella del gate sigue el mismo criterio para un reintento en vuelo.
   static String fingerprint(UUID courseCohortId, UUID learner, UUID key, String text) {
     var canonical = new StringBuilder();
     for (String value : List.of(courseCohortId.toString(), learner.toString(), key.toString(), text)) {

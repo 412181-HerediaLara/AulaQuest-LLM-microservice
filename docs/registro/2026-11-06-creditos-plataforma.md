@@ -1,7 +1,7 @@
 # Créditos de IA de toda la plataforma (ADMIN)
 
 Fecha: 2026-11-06. Issue #348 (Backoffice, Tema 12). Rama `feature/resumen-creditos-plataforma`.
-Contrato: OpenAPI 4.54.0 (aditivo). Sin migraciones ni dependencias.
+Contrato: OpenAPI 4.75.0 (aditivo; era 4.54.0 antes de sincronizar con develop). Sin migraciones ni dependencias.
 
 ## Decisión anterior
 

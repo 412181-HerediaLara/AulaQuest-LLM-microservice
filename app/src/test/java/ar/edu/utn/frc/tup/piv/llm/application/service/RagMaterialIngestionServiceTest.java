@@ -28,12 +28,12 @@ class RagMaterialIngestionServiceTest {
     UUID jobId = UUID.randomUUID();
     var source = new RagIngestionJob.Source(
         "content", SourceType.LINK, "https://example.test", null, 1, null);
-    when(jobs.enqueue(courseId, source)).thenReturn(Optional.empty());
+    when(jobs.enqueue(courseId, source, null)).thenReturn(Optional.empty());
     when(jobs.findById(jobId)).thenReturn(Optional.empty());
 
     assertThat(service.enqueue(courseId, source)).isEmpty();
     assertThat(service.find(jobId)).isEmpty();
-    verify(jobs).enqueue(courseId, source);
+    verify(jobs).enqueue(courseId, source, null);
     verify(jobs).findById(jobId);
     verify(prefetcher, never()).prefetchAfterCommit(any());
   }
@@ -55,7 +55,7 @@ class RagMaterialIngestionServiceTest {
             new RagIngestionJob.Identity(UUID.randomUUID(), courseId),
             source,
             new RagIngestionJob.Progress(RagJobState.QUEUED, 0, null, null));
-    when(jobs.enqueue(courseId, source)).thenReturn(Optional.of(job));
+    when(jobs.enqueue(courseId, source, null)).thenReturn(Optional.of(job));
 
     assertThat(service.enqueue(courseId, source)).contains(job);
     verify(prefetcher).prefetchAfterCommit(job);

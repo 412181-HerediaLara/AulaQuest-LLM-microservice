@@ -125,6 +125,12 @@ public class CalibrationRunService {
                 (long) random.nextInt(Integer.MAX_VALUE),
                 (long) random.nextInt(Integer.MAX_VALUE)));
     var run = created.getFirst();
+    UUID existingModel = run.targets().modelDeploymentId();
+    if (existingModel != null && !existingModel.equals(modelDeploymentId)) {
+      // Clave repetida con otro modelo: la corrida que ya existe queda intacta (sin
+      // reatar su perfil ni auditar); el controlador responde el 409 si se eligió.
+      return run;
+    }
     var reproducibilitySnapshot = java.util.Map.of("policyVersion", "v1", "seed", "stored");
     for (var item : created) {
       artifacts.snapshot(item.id(), json.valueToTree(reproducibilitySnapshot), "");

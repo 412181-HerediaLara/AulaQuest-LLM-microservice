@@ -5,6 +5,7 @@ import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.ass
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -120,6 +121,37 @@ class RubricTemplateServiceCoverageTest {
   }
 
   @Test
+  void retiresATemplateThatIsNotInUse() {
+    UUID id = UUID.randomUUID();
+    when(repository.findTemplate(id)).thenReturn(Optional.of(version("Plantilla", "PUBLISHED")));
+    when(repository.retireTemplate(id, actor.delegatedUserId())).thenReturn(true);
+
+    service.retire(id, actor);
+
+    verify(repository).retireTemplate(id, actor.delegatedUserId());
+  }
+
+  @Test
+  void retiringATemplateThatDoesNotExistIsNotFound() {
+    UUID id = UUID.randomUUID();
+    when(repository.findTemplate(id)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.retire(id, actor)).isInstanceOf(ResourceNotFoundException.class);
+    verify(repository, never()).retireTemplate(any(), any());
+  }
+
+  @Test
+  void refusesRetiringATemplateInUse() {
+    UUID id = UUID.randomUUID();
+    when(repository.findTemplate(id)).thenReturn(Optional.of(version("Plantilla", "PUBLISHED")));
+    when(repository.retireTemplate(id, actor.delegatedUserId())).thenReturn(false);
+
+    assertThatThrownBy(() -> service.retire(id, actor))
+        .satisfies(error -> assertCoded(error, "LLM_RESOURCE_IN_USE", HttpStatus.CONFLICT,
+            Map.of("resourceType", "rubricTemplate")));
+  }
+
+  @Test
   void refusesPublishingNonDraftTemplates() {
     UUID id = UUID.randomUUID();
     when(repository.findTemplate(id)).thenReturn(Optional.of(version("Plantilla", "PUBLISHED")));
@@ -190,8 +222,19 @@ class RubricTemplateServiceCoverageTest {
   }
 
   @Test
+  void aTemplateOfAnotherOrganizationAnswersNotFoundBeforeVersioning() {
+    assertThatThrownBy(() -> service.next(UUID.randomUUID(), actor)).hasMessage("La plantilla no existe");
+  }
+
+  private void publishedTemplate(UUID id) {
+    when(repository.findTemplate(id)).thenReturn(Optional.of(new RubricVersion(
+        id, UUID.randomUUID(), 1, "Plantilla", "PUBLISHED", 1, null, List.of())));
+  }
+
+  @Test
   void createsNextTemplateDraft() {
     UUID id = UUID.randomUUID();
+    publishedTemplate(id);
     when(repository.createNextTemplateDraft(id, actor.delegatedUserId()))
         .thenReturn(
             Optional.of(
@@ -209,9 +252,11 @@ class RubricTemplateServiceCoverageTest {
 
   @Test
   void rejectsNextVersionWhenTemplateIsNotPublished() {
-    when(repository.createNextTemplateDraft(UUID.randomUUID(), actor.delegatedUserId()))
+    UUID id = UUID.randomUUID();
+    publishedTemplate(id);
+    when(repository.createNextTemplateDraft(id, actor.delegatedUserId()))
         .thenReturn(Optional.empty());
-    assertThatThrownBy(() -> service.next(UUID.randomUUID(), actor))
+    assertThatThrownBy(() -> service.next(id, actor))
         .hasMessage("Sólo una plantilla publicada puede versionarse")
         .satisfies(error -> assertCoded(
             error,

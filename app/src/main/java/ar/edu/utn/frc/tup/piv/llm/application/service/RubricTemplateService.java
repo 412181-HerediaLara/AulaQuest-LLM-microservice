@@ -96,12 +96,17 @@ public class RubricTemplateService {
     }
   }
 
-  /** @param id id de la plantilla publicada a partir de la cual crear la nueva
+  /**
+   * @param id id de la plantilla publicada a partir de la cual crear la nueva
    * @param actor admin que crea la nueva versión
    * @return la nueva plantilla en borrador
-   * @throws CodedException si {@code id} no está publicada */
+   * @throws CodedException si {@code id} no está publicada
+   * @throws ResourceNotFoundException 404 si no es una plantilla de la
+   *     organización ni de catálogo
+   */
   @Transactional
   public RubricDraftService.RubricVersion next(UUID id, CallerIdentity actor) {
+    rubrics.findTemplate(id).orElseThrow(() -> new ResourceNotFoundException("La plantilla no existe"));
     return rubrics
         .createNextTemplateDraft(id, actor.delegatedUserId())
         .orElseThrow(
@@ -110,6 +115,22 @@ public class RubricTemplateService {
                     CatalogCodes.LLM_VERSION_SOURCE_NOT_PUBLISHED,
                     "Sólo una plantilla publicada puede versionarse",
                     RESOURCE_TYPE));
+  }
+
+  /** Da de baja una plantilla (y su familia), aunque esté publicada.
+   * @param id versión de la plantilla
+   * @param actor admin que la da de baja
+   * @throws CodedException 409 si la usa el perfil o una corrida en curso
+   * @throws ResourceNotFoundException 404 si no es una plantilla */
+  @Transactional
+  public void retire(UUID id, CallerIdentity actor) {
+    rubrics.findTemplate(id).orElseThrow(() -> new ResourceNotFoundException("La plantilla no existe"));
+    if (!rubrics.retireTemplate(id, actor.delegatedUserId())) {
+      throw CatalogCodes.resourceConflict(
+          CatalogCodes.LLM_RESOURCE_IN_USE,
+          "La plantilla está en uso: en el perfil institucional o calibrándose",
+          RESOURCE_TYPE);
+    }
   }
 
   private void validate(RubricDraftService.RubricInput input) {

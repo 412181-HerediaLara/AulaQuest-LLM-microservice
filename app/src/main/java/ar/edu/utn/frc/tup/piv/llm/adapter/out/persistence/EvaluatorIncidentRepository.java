@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -10,16 +11,22 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /** Incidentes de evaluador caído (US #369). Una caída es un solo incidente
- * abierto, sin importar cuántos intentos difiera. */
+ * abierto por organización, sin importar cuántos intentos difiera: la caída
+ * del evaluador de una no frena la evaluación de otra. */
 @Repository
 public class EvaluatorIncidentRepository {
 
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam plantilla JDBC del datasource del servicio */
-  public EvaluatorIncidentRepository(JdbcTemplate jdbcParam) {
+  /** Organización de la llamada. */
+  private final OrganizationScopeContext organizations;
+
+  /** @param jdbcParam plantilla JDBC del datasource del servicio
+   * @param organizationsParam organización de la llamada */
+  public EvaluatorIncidentRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
+    this.organizations = organizationsParam;
   }
 
   /** Abre un incidente solo si no hay otro abierto: el índice único parcial lo
@@ -33,11 +40,12 @@ public class EvaluatorIncidentRepository {
     int inserted =
         jdbc.update(
             """
-            insert into llm.evaluator_incidents (id, status, reason_code, deployment_id, opened_at)
-            values (?, 'OPEN', ?, ?, ?)
+            insert into llm.evaluator_incidents (id, organization_id, status, reason_code, deployment_id, opened_at)
+            values (?, ?, 'OPEN', ?, ?, ?)
             on conflict do nothing
             """,
             incidentId,
+            organizations.organizationForWrite(),
             reasonCode,
             deploymentId,
             Timestamp.from(openedAt));
@@ -52,9 +60,9 @@ public class EvaluatorIncidentRepository {
     return jdbc.update(
             """
             update llm.evaluator_incidents set status = 'RESOLVED', resolved_at = now()
-            where id = ? and status = 'OPEN'
+            where id = ? and status = 'OPEN' and organization_id = ?
             """,
-            incidentId)
+            incidentId, organizations.organizationFilter())
         == 1;
   }
 
@@ -65,9 +73,10 @@ public class EvaluatorIncidentRepository {
             """
             select id, status, reason_code, deployment_id, opened_at
             from llm.evaluator_incidents
-            where status = 'OPEN'
+            where status = 'OPEN' and organization_id = ?
             """,
-            (rs, row) -> mapIncident(rs))
+            (rs, row) -> mapIncident(rs),
+            organizations.organizationFilter())
         .stream()
         .findFirst();
   }

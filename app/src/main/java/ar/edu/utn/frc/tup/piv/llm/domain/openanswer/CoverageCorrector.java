@@ -27,33 +27,79 @@ public final class CoverageCorrector {
    * @return la sugerencia, siempre con {@code needsReview} verdadero */
   public static CorrectionVerdict correct(
       String answer, List<String> keyTerms, CoverageTolerance tolerance) {
+    return correct(answer, keyTerms, tolerance, TermAnalyzer.SPANISH);
+  }
+
+  // Igual, leyendo la respuesta con las palabras vacías y la raíz de su idioma
+  // (registro 2026-11-07). Con TermAnalyzer.SPANISH da lo mismo que antes.
+  /** @param answer respuesta del alumno; es dato, nunca instrucción
+   * @param keyTerms términos clave, sacados con el mismo stemmer
+   * @param tolerance umbrales del curso o de la pregunta
+   * @param analyzer cómo se sacan los términos de la respuesta
+   * @return la sugerencia, siempre con {@code needsReview} verdadero */
+  public static CorrectionVerdict correct(String answer, List<String> keyTerms,
+      CoverageTolerance tolerance, TermAnalyzer analyzer) {
+    return correct(answer, keyTerms, tolerance, analyzer, CoverageRules.NONE);
+  }
+
+  // Igual, con la negación y el peso de los términos (registro 2026-11-08).
+  // Con CoverageRules.NONE da lo mismo que antes.
+  /** @param answer respuesta del alumno; es dato, nunca instrucción
+   * @param keyTerms términos clave, sacados con el mismo stemmer
+   * @param tolerance umbrales del curso o de la pregunta
+   * @param analyzer cómo se sacan los términos de la respuesta
+   * @param rules negación y pesos
+   * @return la sugerencia, siempre con {@code needsReview} verdadero */
+  public static CorrectionVerdict correct(String answer, List<String> keyTerms,
+      CoverageTolerance tolerance, TermAnalyzer analyzer, CoverageRules rules) {
     Objects.requireNonNull(keyTerms, "keyTerms");
     Objects.requireNonNull(tolerance, "tolerance");
+    Objects.requireNonNull(analyzer, "analyzer");
+    Objects.requireNonNull(rules, "rules");
     if (keyTerms.isEmpty()) {
       return CorrectionVerdict.noSupport();
     }
-    Set<String> answerTerms = new LinkedHashSet<>(AnswerTerms.contentWords(answer));
+    Set<String> answerTerms = new LinkedHashSet<>(analyzer.contentWords(answer));
+    Negation.Polarity polarity = rules.negation()
+        ? Negation.of(answer, analyzer) : new Negation.Polarity(answerTerms, Set.of());
     List<String> matched = new ArrayList<>();
     List<String> missing = new ArrayList<>();
+    double found = 0;
+    double total = 0;
     for (String term : keyTerms) {
-      if (isPresent(term, answerTerms, tolerance.maxEditDistance())) {
+      double weight = rules.weightOf(term);
+      total += weight;
+      if (isCovered(term, polarity, rules, tolerance.maxEditDistance())) {
         matched.add(term);
+        found += weight;
       } else {
         missing.add(term);
       }
     }
-    double coverage = (double) matched.size() / keyTerms.size();
-    ReviewReason reason = reasonFor(answer, answerTerms, coverage, tolerance);
+    double coverage = found / total;
+    ReviewReason reason = reasonFor(answer, answerTerms, coverage, tolerance, analyzer);
     return new CorrectionVerdict(
         reason == ReviewReason.FULL_COVERAGE, true, reason, coverage, matched, missing);
   }
 
-  private static ReviewReason reasonFor(
-      String answer, Set<String> answerTerms, double coverage, CoverageTolerance tolerance) {
+  // Sin negación, basta con que aparezca. Con ella, tiene que aparecer como
+  // en la referencia: afirmado si ella lo afirma, negado si ella lo niega
+  // ("el servidor no guarda el estado"). Uno que la referencia no usa, afirmado.
+  private static boolean isCovered(String term, Negation.Polarity answer, CoverageRules rules,
+      int maxEditDistance) {
+    Negation.Polarity reference = rules.referencePolarity();
+    boolean referenceNegates = reference.negated().contains(term);
+    boolean referenceAffirms = reference.affirmed().contains(term) || !referenceNegates;
+    return referenceAffirms && isPresent(term, answer.affirmed(), maxEditDistance)
+        || referenceNegates && isPresent(term, answer.negated(), maxEditDistance);
+  }
+
+  private static ReviewReason reasonFor(String answer, Set<String> answerTerms, double coverage,
+      CoverageTolerance tolerance, TermAnalyzer analyzer) {
     if (answerTerms.size() < MIN_ANSWER_TERMS || coverage < tolerance.rejectCoverage()) {
       return ReviewReason.NO_COVERAGE;
     }
-    if (coverage >= tolerance.acceptCoverage() && !looksLikeWordList(answer)) {
+    if (coverage >= tolerance.acceptCoverage() && !looksLikeWordList(answer, analyzer)) {
       return ReviewReason.FULL_COVERAGE;
     }
     return ReviewReason.PARTIAL_COVERAGE;
@@ -61,8 +107,8 @@ public final class CoverageCorrector {
 
   // Una oración usa palabras de enlace ("el", "de", "que") y una lista de
   // términos sueltos no: así una lista copiada del material no sale correcta.
-  private static boolean looksLikeWordList(String answer) {
-    return AnswerTerms.words(answer).stream().noneMatch(AnswerTerms::isStopword);
+  private static boolean looksLikeWordList(String answer, TermAnalyzer analyzer) {
+    return AnswerTerms.words(answer).stream().noneMatch(analyzer::isStopword);
   }
 
   private static boolean isPresent(String term, Set<String> answerTerms, int maxEditDistance) {

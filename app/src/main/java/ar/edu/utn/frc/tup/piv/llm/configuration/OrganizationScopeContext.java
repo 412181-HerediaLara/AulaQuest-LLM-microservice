@@ -23,8 +23,11 @@ public class OrganizationScopeContext {
   private static final String ORGANIZATION_ATTRIBUTE =
       OrganizationScopeContext.class.getName() + ".organizationId";
 
-  /** Organization scope bound to the current synchronous request thread. */
-  private final ThreadLocal<ScopeState> currentScope = new ThreadLocal<>();
+  /** Organization scope of the current thread, shared by every instance: one
+   * thread works for one organization at a time. */
+  private static final ThreadLocal<ScopeState> CURRENT_SCOPE = new ThreadLocal<>();
+  /** Resolver for {@link #propagateCurrent}, which has no bean at hand. */
+  private static final OrganizationScopeContext SHARED = new OrganizationScopeContext();
 
   /** Creates an empty context; requests and workers bind validated scope. */
   @Autowired
@@ -65,9 +68,9 @@ public class OrganizationScopeContext {
    * @param organizationHeader Gateway organization header
    * @return binding that restores the prior thread scope */
   public Binding bindRequest(String principalType, String organizationHeader) {
-    ScopeState previous = currentScope.get();
+    ScopeState previous = CURRENT_SCOPE.get();
     UUID organizationId = resolveRequestOrganization(principalType, organizationHeader);
-    currentScope.set(new ScopeState(organizationId));
+    CURRENT_SCOPE.set(new ScopeState(organizationId));
     return new Binding(previous);
   }
 
@@ -80,8 +83,8 @@ public class OrganizationScopeContext {
     if (organizationId == null) {
       throw new OrganizationScopeUnavailableException();
     }
-    ScopeState previous = currentScope.get();
-    currentScope.set(new ScopeState(organizationId));
+    ScopeState previous = CURRENT_SCOPE.get();
+    CURRENT_SCOPE.set(new ScopeState(organizationId));
     return new Binding(previous);
   }
 
@@ -94,8 +97,31 @@ public class OrganizationScopeContext {
     return explicitOrganizationId();
   }
 
+  /** Organization of the current thread, for code that has no bean at hand.
+   * @return the bound or asserted organization, if any */
+  public static Optional<UUID> current() {
+    return SHARED.organizationId();
+  }
+
+  /** Carries the caller's organization to a worker thread of the same call,
+   * such as the timed call to the provider; without one the work runs as is.
+   * @param <T> result
+   * @param body work to run in another thread
+   * @return work that binds the caller's organization while it runs */
+  public static <T> java.util.function.Supplier<T> propagateCurrent(java.util.function.Supplier<T> body) {
+    UUID organization = SHARED.organizationId().orElse(null);
+    if (organization == null) {
+      return body;
+    }
+    return () -> {
+      try (var ignored = SHARED.bindOrganization(organization)) {
+        return body.get();
+      }
+    };
+  }
+
   private Optional<UUID> explicitOrganizationId() {
-    ScopeState scope = currentScope.get();
+    ScopeState scope = CURRENT_SCOPE.get();
     // Un scope sin organización (p. ej. un principal de servicio) no tapa la
     // que el gate del curso o la fila dejaron en el request.
     if (scope != null && scope.organizationId() != null) {
@@ -165,8 +191,8 @@ public class OrganizationScopeContext {
     if (attributes != null) {
       attributes.setAttribute(
           ORGANIZATION_ATTRIBUTE, organizationId, RequestAttributes.SCOPE_REQUEST);
-    } else if (currentScope.get() != null) {
-      currentScope.set(new ScopeState(organizationId));
+    } else if (CURRENT_SCOPE.get() != null) {
+      CURRENT_SCOPE.set(new ScopeState(organizationId));
     }
   }
 
@@ -208,9 +234,9 @@ public class OrganizationScopeContext {
       }
       closed = true;
       if (previous == null) {
-        currentScope.remove();
+        CURRENT_SCOPE.remove();
       } else {
-        currentScope.set(previous);
+        CURRENT_SCOPE.set(previous);
       }
     }
   }

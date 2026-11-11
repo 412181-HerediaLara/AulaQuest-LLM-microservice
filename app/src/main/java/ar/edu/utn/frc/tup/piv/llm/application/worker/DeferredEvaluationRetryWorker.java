@@ -94,7 +94,6 @@ public class DeferredEvaluationRetryWorker {
       fixedDelayString = "${llm.evaluation.deferred-retry.delay-ms:60000}",
       initialDelayString = "${llm.evaluation.deferred-retry.initial-delay-ms:60000}")
   public void retryDue() {
-    var persistedPolicy = deferred.currentPolicy();
     transactions.executeWithoutResult(status -> releaseStale());
     // Vuelven a la cola los que esperaban una bolsa que ya tiene saldo.
     recorder.resumeBudgetParked(policy.batchSize());
@@ -103,7 +102,7 @@ public class DeferredEvaluationRetryWorker {
     List<DeferredRetryEntry> due =
         transactions.execute(status -> deferred.claimDueRetries(policy.batchSize(), policy.lease()));
     if (due != null) {
-      due.forEach(entry -> retry(entry, persistedPolicy));
+      due.forEach(this::retrySafely);
     }
     recorder.updateQueueCounts(deferred.countsByState());
   }
@@ -116,6 +115,10 @@ public class DeferredEvaluationRetryWorker {
           "El intento {} quedó RUNNING más allá del lease y se recuperó [estado={}]",
           released.attempt().attemptId(),
           released.state());
+      if (released.organizationId() == null) {
+        LOG.warn("El intento {} recuperado no tiene organización", released.attempt().attemptId());
+        continue;
+      }
       if (RETRY_EXHAUSTED_STATE.equals(released.state())) {
         try (var ignored = organizationScope.bindOrganization(released.organizationId())) {
           announceExhausted(released);
@@ -124,15 +127,29 @@ public class DeferredEvaluationRetryWorker {
     }
   }
 
-  private void retry(
-      DeferredRetryEntry entry,
-      DeferredRetryConfiguration persistedPolicy) {
+  // Una fila que falla al prepararse queda RUNNING hasta el lease; las demás siguen.
+  private void retrySafely(DeferredRetryEntry entry) {
+    if (entry.organizationId() == null) {
+      LOG.warn("El intento {} reclamado no tiene organización", entry.attempt().attemptId());
+      return;
+    }
+    try {
+      retry(entry);
+    } catch (RuntimeException failure) {
+      LOG.error("No se pudo preparar el reintento de {} [tipo={}]", entry.attempt().attemptId(),
+          failure.getClass().getSimpleName());
+    }
+  }
+
+  private void retry(DeferredRetryEntry entry) {
     var previousContext = MDC.getCopyOfContextMap();
     // Cada reintento es una operación propia: X-Request-Id y traceparent
     // nuevos.
     MDC.put(TraceContext.REQUEST_ID_MDC_KEY, UUID.randomUUID().toString());
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, TraceContext.newRoot());
     try (var ignored = organizationScope.bindOrganization(entry.organizationId())) {
+      // Cada organización tiene su política de reintentos.
+      var persistedPolicy = deferred.currentPolicy();
       try {
         retryClaimed(entry);
       } catch (CalibrationNotAssignedException unassigned) {

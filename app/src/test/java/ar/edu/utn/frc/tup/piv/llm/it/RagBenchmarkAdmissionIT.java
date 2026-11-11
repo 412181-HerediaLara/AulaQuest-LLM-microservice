@@ -83,7 +83,8 @@ class RagBenchmarkAdmissionIT extends AbstractIntegrationIT {
     var entered = new CountDownLatch(1);
     var finish = new CountDownLatch(1);
     try (var executor = Executors.newSingleThreadExecutor()) {
-      var first = executor.submit(() -> admission.run(request, actor, key, () -> {
+      var first = executor.submit(ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext
+          .propagateCurrent(() -> admission.run(request, actor, key, () -> {
         entered.countDown();
         try {
           assertThat(finish.await(10, TimeUnit.SECONDS)).isTrue();
@@ -92,7 +93,7 @@ class RagBenchmarkAdmissionIT extends AbstractIntegrationIT {
           throw new IllegalStateException(failure);
         }
         return result(request);
-      }));
+      }))::get);
       try {
         assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
         assertThatThrownBy(() -> admission.run(request, actor, key,

@@ -22,7 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalAut
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricBundleConfirmationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilder;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
-import ar.edu.utn.frc.tup.piv.llm.domain.authoring.PlatformAuthoringScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
 import java.net.URI;
 import java.util.Map;
 import java.util.UUID;
@@ -133,8 +133,9 @@ public class AdminRubricAuthoringController {
     try {
       var target = new RubricBundleConfirmationService.Target(request.rubricName(), request.baseRubricVersionId());
       var done = confirmation.confirmBundle(new RubricBundleConfirmationService.Confirmation(
-          PlatformAuthoringScope.ID, request.origin(), target, request.userPrompt(), request.bundle(),
-          idempotencyKey), traced);
+          InstitutionalOwner.current(), request.origin(), target, request.userPrompt(), request.bundle(),
+          idempotencyKey),
+          request.deploymentId(), traced);
       String run = runLink(privatePath, done.calibrationRunId());
       return ResponseEntity.created(URI.create(run)).body(new ConfirmationResponse(done.rubricVersionId(),
           done.goldenSetVersionId(), done.calibrationRunId(), done.state(), Map.of("calibration_run", run)));

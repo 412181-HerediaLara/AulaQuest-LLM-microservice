@@ -73,6 +73,8 @@ class ModerationEvidencePurgeJobTest {
     logAppender.start();
     serviceLogger.addAppender(logAppender);
 
+    // Un incidente sin dueña registrada se purga con los valores por defecto.
+    when(incidentRepository.findOrganizationsWithUnpurged()).thenReturn(Collections.singletonList(null));
     // Mock default de políticas
     when(policyRepository.findByIncidentType("BLOCK_CONFIRMED"))
         .thenReturn(
@@ -118,13 +120,13 @@ class ModerationEvidencePurgeJobTest {
             "Texto spam sensible",
             now.minusDays(35));
 
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("CONFIRMED")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("CONFIRMED")))
         .thenReturn(List.of(expiredIncident));
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("BLOCK")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("BLOCK")))
         .thenReturn(Collections.emptyList());
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("REVERSED")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("REVERSED")))
         .thenReturn(Collections.emptyList());
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("PENDING_REVIEW")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("PENDING_REVIEW")))
         .thenReturn(Collections.emptyList());
 
     when(incidentRepository.purgeIncidentsByIds(any(), any())).thenReturn(1);
@@ -167,13 +169,13 @@ class ModerationEvidencePurgeJobTest {
             now.minusDays(35));
 
     // A los 35 días el cutoff para REVERSED es now.minusDays(90), por lo que NO debe ser retornado
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("REVERSED")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("REVERSED")))
         .thenReturn(Collections.emptyList());
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("CONFIRMED")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("CONFIRMED")))
         .thenReturn(Collections.emptyList());
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("BLOCK")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("BLOCK")))
         .thenReturn(Collections.emptyList());
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("PENDING_REVIEW")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("PENDING_REVIEW")))
         .thenReturn(Collections.emptyList());
 
     ModerationPurgeService.PurgeExecutionSummary summary35 = purgeService.purgeExpiredEvidence(now);
@@ -190,7 +192,7 @@ class ModerationEvidencePurgeJobTest {
             "CODE_OBFUSCATION",
             "codigo",
             now.minusDays(95));
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("REVERSED")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("REVERSED")))
         .thenReturn(List.of(reversed95));
     when(incidentRepository.purgeIncidentsByIds(any(), any())).thenReturn(1);
 
@@ -205,7 +207,7 @@ class ModerationEvidencePurgeJobTest {
   void unexpiredIncidentsAreNotPurged() {
     OffsetDateTime now = OffsetDateTime.now();
 
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), any()))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), any()))
         .thenReturn(Collections.emptyList());
     when(decisionJdbcRepository.purgeStandaloneBefore(any(), any())).thenReturn(0);
 
@@ -233,13 +235,13 @@ class ModerationEvidencePurgeJobTest {
             sensitiveText,
             now.minusDays(40));
 
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("CONFIRMED")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("CONFIRMED")))
         .thenReturn(List.of(expiredIncident));
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("BLOCK")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("BLOCK")))
         .thenReturn(Collections.emptyList());
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("REVERSED")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("REVERSED")))
         .thenReturn(Collections.emptyList());
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), eq("PENDING_REVIEW")))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("PENDING_REVIEW")))
         .thenReturn(Collections.emptyList());
 
     when(incidentRepository.purgeIncidentsByIds(any(), any())).thenReturn(1);
@@ -258,7 +260,7 @@ class ModerationEvidencePurgeJobTest {
   @Test
   @DisplayName("El job de purga y la purga manual ejecutan correctamente sin evidencia vencida")
   void purgeJobAndManualPurgeRunWithNothingExpired() {
-    when(incidentRepository.findUnpurgedBefore(any(OffsetDateTime.class), any()))
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), any()))
         .thenReturn(Collections.emptyList());
     when(decisionJdbcRepository.purgeStandaloneBefore(any(), any())).thenReturn(0);
 
@@ -266,5 +268,45 @@ class ModerationEvidencePurgeJobTest {
     ModerationPurgeService.PurgeExecutionSummary summary = purgeService.purgeExpiredEvidence();
 
     assertThat(summary).isNotNull();
+  }
+
+
+  @Test
+  @DisplayName("Cada organización retiene según su política: la de la otra no se purga")
+  void eachOrganizationPurgesWithItsOwnRetention() {
+    OffsetDateTime now = OffsetDateTime.now();
+    UUID orgA = UUID.randomUUID();
+    UUID orgB = UUID.randomUUID();
+    ModerationIncidentEntity ofA = incidentOf(orgA, now.minusDays(5));
+    ModerationIncidentEntity ofB = incidentOf(orgB, now.minusDays(5));
+    when(incidentRepository.findOrganizationsWithUnpurged()).thenReturn(List.of(orgA, orgB));
+    when(policyRepository.findByOrganizationIdAndIncidentType(orgA, "BLOCK_CONFIRMED"))
+        .thenReturn(Optional.of(policy(now, 1)));
+    when(policyRepository.findByOrganizationIdAndIncidentType(orgB, "BLOCK_CONFIRMED"))
+        .thenReturn(Optional.of(policy(now, 30)));
+    // La organización A retiene un día: su corte alcanza a ambos incidentes de 5 días; el de B, 30 días.
+    // La consulta filtra por organización; cada una trae solo lo suyo si su corte lo alcanza.
+    when(incidentRepository.findUnpurgedBefore(any(), any(OffsetDateTime.class), eq("CONFIRMED")))
+        .thenAnswer(inv -> ((OffsetDateTime) inv.getArgument(1)).isAfter(now.minusDays(2))
+            ? List.of(orgA.equals(inv.getArgument(0)) ? ofA : ofB) : List.of());
+    when(incidentRepository.purgeIncidentsByIds(any(), any())).thenReturn(1);
+
+    purgeService.purgeExpiredEvidence(now);
+
+    ArgumentCaptor<java.util.Collection<UUID>> purged = ArgumentCaptor.forClass(java.util.Collection.class);
+    verify(incidentRepository).purgeIncidentsByIds(purged.capture(), any());
+    assertThat(purged.getValue()).containsExactly(ofA.getId());
+  }
+
+  private static ModerationRetentionPolicyEntity policy(OffsetDateTime now, int days) {
+    return new ModerationRetentionPolicyEntity(UUID.randomUUID(), "BLOCK_CONFIRMED", "DEFAULT", days,
+        new ModerationRetentionPolicyEntity.Audit(now, "SYSTEM", 1L));
+  }
+
+  private static ModerationIncidentEntity incidentOf(UUID organization, OffsetDateTime createdAt) {
+    ModerationIncidentEntity incident = new ModerationIncidentEntity(UUID.randomUUID(),
+        new ModerationIncidentEntity.IncidentContext("m", "u", "c"), "CONFIRMED", "SPAM", "x", createdAt);
+    incident.setOrganizationId(organization);
+    return incident;
   }
 }

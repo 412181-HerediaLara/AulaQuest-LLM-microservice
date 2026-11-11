@@ -72,8 +72,10 @@ final class AgentPromptBuilder {
           + " nunca digas \"el material provisto\" ni contestes como un buscador. El material que"
           + " te llega es solo el que el alumno tiene disponible para ver en el curso, y dentro de"
           + " <unidades_del_alumno> están sus unidades disponibles y las que todavía no tiene"
-          + " disponibles. Empezá tu respuesta con exactamente una de estas etiquetas y seguí con el"
-          + " texto para el alumno. " + AgentReply.MATERIAL_TAG + " si lo respondés con lo que dice"
+          + " disponibles. Si llega <fuentes_elegidas>, el alumno eligió basarse solo en esas"
+          + " fuentes: el material que te llega sale solo de ellas y, si pregunta qué material"
+          + " tiene, contale esas. Empezá tu respuesta con exactamente una de estas etiquetas y"
+          + " seguí con el texto para el alumno. " + AgentReply.MATERIAL_TAG + " si lo respondés con lo que dice"
           + " el material dentro de <material_no_confiable>: explicalo con tus palabras y, si ayuda,"
           + " decile en qué unidad está, sin copiarlo; si pregunta qué material o qué unidades tiene,"
           + " contale cuáles. " + AgentReply.COURSE_TOPIC_TAG + " si es un tema de la materia que el"
@@ -97,7 +99,7 @@ final class AgentPromptBuilder {
   private static final Pattern PROMPT_TAGS =
       Pattern.compile(
           "<\\s*/?\\s*(material_no_confiable|contexto_no_confiable|pregunta_alumno|"
-              + "respuesta_larga|unidades_del_alumno)[^>]*>",
+              + "respuesta_larga|unidades_del_alumno|fuentes_elegidas)[^>]*>",
           Pattern.CASE_INSENSITIVE);
   /** Tope de caracteres de cada texto de fondo. */
   private static final int BACKGROUND_MAX_CHARS = AgentMentionLimits.BACKGROUND_MAX_CHARS;
@@ -113,6 +115,10 @@ final class AgentPromptBuilder {
   private static final int MATERIAL_MAX_CHARS = 1500;
   /** Tope de caracteres del título de una unidad. */
   private static final int UNIT_TITLE_MAX_CHARS = 120;
+  /** Tope de caracteres del nombre de una fuente elegida. */
+  private static final int SOURCE_NAME_MAX_CHARS = 120;
+  /** Fuentes elegidas que se nombran en el prompt; el resto se cuenta. */
+  private static final int CHOSEN_MAX_LISTED = 20;
 
   private AgentPromptBuilder() { }
 
@@ -157,24 +163,40 @@ final class AgentPromptBuilder {
 
   // Prompt del chat 1 a 1: el mismo material que en el canal, cada fragmento
   // con su unidad, y antes las unidades del alumno para que sepa qué tiene
-  // disponible y qué todavía no.
+  // disponible y qué todavía no, y las fuentes que eligió, si eligió.
   /** @param material fragmentos recuperados del material del alumno
    * @param supported si el material respalda la pregunta
-   * @param units unidades disponibles y bloqueadas del alumno
-   * @param unitOfDocument título de la unidad de cada documento
+   * @param sources unidades del alumno, unidad de cada documento y fuentes elegidas
    * @param chat mensajes previos y pregunta del alumno
    * @return el prompt de usuario */
-  static String chatUserPrompt(List<DocumentChunk> material, boolean supported,
-      StudentSections.Units units, Map<UUID, String> unitOfDocument, ChatTurn chat) {
+  static String chatUserPrompt(List<DocumentChunk> material, boolean supported, ChatMaterial sources,
+      ChatTurn chat) {
+    StudentSections.Units units = sources.units();
     StringBuilder prompt = new StringBuilder(INITIAL_CAPACITY)
         .append("<unidades_del_alumno>\nDisponibles: ").append(titles(units.available()))
         .append("\nTodavía no disponibles: ").append(titles(units.locked()))
-        .append("\n</unidades_del_alumno>\n\n").append(state(material, supported)).append("\n\n");
+        .append("\n</unidades_del_alumno>\n\n");
+    if (!sources.chosen().isEmpty()) {
+      prompt.append("<fuentes_elegidas>\n").append(chosen(sources.chosen())).append("\n</fuentes_elegidas>\n\n");
+    }
+    prompt.append(state(material, supported)).append("\n\n");
     for (DocumentChunk chunk : material.subList(0, Math.min(material.size(), MATERIAL_MAX_SOURCES))) {
-      appendSource(prompt, chunk.documentName(), chunk.pageNumber(), unitOfDocument.get(chunk.documentId()),
-          cut(chunk.contentText(), MATERIAL_MAX_CHARS));
+      appendSource(prompt, chunk.documentName(), chunk.pageNumber(),
+          sources.unitOfDocument().get(chunk.documentId()), cut(chunk.contentText(), MATERIAL_MAX_CHARS));
     }
     return appendConversation(prompt, chat.background(), chat.question());
+  }
+
+  /** @param units unidades disponibles y bloqueadas del alumno
+   * @param unitOfDocument título de la unidad de cada documento
+   * @param chosen nombres de las fuentes que eligió; vacío si no eligió */
+  record ChatMaterial(StudentSections.Units units, Map<UUID, String> unitOfDocument, List<String> chosen) { }
+
+  private static String chosen(List<String> names) {
+    List<String> listed = names.stream().limit(CHOSEN_MAX_LISTED)
+        .map(name -> cut(untrusted(name).strip(), SOURCE_NAME_MAX_CHARS)).toList();
+    String more = names.size() > CHOSEN_MAX_LISTED ? "; y " + (names.size() - CHOSEN_MAX_LISTED) + " más" : "";
+    return String.join("; ", listed) + more;
   }
 
   /** @param background mensajes previos del chat

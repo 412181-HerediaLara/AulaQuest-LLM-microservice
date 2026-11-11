@@ -19,11 +19,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.test.EmbeddedKafkaBroker;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
+import org.springframework.scheduling.TaskScheduler;
 
 /**
  * Cubre los criterios de aceptación de LLM-EP01-H07 sobre un broker Kafka embebido:
@@ -75,6 +77,8 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
   @Autowired private KafkaConsumedEventsRepository consumedEventsRepository;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private EmbeddedKafkaBroker embeddedKafkaBroker;
+  @Autowired private TaskScheduler defaultScheduler;
+  @Autowired @Qualifier("outboxTaskScheduler") private TaskScheduler outboxScheduler;
 
   private KafkaConsumer<String, String> testConsumer;
   private KafkaProducer<String, String> testProducer;
@@ -108,6 +112,7 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
 
   @Test
   void producesEnvelopeWithCorrelationHeadersOnLlmEventsTopic() {
+    assertThat(outboxScheduler).isNotSameAs(defaultScheduler);
     MDC.put("requestId", "req-h07-1");
     MDC.put("traceparent", PARENT_TRACEPARENT);
     UUID eventId;
@@ -346,16 +351,16 @@ class EventOutboxKafkaFlowIT extends AbstractIntegrationIT {
             + " provider_key) values (?, ?, 'cal-model', 'v1', 'fake')",
         depId, adapterId);
     jdbc.update(
-        "insert into llm.rubric_families (id, scope, name, created_by_user_id)"
-            + " values (?, 'PLATFORM', ?, ?)",
+        "insert into llm.rubric_families (id, scope, name, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', ?, ?, 'a0000000-0000-4000-8000-000000000001')",
         rubricFamilyId, "cal-rubric-" + rubricFamilyId, TEACHER);
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, state,"
             + " created_by_user_id, name, published_at) values (?,?,1,'PUBLISHED',?,?,now())",
         rubricId, rubricFamilyId, TEACHER, "Cal rubric");
     jdbc.update(
-        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id)"
-            + " values (?, 'PLATFORM', ?, 1, ?)",
+        "insert into llm.golden_set_families (id, scope, name, next_version, created_by_user_id, organization_id)"
+            + " values (?, 'PLATFORM', ?, 1, ?, 'a0000000-0000-4000-8000-000000000001')",
         goldenFamilyId, "cal-golden-" + goldenFamilyId, TEACHER);
     jdbc.update(
         "insert into llm.golden_set_versions (id, family_id, version_no, state,"

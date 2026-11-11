@@ -20,9 +20,9 @@ final class RubricAuthoringData {
 
   /** @param request pedido del modo A
    * @param json serializador
-   * @return SHA-256 del user prompt y las dimensiones (no de los casos) */
+   * @return SHA-256 del user prompt, las dimensiones y el modelo (no de los casos) */
   static String fingerprint(RubricAuthoringInput request, AuthoringJson json) {
     return EvaluatorAuthoringService.sha256(json.write(new RubricAuthoringInput(request.userPrompt(),
-        request.dimensions(), 0)));
+        request.dimensions(), 0, request.deploymentId())));
   }
 }

@@ -1,9 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -104,9 +107,11 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.review_reason").value("FULL_COVERAGE"))
         .andExpect(jsonPath("$.correction_path").value("NO_AI"))
         .andExpect(jsonPath("$.reference_kind").value("GENERATOR_SOURCE"))
-        .andExpect(jsonPath("$.matched_terms", hasItem("aislamiento")))
+        // Registro 2026-11-06: las palabras del enunciado ("aislamiento") no cuentan como términos.
+        .andExpect(jsonPath("$.matched_terms", hasItem("transaccion")))
+        .andExpect(jsonPath("$.matched_terms", not(hasItem("aislamiento"))))
         .andExpect(jsonPath("$.suspect_answer").value(false))
-        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v1"))
+        .andExpect(jsonPath("$.corrector_version").value("open-answer-no-ai-v2"))
         .andExpect(jsonPath("$.ai_outcome").value("NOT_APPLIED"))
         .andExpect(jsonPath("$.score").doesNotExist())
         .andExpect(jsonPath("$.justification").doesNotExist())
@@ -207,6 +212,33 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.corrector_version").value("open-answer-ai-v2"))
         .andExpect(jsonPath("$.criteria_scores").doesNotExist());
+  }
+
+  // 4.71.0: teacher_context llega al camino con IA y nunca vuelve en la respuesta.
+  @Test
+  void theTeacherContextIsAcceptedAndNotReturned() throws Exception {
+    String withContext = BODY.substring(0, BODY.length() - 1) + ",\"teacher_context\":\"  Pedía dos ejemplos.  \"}";
+
+    mvc.perform(asTheoreticalService(post(path)).content(withContext))
+        .andExpect(status().isOk())
+        .andExpect(content().string(not(containsString("Pedía dos ejemplos."))))
+        .andExpect(jsonPath("$.teacher_context").doesNotExist());
+    var question = org.mockito.ArgumentCaptor.forClass(AiCorrectionRefiner.AiQuestion.class);
+    verify(refiner).refine(question.capture(), any());
+    org.assertj.core.api.Assertions.assertThat(question.getValue().teacherContext())
+        .isEqualTo("Pedía dos ejemplos.");
+  }
+
+  // Más de 1000 caracteres después de recortar: 400 sin repetir el texto ni reservar la clave.
+  @Test
+  void aTeacherContextOverTheLimitIsABadRequest() throws Exception {
+    String tooLong = BODY.substring(0, BODY.length() - 1) + ",\"teacher_context\":\"" + "c".repeat(1001) + "\"}";
+
+    mvc.perform(asTheoreticalService(post(path)).content(tooLong))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.violations", hasItem("teacher_context supera los 1000 caracteres")))
+        .andExpect(content().string(not(containsString("ccccc"))));
+    verify(idempotency, never()).replay(anyString(), any(), any(), anyString());
   }
 
   @Test

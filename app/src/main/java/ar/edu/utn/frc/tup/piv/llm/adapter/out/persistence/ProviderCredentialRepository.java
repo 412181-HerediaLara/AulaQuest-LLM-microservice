@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +33,17 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   private static final int EXPECTED_UPDATED_ROWS = 1;
   /** Estado HTTP histórico de la validación del slot (422, no el 400 del catálogo). */
   private static final int HTTP_UNPROCESSABLE = 422;
+  /**
+   * Prefijo del bloqueo que ordena altas, activaciones y selecciones de
+   *     evaluador de una organización.
+   */
+  private static final String EVALUATOR_LOCK = "llm:evaluator-slots:";
+  /**
+   * Lo que pertenece a la misma organización que el modelo del parámetro
+   *     (nulo incluido).
+   */
+  private static final String OF_THE_DEPLOYMENTS_ORGANIZATION =
+      " and organization_id is not distinct from (select k.organization_id from llm.model_deployments k where k.id=?)";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -38,11 +51,25 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   /** Serializa/deserializa configuración y capacidades en JSON. */
   private final ObjectMapper json;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+  /** Organization of the request: stamped on new keys and used to list them. */
+  private final OrganizationScopeContext organizations;
+
+  /** Without request context: lists and global keys fail closed.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio.
    * @param jsonParam serializador de configuración/capacidades. */
   public ProviderCredentialRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+    this(jdbcParam, jsonParam, new OrganizationScopeContext());
+  }
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+   * @param jsonParam serializador de configuración/capacidades.
+   * @param organizationsParam organization of the current request */
+  @Autowired
+  public ProviderCredentialRepository(
+      JdbcTemplate jdbcParam, ObjectMapper jsonParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.json = jsonParam;
+    this.organizations = organizationsParam;
   }
 
   /** Datos de una credencial nueva a crear, antes de asignarle id/fecha.
@@ -71,6 +98,15 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         actor);
   }
 
+  /**
+   * @return organización del pedido en curso, para la ruta de una key nueva en
+   *     el Vault
+   */
+  @Override
+  public Optional<UUID> organizationForNewSecret() {
+    return organizations.optionalOrganizationFilter();
+  }
+
   /** Alta con los secretos ya guardados: en el Vault, o cifrados (ADR-027).
    * @param input id reservado, curso, datos y referencia al secreto
    * @param actor usuario que crea la credencial
@@ -82,9 +118,9 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         "insert into"
             + " llm.provider_credentials(id,provider_key,display_name,public_configuration,"
             + "encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,scope,course_cohort_id,"
-            + "secret_source,secret_ref,secret_version,owner_user_id)"
+            + "secret_source,secret_ref,secret_version,owner_user_id,organization_id)"
             + " values(?,?,?,cast(? as jsonb),?,?,?,?,cast(? as llm.provider_credential_scope),?,"
-            + "cast(? as llm.provider_secret_source),?,?,?)",
+            + "cast(? as llm.provider_secret_source),?,?,?,?)",
         input.id(),
         input.identity().providerKey(),
         input.name(),
@@ -98,8 +134,20 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         columns.source(),
         columns.ref(),
         columns.version(),
-        input.ownerUserId());
+        input.ownerUserId(),
+        organizationOf(input));
     return get(input.id()).orElseThrow();
+  }
+
+  // Una key global no tiene curso del que heredar la organización: sin ella no
+  // sería de nadie, así que falla antes de escribirse. La de curso la completa
+  // el trigger de V196 con la dueña del curso si el contexto no la trae, y si el
+  // curso no tiene dueña el CHECK de V218 rechaza la fila: nunca queda una key
+  // de curso sin organización.
+  private UUID organizationOf(StoredCredential input) {
+    return "GLOBAL".equals(scopeOf(input))
+        ? organizations.organizationForWrite()
+        : organizations.optionalOrganizationFilter().orElse(null);
   }
 
   /** @return ids de las credenciales que todavía tienen el secreto cifrado en la base */
@@ -122,13 +170,14 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
         == EXPECTED_UPDATED_ROWS;
   }
 
-  /** Lista las credenciales de proveedor configuradas, sin exponer sus.
+  /** Lista las credenciales globales de la organización del request,
+   * sin exponer sus secretos.
    * @return las credenciales, más recientes primero. */
   public List<CredentialSummary> list() {
     return jdbc.query(
         "select"
             + " id,provider_key,display_name,public_configuration::text,secret_mask,state::text,created_at,rotated_at"
-            + " from llm.provider_credentials where scope='GLOBAL' order by created_at desc",
+            + " from llm.provider_credentials where scope='GLOBAL' and organization_id=? order by created_at desc",
         (rs, row) ->
             new CredentialSummary(
                 new CredentialIdentity(
@@ -138,7 +187,17 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
                     rs.getString("secret_mask"),
                     rs.getString("state"),
                     rs.getTimestamp("created_at").toInstant(),
-                    instant(rs.getTimestamp("rotated_at")))));
+                    instant(rs.getTimestamp("rotated_at")))),
+        organizations.organizationFilter());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean inRequestOrganization(UUID id) {
+    return Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.provider_credentials c"
+            + " where c.id=? and c.organization_id=?)",
+        Boolean.class, id, organizations.organizationFilter()));
   }
 
   /** Obtiene una credencial por id, con sus secretos aún cifrados.
@@ -151,7 +210,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             "select"
                 + " id,provider_key,display_name,public_configuration::text,encrypted_secrets,secret_nonce,"
                 + "secret_mask,state::text,created_at,secret_ref,secret_version,course_cohort_id,rotated_at,"
-                + "owner_user_id"
+                + "owner_user_id,organization_id"
                 + " from llm.provider_credentials where id=?",
             (rs, row) -> credentialOf(rs),
             id)
@@ -166,8 +225,10 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   public void disable(UUID id) {
     if (jdbc.update(
             "update llm.provider_credentials set state='DISABLED',replaced_at=now() where id=? and"
-                + " state='ACTIVE'",
-            id)
+                // Una key ajena se ve como inexistente; la personal no tiene
+                // organización y el servicio comprueba que sea de quien llama.
+                + " state='ACTIVE' and (scope='USER' or organization_id=?)",
+            id, organizations.organizationFilter())
         != EXPECTED_UPDATED_ROWS) {
       throw notActive(id);
     }
@@ -200,11 +261,16 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     if (credential.ownerUserId() != null) {
       throw personalKeyNotCalibrable(credentialId);
     }
+    // Los slots son de la organización de la key: solo se archiva al candidato
+    // propio del mismo slot.
+    UUID organization = jdbc.queryForObject(
+        "select organization_id from llm.provider_credentials where id=?", UUID.class, credentialId);
+    lockEvaluators(organization);
     jdbc.update(
         "update llm.model_deployments set"
             + " candidate_archived_at=now(),candidate_slot=null,calibration_target=false where"
-            + " candidate_slot=? and candidate_archived_at is null",
-        slot);
+            + " candidate_slot=? and candidate_archived_at is null and organization_id is not distinct from ?",
+        slot, organization);
     UUID id = UUID.randomUUID();
     jdbc.update(
         "insert into"
@@ -222,14 +288,32 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     return deployment(id).orElseThrow();
   }
 
-  /** Lista todos los modelos candidatos (no archivados) registrados, por slot.
+  /** Los modelos candidatos (no archivados) de la organización del request, por
+   * slot. El filtro va acá porque de esta lista salen la pantalla del evaluador,
+   * los modelos que un curso puede elegir y la validación de {@code deployment_id}
+   * en las confirmaciones: así ninguna ofrece ni acepta un modelo ajeno.
    * @return los modelos candidatos, ordenados por slot. */
   public List<Deployment> deployments() {
     return jdbc.query(
         deploymentSql()
-            + " where d.candidate_slot is not null and d.candidate_archived_at is null order by"
-            + " d.candidate_slot",
-        (rs, row) -> deploymentRow(rs));
+            + " where d.candidate_slot is not null and d.candidate_archived_at is null"
+            + " and c.organization_id=? order by d.candidate_slot",
+        (rs, row) -> deploymentRow(rs),
+        organizations.organizationFilter());
+  }
+
+  // Altas, activaciones y selecciones de una misma organización se ordenan con
+  // un bloqueo por organización, en la transacción del llamador (también la
+  // promoción por calibración).
+  private void lockEvaluators(UUID organizationId) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, EVALUATOR_LOCK + organizationId);
+  }
+
+  // Vacío si el modelo no existe; si existe, su organización (que puede ser
+  // nula en los heredados).
+  private Optional<Optional<UUID>> organizationOfDeployment(UUID deployment) {
+    return jdbc.query("select organization_id from llm.model_deployments where id=?",
+        (rs, row) -> Optional.ofNullable(rs.getObject(1, UUID.class)), deployment).stream().findFirst();
   }
 
   /** Obtiene un modelo candidato (no archivado) por id.
@@ -252,16 +336,66 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   public Optional<Deployment> active() {
     return jdbc
         .query(
-            deploymentSql() + " where d.evaluator_state='ACTIVE'", (rs, row) -> deploymentRow(rs))
+            deploymentSql() + " where d.evaluator_state='ACTIVE' and d.organization_id=?",
+            (rs, row) -> deploymentRow(rs), organizations.organizationFilter())
         .stream()
         .findFirst()
         .or(() -> jdbc
             .query(
                 deploymentSql() + " join llm.function_model_config f on f.model_deployment_id=d.id"
-                    + " where f.function='evaluator' and f.enabled",
-                (rs, row) -> deploymentRow(rs))
+                    + " where f.organization_id=? and f.function='evaluator' and f.enabled",
+                (rs, row) -> deploymentRow(rs), organizations.organizationFilter())
             .stream()
             .findFirst());
+  }
+
+  /** El evaluador en uso, solo si se puede calibrar: un candidato vigente de
+   * la organización. El de {@code function_model_config} sin lugar de
+   * candidato (p. ej. el sembrado de prueba) no sirve de modelo por defecto.
+   * @return el evaluador en uso calibrable, si hay */
+  public Optional<Deployment> activeCandidate() {
+    return activeCandidate(null);
+  }
+
+  /** Como {@link #activeCandidate()}; sin organización en el contexto (worker)
+   * toma la del curso, para no elegir el evaluador de otra organización.
+   * @param courseId curso del que se toma la organización, o null
+   * @return el evaluador en uso calibrable, si hay */
+  public Optional<Deployment> activeCandidate(UUID courseId) {
+    // El ACTIVE de otra organización no tapa el de esta; sin organización
+    // conocida, ninguno.
+    UUID organization = organizations.optionalOrganizationFilter().orElseGet(() -> organizationOf(courseId));
+    if (organization == null) {
+      return Optional.empty();
+    }
+    String ofOrganization = " where d.candidate_slot is not null and d.candidate_archived_at is null"
+        + " and c.organization_id=?";
+    return deploymentsOf(
+            deploymentSql() + ofOrganization + " and d.evaluator_state='ACTIVE' order by d.candidate_slot",
+            organization)
+        .stream()
+        .findFirst()
+        .or(() -> deploymentsOf(
+                deploymentSql() + " join llm.function_model_config f on f.model_deployment_id=d.id"
+                    + " and f.organization_id=c.organization_id"
+                    + ofOrganization + " and f.function='evaluator' and f.enabled order by d.candidate_slot",
+                organization)
+            .stream()
+            .findFirst());
+  }
+
+  private UUID organizationOf(UUID courseId) {
+    if (courseId == null) {
+      return null;
+    }
+    return jdbc.queryForList("select organization_id from llm.course_organizations where course_id = ?",
+        UUID.class, courseId).stream().findFirst().orElse(null);
+  }
+
+  private List<Deployment> deploymentsOf(String sql, UUID organization) {
+    return organization == null
+        ? jdbc.query(sql, (rs, row) -> deploymentRow(rs))
+        : jdbc.query(sql, (rs, row) -> deploymentRow(rs), organization);
   }
 
   /** Obtiene el modelo actualmente seleccionado como objetivo de calibración.
@@ -270,8 +404,9 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     return jdbc
         .query(
             deploymentSql()
-                + " where d.calibration_target=true and d.candidate_archived_at is null",
-            (rs, row) -> deploymentRow(rs))
+                + " where d.calibration_target=true and d.candidate_archived_at is null"
+                + " and d.organization_id=?",
+            (rs, row) -> deploymentRow(rs), organizations.organizationFilter())
         .stream()
         .findFirst();
   }
@@ -299,8 +434,14 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   // elegido.
   @Transactional
   public void selectForCalibration(UUID id) {
+    // Cada organización tiene su propio objetivo: solo se reemplaza el de la
+    // organización del modelo.
+    var organization = organizationOfDeployment(id).orElseThrow(() -> candidateNotFound(id,
+        "El modelo candidato no existe o está deshabilitado, o no ocupa una tarjeta de candidato"));
+    lockEvaluators(organization.orElse(null));
     jdbc.update(
-        "update llm.model_deployments set calibration_target=false where calibration_target");
+        "update llm.model_deployments set calibration_target=false where calibration_target"
+            + OF_THE_DEPLOYMENTS_ORGANIZATION, id);
     // Solo un candidato con tarjeta y sin archivar: es lo que exige activate(),
     // así una corrida aprobada siempre puede promoverlo.
     if (jdbc.update(
@@ -328,10 +469,21 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * anterior.
    * @param id modelo candidato a activar.
    * @throws CodedException si el candidato no cumple los requisitos (409) */
+  // En una transacción para que el bloqueo cubra los dos UPDATE, también
+  // cuando la llama la promoción por calibración.
+  @Transactional
   public void activate(UUID id) {
+    // Cada organización tiene su evaluador y objetivo: solo se reemplazan los
+    // de la organización del modelo.
+    var organization = organizationOfDeployment(id).orElseThrow(() -> new CodedException(
+        CatalogCodes.LLM_CANDIDATE_NOT_ACTIVATABLE,
+        "El candidato debe responder correctamente en el chat antes de activarse",
+        Map.of("deploymentId", id)));
+    lockEvaluators(organization.orElse(null));
     jdbc.update(
         "update llm.model_deployments set evaluator_state='CANDIDATE',calibration_target=false"
-            + " where evaluator_state='ACTIVE' or calibration_target");
+            + " where (evaluator_state='ACTIVE' or calibration_target)" + OF_THE_DEPLOYMENTS_ORGANIZATION,
+        id);
     if (jdbc.update(
             "update llm.model_deployments set evaluator_state='ACTIVE',calibration_target=true"
                 + " where id=? and evaluator_state='CANDIDATE' and candidate_slot is not null and"
@@ -479,7 +631,8 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     var rotatedAt = rs.getTimestamp("rotated_at");
     return new Credential(
         new CredentialIdentity(
-            rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name")),
+            rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name"),
+            rs.getObject("organization_id", UUID.class)),
         new CredentialSecrets(
             rs.getBytes("encrypted_secrets"),
             rs.getBytes("secret_nonce"),

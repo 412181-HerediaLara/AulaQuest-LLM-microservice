@@ -10,9 +10,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderAvailabilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialEconomicAvailability;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings;
+import ar.edu.utn.frc.tup.piv.llm.configuration.IndividualBudgetSettings.TokenBound;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicMoney;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.GroqContextModel;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PriceSnapshot;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -36,6 +38,8 @@ public final class ProviderCostQuotes {
   private static final BigDecimal THOUSAND = BigDecimal.valueOf(1000);
   /** Una revisión autorizada por deployment. */
   private static final int EXPECTED_BINDINGS = 1;
+  /** Nombre del campo público de la credencial OpenAI compatible. */
+  private static final String BASE_URL_FIELD = "baseUrl";
   /** Bindings de activación, vacíos por defecto. */
   private final IndividualBudgetSettings settings;
   /** Catálogo vigente, con origen inmutable. */
@@ -191,15 +195,15 @@ public final class ProviderCostQuotes {
   /** @param target destino ya resuelto por el Gateway
    * @param price precio aplicado
    * @param bounds cotas reales del payload
-   * @return reserva específica */
-  public BigDecimal quote(Target target, PriceSnapshot price, DispatchBounds bounds) {
+   * @return reserva específica y requisito de evidencia para liquidarla */
+  public Quote quote(Target target, PriceSnapshot price, DispatchBounds bounds) {
     var binding = verify(target, price);
     if (bounds == null || bounds.inputUpperBound() > binding.maxInputTokens()
         || bounds.outputMaximum() > binding.maxOutputTokens()
         || !binding.configurationSha256().equals(bounds.configurationSha256())) {
       throw unpriced();
     }
-    return maximum(binding, price);
+    return new Quote(maximum(binding, price), binding.tokenBound() == TokenBound.MODEL_CONTEXT);
   }
 
   /** Revalida destino y credencial; no relaja la tarifa de un proveedor externo.
@@ -230,6 +234,14 @@ public final class ProviderCostQuotes {
         || !target.provider().equals(credential.providerKey())
         || !binding.configurationSha256().equals(configurationFingerprint(credential.configuration()))) {
       throw unpriced();
+    }
+    if (binding.tokenBound() == TokenBound.MODEL_CONTEXT) {
+      var model = deployments.byId(target.deploymentId()).orElseThrow(ProviderCostQuotes::unpriced);
+      if (!target.provider().equals(model.provider()) || !target.model().equals(model.modelId())
+          || !GroqContextModel.certifies(credential.configuration().get(BASE_URL_FIELD), target.model(),
+              binding.maxInputTokens())) {
+        throw unpriced();
+      }
     }
     return binding;
   }
@@ -268,6 +280,10 @@ public final class ProviderCostQuotes {
   private static EconomicFailure unpriced() {
     return new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
   }
+
+  /** @param maximumUsd reserva calculada con máximos del binding
+   * @param requiresReportedUsage si la estimación local no puede liquidar el intento */
+  public record Quote(BigDecimal maximumUsd, boolean requiresReportedUsage) { }
 
   /** @param inputUpperBound cota técnica de entrada, no estimación de costo
    * @param outputMaximum límite enviado al proveedor

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
@@ -82,13 +84,15 @@ public class CourseGoldenSetRepository
             """
 select v.id, f.name from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.id = ? and v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_id is null
+  and f.organization_id = (select o.organization_id from llm.course_organizations o where o.course_id = ?)
 """,
             (rs, row) -> new Source(rs.getObject("id", UUID.class), rs.getString(COL_NAME)),
-            baseVersionId);
+            baseVersionId, courseId);
     if (source.isEmpty()) {
       return Optional.empty();
     }
     Source base = source.getFirst();
+    requireFreeName(courseId, base.name(), true);
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     jdbc.update(
@@ -122,10 +126,14 @@ from llm.golden_set_cases where golden_set_version_id = ? order by case_order
     return Optional.of(new CourseGoldenSetVersion(versionId, familyId, 1, STATE_DRAFT, base.id()));
   }
 
-  /** Versiones publicadas del Golden Set base, para elegir cuál copiar.
-   * @return versiones base publicadas, por nombre y de la más nueva */
+  /**
+   * Versiones publicadas del Golden Set base de la organización del curso,
+   *     para elegir cuál copiar.
+   * @param courseId curso que copia
+   * @return versiones base publicadas, por nombre y de la más nueva
+   */
   @Override
-  public List<BaseGoldenSetVersion> listPublishedPlatformVersions() {
+  public List<BaseGoldenSetVersion> listPublishedPlatformVersions(UUID courseId) {
     return jdbc.query(
         """
 select v.id, v.family_id, f.name, v.version_no,
@@ -133,6 +141,7 @@ select v.id, v.family_id, f.name, v.version_no,
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.state = 'PUBLISHED' and f.scope = 'PLATFORM' and f.course_id is null
   and f.deleted_at is null and v.deleted_at is null
+  and f.organization_id = (select o.organization_id from llm.course_organizations o where o.course_id = ?)
   and f.name not in ('DEMO · Golden Set institucional (no certifica)',
     'Golden set de prueba E2E del calibrador (sintético, 16/10)')
 order by f.name, v.version_no desc
@@ -143,7 +152,36 @@ order by f.name, v.version_no desc
                 rs.getObject(COL_FAMILY_ID, UUID.class),
                 rs.getString(COL_NAME),
                 rs.getInt(COL_VERSION_NO),
-                rs.getInt("case_count")));
+                rs.getInt("case_count")),
+        courseId);
+  }
+
+  /** Rechaza un nombre que otro golden set activo del curso ya usa, sin
+   * distinguir mayúsculas, acentos ni espacios repetidos.
+   * @param courseId curso propietario
+   * @param name nombre pedido */
+  private void requireFreeName(UUID courseId, String name) {
+    requireFreeName(courseId, name, false);
+  }
+
+  /** Como {@link #requireFreeName(UUID, String)}; con {@code literalToIndex} el
+   * nombre idéntico se deja al índice único, que responde como siempre.
+   * @param courseId curso propietario
+   * @param name nombre pedido
+   * @param literalToIndex true si el idéntico lo resuelve el índice */
+  private void requireFreeName(UUID courseId, String name, boolean literalToIndex) {
+    jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
+        "course-golden-set:" + courseId + ":" + NameKey.of(name));
+    List<String> names = jdbc.query(
+        "select name from llm.golden_set_families where scope = 'COURSE' and course_id = ? and deleted_at is null",
+        (rs, row) -> rs.getString(COL_NAME), courseId);
+    if (literalToIndex && names.contains(name)) {
+      return;
+    }
+    if (NameKey.anyMatches(names, name)) {
+      throw new CodedException(CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN,
+          "Ya existe otro recurso del curso con ese nombre", Map.<String, Object>of("name", name));
+    }
   }
 
   /** Crea un borrador de golden set vacío para el curso.
@@ -152,6 +190,7 @@ order by f.name, v.version_no desc
    * @param actorId usuario que crea el borrador.
    * @return el borrador creado. */
   public CourseGoldenSetVersion createDraft(UUID courseId, String name, UUID actorId) {
+    requireFreeName(courseId, name);
     UUID familyId = UUID.randomUUID();
     UUID versionId = UUID.randomUUID();
     UniqueNameInsert.run(() -> jdbc.update(
@@ -162,7 +201,7 @@ values (?, 'COURSE', ?, ?, 2, ?)
         familyId,
         courseId,
         name,
-        actorId), "golden_set_families_course_name_unique", CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN, name);
+        actorId), "golden_set_families_course_name_active_unique", CatalogCodes.LLM_GOLDEN_SET_NAME_TAKEN, name);
     jdbc.update(
         """
         insert into llm.golden_set_versions (id, family_id, version_no, state, created_by_user_id)

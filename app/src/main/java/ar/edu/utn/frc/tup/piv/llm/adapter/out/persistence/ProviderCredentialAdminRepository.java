@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -28,17 +29,38 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
       " and owner_user_id is null and coalesce(course_cohort_id,'00000000-0000-0000-0000-000000000000'::uuid)"
           + "=coalesce(?::uuid,'00000000-0000-0000-0000-000000000000'::uuid)";
 
+  /** El alcance global es de cada organización: dos pueden usar el mismo nombre,
+   * y chocar revelaría que la otra ya lo tiene. Un curso ya pertenece a una sola. */
+  private static final String SAME_ORGANIZATION = " and organization_id=?::uuid";
+
+  /** Una key por id solo se toca desde su organización; las personales no
+   * tienen y el servicio comprueba que sean de quien llama. */
+  private static final String OWN_KEY = " and (scope='USER' or organization_id=?)";
+
+  /** Funciones globales de la organización de la llamada. */
+  private static final String OWN_FUNCTION = " and f.organization_id=?";
+
+  /** Funciones de los cursos de la organización de la llamada. */
+  private static final String OWN_COURSE =
+      " and f.course_cohort_id in (select course_id from llm.course_organizations where organization_id=?)";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
   /** Serializa configuración y capacidades en JSON. */
   private final ObjectMapper json;
 
+  /** Organización del request, dueña de las keys globales. */
+  private final OrganizationScopeContext organizations;
+
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio
-   * @param jsonParam serializador JSON */
-  public ProviderCredentialAdminRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+   * @param jsonParam serializador JSON
+   * @param organizationsParam organización del request */
+  public ProviderCredentialAdminRepository(
+      JdbcTemplate jdbcParam, ObjectMapper jsonParam, OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.json = jsonParam;
+    this.organizations = organizationsParam;
   }
 
   /** @param courseCohortId curso del alcance, o {@code null} si es global
@@ -49,8 +71,9 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   public boolean nameTaken(UUID courseCohortId, String name, UUID excludeId) {
     return Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and lower(display_name)=lower(?)"
-            + " and id is distinct from ?" + SAME_SCOPE + ")",
-        Boolean.class, name.trim(), excludeId, courseCohortId));
+            + " and id is distinct from ?" + SAME_SCOPE + SAME_ORGANIZATION + ")",
+        Boolean.class, name.trim(), excludeId, courseCohortId,
+        organizations.organizationFilter()));
   }
 
   /** @param id credencial activa
@@ -62,8 +85,8 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   public void updateDetails(UUID id, String name, Map<String, String> configuration, UUID actor) {
     requireOne(id, jdbc.update(
         "update llm.provider_credentials set display_name=?,public_configuration=cast(? as jsonb),"
-            + "updated_at=now(),updated_by_user_id=? where id=? and state='ACTIVE'",
-        name, write(configuration), actor, id));
+            + "updated_at=now(),updated_by_user_id=? where id=? and state='ACTIVE'" + OWN_KEY,
+        name, write(configuration), actor, id, organizations.organizationFilter()));
   }
 
   /** Apunta a la key nueva (Vault; local solo en test) y borra la anterior.
@@ -74,16 +97,18 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
    * @throws CodedException si no está activa (409) */
   @Override
   public void rotate(UUID id, SecretHandle secret, String mask, UUID actor) {
-    String set = "secret_mask=?,rotated_at=now(),updated_at=now(),updated_by_user_id=? where id=? and state='ACTIVE'";
+    String set = "secret_mask=?,rotated_at=now(),updated_at=now(),updated_by_user_id=? where id=? and state='ACTIVE'"
+        + OWN_KEY;
+    UUID organization = organizations.organizationFilter();
     int updated = switch (secret) {
       case VaultSecret vault -> jdbc.update(
           "update llm.provider_credentials set secret_source='VAULT',secret_ref=?,secret_version=?,"
               + "encrypted_secrets=null,secret_nonce=null," + set,
-          vault.path(), vault.version(), mask, actor, id);
+          vault.path(), vault.version(), mask, actor, id, organization);
       case LocalSecret local -> jdbc.update(
           "update llm.provider_credentials set secret_source='LOCAL',secret_ref=null,secret_version=null,"
               + "encrypted_secrets=?,secret_nonce=?," + set,
-          local.encryptedSecrets(), local.nonce(), mask, actor, id);
+          local.encryptedSecrets(), local.nonce(), mask, actor, id, organization);
     };
     requireOne(id, updated);
   }
@@ -128,60 +153,67 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
         UUID.class, course);
   }
 
-  /** Qué funciones usan los modelos de la credencial (columna "Usado por").
+  /** Qué funciones de la organización de la llamada usan los modelos de la
+   * credencial (columna "Usado por"). Lo que otra organización haya asignado
+   * no aparece: revelaría sus funciones y cursos.
    * @param credentialId credencial
    * @return usos ordenados por función y prioridad */
   @Override
   public List<Usage> usages(UUID credentialId) {
+    UUID organization = organizations.organizationFilter();
     return jdbc.query(
         "select upper(f.function) fn,'principal' role,0 prio,d.id,d.model_id,null::uuid course"
             + " from llm.function_model_config f join llm.model_deployments d on d.id=f.model_deployment_id"
-            + " where d.credential_id=?"
-            + " union all select upper(b.function),'respaldo '||b.priority,b.priority,d.id,d.model_id,null"
-            + " from llm.function_model_backups b join llm.model_deployments d on d.id=b.model_deployment_id"
-            + " where d.credential_id=?"
+            + " where d.credential_id=?" + OWN_FUNCTION
+            + " union all select upper(f.function),'respaldo '||f.priority,f.priority,d.id,d.model_id,null"
+            + " from llm.function_model_backups f join llm.model_deployments d on d.id=f.model_deployment_id"
+            + " where d.credential_id=?" + OWN_FUNCTION
             + " union all select 'EVALUATOR','candidato',9,d.id,d.model_id,null from llm.model_deployments d"
             + " where d.credential_id=? and d.calibration_target and d.candidate_archived_at is null"
             + " union all select upper(f.function),'principal',0,d.id,d.model_id,f.course_cohort_id"
             + " from llm.course_function_model_config f join llm.model_deployments d on d.id=f.model_deployment_id"
-            + " where d.credential_id=?"
-            + " union all select upper(b.function),'respaldo '||b.priority,b.priority,d.id,d.model_id,"
-            + "b.course_cohort_id from llm.course_function_model_backups b"
-            + " join llm.model_deployments d on d.id=b.model_deployment_id where d.credential_id=?"
+            + " where d.credential_id=?" + OWN_COURSE
+            + " union all select upper(f.function),'respaldo '||f.priority,f.priority,d.id,d.model_id,"
+            + "f.course_cohort_id from llm.course_function_model_backups f"
+            + " join llm.model_deployments d on d.id=f.model_deployment_id where d.credential_id=?" + OWN_COURSE
             // El evaluador anterior rige mientras el nuevo del curso espera
             // calibración:
             // quitar su credencial dejaría al curso sin evaluador.
             + " union all select upper(f.function),'anterior',8,d.id,d.model_id,f.course_cohort_id"
             + " from llm.course_function_model_config f join llm.model_deployments d"
             + " on d.id=f.previous_model_deployment_id"
-            + " where d.credential_id=? and f.activation_state<>'ACTIVE'"
+            + " where d.credential_id=? and f.activation_state<>'ACTIVE'" + OWN_COURSE
             + " order by course nulls first,fn,prio",
         (rs, row) -> new Usage(
             rs.getString("fn"), rs.getString("role"), rs.getObject("id", UUID.class), rs.getString("model_id"),
             rs.getObject("course", UUID.class)),
-        credentialId, credentialId, credentialId, credentialId, credentialId, credentialId);
+        credentialId, organization, credentialId, organization, credentialId, credentialId, organization,
+        credentialId, organization, credentialId, organization);
   }
 
   /** @param deploymentId modelo registrado
-   * @return funciones que lo usan: principal, respaldo o anterior
-   *     de un curso en calibración */
+   * @return funciones de la organización de la llamada que lo usan:
+   *     principal, respaldo o anterior de un curso en calibración */
   @Override
   public List<String> deploymentUsages(UUID deploymentId) {
+    UUID organization = organizations.organizationFilter();
     return jdbc.queryForList(
-        "select upper(function)||' · principal' from llm.function_model_config where model_deployment_id=?"
-            + " union all select upper(function)||' · respaldo '||priority from llm.function_model_backups"
-            + " where model_deployment_id=?"
+        "select upper(function)||' · principal' from llm.function_model_config f where model_deployment_id=?"
+            + OWN_FUNCTION
+            + " union all select upper(function)||' · respaldo '||priority from llm.function_model_backups f"
+            + " where model_deployment_id=?" + OWN_FUNCTION
             + " union all select upper(function)||' · principal · curso '||course_cohort_id"
-            + " from llm.course_function_model_config where model_deployment_id=?"
+            + " from llm.course_function_model_config f where model_deployment_id=?" + OWN_COURSE
             + " union all select upper(function)||' · respaldo '||priority||' · curso '||course_cohort_id"
-            + " from llm.course_function_model_backups where model_deployment_id=?"
+            + " from llm.course_function_model_backups f where model_deployment_id=?" + OWN_COURSE
             // Con un evaluador nuevo pendiente de calibración rige el anterior
             // (FunctionModelConfigRepository): quitarlo dejaría al curso sin el
             // que usa.
             + " union all select upper(function)||' · anterior · curso '||course_cohort_id"
-            + " from llm.course_function_model_config where previous_model_deployment_id=?"
-            + " and activation_state<>'ACTIVE' order by 1",
-        String.class, deploymentId, deploymentId, deploymentId, deploymentId, deploymentId);
+            + " from llm.course_function_model_config f where previous_model_deployment_id=?"
+            + " and activation_state<>'ACTIVE'" + OWN_COURSE + " order by 1",
+        String.class, deploymentId, organization, deploymentId, organization, deploymentId, organization,
+        deploymentId, organization, deploymentId, organization);
   }
 
   /** @param credentialId credencial

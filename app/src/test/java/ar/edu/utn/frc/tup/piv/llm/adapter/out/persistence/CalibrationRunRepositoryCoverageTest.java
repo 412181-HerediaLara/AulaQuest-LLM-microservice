@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -96,7 +97,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createReturnsTheExistingIdempotentRun() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), key = UUID.randomUUID();
     CalibrationRunRepository.Run expected = run();
     when(jdbc.query(
@@ -133,7 +134,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createInsertsAndReloadsANewRunForAnUnknownKey() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), rubric = UUID.randomUUID(), golden = UUID.randomUUID();
     UUID deployment = UUID.randomUUID(), key = UUID.randomUUID(), actor = UUID.randomUUID();
     CalibrationRunRepository.Run expected =
@@ -204,7 +205,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createThrowsWhenThePublishedVersionsDoNotBelongToTheCourse() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), key = UUID.randomUUID();
     when(jdbc.query(
             contains("r.idempotency_key=?"),
@@ -241,7 +242,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createStabilityCreatesAGroupWithSeededRuns() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), key = UUID.randomUUID();
     CalibrationRunRepository.Run first = run();
     when(jdbc.query(
@@ -306,7 +307,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createStabilityReusesTheExistingGroup() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), key = UUID.randomUUID(), groupId = UUID.randomUUID();
     CalibrationRunRepository.Run first = run();
     when(jdbc.query(
@@ -342,7 +343,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createStabilityThrowsWhenAStableRunCannotBeInserted() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), key = UUID.randomUUID();
     when(jdbc.query(
             contains("select id from llm.calibration_stability_groups"),
@@ -385,7 +386,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createDraftRunWhenRunAlreadyExistsReturnsIt() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID();
     UUID draftId = UUID.randomUUID();
     CalibrationRunRepository.Run expected = run();
@@ -407,7 +408,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createDraftRunWhenGroupInsertConflictsReturnsExistingRun() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID();
     UUID draftId = UUID.randomUUID();
     UUID key = UUID.randomUUID();
@@ -445,7 +446,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createDraftRunConcurrentSubmitsBothReturnRunWithoutThrowing() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID();
     UUID draftId = UUID.randomUUID();
     UUID key = UUID.randomUUID();
@@ -508,7 +509,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createPlatformInsertsAndReloadsTheInstitutionalRun() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run expected =
         new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), null, "PLATFORM"),
@@ -525,6 +526,7 @@ class CalibrationRunRepositoryCoverageTest {
             any(UUID.class),
             any(),
             any(),
+            any(UUID.class),
             any(UUID.class),
             any(UUID.class)))
         .thenReturn(1);
@@ -543,20 +545,20 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void platformRequestHashReadsTheFingerprintOfTheRunCreatedWithThatKey() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID key = UUID.randomUUID();
-    when(jdbc.query(contains("request_hash from llm.calibration_runs"), any(RowMapper.class), eq(key)))
+    when(jdbc.query(contains("request_hash from llm.calibration_runs"), any(RowMapper.class), eq(key), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenReturn(List.of("abc123"))
         .thenReturn(List.of());
 
-    assertThat(repository.platformRequestHash(key)).contains("abc123");
-    assertThat(repository.platformRequestHash(key)).isEmpty();
+    assertThat(repository.platformRequestHash(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, key)).contains("abc123");
+    assertThat(repository.platformRequestHash(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, key)).isEmpty();
   }
 
   @Test
   void aRunThatFailsOrExpiresReevaluatesWhichPassedInstitutionalRunBecomesTheProfile() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(contains("state='FAILED',failure_code=?"), any(), any(), any())).thenReturn(1, 0);
 
     assertThat(repository.fail(UUID.randomUUID(), "CODE", "detalle")).isTrue();
@@ -571,20 +573,20 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void latestPlatformRunRubricReadsTheTemplateOfTheNewestInstitutionalRun() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID rubric = UUID.randomUUID();
-    when(jdbc.query(contains("order by created_at desc limit 1"), any(RowMapper.class)))
+    when(jdbc.query(contains("order by r.created_at desc limit 1"), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenReturn(List.of(rubric))
         .thenReturn(List.of());
 
-    assertThat(repository.latestPlatformRunRubric()).contains(rubric);
-    assertThat(repository.latestPlatformRunRubric()).isEmpty();
+    assertThat(repository.latestPlatformRunRubric(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).contains(rubric);
+    assertThat(repository.latestPlatformRunRubric(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).isEmpty();
   }
 
   @Test
   void createPlatformThrowsWhenInstitutionalVersionsAreMissing() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     when(jdbc.update(
             anyString(),
             any(UUID.class),
@@ -594,6 +596,7 @@ class CalibrationRunRepositoryCoverageTest {
             any(UUID.class),
             any(),
             any(),
+            any(UUID.class),
             any(UUID.class),
             any(UUID.class)))
         .thenReturn(0);
@@ -610,7 +613,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void createPlatformReturnsExistingRunWhenIdempotencyKeyMatches() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run expected =
         new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), null, "PLATFORM"),
@@ -619,7 +622,7 @@ class CalibrationRunRepositoryCoverageTest {
         new CalibrationRunRepository.RunMetrics(null, null),
         new CalibrationRunRepository.RunAudit("MANUAL", Instant.now(), null, null, null, null));
     UUID key = UUID.randomUUID();
-    when(jdbc.query(contains("r.idempotency_key=?"), any(RowMapper.class), eq(key)))
+    when(jdbc.query(contains("r.idempotency_key=?"), any(RowMapper.class), eq(key), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenAnswer(runRows(expected, 1));
 
     CalibrationRunRepository.Run result =
@@ -635,7 +638,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void claimNextQueuedClaimsTheFirstAvailableRun() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run expected =
         new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), UUID.randomUUID(), "COURSE"),
@@ -652,7 +655,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void findLocatesARunByCourseAndId() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run expected = run();
     when(jdbc.query(
             contains("where r.course_id=? and r.id=?"),
@@ -673,7 +676,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void byIdReturnsARunWhenPresent() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run expected = run();
     when(jdbc.query(contains("where r.id=?"), any(RowMapper.class), any(UUID.class)))
         .thenAnswer(runRows(expected, 1));
@@ -686,7 +689,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void listsRunsForACourse() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run expected = run();
     when(jdbc.query(
             contains("where r.course_id=? order by r.created_at desc"),
@@ -699,37 +702,37 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void listsPlatformRuns() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run expected = run();
-    when(jdbc.query(contains("where r.stage='PLATFORM'"), any(RowMapper.class)))
+    when(jdbc.query(contains("where r.stage='PLATFORM'"), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenAnswer(runRows(expected, 1));
-    assertThat(repository.listPlatform()).containsExactly(expected);
+    assertThat(repository.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).containsExactly(expected);
   }
 
   @Test
   void listsAPageOfPlatformRuns() throws SQLException {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run expected = run();
-    when(jdbc.query(contains("limit ? offset ?"), any(RowMapper.class), eq(5), eq(10L)))
+    when(jdbc.query(contains("limit ? offset ?"), any(RowMapper.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq(5), eq(10L)))
         .thenAnswer(runRows(expected, 1));
-    assertThat(repository.listPlatform(5, 10L)).containsExactly(expected);
+    assertThat(repository.listPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, 5, 10L)).containsExactly(expected);
   }
 
   @Test
   void countsPlatformRuns() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
-    when(jdbc.queryForObject(contains("stage='PLATFORM'"), eq(Long.class))).thenReturn(7L);
-    assertThat(repository.countPlatform()).isEqualTo(7L);
-    when(jdbc.queryForObject(contains("stage='PLATFORM'"), eq(Long.class))).thenReturn(null);
-    assertThat(repository.countPlatform()).isZero();
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
+    when(jdbc.queryForObject(contains("stage='PLATFORM'"), eq(Long.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(7L);
+    assertThat(repository.countPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).isEqualTo(7L);
+    when(jdbc.queryForObject(contains("stage='PLATFORM'"), eq(Long.class), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(null);
+    assertThat(repository.countPlatform(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)).isZero();
   }
 
   @Test
   void stabilityGroupsMapsGroupsAndTheirNestedRuns() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID course = UUID.randomUUID(), groupId = UUID.randomUUID();
     CalibrationRunRepository.Run nested = run();
     ResultSet groupRs = mock(ResultSet.class);
@@ -759,49 +762,49 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void profileReturnsTheInstitutionalReference() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID golden = UUID.randomUUID(), rubric = UUID.randomUUID();
     ResultSet profileRs = mock(ResultSet.class);
     when(profileRs.getObject("golden_set_version_id", UUID.class)).thenReturn(golden);
     when(profileRs.getObject("rubric_version_id", UUID.class)).thenReturn(rubric);
     when(profileRs.getTimestamp("configured_at")).thenReturn(Timestamp.from(Instant.now()));
-    when(jdbc.query(contains("from llm.institutional_calibration_profiles"), any(RowMapper.class)))
+    when(jdbc.query(contains("from llm.institutional_calibration_profiles"), any(RowMapper.class), eq(TestOrganization.ID)))
         .thenAnswer(rows(profileRs, 1));
-    var profile = repository.profile();
+    var profile = repository.profile(TestOrganization.ID);
     assertThat(profile).isPresent();
     assertThat(profile.get().goldenSetVersionId()).isEqualTo(golden);
     assertThat(profile.get().rubricVersionId()).isEqualTo(rubric);
 
-    when(jdbc.query(contains("from llm.institutional_calibration_profiles"), any(RowMapper.class)))
+    when(jdbc.query(contains("from llm.institutional_calibration_profiles"), any(RowMapper.class), eq(TestOrganization.ID)))
         .thenReturn(List.of());
-    assertThat(repository.profile()).isEmpty();
+    assertThat(repository.profile(TestOrganization.ID)).isEmpty();
   }
 
   @Test
   void profileRequiresPublishedPlatformVersions() {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID golden = UUID.randomUUID(), rubric = UUID.randomUUID(), actor = UUID.randomUUID();
-    when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric)))
+    when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq(rubric), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID)))
         .thenReturn(null);
-    assertThatThrownBy(() -> repository.profile(golden, rubric, actor))
+    assertThatThrownBy(() -> repository.profile(TestOrganization.ID, golden, rubric, actor))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
             .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
 
-    when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric))).thenReturn(0);
-    assertThatThrownBy(() -> repository.profile(golden, rubric, actor))
+    when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq(rubric), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(0);
+    assertThatThrownBy(() -> repository.profile(TestOrganization.ID, golden, rubric, actor))
         .isInstanceOfSatisfying(CodedException.class, e -> assertThat(e.code() + ":" + LlmErrorCode.statusOf(e).value())
             .isEqualTo("LLM_INSTITUTIONAL_RESOURCES_NOT_PUBLISHED:409"));
 
-    when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(rubric))).thenReturn(1);
-    repository.profile(golden, rubric, actor);
-    verify(jdbc).update(anyString(), eq(golden), eq(rubric), eq(actor));
+    when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(golden), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID), eq(rubric), eq(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID))).thenReturn(1);
+    repository.profile(TestOrganization.ID, golden, rubric, actor);
+    verify(jdbc).update(anyString(), eq(TestOrganization.ID), eq(golden), eq(rubric), eq(actor));
   }
 
   @Test
   void executionBuildsTheFullContext() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     UUID runId = UUID.randomUUID(), caseId = UUID.randomUUID();
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
@@ -869,7 +872,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void executionRebuildsWithANullSeedWhenNoneWasPersisted() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), UUID.randomUUID(), "COURSE"),
@@ -917,7 +920,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void executionRejectsANonRunningRun() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), UUID.randomUUID(), "COURSE"),
@@ -934,7 +937,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void executionRejectsARunWithoutAnActiveCredential() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), UUID.randomUUID(), "COURSE"),
@@ -954,7 +957,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void executionRejectsAGoldenSetWithoutCases() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), UUID.randomUUID(), "COURSE"),
@@ -994,7 +997,7 @@ class CalibrationRunRepositoryCoverageTest {
   @Test
   void executionRejectsCorruptedGoldenSetData() throws Exception {
     var jdbc = mock(JdbcTemplate.class);
-    var repository = new CalibrationRunRepository(jdbc, json);
+    var repository = new CalibrationRunRepository(jdbc, json, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.scope());
     CalibrationRunRepository.Run run =
         new CalibrationRunRepository.Run(
         new CalibrationRunRepository.RunIdentity(UUID.randomUUID(), UUID.randomUUID(), "COURSE"),

@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -109,7 +110,7 @@ class OpenAnswerCorrectionServiceTest {
   @Test
   void aQuestionWithAiOffIsCorrectedWithoutAiAndStored() {
     var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        GOOD_ANSWER, null, null, null, RUBRIC, null, null, false);
+        GOOD_ANSWER, null, null, null, RUBRIC, null, null, false, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -127,7 +128,7 @@ class OpenAnswerCorrectionServiceTest {
   void aQuestionWithAiOnOrUnsetGoesThroughTheAiPath() {
     for (Boolean aiCorrection : java.util.Arrays.asList(true, null)) {
       service.correct(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", GOOD_ANSWER, null, null, null,
-          RUBRIC, null, null, aiCorrection), UUID.randomUUID(), CALLER);
+          RUBRIC, null, null, aiCorrection, null), UUID.randomUUID(), CALLER);
     }
 
     verify(refiner, org.mockito.Mockito.times(2)).refine(any(), any());
@@ -138,7 +139,7 @@ class OpenAnswerCorrectionServiceTest {
   void anUnsetAiCorrectionKeepsTheFingerprintOfOlderRequests() throws Exception {
     var unset = mapper.writeValueAsString(command(GOOD_ANSWER, null, null));
     var off = mapper.writeValueAsString(new OpenAnswerCorrectionCommand(COURSE, "Enunciado", GOOD_ANSWER,
-        null, null, null, RUBRIC, null, null, false));
+        null, null, null, RUBRIC, null, null, false, null));
 
     assertThat(unset).doesNotContain("aiCorrection");
     assertThat(off).contains("\"aiCorrection\":false");
@@ -148,7 +149,7 @@ class OpenAnswerCorrectionServiceTest {
   void aReferenceAnswerWithoutMaterialStillContributesTerms() {
     when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(ReferenceMaterial.none());
     var command = new OpenAnswerCorrectionCommand(
-        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null, null);
+        COURSE, "Enunciado", GOOD_ANSWER, "aislamiento transacción cambios", null, null, null, null, null, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -377,7 +378,7 @@ class OpenAnswerCorrectionServiceTest {
     var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
     when(refiner.refine(any(), any())).thenReturn(AiCorrectionRefiner.AiRefinement.applied(verdict, evaluation));
     var command = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
-        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria, null);
+        GOOD_ANSWER, null, null, null, "Instrucción general", null, criteria, null, null);
 
     var result = service.correct(command, KEY, CALLER);
 
@@ -478,11 +479,254 @@ class OpenAnswerCorrectionServiceTest {
     }
   }
 
+  // Registro 2026-11-06: con respuesta modelo el material no suma términos, así que una respuesta que
+  // la cubre sale correcta aunque no use las palabras del fragmento. Con las reglas anteriores salía
+  // parcial, y vuelven con la configuración de antes (y su versión).
+  @Test
+  void withAModelAnswerTheMaterialNoLongerDilutesTheCoverage() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("El aislamiento es una propiedad"
+            + " ACID que se implementa con bloqueos, versiones de filas y niveles como lectura confirmada"
+            + " o serializable, según el motor de base de datos elegido.")));
+    var answer = "Una transacción aislada no ve los cambios intermedios de otras concurrentes.";
+    var withModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        answer, "Una transacción aislada no ve cambios intermedios de otras concurrentes.", null, null,
+        RUBRIC, null, null, null, null);
+
+    var today = service.correct(withModel, KEY, CALLER);
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(10, false));
+    var before = service.correct(withModel, UUID.randomUUID(), CALLER);
+
+    assertThat(today.verdict().correct()).isTrue();
+    assertThat(today.correctorVersion()).isEqualTo("open-answer-no-ai-v2");
+    assertThat(before.verdict().correct()).isFalse();
+    assertThat(before.verdict().reason()).isEqualTo(ReviewReason.PARTIAL_COVERAGE);
+    assertThat(before.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.LEGACY_CORRECTOR_VERSION);
+  }
+
+  @Test
+  void aKeyTermsConfigurationWithoutValuesKeepsTheNewRules() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(null, null));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
+  // El material nunca aporta más con respuesta modelo que sin ella: un tope mayor que
+  // max-fragment-terms (10 acá) se recorta y, con el enunciado contando, son las reglas v1.
+  @Test
+  void aMaterialLimitAboveTheFragmentLimitIsCappedToIt() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(50, false));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.LEGACY_CORRECTOR_VERSION);
+  }
+
+  // Límite conocido (registro 2026-11-06): con material en 0, una respuesta modelo de tres términos
+  // es todo el denominador. Una oración de cuatro palabras la cubre entera: tres de contenido
+  // (MIN_ANSWER_TERMS) y una de enlace, sin la que sería una lista de términos y no saldría
+  // correcta. Fija el comportamiento de hoy: el paso de pesos tiene que cambiarlo a propósito.
+  @Test
+  void aVeryShortModelAnswerIsFullyCoveredByAFourWordSentence() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("El aislamiento se implementa con"
+            + " bloqueos, versiones de filas y niveles como lectura confirmada o serializable.")));
+    var shortModel = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        "Evita las lecturas sucias.", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null, null);
+    var wordList = new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.",
+        "evita lecturas sucias", "Evita lecturas sucias.", null, null, RUBRIC, null, null, null, null);
+
+    var result = service.correct(shortModel, KEY, CALLER);
+    var list = service.correct(wordList, UUID.randomUUID(), CALLER);
+
+    assertThat(list.verdict().reason()).isEqualTo(ReviewReason.PARTIAL_COVERAGE);
+    assertThat(result.verdict().correct()).isTrue();
+    assertThat(result.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(result.verdict().matchedTerms()).containsExactlyInAnyOrder("evita", "lecturas", "sucias");
+    assertThat(result.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
+  // Registro 2026-11-07: con el idioma detectado, una pregunta en inglés no cuenta "the" ni "of" como
+  // términos clave. Sin detección (por defecto) se leen como español y cuentan. Con detección se
+  // compara por raíz (paso 3), pero el docente sigue viendo las palabras: "avoids", no "avoid".
+  @Test
+  void detectingTheLanguageDropsTheEnglishStopwordsAndMovesToV3() {
+    when(references.referenceFor(eq(COURSE), any(), any(), anyBoolean())).thenReturn(
+        new ReferenceMaterial(ReferenceKind.GENERATOR_SOURCE, List.of("An index speeds up reads.")));
+    var english = new OpenAnswerCorrectionCommand(COURSE, "Why is an index useful?",
+        "It avoids a full scan of the whole table.", "The index avoids a full scan of the table.", null,
+        null, RUBRIC, null, null, null, null);
+
+    var spanish = service.correct(english, KEY, CALLER);
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    var detected = service.correct(english, UUID.randomUUID(), CALLER);
+    service.setLanguageProperties(null);
+    var off = service.correct(english, UUID.randomUUID(), CALLER);
+
+    assertThat(spanish.verdict().matchedTerms()).contains("the");
+    assertThat(spanish.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+    assertThat(detected.verdict().matchedTerms()).containsExactly("avoids", "full", "scan", "table");
+    assertThat(detected.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(detected.correctorVersion()).isEqualTo("open-answer-no-ai-v3");
+    assertThat(off.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
+  // Con detección, las reglas que no son las de v2 llevan sus valores sobre v3; y las de v1 también,
+  // porque v1 nunca detectó el idioma.
+  @Test
+  void withTheLanguageDetectedOtherRulesSayTheirValuesOverV3() {
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(10, false));
+
+    var result = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+
+    assertThat(result.correctorVersion()).isEqualTo("open-answer-no-ai-v3-custom-m10-stmt");
+  }
+
+  // Una combinación que no es ni v1 ni v2 lleva sus valores en la versión.
+  @Test
+  void aMixedConfigurationSaysItsValuesInTheVersion() {
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(5, true));
+    var partialMaterial = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+    service.setKeyTermsProperties(new OpenAnswerKeyTermsProperties(0, false));
+    var withStatement = service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
+
+    assertThat(partialMaterial.correctorVersion()).isEqualTo("open-answer-no-ai-v2-custom-m5-nostmt");
+    assertThat(withStatement.correctorVersion()).isEqualTo("open-answer-no-ai-v2-custom-m0-stmt");
+  }
+
+  // Registro 2026-11-08: con la detección y la negación es v4. El material niega "cambios", así
+  // que la respuesta que también lo niega cuenta y la que lo afirma no.
+  @Test
+  void withTheNegationATermCountsOnlyWithThePolarityOfTheReferenceAndTheVersionIsV4() {
+    service.setLanguageProperties(new OpenAnswerLanguageProperties(true));
+    service.setCoverageProperties(new OpenAnswerCoverageProperties(true, null));
+
+    var negatedLikeTheMaterial = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+    var affirmed = service.correct(command(
+        "El aislamiento hace que una transacción vea los cambios intermedios de las concurrentes.", null,
+        null), UUID.randomUUID(), CALLER);
+
+    assertThat(negatedLikeTheMaterial.verdict().reason()).isEqualTo(ReviewReason.FULL_COVERAGE);
+    assertThat(negatedLikeTheMaterial.correctorVersion())
+        .isEqualTo(OpenAnswerCorrectionService.NEGATION_CORRECTOR_VERSION).isEqualTo("open-answer-no-ai-v4");
+    assertThat(affirmed.verdict().missingTerms()).contains("cambios");
+    assertThat(affirmed.verdict().correct()).isFalse();
+  }
+
+  // Sin detección, la negación se suma a v2; el peso solo corre con respuesta modelo y entonces se suma
+  // a la versión. Sin configuración, ninguno de los dos.
+  @Test
+  void theNegationAndTheWeightsOutsideV4SayItInTheVersion() {
+    service.setCoverageProperties(new OpenAnswerCoverageProperties(true, true));
+    var withoutModelAnswer = service.correct(command(GOOD_ANSWER, null, null), KEY, CALLER);
+    var withModelAnswer = service.correct(new OpenAnswerCorrectionCommand(COURSE,
+        "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, GOOD_ANSWER, null, null, RUBRIC, null, null, null, null),
+        UUID.randomUUID(), CALLER);
+    service.setCoverageProperties(null);
+    var off = service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
+
+    assertThat(withoutModelAnswer.correctorVersion()).isEqualTo("open-answer-no-ai-v2-neg");
+    assertThat(withModelAnswer.correctorVersion()).isEqualTo("open-answer-no-ai-v2-neg-weighted");
+    assertThat(withModelAnswer.verdict().coverage()).isEqualTo(1.0);
+    assertThat(off.correctorVersion()).isEqualTo(OpenAnswerCorrectionService.CORRECTOR_VERSION);
+  }
+
   private static OpenAnswerCorrectionCommand command(
       String answer,
       OpenAnswerCorrectionCommand.Origin origin,
       OpenAnswerCorrectionCommand.Tolerance tolerance) {
     return new OpenAnswerCorrectionCommand(
-        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null, null);
+        COURSE, "Explicá qué garantiza el aislamiento.", answer, null, origin, tolerance, RUBRIC, null, null, null, null);
+  }
+
+  // Re-análisis (2026-11-09): la aclaración del docente llega recortada al camino con IA.
+  @Test
+  void theTeacherContextReachesTheAiPathTrimmed() {
+    service.correct(withTeacherContext("  Pedía dos ejemplos.  "), KEY, CALLER);
+
+    var question = ArgumentCaptor.forClass(AiCorrectionRefiner.AiQuestion.class);
+    verify(refiner).refine(question.capture(), any());
+    assertThat(question.getValue().teacherContext()).isEqualTo("Pedía dos ejemplos.");
+  }
+
+  // La aclaración es parte del pedido: otra aclaración es otro fingerprint (la misma clave da
+  // LLM_IDEMPOTENCY_KEY_REUSED), y sin ella el fingerprint es el de siempre.
+  @Test
+  void theTeacherContextIsPartOfTheFingerprintOnlyWhenItComes() throws Exception {
+    service.correct(withTeacherContext("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("Pedía tres ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext(null), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext(""), UUID.randomUUID(), CALLER);
+    service.correct(command(GOOD_ANSWER, null, null), UUID.randomUUID(), CALLER);
+
+    var fingerprints = ArgumentCaptor.forClass(String.class);
+    verify(idempotency, times(6)).replay(anyString(), any(), any(), fingerprints.capture());
+    var all = fingerprints.getAllValues();
+    assertThat(all.get(0)).isEqualTo(all.get(1)).isNotEqualTo(all.get(2)).isNotEqualTo(all.get(3));
+    assertThat(all.get(3)).isEqualTo(all.get(4)).isEqualTo(all.get(5));
+    assertThat(mapper.writeValueAsString(withTeacherContext(null))).doesNotContain("teacherContext");
+  }
+
+  // Nunca va a los logs ni a la respuesta guardada.
+  @Test
+  void theTeacherContextIsNeverStored() {
+    var stored = ArgumentCaptor.forClass(JsonNode.class);
+
+    service.correct(withTeacherContext("Pedía dos ejemplos."), KEY, CALLER);
+
+    verify(idempotency).complete(anyString(), any(), eq(KEY), any(), stored.capture());
+    assertThat(stored.getValue().toString()).doesNotContain("Pedía dos ejemplos.");
+  }
+
+  // El fingerprint normaliza como el validador (contrato 4.71.0): en blanco es no mandarla, los
+  // espacios de los bordes no cuentan y con la IA apagada se ignora. Así un reintento con la misma
+  // clave y el mismo pedido no da LLM_IDEMPOTENCY_KEY_REUSED.
+  @Test
+  void theFingerprintSeesTheTeacherContextNormalized() {
+    service.correct(withTeacherContext(null), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("   "), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+    service.correct(withTeacherContext("  Pedía dos ejemplos.  "), UUID.randomUUID(), CALLER);
+    service.correct(withoutAi(null), UUID.randomUUID(), CALLER);
+    service.correct(withoutAi("Pedía dos ejemplos."), UUID.randomUUID(), CALLER);
+
+    var fingerprints = ArgumentCaptor.forClass(String.class);
+    verify(idempotency, times(6)).replay(anyString(), any(), any(), fingerprints.capture());
+    var all = fingerprints.getAllValues();
+    assertThat(all.get(1)).isEqualTo(all.get(0));
+    assertThat(all.get(3)).isEqualTo(all.get(2)).isNotEqualTo(all.get(0));
+    assertThat(all.get(5)).isEqualTo(all.get(4)).isNotEqualTo(all.get(0));
+  }
+
+  // La misma clave con el mismo pedido salvo espacios en la aclaración devuelve lo guardado.
+  @Test
+  void aRetryWhoseTeacherContextDiffersOnlyInSpacesReplaysTheStoredResult() {
+    service.correct(withTeacherContext("Pedía dos ejemplos."), KEY, CALLER);
+    var fingerprint = ArgumentCaptor.forClass(String.class);
+    verify(idempotency).replay(anyString(), any(), eq(KEY), fingerprint.capture());
+    var stored = ArgumentCaptor.forClass(JsonNode.class);
+    verify(idempotency).complete(anyString(), any(), eq(KEY), any(), stored.capture());
+    when(idempotency.replay(anyString(), any(), eq(KEY), eq(fingerprint.getValue())))
+        .thenReturn(Optional.of(stored.getValue()));
+
+    var replayed = service.correct(withTeacherContext("  Pedía dos ejemplos.\n"), KEY, CALLER);
+
+    JsonNode replayedTree = mapper.valueToTree(replayed);
+    assertThat(replayedTree).isEqualTo(stored.getValue());
+    verify(refiner, times(1)).refine(any(), any());
+  }
+
+  private static OpenAnswerCorrectionCommand withoutAi(String teacherContext) {
+    return new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, null,
+        null, null, RUBRIC, null, null, false, teacherContext);
+  }
+
+  private static OpenAnswerCorrectionCommand withTeacherContext(String teacherContext) {
+    return new OpenAnswerCorrectionCommand(COURSE, "Explicá qué garantiza el aislamiento.", GOOD_ANSWER, null,
+        null, null, RUBRIC, null, null, null, teacherContext);
   }
 }

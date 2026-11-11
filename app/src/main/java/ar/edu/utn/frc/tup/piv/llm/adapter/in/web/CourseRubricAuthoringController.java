@@ -156,7 +156,7 @@ public class CourseRubricAuthoringController {
     try {
       var target = new RubricBundleConfirmationService.Target(request.rubricName(), request.baseRubricVersionId());
       var done = confirmation.confirm(new RubricBundleConfirmationService.Confirmation(courseId, request.origin(),
-          target, request.userPrompt(), request.bundle(), idempotencyKey), traced);
+          target, request.userPrompt(), request.bundle(), idempotencyKey), request.deploymentId(), traced);
       String run = "/api/llm/courses/" + courseId + "/calibration-runs/" + done.calibrationRunId();
       return ResponseEntity.created(URI.create(run)).body(new ConfirmationResponse(done.rubricVersionId(),
           done.goldenSetVersionId(), done.calibrationRunId(), done.state(), Map.of("calibration_run", run)));

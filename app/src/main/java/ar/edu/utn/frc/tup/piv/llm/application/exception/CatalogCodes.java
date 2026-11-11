@@ -16,6 +16,8 @@ public final class CatalogCodes {
   public static final String VALIDATION_REQUIRED = "VALIDATION_REQUIRED";
   /** Valor fuera de rango. */
   public static final String VALIDATION_OUT_OF_RANGE = "VALIDATION_OUT_OF_RANGE";
+  /** El cambio choca con el estado actual del recurso (409 genérico). */
+  public static final String CONFLICT = "CONFLICT";
   /** Valor con un formato inválido. */
   public static final String VALIDATION_INVALID_FORMAT = "VALIDATION_INVALID_FORMAT";
   /** Valor no permitido. */
@@ -62,6 +64,8 @@ public final class CatalogCodes {
   public static final String LLM_AGENT_MENTION_IN_PROGRESS = "LLM_AGENT_MENTION_IN_PROGRESS";
   /** Intento de manipulación bloqueado por el guardarraíl. */
   public static final String LLM_AGENT_GUARDRAIL_BLOCKED = "LLM_AGENT_GUARDRAIL_BLOCKED";
+  /** El alumno no eligió ninguna fuente que tenga disponible en el chat del agente. */
+  public static final String LLM_AGENT_CHAT_NO_SOURCES = "LLM_AGENT_CHAT_NO_SOURCES";
   /** Cuota diaria o tope por desafío agotado. */
   public static final String LLM_QUOTA_EXCEEDED = "LLM_QUOTA_EXCEEDED";
   /** Presupuesto de calibración excedido. */
@@ -174,6 +178,8 @@ public final class CatalogCodes {
   public static final String LLM_RUBRIC_NAME_TAKEN = "LLM_RUBRIC_NAME_TAKEN";
   /** Los criterios son iguales a los de otra rúbrica del curso. */
   public static final String LLM_RUBRIC_DUPLICATE_CONTENT = "LLM_RUBRIC_DUPLICATE_CONTENT";
+  /** La versión nueva repite criterios, niveles y casos de su base. */
+  public static final String LLM_RUBRIC_VERSION_UNCHANGED = "LLM_RUBRIC_VERSION_UNCHANGED";
   /** Se agotó el presupuesto mensual de IA de la plataforma. */
   public static final String LLM_PLATFORM_BUDGET_EXCEEDED = "LLM_PLATFORM_BUDGET_EXCEEDED";
   /** La versión institucional sobre la que se decide ya no es la vigente. */

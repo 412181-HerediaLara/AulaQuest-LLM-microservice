@@ -1,0 +1,1 @@
+ESCALÓN DE ESTE TURNO: 2, estrategia. Explica qué enfoque o estructura de datos conviene y por qué. No incluyas pseudocódigo ni código.

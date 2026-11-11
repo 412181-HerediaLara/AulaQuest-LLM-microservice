@@ -9,9 +9,13 @@ import org.springframework.vault.core.VaultOperations;
 import org.springframework.vault.support.Versioned;
 import org.springframework.web.client.RestClientException;
 
-/** API keys de proveedores en el KV v2 del Vault de la plataforma (ADR-027).
- * Rutas: {@code <prefijo>/global/<id>}, {@code <prefijo>/courses/<curso>/<id>} y
- * {@code <prefijo>/users/<docente>/<id>} ("Mis keys"). */
+/**
+ * API keys de proveedores en el KV v2 del Vault de la plataforma (ADR-027).
+ *     Rutas: {@code <prefijo>/orgs/<organización>/global/<id>} y {@code
+ *     .../courses/<curso>/<id>} para las keys nuevas (M10), las de antes sin
+ *     {@code orgs/<organización>/}, y
+ * {@code <prefijo>/users/<docente>/<id>} ("Mis keys").
+ */
 public class VaultSecretStore implements ProviderSecretStorePort {
   /** Cliente del Vault, ya autenticado con el AppRole del equipo. */
   private final VaultOperations vault;
@@ -112,11 +116,15 @@ public class VaultSecretStore implements ProviderSecretStorePort {
   }
 
   private String pathOf(SecretSlot slot) {
+    if (slot.current() instanceof VaultSecret existing) {
+      return existing.path();
+    }
     if (slot.ownerUserId() != null) {
       return prefix + "/users/" + slot.ownerUserId() + "/" + slot.credentialId();
     }
+    String base = slot.organizationId() == null ? prefix : prefix + "/orgs/" + slot.organizationId();
     return slot.courseCohortId() == null
-        ? prefix + "/global/" + slot.credentialId()
-        : prefix + "/courses/" + slot.courseCohortId() + "/" + slot.credentialId();
+        ? base + "/global/" + slot.credentialId()
+        : base + "/courses/" + slot.courseCohortId() + "/" + slot.credentialId();
   }
 }

@@ -13,9 +13,11 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Run;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -54,20 +56,25 @@ public class InstitutionalCalibrationController {
   private final GoldenSetAuthorization authorization;
   /** Rastro de la reasignación del evaluador que dejó cada corrida aprobada. */
   private final CalibrationAuditPort audit;
+  /** Organización del admin: cada una tiene su perfil institucional. */
+  private final OrganizationScopeContext organizations;
 
   /** @param runsParam repositorio de corridas de calibración institucional.
    * @param deploymentsParam repositorio del que se obtiene el modelo candidato
    * @param authorizationParam resolución de identidad y autorización
-   * @param auditParam rastro de la reasignación del evaluador por corrida */
+   * @param auditParam rastro de la reasignación del evaluador por corrida
+   * @param organizationsParam organización del admin */
   public InstitutionalCalibrationController(
       CalibrationRunRepository runsParam,
       ProviderCredentialRepository deploymentsParam,
       GoldenSetAuthorization authorizationParam,
-      CalibrationAuditPort auditParam) {
+      CalibrationAuditPort auditParam,
+      OrganizationScopeContext organizationsParam) {
     this.runs = runsParam;
     this.deployments = deploymentsParam;
     this.authorization = authorizationParam;
     this.audit = auditParam;
+    this.organizations = organizationsParam;
   }
 
   /** Obtiene el perfil de calibración institucional configurado (rúbrica y
@@ -83,7 +90,7 @@ public class InstitutionalCalibrationController {
   public InstitutionalProfileResponse profile() {
     authorization.requireInstitutionalReader();
     return toProfileResponse(
-        runs.profile()
+        runs.profile(organizations.organizationFilter())
             .orElseThrow(() -> LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
                 "No hay perfil institucional configurado")));
   }
@@ -99,7 +106,8 @@ public class InstitutionalCalibrationController {
   @PostMapping("/profile")
   public void configure(@RequestBody ProfileRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
-    runs.profile(request.goldenSetVersionId(), request.rubricVersionId(), actor.delegatedUserId());
+    runs.profile(organizations.organizationForWrite(), request.goldenSetVersionId(),
+        request.rubricVersionId(), actor.delegatedUserId());
   }
 
   /** Lista las corridas de calibración institucional (a nivel plataforma).
@@ -117,12 +125,18 @@ public class InstitutionalCalibrationController {
       @RequestParam(required = false) Long offset) {
     authorization.requireInstitutionalReader();
     validatePaging(limit, offset);
+    UUID organization = organizations.organizationFilter();
     List<Run> found =
         limit == null && offset == null
-            ? runs.listPlatform()
-            : runs.listPlatform(
+            ? runs.listPlatform(organization)
+            : runs.listPlatform(organization,
                 limit == null ? Integer.MAX_VALUE : limit, offset == null ? 0 : offset);
-    return new Page(toRunResponses(found), runs.countPlatform(), limit, offset);
+    return new Page(toRunResponses(found), runs.countPlatform(organization), limit, offset);
+  }
+
+  /** @return ids de los candidatos de calibración vigentes */
+  private List<UUID> candidateIds() {
+    return deployments.deployments().stream().map(ProviderCredentialRepository.Deployment::id).toList();
   }
 
   private static void validatePaging(Integer limit, Long offset) {
@@ -142,42 +156,48 @@ public class InstitutionalCalibrationController {
     }
   }
 
-  /** Encola una nueva corrida de calibración institucional contra el perfil y
-   * modelo candidato configurados.
+  /** Encola una corrida institucional contra el perfil configurado y el modelo
+   * elegido o, sin elección, el destino global (que no cambia).
    * @param key clave de idempotencia para evitar corridas duplicadas.
-   * @return 202 Accepted con la corrida encolada.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
-   *     si no hay perfil institucional (409) */
+   * @param request modelo elegido; sin cuerpo usa el destino global.
+   * @return 202 con la corrida; 409 sin perfil o modelo, 422 si no es candidato */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration-admin.write",
       legacyRoles = {ADMIN_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/runs")
   public ResponseEntity<CalibrationRunResponse> create(
-      @RequestHeader("Idempotency-Key") UUID key) {
+      @RequestHeader("Idempotency-Key") UUID key,
+      @RequestBody(required = false) RunRequest request) {
     CallerIdentity actor = authorization.requirePermittedUserOrInstitutionalManager();
     var profile =
-        runs.profile()
+        runs.profile(organizations.organizationFilter())
             .orElseThrow(
                 () ->
                     LlmErrorCode.LLM_INSTITUTIONAL_PROFILE_NOT_CONFIGURED.exception(
                         "Configure el perfil institucional antes de calibrar"));
-    var target =
-        deployments
-            .calibrationTarget()
+    UUID target =
+        CalibrationCandidateChoice.of(this::candidateIds, request == null ? null : request.deploymentId())
+            .or(() -> deployments.calibrationTarget().map(ProviderCredentialRepository.Deployment::id))
+            .or(() -> deployments.activeCandidate().map(ProviderCredentialRepository.Deployment::id))
             .orElseThrow(
                 () ->
                     LlmErrorCode.LLM_CALIBRATION_TARGET_NOT_SELECTED.exception(
                         "Seleccione un modelo candidato para calibrar"));
-    return ResponseEntity.accepted()
-        .body(
-            toRunResponse(
-                runs.createPlatform(
-                    new CalibrationRunRepository.CalibrationTarget(
-                        profile.rubricVersionId(), profile.goldenSetVersionId(), target.id()),
-                    key,
-                    actor.delegatedUserId())));
+    Run run =
+        runs.createPlatform(
+            new CalibrationRunRepository.CalibrationTarget(
+                profile.rubricVersionId(), profile.goldenSetVersionId(), target),
+            key,
+            actor.delegatedUserId());
+    CalibrationCandidateChoice.requireSameModel(
+        request == null ? null : request.deploymentId(), run.modelDeploymentId());
+    return ResponseEntity.accepted().body(toRunResponse(run));
   }
+
+  /** Cuerpo optativo del lanzamiento institucional.
+   * @param deploymentId candidato elegido; null usa el destino global. */
+  public record RunRequest(@JsonProperty("deployment_id") UUID deploymentId) { }
 
   /** Obtiene el detalle de una corrida de calibración institucional, con el
    * error por dimensión.
@@ -192,8 +212,8 @@ public class InstitutionalCalibrationController {
   public RunDetail get(@PathVariable UUID runId) {
     authorization.requireInstitutionalReader();
     var run =
-        runs.byId(runId)
-            .filter(r -> "PLATFORM".equals(r.stage()))
+        // La de otra organización responde el mismo 404 que la inexistente.
+        runs.platformById(organizations.organizationFilter(), runId)
             .orElseThrow(() -> new ResourceNotFoundException("La corrida institucional no existe"));
     return new RunDetail(toRunResponse(run), runs.dimensionErrors(runId), promotionOf(run));
   }

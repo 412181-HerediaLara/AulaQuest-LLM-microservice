@@ -35,10 +35,10 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 /** Lee ai_enabled, calibration_status y ai_requested_at de la cohorte en
- * Courses por el Gateway, con caché corta. Ante falla, ai_enabled usa el
- * último valor conocido; el permiso de calibración nunca reutiliza un valor
- * viejo: informa UNAVAILABLE. Tiene timeout corto, una espera tras fallar y
- * una sola consulta en vuelo por cohorte. */
+ * Courses por el Gateway, con caché corta. Si falla la renovación, conserva
+ * un rechazo previo y exige confirmación nueva para habilitar gasto.
+ * El permiso de calibración informa UNAVAILABLE ante un fallo.
+ * Mantiene una sola consulta en vuelo por cohorte. */
 @Primary
 @Component
 public class GatewayCourseAiEnabledClient
@@ -290,7 +290,7 @@ public class GatewayCourseAiEnabledClient
    * Consulta a Courses y deja el resultado en la caché.
    * @param courseCohortId cohorte consultada
    * @param stale valor vencido de la cohorte, o {@code null}
-   * @return el estado informado, el último conocido o una entrada fallida
+   * @return el estado informado o una entrada de backoff sin permiso vigente
    */
   private CourseAiEnabledEntries.CachedValue refresh(UUID courseCohortId, CourseAiEnabledEntries.CachedValue stale) {
     Instant now = clock.instant();
@@ -339,7 +339,7 @@ public class GatewayCourseAiEnabledClient
   }
 
 
-  /** Guarda el último valor conocido para no reintentar mientras falla.
+  /** Guarda una entrada de backoff para no reintentar mientras falla.
    * @param courseCohortId cohorte consultada
    * @param lastKnown estado anterior, o {@code null}
    * @param now instante de la consulta
@@ -355,7 +355,7 @@ public class GatewayCourseAiEnabledClient
   private static CourseAiEnabledEntries.CachedValue failedValue(
       CourseAiEnabledEntries.CachedValue lastKnown, Instant now, boolean notFound) {
     return new CourseAiEnabledEntries.CachedValue(
-            lastKnown == null ? null : lastKnown.aiEnabled(),
+            CourseAiEnabledEntries.failedAiEnabled(lastKnown),
             lastKnown == null ? null : lastKnown.calibrationStatus(),
             lastKnown == null ? null : lastKnown.aiRequestedAt(),
             now.plus(FAILURE_BACKOFF),

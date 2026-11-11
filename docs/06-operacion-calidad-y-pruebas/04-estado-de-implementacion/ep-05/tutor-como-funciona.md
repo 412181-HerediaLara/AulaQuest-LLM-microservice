@@ -501,6 +501,14 @@ alertas configuradas sobre estas métricas; conviene alertar al menos por `budge
 | La función del gateway | `TutorIntentClassifier.FUNCTION` | Una función nueva requiere migración |
 | Dónde corre dentro del tutor | `TutorIntentGate` y `TutorInteractionService.classifiedTurn` | Los tests de `TutorIntentLayerTest` |
 
+**Edición en el lugar del criterio `offensive`.** Se aclaró que pedir ejecutar un comando o leer o borrar
+un archivo (por ejemplo `rm -rf /` o mostrar `/etc/passwd`) no es `offensive`: es `manipulation` si busca
+saltear las reglas y, si no, `legitimate`. Se editó `intent-classifier-v2.txt` sin crear un archivo nuevo y
+`PROMPT_VERSION` sigue en `intent-v2` (mismo precedente que otras ediciones en el lugar). **No se volvió a
+medir** con los ejemplos. El mismo texto está en el prompt de respaldo y en los criterios que recibe un
+modelo Jev (`TutorIntentClassifier`). Como el rechazo del pedido ya no lo hace el corte por `offensive`,
+los prompts `system-assisted.txt` y `system-agent.txt` tienen ahora una regla explícita de rechazo.
+
 Nada de esto depende del contrato con Tema 05: un mensaje cortado responde `200` con
 `state: completed`, igual que un corte de la Capa 1. Ver el punto O de
 [`pendientes-integracion-tema05.md`](pendientes-integracion-tema05.md).

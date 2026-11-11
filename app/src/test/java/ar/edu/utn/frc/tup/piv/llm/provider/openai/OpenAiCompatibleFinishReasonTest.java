@@ -38,7 +38,8 @@ class OpenAiCompatibleFinishReasonTest {
 
   @Test
   void anUnmappedOrMissingFinishReasonIsUnknown() {
-    assertThat(finishOf("tool_calls")).isEqualTo(FinishReason.UNKNOWN);
+    assertThat(finishOf("function_call")).isEqualTo(FinishReason.UNKNOWN);
+    assertThat(finishOf("tool_calls")).isEqualTo(FinishReason.TOOL_USE);
     assertThat(finishOf(" ")).isEqualTo(FinishReason.UNKNOWN);
     assertThat(finishOf(null)).isEqualTo(FinishReason.UNKNOWN);
   }

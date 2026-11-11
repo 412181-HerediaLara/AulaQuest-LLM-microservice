@@ -10,6 +10,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -29,10 +30,10 @@ class InstitutionalGoldenSetSeedRepositoryTest {
 
   @Test
   void checksForAPlatformFamilyByName() {
-    when(jdbc.queryForObject(contains("golden_set_families"), eq(Integer.class), eq("DEMO")))
+    when(jdbc.queryForObject(contains("golden_set_families"), eq(Integer.class), eq(TestOrganization.ID), eq("DEMO")))
         .thenReturn(1);
 
-    assertThat(repository.platformFamilyExists("DEMO")).isTrue();
+    assertThat(repository.platformFamilyExists(TestOrganization.ID, "DEMO")).isTrue();
   }
 
   @Test
@@ -42,10 +43,11 @@ class InstitutionalGoldenSetSeedRepositoryTest {
         new InstitutionalGoldenSetSeedRepository.SeedCase("[]", "{}", "{}"),
         new InstitutionalGoldenSetSeedRepository.SeedCase("[]", "{}", "{}"));
 
-    UUID version = repository.createPublishedPlatformFamily("DEMO", actor, cases);
+    UUID version = repository.createPublishedPlatformFamily(TestOrganization.ID, "DEMO", actor, cases);
 
     assertThat(version).isNotNull();
-    verify(jdbc).update(contains("golden_set_families"), any(UUID.class), eq("DEMO"), eq(actor));
+    verify(jdbc).update(contains("golden_set_families"), any(UUID.class), eq("DEMO"), eq(actor),
+        eq(TestOrganization.ID));
     verify(jdbc).update(contains("'PUBLISHED'"), any(UUID.class), any(UUID.class), eq(actor));
     verify(jdbc, times(2)).update(contains("golden_set_cases"), any(UUID.class), eq(version),
         any(Integer.class), anyString(), anyString(), anyString());

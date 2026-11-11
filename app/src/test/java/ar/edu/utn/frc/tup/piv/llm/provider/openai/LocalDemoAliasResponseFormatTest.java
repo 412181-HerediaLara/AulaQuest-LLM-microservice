@@ -42,7 +42,7 @@ class LocalDemoAliasResponseFormatTest {
     @Override
     public ProviderDescriptor descriptor() {
       return new ProviderDescriptor("openai-compatible", "openai-compatible", "test", List.of(),
-          new ProviderCapabilities(false, false, false, false, false, false, false, false));
+          new ProviderCapabilities(false, false, false, false, false, false, false, false, false));
     }
 
     @Override

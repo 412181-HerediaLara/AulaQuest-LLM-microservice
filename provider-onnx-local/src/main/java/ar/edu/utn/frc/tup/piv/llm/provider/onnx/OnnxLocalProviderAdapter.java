@@ -27,7 +27,7 @@ final class OnnxLocalProviderAdapter implements AiProviderAdapter {
 
   /** Descubrimiento de modelos sí (el empaquetado); nada de generación de texto. */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, false, false, false, false, false, false, false);
+      new ProviderCapabilities(true, false, false, false, false, false, false, false, false);
 
   /** Modelo y prefijos configurados. */
   private final OnnxLocalSettings settings;

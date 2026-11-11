@@ -24,20 +24,29 @@ final class ProviderCostSettlement {
     sql = sqlParam;
   }
 
+  // Bloquea el balance antes de ver si hubo resolución: esta toma el
+  // mismo lock, así que evidencia y resolución se serializan y una
+  // evidencia tardía nunca debita ni retiene sobre lo ya liberado.
   void settle(UUID attemptId) {
     var states = jdbc.query("""
-        select l.*, b.reserved_usd, r.account_id, r.closed_at
+        select l.*, b.reserved_usd, r.account_id, r.closed_at, x.id is not null as resolved
         from llm.gateway_economic_attempt_balances b join llm.ai_call_log l on l.id = b.attempt_id
-        join llm.gateway_economic_requests r on r.id = b.request_id where b.attempt_id = ?
+        join llm.gateway_economic_requests r on r.id = b.request_id
+        left join llm.gateway_economic_exposure_resolutions x on x.operation_id = l.economic_operation_id
+        where b.attempt_id = ? for update of b
         """, (rs, row) -> new Evidence(rs.getObject("economic_operation_id", UUID.class), rs.getObject("account_id", UUID.class),
         new Usage(rs.getObject("input_tokens", Integer.class), rs.getObject("output_tokens", Integer.class), rs.getString("usage_quality")),
         new AppliedPrice(rs.getBigDecimal("price_input_per_1k"), rs.getBigDecimal("price_output_per_1k"), rs.getString("price_source")),
-        rs.getBigDecimal("reserved_usd"), rs.getTimestamp("closed_at") != null), attemptId);
+        new Holding(rs.getBigDecimal("reserved_usd"), rs.getTimestamp("closed_at") != null, rs.getBoolean("resolved"))),
+        attemptId);
     if (states.isEmpty()) {
       return;
     }
     Evidence state = states.getFirst();
-    if (state.inputPrice() == null || state.outputPrice() == null || state.input() == null && state.output() == null) {
+    // La evidencia tardía queda como hecho físico; la institución ya
+    // asumió el costo y el alumno no recibe un débito posterior.
+    if (state.inputPrice() == null || state.outputPrice() == null || state.input() == null && state.output() == null
+        || state.resolved()) {
       return;
     }
     BigDecimal target = component(state.input(), state.inputPrice()).add(component(state.output(), state.outputPrice()))
@@ -93,9 +102,17 @@ final class ProviderCostSettlement {
    * @param account pagador
    * @param usage uso sustentado o parcial
    * @param price snapshot original
-   * @param reserved cota retenida
-   * @param closed solicitud cerrada */
-  private record Evidence(UUID operation, UUID account, Usage usage, AppliedPrice price, BigDecimal reserved, boolean closed) {
+   * @param holding cota retenida, cierre de la solicitud y resolución administrativa */
+  private record Evidence(UUID operation, UUID account, Usage usage, AppliedPrice price, Holding holding) {
+    BigDecimal reserved() {
+      return holding.reserved();
+    }
+    boolean closed() {
+      return holding.closed();
+    }
+    boolean resolved() {
+      return holding.resolved();
+    }
     Integer input() {
       return usage.input();
     }
@@ -118,6 +135,11 @@ final class ProviderCostSettlement {
       return input() != null && output() != null;
     }
   }
+
+  /** @param reserved cota retenida
+   * @param closed solicitud cerrada
+   * @param resolved operación resuelta como pérdida institucional */
+  private record Holding(BigDecimal reserved, boolean closed, boolean resolved) { }
 
   /** @param input entrada conocida
    * @param output salida conocida
