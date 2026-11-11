@@ -65,12 +65,13 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
 
   /** {@inheritDoc} */
   @Override
-  public CourseCreditReadModel platformSummary(PlatformCreditQuery query) {
+  public CourseCreditReadModel.Platform platformSummary(PlatformCreditQuery query) {
     return reads.execute(status -> {
       UUID organization = organizations.organizationFilter();
       var totals = totals(CourseCreditSql.PLATFORM_TOTALS, new MapSqlParameterSource("organization", organization));
       var activity = period(new MapSqlParameterSource("organization", organization), query.period(), query.granularity());
-      return new CourseCreditReadModel(null, now(), totals, physical(CourseCreditSql.PLATFORM_PHYSICAL, activity));
+      var summary = new CourseCreditReadModel(null, now(), totals, physical(CourseCreditSql.PLATFORM_PHYSICAL, activity));
+      return new CourseCreditReadModel.Platform(summary, physical(CourseCreditSql.PLATFORM_WITHOUT_COHORT, activity).totals());
     });
   }
 

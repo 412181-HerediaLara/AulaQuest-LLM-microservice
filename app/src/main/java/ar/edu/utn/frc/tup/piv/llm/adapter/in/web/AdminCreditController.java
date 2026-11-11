@@ -90,7 +90,7 @@ public class AdminCreditController {
       legacyRoles = {ADMIN_ROLE},
       serviceScopes = {AUTHZ_PERMISSION_LLM_CONSUMPTION_READ, BACK_OFFICE_SCOPE})
   @GetMapping("/credits/platform")
-  public CourseCreditResponses.CourseSummary platform(@RequestParam Map<String, String> parameters) {
+  public CourseCreditResponses.PlatformSummary platform(@RequestParam Map<String, String> parameters) {
     var actor = authorization.requirePermittedConsumptionActor();
     var query = new CreditRequestParameters(parameters).platform(clock);
     return aggregateMapper.platform(aggregates.platformSummary(query, actor), query);

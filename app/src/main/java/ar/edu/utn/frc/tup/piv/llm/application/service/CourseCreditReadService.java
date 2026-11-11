@@ -51,7 +51,7 @@ public final class CourseCreditReadService {
   /** @param query período de toda la plataforma
    * @param actor ADMIN ya autorizado por la frontera HTTP
    * @return agregado de todas las cohortes, auditado antes de exponerlo */
-  public CourseCreditReadModel platformSummary(PlatformCreditQuery query, CallerIdentity actor) {
+  public CourseCreditReadModel.Platform platformSummary(PlatformCreditQuery query, CallerIdentity actor) {
     var result = queries.platformSummary(query);
     var details = JsonNodeFactory.instance.objectNode()
         .put("from", query.period().from().toString())

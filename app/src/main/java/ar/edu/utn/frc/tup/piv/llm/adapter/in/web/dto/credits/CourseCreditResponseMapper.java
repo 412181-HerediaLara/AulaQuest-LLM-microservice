@@ -38,8 +38,9 @@ public final class CourseCreditResponseMapper {
   /** @param result agregado USD de todas las cohortes
    * @param query período de la plataforma
    * @return la misma forma que una cohorte, sin cohorte */
-  public CourseCreditResponses.CourseSummary platform(CourseCreditReadModel result, PlatformCreditQuery query) {
-    return summary(result, null, query.period());
+  public CourseCreditResponses.PlatformSummary platform(CourseCreditReadModel.Platform result, PlatformCreditQuery query) {
+    return new CourseCreditResponses.PlatformSummary(summary(result.summary(), null, query.period()),
+        statistics(result.withoutCohort(), query.period()));
   }
 
   private CourseCreditResponses.CourseSummary summary(CourseCreditReadModel result, UUID course,

@@ -219,5 +219,30 @@
         }
       }
     ]
+  },
+  "physical_without_cohort": {
+    "usage": {
+      "from": "2026-10-01",
+      "to": "2026-10-23",
+      "recorded_attempts": 3,
+      "tokens_in": null,
+      "tokens_out": null,
+      "tokens_total": null,
+      "known_tokens_in": 1020,
+      "known_tokens_out": 501,
+      "known_tokens_total": 1521,
+      "has_estimates": false,
+      "has_legacy_usage": false,
+      "partial_attempts": 0,
+      "unknown_attempts": 1,
+      "pending_attempts": 0
+    },
+    "costs": {
+      "cost_usd": null,
+      "known_cost_usd": "0.06010000",
+      "reported_attempts": 2,
+      "estimated_cost_attempts": 0,
+      "unknown_cost_attempts": 1
+    }
   }
 }

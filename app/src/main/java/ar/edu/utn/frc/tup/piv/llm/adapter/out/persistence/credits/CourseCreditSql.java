@@ -46,6 +46,10 @@ final class CourseCreditSql {
   /** Toda la actividad del período, también la que no es de ninguna cohorte. */
   static final String PLATFORM_PHYSICAL = activity("organization_id=:organization and occurred_at>=:from and occurred_at<:until");
 
+  /** Actividad de la organización sin cohorte. */
+  static final String PLATFORM_WITHOUT_COHORT = activity(
+      "organization_id=:organization and occurred_at>=:from and occurred_at<:until and course_cohort_id is null");
+
   private CourseCreditSql() { }
 
   private static String balances(String accounts, String course) {

@@ -25,3 +25,5 @@ Contrato: OpenAPI 4.75.0 (aditivo; era 4.54.0 antes de sincronizar con develop).
 `CreditConsumptionControllerIT` (suma de otra cohorte y de actividad sin cohorte, 403 a docente y
 alumno, 422, 503 sin auditoría), `CreditRequestParametersTest`, `PlatformCreditQueryTest` y
 `CreditOpenApiContractTest` con el ejemplo `admin-platform-summary.json`.
+
+- `physical_without_cohort` identifica la actividad sin cohorte; `physical.totals` menos ese valor es comparable con `financial`. La auditoría registra `from`, `to` y `granularity`.

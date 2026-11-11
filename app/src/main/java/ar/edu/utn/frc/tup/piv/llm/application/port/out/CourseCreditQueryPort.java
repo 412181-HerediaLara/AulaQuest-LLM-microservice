@@ -12,7 +12,7 @@ public interface CourseCreditQueryPort {
 
   /** @param query período de toda la plataforma
    * @return importes de todas las cohortes juntas, sin cohorte */
-  CourseCreditReadModel platformSummary(PlatformCreditQuery query);
+  CourseCreditReadModel.Platform platformSummary(PlatformCreditQuery query);
 
   /** @param query cohorte y alumno autorizados
    * @return detalle individual */
