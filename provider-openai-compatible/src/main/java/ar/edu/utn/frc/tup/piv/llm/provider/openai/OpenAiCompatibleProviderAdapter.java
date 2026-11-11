@@ -195,7 +195,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         return new OpenAiDecisionClient(json, responseTransport)
             .invoke(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
       }
-      HttpRequest request = withSessionHeader(credential, requests.create(
+      HttpRequest request = withSessionHeader(credential, invocation, requests.create(
           baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format));
       return responses.parse(responseTransport.apply(request));
     } catch (Exception exception) {
@@ -212,7 +212,7 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     validate(credential);
     try {
       Duration deadline = invocation.effectiveTimeout();
-      HttpRequest request = withSessionHeader(credential, requests.create(
+      HttpRequest request = withSessionHeader(credential, invocation, requests.create(
           baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, null, true));
       return SseStreaming.run(new SseStreaming.Target(streamTransport, request, deadline), control, listener,
           new OpenAiStreamParser(json));
@@ -236,15 +236,19 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
 
-  private HttpRequest withSessionHeader(ProviderCredentialMaterial credential, HttpRequest request) {
+  private HttpRequest withSessionHeader(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, HttpRequest request) {
     String name = credential.configuration(SESSION_HEADER_FIELD);
     if (name == null || name.isBlank()) {
       return request;
     }
-    // shortcut: UUID por pedido, sin caché de prompts;
-    // pasar a id estable por conversación (opción B).
-    return HttpRequest.newBuilder(request, (header, value) -> true)
-        .header(name, UUID.randomUUID().toString()).build();
+    String sessionId = invocation.sessionId();
+    // Un id ausente o con caracteres raros (CR/LF rompería el HttpClient)
+    // cae al UUID por pedido.
+    String value = sessionId != null && SESSION_HEADER_NAME.matcher(sessionId).matches()
+        ? sessionId : UUID.randomUUID().toString();
+    return HttpRequest.newBuilder(request, (header, current) -> true)
+        .header(name, value).build();
   }
 
   private String baseUrl(ProviderCredentialMaterial credential) {

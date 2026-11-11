@@ -87,7 +87,8 @@ public final class AiCallScope {
     boolean calibrationAuthoring = isCalibrationAuthoring();
     var trace = MDC.getCopyOfContextMap();
     Supplier<T> physical = OrganizationScopeContext.propagateCurrent(
-        ProviderCostScope.propagate(ProviderDispatchScope.propagate(GatewayPhysicalScope.propagate(body))));
+        ProviderCostScope.propagate(ProviderDispatchScope.propagate(
+            ProviderSessionScope.propagate(GatewayPhysicalScope.propagate(body)))));
     return () -> {
       var previous = MDC.getCopyOfContextMap();
       Boolean previousCalibration = CALIBRATION_AUTHORING.get();

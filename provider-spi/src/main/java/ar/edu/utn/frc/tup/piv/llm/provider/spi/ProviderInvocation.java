@@ -11,11 +11,12 @@ import java.util.function.Supplier;
 // hard timeout; remaining aggregate deadline (or null); whether the adapter
 // may retry transient failures; typed decision question (or null); the
 // conversation with native roles (or null to send the prompt as one user
-// message); and the tools the model may ask for (empty for none).
+// message); the tools the model may ask for (empty for none); and the stable
+// session id of the conversation it belongs to (or null for none).
 public record ProviderInvocation(
     String modelId, String prompt, InferenceSettings settings, Duration timeout,
     Supplier<Duration> remainingTime, boolean providerRetriesAllowed, DecisionRequest decision,
-    List<ChatMessage> messages, List<ToolDefinition> tools) {
+    List<ChatMessage> messages, List<ToolDefinition> tools, String sessionId) {
 
   /** Separator between system messages. */
   private static final String SEPARATOR = "\n\n";
@@ -32,7 +33,7 @@ public record ProviderInvocation(
       Duration timeoutParam, Supplier<Duration> remainingTimeParam, boolean providerRetriesAllowedParam,
       DecisionRequest decisionParam) {
     this(modelIdParam, promptParam, settingsParam, timeoutParam, remainingTimeParam, providerRetriesAllowedParam,
-        decisionParam, null, List.of());
+        decisionParam, null, List.of(), null);
   }
 
   /** Construye una invocación sin plazo agregado.
@@ -69,7 +70,7 @@ public record ProviderInvocation(
    * @return nuevo {@code ProviderInvocation} con {@code decision = decisionParam} */
   public ProviderInvocation withDecision(DecisionRequest decisionParam) {
     return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
-        providerRetriesAllowed, decisionParam, messages, tools);
+        providerRetriesAllowed, decisionParam, messages, tools, sessionId);
   }
 
   /** Crea una copia con la conversación por roles y las tools indicadas.
@@ -78,7 +79,15 @@ public record ProviderInvocation(
    * @return nuevo {@code ProviderInvocation} que se envía por roles nativos */
   public ProviderInvocation withConversation(List<ChatMessage> conversation, List<ToolDefinition> toolList) {
     return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
-        providerRetriesAllowed, decision, conversation, toolList);
+        providerRetriesAllowed, decision, conversation, toolList, sessionId);
+  }
+
+  /** Crea una copia con el id de sesión indicado.
+   * @param sessionIdParam id estable de la conversación; null = sin sesión
+   * @return nuevo {@code ProviderInvocation} con ese id de sesión */
+  public ProviderInvocation withSessionId(String sessionIdParam) {
+    return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
+        providerRetriesAllowed, decision, messages, tools, sessionIdParam);
   }
 
   /** @return the system instructions of the conversation, joined; empty when there

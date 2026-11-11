@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagChatDocumentQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -562,7 +563,8 @@ public class RagChatService {
         systemPromptTemplate.replace("{totalFuentes}", String.valueOf(authorizedDocIds.size()));
     String userPrompt = userPrompts.build(contextChunks, historicoReciente, request.pregunta());
 
-    var modelResult = invokeTutor(systemPrompt, userPrompt, actor, answering.request().courseCohortId());
+    var modelResult = ProviderSessionScope.with(conversation.id(),
+        () -> invokeTutor(systemPrompt, userPrompt, actor, answering.request().courseCohortId()));
     String respuestaTexto;
     String estado;
     boolean degraded = false;
