@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import ar.edu.utn.frc.tup.p4.authz.AuthzProperties;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -109,6 +111,27 @@ class MarketPoolHttpTest {
       mvc.perform(provision(UUID.randomUUID(), valid())).andExpect(status().isNotFound());
     }
     verifyNoInteractions(service);
+  }
+
+  @Test
+  void unexpectedProvisionFailureReturnsSafeProblemDetail() throws Exception {
+    var guard = new CreditEconomyAuthorization(id -> new PermissionSnapshot(id, organization, 1, grants.get()),
+        properties, organizations, id -> id.equals(course) ? Optional.of(organization) : Optional.empty(), memberships);
+    var resolver = new UnexpectedErrorResolver(Jackson2ObjectMapperBuilder.json().build());
+    mvc = MockMvcBuilders.standaloneSetup(new MarketPoolController(guard, service))
+        .setHandlerExceptionResolvers(resolver).build();
+    doThrow(new RuntimeException("internal provision secret"))
+        .when(service).provision(any(), any(), anyLong(), anyLong());
+    try (var ignored = organizations.bindOrganization(organization)) {
+      var result = mvc.perform(provision(course, valid()))
+          .andExpect(status().isInternalServerError())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+          .andExpect(jsonPath("$.status").value(500))
+          .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"))
+          .andReturn();
+      assertThat(result.getResponse().getContentAsString())
+          .doesNotContain("internal provision secret", "RuntimeException", "stackTrace", "stacktrace");
+    }
   }
 
   @Test
