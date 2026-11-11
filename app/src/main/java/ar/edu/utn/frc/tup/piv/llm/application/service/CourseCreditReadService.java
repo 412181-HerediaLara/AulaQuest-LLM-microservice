@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.PlatformCreditQuery;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -52,7 +53,11 @@ public final class CourseCreditReadService {
    * @return agregado de todas las cohortes, auditado antes de exponerlo */
   public CourseCreditReadModel platformSummary(PlatformCreditQuery query, CallerIdentity actor) {
     var result = queries.platformSummary(query);
-    record("PLATFORM_AI_CREDITS_VIEWED", "platform-ai-budget", PLATFORM_RESOURCE, actor, "{}");
+    var details = JsonNodeFactory.instance.objectNode()
+        .put("from", query.period().from().toString())
+        .put("to", query.period().to().toString())
+        .put("granularity", query.granularity().wire());
+    record("PLATFORM_AI_CREDITS_VIEWED", "platform-ai-budget", PLATFORM_RESOURCE, actor, details.toString());
     return result;
   }
 

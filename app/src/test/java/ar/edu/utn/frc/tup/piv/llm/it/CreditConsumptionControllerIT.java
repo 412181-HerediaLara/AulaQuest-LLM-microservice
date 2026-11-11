@@ -345,7 +345,9 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
         - before.path("physical").path("totals").path("usage").path("recorded_attempts").asLong()).isEqualTo(2);
     assertThat(delta(before, after, "physical", "totals", "costs", "known_cost_usd")).isEqualByComparingTo("0.03");
     assertThat(after.path("physical").path("domains").toString()).contains("moderation", "tutor");
-    verify(audit, times(2)).record(eq("PLATFORM_AI_CREDITS_VIEWED"), eq("platform-ai-budget"), any(), any(), eq("{}"));
+    verify(audit, times(2)).record(eq("PLATFORM_AI_CREDITS_VIEWED"), eq("platform-ai-budget"), any(), any(), eq(com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+        .put("from", java.time.LocalDate.now(java.time.ZoneOffset.UTC).withDayOfMonth(1).toString())
+        .put("to", java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString()).put("granularity", "day").toString()));
   }
 
   @Test
