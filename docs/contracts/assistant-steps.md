@@ -22,6 +22,12 @@ Cabeceras: `Idempotency-Key` (UUID del paso, obligatoria), `Accept-Language` (es
 ```
 
 - `assistance`: `SOCRATIC_TUTOR` | `ASSISTED` | `AGENT`. Otro valor: 422.
+- Modelo: `ASSISTED` y `AGENT` corren por la función `CODE_AGENT` (cadena, breaker, presupuesto diario y cupos
+  propios; asignable global y por curso); `SOCRATIC_TUTOR` por `TUTOR`. Sin modelo `CODE_AGENT` asignado, o con la
+  fila deshabilitada, el paso responde 503 `SERVICE_UNAVAILABLE` como cuando falla la cadena del Tutor (nunca usa
+  los modelos del Tutor). El contrato HTTP (ruta, request, response, SSE, errores, scopes) no cambia.
+  **Aviso de despliegue:** hasta que un ADMIN asigne el modelo de `code_agent`, el agente de código queda
+  deshabilitado.
 - Roles: `system`, `user`, `assistant` (con `tool_calls: [{id, name, arguments}]`), `tool` (con `tool_call_id`,
   `error`). El prompt de política lo pone llm (`AssistancePromptCatalog`); los `system` del cliente se anexan como
   notas que no pueden relajarlo.
