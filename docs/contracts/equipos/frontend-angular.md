@@ -139,7 +139,7 @@ que el formulario no asume OpenAI:
 
 | Protocolo | `configuration` | `secrets` | Notas |
 |---|---|---|---|
-| `openai-compatible` (Groq, OpenAI, OpenRouter, DeepSeek, Mistral, Otro) | `{"baseUrl": "https://api.groq.com/openai/v1"}` | `{"apiKey": "gsk_…"}` | Los presets son una constante del front. La URL tiene que ser HTTPS. Acepta además `sessionHeader` opcional en `configuration` (nombre del header de sesión; si está, cada pedido de chat lo lleva con un UUID nuevo por pedido). Ejemplo OpenCode Go: `baseUrl` `https://opencode.ai/inference/go/openai/v1`, `sessionHeader` `x-opencode-session`. El descriptor de `GET /api/llm/admin/providers` lo expone en `credential_fields` como campo público no requerido. |
+| `openai-compatible` (Groq, OpenAI, OpenRouter, DeepSeek, Mistral, Otro) | `{"baseUrl": "https://api.groq.com/openai/v1"}` | `{"apiKey": "gsk_…"}` | Los presets son una constante del front. La URL tiene que ser HTTPS. Acepta además `sessionHeader` opcional en `configuration` (nombre del header de sesión; si está, cada pedido de chat lo lleva; si nace de una conversación del tutor —tutor del desafío o chat RAG— con un id estable por conversación, y en cualquier otro pedido con un UUID nuevo por pedido). Ejemplo OpenCode Go: `baseUrl` `https://opencode.ai/inference/go/openai/v1`, `sessionHeader` `x-opencode-session`. El descriptor de `GET /api/llm/admin/providers` lo expone en `credential_fields` como campo público no requerido. |
 | `anthropic` | `{}` | `{"apiKey": "sk-ant-…"}` | URL fija |
 | `gemini` | `{}` | `{"apiKey": "AIza…"}` | URL fija; tiene modelos de embeddings |
 | `onnx-local` | — | — | Viene instalado y no necesita clave (`mask`: "No necesita clave") |
