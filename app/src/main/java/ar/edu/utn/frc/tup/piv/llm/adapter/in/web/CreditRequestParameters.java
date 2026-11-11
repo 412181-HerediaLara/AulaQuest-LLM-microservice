@@ -23,6 +23,8 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.ServiceOrganizationAssertion;
 record CreditRequestParameters(Map<String, String> values) {
   /** Inicio del período. */
   private static final String FROM = "from";
+  /** Fin del período. */
+  private static final String TO = "to";
   /** Vista del historial. */
   private static final String VIEW = "view";
   /** Posición exclusiva. */
@@ -34,7 +36,9 @@ record CreditRequestParameters(Map<String, String> values) {
   /** Tamaño de página predeterminado. */
   private static final int DEFAULT_LIMIT = 20;
   /** Campos de una consulta propia. */
-  private static final Set<String> SELF = Set.of("course_cohort_id", FROM, "to");
+  private static final Set<String> SELF = Set.of("course_cohort_id", FROM, TO);
+  /** Parámetros admitidos para plataforma. */
+  private static final Set<String> PLATFORM_ALLOWED = Set.of(FROM, TO, GRANULARITY);
   /** Opciones de historia. */
   private static final Set<String> HISTORY = Set.of(VIEW, CURSOR, LIMIT);
   /** Filtros físicos. */
@@ -98,10 +102,10 @@ record CreditRequestParameters(Map<String, String> values) {
   }
 
   ConsumptionFilter period(Clock clock, boolean optional) {
-    if (optional && !values.containsKey(FROM) && !values.containsKey("to")) {
+    if (optional && !values.containsKey(FROM) && !values.containsKey(TO)) {
       return null;
     }
-    var filter = ConsumptionFilter.parse(values.get(FROM), values.get("to"), "true", clock);
+    var filter = ConsumptionFilter.parse(values.get(FROM), values.get(TO), "true", clock);
     if (ChronoUnit.DAYS.between(filter.from(), filter.to()) >= CourseConsumptionQuery.MAX_DAYS) {
       throw invalid(FROM);
     }
@@ -128,7 +132,7 @@ record CreditRequestParameters(Map<String, String> values) {
     values.forEach((key, value) -> {
       if (CALL_FILTERS.contains(key)) {
         filters.put(key, value);
-      } else if (!Set.of(FROM, "to", CURSOR, LIMIT).contains(key)) {
+      } else if (!Set.of(FROM, TO, CURSOR, LIMIT).contains(key)) {
         throw invalid(key);
       }
     });
@@ -144,7 +148,7 @@ record CreditRequestParameters(Map<String, String> values) {
   }
 
   CourseCreditQuery course(UUID cohort, UUID student, boolean history, Clock clock) {
-    Set<String> allowed = Set.of(FROM, "to", GRANULARITY, CURSOR, LIMIT);
+    Set<String> allowed = Set.of(FROM, TO, GRANULARITY, CURSOR, LIMIT);
     values.keySet().forEach(key -> {
       if (!allowed.contains(key) && !(history && (VIEW.equals(key) || "student_id".equals(key)))) {
         throw invalid(key);
@@ -162,7 +166,7 @@ record CreditRequestParameters(Map<String, String> values) {
 
   PlatformCreditQuery platform(Clock clock) {
     values.keySet().forEach(key -> {
-      if (!Set.of(FROM, "to", GRANULARITY).contains(key)) {
+      if (!PLATFORM_ALLOWED.contains(key)) {
         throw invalid(key);
       }
     });

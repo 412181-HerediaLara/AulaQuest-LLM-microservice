@@ -60,7 +60,7 @@ public final class CourseCreditResponseMapper {
    * @param query contexto autorizado
    * @return DTO docente sin origen administrativo */
   public CourseCreditResponses.Student student(CourseCreditReadModel.Student result, CourseCreditQuery query) {
-    return new CourseCreditResponses.Student(metadata(query, result.finance().asOf()), result.finance().account().student(),
+    return new CourseCreditResponses.Student(metadata(query.course(), result.finance().asOf()), result.finance().account().student(),
         amounts.monetaryFinance(result.finance()), physical(result.physical(), query.period()));
   }
 
@@ -68,7 +68,7 @@ public final class CourseCreditResponseMapper {
    * @param query cohorte autorizada
    * @return alumnos incluso sin asignación cuando tienen consumo */
   public CourseCreditResponses.Students students(CourseCreditReadModel.Students result, CourseCreditQuery query) {
-    return new CourseCreditResponses.Students(metadata(query, result.asOf()),
+    return new CourseCreditResponses.Students(metadata(query.course(), result.asOf()),
         result.items().stream().map(row -> student(row, query)).toList(), result.unconfirmedCandidates(),
         result.nextCursor(), COVERAGE);
   }
@@ -84,7 +84,7 @@ public final class CourseCreditResponseMapper {
           CreditResponseMapper.monetaryPosting(movement),
           new CreditResponses.MovementEvidence(movement.quality(), movement.late(), movement.origin().attempt()));
     }).toList();
-    return new CourseCreditResponses.History(metadata(query, result.asOf()), query.student(),
+    return new CourseCreditResponses.History(metadata(query.course(), result.asOf()), query.student(),
         query.view().name(), rows, COVERAGE, result.nextCursor());
   }
 
@@ -99,10 +99,6 @@ public final class CourseCreditResponseMapper {
       ConsumptionFilter period) {
     return new CourseCreditResponses.PhysicalStats(CreditResponseMapper.physicalUsage(result.usage(), period),
         CourseCreditResponses.costs(result));
-  }
-
-  private static CreditResponses.SummaryMetadata metadata(CourseCreditQuery query, java.time.Instant at) {
-    return metadata(query.course(), at);
   }
 
   private static CreditResponses.SummaryMetadata metadata(UUID course, java.time.Instant at) {
