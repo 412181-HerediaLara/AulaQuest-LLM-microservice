@@ -17,7 +17,7 @@ Contrato: [mercado-b8-creditos-ia-contrato-candidato.md](../contracts/equipos/me
 - `POST /api/llm/v2/credits/courses/{course}/market/pools`: el docente (`llm.budget.write` +
   membresía con escritura) reserva parte de la capacidad de la cohorte como cupo de una oferta de
   Mercado y fija su paquete. Compone `configureCap` y `bindPackage`; no crea créditos. Contrato
-  `credit-economy.openapi.json` 0.3.0 y `llm-service.openapi.yaml` 4.69.0 (aditivos).
+  `credit-economy.openapi.json` 0.3.0 y `llm-service.openapi.yaml` 4.73.0 (aditivos).
 - Defaults de `llm.credits.market.*` alineados con el registro de `tpi-system-compose`
   (`market-service`, `llm.credit-purchase.manage`, `llm.credit-pool.manage`).
 

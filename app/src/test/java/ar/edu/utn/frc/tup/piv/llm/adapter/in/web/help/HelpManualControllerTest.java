@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -41,6 +42,14 @@ class HelpManualControllerTest {
   private HttpServletRequest request;
 
   private final UUID userId = UUID.randomUUID();
+
+  // El contexto de seguridad y los atributos de request viven en el hilo: sin limpiarlos, el
+  // siguiente test del mismo JVM los hereda (y con ellos una organización ajena).
+  @AfterEach
+  void clearThreadContext() {
+    RequestContextHolder.resetRequestAttributes();
+    SecurityContextHolder.clearContext();
+  }
 
   @BeforeEach
   void setUp() {

@@ -339,7 +339,7 @@ public final class GatewayPhysicalAccounting {
 
     private void write(PhysicalEvidence.Outcome outcome) {
       var evidence = new PhysicalEvidence(outcome, usage, elapsed().toMillis());
-      durable(() -> {
+      durableEvidence(() -> {
         physical.record(id, evidence);
         return null;
       });
@@ -370,6 +370,22 @@ public final class GatewayPhysicalAccounting {
     } catch (RuntimeException failure) {
       telemetry.persistence(true);
       throw persistenceFailure(failure);
+    }
+  }
+
+  // Con el hilo interrumpido el driver corta el socket y se perdía la
+  // evidencia ya despachada; también la de un éxito, que deja EXPOSED.
+  // Toda escritura de evidencia corre sin el flag y lo restaura: demora
+  // a lo sumo el timeout de la transacción del ledger (2 s). Las previas
+  // al despacho siguen fallando y nunca autorizan un despacho cancelado.
+  private <T> T durableEvidence(Supplier<T> action) {
+    boolean interrupted = Thread.interrupted();
+    try {
+      return durable(action);
+    } finally {
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 }

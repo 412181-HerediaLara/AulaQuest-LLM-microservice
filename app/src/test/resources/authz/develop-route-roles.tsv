@@ -210,6 +210,7 @@ IndividualBudgetController.balance	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSO
 IndividualBudgetController.coursePool	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.credits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.mine	llm.my-budget.read	STUDENT
+IndividualBudgetController.resolveExposure	llm.budget-admin.write	ADMIN
 IndividualBudgetController.topUp	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.topUpBulkCredits	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.topUpCredits	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -342,7 +343,6 @@ TeacherEvaluationController.detail	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROF
 TeacherEvaluationController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-TutorInteractionController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 TutorMaterialsController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 VersionedSkillsController.attach	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.catalog	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

@@ -146,6 +146,41 @@ class OpenAnswerCorrectionAiIT extends AbstractGenerationIT {
     verifyNoInteractions(judge);
   }
 
+  // 4.71.0 (re-análisis): con teacher_context evalúa el juez que la recibe; la misma clave con el
+  // mismo cuerpo repite la respuesta sin volver a pagar, y con otra aclaración es una clave
+  // reutilizada. La aclaración nunca vuelve en la respuesta.
+  @Test
+  void aTeacherContextIsUsedReplayedWithItsKeyAndPartOfTheFingerprint() throws Exception {
+    when(judge.withTeacherContext("Pedía solo la política.")).thenReturn(judge);
+    when(judge.evaluate(any(), any(), anyList(), any(), any())).thenReturn(MET);
+    String origin = approvedOrigin();
+    String withContext = withTeacherContext(body(PARAPHRASE, origin, RUBRIC), "  Pedía solo la política.  ");
+    UUID key = UUID.randomUUID();
+
+    for (int attempt = 0; attempt < 2; attempt++) {
+      mvc.perform(correction(withContext, key))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.ai_outcome").value("APPLIED"))
+          .andExpect(jsonPath("$.review_reason").value("RUBRIC_MET"))
+          .andExpect(jsonPath("$.teacher_context").doesNotExist());
+    }
+    verify(judge, times(1)).withTeacherContext("Pedía solo la política.");
+    verify(judge, times(1)).evaluate(eq(STATEMENT), eq(RUBRIC), anyList(), eq(PARAPHRASE), any());
+
+    mvc.perform(correction(withTeacherContext(body(PARAPHRASE, origin, RUBRIC), "Otra aclaración."), key))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_IDEMPOTENCY_KEY_REUSED"));
+    mvc.perform(correction(body(PARAPHRASE, origin, RUBRIC), key))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_IDEMPOTENCY_KEY_REUSED"));
+  }
+
+  private String withTeacherContext(String jsonBody, String teacherContext) throws Exception {
+    var node = (com.fasterxml.jackson.databind.node.ObjectNode) json.readTree(jsonBody);
+    node.put("teacher_context", teacherContext);
+    return json.writeValueAsString(node);
+  }
+
   // Una respuesta con instrucciones al modelo no pasa a IA.
   @Test
   void aSuspectAnswerNeverReachesTheModel() throws Exception {

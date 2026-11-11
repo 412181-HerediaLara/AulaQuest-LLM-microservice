@@ -16,4 +16,17 @@ public interface LexicalSearchPort {
    * @return los fragmentos más relevantes, con su score normalizado */
   List<DocumentChunk> searchTopK(
       UUID courseCohortId, List<UUID> documentIds, String query, int topK);
+
+  /** Como {@link #searchTopK}, pero basta un término ({@link AnyTermQuery}).
+   * @param courseCohortId cohorte propietaria (aislamiento obligatorio)
+   * @param documentIds documentos autorizados sobre los que buscar
+   * @param query texto de la consulta
+   * @param topK cantidad máxima de fragmentos a devolver
+   * @return los fragmentos más relevantes, con su score normalizado */
+  default List<DocumentChunk> searchAnyTermTopK(
+      UUID courseCohortId, List<UUID> documentIds, String query, int topK) {
+    // searchTopK exige todos los términos y la usa el tutor. Delegar por defecto
+    // deja al puerto como interfaz funcional para los respaldos sin índice.
+    return searchTopK(courseCohortId, documentIds, query, topK);
+  }
 }

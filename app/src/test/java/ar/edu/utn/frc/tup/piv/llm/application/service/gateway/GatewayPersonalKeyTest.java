@@ -119,8 +119,8 @@ class GatewayPersonalKeyTest {
     executor.run(new GatewayExecutor.Spec<>(new GatewayExecutor.Target(ModelFunction.GENERATOR, "fake", "m"),
         execution(() -> "ok"), failure()));
 
-    verify(budget).check(ModelFunction.GENERATOR);
-    verify(budget).record(any(), any());
+    verify(budget).admit(ModelFunction.GENERATOR);
+    verify(budget).record(any(), any(), org.mockito.ArgumentMatchers.anyLong());
   }
 
   private static GatewayExecutor.Spec<String> spec(AiCallAttribution attribution, String revision) {
