@@ -42,14 +42,15 @@ public record LogicalInvocationRequest(ModelFunction function, CallerIdentity ac
     }
   }
 
-  /** @param actorParam authenticated service
+  /** @param functionParam physical function serving the step (TUTOR or CODE_AGENT)
+   * @param actorParam authenticated service
    * @param attributionParam verified course and student
    * @param keyParam Idempotency-Key of the step
    * @param fingerprint canonical request fingerprint
    * @return the assistant step operation, never a reused tutor operation */
-  public static LogicalInvocationRequest assistant(CallerIdentity actorParam, AiCallAttribution attributionParam,
-      UUID keyParam, String fingerprint) {
-    return assistance(ModelFunction.TUTOR, "assistant.step", actorParam, attributionParam, keyParam, fingerprint);
+  public static LogicalInvocationRequest assistant(ModelFunction functionParam, CallerIdentity actorParam,
+      AiCallAttribution attributionParam, UUID keyParam, String fingerprint) {
+    return assistance(functionParam, "assistant.step", actorParam, attributionParam, keyParam, fingerprint);
   }
 
   /** @param actorParam servicio autenticado

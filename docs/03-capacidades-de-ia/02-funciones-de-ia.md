@@ -1856,3 +1856,13 @@ Si el PO decide adelantar el chat al MVP, el moderador pasa de "diseñado" a "ca
 | 4 | ¿Las menciones cuentan en RF-IA-22? | **Sí**, el mismo pozo | Nosotros — es P-10 |
 | 5 | ¿Uno o varios agentes que se puedan mencionar? | **Uno** en Fase 3 | PO — es P-11 |
 | 6 | ¿Se adelanta el chat al MVP? | No | PO |
+
+## Agente de código (`CODE_AGENT`)
+
+Los niveles `ASSISTED` y `AGENT` de `POST /assistant/steps` (Desafíos Prácticos) usan la función `CODE_AGENT`, con el
+mismo perfil de ejecución que el Tutor pero separado: cadena propia (principal y hasta 2 respaldos, global y por
+curso), failover, plazo de operación, breaker, cupos, política de presupuesto
+(`PUT /admin/gateway/budget-policies/CODE_AGENT`, por defecto 5000 llamadas y USD 10 por día) y contabilidad propios.
+`SOCRATIC_TUTOR` sigue usando `TUTOR`. No hereda del Tutor: sin modelo asignado, o con la fila deshabilitada, el agente
+de código queda deshabilitado. **Aviso de despliegue:** un ADMIN debe asignar el modelo de `code_agent` antes o junto
+con el despliegue; mientras tanto Prácticos recibe 503. No usa key personal.

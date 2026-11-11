@@ -5,14 +5,14 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Política pura de TUTOR; clasificar un fallo no decide su tratamiento. */
+/** Política pura del perfil TUTOR (TUTOR y CODE_AGENT); no decide el trato. */
 public final class InvocationFailurePolicy {
-  /** Perfil al que se aplica esta matriz; no reemplaza la política legacy. */
-  private final ModelFunction profile;
+  /** Decisión para funciones ajenas al perfil TUTOR: detener e ignorar. */
+  private final Decision foreign;
 
   /** Política inmutable sin dependencias de infraestructura. */
   public InvocationFailurePolicy() {
-    profile = ModelFunction.TUTOR;
+    foreign = stop(Availability.IGNORE);
   }
 
   /** Acción conceptual; el Gateway no recorre deployments. */
@@ -91,15 +91,15 @@ public final class InvocationFailurePolicy {
     }
   }
 
-  /** @param function función de IA; solo TUTOR adopta esta matriz
+  /** @param function función de IA; solo el perfil TUTOR adopta esta matriz
    * @param signal señal comprobada del Gateway o provider
    * @param failure metadata normalizada, UNKNOWN para señales del Gateway
    * @return decisión segura; no modifica perfiles legacy */
   public Decision decide(ModelFunction function, Signal signal, ProviderFailure failure) {
     Objects.requireNonNull(signal, "signal");
     Objects.requireNonNull(failure, "failure");
-    if (function != profile) {
-      return stop(Availability.IGNORE);
+    if (function == null || !function.tutorProfile()) {
+      return foreign;
     }
     return switch (signal) {
       case PROVIDER -> provider(failure);

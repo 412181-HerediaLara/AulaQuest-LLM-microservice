@@ -288,6 +288,15 @@ class GatewayTutorPolicyTest {
   }
 
   @Test
+  void theCodeAgentRunsTheTutorProfileWithItsOwnBudget() {
+    assertThat(executor().runTutor(spec(ModelFunction.CODE_AGENT, () -> "ok", ignored -> { }), observations::add))
+        .isEqualTo("ok");
+
+    assertThat(budget.snapshot(ModelFunction.CODE_AGENT).calls()).isEqualTo(1);
+    assertThat(budget.snapshot(ModelFunction.TUTOR).calls()).isZero();
+  }
+
+  @Test
   void rejectsWrongProfileAndMissingObserverBeforeAcquiringPermission() {
     var executor = executor();
     assertThatThrownBy(() -> executor.runTutor(spec(ModelFunction.EVALUATOR, () -> "ok", ignored -> { }), observations::add))
@@ -303,6 +312,7 @@ class GatewayTutorPolicyTest {
     // PRACTICAL_GRADER, AGENT y MODERATOR tienen su propio breaker: misma política, otra clave.
     when(breakers.of("fake|practical_grader")).thenReturn(breaker);
     when(breakers.of("fake|agent")).thenReturn(breaker);
+    when(breakers.of("fake|code_agent")).thenReturn(breaker);
     when(breakers.of("fake|moderator")).thenReturn(breaker);
     when(breaker.tryAcquirePermission()).thenReturn(true);
     return new GatewayExecutor(FAST, budget, usage, breakers);

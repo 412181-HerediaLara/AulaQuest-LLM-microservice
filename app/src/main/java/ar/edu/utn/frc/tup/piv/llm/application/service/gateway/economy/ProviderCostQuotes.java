@@ -104,7 +104,7 @@ public final class ProviderCostQuotes {
     }
     BigDecimal total = BigDecimal.ZERO;
     for (ModelFunction function : stages) {
-      if (function != ModelFunction.TUTOR) {
+      if (!function.tutorProfile()) {
         total = total.add(stageMaximum(course, function));
         requireAffordable(total, spendable);
         continue;
