@@ -1,0 +1,134 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.help;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class HelpFeatureRouteServiceTest {
+
+  private static final UUID USER = UUID.randomUUID();
+  private static final HelpAudience AUD = HelpAudience.ADMIN;
+
+  private HelpFeatureRoutePort routes;
+  private HelpManualRepositoryPort manuals;
+  private HelpManualChunkRepositoryPort chunks;
+  private HelpFeatureRouteService service;
+
+  @BeforeEach
+  void setUp() {
+    routes = mock(HelpFeatureRoutePort.class);
+    manuals = mock(HelpManualRepositoryPort.class);
+    chunks = mock(HelpManualChunkRepositoryPort.class);
+    service = new HelpFeatureRouteService(routes, manuals, chunks);
+    when(manuals.findActiveSummary(AUD, null)).thenReturn(Optional.of(new HelpManual(
+        UUID.randomUUID(), HelpScope.PLATFORM, null, AUD, 3, HelpManualStatus.ACTIVE, "m.pdf", 1, 1, 1,
+        new byte[0], null, USER, Instant.now(), Instant.now())));
+    when(chunks.listFeatures(AUD, null, null)).thenReturn(List.of(
+        new HelpFeatureRef(12, "Monitoreo", "12.3", "Revisar las alertas"),
+        new HelpFeatureRef(12, "Monitoreo", "12.4", "Enviar una alerta")));
+  }
+
+  @Test
+  void listShowsGuidesWithAndWithoutRouteAndOrphans() {
+    when(routes.findAll(AUD)).thenReturn(List.of(
+        new HelpFeatureRoutePort.Stored("revisar las alertas", "Revisar las alertas", "12.3", "/admin/alerts"),
+        new HelpFeatureRoutePort.Stored("guia vieja", "Guía vieja", "9.9", "/admin/viejo")));
+
+    var listing = service.list(AUD);
+
+    assertThat(listing.manualVersion()).isEqualTo(3);
+    assertThat(listing.items()).extracting(HelpFeatureRouteService.Item::route).containsExactly("/admin/alerts", null);
+    assertThat(listing.orphans()).containsExactly(new HelpFeatureRouteService.Orphan("Guía vieja", "/admin/viejo"));
+  }
+
+  @Test
+  void withoutAnActiveManualEveryOperationIsNotFound() {
+    when(manuals.findActiveSummary(AUD, null)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.list(AUD)).isInstanceOf(HelpManualNotFoundException.class);
+    assertThatThrownBy(() -> service.save(AUD, List.of(), USER)).isInstanceOf(HelpManualNotFoundException.class);
+    assertThatThrownBy(() -> service.delete(AUD, "12.3")).isInstanceOf(HelpManualNotFoundException.class);
+  }
+
+  @Test
+  void saveUpsertsByTitleAndEmptyRouteDeletes() {
+    var listing = service.save(AUD, List.of(
+        new HelpFeatureRouteService.Entry("12.3", "/admin/alerts"),
+        new HelpFeatureRouteService.Entry("12.4", null)), USER);
+
+    verify(routes).upsertAll(AUD, List.of(new HelpFeatureRoutePort.Stored(
+        "revisar las alertas", "Revisar las alertas", "12.3", "/admin/alerts")), USER);
+    verify(routes).delete(AUD, "enviar una alerta");
+    assertThat(listing.items()).hasSize(2);
+  }
+
+  @Test
+  void aBlankRouteAlsoDeletes() {
+    service.save(AUD, List.of(new HelpFeatureRouteService.Entry("12.3", "  ")), USER);
+
+    verify(routes).delete(AUD, "revisar las alertas");
+  }
+
+  @Test
+  void unknownNumbersAreRejectedAndNothingIsSaved() {
+    assertThatThrownBy(() -> service.save(AUD, List.of(
+        new HelpFeatureRouteService.Entry("12.3", "/admin/alerts"),
+        new HelpFeatureRouteService.Entry("99.9", "/x")), USER))
+        .isInstanceOf(HelpInvalidRouteException.class).hasMessageContaining("99.9");
+    verify(routes, never()).upsertAll(any(), any(), any());
+  }
+
+  @Test
+  void anInvalidRouteIsRejectedAndNothingIsSaved() {
+    assertThatThrownBy(() -> service.save(AUD, List.of(
+        new HelpFeatureRouteService.Entry("12.3", "http://evil")), USER))
+        .isInstanceOf(HelpInvalidRouteException.class);
+    verify(routes, never()).upsertAll(any(), any(), any());
+  }
+
+  @Test
+  void repeatedNumbersAndRepeatedTitlesAreRejected() {
+    assertThatThrownBy(() -> service.save(AUD, List.of(
+        new HelpFeatureRouteService.Entry("12.3", "/a"),
+        new HelpFeatureRouteService.Entry("12.3", "/b")), USER))
+        .isInstanceOf(HelpInvalidRouteException.class).hasMessageContaining("repetida");
+
+    when(chunks.listFeatures(AUD, null, null)).thenReturn(List.of(
+        new HelpFeatureRef(12, "M", "12.3", "Mismo título"), new HelpFeatureRef(12, "M", "12.4", "mismo titulo")));
+    assertThatThrownBy(() -> service.save(AUD, List.of(
+        new HelpFeatureRouteService.Entry("12.3", "/a"),
+        new HelpFeatureRouteService.Entry("12.4", "/b")), USER))
+        .isInstanceOf(HelpInvalidRouteException.class).hasMessageContaining("Título repetido");
+    verify(routes, never()).upsertAll(any(), any(), any());
+  }
+
+  @Test
+  void deleteResolvesTheTitleOfTheNumber() {
+    service.delete(AUD, "12.4");
+
+    verify(routes).delete(AUD, "enviar una alerta");
+    assertThatThrownBy(() -> service.delete(AUD, "99.9")).isInstanceOf(HelpFeatureNotFoundException.class);
+  }
+}

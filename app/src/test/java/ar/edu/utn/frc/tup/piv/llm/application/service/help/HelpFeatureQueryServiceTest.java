@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
@@ -33,13 +34,15 @@ class HelpFeatureQueryServiceTest {
 
   private HelpManualRepositoryPort manuals;
   private HelpManualChunkRepositoryPort chunks;
+  private HelpFeatureRoutePort routes;
   private HelpFeatureQueryService service;
 
   @BeforeEach
   void setUp() {
     manuals = mock(HelpManualRepositoryPort.class);
     chunks = mock(HelpManualChunkRepositoryPort.class);
-    service = new HelpFeatureQueryService(manuals, chunks);
+    routes = mock(HelpFeatureRoutePort.class);
+    service = new HelpFeatureQueryService(manuals, chunks, routes);
   }
 
   private void activeManual() {
@@ -171,5 +174,18 @@ class HelpFeatureQueryServiceTest {
 
     assertThatThrownBy(() -> service.detail(HelpAudience.ADMIN, ORG, "12.3"))
         .isInstanceOf(HelpFeatureNotFoundException.class);
+  }
+
+  @Test
+  void detailCarriesTheRouteStoredForTheTitleAndNullWithout() {
+    activeManual();
+    when(chunks.findFeatureBlocks(HelpAudience.ADMIN, ORG, "12.3")).thenReturn(List.of(
+        chunk(0, "12.3", HelpBlockType.LOGICA, "Propósito y Concepto: Lista alertas.")));
+    when(chunks.listFeatures(HelpAudience.ADMIN, ORG, null)).thenReturn(List.of());
+    assertThat(service.detail(HelpAudience.ADMIN, ORG, "12.3").route()).isNull();
+
+    // La clave es el título: la ruta sigue a la guía aunque cambie su número.
+    when(routes.findByTitleKey(HelpAudience.ADMIN, "titulo 12 3")).thenReturn(Optional.of("/admin/alerts"));
+    assertThat(service.detail(HelpAudience.ADMIN, ORG, "12.3").route()).isEqualTo("/admin/alerts");
   }
 }

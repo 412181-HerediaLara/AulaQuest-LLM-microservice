@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceTitle;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
@@ -121,6 +123,7 @@ public class HelpManualIngestionService {
       HelpManualTarget target,
       UUID uploadedBy) {
     validateSize(pdfBytes);
+    requireMatchingAudience(pdfBytes, target.audience());
     if (manualRepository.existsIndexing(target.audience(), target.organizationId())) {
       throw new HelpManualConflictException(BUSY_MESSAGE);
     }
@@ -190,6 +193,18 @@ public class HelpManualIngestionService {
         manual.status(), manual.fileName(), manual.fileSizeBytes(), manual.pageCount(),
         manual.chunkCount(), new byte[0], manual.failureReason(), manual.uploadedBy(),
         manual.createdAt(), manual.activatedAt());
+  }
+
+  // El título de portada no puede contradecir la audiencia elegida.
+  // Sin título reconocible también se rechaza.
+  private void requireMatchingAudience(byte[] pdfBytes, HelpAudience chosen) {
+    HelpAudience declared = HelpAudienceTitle.declaredIn(reader.coverText(pdfBytes)).orElseThrow(
+        () -> new HelpPdfValidationException(
+            "La portada debe decir «MANUAL DE AYUDA PARA ESTUDIANTES / DOCENTES / GESTORES / ADMINISTRADORES»"));
+    if (declared != chosen) {
+      throw new HelpPdfValidationException(
+          "El manual está dirigido a " + declared + " pero se eligió la audiencia " + chosen);
+    }
   }
 
   private void validateSize(byte[] pdfBytes) {

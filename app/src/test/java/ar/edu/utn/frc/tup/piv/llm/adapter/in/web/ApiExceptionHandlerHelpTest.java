@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
@@ -49,6 +50,14 @@ class ApiExceptionHandlerHelpTest {
     ProblemDetail problem = handler.helpPdfExtraction(new HelpPdfExtractionException("sin estructura"), request);
 
     assertThat(problem.getStatus()).isEqualTo(422);
+  }
+
+  @Test
+  void invalidRouteIs422WithItsOwnCode() {
+    ProblemDetail problem = handler.helpInvalidRoute(new HelpInvalidRouteException("ruta inválida"), request);
+
+    assertThat(problem.getStatus()).isEqualTo(422);
+    assertThat(problem.getProperties()).containsEntry("code", "LLM_HELP_ROUTE_INVALID");
   }
 
   @Test

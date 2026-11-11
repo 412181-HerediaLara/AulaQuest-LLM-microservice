@@ -2773,6 +2773,80 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/routes:
+    get:
+      tags: [Help]
+      summary: Guías del manual activo con su ruta de pantalla
+      description: |
+        Una fila por guía del manual activo (alcance plataforma) de la audiencia, con su ruta o `null`, y las
+        rutas guardadas cuyo título ya no está en el manual (`orphans`). Permiso `llm.help-manual.read`.
+        Audiencia desconocida `400`; sin manual activo `404`.
+      operationId: listHelpFeatureRoutes
+      security: [{gatewayUser: []}]
+      parameters:
+        - { name: audience, in: query, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
+      responses:
+        '200':
+          description: Rutas de la audiencia
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpFeatureRouteResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/routes/{audience}:
+    put:
+      tags: [Help]
+      summary: Guarda un lote de rutas de pantalla
+      description: |
+        Upsert por lote, todo o nada: las guías que no vienen en el cuerpo no se tocan y una entrada sin `route`
+        (o `null`) borra la de esa guía. Cada `feature_number` se resuelve contra el manual activo y la ruta se
+        guarda por el título normalizado de la guía. `route` debe empezar con `/`, usar solo `[A-Za-z0-9._~/-]`,
+        sin `//` ni `..`, máx. 200. Números inexistentes, repetidos o una ruta inválida responden `422` y no se
+        guarda nada. Permiso `llm.help-manual.write`.
+      operationId: saveHelpFeatureRoutes
+      security: [{gatewayUser: []}]
+      parameters:
+        - { name: audience, in: path, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelpFeatureRouteRequest'
+      responses:
+        '200':
+          description: Rutas resultantes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpFeatureRouteResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/help/routes/{audience}/{featureNumber}:
+    delete:
+      tags: [Help]
+      summary: Borra la ruta de pantalla de una guía
+      description: Resuelve `featureNumber` contra el manual activo. Guía o manual inexistente `404`. Permiso `llm.help-manual.write`.
+      operationId: deleteHelpFeatureRoute
+      security: [{gatewayUser: []}]
+      parameters:
+        - { name: audience, in: path, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
+        - name: featureNumber
+          in: path
+          required: true
+          schema: { type: string, pattern: '^\d{1,3}\.\d{1,3}$', example: '12.3' }
+      responses:
+        '204': { description: Ruta borrada }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
   /v1/courses/{courseCohortId}/generation-material/documents:
     get:
       tags: [Generation]
@@ -6601,12 +6675,52 @@ components:
         children:
           type: array
           items: { $ref: '#/components/schemas/HelpFeatureItem' }
+    HelpFeatureRouteRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [feature_number]
+            properties:
+              feature_number: { type: string, example: '12.3' }
+              route: { type: string, nullable: true, maxLength: 200, example: /admin/alerts }
+    HelpFeatureRouteResponse:
+      type: object
+      required: [audience, manual_version, items, orphans]
+      properties:
+        audience: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] }
+        manual_version: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [feature_number, feature_title, route]
+            properties:
+              feature_number: { type: string }
+              feature_title: { type: string }
+              route: { type: string, nullable: true }
+        orphans:
+          type: array
+          items:
+            type: object
+            required: [feature_title, route]
+            properties:
+              feature_title: { type: string }
+              route: { type: string }
     HelpFeatureDetailResponse:
       type: object
-      required: [number, title, purpose, group, manual, location, blocks, references]
+      required: [number, title, route, purpose, group, manual, location, blocks, references]
       properties:
         number: { type: string, example: '12.3' }
         title: { type: string }
+        route:
+          type: string
+          nullable: true
+          description: Ruta de la pantalla en la app (ej. `/admin/alerts`); `null` si la guía no tiene ruta cargada. El front la valida contra su router.
+          example: /admin/alerts
         purpose: { type: string }
         group:
           type: object
@@ -7558,6 +7672,7 @@ components:
         - LLM_CREDENTIAL_IN_USE
         - LLM_MODEL_LIMIT_REACHED
         - LLM_RAG_INVALID_SOURCE_FILE
+        - LLM_HELP_ROUTE_INVALID
         - LLM_RAG_DOCUMENT_NOT_FOUND
         - LLM_RAG_QUALITY_REPORT_NOT_FOUND
         - LLM_RAG_DOCUMENT_CANNOT_BE_ACTIVATED

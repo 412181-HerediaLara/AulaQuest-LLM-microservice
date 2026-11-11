@@ -24,14 +24,13 @@ class HelpAnswerComposerTest {
       block(HelpBlockType.LOGICA, "Propósito y Concepto: Fija el rango.\nCondiciones Previas: Administrador."));
 
   @Test
-  void completeAnswerShowsPurposeLocationAndSteps() {
+  void withoutAKeywordTheAnswerIsTheRouteInOneLineAndTheStepsOnly() {
     String reply = HelpAnswerComposer.featureAnswer(blocks, null, "");
 
     assertThat(reply).isEqualTo("Claro, te cuento sobre «Configurar umbrales».\n\n"
-        + "Cómo funciona:\nFija el rango.\n\n"
-        + "Dónde encontrarlo:\nMenú lateral.\n\n"
+        + "Dónde encontrarlo:\nMenú lateral\n\n"
         + "Paso a paso:\n1. Tocá «Nuevo umbral».\n\n"
-        + "Si querés, preguntame por los errores comunes, qué esperar al terminar o cómo deshacerlo.");
+        + "Si querés, preguntame qué es, los errores comunes, qué esperar al terminar o cómo deshacerlo.");
   }
 
   @Test
@@ -60,10 +59,20 @@ class HelpAnswerComposerTest {
   @Test
   void withoutAPurposeLineTheFirstLineOfTheLogicBlockIsShown() {
     String reply = HelpAnswerComposer.featureAnswer(List.of(
-        block(HelpBlockType.LOGICA, "Reglas generales del umbral.\nCondiciones Previas: Administrador.")), null, "");
+        block(HelpBlockType.LOGICA, "Reglas generales del umbral.\nCondiciones Previas: Administrador.")),
+        HelpBlockType.LOGICA, "");
 
     assertThat(reply).contains("Cómo funciona:\nReglas generales del umbral.")
         .doesNotContain("Condiciones Previas");
+  }
+
+  @Test
+  void aMultiSegmentRouteIsOneLine() {
+    String reply = HelpAnswerComposer.featureAnswer(List.of(
+        block(HelpBlockType.UBICACION, "Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Alertas»"),
+        block(HelpBlockType.PROCEDIMIENTO, "1. Abrí.")), null, "");
+
+    assertThat(reply).contains("Dónde encontrarlo:\nMenú lateral › «Monitoreo» › pestaña «Alertas»\n\nPaso a paso:");
   }
 
   @Test

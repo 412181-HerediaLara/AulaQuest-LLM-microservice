@@ -37,6 +37,14 @@ public class HelpManualReader {
 
   /**
    * @param pdfBytes bytes del PDF
+   * @return texto de la portada
+   */
+  public String coverText(byte... pdfBytes) {
+    return pdfExtractor.coverText(pdfBytes);
+  }
+
+  /**
+   * @param pdfBytes bytes del PDF
    * @return páginas con su texto
    */
   public List<HelpExtractedPage> pages(byte... pdfBytes) {

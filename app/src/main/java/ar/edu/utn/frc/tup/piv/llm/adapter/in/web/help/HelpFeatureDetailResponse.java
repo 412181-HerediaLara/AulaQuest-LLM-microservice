@@ -11,6 +11,7 @@ import java.util.List;
 public record HelpFeatureDetailResponse(
     String number,
     String title,
+    @JsonInclude(JsonInclude.Include.ALWAYS) String route,
     String purpose,
     Group group,
     ManualInfo manual,
@@ -63,7 +64,7 @@ public record HelpFeatureDetailResponse(
    */
   public static HelpFeatureDetailResponse fromDomain(HelpFeatureDetail detail) {
     return new HelpFeatureDetailResponse(
-        detail.number(), detail.title(), detail.purpose(),
+        detail.number(), detail.title(), detail.route(), detail.purpose(),
         new Group(detail.group().number(), detail.group().title()),
         new ManualInfo(detail.manual().audience().name(), detail.manual().version(), detail.manual().activatedAt()),
         detail.location(),

@@ -66,6 +66,7 @@ class HelpManualIngestionServiceTest {
     PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     when(manualRepository.nextVersion(any(), any())).thenReturn(1);
+    when(pdfExtractor.coverText(PDF)).thenReturn("MANUAL DE AYUDA PARA ESTUDIANTES");
     when(pdfExtractor.extractPages(PDF)).thenReturn(pages);
     when(manualParser.parse(pages)).thenReturn(List.of(feature("1. Entrá a «Resumen».")));
     when(embeddingService.embedBatch(anyList(), any(Duration.class))).thenAnswer(call ->
@@ -106,6 +107,26 @@ class HelpManualIngestionServiceTest {
     verify(chunkRepository).saveAll(anyList());
     verify(manualRepository).activateIfIndexing(eq(accepted.id()), any(Instant.class));
     verify(manualRepository).updateCounts(accepted.id(), 1, 1);
+  }
+
+  @Test
+  void aCoverForAnotherAudienceIsRejectedBeforeRegisteringAnything() {
+    when(pdfExtractor.coverText(PDF)).thenReturn("MANUAL DE AYUDA PARA ESTUDIANTES");
+    HelpManualTarget gestor = new HelpManualTarget(HelpAudience.GESTOR, HelpScope.PLATFORM, null);
+
+    assertThatThrownBy(() -> ingestionService.submit(PDF, "manual.pdf", gestor, userId))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("STUDENT").hasMessageContaining("GESTOR");
+    verify(manualRepository, never()).save(any(HelpManual.class));
+  }
+
+  @Test
+  void aCoverWithoutARecognizableTitleIsRejected() {
+    when(pdfExtractor.coverText(PDF)).thenReturn("Sin título reconocible");
+
+    assertThatThrownBy(() -> ingestionService.submit(PDF, "manual.pdf", student(), userId))
+        .isInstanceOf(HelpPdfValidationException.class).hasMessageContaining("MANUAL DE AYUDA PARA");
+    verify(manualRepository, never()).save(any(HelpManual.class));
   }
 
   @Test

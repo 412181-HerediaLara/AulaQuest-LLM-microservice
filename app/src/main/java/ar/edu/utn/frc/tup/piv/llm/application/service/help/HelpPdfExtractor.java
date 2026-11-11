@@ -49,6 +49,25 @@ public class HelpPdfExtractor {
     }
   }
 
+  /** Texto de la primera página (la portada), para validar el título.
+   * @param pdfBytes bytes
+   * @return texto de la portada; vacío si no se puede leer
+   */
+  public String coverText(byte[] pdfBytes) {
+    try (PDDocument document = Loader.loadPDF(
+        new RandomAccessReadBuffer(pdfBytes), "", null, null, IOUtils.createTempFileOnlyStreamCache())) {
+      if (document.getNumberOfPages() == 0) {
+        return "";
+      }
+      PDFTextStripper stripper = new PDFTextStripper();
+      stripper.setStartPage(1);
+      stripper.setEndPage(1);
+      return stripper.getText(document);
+    } catch (IOException e) {
+      return "";
+    }
+  }
+
   /** Extrae texto de páginas PDF.
    * @param pdfBytes bytes
    * @return páginas

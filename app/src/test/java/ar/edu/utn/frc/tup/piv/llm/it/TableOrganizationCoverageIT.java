@@ -125,6 +125,7 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("ai_model_price", GLOBAL),
       entry("model_adapters", GLOBAL),
       entry("legacy_v1_migration_inventory", GLOBAL),
+      entry("help_feature_routes", "Rutas de guías de ayuda: alcance plataforma (los manuales son PLATFORM), sin organización"),
       entry("flyway_schema_history", "Historial de Flyway"));
 
   @Test

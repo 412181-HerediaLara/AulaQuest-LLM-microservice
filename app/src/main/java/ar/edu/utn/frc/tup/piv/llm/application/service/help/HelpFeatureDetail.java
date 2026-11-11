@@ -8,6 +8,7 @@ import java.util.List;
 public record HelpFeatureDetail(
     String number,
     String title,
+    String route,
     String purpose,
     Group group,
     HelpManualInfo manual,

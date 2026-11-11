@@ -379,6 +379,9 @@ HelpManualController.listManuals	llm.help-manual.read	PLATFORM_SUPER_ADMIN
 HelpManualController.previewManual	llm.help-manual.read	PLATFORM_SUPER_ADMIN
 HelpManualController.uploadManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 HelpManualController.retireManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN
+HelpFeatureRouteController.list	llm.help-manual.read	PLATFORM_SUPER_ADMIN
+HelpFeatureRouteController.save	llm.help-manual.write	PLATFORM_SUPER_ADMIN
+HelpFeatureRouteController.delete	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 AdminGoldenSetAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.externalValidation	llm.rubric-template.write	ADMIN

@@ -94,7 +94,7 @@ class HelpFeatureControllerTest {
   @Test
   void detailReturnsOkWithBlocksItemsAndReferences() {
     when(queryService.detail(HelpAudience.ADMIN, organizationId, "12.3")).thenReturn(new HelpFeatureDetail(
-        "12.3", "Alertas", "Lista alertas.", new HelpFeatureDetail.Group(12, "Monitoreo"),
+        "12.3", "Alertas", "/admin/alerts", "Lista alertas.", new HelpFeatureDetail.Group(12, "Monitoreo"),
         new HelpManualInfo(HelpAudience.ADMIN, 3, ACTIVATED), List.of("Menú lateral", "«Monitoreo»"),
         List.of(new HelpFeatureDetail.Block(HelpBlockType.LOGICA, 4,
             List.of(new HelpItem("Reglas", "", List.of(new HelpItem(null, "a", List.of())))))),
@@ -105,6 +105,7 @@ class HelpFeatureControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     HelpFeatureDetailResponse body = response.getBody();
     assertThat(body.number()).isEqualTo("12.3");
+    assertThat(body.route()).isEqualTo("/admin/alerts");
     assertThat(body.group()).isEqualTo(new HelpFeatureDetailResponse.Group(12, "Monitoreo"));
     assertThat(body.manual()).isEqualTo(new HelpFeatureDetailResponse.ManualInfo("ADMIN", 3, ACTIVATED));
     assertThat(body.location()).containsExactly("Menú lateral", "«Monitoreo»");

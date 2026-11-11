@@ -39,6 +39,18 @@ class HelpPdfExtractorTest {
   }
 
   @Test
+  void coverTextIsTheFirstPageOnly() throws IOException {
+    byte[] pdfBytes = createPdfWithPages("MANUAL DE AYUDA PARA GESTORES", "Segunda página.");
+
+    assertThat(extractor.coverText(pdfBytes)).contains("MANUAL DE AYUDA PARA GESTORES").doesNotContain("Segunda");
+  }
+
+  @Test
+  void coverTextIsEmptyWhenThePdfCannotBeRead() {
+    assertThat(extractor.coverText("%PDF-1.4 roto".getBytes())).isEmpty();
+  }
+
+  @Test
   void extractPagesRejectsNullOrEmptyBytes() {
     assertThatThrownBy(() -> extractor.extractPages(null))
         .isInstanceOf(HelpPdfValidationException.class);

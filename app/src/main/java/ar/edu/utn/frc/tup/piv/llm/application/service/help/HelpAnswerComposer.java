@@ -46,10 +46,10 @@ final class HelpAnswerComposer {
     StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append(opener(seed, ref.featureTitle()));
 
     Set<HelpBlockType> shown = new LinkedHashSet<>();
-    if (requested == null || requested == HelpBlockType.PROCEDIMIENTO) {
-      if (requested == null) {
-        shown.add(HelpBlockType.LOGICA);
-      }
+    // Sin palabra clave: la ruta en una línea y los pasos.
+    // El propósito solo sale con «qué es».
+    boolean steps = requested == null || requested == HelpBlockType.PROCEDIMIENTO;
+    if (steps) {
       shown.add(HelpBlockType.UBICACION);
       shown.add(HelpBlockType.PROCEDIMIENTO);
     } else {
@@ -57,7 +57,8 @@ final class HelpAnswerComposer {
     }
     boolean any = false;
     for (HelpBlockType type : shown) {
-      String text = readable(type, byType.get(type));
+      String text = steps && type == HelpBlockType.UBICACION
+          ? routeLine(byType.get(type)) : readable(type, byType.get(type));
       if (text != null && !text.isBlank()) {
         out.append("\n\n").append(type.label()).append(":\n").append(text);
         any = true;
@@ -68,6 +69,14 @@ final class HelpAnswerComposer {
     }
     return out.append("\n\n").append(closing(seed, requested == null || requested == HelpBlockType.PROCEDIMIENTO))
         .toString();
+  }
+
+  // La ruta de navegación en una sola línea: «Menú lateral › «Monitoreo» › …».
+  private static String routeLine(String content) {
+    if (content == null) {
+      return null;
+    }
+    return String.join(" › ", HelpBlockItems.location(HelpBlockItems.parse(HelpBlockType.UBICACION, content)));
   }
 
   private static String opener(String seed, String title) {
@@ -81,8 +90,8 @@ final class HelpAnswerComposer {
   private static String closing(String seed, boolean full) {
     return full
         ? HelpPhrases.pick(seed,
-            "Si querés, preguntame por los errores comunes, qué esperar al terminar o cómo deshacerlo.",
-            "¿Te ayudo con algo más? Puedo contarte los errores comunes, el resultado esperado o cómo deshacerlo.")
+            "Si querés, preguntame qué es, los errores comunes, qué esperar al terminar o cómo deshacerlo.",
+            "¿Te ayudo con algo más? Puedo contarte qué es, los errores comunes, el resultado esperado o cómo deshacerlo.")
         : HelpPhrases.pick(seed,
             "¿Querés ver otro apartado? Preguntame por los pasos, dónde se encuentra o los errores comunes.",
             "¿Seguimos? Puedo mostrarte los pasos, dónde está o los errores comunes.");

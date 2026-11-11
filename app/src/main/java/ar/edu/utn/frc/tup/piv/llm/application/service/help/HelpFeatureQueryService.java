@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
@@ -8,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,14 +36,20 @@ public class HelpFeatureQueryService {
   /** Puerto de fragmentos. */
   private final HelpManualChunkRepositoryPort chunks;
 
+  /** Puerto de rutas de pantalla. */
+  private final HelpFeatureRoutePort routes;
+
   /**
    * @param manualsParam puerto de manuales
    * @param chunksParam puerto de fragmentos
+   * @param routesParam puerto de rutas de pantalla
    */
   public HelpFeatureQueryService(
-      HelpManualRepositoryPort manualsParam, HelpManualChunkRepositoryPort chunksParam) {
+      HelpManualRepositoryPort manualsParam, HelpManualChunkRepositoryPort chunksParam,
+      HelpFeatureRoutePort routesParam) {
     this.manuals = manualsParam;
     this.chunks = chunksParam;
+    this.routes = routesParam;
   }
 
   /**
@@ -94,6 +102,7 @@ public class HelpFeatureQueryService {
         .orElse(List.of());
     return new HelpFeatureDetail(
         featureNumber, first.section().featureTitle(),
+        routes.findByTitleKey(audience, HelpTitleKey.of(first.section().featureTitle())).orElse(null),
         HelpBlockItems.purpose(purposeSource.section().blockType(), purposeSource.content()),
         new HelpFeatureDetail.Group(first.section().groupNumber(), first.section().groupTitle()),
         info(manual), location, detailBlocks,

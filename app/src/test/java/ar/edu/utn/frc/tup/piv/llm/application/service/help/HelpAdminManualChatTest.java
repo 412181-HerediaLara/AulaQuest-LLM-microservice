@@ -197,7 +197,7 @@ class HelpAdminManualChatTest {
     when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     var ingestion = new HelpManualIngestionService(manuals, chunks,
         new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder, tm, Runnable::run);
-    ingestion.submit(HelpManualPdfFixture.pdf(HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
+    ingestion.submit(HelpManualPdfFixture.pdf("MANUAL DE AYUDA PARA ADMINISTRADORES\n" + HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
         new HelpManualTarget(HelpAudience.ADMIN, HelpScope.PLATFORM, null), USER);
 
     chat = new HelpChatService(new HelpChatSessions(new InMemorySessions(), new InMemoryMessages(), 30), chunks, new HelpQuestionEmbedder(embeddings, 8000L),
@@ -402,11 +402,10 @@ class HelpAdminManualChatTest {
     assertThat(first.reply().length()).isLessThanOrEqualTo(700);
     assertThat(pages).isGreaterThan(1);
     assertThat(reply).contains("«Enviar recordatorios pedagógicos a los alumnos desde el Panel docente»")
-        .contains("Cómo funciona:\nDesde el «Panel docente»")
-        .contains("Dónde encontrarlo:\nMenú lateral › «Monitoreo»")
+                .contains("Dónde encontrarlo:\nMenú lateral › «Monitoreo»")
         .contains("Paso a paso:\nRecordatorio a un alumno\n1. En la fila del alumno")
-        .contains("Recordatorio a la lista filtrada\n1. Aplicá los filtros")
-        .doesNotContain("Condiciones Previas");
+        .contains("Recordatorio a la lista filtrada").contains("1. Aplicá los filtros")
+        .doesNotContain("Condiciones Previas").doesNotContain("Cómo funciona");
   }
 
   private static final List<String> OFF_TOPIC = List.of("¿Quién ganó el mundial?", "Dame una receta de milanesas",

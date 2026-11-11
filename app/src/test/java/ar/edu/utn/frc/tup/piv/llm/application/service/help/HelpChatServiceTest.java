@@ -488,6 +488,30 @@ class HelpChatServiceTest {
   }
 
   @Test
+  void aClarificationRemembersWhatTheOriginalQuestionAsked() {
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt()))
+        .thenReturn(List.of(hit("12.2", "Configurar umbrales de alerta", 0.80),
+            hit("12.4", "Enviar una alerta manual", 0.79)));
+
+    chatService.chat(null, "qué errores da alertas", caller);
+
+    verify(sessionRepository).updatePending(any(), eq("12.2,12.4|ERRORES"), isNull());
+  }
+
+  @Test
+  void pickingAnOptionAnswersOnlyWhatTheOriginalQuestionAsked() {
+    HelpChatSession session = pending(null, "12.2,12.4|ERRORES", null);
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(thresholds());
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.4")).thenReturn(List.of(
+        block("12.4", "Enviar una alerta manual", HelpBlockType.PROCEDIMIENTO, "1. Abrí «Alertas»."),
+        block("12.4", "Enviar una alerta manual", HelpBlockType.ERRORES, "«Sin permiso»: pedí acceso.")));
+
+    HelpChatResult result = chatService.chat(session.id(), "2", caller);
+
+    assertThat(result.reply()).contains("Sin permiso").doesNotContain("Abrí «Alertas»");
+  }
+
+  @Test
   void chooseTheOfferedOptionByName() {
     HelpChatSession session = pending(null, "12.2,12.4", null);
     when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(thresholds());

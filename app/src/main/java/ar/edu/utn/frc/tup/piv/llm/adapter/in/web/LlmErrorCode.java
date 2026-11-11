@@ -148,6 +148,8 @@ public enum LlmErrorCode {
 
   /** Archivo de fuente inválido. */
   LLM_RAG_INVALID_SOURCE_FILE(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Ruta de pantalla de una guía de ayuda inválida. */
+  LLM_HELP_ROUTE_INVALID(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Documento o fuente inexistente. */
   LLM_RAG_DOCUMENT_NOT_FOUND(HttpStatus.NOT_FOUND),
   /** Documento sin reporte de calidad. */

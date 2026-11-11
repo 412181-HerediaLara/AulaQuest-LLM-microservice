@@ -1,0 +1,177 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.help;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAppRoute;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Gestión de la ruta de pantalla de cada guía. Los manuales son de
+ * alcance plataforma: siempre se usa el manual activo global.
+ */
+@Service
+public class HelpFeatureRouteService {
+
+  /** Registro de rutas huérfanas. */
+  private static final Logger LOG = LoggerFactory.getLogger(HelpFeatureRouteService.class);
+
+  /** Puerto de rutas. */
+  private final HelpFeatureRoutePort routes;
+
+  /** Puerto de manuales. */
+  private final HelpManualRepositoryPort manuals;
+
+  /** Puerto de fragmentos. */
+  private final HelpManualChunkRepositoryPort chunks;
+
+  /**
+   * @param routesParam puerto de rutas
+   * @param manualsParam puerto de manuales
+   * @param chunksParam puerto de fragmentos
+   */
+  public HelpFeatureRouteService(
+      HelpFeatureRoutePort routesParam, HelpManualRepositoryPort manualsParam,
+      HelpManualChunkRepositoryPort chunksParam) {
+    this.routes = routesParam;
+    this.manuals = manualsParam;
+    this.chunks = chunksParam;
+  }
+
+  /**
+   * Una fila del lote de guardado.
+   *
+   * @param featureNumber número de la guía
+   * @param route ruta, o null/vacía para borrarla
+   */
+  public record Entry(String featureNumber, String route) {
+  }
+
+  /**
+   * @param featureNumber número de la guía
+   * @param featureTitle título de la guía
+   * @param route ruta, o null
+   */
+  public record Item(String featureNumber, String featureTitle, String route) {
+  }
+
+  /**
+   * @param featureTitle título guardado
+   * @param route ruta guardada
+   */
+  public record Orphan(String featureTitle, String route) {
+  }
+
+  /**
+   * @param audience audiencia
+   * @param manualVersion versión del manual activo
+   * @param items guías del manual activo
+   * @param orphans rutas cuyo título ya no está en el manual
+   */
+  public record Listing(HelpAudience audience, int manualVersion, List<Item> items, List<Orphan> orphans) {
+  }
+
+  /**
+   * @param audience audiencia
+   * @return guías del manual activo con su ruta y las rutas huérfanas
+   */
+  @Transactional(readOnly = true)
+  public Listing list(HelpAudience audience) {
+    HelpManual manual = activeManual(audience);
+    List<HelpFeatureRef> features = chunks.listFeatures(audience, null, null);
+    Map<String, HelpFeatureRoutePort.Stored> stored = new LinkedHashMap<>();
+    routes.findAll(audience).forEach(entry -> stored.put(entry.titleKey(), entry));
+    Set<String> present = new HashSet<>();
+    List<Item> items = features.stream().map(ref -> {
+      String key = HelpTitleKey.of(ref.featureTitle());
+      present.add(key);
+      HelpFeatureRoutePort.Stored found = stored.get(key);
+      return new Item(ref.featureNumber(), ref.featureTitle(), found == null ? null : found.route());
+    }).toList();
+    List<Orphan> orphans = stored.values().stream().filter(entry -> !present.contains(entry.titleKey()))
+        .map(entry -> {
+          LOG.debug("Ruta huérfana: audiencia={} titulo={}", audience, entry.featureTitle());
+          return new Orphan(entry.featureTitle(), entry.route());
+        }).toList();
+    return new Listing(audience, manual.version(), items, orphans);
+  }
+
+  /**
+   * Upsert por lote, todo o nada. Las guías que no vienen en el lote no se tocan.
+   *
+   * @param audience audiencia
+   * @param entries filas a guardar
+   * @param userId quien cambia las rutas
+   * @return listado resultante
+   */
+  @Transactional
+  public Listing save(HelpAudience audience, List<Entry> entries, UUID userId) {
+    activeManual(audience);
+    Map<String, HelpFeatureRef> byNumber = new LinkedHashMap<>();
+    chunks.listFeatures(audience, null, null).forEach(ref -> byNumber.put(ref.featureNumber(), ref));
+    List<String> unknown = entries.stream().map(Entry::featureNumber)
+        .filter(number -> !byNumber.containsKey(number)).distinct().toList();
+    if (!unknown.isEmpty()) {
+      throw new HelpInvalidRouteException("Guías inexistentes en el manual activo: " + String.join(", ", unknown));
+    }
+    Set<String> seenNumbers = new HashSet<>();
+    Map<String, String> titlesByKey = new LinkedHashMap<>();
+    List<HelpFeatureRoutePort.Stored> upserts = new ArrayList<>();
+    List<String> deletes = new ArrayList<>();
+    for (Entry entry : entries) {
+      if (!seenNumbers.add(entry.featureNumber())) {
+        throw new HelpInvalidRouteException("Guía repetida en el lote: " + entry.featureNumber());
+      }
+      HelpFeatureRef ref = byNumber.get(entry.featureNumber());
+      String key = HelpTitleKey.of(ref.featureTitle());
+      String previous = titlesByKey.put(key, ref.featureTitle());
+      if (previous != null) {
+        throw new HelpInvalidRouteException("Título repetido en el manual: " + ref.featureTitle());
+      }
+      if (entry.route() == null || entry.route().isBlank()) {
+        deletes.add(key);
+      } else {
+        upserts.add(new HelpFeatureRoutePort.Stored(
+            key, ref.featureTitle(), ref.featureNumber(), new HelpAppRoute(entry.route()).value()));
+      }
+    }
+    routes.upsertAll(audience, upserts, userId);
+    deletes.forEach(key -> routes.delete(audience, key));
+    return list(audience);
+  }
+
+  /**
+   * @param audience audiencia
+   * @param featureNumber número de la guía del manual activo
+   */
+  @Transactional
+  public void delete(HelpAudience audience, String featureNumber) {
+    activeManual(audience);
+    HelpFeatureRef ref = chunks.listFeatures(audience, null, null).stream()
+        .filter(candidate -> candidate.featureNumber().equals(featureNumber)).findFirst()
+        .orElseThrow(() -> new HelpFeatureNotFoundException(featureNumber));
+    routes.delete(audience, HelpTitleKey.of(ref.featureTitle()));
+  }
+
+  private HelpManual activeManual(HelpAudience audience) {
+    return manuals.findActiveSummary(audience, null)
+        .orElseThrow(() -> new HelpManualNotFoundException("No hay manual activo para la audiencia " + audience.name()));
+  }
+}
