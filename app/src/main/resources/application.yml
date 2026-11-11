@@ -298,6 +298,10 @@ llm:
         agent:
           max-calls: ${LLM_GATEWAY_BUDGET_AGENT_MAX_CALLS:2000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_AGENT_MAX_COST_USD:5}
+        # Agente de código (CODE_AGENT, niveles ASSISTED y AGENT del asistente): presupuesto propio, aparte del Tutor.
+        code-agent:
+          max-calls: ${LLM_GATEWAY_BUDGET_CODE_AGENT_MAX_CALLS:5000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_CODE_AGENT_MAX_COST_USD:10}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
     trusted-service: backoffice-service

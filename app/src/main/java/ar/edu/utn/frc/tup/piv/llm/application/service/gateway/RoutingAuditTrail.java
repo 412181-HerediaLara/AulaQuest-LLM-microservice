@@ -30,8 +30,18 @@ public final class RoutingAuditTrail {
   /** Probe HALF_OPEN real del principal que respondió. */
   private boolean returnToPrimary;
 
-  /** Crea una historia vacía al empezar una operación. */
+  /** Función del perfil TUTOR que se audita. */
+  private final ModelFunction function;
+
+  /** Crea una historia vacía de TUTOR al empezar una operación. */
   public RoutingAuditTrail() {
+    this(ModelFunction.TUTOR);
+  }
+
+  /** Crea una historia vacía al empezar una operación.
+   * @param functionParam función del perfil TUTOR auditada */
+  public RoutingAuditTrail(ModelFunction functionParam) {
+    function = functionParam;
     started = System.nanoTime();
   }
 
@@ -79,7 +89,7 @@ public final class RoutingAuditTrail {
    * @return operación completa e inmutable */
   public RoutingAuditEvent finish(CallerIdentity actor) {
     return new RoutingAuditEvent(UUID.randomUUID(), actor,
-        new Summary(ModelFunction.TUTOR, outcome, finalDeploymentId,
+        new Summary(function, outcome, finalDeploymentId,
             elapsed(started), returnToPrimary), attempts);
   }
 

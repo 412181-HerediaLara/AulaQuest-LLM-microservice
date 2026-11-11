@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Action;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,17 +18,19 @@ final class TutorFailureLog {
 
   // reason dice en palabras qué pasó y remainingMs cuánto plazo del turno quedaba
   // para el candidato siguiente: con eso se entiende por qué no respondió.
-  /** @param deployment candidato que falló, o {@code null}
+  /** @param function función del perfil TUTOR que falló
+   * @param deployment candidato que falló, o {@code null}
    * @param observation hechos seguros de la falla
    * @param operation operación del turno, o {@code null} */
-  static void failure(ModelDeploymentSummary deployment,
+  static void failure(ModelFunction function, ModelDeploymentSummary deployment,
       GatewayExecutor.FailureObservation observation, TutorOperation operation) {
     var decision = observation.decision();
     var facts = observation.facts();
     var failure = facts.failure();
-    LOG.warn("AI Gateway function=TUTOR deployment={} provider={} model={} signal={} category={} httpStatus={}"
+    LOG.warn("AI Gateway function={} deployment={} provider={} model={} signal={} category={} httpStatus={}"
             + " action={} constraint={} progress={} terminal={} attempts={} remainingMs={} reason=\"{}\"",
-        deployment == null ? null : deployment.id(), deployment == null ? null : deployment.provider(),
+        function.name(), deployment == null ? null : deployment.id(),
+        deployment == null ? null : deployment.provider(),
         deployment == null ? null : deployment.modelId(), facts.signal(),
         failure.category(), failure.httpStatus(),
         decision.action(), decision.nextConstraint(), decision.action().name(),
@@ -36,10 +39,11 @@ final class TutorFailureLog {
         TutorUnavailability.describe(facts.signal(), failure.category()));
   }
 
-  /** @param terminal motivo del fin del recorrido
+  /** @param function función del perfil TUTOR cuyo recorrido terminó
+   * @param terminal motivo del fin del recorrido
    * @param attempts intentos consumidos */
-  static void terminal(String terminal, int attempts) {
-    LOG.warn("AI Gateway function=TUTOR progress=CHAIN_FINISHED terminal={} attempts={}", terminal,
+  static void terminal(ModelFunction function, String terminal, int attempts) {
+    LOG.warn("AI Gateway function={} progress=CHAIN_FINISHED terminal={} attempts={}", function.name(), terminal,
         attempts);
   }
 }

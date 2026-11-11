@@ -580,12 +580,13 @@ public class GatewayExecutor {
         ctx.attribution());
   }
 
-  /** Registra el vencimiento de TUTOR antes de adquirir permiso o iniciar inferencia.
+  /** Registra el vencimiento del perfil TUTOR antes de adquirir permiso o inferir.
+   * @param function función del perfil TUTOR cuyo plazo venció
    * @param provider proveedor del candidato resuelto
    * @param model modelo del candidato resuelto */
-  public void recordTutorDeadlineBeforeCandidate(String provider, String model) {
+  public void recordTutorDeadlineBeforeCandidate(ModelFunction function, String provider, String model) {
     usageLog.record(new GatewayUsageLog.CallOutcome(
-        new GatewayUsageLog.CallIdentity(ModelFunction.TUTOR, provider, model),
+        new GatewayUsageLog.CallIdentity(function, provider, model),
         new GatewayUsageLog.CallMetrics(0, Outcome.TIMEOUT, 0, 0, 0)));
   }
 

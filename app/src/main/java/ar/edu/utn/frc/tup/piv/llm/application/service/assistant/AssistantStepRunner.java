@@ -28,7 +28,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** Runs an admitted step: registry, cancel handle, intent label, the model
- * call through the TUTOR chain and the output filter of the level. */
+ * call through the chain of the level's function and the level's output filter. */
 final class AssistantStepRunner {
   /** log. */
   private static final Logger LOG = LoggerFactory.getLogger(AssistantStepRunner.class);
@@ -180,15 +180,16 @@ final class AssistantStepRunner {
   private ModelInvocationResult invoke(Admission admission, AiCallAttribution attribution,
       AssistantConversation conversation) {
     Command command = admission.command();
+    ModelFunction function = command.assistance().modelFunction();
     IndividualBudgetInvocation individual = gates.individual();
     if (individual == null || !individual.enforces(command.context().courseId())) {
-      return models.invokeAssistant(conversation, settings.stepTimeout(), settings.maxOutputTokens(),
-          admission.actor());
+      return models.invokeAssistant(function, conversation, settings.stepTimeout(),
+          settings.maxOutputTokens(), admission.actor());
     }
-    var request = LogicalInvocationRequest.assistant(admission.actor(), attribution,
+    var request = LogicalInvocationRequest.assistant(function, admission.actor(), attribution,
         command.idempotencyKey(), admission.fingerprint());
-    return individual.invoke(request, settings.stepTimeout(), List.of(ModelFunction.TUTOR),
-        () -> models.invokeAssistant(conversation, settings.stepTimeout(), settings.maxOutputTokens(),
+    return individual.invoke(request, settings.stepTimeout(), List.of(function),
+        () -> models.invokeAssistant(function, conversation, settings.stepTimeout(), settings.maxOutputTokens(),
             admission.actor()));
   }
 

@@ -252,7 +252,7 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
   @Override
   public GatewayBudgetPort.BudgetPolicyVersion savePolicy(GatewayBudgetPort.BudgetPolicyChange change) {
     Objects.requireNonNull(change, "change no puede ser null");
-    if (!List.of("EVALUATOR", "TUTOR").contains(change.functionKey()) || change.limits() == null
+    if (!List.of("EVALUATOR", "TUTOR", "CODE_AGENT").contains(change.functionKey()) || change.limits() == null
         || change.limits().maxCalls() < 0 || change.limits().maxTokens() < 0
         || change.limits().maxCostUsd() == null || change.limits().maxCostUsd().signum() < 0
         || change.audit() == null || change.audit().actor() == null || change.audit().reason() == null

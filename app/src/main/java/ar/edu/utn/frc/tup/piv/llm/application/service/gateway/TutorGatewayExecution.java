@@ -124,8 +124,8 @@ final class TutorGatewayExecution {
   private <T> T runSingle(Spec<T> spec, Consumer<FailureObservation> observer,
       TutorOperation operation) {
     Objects.requireNonNull(observer, "observer");
-    if (spec.function() != ModelFunction.TUTOR) {
-      throw new IllegalArgumentException("El perfil TUTOR solo admite la función TUTOR");
+    if (!spec.function().tutorProfile()) {
+      throw new IllegalArgumentException("El perfil TUTOR solo admite funciones con perfil TUTOR");
     }
     if (operation != null && spec.timedCall() == null) {
       throw new IllegalArgumentException("La ejecución contextual de TUTOR requiere timedCall");
