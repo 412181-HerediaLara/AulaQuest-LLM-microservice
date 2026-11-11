@@ -8545,7 +8545,7 @@ components:
         id: {type: string, format: uuid}
         provider_key: {type: string, description: 'Installed protocol: openai-compatible, anthropic, gemini, onnx-local, fake…'}
         display_name: {type: string}
-        configuration: {type: object, additionalProperties: {type: string}, description: 'Public configuration, e.g. baseUrl for openai-compatible'}
+        configuration: {type: object, additionalProperties: {type: string}, description: 'Public configuration, e.g. baseUrl for openai-compatible; optional sessionHeader (session header name sent with a fresh UUID on each chat request)'}
         mask: {type: string, description: 'First and last 4 characters of the key (gsk_••••a91F), ••••••••, or "No necesita clave"'}
         state: {type: string, enum: [ACTIVE, DISABLED]}
         created_at: {type: string, format: date-time}
