@@ -101,12 +101,13 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   //   (solo servicio a servicio: rol MS y scope llm.assistant.step; sin token de servicio responden 401/403).
   // + 4 rutas: 3 que llegaron con develop sin actualizar el conteo y las métricas por caso
   //   de una corrida de calibración institucional (descubiertas tras el merge: 351).
+  // + 1 ruta: GET /admin/consumption/credits/platform, el resumen de créditos de toda la plataforma.
   // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 356;
+  private static final int INVENTARIO_ESPERADO = 357;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
@@ -115,6 +116,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
       "GET /api/llm/admin/consumption/credit-policy",
       "GET /api/llm/admin/consumption/credits",
       "GET /api/llm/admin/consumption/credits/history",
+      "GET /api/llm/admin/consumption/credits/platform",
       "GET /api/llm/admin/consumption/calls",
       "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits",
       "GET /api/llm/courses/{course_cohort_id}/ai-consumption/credits/students",

@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.74.0
+  version: 4.75.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.75.0 (aditivo)
+
+    `GET /admin/consumption/credits/platform`: resumen de créditos de IA de la organización del llamador, solo ADMIN. Misma forma (`PlatformCreditSummary`) y reglas que el resumen de cohorte, con `course_cohort_id: null`. `financial` incluye todas las cuentas de alumno de sus cohortes, incluso cerradas o archivadas. `physical` incluye toda su actividad del período, incluida la actividad sin cohorte. Auditado. `physical_without_cohort` permite identificar la actividad sin cohorte y se audita el período consultado. Sin cambios en `GET /admin/consumption/credits`.
 
     ## Cambios de la 4.74.0 (aditivo)
 
@@ -4676,6 +4680,30 @@ paths:
           $ref: "#/components/responses/ConsumptionProblem"
         "503":
           $ref: "#/components/responses/ConsumptionProblem"
+  /admin/consumption/credits/platform:
+    get:
+      tags: ["AI consumption"]
+      operationId: "getPlatformCreditSummaryAsAdmin"
+      summary: "ADMIN credits of the whole platform"
+      description: "Solo ADMIN (`llm.consumption.read`); un docente o alumno recibe 403. Misma forma y reglas que el resumen de cohorte, con `course_cohort_id: null`. `financial` incluye todas las cuentas de alumno de las cohortes de la organización del llamador, incluidas las cerradas o archivadas. `physical` incluye toda la actividad de esa organización en el período, incluida la actividad sin cohorte. `physical.totals` menos `physical_without_cohort` es la actividad atribuible a cohortes, comparable con `financial`. Auditoría obligatoria y fail-closed. Solo acepta `from`, `to` y `granularity`."
+      security: [{"gatewayUser":[]},{"gatewayService":[]}]
+      parameters: [{"name":"from","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo; mismo default que el resumen de una cohorte. Solo filtra `physical`."},{"name":"to","in":"query","required":false,"schema":{"type":"string","format":"date"},"description":"Día UTC inclusivo. Rango máximo 366 días; por defecto hoy."},{"name":"granularity","in":"query","required":false,"schema":{"type":"string","enum":["day","week","month"],"default":"day"}}]
+      responses:
+        "200":
+          description: "Snapshot de lectura de la organización del llamador"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlatformCreditSummary"
+        "401":
+          $ref: "#/components/responses/ConsumptionUnauthorized"
+        "403":
+          $ref: "#/components/responses/ConsumptionProblem"
+        '404': {$ref: '#/components/responses/Problem'}
+        "422":
+          $ref: "#/components/responses/ConsumptionProblem"
+        "503":
+          $ref: "#/components/responses/ConsumptionProblem"
   /admin/consumption/credits/history:
     get:
       tags: ["AI consumption"]
@@ -6866,6 +6894,25 @@ components:
           "$ref": "#/components/schemas/CourseCreditFinance"
         "physical":
           "$ref": "#/components/schemas/CourseCreditPhysicalReport"
+    PlatformCreditSummary:
+      "type": "object"
+      "additionalProperties": false
+      "description": "La forma de ProfessorCreditSummary con `course_cohort_id` siempre null: todas las cuentas de alumno de las cohortes de la organización del llamador y toda su actividad del período, incluida la actividad sin cohorte. `physical.totals` menos `physical_without_cohort` es la actividad atribuible a cohortes, comparable con `financial`."
+      "required": ["course_cohort_id","as_of","policy","financial","physical","physical_without_cohort"]
+      "properties":
+        "course_cohort_id":
+          "type": "null"
+        "as_of":
+          "type": "string"
+          "format": "date-time"
+        "policy":
+          "$ref": "#/components/schemas/CreditPolicy"
+        "financial":
+          "$ref": "#/components/schemas/CourseCreditFinance"
+        "physical":
+          "$ref": "#/components/schemas/CourseCreditPhysicalReport"
+        "physical_without_cohort":
+          "$ref": "#/components/schemas/CourseCreditPhysicalStats"
     ProfessorCreditStudent:
       "type": "object"
       "additionalProperties": false
