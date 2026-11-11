@@ -1,0 +1,248 @@
+{
+  "course_cohort_id": null,
+  "as_of": "2026-10-23T14:00:00Z",
+  "policy": {
+    "unit": "CREDITS",
+    "version": "CREDITS_V1",
+    "factor": "100000",
+    "exact_scale": 3,
+    "rounding": {
+      "available": "FLOOR",
+      "amounts": "DOWN",
+      "debt": "CEILING"
+    },
+    "explanation": "Los créditos representan tu presupuesto de asistencia, no tokens físicos. Las reservas protegen saldo antes de conocer el consumo definitivo. La evidencia posterior puede producir ajustes y deuda excepcional. Los enteros son una representación: consultá el detalle exacto. Las operaciones institucionales excluidas no descuentan tu presupuesto."
+  },
+  "financial": {
+    "student_accounts": 42,
+    "balance": {
+      "allocated": {
+        "usd": "0.50000000",
+        "credits": "50000",
+        "exact_credits": "50000.000"
+      },
+      "consumed": {
+        "usd": "0.06000000",
+        "credits": "6000",
+        "exact_credits": "6000.000"
+      },
+      "reserved": {
+        "usd": "0.02000000",
+        "credits": "2000",
+        "exact_credits": "2000.000"
+      },
+      "available": {
+        "usd": "0.42000000",
+        "credits": "42000",
+        "exact_credits": "42000.000"
+      },
+      "debt": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      },
+      "commitment_shortfall": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      }
+    },
+    "recorded_totals": {
+      "historical_consumption": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      },
+      "settled_consumption": {
+        "usd": "0.06000000",
+        "credits": "6000",
+        "exact_credits": "6000.000"
+      },
+      "top_ups": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      },
+      "settlement_adjustments": {
+        "usd": "0.00000000",
+        "credits": "0",
+        "exact_credits": "0.000"
+      }
+    },
+    "financial_quality": {
+      "has_estimated_settlements": false,
+      "has_partial_settlements": false,
+      "pending_attempts": 1,
+      "adjustment_breakdown_available": true,
+      "historical_coverage": "HISTORICAL_DEBIT_CONSOLIDATED_WHEN_PRESENT"
+    }
+  },
+  "physical": {
+    "totals": {
+      "usage": {
+        "from": "2026-10-01",
+        "to": "2026-10-23",
+        "recorded_attempts": 3,
+        "tokens_in": null,
+        "tokens_out": null,
+        "tokens_total": null,
+        "known_tokens_in": 1020,
+        "known_tokens_out": 501,
+        "known_tokens_total": 1521,
+        "has_estimates": false,
+        "has_legacy_usage": false,
+        "partial_attempts": 0,
+        "unknown_attempts": 1,
+        "pending_attempts": 0
+      },
+      "costs": {
+        "cost_usd": null,
+        "known_cost_usd": "0.06010000",
+        "reported_attempts": 2,
+        "estimated_cost_attempts": 0,
+        "unknown_cost_attempts": 1
+      }
+    },
+    "domains": [
+      {
+        "key": "tutor",
+        "totals": {
+          "usage": {
+            "from": "2026-10-01",
+            "to": "2026-10-23",
+            "recorded_attempts": 1,
+            "tokens_in": 1000,
+            "tokens_out": 500,
+            "tokens_total": 1500,
+            "known_tokens_in": 1000,
+            "known_tokens_out": 500,
+            "known_tokens_total": 1500,
+            "has_estimates": false,
+            "has_legacy_usage": false,
+            "partial_attempts": 0,
+            "unknown_attempts": 0,
+            "pending_attempts": 0
+          },
+          "costs": {
+            "cost_usd": "0.06000000",
+            "known_cost_usd": "0.06000000",
+            "reported_attempts": 1,
+            "estimated_cost_attempts": 0,
+            "unknown_cost_attempts": 0
+          }
+        }
+      },
+      {
+        "key": "moderation",
+        "totals": {
+          "usage": {
+            "from": "2026-10-01",
+            "to": "2026-10-23",
+            "recorded_attempts": 1,
+            "tokens_in": 20,
+            "tokens_out": 1,
+            "tokens_total": 21,
+            "known_tokens_in": 20,
+            "known_tokens_out": 1,
+            "known_tokens_total": 21,
+            "has_estimates": false,
+            "has_legacy_usage": false,
+            "partial_attempts": 0,
+            "unknown_attempts": 0,
+            "pending_attempts": 0
+          },
+          "costs": {
+            "cost_usd": "0.00010000",
+            "known_cost_usd": "0.00010000",
+            "reported_attempts": 1,
+            "estimated_cost_attempts": 0,
+            "unknown_cost_attempts": 0
+          }
+        }
+      },
+      {
+        "key": "practical_grader",
+        "totals": {
+          "usage": {
+            "from": "2026-10-01",
+            "to": "2026-10-23",
+            "recorded_attempts": 1,
+            "tokens_in": null,
+            "tokens_out": null,
+            "tokens_total": null,
+            "known_tokens_in": 0,
+            "known_tokens_out": 0,
+            "known_tokens_total": 0,
+            "has_estimates": false,
+            "has_legacy_usage": false,
+            "partial_attempts": 0,
+            "unknown_attempts": 1,
+            "pending_attempts": 0
+          },
+          "costs": {
+            "cost_usd": null,
+            "known_cost_usd": "0.00000000",
+            "reported_attempts": 0,
+            "estimated_cost_attempts": 0,
+            "unknown_cost_attempts": 1
+          }
+        }
+      }
+    ],
+    "timeseries": [
+      {
+        "key": "2026-10-23",
+        "totals": {
+          "usage": {
+            "from": "2026-10-01",
+            "to": "2026-10-23",
+            "recorded_attempts": 3,
+            "tokens_in": null,
+            "tokens_out": null,
+            "tokens_total": null,
+            "known_tokens_in": 1020,
+            "known_tokens_out": 501,
+            "known_tokens_total": 1521,
+            "has_estimates": false,
+            "has_legacy_usage": false,
+            "partial_attempts": 0,
+            "unknown_attempts": 1,
+            "pending_attempts": 0
+          },
+          "costs": {
+            "cost_usd": null,
+            "known_cost_usd": "0.06010000",
+            "reported_attempts": 2,
+            "estimated_cost_attempts": 0,
+            "unknown_cost_attempts": 1
+          }
+        }
+      }
+    ]
+  },
+  "physical_without_cohort": {
+    "usage": {
+      "from": "2026-10-01",
+      "to": "2026-10-23",
+      "recorded_attempts": 3,
+      "tokens_in": null,
+      "tokens_out": null,
+      "tokens_total": null,
+      "known_tokens_in": 1020,
+      "known_tokens_out": 501,
+      "known_tokens_total": 1521,
+      "has_estimates": false,
+      "has_legacy_usage": false,
+      "partial_attempts": 0,
+      "unknown_attempts": 1,
+      "pending_attempts": 0
+    },
+    "costs": {
+      "cost_usd": null,
+      "known_cost_usd": "0.06010000",
+      "reported_attempts": 2,
+      "estimated_cost_attempts": 0,
+      "unknown_cost_attempts": 1
+    }
+  }
+}

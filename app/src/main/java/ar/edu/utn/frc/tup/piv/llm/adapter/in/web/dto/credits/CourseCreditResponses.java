@@ -70,6 +70,12 @@ public final class CourseCreditResponses {
       @JsonProperty("financial") CourseFinance financial,
       @JsonProperty("physical") PhysicalReport physical) { }
 
+  /** @param summary resumen de la organización
+   * @param physicalWithoutCohort actividad sin cohorte */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record PlatformSummary(@JsonUnwrapped CourseSummary summary,
+      @JsonProperty("physical_without_cohort") PhysicalStats physicalWithoutCohort) { }
+
   /** @param metadata campo contractual
    * @param studentId campo contractual
    * @param financial campo contractual

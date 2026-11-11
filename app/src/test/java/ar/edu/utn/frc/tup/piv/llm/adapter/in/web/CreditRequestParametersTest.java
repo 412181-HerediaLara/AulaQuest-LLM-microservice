@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditCallQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
 import java.time.Clock;
 import java.time.Instant;
@@ -73,6 +74,20 @@ class CreditRequestParametersTest {
     RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
     assertThatThrownBy(() -> new CreditRequestParameters(Map.of("organization_id", organization)))
         .isInstanceOf(InvalidConsumptionParameterException.class);
+  }
+
+  @Test
+  void platformSummaryTakesOnlyThePeriodAndTheGranularityOfACourseSummary() {
+    var defaults = new CreditRequestParameters(Map.of()).platform(CLOCK);
+    assertThat(defaults.period()).isEqualTo(new CreditRequestParameters(Map.of()).course(COURSE, null, false, CLOCK).period());
+    assertThat(defaults.granularity()).isEqualTo(Granularity.DAY);
+    assertThat(new CreditRequestParameters(Map.of("from", "2026-10-01", "to", "2026-10-23", "granularity", "week"))
+        .platform(CLOCK).granularity()).isEqualTo(Granularity.WEEK);
+    for (var foreign : List.of(Map.of("course_cohort_id", COURSE.toString()), Map.of("student_id", STUDENT.toString()),
+        Map.of("from", "2020-01-01", "to", "2026-01-01"))) {
+      assertThatThrownBy(() -> new CreditRequestParameters(foreign).platform(CLOCK))
+          .as(foreign.toString()).isInstanceOf(InvalidConsumptionParameterException.class);
+    }
   }
 
   @Test
