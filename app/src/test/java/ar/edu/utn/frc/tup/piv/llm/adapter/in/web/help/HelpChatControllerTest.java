@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -39,6 +40,14 @@ class HelpChatControllerTest {
 
   private final UUID organizationId = UUID.randomUUID();
   private final UUID userId = UUID.randomUUID();
+
+  // El contexto de seguridad y los atributos de request viven en el hilo: sin limpiarlos, el
+  // siguiente test del mismo JVM los hereda (y con ellos una organización ajena).
+  @AfterEach
+  void clearThreadContext() {
+    RequestContextHolder.resetRequestAttributes();
+    SecurityContextHolder.clearContext();
+  }
 
   @BeforeEach
   void setUp() {

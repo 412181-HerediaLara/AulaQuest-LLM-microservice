@@ -37,6 +37,7 @@ import org.testcontainers.utility.DockerImageName;
 class MaterialSearchCorpusIT {
 
   private static final int TOP_K = 3;
+  private static final UUID ORGANIZATION = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final double[] FLOORS = {0.0, 0.05, 0.1, 0.15, 0.2, 0.3};
 
   /** Resultado de una búsqueda para una pregunta. */
@@ -73,7 +74,7 @@ class MaterialSearchCorpusIT {
           postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
         for (LexicalCorpus.Question question : LexicalCorpus.questions().values()) {
           String language = language(question);
-          UUID cohort = cohortByLanguage.computeIfAbsent(language, key -> UUID.randomUUID());
+          UUID cohort = cohortByLanguage.computeIfAbsent(language, key -> registerCohort(connection));
           // Id fijo por pregunta: los empates de score se resuelven por documento y así el
           // orden, y con él la corrección, no cambia entre corridas.
           UUID document = UUID.nameUUIDFromBytes(question.id().getBytes(StandardCharsets.UTF_8));
@@ -295,6 +296,23 @@ class MaterialSearchCorpusIT {
 
   private static String language(LexicalCorpus.Question question) {
     return String.valueOf(question.language()).toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * Registra la cohorte en su organización: desde V223 cada documento nuevo necesita una, y
+   * V196 la completa a partir de {@code course_organizations}.
+   */
+  private static UUID registerCohort(Connection connection) {
+    UUID cohort = UUID.randomUUID();
+    try (PreparedStatement statement = connection.prepareStatement(
+        "insert into llm.course_organizations (course_id, organization_id) values (?, ?)")) {
+      statement.setObject(1, cohort);
+      statement.setObject(2, ORGANIZATION);
+      statement.executeUpdate();
+    } catch (java.sql.SQLException failure) {
+      throw new IllegalStateException("No se pudo registrar la cohorte del corpus", failure);
+    }
+    return cohort;
   }
 
   private static void seedDocument(Connection connection, UUID id, UUID cohort, String fileName)
