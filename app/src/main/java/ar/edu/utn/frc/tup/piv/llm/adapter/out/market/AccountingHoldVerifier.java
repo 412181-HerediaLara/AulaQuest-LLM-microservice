@@ -168,7 +168,7 @@ public final class AccountingHoldVerifier implements MonetaryDebitVerificationPo
       @JsonProperty("student_id") String studentId,
       @JsonProperty("course_id") String courseId,
       @JsonProperty("offer_id") String offerId,
-      @JsonProperty("credits_quantity") Integer creditsQuantity) {
+      @JsonProperty("credits_quantity") Long creditsQuantity) {
 
     /** @return true when every field option B compares is present */
     boolean complete() {

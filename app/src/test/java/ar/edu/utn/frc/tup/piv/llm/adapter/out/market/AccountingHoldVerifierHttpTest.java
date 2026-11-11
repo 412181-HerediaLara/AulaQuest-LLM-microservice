@@ -97,6 +97,18 @@ class AccountingHoldVerifierHttpTest {
   }
 
   @Test
+  void largeCreditQuantityIsVerified() {
+    long credits = 2147483650L;
+    body = hold("COMMITTED", "DIRECT_PURCHASE").replace("\"credits_quantity\":" + CREDITS,
+        "\"credits_quantity\":" + credits);
+    Claim claim = new Claim(organization, cohort, student, order, OFFER, credits, hold.toString());
+    Verification answer = verifier.verify(claim);
+    assertThat(answer.status()).isEqualTo(Status.COMMITTED);
+    assertThat(answer.credits()).isEqualTo(credits);
+    assertThat(answer.binds(claim)).isTrue();
+  }
+
+  @Test
   void accountingStatesMapToTheAuthorityStatesAndUnknownOnesAreUnverifiable() {
     body = hold("PENDING", "DIRECT_PURCHASE");
     assertThat(verifier.verify(claim(hold.toString())).status()).isEqualTo(Status.HELD);
