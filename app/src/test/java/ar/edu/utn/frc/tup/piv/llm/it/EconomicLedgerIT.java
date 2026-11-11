@@ -1657,7 +1657,7 @@ class EconomicLedgerIT {
 
   private JdbcCourseCreditQueryAdapter courseCreditQueries() {
     return clockAware(new JdbcCourseCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc), creditQueries(),
-        new DataSourceTransactionManager(jdbc.getDataSource())));
+        new DataSourceTransactionManager(jdbc.getDataSource()), organizationScope));
   }
 
   private CourseCreditQuery courseCreditQuery(UUID learner, String cursor, CreditHistoryQuery.View view, int limit) {

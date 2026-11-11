@@ -9,8 +9,11 @@ final class CourseCreditSql {
       """;
   /** Las mismas identidades de todas las cohortes: la cuenta es por cohorte y alumno. */
   static final String PLATFORM_ACCOUNTS = """
-      select course_cohort_id,student_id from llm.student_ai_allocation
-      union select course_cohort_id,student_id from llm.gateway_economic_accounts where kind='STUDENT'
+      select a.course_cohort_id,a.student_id from llm.student_ai_allocation a
+      join llm.course_organizations o on o.course_id=a.course_cohort_id and o.organization_id=:organization
+      union select a.course_cohort_id,a.student_id from llm.gateway_economic_accounts a
+      join llm.course_organizations o on o.course_id=a.course_cohort_id and o.organization_id=:organization
+      where a.kind='STUDENT'
       """;
   /** Incluye consumo atribuible aunque todavía no tenga asignación. */
   static final String CANDIDATES = """
@@ -41,7 +44,7 @@ final class CourseCreditSql {
       course_cohort_id=:course and occurred_at>=:from and occurred_at<:until
           and (cast(:student as uuid) is null or user_id=:student)""");
   /** Toda la actividad del período, también la que no es de ninguna cohorte. */
-  static final String PLATFORM_PHYSICAL = activity("occurred_at>=:from and occurred_at<:until");
+  static final String PLATFORM_PHYSICAL = activity("organization_id=:organization and occurred_at>=:from and occurred_at<:until");
 
   private CourseCreditSql() { }
 

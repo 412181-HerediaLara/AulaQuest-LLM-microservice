@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CourseCreditReadMode
 import ar.edu.utn.frc.tup.piv.llm.application.model.credits.CreditReadModel;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCreditQueryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Balance;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.ConsumptionFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
@@ -32,16 +33,20 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
   private final NamedParameterJdbcTemplate jdbc;
   /** Lectura individual canónica dentro de esta transacción. */
   private final JdbcCreditQueryAdapter individuals;
+  /** Organización confiable del llamador. */
+  private final OrganizationScopeContext organizations;
   /** Snapshot por respuesta. */
   private final TransactionTemplate reads;
 
   /** @param jdbcParam JDBC
    * @param individualsParam lectura canónica
-   * @param manager transacciones */
+   * @param manager transacciones
+   * @param organizationsParam contexto de organización */
   public JdbcCourseCreditQueryAdapter(NamedParameterJdbcTemplate jdbcParam, JdbcCreditQueryAdapter individualsParam,
-      PlatformTransactionManager manager) {
+      PlatformTransactionManager manager, OrganizationScopeContext organizationsParam) {
     jdbc = jdbcParam;
     individuals = individualsParam;
+    organizations = organizationsParam;
     reads = new TransactionTemplate(manager);
     reads.setReadOnly(true);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -62,8 +67,9 @@ public class JdbcCourseCreditQueryAdapter implements CourseCreditQueryPort {
   @Override
   public CourseCreditReadModel platformSummary(PlatformCreditQuery query) {
     return reads.execute(status -> {
-      var totals = totals(CourseCreditSql.PLATFORM_TOTALS, new MapSqlParameterSource());
-      var activity = period(new MapSqlParameterSource(), query.period(), query.granularity());
+      UUID organization = organizations.organizationFilter();
+      var totals = totals(CourseCreditSql.PLATFORM_TOTALS, new MapSqlParameterSource("organization", organization));
+      var activity = period(new MapSqlParameterSource("organization", organization), query.period(), query.granularity());
       return new CourseCreditReadModel(null, now(), totals, physical(CourseCreditSql.PLATFORM_PHYSICAL, activity));
     });
   }

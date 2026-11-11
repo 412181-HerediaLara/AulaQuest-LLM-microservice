@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseMembershipPort;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.UUID;
 import java.math.BigDecimal;
@@ -323,13 +324,14 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
     String route = ADMIN + "/credits/platform";
     var before = response(asHumanAdmin(get(route)));
     UUID otherCourse = UUID.randomUUID();
+    ownCourse(otherCourse);
     jdbc.update("insert into llm.student_ai_allocation"
         + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
         + " values (?,?,0.25,'ADMIN_POOL',?,?,clock_timestamp())", otherCourse, UUID.randomUUID(), UUID.randomUUID(), TEACHER);
     physicalCost("tutor", student, 10, 5, new BigDecimal("0.01"));
     jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,input_tokens,output_tokens,"
-        + "cost_usd,latency_ms,outcome,attempts) values (clock_timestamp(),'MODERATION','fake','fixture','moderation',"
-        + "20,0,0.02,1,'OK',1)");
+        + "cost_usd,latency_ms,outcome,attempts,organization_id) values (clock_timestamp(),'MODERATION','fake','fixture','moderation',"
+        + "20,0,0.02,1,'OK',1,?)", TestOrganization.ID);
     var after = response(asHumanAdmin(get(route)));
     var single = response(asHumanAdmin(get("/api/llm/courses/" + course + "/ai-consumption/credits")));
 
@@ -344,6 +346,38 @@ class CreditConsumptionControllerIT extends AbstractIntegrationIT {
     assertThat(delta(before, after, "physical", "totals", "costs", "known_cost_usd")).isEqualByComparingTo("0.03");
     assertThat(after.path("physical").path("domains").toString()).contains("moderation", "tutor");
     verify(audit, times(2)).record(eq("PLATFORM_AI_CREDITS_VIEWED"), eq("platform-ai-budget"), any(), any(), eq("{}"));
+  }
+
+  @Test
+  void platformSummaryExcludesOtherOrganizationsIncludingActivityWithoutCohort() throws Exception {
+    String route = ADMIN + "/credits/platform";
+    UUID foreignOrganization = UUID.randomUUID();
+    UUID foreignCourse = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", foreignCourse, foreignOrganization);
+    physicalCost("tutor", student, 10, 5, new BigDecimal("0.01"));
+    platformActivity(TestOrganization.ID, course, "0.02");
+    platformActivity(TestOrganization.ID, null, "0.03");
+    var before = response(asHumanAdmin(get(route)));
+    jdbc.update("insert into llm.student_ai_allocation"
+        + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by,created_at)"
+        + " values (?,?,4,'ADMIN_POOL',?,?,clock_timestamp())", foreignCourse, UUID.randomUUID(), UUID.randomUUID(), TEACHER);
+    platformActivity(foreignOrganization, foreignCourse, "2.00");
+    platformActivity(foreignOrganization, null, "3.00");
+    platformActivity(null, null, "4.00");
+    var after = response(asHumanAdmin(get(route)));
+    assertThat(after.path("financial")).isEqualTo(before.path("financial"));
+    assertThat(after.path("physical")).isEqualTo(before.path("physical"));
+    assertThat(after.path("financial").path("student_accounts").asLong()).isPositive();
+    assertThat(after.path("physical").path("totals").path("usage").path("recorded_attempts").asLong()).isGreaterThanOrEqualTo(3);
+    assertThat(new BigDecimal(after.path("physical").path("totals").path("costs").path("known_cost_usd").asText()))
+        .isGreaterThanOrEqualTo(new BigDecimal("0.06"));
+  }
+
+  private void platformActivity(UUID organization, UUID cohort, String cost) {
+    jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,course_cohort_id,organization_id,"
+        + "input_tokens,output_tokens,cost_usd,latency_ms,outcome,attempts)"
+        + " values (clock_timestamp(),'MODERATION','fake','fixture','moderation',?,?,20,0,?,1,'OK',1)",
+        cohort, organization, new BigDecimal(cost));
   }
 
   @Test
