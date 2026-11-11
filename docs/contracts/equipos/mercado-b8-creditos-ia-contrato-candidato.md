@@ -1,10 +1,15 @@
 # Mercado ↔ LLM — Contrato técnico candidato v1 de Créditos de IA (B8)
 
-> **PROPUESTO — NO APROBADO — DESHABILITADO.**
-> Respuesta de G03 / `llm-service` a la propuesta Mercado v0.1 (2026-11-02). Ningún equipo lo
-> ratificó. Las rutas existen solo como código apagado (`llm.credits.market.enabled` ausente =
-> sin beans), y aun encendidas deniegan toda llamada hasta que Identity/Gateway apruebe identidad y
-> permisos. No hay verificador monetario de producción: **ninguna entrega es posible hoy**.
+> **PROPUESTO — DESHABILITADO.**
+> Respuesta de G03 / `llm-service` a la propuesta Mercado v0.1 (2026-11-02). Las rutas existen solo
+> como código apagado (`llm.credits.market.enabled` ausente = sin beans).
+>
+> **Actualización 2026-11-10 (#416, opción B):** el verificador monetario de producción
+> (`AccountingHoldVerifier`) consulta el hold en Accounting con la identidad propia de `llm-service`,
+> y el docente aprovisiona el cupo de su oferta con `POST /api/llm/v2/credits/courses/{course}/market/pools`.
+> Con el flag encendido, los defaults ya son la identidad y los scopes publicados en `tpi-system-compose`.
+> **Sigue faltando, y solo lo puede decidir G03:** activar la economía `MANAGED` en las cohortes que
+> vendan créditos (ADR-031). Sin eso, el link y el aprovisionamiento responden que la cohorte no está gestionada.
 
 **Fecha:** 2026-11-02 · **Contrato:** `b8-candidate-2` · **Rama de incremento:**
 `feature/g03-b8-cierre-interno`. B8 base ya integrado en `origin/develop`:
@@ -51,13 +56,15 @@ El precio en monedas **nunca** viaja a LLM ni modifica `CREDITS_V1` (USD 1 = 100
   `X-Service-Scopes` y `X-Organization-Id` (DEC-08); LLM no valida JWT.
 - **Lo que implementa LLM:** acepta solo `X-Principal-Type=service`, sin usuario delegado, con
   `X-Service-Id` en una lista aprobada y la autoridad requerida en los scopes. La lista y los
-  nombres de autoridad son **configuración vacía por defecto** (`llm.credits.market.allowed-services`,
-  `llm.credits.market.purchase-authority`, `llm.credits.market.pool-authority`): vacía = 403.
+  nombres de autoridad son configuración (`llm.credits.market.allowed-services`,
+  `llm.credits.market.purchase-authority`, `llm.credits.market.pool-authority`); sus defaults son
+  los publicados en el registro de `tpi-system-compose` y un valor vacío sigue siendo 403.
 - **Capacidades separadas (nombres candidatos acordados con Mercado):**
   `llm.credit-purchase.manage` (reservar, consultar orden, acreditar, cancelar) y
   `llm.credit-pool.manage` (vincular, consultar y cerrar cupo). La una no habilita la otra.
-- **Lo que falta (Identity/Gateway):** identidad técnica de Mercado, audience y el alta efectiva de
-  ambos scopes. Hasta entonces la lista y las autoridades quedan vacías y toda llamada es 403.
+- **Registro (Identity/Gateway):** `tpi-system-compose` ya publica que `llm-service` ofrece ambos
+  scopes y que `market-service` los necesita (con `organization_assert` hacia `llm-service`). LLM a
+  su vez necesita `accounting.account.read` hacia `accounting-service` para el verificador (§4.5).
 - Usuarios humanos, delegados, workbench y endpoints ADMIN/docente quedan siempre excluidos.
 
 ### 3.1 Configuración de habilitación
@@ -66,12 +73,16 @@ El canal se habilita solo por configuración, sin cambio de código. Ausente o `
 comportamiento actual (sin beans); encendido pero con la lista o alguna autoridad vacía, toda
 llamada responde 403.
 
-| Variable de entorno | Propiedad Spring | Default | Valor cuando se apruebe |
-|---|---|---|---|
-| `LLM_CREDITS_MARKET_ENABLED` | `llm.credits.market.enabled` | `false` | `true` |
-| `LLM_CREDITS_MARKET_ALLOWED_SERVICES` | `llm.credits.market.allowed-services` | vacío | `market-service` |
-| `LLM_CREDITS_MARKET_PURCHASE_AUTHORITY` | `llm.credits.market.purchase-authority` | vacío | `llm.credit-purchase.manage` |
-| `LLM_CREDITS_MARKET_POOL_AUTHORITY` | `llm.credits.market.pool-authority` | vacío | `llm.credit-pool.manage` |
+| Variable de entorno | Propiedad Spring | Default |
+|---|---|---|
+| `LLM_CREDITS_MARKET_ENABLED` | `llm.credits.market.enabled` | `false` |
+| `LLM_CREDITS_MARKET_ALLOWED_SERVICES` | `llm.credits.market.allowed-services` | `market-service` |
+| `LLM_CREDITS_MARKET_PURCHASE_AUTHORITY` | `llm.credits.market.purchase-authority` | `llm.credit-purchase.manage` |
+| `LLM_CREDITS_MARKET_POOL_AUTHORITY` | `llm.credits.market.pool-authority` | `llm.credit-pool.manage` |
+| `LLM_CREDITS_MARKET_ACCOUNTING_BASE_URL` | `llm.credits.market.accounting.base-url` | `${app.gateway-url}` |
+| `LLM_CREDITS_MARKET_ACCOUNTING_AUDIENCE` | `llm.credits.market.accounting.audience` | `accounting-service` |
+| `LLM_CREDITS_MARKET_ACCOUNTING_SCOPE` | `llm.credits.market.accounting.scope` | `accounting.account.read` |
+| `LLM_CREDITS_MARKET_ACCOUNTING_TIMEOUT_MS` | `llm.credits.market.accounting.timeout-ms` | `2000` |
 
 Mapeo ruta → autoridad exigida:
 
@@ -120,8 +131,14 @@ inmutable: replays iguales no cambian el cupo; otra cantidad produce conflicto s
 La primera definición requiere OPEN y versión vigente; no reinterpreta órdenes antiguas,
 aun si contienen otra cantidad. No crea fondos, no aumenta capacidad, no transfiere ofertas.
 
-Hoy no existe ruta humana publicada para aprovisionar (la capacidad `llm.market-capacity.write` no
-existe en Identity): exponerla es una decisión G03 separada.
+**Ruta humana de aprovisionamiento (2026-11-10):** el docente de la cohorte lo hace con
+`POST /api/llm/v2/credits/courses/{course}/market/pools` (`credit-economy.openapi.json` 0.3.0),
+con `llm.budget.write` efectivo y membresía docente con escritura, como un pedido de fondos. Cuerpo
+`{ "offer_id": "1234", "package_credits": 5000, "packages": 20 }`: compone `configureCap` (cupo de
+`packages × package_credits` sacado de la capacidad propia de la cohorte, sin crear créditos) y
+`bindPackage`. Repetirlo devuelve el mismo cupo; otro paquete, capacidad insuficiente o cohorte no
+`MANAGED` → 409. Flujo: el docente publica la oferta en Mercado (queda inactiva con 409
+`MARKET_OFFER_INACTIVE` y su `offer_id`), aprovisiona el cupo con ese id y la reactiva.
 
 ```http
 POST /api/llm/internal/v1/credit-market/pools/link
@@ -199,18 +216,25 @@ POST /orders/{order_id}/delivery
 { "organization_id": "…", "cohort_id": "…", "reservation_id": "9a41…", "hold_id": "accounting-hold-ref" }
 ```
 LLM pregunta **a la autoridad monetaria** (puerto `MonetaryDebitVerificationPort`) por ese hold y
-acredita solo si la respuesta es `COMMITTED` **y** vincula la misma organización, alumno, orden,
-`offer_id`, cantidad de créditos y hold que LLM ya tiene ligados a la reserva. La oferta sale del
-cupo y la cantidad de la orden durable, nunca del cuerpo: un débito por un paquete menor o por otra
-oferta con el mismo `order_id` no acredita. El precio en monedas no viaja a LLM y LLM no lo compara.
+acredita solo si la respuesta es `COMMITTED` **y** vincula la misma organización, cohorte, alumno,
+orden, `offer_id`, cantidad de créditos y hold que LLM ya tiene ligados a la reserva, con
+`order_type=DIRECT_PURCHASE` (opción B de #416). La oferta sale del cupo y la cantidad de la orden
+durable, nunca del cuerpo: un débito por un paquete menor o por otra oferta con el mismo `order_id`
+no acredita. El precio en monedas no viaja a LLM y LLM no lo compara.
+
+El adaptador `AccountingHoldVerifier` lee `GET /api/accounting/holds/{hold_id}` por el Gateway con
+token propio de `llm-service` (audience `accounting-service`, scope `accounting.account.read`,
+organización de la orden en el token: un hold de otra organización es 404). Mapea `PENDING → HELD`,
+`COMMITTED`, `RELEASED`; un `PENDING` vencido sigue `HELD` hasta que Accounting lo libere (Accounting
+garantiza que ya no lo confirma). Las identidades se comparan como UUID, no por escritura.
 
 | Respuesta de la autoridad | Resultado |
 |---|---|
 | `COMMITTED` y vínculo exacto | 200 `DELIVERED` (una sola vez) |
 | `HELD` (retenido, no debitado) | 422 `payment_held`, `retryable: true` |
 | `RELEASED` (liberado/rechazado/vencido) | 422 `payment_released` |
-| Vínculo distinto (otro alumno, orden, tenant, oferta, cantidad u hold) | 422 `payment_evidence_mismatch` |
-| Sin respuesta / sin verificador | 503 `payment_unverifiable`, `retryable: true` |
+| Evidencia completa pero contradictoria (otro tenant, cohorte, alumno, orden, oferta, cantidad u hold; otro `order_type`; `hold_id` que no es UUID, sin consultar a Accounting) | 422 `payment_evidence_mismatch` |
+| Evidencia incompleta o ilegible (falta algún campo, estado desconocido), 4xx/5xx, timeout o sin token de servicio | 503 `payment_unverifiable`, `retryable: true` |
 
 Respaldo congelado o en revisión → 409 `delivery_blocked`, `retryable: true` (§7). Orden
 cancelada/rechazada → 409 `order_state_conflict`. Mismo `order_id` con otro `hold_id` después de
@@ -220,14 +244,17 @@ el mismo resultado durable, sin segunda acreditación.
 ### 4.6 Cancelar reserva
 
 Mismo cuerpo; `hold_id` opcional (ausente = "nunca conocí el hold"). LLM libera la reserva **solo**
-si la autoridad confirma un estado **terminal sin débito** (`RELEASED`) para esa orden.
+si la autoridad confirma un estado **terminal sin débito** (`RELEASED`) para esa orden. Sin
+`hold_id`, el adaptador busca el único hold de la orden con
+`GET /api/accounting/holds?course_id=&student_id=&order_id=` y lo verifica completo; si no existe
+(404) la respuesta es 503 `payment_unverifiable`: una búsqueda vacía no prueba ausencia.
 
 | Situación | Resultado |
 |---|---|
 | `RELEASED` | 200 `CANCELLED`; capacidad vuelve al cupo, una sola vez |
 | `HELD` | 422 `payment_held` (liberar el hold primero) |
 | `COMMITTED` | 409 `payment_committed`: hay que acreditar, no cancelar |
-| Sin respuesta, o `hold_id` ausente sin búsqueda por orden en Accounting | 503 `payment_unverifiable` |
+| Sin respuesta, o ningún hold para la orden en Accounting | 503 `payment_unverifiable` |
 | Orden ya entregada | 409 `already_delivered` |
 | Orden ya `CANCELLED` o `REJECTED` | 200 con el estado actual, sin efecto |
 
@@ -333,11 +360,12 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 
 | # | Tema | Equipo | Pregunta precisa |
 |---|---|---|---|
-| 1 | Prueba de `COMMITTED` | Accounting + Mercado + seguridad | ¿Qué endpoint/evento autenticado puede consultar **LLM directamente** (identidad técnica `llm-service`, no reenviada por Mercado) que devuelva, para un `hold_id`, estado, `organization_id`, `student_id`, `order_ref` correlacionado, `offer_id` y cantidad de créditos cobrada (LLM los compara con la reserva; el precio en monedas no)? ¿Es `GET /holds/{holdId}` con esos campos? |
-| 2 | Hold sin ID | Accounting | ¿Existe o existirá búsqueda de hold por `order_ref` (para cancelar cuando Mercado perdió la respuesta de creación)? Sin ella, cancelar sin `hold_id` responde 503. |
+| 0 | Activación `MANAGED` | G03 | **Abierto.** El canal y el aprovisionamiento exigen la cohorte en `MANAGED` con `transition_reference`, y no existe comando de producción que la active (ADR-031). G03 decide cómo y cuándo se activa por cohorte. |
+| 1 | Prueba de `COMMITTED` | Accounting + Mercado + seguridad | **Resuelto (2026-11-10).** `GET /holds/{holdId}` devuelve los nueve datos de la opción B (tpi-accounting#436); la terminalidad la ratificó Accounting en tpi-accounting#434. Implementado en `AccountingHoldVerifier`. Falta solo el alta de `accounting.account.read` para `llm-service` en `tpi-system-compose`. |
+| 2 | Hold sin ID | Accounting | **Resuelto.** `GET /holds?course_id&student_id&order_id` (tpi-accounting#436), usado por el adaptador. |
 | 3 | Entrega imposible tras débito | Accounting + Mercado | Liberar un hold no revierte un `COMMITTED`. ¿Qué compensación real existe (reversión de hold confirmado / crédito de monedas) y quién la dispara si `delivery_blocked` persiste más allá de un umbral? La cobertura de `COINS_REVERSAL` para compras directas no fue verificada por Mercado. |
 | 4 | TTL | Accounting + Mercado | Mercado informa DIRECT_PURCHASE: 300 s por defecto, configurable 60–86400. Ratificar semántica terminal y recuperación al expirar; LLM no vence reservas y requiere cancelación explícita con RELEASED verificable. |
-| 5 | Identidad M2M | Identity/Gateway | Alta efectiva de `market-service`, audience `llm-service` y scopes candidatos acordados con Mercado (`llm.credit-purchase.manage` / `llm.credit-pool.manage`). Mientras tanto, lista y autoridades vacías, 403 siempre. |
+| 5 | Identidad M2M | Identity/Gateway | **Publicado** en el registro de `tpi-system-compose`: `market-service` necesita `llm.credit-purchase.manage` y `llm.credit-pool.manage`; son los defaults de LLM. |
 | 6 | `course_id` vs `cohort_id` | Cursos + Mercado | Semántica de cohorte confirmada por Mercado; falta garantía de UUID por Cursos. |
 | 7 | Estabilidad de `offer_id` | Mercado | Formato decimal positivo aceptado; ¿reactivar/republicar conserva el ID? Un ID nuevo nunca hereda cupo automáticamente. |
 
@@ -350,7 +378,8 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 | **Procedimiento G03** | Recuperar con reactivación o sustitución B7 autorizada y reintentar entrega/cierre. Sin respaldo recuperable ni compensación ratificada, queda CLOSING o RESERVED sin efectos destructivos. Ver runbook. |
 | **Rendimiento aislado** | Script `scripts/benchmark-b8-order.cjs`: SQL exacto del adaptador, PostgreSQL 16 efímero y datos sintéticos. Planes y límites en el informe de rendimiento B8. No acredita SLA productivo. |
 | **Contrato acordado** | Ninguno. Este documento es candidato. |
-| **E2E validado** | No. Los tests usan un Accounting falso **solo en tests**; no prueban pagos reales. |
+| **Verificador monetario** | `AccountingHoldVerifier` (2026-11-10), probado contra un servidor HTTP con la forma real de `CoinHoldStatusResponse` y, en `CreditMarketChannelIT`, sobre PostgreSQL: débito correcto entrega una vez; otro alumno u orden → mismatch; `PENDING` → held; Accounting caído → 503; cancelación sin `hold_id` resuelta por orden. |
+| **E2E validado** | No. Ninguna prueba usa el Accounting desplegado; falta además la activación `MANAGED` (§9 #0). |
 | **Habilitación productiva** | No. Requiere §9, aprobación de contrato, procedimiento operativo autorizado y ratificado, pruebas conjuntas y decisión explícita. |
 
 ## 11. Versionado
@@ -369,12 +398,12 @@ La respuesta de Mercado del 2026-11-02 se refiere a una iteración anterior; **n
 Accounting ni Identity. Mercado informó que puede preparar la saga apagada, no que ya la integró.
 Matrícula y cabeceras X-Request-Id/traceparent están confirmadas por Mercado como responsabilidad.
 
-Accounting, según la evidencia comunicada por Mercado, expone GET /api/accounting/holds/{holdId}
-con hold_id, order_id, order_type, amount **en monedas**, status, expires_at y release_reason.
-No devuelve organización, alumno, oferta ni créditos. Crear el hold tampoco guarda todos los
-vínculos necesarios. Esa respuesta es insuficiente; no hay adapter real nuevo ni degradación de
-controles. USD del ledger, Créditos IA y monedas son tres unidades distintas. LLM no convierte
-monedas a créditos ni toma paid=true como prueba.
+Accounting expone desde tpi-accounting#436 `GET /api/accounting/holds/{holdId}` y la búsqueda por
+orden con `hold_id`, `order_id`, `order_type`, `status`, `organization_id`, `student_id`,
+`course_id`, `offer_id` y `credits_quantity`; Mercado manda `offer_id` y `credits_quantity` al crear
+el hold desde tpi-market#369. Con eso se implementó el adaptador real, sin degradar controles: la
+evidencia incompleta sigue siendo 503. USD del ledger, Créditos IA y monedas son tres unidades
+distintas. LLM no convierte monedas a créditos ni toma paid=true como prueba.
 
 Ver [matriz/devolución a Mercado](mercado-b8-devolucion-candidate-2.md),
 [runbook G03](../../06-operacion-calidad-y-pruebas/runbook-b8-recuperacion.md) e

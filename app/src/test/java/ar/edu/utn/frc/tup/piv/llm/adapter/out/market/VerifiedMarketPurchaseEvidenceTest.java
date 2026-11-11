@@ -33,6 +33,7 @@ class VerifiedMarketPurchaseEvidenceTest {
   /** Credits of the 0.05 USD orders built by {@link #order}. */
   private static final long CREDITS = 5000;
   private final UUID organization = UUID.randomUUID();
+  private final UUID cohort = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private final String reference = UUID.randomUUID().toString();
   private final MarketChannelPort channel = mock(MarketChannelPort.class);
@@ -45,15 +46,15 @@ class VerifiedMarketPurchaseEvidenceTest {
   @Test
   void debitForAnotherOfferOrQuantityNeverDeliversTheOrder() {
     var otherOffer = new VerifiedMarketPurchaseEvidence(channel, Optional.of(claim -> new Verification(
-        Status.COMMITTED, organization, student, reference, "cheaper-offer", CREDITS, "h")));
+        Status.COMMITTED, organization, cohort, student, reference, "cheaper-offer", CREDITS, "h")));
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> otherOffer.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"));
     var smaller = new VerifiedMarketPurchaseEvidence(channel, Optional.of(claim -> new Verification(
-        Status.COMMITTED, organization, student, reference, OFFER, CREDITS / 2, "h")));
+        Status.COMMITTED, organization, cohort, student, reference, OFFER, CREDITS / 2, "h")));
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> smaller.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"));
     var claims = new ArrayList<Claim>();
     var recording = new VerifiedMarketPurchaseEvidence(channel, Optional.of(claim -> {
       claims.add(claim);
-      return new Verification(Status.COMMITTED, organization, student, reference, OFFER, CREDITS, "h");
+      return new Verification(Status.COMMITTED, organization, cohort, student, reference, OFFER, CREDITS, "h");
     }));
     assertThatCode(() -> recording.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER")).doesNotThrowAnyException();
     assertThat(claims).singleElement().satisfies(claim -> {
@@ -63,7 +64,7 @@ class VerifiedMarketPurchaseEvidenceTest {
     when(channel.offer(any(), any())).thenReturn(Optional.empty());
     assertThatThrownBy(() -> recording.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"))
         .isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(() -> new Claim(organization, student, reference, OFFER, 0, null))
+    assertThatThrownBy(() -> new Claim(organization, cohort, student, reference, OFFER, 0, null))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -71,7 +72,7 @@ class VerifiedMarketPurchaseEvidenceTest {
   void currentAccountingShapeCannotCertifyADebitWithoutTheMissingBindings() {
     // Test-only answer modeled on Mercado's report, not a real Accounting adapter.
     var incomplete = new VerifiedMarketPurchaseEvidence(channel, Optional.of(claim ->
-        new Verification(Status.COMMITTED, null, null, reference, null, 0, "h")));
+        new Verification(Status.COMMITTED, null, null, null, reference, null, 0, "h")));
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> incomplete.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"));
   }
 
@@ -96,15 +97,22 @@ class VerifiedMarketPurchaseEvidenceTest {
   void authorityAnswerMustBindTenantBuyerOrderOfferQuantityAndHold() {
     UUID otherTenant = UUID.randomUUID();
     var foreign = new VerifiedMarketPurchaseEvidence(channel, Optional.of(
-        claim -> new Verification(Status.COMMITTED, otherTenant, student, reference, OFFER, CREDITS, claim.hold())));
+        claim -> new Verification(Status.COMMITTED, otherTenant, cohort, student, reference, OFFER, CREDITS, claim.hold())));
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> foreign.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"));
     var otherHold = new VerifiedMarketPurchaseEvidence(channel, Optional.of(
-        claim -> new Verification(Status.COMMITTED, organization, student, reference, OFFER, CREDITS, "another")));
+        claim -> new Verification(Status.COMMITTED, organization, cohort, student, reference, OFFER, CREDITS, "another")));
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> otherHold.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"));
     var noHold = new VerifiedMarketPurchaseEvidence(channel, Optional.of(
-        claim -> new Verification(Status.RELEASED, organization, student, reference, OFFER, CREDITS, null)));
+        claim -> new Verification(Status.RELEASED, organization, cohort, student, reference, OFFER, CREDITS, null)));
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> noHold.requireEvidence(order(MarketEvidence.hold(null)), "CANCEL"));
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> foreign.requireEvidence(order("forged"), "DELIVER"));
+    var otherCohort = new VerifiedMarketPurchaseEvidence(channel, Optional.of(claim -> new Verification(
+        Status.COMMITTED, organization, UUID.randomUUID(), student, reference, OFFER, CREDITS, "h")));
+    expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> otherCohort.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"));
+    var otherOperation = new VerifiedMarketPurchaseEvidence(channel,
+        Optional.of(claim -> Verification.contradiction()));
+    expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> otherOperation.requireEvidence(order(MarketEvidence.hold("h")), "DELIVER"));
+    expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> otherOperation.requireEvidence(order(MarketEvidence.hold("h")), "CANCEL"));
   }
 
   @Test
@@ -152,26 +160,26 @@ class VerifiedMarketPurchaseEvidenceTest {
     expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> MarketEvidence.declaredHold("b8:hold:"));
     assertThat(MarketEvidence.declaredHold(MarketEvidence.hold("abc"))).contains("abc");
     assertThat(MarketEvidence.declaredHold(MarketEvidence.hold(null))).isEmpty();
-    assertThatThrownBy(() -> new Claim(organization, student, reference, OFFER, CREDITS, ""))
+    assertThatThrownBy(() -> new Claim(organization, cohort, student, reference, OFFER, CREDITS, ""))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new Claim(organization, student, reference, OFFER, CREDITS, "y".repeat(121)))
+    assertThatThrownBy(() -> new Claim(organization, cohort, student, reference, OFFER, CREDITS, "y".repeat(121)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThat(Verification.unverifiable().status()).isEqualTo(Status.UNVERIFIABLE);
-    assertThat(new Verification(Status.COMMITTED, organization, student, reference, OFFER, CREDITS, "h")
-        .binds(new Claim(organization, student, reference, OFFER, CREDITS, null))).isTrue();
-    assertThat(new Verification(Status.COMMITTED, organization, UUID.randomUUID(), reference, OFFER, CREDITS, "h")
-        .binds(new Claim(organization, student, reference, OFFER, CREDITS, "h"))).isFalse();
-    assertThat(new Verification(Status.COMMITTED, organization, student, "other", OFFER, CREDITS, "h")
-        .binds(new Claim(organization, student, reference, OFFER, CREDITS, "h"))).isFalse();
+    assertThat(new Verification(Status.COMMITTED, organization, cohort, student, reference, OFFER, CREDITS, "h")
+        .binds(new Claim(organization, cohort, student, reference, OFFER, CREDITS, null))).isTrue();
+    assertThat(new Verification(Status.COMMITTED, organization, cohort, UUID.randomUUID(), reference, OFFER, CREDITS, "h")
+        .binds(new Claim(organization, cohort, student, reference, OFFER, CREDITS, "h"))).isFalse();
+    assertThat(new Verification(Status.COMMITTED, organization, cohort, student, "other", OFFER, CREDITS, "h")
+        .binds(new Claim(organization, cohort, student, reference, OFFER, CREDITS, "h"))).isFalse();
   }
 
   private VerifiedMarketPurchaseEvidence answering(Status status) {
     return new VerifiedMarketPurchaseEvidence(channel, Optional.of(
-        claim -> new Verification(status, claim.organization(), claim.student(), claim.order(), OFFER, CREDITS, "h")));
+        claim -> new Verification(status, claim.organization(), claim.cohort(), claim.student(), claim.order(), OFFER, CREDITS, "h")));
   }
 
   private MarketCapacityPort.Order order(String evidence) {
-    return new MarketCapacityPort.Order(new CreditProvenancePort.Scope(organization, UUID.randomUUID()),
+    return new MarketCapacityPort.Order(new CreditProvenancePort.Scope(organization, cohort),
         new CallerIdentity("tpi-market", null, "r", TRACE), UUID.randomUUID(), UUID.randomUUID(), reference, student,
         "DIRECT_PURCHASE", new BigDecimal("0.05"), evidence);
   }
