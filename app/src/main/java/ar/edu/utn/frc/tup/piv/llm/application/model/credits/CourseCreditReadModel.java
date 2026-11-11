@@ -10,6 +10,10 @@ import java.util.UUID;
  * @param financial importes canónicos
  * @param physical actividad física independiente */
 public record CourseCreditReadModel(UUID course, Instant asOf, FinancialTotals financial, PhysicalReport physical) {
+  /** @param summary resumen agregado
+   * @param withoutCohort actividad sin cohorte */
+  public record Platform(CourseCreditReadModel summary, PhysicalStats withoutCohort) { }
+
   /** @param finance dato de consulta
    * @param debt dato de consulta
    * @param shortfall dato de consulta

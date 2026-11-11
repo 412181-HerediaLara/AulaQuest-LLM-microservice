@@ -67,16 +67,18 @@ final class CriteriaJudgePrompt {
 
   // El pedido al modelo: las dos capas del prompt y cómo leer la salida con
   // los criterios pedidos y el umbral.
+  // La aclaración del docente, si viene, suma su regla a la capa base.
   static GatewayOpenAnswerJudge.Ask ask(ObjectMapper mapper, BigDecimal threshold, String statement,
-      CriteriaRubric rubric, List<String> references, String studentAnswer) {
-    return new GatewayOpenAnswerJudge.Ask(SYSTEM_PROMPT, userPrompt(statement, rubric, references, studentAnswer),
+      CriteriaRubric rubric, String teacherContext, Material material) {
+    return new GatewayOpenAnswerJudge.Ask(JudgePromptText.systemPrompt(SYSTEM_PROMPT, teacherContext),
+        userPrompt(statement, rubric, teacherContext, material.references(), material.studentAnswer()),
         (text, modelId) -> parse(mapper, text, new ParseContext(rubric.criteria(), threshold, modelId)));
   }
 
   // Mensaje del usuario: enunciado, instrucción general, un bloque por
   // criterio (nombre y qué evalúa, sin peso), material y respuesta.
-  static String userPrompt(String statement, CriteriaRubric rubric, List<String> references,
-      String studentAnswer) {
+  static String userPrompt(String statement, CriteriaRubric rubric, String teacherContext,
+      List<String> references, String studentAnswer) {
     StringBuilder prompt = new StringBuilder(JudgePromptText.statementPart(statement));
     String general = rubric.generalInstructions();
     if (general != null && !general.isBlank()) {
@@ -85,6 +87,7 @@ final class CriteriaJudgePrompt {
     for (GradingCriterion criterion : rubric.criteria().items()) {
       prompt.append(criterionTag(criterion)).append('\n');
     }
+    prompt.append(JudgePromptText.teacherContextPart(teacherContext));
     return prompt.append(JudgePromptText.referencesAndAnswer(references, studentAnswer)).toString();
   }
 
@@ -148,6 +151,12 @@ final class CriteriaJudgePrompt {
     }
     return stripped.substring(0, stripped.offsetByCodePoints(0, max)).strip();
   }
+
+  // Material de referencia y respuesta del alumno, juntos para no pasar el
+  // tope de parámetros.
+  /** @param references material de referencia
+   * @param studentAnswer respuesta del alumno; es dato */
+  record Material(List<String> references, String studentAnswer) { }
 
   // Lo que hace falta para leer la salida.
   /** @param criteria criterios pedidos

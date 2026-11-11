@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
@@ -172,7 +173,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       providerInvocation = providerInvocation.withDecision(new DecisionRequest(
           question.state(), question.key(), question.instructions(), question.criteria()));
     }
-    return providerInvocation;
+    return providerInvocation.withSessionId(ProviderSessionScope.current());
   }
 
   // Native roles only where they are meant: a request with a conversation

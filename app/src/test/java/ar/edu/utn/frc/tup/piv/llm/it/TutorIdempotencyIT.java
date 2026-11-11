@@ -14,6 +14,28 @@ import org.junit.jupiter.api.Test;
 class TutorIdempotencyIT extends AbstractIntegrationIT {
 
   @Test
+  void aServiceWithoutTutorScopeGetsTheContractualUnauthorizedResponse() throws Exception {
+    UUID cohort = UUID.randomUUID();
+    UUID learner = UUID.randomUUID();
+    ownCourse(cohort);
+    String key = UUID.randomUUID().toString();
+
+    mvc.perform(post("/api/llm/tutor/interactions")
+        .header("X-Principal-Type", "service")
+        .header("X-Service-Id", "practice-service")
+        .header("X-Service-Scopes", "llm.rag.query")
+        .header("X-Organization-Id", ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID.toString())
+        .header("X-Delegated-User", learner.toString())
+        .header("Idempotency-Key", key)
+        .contentType("application/json")
+        .content(interaction(cohort, UUID.randomUUID(), learner, null)))
+        .andExpect(status().isUnauthorized());
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.idempotency_requests where idempotency_key = ?::uuid",
+        Integer.class, key)).isZero();
+  }
+
+  @Test
   void aRejectedForeignConversationDoesNotLockTheIdempotencyKey() throws Exception {
     UUID cohort = UUID.randomUUID();
     UUID owner = UUID.randomUUID();

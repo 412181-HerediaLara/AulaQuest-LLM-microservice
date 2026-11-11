@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.StructuredResponseParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -96,7 +97,7 @@ final class CalibrationScoreResponseParser {
       if (score == null) {
         score = root.get(dimension.name().toLowerCase(Locale.ROOT));
       }
-      if (score == null || !score.isIntegralNumber() || !validScore(score.intValue())) {
+      if (!validLegacyScore(score)) {
         throw new IllegalArgumentException("Puntaje de proveedor inválido");
       }
       result.put(dimension, score.intValue());
@@ -182,7 +183,7 @@ final class CalibrationScoreResponseParser {
     Map<String, Integer> result = new LinkedHashMap<>();
     for (String key : dimensionKeys) {
       JsonNode score = root.get(key);
-      if (score == null || !score.isIntegralNumber() || !validScore(score.intValue())) {
+      if (!validLegacyScore(score)) {
         throw new IllegalArgumentException("Puntaje de proveedor inválido");
       }
       result.put(key, score.intValue());
@@ -191,7 +192,7 @@ final class CalibrationScoreResponseParser {
   }
 
   private JsonNode readObject(String text) throws JsonProcessingException {
-    JsonNode root = json.readTree(text);
+    JsonNode root = json.reader().with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY).readTree(text);
     if (root == null || !root.isObject()) {
       throw new IllegalArgumentException("La respuesta del evaluador debe ser un objeto");
     }
@@ -206,6 +207,10 @@ final class CalibrationScoreResponseParser {
 
   private static boolean validScore(int score) {
     return score >= 0 && score <= MAX_DIMENSION_SCORE;
+  }
+
+  private static boolean validLegacyScore(JsonNode score) {
+    return score != null && score.isIntegralNumber() && score.canConvertToInt() && validScore(score.intValue());
   }
 
   private static IllegalArgumentException responseFormatError(Exception cause) {

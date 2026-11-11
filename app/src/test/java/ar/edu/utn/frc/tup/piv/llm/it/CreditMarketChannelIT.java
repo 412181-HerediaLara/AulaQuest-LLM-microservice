@@ -2,7 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.OrganizationServiceToken;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.market.AccountingHoldVerifier;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.market.VerifiedMarketPurchaseEvidence;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
@@ -30,11 +35,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChann
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException.Code;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketCreditChannelService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketPoolProvisioningService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialRevision;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpServer;
 import java.math.BigDecimal;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +53,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.flywaydb.core.Flyway;
@@ -55,6 +65,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.RestClient;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
@@ -93,8 +104,8 @@ class CreditMarketChannelIT {
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
-    // y V225 (asistente por niveles), que no tocan el Mercado de Créditos.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(14);
+    // V225 (asistente por niveles) y V234 (resolución de retenciones EXPOSED), que no tocan el Mercado de Créditos.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(15);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
@@ -714,6 +725,86 @@ class CreditMarketChannelIT {
     reconciles();
   }
 
+  // ---------------------------------------------------------------- teacher provisioning and Accounting adapter
+
+  @Test
+  void teacherProvisionsTheOfferPoolOnceFromCourseCapacityAndMercadoLinksIt() {
+    var teacher = new MarketPoolProvisioningService(core(jdbc), new JdbcMarketChannel(jdbc, manager(jdbc)));
+    var provisioned = teacher.provision(context(), OFFER, PACKAGE, 2);
+    assertThat(provisioned.packagesAvailable()).isEqualTo(2);
+    var linked = service(jdbc, accounting).link(caller(), new MarketChannelCommands.PoolLink(course, OFFER, PACKAGE));
+    assertThat(linked.pool()).isEqualTo(provisioned.pool());
+    assertThat(linked.packagesAvailable()).isEqualTo(2);
+    // Provisioning again, even with another key, returns the same pool; another package is a conflict.
+    assertThat(teacher.provision(context(), OFFER, PACKAGE, 9).pool()).isEqualTo(provisioned.pool());
+    assertThatThrownBy(() -> teacher.provision(context(), OFFER, PACKAGE * 2, 2)).isInstanceOf(IllegalStateException.class);
+    assertThat(count("credit_market_caps")).isEqualTo(1);
+    // A pool never exceeds the course's own capacity (1 USD = 20 packages of 5000 credits).
+    assertThatThrownBy(() -> teacher.provision(context(), "5678", PACKAGE, 1000)).isInstanceOf(IllegalStateException.class);
+    assertThat(count("credit_market_caps")).isEqualTo(1);
+    var unmanaged = new FundingRequestPort.Context(new CreditProvenancePort.Checkpoint(
+        new CreditProvenancePort.Scope(organization, UUID.randomUUID()), "e", "request", TRACE), actor, UUID.randomUUID());
+    assertThatThrownBy(() -> teacher.provision(unmanaged, OFFER, PACKAGE, 2)).isInstanceOf(IllegalStateException.class);
+    reconciles();
+  }
+
+  @Test
+  void accountingAdapterDeliversOnlyACommittedHoldOfTheSamePurchaseExactlyOnce() throws Exception {
+    var holds = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    var answer = new AtomicReference<String>();
+    var status = new java.util.concurrent.atomic.AtomicInteger(200);
+    holds.createContext("/", exchange -> {
+      byte[] payload = answer.get().getBytes(StandardCharsets.UTF_8);
+      exchange.getResponseHeaders().add("Content-Type", "application/json");
+      exchange.sendResponseHeaders(status.get(), payload.length);
+      exchange.getResponseBody().write(payload);
+      exchange.close();
+    });
+    holds.start();
+    try {
+      var tokens = mock(OrganizationServiceToken.class);
+      when(tokens.forOrganization(any(), any(), any())).thenReturn("llm-token");
+      var verifier = new AccountingHoldVerifier(RestClient.builder(), "http://127.0.0.1:" + holds.getAddress().getPort(),
+          tokens, "accounting-service", "accounting.account.read", 2000);
+      UUID pool = new MarketPoolProvisioningService(core(jdbc), new JdbcMarketChannel(jdbc, manager(jdbc)))
+          .provision(context(), OFFER, PACKAGE, 2).pool();
+      var service = service(jdbc, verifier);
+      String order = UUID.randomUUID().toString();
+      String released = UUID.randomUUID().toString();
+      service.reserve(caller(), reservation(order, pool, student, PACKAGE));
+      service.reserve(caller(), reservation(released, pool, student, PACKAGE));
+      String hold = UUID.randomUUID().toString();
+      answer.set(accountingHold(hold, order, student, "PENDING"));
+      expect(Code.PAYMENT_HELD, () -> service.credit(caller(), settlement(order, hold)));
+      answer.set(accountingHold(hold, order, UUID.randomUUID(), "COMMITTED"));
+      expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> service.credit(caller(), settlement(order, hold)));
+      answer.set(accountingHold(hold, UUID.randomUUID().toString(), student, "COMMITTED"));
+      expect(Code.PAYMENT_EVIDENCE_MISMATCH, () -> service.credit(caller(), settlement(order, hold)));
+      status.set(503);
+      answer.set("{\"status\":503}");
+      expect(Code.PAYMENT_UNVERIFIABLE, () -> service.credit(caller(), settlement(order, hold)));
+      status.set(200);
+      answer.set(accountingHold(hold, order, student, "COMMITTED"));
+      assertThat(service.credit(caller(), settlement(order, hold)).state()).isEqualTo("DELIVERED");
+      assertThat(service.credit(caller(), settlement(order, hold)).state()).isEqualTo("DELIVERED");
+      assertThat(allocations()).isEqualTo(1);
+      // Without the hold id the adapter resolves the order's single hold before releasing.
+      answer.set(accountingHold(UUID.randomUUID().toString(), released, student, "RELEASED"));
+      assertThat(service.cancel(caller(), settlement(released, null)).state()).isEqualTo("CANCELLED");
+      assertThat(allocations()).isEqualTo(1);
+      reconciles();
+    } finally {
+      holds.stop(0);
+    }
+  }
+
+  private String accountingHold(String hold, String order, UUID buyer, String state) {
+    return "{\"hold_id\":\"" + hold + "\",\"order_id\":\"" + order + "\",\"order_type\":\"DIRECT_PURCHASE\","
+        + "\"amount\":250,\"status\":\"" + state + "\",\"expires_at\":\"2026-11-10T12:00:00Z\","
+        + "\"organization_id\":\"" + organization + "\",\"student_id\":\"" + buyer + "\",\"course_id\":\"" + course
+        + "\",\"offer_id\":\"" + OFFER + "\",\"credits_quantity\":" + PACKAGE + "}";
+  }
+
   // ---------------------------------------------------------------- fixtures
 
   private MarketCreditChannelService service(JdbcTemplate database, MonetaryDebitVerificationPort verifier) {
@@ -909,7 +1000,7 @@ class CreditMarketChannelIT {
     }
 
     private void put(Status status, String hold, String order, UUID buyer, String offer, long credits) {
-      holds.put(hold, new Verification(status, null, buyer, order, offer, credits, hold));
+      holds.put(hold, new Verification(status, null, null, buyer, order, offer, credits, hold));
     }
 
     @Override
@@ -923,7 +1014,7 @@ class CreditMarketChannelIT {
     }
 
     private static Verification withTenant(Verification value, Claim claim) {
-      return new Verification(value.status(), claim.organization(), value.student(), value.order(), value.offer(),
+      return new Verification(value.status(), claim.organization(), claim.cohort(), value.student(), value.order(), value.offer(),
           value.credits(), value.hold());
     }
   }

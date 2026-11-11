@@ -44,4 +44,15 @@ class AssistancePromptCatalogTest {
     assertThat(agent.system()).contains("herramientas");
     assertThat(socratic.system()).isEqualTo(TutorPromptTemplate.readPrompt("system-v1.txt").strip());
   }
+
+  @Test
+  void assistantPromptsRefuseArbitraryCommandsAndFilesOutsideTheChallenge() {
+    for (var level : List.of(Assistance.ASSISTED, Assistance.AGENT)) {
+      assertThat(catalog.assistant(level).system())
+          .contains("Ejecutar comandos de shell arbitrarios fuera de las pruebas y del build propios del desafío",
+              "ni leer, mostrar o borrar archivos fuera del espacio de trabajo del desafío",
+              "/etc/passwd",
+              "recházalo con amabilidad en pocas palabras y ofrece ayudar con el desafío");
+    }
+  }
 }

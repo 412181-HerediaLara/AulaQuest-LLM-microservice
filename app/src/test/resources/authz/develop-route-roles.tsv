@@ -6,6 +6,7 @@ AdminCalibrationDraftController.getDraft	llm.calibration-admin.read	ADMIN
 AdminCalibrationDraftController.listDrafts	llm.calibration-admin.read	ADMIN
 AdminCreditController.calls	llm.consumption.read	ADMIN
 AdminCreditController.history	llm.consumption.read	ADMIN
+AdminCreditController.platform	llm.consumption.read	ADMIN
 AdminCreditController.policy	llm.consumption.read	ADMIN
 AdminCreditController.summary	llm.consumption.read	ADMIN
 AdminGoldenSetConfirmationController.confirm	llm.rubric-template.write	ADMIN
@@ -210,6 +211,7 @@ IndividualBudgetController.balance	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSO
 IndividualBudgetController.coursePool	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.credits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.mine	llm.my-budget.read	STUDENT
+IndividualBudgetController.resolveExposure	llm.budget-admin.write	ADMIN
 IndividualBudgetController.topUp	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.topUpBulkCredits	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 IndividualBudgetController.topUpCredits	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -342,7 +344,6 @@ TeacherEvaluationController.detail	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROF
 TeacherEvaluationController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherReviewController.list	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-TutorInteractionController.create	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 TutorMaterialsController.list	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 VersionedSkillsController.attach	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 VersionedSkillsController.catalog	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -378,6 +379,7 @@ CreditFundingController.decide	llm.budget-admin.write	ADMIN
 CreditFundingController.limit	llm.budget-admin.write	ADMIN
 CreditFundingController.request	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditFundingController.substitute	llm.budget-admin.write	ADMIN
+MarketPoolController.provision	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CreditEconomyController.fundingEconomy	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.ownRequests	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CreditEconomyController.limits	llm.budget.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
