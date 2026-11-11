@@ -201,7 +201,7 @@ public class RealCalibrationExecutor {
     }
   }
 
-  // Liquida la reserva, si hay; devuelve la falla sin lanzarla para que la promoción siga.
+  // Liquida la reserva, si hay; devuelve la falla sin lanzarla.
   private RuntimeException consumeReservation(UUID reservationId, CalibrationUsage measuredUsage) {
     if (reservationId == null) {
       return null;
