@@ -139,7 +139,7 @@ que el formulario no asume OpenAI:
 
 | Protocolo | `configuration` | `secrets` | Notas |
 |---|---|---|---|
-| `openai-compatible` (Groq, OpenAI, OpenRouter, DeepSeek, Mistral, Otro) | `{"baseUrl": "https://api.groq.com/openai/v1"}` | `{"apiKey": "gsk_…"}` | Los presets son una constante del front. La URL tiene que ser HTTPS. |
+| `openai-compatible` (Groq, OpenAI, OpenRouter, DeepSeek, Mistral, Otro) | `{"baseUrl": "https://api.groq.com/openai/v1"}` | `{"apiKey": "gsk_…"}` | Los presets son una constante del front. La URL tiene que ser HTTPS. Acepta además `sessionHeader` opcional en `configuration` (nombre del header de sesión; si está, cada pedido de chat lo lleva; si nace de una conversación del tutor —tutor del desafío o chat RAG— con un id estable por conversación, y en cualquier otro pedido con un UUID nuevo por pedido). Ejemplo OpenCode Go: `baseUrl` `https://opencode.ai/inference/go/openai/v1`, `sessionHeader` `x-opencode-session`. El descriptor de `GET /api/llm/admin/providers` lo expone en `credential_fields` como campo público no requerido. |
 | `anthropic` | `{}` | `{"apiKey": "sk-ant-…"}` | URL fija |
 | `gemini` | `{}` | `{"apiKey": "AIza…"}` | URL fija; tiene modelos de embeddings |
 | `onnx-local` | — | — | Viene instalado y no necesita clave (`mask`: "No necesita clave") |
@@ -160,7 +160,7 @@ responde 400 `validation_error` con `field: model_id`. Los modelos ya registrado
 | Opciones de cada selector | Los `models` de cada tarjeta, más los que devuelva `connection-test` del proveedor. Agrupados por proveedor y filtrados por `kind`: Embeddings solo `embedding`. Con el proveedor lleno (3 modelos activos), `connection-test` devuelve solo los ya registrados. |
 | Elegir un modelo que todavía no está registrado | `POST /api/llm/admin/provider-credentials/{id}/models` `{model_id, kind?}` → `{id, model_id, kind}`. Si ya existía con el mismo `kind`, devuelve el mismo `id`; si estaba registrado con otro `kind`, responde 400 y hay que quitarlo y volver a registrarlo. |
 | Guardar Moderador, Evaluador o Embeddings | `PUT /api/llm/model-assignments/{function}` `{model_deployment_id}` + `Idempotency-Key` |
-| Guardar Tutor (principal + hasta 2 respaldos) | `PUT /api/llm/model-assignments/tutor/candidates` `{principal_model_deployment_id, backups: [{model_deployment_id, priority}]}` + `Idempotency-Key`. Los modelos tienen que ser de proveedores configurados distintos (Groq y OpenRouter cuentan como distintos). |
+| Guardar Tutor o Agente de código (principal + hasta 2 respaldos) | `PUT /api/llm/model-assignments/{tutor\|code_agent}/candidates` `{principal_model_deployment_id, backups: [{model_deployment_id, priority}]}` + `Idempotency-Key`. Los modelos tienen que ser de proveedores configurados distintos (Groq y OpenRouter cuentan como distintos). |
 | Evaluador: candidato y calibración | Las rutas `/api/llm/admin/evaluator-models/**` que ya existen |
 | Quitar un modelo que ya no se usa | `DELETE /api/llm/admin/model-deployments/{id}` (204, o 409 si una función lo usa) |
 
@@ -172,7 +172,7 @@ asignado" en esa tarjeta y **no reintentar** la llamada (el `forkJoin` tiene que
 En las rutas internas, la misma condición se informa como `503` con `error: model_not_assigned` y
 `code: LLM_MODEL_NOT_ASSIGNED`, distinguible del `503` de storage.
 `GET /api/llm/model-assignments/{function}/candidates` responde **404** con `error:
-model_not_assigned` cuando no hay asignación (antes `503`).
+model_not_assigned` cuando no hay asignación (antes `503`). Vale también para `code_agent`: sin modelo, el agente de código está deshabilitado (no hereda del Tutor) y la tarjeta debe mostrarlo.
 
 ### IA del curso (Curso → Configuración → IA del curso)
 
@@ -202,7 +202,7 @@ Una clave de otro curso o una global responde 404 en estas rutas.
 |---|---|
 | Modelos elegibles | `GET /api/llm/courses/{courseId}/model-deployments`: todos los globales habilitados más los de las claves del curso |
 | Qué rige hoy | `GET /api/llm/courses/{courseId}/model-assignments` → todas las funciones del curso con `source` (`COURSE` o `GLOBAL`), `activation_state` e `inherited_from` (`TUTOR` cuando el agente hereda) |
-| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding\|practical_grader\|authoring\|open_answer_grader\|generator\|agent}` `{principal_model_deployment_id, backups?}`. Una regla incumplida responde 422 con el motivo en `detail` (modelo de otro curso, tipo equivocado, proveedor repetido, modelo no habilitado o proveedor no instalado). Lo elegido se usa tal cual: si falla, no cae a lo global |
+| Personalizar | `PUT /api/llm/courses/{courseId}/model-assignments/{tutor\|moderator\|evaluator\|embedding\|practical_grader\|authoring\|open_answer_grader\|generator\|agent\|code_agent}` `{principal_model_deployment_id, backups?}`. Una regla incumplida responde 422 con el motivo en `detail` (modelo de otro curso, tipo equivocado, proveedor repetido, modelo no habilitado o proveedor no instalado). Lo elegido se usa tal cual: si falla, no cae a lo global |
 | Volver a la global | `DELETE /api/llm/courses/{courseId}/model-assignments/{function}` |
 | Indicador en Modelos LLM (ADMIN) | `GET /api/llm/admin/course-model-overrides` |
 

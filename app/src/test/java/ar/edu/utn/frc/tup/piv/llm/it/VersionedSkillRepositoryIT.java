@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillCatalogTag;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillSnapshot;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.UsagePage;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -278,9 +279,10 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
     repository.recordUsage(new Usage(skill.version(), course, null, null, null,
         "ATTACHMENT", null, null, null, null));
 
-    List<Usage> all = repository.findUsage(course, null, null);
+    List<Usage> all = repository.findUsage(course, null, null, true, new UsagePage(null, null));
     assertThat(all).extracting(Usage::usageKind).containsExactly("ATTACHMENT", "EVALUATION");
-    assertThat(repository.findUsage(course, challenge, skill.version()))
+    assertThat(repository.findUsage(course, challenge, skill.version(), true,
+            new UsagePage(null, null)))
         .singleElement()
         .satisfies(usage -> {
           assertThat(usage.usedAt()).isEqualTo(used);
@@ -288,7 +290,13 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
           assertThat(usage.requestId()).isEqualTo("req-u");
           assertThat(usage.traceparent()).isEqualTo("trace-u");
         });
-    assertThat(repository.findUsage(course, null, UUID.randomUUID())).isEmpty();
+    assertThat(repository.findUsage(course, null, UUID.randomUUID(), true,
+        new UsagePage(null, null))).isEmpty();
+    assertThat(repository.findUsage(course, null, null, true, new UsagePage(1, 0)))
+        .extracting(Usage::usageKind).containsExactly("ATTACHMENT");
+    assertThat(repository.findUsage(course, null, null, true, new UsagePage(1, 1)))
+        .extracting(Usage::usageKind).containsExactly("EVALUATION");
+    assertThat(repository.findUsage(course, null, null, true, new UsagePage(1, 2))).isEmpty();
   }
 
   @Test

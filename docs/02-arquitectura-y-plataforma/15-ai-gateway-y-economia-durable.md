@@ -156,7 +156,7 @@ Las rutas siguientes son relativas a `app/src/main/java/ar/edu/utn/frc/tup/piv/l
 
 | Componente | Responsabilidad y ubicación |
 |---|---|
-| [ModelInvocationService](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/ModelInvocationService.java) | Configuración por función/curso, cadena TUTOR, validación y correlación raíz |
+| [ModelInvocationService](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/ModelInvocationService.java) | Configuración por función/curso, cadena TUTOR y CODE_AGENT, validación y correlación raíz |
 | [GatewayExecutor](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/GatewayExecutor.java) | Decoración de un intento concreto; delega los perfiles legacy y TUTOR |
 | [TutorOperation](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/TutorOperation.java) | Reloj monotónico, deadline global, límites compartidos de candidatos/intentos |
 | [InvocationFailurePolicy](../../app/src/main/java/ar/edu/utn/frc/tup/piv/llm/application/service/gateway/InvocationFailurePolicy.java) | Matriz pura STOP/NEXT_CANDIDATE y efecto de disponibilidad para TUTOR |
@@ -236,6 +236,10 @@ posibilidad de intención durable, sin reenviar. Con observación apagada se con
 legacy; no se llama al puerto económico. No se guarda contenido de prompts ni respuestas.
 
 ### 3.2 Principal y respaldos
+
+El perfil de ejecución de esta sección rige para `TUTOR` y para `CODE_AGENT` (agente de código, niveles `ASSISTED` y
+`AGENT`), cada uno con estado propio: cadena, `TutorOperation`, breaker, cupos por (organización, función), límite
+diario y contabilidad. `CODE_AGENT` no hereda del Tutor: sin modelo asignado queda deshabilitado.
 
 ```mermaid
 flowchart TD

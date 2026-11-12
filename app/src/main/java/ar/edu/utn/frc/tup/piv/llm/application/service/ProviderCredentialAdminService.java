@@ -130,7 +130,8 @@ public class ProviderCredentialAdminService {
     var material = new ProviderCredentialMaterial(current.providerKey(), current.configuration(), newSecrets);
     adapter.validate(material);
     adapter.discoverModels(material);
-    var stored = secrets.store(new SecretSlot(id, current.courseCohortId(), current.ownerUserId()), newSecrets);
+    var stored = secrets.store(new SecretSlot(id, current.courseCohortId(), current.ownerUserId(),
+        current.organizationId(), current.secretHandle()), newSecrets);
     admin.rotate(id, stored, ProviderCredentialService.mask(adapter.descriptor(), newSecrets), actor);
     results.invalidate(id);
     return view(active(scope, id));

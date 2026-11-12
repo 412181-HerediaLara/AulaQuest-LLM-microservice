@@ -54,7 +54,7 @@ class CreditEconomyContractTest {
     var schemas = new ObjectMapper().readTree(root.resolve("docs/contracts/credit-economy.openapi.json").toFile())
         .path("components").path("schemas");
     var mapper = new ObjectMapper();
-    for (Class<?> type : List.of(CreditFundingController.class, CreditEconomyResponses.class)) {
+    for (Class<?> type : List.of(CreditFundingController.class, CreditEconomyResponses.class, MarketPoolController.class)) {
       for (Class<?> dto : type.getDeclaredClasses()) {
         if (!dto.isRecord()) {
           continue;
@@ -94,5 +94,10 @@ class CreditEconomyContractTest {
       assertThat(condition.matchIfMissing()).isFalse();
       assertThat(condition.havingValue()).isEqualTo("true");
     }
+    // The teacher's pool command belongs to the B8 rollout, not to the v2 funding rollout.
+    var market = MarketPoolController.class.getAnnotation(ConditionalOnProperty.class);
+    assertThat(market.name()).containsExactly("llm.credits.market.enabled");
+    assertThat(market.matchIfMissing()).isFalse();
+    assertThat(market.havingValue()).isEqualTo("true");
   }
 }

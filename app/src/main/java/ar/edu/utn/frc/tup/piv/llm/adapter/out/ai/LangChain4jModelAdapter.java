@@ -3,12 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionModels;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeProperties;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.DecisionRequest;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InvocationDeadlineExceededException;
@@ -16,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
 import java.time.Duration;
+import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -112,7 +116,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
     var request = invocation.request();
     var deployment =
-        (request.function() == ModelFunction.TUTOR
+        (request.function().tutorProfile()
             ? deployments.runtimeDeployment(invocation.deployment().id())
             : deployments.forId(invocation.deployment().id()))
             .orElseThrow(
@@ -123,6 +127,28 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(
                 () -> new ModelUnavailableException("La credencial del deployment no está activa"));
+    ProviderInvocation providerInvocation = providerInvocation(invocation, deployment.modelId());
+    var streaming = request.conversation() == null ? null : request.conversation().streaming();
+    ProviderReply reply;
+    if (streaming != null) {
+      var attempt = streaming.begin();
+      reply = gateway.stream(deployment.id(), credential, providerInvocation, attempt.listener(),
+          attempt.control());
+    } else {
+      reply = invocation.responseSchema() == null
+          ? gateway.invoke(deployment.id(), credential, providerInvocation)
+          : gateway.invoke(deployment.id(), credential, providerInvocation,
+              new ResponseFormat("response", invocation.responseSchema()));
+    }
+    return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId(),
+        reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens())
+        .withCompletion(new ModelInvocationResult.Completion(
+            finish(reply.finishReason()), reply.reportedUsage().reasoningTokens(), reply.toolCalls(),
+            reply.reportedUsage().cacheReadTokens()));
+  }
+
+  private ProviderInvocation providerInvocation(ResolvedModelInvocation invocation, String modelId) {
+    var request = invocation.request();
     Supplier<Duration> remaining = invocation.operation() == null
         ? null : invocation.operation()::remaining;
     Duration timeout = remaining == null ? request.timeout() : remaining.get();
@@ -130,38 +156,48 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       throw new InvocationDeadlineExceededException();
     }
     String prompt = request.systemPrompt() + "\n\n" + request.userPrompt();
-    // El evaluador y el corrector de prácticos esperan un objeto JSON; el resto
-    // responde en prosa.
+    // El evaluador y el corrector de prácticos esperan un objeto JSON; el
+    // resto responde en prosa.
     boolean structuredJson = request.function() == ModelFunction.EVALUATOR
         || request.function() == ModelFunction.PRACTICAL_GRADER;
-    // El clasificador de intención tiene 1 s: con el razonamiento por defecto
-    // (medium) gpt-oss-20b a veces no llega.
+    // El clasificador de intención tiene 1 s: con el razonamiento por
+    // defecto (medium) gpt-oss-20b a veces no llega.
     var settings = new InferenceSettings(
         "runtime-v2", null, null, null, null, structuredJson,
         outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()),
         request.function() == ModelFunction.MODERATOR ? "low" : null);
-    ProviderInvocation providerInvocation = new ProviderInvocation(deployment.modelId(), prompt, settings, timeout,
-        remaining, request.providerRetriesAllowed());
-    if (request.decision() != null && DecisionModels.isDecision(deployment.modelId())) {
+    ProviderInvocation providerInvocation = withRoles(request,
+        new ProviderInvocation(modelId, prompt, settings, timeout, remaining, request.providerRetriesAllowed()));
+    if (request.decision() != null && DecisionModels.isDecision(modelId)) {
       var question = request.decision();
       providerInvocation = providerInvocation.withDecision(new DecisionRequest(
           question.state(), question.key(), question.instructions(), question.criteria()));
     }
-    var reply = invocation.responseSchema() == null
-        ? gateway.invoke(deployment.id(), credential, providerInvocation)
-        : gateway.invoke(deployment.id(), credential, providerInvocation,
-            new ResponseFormat("response", invocation.responseSchema()));
-    return new ModelInvocationResult(reply.text(), deployment.providerKey(), deployment.modelId(),
-        reply.reportedUsage().inputTokens(), reply.reportedUsage().outputTokens())
-        .withCompletion(new ModelInvocationResult.Completion(
-            finish(reply.finishReason()), reply.reportedUsage().reasoningTokens()));
+    return providerInvocation.withSessionId(ProviderSessionScope.current());
+  }
+
+  // Native roles only where they are meant: a request with a conversation
+  // (assistant, practical grader) and the tutor. Every other function keeps
+  // the single flattened prompt it always sent.
+  private static ProviderInvocation withRoles(ModelInvocationRequest request,
+      ProviderInvocation invocation) {
+    if (request.conversation() != null) {
+      return invocation.withConversation(request.conversation().messages(), request.conversation().tools())
+          .withPromptCacheKey(request.conversation().cacheKey());
+    }
+    if (request.function().tutorProfile() && request.systemPrompt() != null
+        && !request.systemPrompt().isBlank()) {
+      return invocation.withConversation(List.of(ChatMessage.system(request.systemPrompt()),
+          ChatMessage.user(request.userPrompt())), List.of());
+    }
+    return invocation;
   }
 
   /** @param reason motivo normalizado por el proveedor
    * @return el motivo de dominio, o {@code null} si no se conoce */
   private static ModelRun.FinishReason finish(ProviderReply.FinishReason reason) {
     return switch (reason) {
-      case STOP -> ModelRun.FinishReason.STOP;
+      case STOP, TOOL_USE -> ModelRun.FinishReason.STOP;
       case LENGTH -> ModelRun.FinishReason.LENGTH;
       case BLOCKED -> ModelRun.FinishReason.CONTENT_FILTER;
       case UNKNOWN -> null;

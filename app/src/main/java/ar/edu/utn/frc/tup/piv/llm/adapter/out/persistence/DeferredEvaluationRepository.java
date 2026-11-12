@@ -15,6 +15,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -43,6 +45,13 @@ public class DeferredEvaluationRepository {
           + " max_retries,"
           + " state, last_reason, last_attempt_at, next_retry_at, incident_id, lease_id,"
           + " organization_id";
+
+  /** Registro de la clase. */
+  private static final Logger LOG = LoggerFactory.getLogger(DeferredEvaluationRepository.class);
+
+  /** Valores de una organización que nunca fijó los suyos (D-117). */
+  private static final DeferredRetryPolicy DEFAULT_RETRY_POLICY =
+      new DeferredRetryPolicy(5, Duration.ofSeconds(300), Duration.ofSeconds(14_400));
 
   /** Acceso JDBC a la base del servicio. */
   private final JdbcTemplate jdbc;
@@ -302,19 +311,26 @@ public class DeferredEvaluationRepository {
         organizationId);
   }
 
-  /** Lee los límites vigentes desde la política persistida del evaluador.
+  /** Lee los límites vigentes de la organización del pedido.
    * @return política aplicable a intentos diferidos */
   public DeferredRetryPolicy currentPolicy() {
-    return jdbc.queryForObject(
+    UUID organization = organizationScope.organizationFilter();
+    return jdbc.query(
         """
         select max_retries, backoff_base_seconds, backoff_max_seconds
           from llm.deferred_evaluation_policies
-         where evaluation_kind = 'AI_USAGE' and effective_to is null
+         where organization_id = ? and evaluation_kind = 'AI_USAGE' and effective_to is null
         """,
         (rs, row) -> new DeferredRetryPolicy(
             rs.getInt("max_retries"),
             Duration.ofSeconds(rs.getLong("backoff_base_seconds")),
-            Duration.ofSeconds(rs.getLong("backoff_max_seconds"))));
+            Duration.ofSeconds(rs.getLong("backoff_max_seconds"))),
+        organization)
+        .stream().findFirst().orElseGet(() -> {
+          // Rige el valor por defecto (M5).
+          LOG.debug("La organización {} no fijó su política de reintentos: rige el valor por defecto", organization);
+          return DEFAULT_RETRY_POLICY;
+        });
   }
 
   /** @param limit máximo de filas a reclamar

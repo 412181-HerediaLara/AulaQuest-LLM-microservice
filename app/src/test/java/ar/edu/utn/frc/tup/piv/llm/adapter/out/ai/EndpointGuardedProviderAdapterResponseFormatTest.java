@@ -61,7 +61,7 @@ class EndpointGuardedProviderAdapterResponseFormatTest {
     @Override
     public ProviderDescriptor descriptor() {
       return new ProviderDescriptor("recording", "recording", "test", List.of(),
-          new ProviderCapabilities(false, false, false, false, false, false, false, false));
+          new ProviderCapabilities(false, false, false, false, false, false, false, false, false));
     }
 
     @Override

@@ -28,15 +28,15 @@ final class CalibrationRunFixture {
   static UUID insert(JdbcTemplate jdbc, UUID course, String state, UUID deployment, UUID actor) {
     UUID rubricFamily = UUID.randomUUID();
     UUID rubric = UUID.randomUUID();
-    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id)"
-        + " values (?, 'COURSE', ?, ?, ?)", rubricFamily, course, "RF-" + rubricFamily, actor);
+    jdbc.update("insert into llm.rubric_families (id, scope, course_id, name, created_by_user_id, organization_id)"
+        + " values (?, 'COURSE', ?, ?, ?, 'a0000000-0000-4000-8000-000000000001')", rubricFamily, course, "RF-" + rubricFamily, actor);
     jdbc.update("insert into llm.rubric_version_v2 (id, family_id, version_no, state,"
         + " created_by_user_id, published_at, name) values (?,?,1,'PUBLISHED',?, now(), ?)",
         rubric, rubricFamily, actor, "R-" + rubric);
     UUID goldenFamily = UUID.randomUUID();
     UUID golden = UUID.randomUUID();
     jdbc.update("insert into llm.golden_set_families (id, scope, course_id, name,"
-        + " created_by_user_id) values (?, 'COURSE', ?, ?, ?)",
+        + " created_by_user_id, organization_id) values (?, 'COURSE', ?, ?, ?, 'a0000000-0000-4000-8000-000000000001')",
         goldenFamily, course, "GF-" + goldenFamily, actor);
     jdbc.update("insert into llm.golden_set_versions (id, family_id, version_no, state,"
         + " created_by_user_id, published_at) values (?,?,1,'PUBLISHED',?, now())",

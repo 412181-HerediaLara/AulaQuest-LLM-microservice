@@ -62,7 +62,7 @@ class ProviderErrorRedactionTest {
       return new ProviderDescriptor(
           "leaky-test", "Leaky test provider", "1",
           List.of(new CredentialField("apiKey", "API key", true, true, "")),
-          new ProviderCapabilities(true, true, true, false, false, false, false, false));
+          new ProviderCapabilities(true, true, true, false, false, false, false, false, false));
     }
 
     @Override

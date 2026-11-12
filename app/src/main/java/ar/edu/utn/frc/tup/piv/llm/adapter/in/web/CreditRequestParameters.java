@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CourseCreditQuery;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.Granularity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionParameterException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.PlatformCreditQuery;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
@@ -22,16 +23,22 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.ServiceOrganizationAssertion;
 record CreditRequestParameters(Map<String, String> values) {
   /** Inicio del período. */
   private static final String FROM = "from";
+  /** Fin del período. */
+  private static final String TO = "to";
   /** Vista del historial. */
   private static final String VIEW = "view";
   /** Posición exclusiva. */
   private static final String CURSOR = "cursor";
   /** Tamaño de página. */
   private static final String LIMIT = "limit";
+  /** Agrupación de la serie física. */
+  private static final String GRANULARITY = "granularity";
   /** Tamaño de página predeterminado. */
   private static final int DEFAULT_LIMIT = 20;
   /** Campos de una consulta propia. */
-  private static final Set<String> SELF = Set.of("course_cohort_id", FROM, "to");
+  private static final Set<String> SELF = Set.of("course_cohort_id", FROM, TO);
+  /** Parámetros admitidos para plataforma. */
+  private static final Set<String> PLATFORM_ALLOWED = Set.of(FROM, TO, GRANULARITY);
   /** Opciones de historia. */
   private static final Set<String> HISTORY = Set.of(VIEW, CURSOR, LIMIT);
   /** Filtros físicos. */
@@ -95,10 +102,10 @@ record CreditRequestParameters(Map<String, String> values) {
   }
 
   ConsumptionFilter period(Clock clock, boolean optional) {
-    if (optional && !values.containsKey(FROM) && !values.containsKey("to")) {
+    if (optional && !values.containsKey(FROM) && !values.containsKey(TO)) {
       return null;
     }
-    var filter = ConsumptionFilter.parse(values.get(FROM), values.get("to"), "true", clock);
+    var filter = ConsumptionFilter.parse(values.get(FROM), values.get(TO), "true", clock);
     if (ChronoUnit.DAYS.between(filter.from(), filter.to()) >= CourseConsumptionQuery.MAX_DAYS) {
       throw invalid(FROM);
     }
@@ -125,7 +132,7 @@ record CreditRequestParameters(Map<String, String> values) {
     values.forEach((key, value) -> {
       if (CALL_FILTERS.contains(key)) {
         filters.put(key, value);
-      } else if (!Set.of(FROM, "to", CURSOR, LIMIT).contains(key)) {
+      } else if (!Set.of(FROM, TO, CURSOR, LIMIT).contains(key)) {
         throw invalid(key);
       }
     });
@@ -141,7 +148,7 @@ record CreditRequestParameters(Map<String, String> values) {
   }
 
   CourseCreditQuery course(UUID cohort, UUID student, boolean history, Clock clock) {
-    Set<String> allowed = Set.of(FROM, "to", "granularity", CURSOR, LIMIT);
+    Set<String> allowed = Set.of(FROM, TO, GRANULARITY, CURSOR, LIMIT);
     values.keySet().forEach(key -> {
       if (!allowed.contains(key) && !(history && (VIEW.equals(key) || "student_id".equals(key)))) {
         throw invalid(key);
@@ -153,8 +160,17 @@ record CreditRequestParameters(Map<String, String> values) {
     } catch (IllegalArgumentException malformed) {
       throw new InvalidConsumptionParameterException(VIEW, "Vista inválida", malformed);
     }
-    return new CourseCreditQuery(cohort, student, period(clock, history), Granularity.parse(values.getOrDefault("granularity", "day")),
+    return new CourseCreditQuery(cohort, student, period(clock, history), Granularity.parse(values.getOrDefault(GRANULARITY, "day")),
         view, new CreditHistoryQuery.Page(values.get(CURSOR), limit()));
+  }
+
+  PlatformCreditQuery platform(Clock clock) {
+    values.keySet().forEach(key -> {
+      if (!PLATFORM_ALLOWED.contains(key)) {
+        throw invalid(key);
+      }
+    });
+    return new PlatformCreditQuery(period(clock, false), Granularity.parse(values.getOrDefault(GRANULARITY, "day")));
   }
 
   private static InvalidConsumptionParameterException invalid(String field) {

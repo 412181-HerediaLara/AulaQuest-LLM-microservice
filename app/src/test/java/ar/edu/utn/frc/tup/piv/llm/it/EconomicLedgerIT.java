@@ -1655,9 +1655,107 @@ class EconomicLedgerIT {
     assertEquals(7, ids.size());
   }
 
+  @Test
+  void platformMatchesTwoCohortsWithDebtAndPendingPhysicalActivity() {
+    var admitted = first.begin(costRequest(UUID.randomUUID(), BigDecimal.ONE));
+    UUID child = UUID.randomUUID();
+    var charged = costAttempt(child, 1);
+    first.authorize(admitted.claim(), charged, new BigDecimal("0.4"));
+    first.record(charged.attempt().id(), evidence(PhysicalEvidence.Outcome.FAILED,
+        new TokenUsage(100, 50, TokenUsage.Quality.REPORTED)));
+    var late = costAttempt(child, 2);
+    first.authorize(admitted.claim(), late, new BigDecimal("0.4"));
+    first.record(late.attempt().id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    var pending = costAttempt(child, 3);
+    first.authorize(admitted.claim(), pending, new BigDecimal("0.4"));
+    first.record(pending.attempt().id(), evidence(PhysicalEvidence.Outcome.TIMEOUT, TokenUsage.unknown()));
+    first.finish(admitted.claim());
+    first.record(late.attempt().id(), evidence(PhysicalEvidence.Outcome.VALID,
+        new TokenUsage(700, 200, TokenUsage.Quality.REPORTED)));
+
+    UUID otherCourse = UUID.randomUUID();
+    UUID otherStudent = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", otherCourse, organization);
+    jdbc.update("insert into llm.student_ai_allocation"
+        + "(course_cohort_id,student_id,allocated_usd,source,idempotency_key,created_by)"
+        + " values (?,?,0.5,'ADMIN_POOL',?,?)", otherCourse, otherStudent, UUID.randomUUID(), TEACHER);
+    jdbc.update("insert into llm.ai_call_log(occurred_at,function_key,provider,model,domain,input_tokens,output_tokens,"
+        + "cost_usd,latency_ms,outcome,attempts,organization_id) values "
+        + "(clock_timestamp(),'MODERATION','fake','fixture','moderation',20,1,0.02,1,'OK',1,?)", organization);
+    var query = courseCreditQuery(null, null, CreditHistoryQuery.View.MOVEMENTS, 100);
+    var otherQuery = new CourseCreditQuery(otherCourse, null, creditPeriod(), Granularity.DAY,
+        CreditHistoryQuery.View.MOVEMENTS, new CreditHistoryQuery.Page(null, 100));
+    var adapter = courseCreditQueries();
+    var one = adapter.summary(query);
+    var two = adapter.summary(otherQuery);
+    var platform = adapter.platformSummary(new ar.edu.utn.frc.tup.piv.llm.domain.consumption.PlatformCreditQuery(
+        creditPeriod(), Granularity.DAY));
+    var actual = platform.summary().financial();
+    var left = one.financial();
+    var right = two.financial();
+    assertEquals(left.accounts() + right.accounts(), actual.accounts());
+    assertSum(left.debt(), right.debt(), actual.debt());
+    assertSum(left.shortfall(), right.shortfall(), actual.shortfall());
+    assertTrue(actual.debt().signum() > 0);
+    assertTrue(actual.shortfall().signum() > 0);
+    var a = actual.finance();
+    var l = left.finance();
+    var r = right.finance();
+    assertSum(l.balance().allocatedUsd(), r.balance().allocatedUsd(), a.balance().allocatedUsd());
+    assertSum(l.balance().historicalDebitUsd(), r.balance().historicalDebitUsd(), a.balance().historicalDebitUsd());
+    assertSum(l.balance().settledUsd(), r.balance().settledUsd(), a.balance().settledUsd());
+    assertSum(l.balance().reservedUsd(), r.balance().reservedUsd(), a.balance().reservedUsd());
+    assertSum(l.balance().availableUsd(), r.balance().availableUsd(), a.balance().availableUsd());
+    assertSum(l.topUps(), r.topUps(), a.topUps());
+    assertSum(l.adjustments(), r.adjustments(), a.adjustments());
+    assertEquals(l.estimated() || r.estimated(), a.estimated());
+    assertEquals(l.partial() || r.partial(), a.partial());
+    assertEquals(l.pending() + r.pending(), a.pending());
+    assertTrue(a.pending() > 0);
+    var all = platform.summary().physical().totals();
+    var without = platform.withoutCohort();
+    assertEquals(one.physical().totals().usage().attempts() + two.physical().totals().usage().attempts(),
+        all.usage().attempts() - without.usage().attempts());
+    assertEquals(one.physical().totals().usage().knownInput() + two.physical().totals().usage().knownInput(),
+        all.usage().knownInput() - without.usage().knownInput());
+    assertEquals(one.physical().totals().usage().knownOutput() + two.physical().totals().usage().knownOutput(),
+        all.usage().knownOutput() - without.usage().knownOutput());
+    assertSum(one.physical().totals().knownCost(), two.physical().totals().knownCost(),
+        all.knownCost().subtract(without.knownCost()));
+    var firstStats = one.physical().totals();
+    var secondStats = two.physical().totals();
+    assertEquals(firstStats.reportedAttempts() + secondStats.reportedAttempts(),
+        all.reportedAttempts() - without.reportedAttempts());
+    assertEquals(firstStats.estimatedCosts() + secondStats.estimatedCosts(),
+        all.estimatedCosts() - without.estimatedCosts());
+    assertEquals(firstStats.unknownCosts() + secondStats.unknownCosts(),
+        all.unknownCosts() - without.unknownCosts());
+    assertEquals(firstStats.usage().partial() + secondStats.usage().partial(),
+        all.usage().partial() - without.usage().partial());
+    assertEquals(firstStats.usage().unknown() + secondStats.usage().unknown(),
+        all.usage().unknown() - without.usage().unknown());
+    assertEquals(firstStats.usage().pending() + secondStats.usage().pending(),
+        all.usage().pending() - without.usage().pending());
+    assertEquals(firstStats.usage().estimates() || secondStats.usage().estimates() || without.usage().estimates(),
+        all.usage().estimates());
+    assertEquals(firstStats.usage().legacy() || secondStats.usage().legacy() || without.usage().legacy(),
+        all.usage().legacy());
+    assertNull(firstStats.usage().input());
+    assertNull(all.usage().input());
+    assertNull(firstStats.usage().output());
+    assertNull(all.usage().output());
+    assertNull(firstStats.cost());
+    assertNull(all.cost());
+  }
+
+  private static void assertSum(BigDecimal left, BigDecimal right, BigDecimal actual) {
+    assertEquals(0, left.add(right).compareTo(actual));
+  }
+
+
   private JdbcCourseCreditQueryAdapter courseCreditQueries() {
     return clockAware(new JdbcCourseCreditQueryAdapter(new NamedParameterJdbcTemplate(jdbc), creditQueries(),
-        new DataSourceTransactionManager(jdbc.getDataSource())));
+        new DataSourceTransactionManager(jdbc.getDataSource()), organizationScope));
   }
 
   private CourseCreditQuery courseCreditQuery(UUID learner, String cursor, CreditHistoryQuery.View view, int limit) {

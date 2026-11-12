@@ -252,7 +252,7 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
   @Override
   public GatewayBudgetPort.BudgetPolicyVersion savePolicy(GatewayBudgetPort.BudgetPolicyChange change) {
     Objects.requireNonNull(change, "change no puede ser null");
-    if (!List.of("EVALUATOR", "TUTOR").contains(change.functionKey()) || change.limits() == null
+    if (!List.of("EVALUATOR", "TUTOR", "CODE_AGENT").contains(change.functionKey()) || change.limits() == null
         || change.limits().maxCalls() < 0 || change.limits().maxTokens() < 0
         || change.limits().maxCostUsd() == null || change.limits().maxCostUsd().signum() < 0
         || change.audit() == null || change.audit().actor() == null || change.audit().reason() == null
@@ -301,6 +301,21 @@ public class GatewayBudgetRepository implements GatewayBudgetPort {
     }
     return Optional.of(new Policy(evaluatorDefault.maxCalls(), evaluatorDefault.maxTokens(),
         evaluatorDefault.maxCostUsd().doubleValue()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Optional<BudgetPolicyLimits> currentLimits(ModelFunction function) {
+    return organizations.organizationId().flatMap(organization -> persistedLimits(organization, function.name()));
+  }
+
+  private Optional<BudgetPolicyLimits> persistedLimits(UUID organization, String function) {
+    return jdbc.query(
+        "select max_calls, max_tokens, max_cost_usd from llm.gateway_budget_policies "
+            + "where organization_id = ? and function_key = ? and period_kind = 'UTC_DAY' and effective_to is null",
+        (rs, row) -> new BudgetPolicyLimits(rs.getLong(POLICY_CALLS_COLUMN),
+            rs.getLong(POLICY_TOKENS_COLUMN), rs.getBigDecimal(POLICY_COST_COLUMN)),
+        organization, function).stream().findFirst();
   }
 
   private Optional<BudgetReservation> find(UUID id) {

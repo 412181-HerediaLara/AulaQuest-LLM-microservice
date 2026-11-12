@@ -218,6 +218,9 @@ public enum LlmErrorCode {
   /** El chat del agente no está disponible en el curso: el docente lo apagó,
    * el curso no tiene IA o el chat está desactivado. */
   LLM_AGENT_CHAT_UNAVAILABLE(HttpStatus.CONFLICT),
+  /** El alumno no eligió ninguna fuente que tenga disponible en el chat del
+   * agente: el chat no arranca hasta que elija al menos una. */
+  LLM_AGENT_CHAT_NO_SOURCES(HttpStatus.UNPROCESSABLE_ENTITY),
 
   // Skills ------------------------------------------------------------------
 

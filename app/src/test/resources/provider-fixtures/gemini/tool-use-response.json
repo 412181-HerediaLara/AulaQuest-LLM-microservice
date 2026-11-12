@@ -1,0 +1,9 @@
+{
+  "candidates": [{
+    "content": {"role": "model", "parts": [
+      {"functionCall": {"name": "read_file", "args": {"path": "Main.java"}}}
+    ]},
+    "finishReason": "STOP"
+  }],
+  "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 5}
+}

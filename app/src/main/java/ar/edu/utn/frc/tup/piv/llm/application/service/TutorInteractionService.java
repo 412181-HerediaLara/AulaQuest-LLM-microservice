@@ -15,8 +15,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.TutorMetrics.Outcome;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.ProviderSessionScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.HintStep;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
@@ -122,7 +126,7 @@ public class TutorInteractionService {
   /** Detecta jailbreak/prompt injection en el mensaje del alumno. */
   private final InputGuard inputGuard = new InputGuard();
   /** Evita que la respuesta filtre la solución esperada o código completo. */
-  private final OutputAntiLeakGuard outputGuard = new OutputAntiLeakGuard();
+  private final AssistanceGuard outputGuard = new AssistanceGuard();
   /** Métricas de resultados y guardarraíles. */
   private final TutorMetrics metrics;
   /** Plazo de todo el turno, contado desde que llega el pedido. */
@@ -144,6 +148,8 @@ public class TutorInteractionService {
   private CourseAiGuard courseAiGuard;
   /** Resolución de documentos seleccionados. */
   private final TutorMaterials tutorMaterials;
+  /** Exclusión de material de secciones cerradas, o {@code null}. */
+  private final TutorSectionAvailability sectionAvailability;
 
   /** Persistencia de una conversación y sus turnos: siempre se leen/escriben
    * juntas.
@@ -217,9 +223,23 @@ public class TutorInteractionService {
 
   /** Políticas del turno y resolución de documentos seleccionados.
    * @param guards guardas del turno
-   * @param materials resolución de documentos */
+   * @param materials resolución de documentos
+   * @param availability exclusión de material de secciones cerradas, o {@code null} */
   @org.springframework.stereotype.Component
-  public record Policies(Guards guards, TutorMaterials materials) { }
+  public record Policies(
+      Guards guards, TutorMaterials materials,
+      @org.springframework.lang.Nullable TutorSectionAvailability availability) {
+    /** Sin exclusión de secciones cerradas.
+     * @param guardsParam guardas del turno
+     * @param materialsParam resolución de documentos */
+    public Policies(Guards guardsParam, TutorMaterials materialsParam) {
+      this(guardsParam, materialsParam, null);
+    }
+
+    /** Constructor que usa Spring. */
+    @Autowired
+    public Policies { }
+  }
 
   /** @param modelsParam modelo
    * @param bookkeeping idempotencia y auditoría
@@ -237,6 +257,7 @@ public class TutorInteractionService {
       Policies policies) {
     Guards guards = policies.guards();
     this.tutorMaterials = policies.materials();
+    this.sectionAvailability = policies.availability();
     TutorQuotaPolicy quotaPolicyParam = guards.quota();
     economy = new TutorEconomicGate(guards, bookkeeping, modelsParam::hasPersonalKey);
     this.models = modelsParam;
@@ -411,9 +432,12 @@ public class TutorInteractionService {
       UUID interactionId, long arrived) {
     Set<UUID> resolved;
     try {
-      resolved = Optional.ofNullable(request.documentIds())
+      Set<UUID> chosen = Optional.ofNullable(request.documentIds())
           .map(ids -> tutorMaterials.resolve(request.courseCohortId(), request.courseSectionId(), ids))
           .orElse(null);
+      resolved = sectionAvailability == null ? chosen
+          : sectionAvailability.withoutClosedSections(
+              request.courseCohortId(), request.courseSectionId(), request.learnerId(), actor, chosen);
     } catch (RuntimeException ex) {
       idempotency.release(OPERATION, actor, idempotencyKey);
       throw ex;
@@ -452,7 +476,8 @@ public class TutorInteractionService {
             request.courseSectionId(),
             request.message(),
             AiCallScope.current(), selected);
-    var decision = intentGate.decide(request.message(), left(arrived), request.language());
+    var decision = intentGate.decide(request.message(), left(arrived), request.language(),
+        request.hintStep() >= HintStep.STRATEGY);
     var found = decision.blocked() == null ? null : blockedMaterial(decision, lookup);
     if (decision.blocks(found)) {
       return new TurnResult(block(decision.blocked(), request, conversation, traceId), decision.guard());
@@ -636,11 +661,9 @@ public class TutorInteractionService {
     var verdict =
         STATE_COMPLETED.equals(outcome.response().state())
             ? outputGuard.review(
-                outcome.response().message(),
-                request.expectedSolution(),
-                request.riskLevel(),
-                request.message(),
-                request.language())
+                new AssistanceGuard.Review(request.assistance(), request.hintStep(), request.expectedSolution(),
+                    request.riskLevel(), request.message(), request.language()),
+                outcome.response().message())
             : null;
     if (verdict != null) {
       Guardrail guard = Guardrail.forOutput(verdict.reason());
@@ -718,13 +741,15 @@ public class TutorInteractionService {
             request.message(),
             input.history(),
             input.fragments(),
-            request.language());
+            request.language(),
+            request.hintStep());
     String userPrompt = prompt.user();
     String system = prompt.system();
     long start = System.currentTimeMillis();
     try {
         var result = economy.model(actor, idempotencyKey, request.fingerprint(), budget,
-            () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor));
+            () -> ProviderSessionScope.with(conversation.id(),
+                () -> models.invokeWithActor(ModelFunction.TUTOR, system, userPrompt, budget, actor)));
       long latenciaMs = Math.max(1L, System.currentTimeMillis() - start);
       return new InvocationOutcome(
           new Response(result.text(), STATE_COMPLETED, conversation.id()),
@@ -882,8 +907,28 @@ public class TutorInteractionService {
 
     /** Riesgo y dato de evaluación interna.
      * @param riskLevel nivel de riesgo aplicado
-     * @param expectedSolution solución esperada, si fue provista */
-    public record Safety(String riskLevel, String expectedSolution) { }
+     * @param expectedSolution solución esperada, si fue provista
+     * @param assistance level the request is served at, {@code null} meaning the
+     *     socratic tutor
+     * @param hintStep hint ladder rung requested, {@code null} meaning rung 1 */
+    public record Safety(String riskLevel, String expectedSolution, Assistance assistance, Integer hintStep) {
+      /** Safety without assistance level: today's socratic behaviour.
+       * @param riskLevelParam nivel de riesgo aplicado
+       * @param expectedSolutionParam solución esperada, si fue provista */
+      public Safety(String riskLevelParam, String expectedSolutionParam) {
+        this(riskLevelParam, expectedSolutionParam, null, null);
+      }
+    }
+
+    /** @return assistance level of the request; absent means the socratic tutor */
+    public Assistance assistance() {
+      return safety.assistance() == null ? Assistance.SOCRATIC_TUTOR : safety.assistance();
+    }
+
+    /** @return hint ladder rung of the request; absent means 1 */
+    public int hintStep() {
+      return HintStep.orDefault(safety.hintStep());
+    }
 
     /** @return intento relacionado */
     public UUID attemptId() {
@@ -959,6 +1004,9 @@ public class TutorInteractionService {
         }
         if (documentIds != null) {
           full.append('|').append(documentIds.stream().distinct().sorted().toList());
+        }
+        if (hintStep() != HintStep.IDEA) {
+          full.append("|hint=").append(hintStep());
         }
         return HexFormat.of().formatHex(digest.digest(full.toString().getBytes(StandardCharsets.UTF_8)));
       } catch (NoSuchAlgorithmException exception) {

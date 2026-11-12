@@ -124,8 +124,8 @@ final class TutorGatewayExecution {
   private <T> T runSingle(Spec<T> spec, Consumer<FailureObservation> observer,
       TutorOperation operation) {
     Objects.requireNonNull(observer, "observer");
-    if (spec.function() != ModelFunction.TUTOR) {
-      throw new IllegalArgumentException("El perfil TUTOR solo admite la función TUTOR");
+    if (!spec.function().tutorProfile()) {
+      throw new IllegalArgumentException("El perfil TUTOR solo admite funciones con perfil TUTOR");
     }
     if (operation != null && spec.timedCall() == null) {
       throw new IllegalArgumentException("La ejecución contextual de TUTOR requiere timedCall");
@@ -143,13 +143,29 @@ final class TutorGatewayExecution {
     if (operation != null && !operation.canAttempt()) {
       throw exhausted(spec, observer, operation);
     }
+    var permit = admit(spec, ctx, observer);
+    try (permit) {
+      return invokeAdmitted(spec, ctx, observer, operation);
+    }
+  }
+
+  private GatewayBudget.Permit admit(Spec<?> spec, CallContext ctx, Consumer<FailureObservation> observer) {
+    GatewayBudget.Permit permit = null;
     try {
-      executor.checkBudget(spec, ctx);
+      permit = executor.checkBudget(spec, ctx);
       executor.checkBreaker(spec, ctx);
+      return permit;
     } catch (RuntimeException rejected) {
+      if (permit != null) {
+        permit.close();
+      }
       observer.accept(observe(rejected, 0));
       throw rejected;
     }
+  }
+
+  private <T> T invokeAdmitted(Spec<T> spec, CallContext ctx, Consumer<FailureObservation> observer,
+      TutorOperation operation) {
     boolean recoveryProbe = RecoveryObservation.isProbe(ctx.breaker());
     Duration effective = operation == null ? null : operation.startAttempt(spec.timeout());
     if (operation != null && effective.isZero()) {

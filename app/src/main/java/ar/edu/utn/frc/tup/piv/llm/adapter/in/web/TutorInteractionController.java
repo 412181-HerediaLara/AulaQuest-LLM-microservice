@@ -1,12 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
-import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
-import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.tutor.TutorInteractionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.TutorGatewayAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.HintStep;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.util.ArrayList;
@@ -29,9 +28,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/tutor")
 public class TutorInteractionController {
-  /** Scope de servicio que acepta el contrato de estas rutas. */
-  private static final String SERVICE_SCOPE = "llm.tutor.interact";
-
   /**
    * Valores válidos de {@code riskLevel} en la petición.
    */
@@ -70,10 +66,8 @@ public class TutorInteractionController {
    * @param idempotencyKey clave de idempotencia para evitar duplicados.
    * @param acceptLanguage idioma del alumno o de la plataforma.
    * @return la respuesta del tutor; un pedido inválido responde 422 */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.write",
-      legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
-      serviceScopes = {SERVICE_SCOPE})
+  // Operación exclusivamente M2M. La autorización del tutor conserva el 401
+  // del contrato para servicio o scope incorrecto.
   @PostMapping("/interactions")
   public TutorInteractionResponse create(
       @RequestBody Request body,
@@ -92,9 +86,16 @@ public class TutorInteractionController {
                 body.courseSectionId()),
             new TutorInteractionService.Request.Content(
                 body.message(), body.conversacionId(), language),
-            new TutorInteractionService.Request.Safety(body.riskLevel(), body.expectedSolution()),
+            new TutorInteractionService.Request.Safety(body.riskLevel(), body.expectedSolution(),
+                assistanceOf(body), body.hintStep()),
             body.documentIds());
     return TutorInteractionResponse.from(service.respond(request, idempotencyKey, actor));
+  }
+
+  /** @param body request being served
+   * @return the assistance level, {@code null} when absent (the socratic tutor) */
+  private static Assistance assistanceOf(Request body) {
+    return body.assistance() == null ? null : Assistance.parse(body.assistance()).orElseThrow();
   }
 
   /** Normaliza el idioma preferido de la cabecera HTTP Accept-Language.
@@ -102,7 +103,7 @@ public class TutorInteractionController {
    * @param acceptLanguage cabecera HTTP estándar
    * @return código de idioma normalizado ("es", "en" o "pt"); los avisos fijos
    *     que todavía no tienen portugués lo tratan como español */
-  static String normalizeLanguage(String acceptLanguage) {
+  public static String normalizeLanguage(String acceptLanguage) {
     if (acceptLanguage == null || acceptLanguage.isBlank()) {
       return "es";
     }
@@ -146,6 +147,7 @@ public class TutorInteractionController {
       throw CatalogCodes.unprocessable("message es obligatorio", "message",
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
+    validateAssistance(body);
     if (body.riskLevel() == null) {
       throw CatalogCodes.unprocessable("riskLevel debe ser high, medium o low", "risk_level",
           CatalogCodes.VALIDATION_REQUIRED, Map.of());
@@ -153,6 +155,21 @@ public class TutorInteractionController {
     if (!RISK_LEVELS.contains(body.riskLevel())) {
       throw CatalogCodes.unprocessable("riskLevel debe ser high, medium o low", "risk_level",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", RISK_LEVEL_NAMES));
+    }
+  }
+
+  // The tutor serves the socratic level only; the other levels belong to the
+  // assistant endpoint. Unknown values fail closed.
+  private static void validateAssistance(Request body) {
+    if (body.assistance() != null
+        && Assistance.parse(body.assistance()).filter(level -> level == Assistance.SOCRATIC_TUTOR).isEmpty()) {
+      throw CatalogCodes.unprocessable("assistance debe ser SOCRATIC_TUTOR en el tutor", "assistance",
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed", List.of(Assistance.SOCRATIC_TUTOR.name())));
+    }
+    if (body.hintStep() != null && !HintStep.isValid(body.hintStep())) {
+      throw CatalogCodes.unprocessable("hint_step debe estar entre 1 y 4", "hint_step",
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("allowed",
+              List.of(HintStep.IDEA, HintStep.STRATEGY, HintStep.PSEUDOCODE, HintStep.SKELETON)));
     }
   }
 
@@ -218,10 +235,31 @@ public class TutorInteractionController {
 
     /** Nivel de riesgo y dato sensible de evaluación.
      * @param riskLevel nivel declarado (high/medium/low)
-     * @param expectedSolution solución esperada, o {@code null} */
+     * @param expectedSolution solución esperada, o {@code null}
+     * @param assistance level of assistance; absent means SOCRATIC_TUTOR
+     * @param hintStep hint ladder rung 1..4; absent means 1 */
     public record Safety(
         @JsonProperty("risk_level") String riskLevel,
-        @JsonProperty("expected_solution") String expectedSolution) { }
+        @JsonProperty("expected_solution") String expectedSolution,
+        @JsonProperty("assistance") String assistance,
+        @JsonProperty("hint_step") Integer hintStep) {
+      /** Safety without the assistance fields.
+       * @param riskLevelParam nivel declarado (high/medium/low)
+       * @param expectedSolutionParam solución esperada, o {@code null} */
+      public Safety(String riskLevelParam, String expectedSolutionParam) {
+        this(riskLevelParam, expectedSolutionParam, null, null);
+      }
+    }
+
+    /** @return assistance level as received, or {@code null} */
+    public String assistance() {
+      return safety.assistance();
+    }
+
+    /** @return hint ladder rung as received, or {@code null} */
+    public Integer hintStep() {
+      return safety.hintStep();
+    }
 
     /**
      * @return identificador del intento

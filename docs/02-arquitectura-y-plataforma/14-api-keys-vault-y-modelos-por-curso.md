@@ -525,3 +525,12 @@ OpenAPI 4.15.0, migración V181.
 | Activación | `ACTIVE` apenas se asigna: no hay calibración del corrector en este servicio. No encola la recalibración del evaluador del tutor |
 | Qué modelo usa el corrector | `GatewayOpenAnswerJudge.modelFor`: el de `OPEN_ANSWER_GRADER` del curso si lo reemplazó y está activo; si no, el global; sin ninguno, el de `EVALUATOR` (curso y después global), como antes |
 | Key | Siempre la del sistema (§16): un modelo de key personal responde 422 |
+
+## 18. Modelo del agente de código (`CODE_AGENT`, 2026-11-11)
+
+`code_agent` se asigna como el Tutor: global en `PUT /model-assignments/code_agent/candidates` (principal y hasta 2
+respaldos, proveedores y credenciales distintos) y por curso en `PUT /courses/{id}/model-assignments/code_agent`; la
+fila ACTIVE del curso reemplaza a la global y `DELETE` del curso vuelve a la global. No hay herencia: sin fila (curso ni
+global) el agente de código queda deshabilitado y `GET .../candidates` responde 404 `LLM_MODEL_NOT_ASSIGNED`, aunque el
+Tutor tenga cadena. No hay baja global (como el Tutor). Siempre usa la key del sistema (§16 no aplica). V235 solo
+amplía los CHECK de función; no siembra filas.

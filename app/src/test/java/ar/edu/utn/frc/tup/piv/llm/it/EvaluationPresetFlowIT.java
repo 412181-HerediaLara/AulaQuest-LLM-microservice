@@ -278,7 +278,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     UUID version = UUID.randomUUID();
     jdbc.update(
         "insert into llm.rubric_families (id, scope, course_id, challenge_id, next_version,"
-            + " created_by_user_id) values (?, 'CHALLENGE', ?, ?, 2, ?)",
+            + " created_by_user_id, organization_id) values (?, 'CHALLENGE', ?, ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         family, course, UUID.randomUUID(), TEACHER);
     jdbc.update(
         "insert into llm.rubric_version_v2 (id, family_id, version_no, name, state, published_at,"
@@ -294,7 +294,7 @@ class EvaluationPresetFlowIT extends AbstractIntegrationIT {
     UUID version = UUID.randomUUID();
     jdbc.update(
         "insert into llm.golden_set_families (id, scope, course_id, name, next_version,"
-            + " created_by_user_id) values (?, 'COURSE', ?, ?, 2, ?)",
+            + " created_by_user_id, organization_id) values (?, 'COURSE', ?, ?, 2, ?, 'a0000000-0000-4000-8000-000000000001')",
         family, course, "Banco " + family, TEACHER);
     jdbc.update(
         "insert into llm.golden_set_versions (id, family_id, version_no, state, published_at,"

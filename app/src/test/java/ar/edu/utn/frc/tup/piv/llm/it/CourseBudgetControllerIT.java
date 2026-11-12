@@ -112,7 +112,8 @@ class CourseBudgetControllerIT extends AbstractIntegrationIT {
   @AfterEach
   void clearEconomicFixture() {
     // Solo la base efímera de Testcontainers; no deja FKs financieros para la siguiente clase.
-    jdbc.execute("truncate llm.gateway_economic_initializations, llm.gateway_economic_entries,"
+    jdbc.execute("truncate llm.gateway_economic_exposure_resolutions, llm.gateway_economic_initializations,"
+        + " llm.gateway_economic_entries,"
         + " llm.gateway_economic_attempt_balances, llm.gateway_economic_requests, llm.gateway_economic_events,"
         + " llm.gateway_economic_operations, llm.gateway_economic_accounts, llm.ai_call_log,"
         + " llm.student_ai_allocation, llm.course_ai_budget");

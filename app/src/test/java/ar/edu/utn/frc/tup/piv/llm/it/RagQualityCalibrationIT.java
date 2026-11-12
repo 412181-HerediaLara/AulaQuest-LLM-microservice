@@ -130,7 +130,7 @@ class RagQualityCalibrationIT extends AbstractIntegrationIT {
     // Política vigente = defaults de V56 (los ITs restauran estos valores al terminar).
     jdbc.update(
         "update llm.rag_support_settings set min_score = -1, top_k = 8, min_chunks = 1,"
-            + " exclude_suspect_chunks = false where id = 1");
+            + " exclude_suspect_chunks = false where organization_id = 'a0000000-0000-4000-8000-000000000001'");
     var corpus = RagBenchmarkCorpusFixture.load(json, documents, vectorStore, embeddings, benchmark);
     SupportPolicy policy = supportPolicies.current();
 

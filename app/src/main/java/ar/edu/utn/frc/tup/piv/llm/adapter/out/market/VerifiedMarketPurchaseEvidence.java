@@ -62,7 +62,8 @@ public final class VerifiedMarketPurchaseEvidence implements MarketPurchaseEvide
     // a debit for another offer or quantity cannot deliver this order.
     String offer = channel.offer(order.scope(), order.cap())
         .orElseThrow(() -> new IllegalStateException("Order pool without offer"));
-    var claim = new Claim(order.scope().organizationId(), order.student(), order.reference(), offer,
+    var claim = new Claim(order.scope().organizationId(), order.scope().courseCohortId(), order.student(),
+        order.reference(), offer,
         MarketChannelCommands.credits(order.amountUsd()), MarketEvidence.declaredHold(order.evidence()).orElse(null));
     var answer = verifier.map(port -> port.verify(claim)).orElseGet(MonetaryDebitVerificationPort.Verification::unverifiable);
     if (answer == null || answer.status() == Status.UNVERIFIABLE) {

@@ -23,6 +23,7 @@ class CreditOpenApiContractTest {
     var paths = document.path("paths");
     for (String route : List.of("/me/ai-consumption", "/me/ai-consumption/history", "/admin/consumption/credit-policy",
         "/admin/consumption/credits", "/admin/consumption/credits/history", "/admin/consumption/calls",
+        "/admin/consumption/credits/platform",
         "/courses/{course_cohort_id}/ai-consumption/credits", "/courses/{course_cohort_id}/ai-consumption/credits/students",
         "/courses/{course_cohort_id}/ai-consumption/credits/students/{student_id}",
         "/courses/{course_cohort_id}/ai-consumption/credits/history")) {
@@ -31,7 +32,8 @@ class CreditOpenApiContractTest {
     }
     var schemas = document.path("components").path("schemas");
     var examples = Map.ofEntries(Map.entry("student-summary", "StudentCreditSummary"),
-        Map.entry("admin-summary", "AdminCreditSummary"), Map.entry("student-history", "StudentCreditHistory"),
+        Map.entry("admin-summary", "AdminCreditSummary"), Map.entry("admin-platform-summary", "PlatformCreditSummary"),
+        Map.entry("student-history", "StudentCreditHistory"),
         Map.entry("student-reservations", "StudentCreditHistory"), Map.entry("admin-history", "AdminCreditHistory"),
         Map.entry("admin-policy", "AdminCreditPolicy"), Map.entry("admin-calls", "CreditPhysicalCallPage"),
         Map.entry("professor-summary", "ProfessorCreditSummary"), Map.entry("professor-student", "ProfessorCreditStudent"),

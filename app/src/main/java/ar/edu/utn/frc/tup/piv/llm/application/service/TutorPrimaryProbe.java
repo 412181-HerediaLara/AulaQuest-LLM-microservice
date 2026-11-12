@@ -74,15 +74,16 @@ final class TutorPrimaryProbe {
   }
 
   /** Uno con el mismo breaker no sirve: la prueba usa su único permiso.
+   * @param function función TUTOR cuya cadena se recorre
    * @param candidates cadena TUTOR, en orden
    * @param index posición del candidato que se va a intentar
    * @param eligible si un candidato puede atender ahora
-   * @return si el candidato vuelve después de fallar y otro posterior puede
-   *     responder la pregunta del alumno en su lugar */
-  boolean replaces(List<ModelCandidate> candidates, int index, Predicate<ModelCandidate> eligible) {
-    String key = breakerKey(candidates.get(index));
+   * @return si el candidato vuelve tras fallar y otro posterior puede responder */
+  boolean replaces(ModelFunction function, List<ModelCandidate> candidates, int index,
+      Predicate<ModelCandidate> eligible) {
+    String key = breakerKey(function, candidates.get(index));
     return recovering(key)
-        && anotherAfter(candidates, index, eligible.and(next -> !key.equals(breakerKey(next))));
+        && anotherAfter(candidates, index, eligible.and(next -> !key.equals(breakerKey(function, next))));
   }
 
   /** @param candidates cadena TUTOR, en orden
@@ -111,22 +112,32 @@ final class TutorPrimaryProbe {
         AtomicReference<GatewayExecutor.FailureObservation> observation);
   }
 
-  /** @param observability dónde queda el recorrido de la prueba
+  /** @param function función del perfil TUTOR que se prueba
+   * @param observability dónde queda el recorrido de la prueba
    * @param timeout plazo del turno que disparó la prueba
    * @param call el pedido de prueba */
-  record Check(RoutingObservability observability, Duration timeout, Call call) { }
+  record Check(ModelFunction function, RoutingObservability observability, Duration timeout, Call call) {
+    /** Prueba del Tutor.
+     * @param observabilityParam dónde queda el recorrido de la prueba
+     * @param timeoutParam plazo del turno que disparó la prueba
+     * @param callParam el pedido de prueba */
+    Check(RoutingObservability observabilityParam, Duration timeoutParam, Call callParam) {
+      this(ModelFunction.TUTOR, observabilityParam, timeoutParam, callParam);
+    }
+  }
 
   /** @param candidate candidato que vuelve después de fallar
    * @param check el pedido de prueba y dónde registrarlo */
   void start(ModelCandidate candidate, Check check) {
-    start(breakerKey(candidate), candidate.deployment().modelId(), () -> run(candidate, check));
+    start(breakerKey(check.function(), candidate), candidate.deployment().modelId(),
+        () -> run(candidate, check));
   }
 
   // La prueba no comparte el plazo con un candidato de reserva.
   private void run(ModelCandidate candidate, Check check) {
     TutorOperation operation = executor.startTutorOperation(check.timeout());
     operation.followedByAnother(false);
-    var trail = new RoutingAuditTrail();
+    var trail = new RoutingAuditTrail(check.function());
     long started = trail.startCandidate();
     var observation = new AtomicReference<GatewayExecutor.FailureObservation>();
     try {
@@ -143,9 +154,9 @@ final class TutorPrimaryProbe {
   }
 
   // Con la revisión de la key, como la arma la llamada real.
-  private String breakerKey(ModelCandidate candidate) {
+  private String breakerKey(ModelFunction function, ModelCandidate candidate) {
     var deployment = candidate.deployment();
-    var target = new GatewayExecutor.Target(ModelFunction.TUTOR,
+    var target = new GatewayExecutor.Target(function,
         deployment.provider(), deployment.modelId(), credentialOf.apply(deployment));
     return (revisions == null ? target : revisions.withRevision(target)).breakerKey();
   }

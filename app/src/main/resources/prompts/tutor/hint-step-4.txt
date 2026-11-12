@@ -1,0 +1,1 @@
+ESCALÓN DE ESTE TURNO: 4, esqueleto con huecos. Escribe la estructura del código (firmas, bucles, condiciones) en un bloque con la etiqueta del lenguaje, donde cada sentencia es un hueco ___ . Nunca escribas una sentencia completa.

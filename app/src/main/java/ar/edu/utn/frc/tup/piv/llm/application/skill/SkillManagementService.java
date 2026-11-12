@@ -27,6 +27,8 @@ public class SkillManagementService implements SkillManagementUseCase {
   private static final int MAX_KEY_SUFFIX = 99;
   /** Clave usada cuando el nombre no aporta caracteres alfanuméricos. */
   private static final String FALLBACK_KEY = "skill";
+  /** Largo del sufijo aleatorio de una clave tomada por otra organización. */
+  private static final int HIDDEN_SUFFIX_LENGTH = 6;
   /** Mensaje de conflicto por clave repetida. */
   private static final String KEY_EXISTS = "La clave de skill ya existe";
   /** Immutable version persistence. */
@@ -282,7 +284,9 @@ public class SkillManagementService implements SkillManagementUseCase {
   private String availableKey(CreateCommand command) {
     String base = normalizedKey(command.skillKey(), command.name());
     if (skillVersions.findArtifact(base).isEmpty()) {
-      return base;
+      // La clave es única en todo el servicio: si es de otra organización no
+      // se dice que existe, se genera una libre que no revela nada.
+      return skillVersions.keyInUse(base) ? hiddenKey(base) : base;
     }
     if (!blank(command.skillKey())) {
       throw new SkillVersionConflictException(KEY_EXISTS);
@@ -294,6 +298,18 @@ public class SkillManagementService implements SkillManagementUseCase {
       }
     }
     throw new SkillVersionConflictException(KEY_EXISTS);
+  }
+
+  /** @param base clave tomada por otra organización
+   * @return la clave con un sufijo aleatorio libre */
+  private String hiddenKey(String base) {
+    String stem = base.length() > MAX_KEY_LENGTH - HIDDEN_SUFFIX_LENGTH - 1
+        ? base.substring(0, MAX_KEY_LENGTH - HIDDEN_SUFFIX_LENGTH - 1) : base;
+    String candidate;
+    do {
+      candidate = stem + "-" + UUID.randomUUID().toString().substring(0, HIDDEN_SUFFIX_LENGTH);
+    } while (skillVersions.keyInUse(candidate));
+    return candidate;
   }
 
   /** Minúsculas ASCII sin acentos, con guiones y largo acotado a la columna.

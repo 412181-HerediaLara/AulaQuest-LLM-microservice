@@ -28,10 +28,10 @@ class EventOutboxAttemptsIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void markCorruptRemovesTheRowFromThePoll() {
+  void markUnpublishableRemovesTheRowFromThePoll() {
     UUID eventId = insertRow();
 
-    outbox.markCorrupt(eventId);
+    outbox.markUnpublishable(eventId);
 
     assertThat(pendingIds()).doesNotContain(eventId);
   }

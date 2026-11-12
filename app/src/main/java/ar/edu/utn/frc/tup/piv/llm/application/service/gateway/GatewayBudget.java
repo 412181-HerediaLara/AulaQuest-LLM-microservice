@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiDailyUsage;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -29,6 +30,10 @@ public class GatewayBudget {
   /** Fracción del límite a partir de la cual se emite la alerta temprana por
    * LOG. */
   private static final double ALERT_RATIO = 0.8;
+  /** Tope diario de llamadas de CODE_AGENT (presupuesto propio, igual al del Tutor). */
+  private static final int CODE_AGENT_MAX_CALLS = 5000;
+  /** Tope diario de costo (USD) para la función CODE_AGENT. */
+  private static final BigDecimal CODE_AGENT_MAX_COST_USD = BigDecimal.valueOf(10);
   /** Tope diario de llamadas para la función TUTOR. */
   private static final int TUTOR_MAX_CALLS = 5000;
   /** Tope diario de costo (USD) para la función TUTOR. */
@@ -82,6 +87,10 @@ public class GatewayBudget {
   private final Clock clock;
   /** Organización de la llamada: cada una tiene sus propios contadores (M7). */
   private final OrganizationScopeContext organizations;
+  /** Política vigente de la organización, opcional en fixtures. */
+  private final GatewayBudgetPort policies;
+  /** Tokens y permisos del tutor separados por organización y período. */
+  private final TutorBudgetState tutor = new TutorBudgetState();
   /** Límite configurado por función, el mismo para cada organización. */
   private final Map<ModelFunction, Limit> limits = new EnumMap<>(ModelFunction.class);
   /** Llamadas consumidas en el período vigente, por organización y función. */
@@ -100,10 +109,23 @@ public class GatewayBudget {
 
   /** @param properties límites configurados que pisan los de por defecto
    * @param organizationsParam organización de la llamada */
-  @Autowired
   public GatewayBudget(GatewayBudgetProperties properties, OrganizationScopeContext organizationsParam) {
-    this(Clock.systemUTC(), organizationsParam);
+    this(properties, organizationsParam, null);
+  }
+
+  /** @param properties límites base
+   * @param organizationsParam organización de la llamada
+   * @param policiesParam política administrativa vigente */
+  @Autowired
+  public GatewayBudget(GatewayBudgetProperties properties, OrganizationScopeContext organizationsParam,
+      GatewayBudgetPort policiesParam) {
+    this(Clock.systemUTC(), organizationsParam, policiesParam);
     properties.overrides().forEach(limits::put);
+  }
+
+  /** @param properties límites base para fixtures sin contexto explícito */
+  public GatewayBudget(GatewayBudgetProperties properties) {
+    this(properties, new OrganizationScopeContext(), null);
   }
 
   GatewayBudget(Clock clockParam) {
@@ -111,10 +133,20 @@ public class GatewayBudget {
   }
 
   GatewayBudget(Clock clockParam, OrganizationScopeContext organizationsParam) {
+    this(clockParam, organizationsParam, null);
+  }
+
+  GatewayBudget(Clock clockParam, GatewayBudgetPort policiesParam) {
+    this(clockParam, new OrganizationScopeContext(), policiesParam);
+  }
+
+  GatewayBudget(Clock clockParam, OrganizationScopeContext organizationsParam, GatewayBudgetPort policiesParam) {
     this.clock = clockParam;
     this.organizations = organizationsParam;
+    this.policies = policiesParam;
     this.period = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     limits.put(ModelFunction.TUTOR, new Limit(TUTOR_MAX_CALLS, TUTOR_MAX_COST_USD));
+    limits.put(ModelFunction.CODE_AGENT, new Limit(CODE_AGENT_MAX_CALLS, CODE_AGENT_MAX_COST_USD));
     limits.put(ModelFunction.EVALUATOR, new Limit(EVALUATOR_MAX_CALLS, EVALUATOR_MAX_COST_USD));
     limits.put(ModelFunction.MODERATOR, new Limit(MODERATOR_MAX_CALLS, MODERATOR_MAX_COST_USD));
     limits.put(ModelFunction.GENERATOR, new Limit(GENERATOR_MAX_CALLS, GENERATOR_MAX_COST_USD));
@@ -176,8 +208,10 @@ public class GatewayBudget {
     }
     rollover();
     BudgetKey key = key(function);
-    Limit limit = limits.get(function);
-    if (calls.getOrDefault(key, 0) >= limit.maxCalls()
+    var policy = tutorPolicy(function);
+    Limit limit = effectiveLimit(function, policy);
+    if ((long) calls.getOrDefault(key, 0) + tutor.inFlight(function, key.organizationId()) >= limit.maxCalls()
+        || tutor.tokensExhausted(function, key.organizationId(), policy)
         || cost.getOrDefault(key, BigDecimal.ZERO).compareTo(limit.maxCostUsd()) >= 0) {
       LOG.error("ALERTA presupuesto agotado function={} organization={} period={}",
           function, key.organizationId(), period);
@@ -186,11 +220,48 @@ public class GatewayBudget {
     }
   }
 
+  /** @param function función que solicita admisión
+   * @return permiso que debe cerrarse al finalizar */
+  synchronized Permit admit(ModelFunction function) {
+    check(function);
+    if (PersonalKeyCall.active() || LocalProviderCall.active() || !function.tutorProfile()) {
+      return Permit.NOOP;
+    }
+    return tutor.acquire(function, key(function).organizationId());
+  }
+
+  private GatewayBudgetPort.BudgetPolicyLimits tutorPolicy(ModelFunction function) {
+    return function.tutorProfile() && policies != null
+        ? policies.currentLimits(function).orElse(null) : null;
+  }
+
+  private Limit effectiveLimit(ModelFunction function, GatewayBudgetPort.BudgetPolicyLimits policy) {
+    return policy == null ? limits.get(function)
+        : new Limit((int) Math.min(Integer.MAX_VALUE, policy.maxCalls()), policy.maxCostUsd());
+  }
+
+  /** Permiso que se libera aun ante un rechazo del proveedor o del circuito. */
+  @FunctionalInterface
+  interface Permit extends AutoCloseable {
+    /** Sin reserva para funciones distintas del perfil TUTOR o llamadas exentas. */
+    Permit NOOP = () -> { };
+
+    @Override
+    void close();
+  }
+
   /** Registra el consumo de una llamada ya realizada en la organización de la
    * llamada, emitiendo la alerta de 80% si corresponde.
    * @param function función de IA que consumió presupuesto
    * @param costUsd costo (USD) de la llamada realizada */
-  public synchronized void record(ModelFunction function, BigDecimal costUsd) {
+  public void record(ModelFunction function, BigDecimal costUsd) {
+    record(function, costUsd, 0);
+  }
+
+  /** @param function función consumida
+   * @param costUsd costo registrado
+   * @param tokens tokens registrados por el proveedor */
+  synchronized void record(ModelFunction function, BigDecimal costUsd, long tokens) {
     if (PersonalKeyCall.active() || LocalProviderCall.active()) {
       return;
     }
@@ -198,6 +269,7 @@ public class GatewayBudget {
     BudgetKey key = key(function);
     int used = calls.merge(key, 1, Integer::sum);
     BigDecimal spent = cost.merge(key, costUsd, BigDecimal::add);
+    tutor.record(function, key.organizationId(), tokens);
     Limit limit = limits.get(function);
     if (used == (int) Math.ceil(limit.maxCalls() * ALERT_RATIO)
         || spent.compareTo(limit.maxCostUsd().multiply(COST_ALERT_RATIO)) >= 0) {
@@ -214,10 +286,12 @@ public class GatewayBudget {
     rollover();
     calls.clear();
     cost.clear();
+    tutor.clearTokens();
     usage.forEach(item -> {
       BudgetKey key = new BudgetKey(item.organizationId(), item.function());
       calls.put(key, (int) Math.min(item.calls(), Integer.MAX_VALUE));
       cost.put(key, item.costUsd());
+      tutor.record(item.function(), item.organizationId(), item.tokens());
     });
   }
 
@@ -228,7 +302,7 @@ public class GatewayBudget {
     rollover();
     BudgetKey key = key(function);
     return new Snapshot(function, period, calls.getOrDefault(key, 0), cost.getOrDefault(key, BigDecimal.ZERO),
-        limits.get(function));
+        effectiveLimit(function, tutorPolicy(function)));
   }
 
   private BudgetKey key(ModelFunction function) {
@@ -241,6 +315,7 @@ public class GatewayBudget {
       period = today;
       calls.clear();
       cost.clear();
+      tutor.reset();
     }
   }
 }

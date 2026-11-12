@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.CredentialField;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.HttpStreamTransport;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.JdkHttpStreamTransport;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -13,7 +15,10 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.SseStreaming;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -22,8 +27,12 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,9 +45,16 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private static final String API_KEY_FIELD = "apiKey";
   /** Nombre del campo de credencial que guarda la URL base. */
   private static final String BASE_URL_FIELD = "baseUrl";
+  /** Nombre del campo de credencial con el header de sesión (opcional). */
+  private static final String SESSION_HEADER_FIELD = "sessionHeader";
+  /** Forma válida de un nombre de header de sesión. */
+  private static final Pattern SESSION_HEADER_NAME = Pattern.compile("^[A-Za-z0-9-]{1,64}$");
+  /** Headers que el cliente HTTP del JDK rechaza o que pisarían la autenticación. */
+  private static final Set<String> RESERVED_HEADERS = Set.of(
+      "authorization", "content-type", "connection", "content-length", "expect", "host", "upgrade");
   /** Capacidades soportadas por este adapter (chat, streaming, tools, etc.). */
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, true, true, true, true, false, true);
+      new ProviderCapabilities(true, true, true, true, true, true, false, true, true);
   /** Timeout de conexión para todas las llamadas HTTP al proveedor. */
   private static final int CONNECT_TIMEOUT_SECONDS = 10;
   /** Timeout del descubrimiento de modelos, más lento que una invocación normal. */
@@ -55,6 +71,9 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(CONNECT_TIMEOUT_SECONDS)).build();
 
+  /** Opens the streaming calls; replaceable in tests. */
+  private final HttpStreamTransport streamTransport;
+
   /** Embeddings por HTTP (#3952). */
   private final OpenAiEmbeddingsClient embeddings;
   /** Construye las solicitudes de chat conforme al contrato OpenAI-compatible. */
@@ -67,7 +86,18 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
   }
 
   OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport) {
+    this(jsonParam, transport, null);
+  }
+
+  OpenAiCompatibleProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport,
+      HttpStreamTransport streamingTransport) {
     this.json = jsonParam;
+    this.streamTransport = streamingTransport == null
+        ? new JdkHttpStreamTransport(http,
+            (status, body) -> OpenAiErrorBody.exception(status, body, jsonParam,
+                "El proveedor respondió HTTP " + status),
+            "No se pudo conectar con el proveedor")
+        : streamingTransport;
     this.embeddings = new OpenAiEmbeddingsClient(jsonParam, http);
     this.responseTransport = transport == null ? this::send : transport;
     this.requests = new OpenAiCompatibleRequestFactory(jsonParam);
@@ -82,6 +112,8 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         "1",
         List.of(
             new CredentialField(BASE_URL_FIELD, "URL base", false, true, "https://api.openai.com"),
+            new CredentialField(SESSION_HEADER_FIELD, "Header de sesión", false, false,
+                "Opcional. Ej.: x-opencode-session"),
             new CredentialField(API_KEY_FIELD, "API key", true, true, "Nunca se devuelve al cliente")),
         CAPABILITIES);
   }
@@ -91,6 +123,13 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     String baseUrl = credential.configuration(BASE_URL_FIELD);
     if (baseUrl == null || baseUrl.isBlank() || !OpenAiBaseUrlPolicy.isSafe(baseUrl)) {
       throw OpenAiBaseUrlPolicy.invalid(null);
+    }
+    String sessionHeader = credential.configuration(SESSION_HEADER_FIELD);
+    if (sessionHeader != null && !sessionHeader.isBlank()
+        && (!SESSION_HEADER_NAME.matcher(sessionHeader).matches()
+            || RESERVED_HEADERS.contains(sessionHeader.toLowerCase(Locale.ROOT)))) {
+      throw new ProviderException("INVALID_CONFIGURATION", "sessionHeader no es un nombre de header válido", null,
+          ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
     }
     if (credential.secret(API_KEY_FIELD) == null || credential.secret(API_KEY_FIELD).isBlank()) {
       throw new ProviderException("INVALID_CREDENTIAL", "apiKey es obligatoria", null,
@@ -156,11 +195,29 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
         return new OpenAiDecisionClient(json, responseTransport)
             .invoke(baseUrl(credential), credential.secret(API_KEY_FIELD), invocation);
       }
-      HttpRequest request = requests.create(
-          baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format);
+      HttpRequest request = withSessionHeader(credential, invocation, requests.create(
+          baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, format));
       return responses.parse(responseTransport.apply(request));
     } catch (Exception exception) {
       throw OpenAiCompatibleFailureMapper.normalize(exception);
+    }
+  }
+
+  @Override
+  public ProviderReply stream(ProviderCredentialMaterial credential, ProviderInvocation invocation,
+      ProviderStreamListener listener, StreamControl control) {
+    if (invocation.decision() != null) {
+      return AiProviderAdapter.super.stream(credential, invocation, listener, control);
+    }
+    validate(credential);
+    try {
+      Duration deadline = invocation.effectiveTimeout();
+      HttpRequest request = withSessionHeader(credential, invocation, requests.create(
+          baseUrl(credential), credential.secret(API_KEY_FIELD), invocation, null, true));
+      return SseStreaming.run(new SseStreaming.Target(streamTransport, request, deadline), control, listener,
+          new OpenAiStreamParser(json));
+    } catch (Exception exception) {
+      throw SseStreaming.failure(exception, OpenAiCompatibleFailureMapper::normalize);
     }
   }
 
@@ -178,6 +235,21 @@ final class OpenAiCompatibleProviderAdapter implements AiProviderAdapter {
     return embeddings.embed(baseUrl(credential), credential.secret(API_KEY_FIELD), request);
   }
 
+
+  private HttpRequest withSessionHeader(
+      ProviderCredentialMaterial credential, ProviderInvocation invocation, HttpRequest request) {
+    String name = credential.configuration(SESSION_HEADER_FIELD);
+    if (name == null || name.isBlank()) {
+      return request;
+    }
+    String sessionId = invocation.sessionId();
+    // Un id ausente o con caracteres raros (CR/LF rompería el HttpClient)
+    // cae al UUID por pedido.
+    String value = sessionId != null && SESSION_HEADER_NAME.matcher(sessionId).matches()
+        ? sessionId : UUID.randomUUID().toString();
+    return HttpRequest.newBuilder(request, (header, current) -> true)
+        .header(name, value).build();
+  }
 
   private String baseUrl(ProviderCredentialMaterial credential) {
     String value = credential.configuration(BASE_URL_FIELD).replaceFirst("/+$", "");

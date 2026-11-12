@@ -64,6 +64,8 @@ public final class CatalogCodes {
   public static final String LLM_AGENT_MENTION_IN_PROGRESS = "LLM_AGENT_MENTION_IN_PROGRESS";
   /** Intento de manipulación bloqueado por el guardarraíl. */
   public static final String LLM_AGENT_GUARDRAIL_BLOCKED = "LLM_AGENT_GUARDRAIL_BLOCKED";
+  /** El alumno no eligió ninguna fuente que tenga disponible en el chat del agente. */
+  public static final String LLM_AGENT_CHAT_NO_SOURCES = "LLM_AGENT_CHAT_NO_SOURCES";
   /** Cuota diaria o tope por desafío agotado. */
   public static final String LLM_QUOTA_EXCEEDED = "LLM_QUOTA_EXCEEDED";
   /** Presupuesto de calibración excedido. */

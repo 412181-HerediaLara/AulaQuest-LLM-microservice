@@ -42,6 +42,12 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       acks: all
+      # Bound metadata/buffer waits too: KafkaTemplate.send can block before
+      # returning the future awaited by the transactional outbox relay.
+      properties:
+        max.block.ms: ${KAFKA_PRODUCER_MAX_BLOCK_MS:1500}
+        delivery.timeout.ms: ${KAFKA_PRODUCER_DELIVERY_TIMEOUT_MS:5000}
+        request.timeout.ms: ${KAFKA_PRODUCER_REQUEST_TIMEOUT_MS:3000}
     consumer:
       group-id: tema-07-llm-service-group
       auto-offset-reset: earliest
@@ -134,15 +140,24 @@ llm:
   # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
   course-ai:
     enforce: ${LLM_COURSE_AI_ENFORCE:true}
-  # B8 AI-credit market channel (candidate b8-candidate-1, NOT APPROVED). Disabled by default:
-  # no controller, advice, service or verifier bean exists unless enabled. Even enabled, every
-  # route denies with 403 until an allowed service and both authorities are configured.
+  # B8 AI-credit market channel (candidate b8-candidate-2, option B of #416). Disabled by default:
+  # no controller, advice, service or verifier bean exists unless enabled. The defaults are the
+  # identity and scopes published in tpi-system-compose (market-service needs both llm.credit-*
+  # scopes); an empty value still denies every call with 403.
   credits:
     market:
       enabled: ${LLM_CREDITS_MARKET_ENABLED:false}
-      allowed-services: ${LLM_CREDITS_MARKET_ALLOWED_SERVICES:}
-      purchase-authority: ${LLM_CREDITS_MARKET_PURCHASE_AUTHORITY:}
-      pool-authority: ${LLM_CREDITS_MARKET_POOL_AUTHORITY:}
+      allowed-services: ${LLM_CREDITS_MARKET_ALLOWED_SERVICES:market-service}
+      purchase-authority: ${LLM_CREDITS_MARKET_PURCHASE_AUTHORITY:llm.credit-purchase.manage}
+      pool-authority: ${LLM_CREDITS_MARKET_POOL_AUTHORITY:llm.credit-pool.manage}
+      # Monetary verifier: reads the coin hold from Accounting with llm-service's own token.
+      # llm-service needs accounting.account.read in tpi-system-compose; without it every
+      # verification is 503 payment_unverifiable (fail closed).
+      accounting:
+        base-url: ${LLM_CREDITS_MARKET_ACCOUNTING_BASE_URL:${app.gateway-url}}
+        audience: ${LLM_CREDITS_MARKET_ACCOUNTING_AUDIENCE:accounting-service}
+        scope: ${LLM_CREDITS_MARKET_ACCOUNTING_SCOPE:accounting.account.read}
+        timeout-ms: ${LLM_CREDITS_MARKET_ACCOUNTING_TIMEOUT_MS:2000}
   # Consumo y costo de IA: cada llamada del Gateway queda en llm.ai_call_log.
   consumption:
     # Techo mensual global en USD, contra el que el resumen del administrador mide el gasto.
@@ -283,6 +298,10 @@ llm:
         agent:
           max-calls: ${LLM_GATEWAY_BUDGET_AGENT_MAX_CALLS:2000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_AGENT_MAX_COST_USD:5}
+        # Agente de código (CODE_AGENT, niveles ASSISTED y AGENT del asistente): presupuesto propio, aparte del Tutor.
+        code-agent:
+          max-calls: ${LLM_GATEWAY_BUDGET_CODE_AGENT_MAX_CALLS:5000}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_CODE_AGENT_MAX_COST_USD:10}
     # Servicio confiable de la API administrativa (rúbricas, golden sets, calibración, credenciales,
     # modelos): Back Office (Tema 12). El generador y el resto de los dominios tienen el suyo.
     trusted-service: backoffice-service
@@ -553,6 +572,40 @@ llm:
     # por proceso; los que superan el tope se cuentan como course_cohort_id="other".
     metrics:
       max-courses: ${LLM_AGENT_METRICS_MAX_COURSES:500}
+  # Asistente por niveles (POST /assistant/steps, ADR-033): solo practical-challenge-service con el
+  # scope llm.assistant.step. Cuotas diarias persistentes por alumno y nivel, topes del pedido y del
+  # historial que llega al proveedor, y tope de líneas de un bloque de código devuelto.
+  assistant:
+    trusted-service: ${LLM_ASSISTANT_TRUSTED_SERVICE:practical-challenge-service}
+    daily-steps:
+      assisted: ${LLM_ASSISTANT_DAILY_STEPS_ASSISTED:150}
+      agent: ${LLM_ASSISTANT_DAILY_STEPS_AGENT:300}
+      socratic: ${LLM_ASSISTANT_DAILY_STEPS_SOCRATIC:60}
+    max-output-tokens: ${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:1024}
+    step-timeout-ms: ${LLM_ASSISTANT_STEP_TIMEOUT_MS:60000}
+    max-block-lines: ${LLM_ASSISTANT_MAX_BLOCK_LINES:30}
+    max-context-chars: ${LLM_ASSISTANT_MAX_CONTEXT_CHARS:40000}
+    max-request-chars: ${LLM_ASSISTANT_MAX_REQUEST_CHARS:200000}
+    max-messages: ${LLM_ASSISTANT_MAX_MESSAGES:60}
+    max-tool-calls: ${LLM_ASSISTANT_MAX_TOOL_CALLS:8}
+    # Topes propios de ASSISTED y AGENT. Sin la variable del nivel vale la compartida de arriba
+    # (LLM_ASSISTANT_MAX_OUTPUT_TOKENS, ...) y, sin esa, el valor por defecto del nivel. El nivel
+    # socrático del asistente sigue usando los topes compartidos.
+    levels:
+      assisted:
+        max-output-tokens: ${LLM_ASSISTANT_ASSISTED_MAX_OUTPUT_TOKENS:${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:2048}}
+        step-timeout-ms: ${LLM_ASSISTANT_ASSISTED_STEP_TIMEOUT_MS:${LLM_ASSISTANT_STEP_TIMEOUT_MS:60000}}
+        max-context-chars: ${LLM_ASSISTANT_ASSISTED_MAX_CONTEXT_CHARS:${LLM_ASSISTANT_MAX_CONTEXT_CHARS:60000}}
+        max-request-chars: ${LLM_ASSISTANT_ASSISTED_MAX_REQUEST_CHARS:${LLM_ASSISTANT_MAX_REQUEST_CHARS:300000}}
+        max-messages: ${LLM_ASSISTANT_ASSISTED_MAX_MESSAGES:${LLM_ASSISTANT_MAX_MESSAGES:60}}
+        max-tool-calls: ${LLM_ASSISTANT_ASSISTED_MAX_TOOL_CALLS:${LLM_ASSISTANT_MAX_TOOL_CALLS:8}}
+      agent:
+        max-output-tokens: ${LLM_ASSISTANT_AGENT_MAX_OUTPUT_TOKENS:${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:4096}}
+        step-timeout-ms: ${LLM_ASSISTANT_AGENT_STEP_TIMEOUT_MS:${LLM_ASSISTANT_STEP_TIMEOUT_MS:90000}}
+        max-context-chars: ${LLM_ASSISTANT_AGENT_MAX_CONTEXT_CHARS:${LLM_ASSISTANT_MAX_CONTEXT_CHARS:120000}}
+        max-request-chars: ${LLM_ASSISTANT_AGENT_MAX_REQUEST_CHARS:${LLM_ASSISTANT_MAX_REQUEST_CHARS:600000}}
+        max-messages: ${LLM_ASSISTANT_AGENT_MAX_MESSAGES:${LLM_ASSISTANT_MAX_MESSAGES:120}}
+        max-tool-calls: ${LLM_ASSISTANT_AGENT_MAX_TOOL_CALLS:${LLM_ASSISTANT_MAX_TOOL_CALLS:12}}
   # LLM-EP12-H01: corrector de preguntas abiertas para Tema 04 (camino sin IA). Apagado por defecto:
   # sin la propiedad la ruta no existe (404). Los umbrales son provisorios hasta calibrarlos con
   # respuestas reales corregidas a mano (docs/contracts/equipos/tema-04-corrector-preguntas-abiertas-propuesta.md).
@@ -607,6 +660,10 @@ llm:
       # más frecuentes del fragmento (fragmentos multi-tema). Apagarlo vuelve al
       # comportamiento anterior sin recompilar.
       statement-terms-first: ${LLM_OPEN_ANSWER_MATERIAL_STATEMENT_TERMS_FIRST:true}
+      # Paso 6 del plan léxico: sin respuesta modelo ni fragmento de origen, la búsqueda léxica por
+      # enunciado acepta cualquier término (OR) y ordena por coincidencia, en lugar de exigirlos todos.
+      # Encendido: con todos los términos no encontraba material para ninguna pregunta del acervo.
+      lexical-any-term: ${LLM_OPEN_ANSWER_MATERIAL_ANY_TERM:true}
     # LLM-EP12-H02: camino con IA, solo para cursos con IA. Desde el registro 2026-10-23 toda respuesta
     # se evalúa con la rúbrica del docente, con el modelo de la función open_answer_grader (sin
     # asignación propia, el de evaluator), por el AI Gateway. Apagado por defecto.
@@ -705,6 +762,13 @@ llm:
       enabled: ${LLM_RAG_UNITSCOPE_ENABLED:false}
       # Vigencia de las secciones de una cohorte en caché para el tutor, en segundos.
       sections-cache-ttl-seconds: ${LLM_RAG_UNITSCOPE_SECTIONS_CACHE_TTL_SECONDS:60}
+    # Disponibilidad de secciones (apagado por defecto). Solo cuentan los documentos de secciones conocidas.
+    # - Tutor del alumno: excluye el material de las secciones que ese alumno no tiene disponibles
+    #   (fechas, grupo o completitud); si Cursos no responde, toda sección cuenta como cerrada.
+    # - Generador del docente: excluye solo las secciones cuya ventana de fechas ya terminó; una sección
+    #   futura o con condiciones de grupo sigue disponible, y si Cursos no responde no se excluye nada.
+    section-availability:
+      enabled: ${LLM_RAG_SECTION_AVAILABILITY_ENABLED:false}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de
     # indexado. `both` (default) escribe vectores y léxico; `lexical` no invoca al
     # proveedor de embeddings; `vectors` deja de mantener el índice léxico.
@@ -1018,6 +1082,9 @@ llm:
     # con LLM_KAFKA_ENABLED=true (ver compose.yaml, servicio "kafka-local"; bus real: event-bus:29092).
     enabled: ${LLM_KAFKA_ENABLED:false}
     outbox-poll-ms: ${LLM_KAFKA_OUTBOX_POLL_MS:2000}
+    # Each row retains its database lock until the broker acknowledges it.
+    # A failed send ends this poll; subsequent polls retry the same event id.
+    outbox-send-timeout-ms: ${LLM_KAFKA_OUTBOX_SEND_TIMEOUT_MS:5000}
     # Registro de recursos requeridos (Fase 6 WP2). El topic real provisto por Cursos NO
     # está confirmado, así que no hay default: con LLM_KAFKA_ENABLED=true y sin
     # llm.kafka.required-resources.topic, el consumidor no se construye (falla explícita,
@@ -1086,6 +1153,9 @@ eureka:
     prefer-ip-address: true
     instance-id: ${spring.application.name}:${server.port}
 app:
+  http:
+    connect-timeout-ms: ${APP_HTTP_CONNECT_TIMEOUT_MS:1500}
+    read-timeout-ms: ${APP_HTTP_READ_TIMEOUT_MS:3000}
   api:
     public-path: /api/llm/public
     private-path: /api/llm
@@ -1095,7 +1165,7 @@ app:
   jwks-url: ${JWKS_URL:http://users-service:8082/.well-known/jwks.json}
   jwks-refresh-ms: ${JWKS_REFRESH_MS:300000}
   security:
-    # El Bearer se decodifica SIN verificar firma; solo para dev/tests (ver GatewayIdentityFilter).
+    # UnsignedBearerProfileGuard permits this only with dev active and prod absent.
     trust-unsigned-bearer: ${TRUST_UNSIGNED_BEARER:false}
 authz:
   mode: ${AUTHZ_MODE:off}

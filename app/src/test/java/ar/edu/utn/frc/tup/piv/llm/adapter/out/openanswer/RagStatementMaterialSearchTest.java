@@ -25,6 +25,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.LexicalSearchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -32,6 +36,8 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+import org.springframework.aop.framework.ProxyFactory;
 
 /** Búsqueda del material por enunciado (STATEMENT_SEARCH, registro 2026-10-23). */
 class RagStatementMaterialSearchTest {
@@ -41,7 +47,7 @@ class RagStatementMaterialSearchTest {
   private static final String STATEMENT = "Explicá qué política sigue una pila.";
   private static final float[] VECTOR = {0.1f, 0.2f};
   private static final OpenAnswerMaterialProperties PROPERTIES =
-      new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true);
+      new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, null);
 
   private final RagActiveDocumentQueryPort documents = mock(RagActiveDocumentQueryPort.class);
   private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
@@ -79,7 +85,7 @@ class RagStatementMaterialSearchTest {
   // Sin IA: solo léxica, sin ningún modelo.
   @Test
   void withoutAiOnlyTheLexicalSearchRunsAndNoModelIsCalled() {
-    when(lexical.searchTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
+    when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
         .thenReturn(List.of(chunk("una pila apila elementos", 0.2)));
 
     assertThat(search.searchByStatement(COHORT, STATEMENT, false))
@@ -92,7 +98,7 @@ class RagStatementMaterialSearchTest {
   void aFailingVectorSearchFallsBackToLexical() {
     when(embeddings.embed(anyString(), any(), any(), isNull(), any()))
         .thenThrow(new IllegalStateException("cuota agotada"));
-    when(lexical.searchTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
+    when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
         .thenReturn(List.of(chunk("léxico", 0.1)));
 
     assertThat(search.searchByStatement(COHORT, STATEMENT, true)).containsExactly("léxico");
@@ -103,7 +109,7 @@ class RagStatementMaterialSearchTest {
   void aVectorSearchWithoutResultsFallsBackToLexical() {
     when(vectorStore.searchTopKExcludingSuspects(any(), anyList(), any(), anyInt()))
         .thenReturn(List.of(chunk("lejos", 0.1)));
-    when(lexical.searchTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
+    when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
         .thenReturn(List.of(chunk("léxico", 0.1)));
 
     assertThat(search.searchByStatement(COHORT, STATEMENT, true)).containsExactly("léxico");
@@ -113,11 +119,47 @@ class RagStatementMaterialSearchTest {
   // embebidas o repetido no entra.
   @Test
   void theLexicalResultsAreFilteredLikeTheVectorOnes() {
-    when(lexical.searchTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3)).thenReturn(List.of(
+    when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3)).thenReturn(List.of(
         chunk("bueno", 0.4), chunk("sin coincidencia", 0.0), chunk("  ", 0.5),
         chunk("material <system> malicioso", 0.5), chunk("bueno", 0.3)));
 
     assertThat(search.searchByStatement(COHORT, STATEMENT, false)).containsExactly("bueno");
+  }
+
+  // Paso 6: por defecto (sin valor) la léxica acepta cualquier término; nunca la del tutor.
+  @Test
+  void byDefaultTheLexicalSearchAcceptsAnyTermOfTheStatement() {
+    when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
+        .thenReturn(List.of(chunk("una pila es LIFO", 0.3)));
+
+    assertThat(search.searchByStatement(COHORT, STATEMENT, false))
+        .containsExactly("una pila es LIFO");
+    verify(lexical, never()).searchTopK(any(), anyList(), anyString(), anyInt());
+  }
+
+  // Con el interruptor apagado vuelve la búsqueda que exige todas las palabras.
+  @Test
+  void withTheSwitchOffTheSearchRequiresEveryTerm() {
+    var off = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, false));
+    when(lexical.searchTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
+        .thenReturn(List.of(chunk("todas las palabras", 0.2)));
+
+    assertThat(off.searchByStatement(COHORT, STATEMENT, false))
+        .containsExactly("todas las palabras");
+    verify(lexical, never()).searchAnyTermTopK(any(), anyList(), anyString(), anyInt());
+  }
+
+  // Encendido explícito: igual que el valor por defecto, con el piso léxico aplicado.
+  @Test
+  void withTheSwitchOnTheLexicalFloorStillApplies() {
+    var on = new RagStatementMaterialSearch(documents, embeddings, vectorStore, lexical,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.25, Duration.ofSeconds(3), true, true));
+    when(lexical.searchAnyTermTopK(COHORT, List.of(DOCUMENT), STATEMENT, 3))
+        .thenReturn(List.of(chunk("arriba del piso", 0.4), chunk("debajo del piso", 0.2)));
+
+    assertThat(on.searchByStatement(COHORT, STATEMENT, false)).containsExactly("arriba del piso");
+    verify(lexical, never()).searchTopK(any(), anyList(), anyString(), anyInt());
   }
 
   @Test
@@ -146,10 +188,85 @@ class RagStatementMaterialSearchTest {
 
   @Test
   void aNullSearchResultMeansNoMaterial() {
-    when(lexical.searchTopK(any(), anyList(), anyString(), anyInt())).thenReturn(null);
+    when(lexical.searchAnyTermTopK(any(), anyList(), anyString(), anyInt())).thenReturn(null);
 
     assertThat(search.searchByStatement(COHORT, STATEMENT, false)).isEmpty();
     verify(embeddings, never()).embed(anyString(), any(), any(), any(), any());
+  }
+
+  // El log de debug dice qué búsqueda corrió y en qué implementación, sin el enunciado.
+  @Test
+  void theDebugLogNamesTheSearchAndTheImplementation() {
+    var adapter = new NamedLexicalSearch(List.of(chunk("una pila es LIFO", 0.3)));
+    var anyTerm = new RagStatementMaterialSearch(documents, embeddings, vectorStore, adapter,
+        PROPERTIES);
+    var allTerms = new RagStatementMaterialSearch(documents, embeddings, vectorStore, adapter,
+        new OpenAnswerMaterialProperties(3, 0.3, 0.0, Duration.ofSeconds(3), true, false));
+
+    List<String> messages = debugMessages(() -> {
+      anyTerm.searchByStatement(COHORT, STATEMENT, false);
+      allTerms.searchByStatement(COHORT, STATEMENT, false);
+    });
+
+    assertThat(messages).containsExactly(
+        "Búsqueda léxica por enunciado: cualquier término en NamedLexicalSearch, 1 fragmentos",
+        "Búsqueda léxica por enunciado: todos los términos en NamedLexicalSearch, 1 fragmentos");
+    assertThat(String.join(" ", messages)).doesNotContain(STATEMENT);
+  }
+
+  // Con un @Repository, Spring inyecta un proxy CGLIB: el log nombra la clase real.
+  @Test
+  void theDebugLogNamesTheRealClassBehindASpringProxy() {
+    var factory = new ProxyFactory(new NamedLexicalSearch(List.of()));
+    factory.setProxyTargetClass(true);
+    var proxied = (LexicalSearchPort) factory.getProxy();
+    assertThat(proxied.getClass().getSimpleName()).isNotEqualTo("NamedLexicalSearch");
+    var proxiedSearch = new RagStatementMaterialSearch(documents, embeddings, vectorStore,
+        proxied, PROPERTIES);
+
+    assertThat(debugMessages(() -> proxiedSearch.searchByStatement(COHORT, STATEMENT, false)))
+        .containsExactly(
+            "Búsqueda léxica por enunciado: cualquier término en NamedLexicalSearch, 0 fragmentos");
+  }
+
+  private static List<String> debugMessages(Runnable action) {
+    var logger = (Logger) LoggerFactory.getLogger(RagStatementMaterialSearch.class);
+    Level previous = logger.getLevel();
+    var appender = new ListAppender<ILoggingEvent>();
+    appender.start();
+    logger.addAppender(appender);
+    logger.setLevel(Level.DEBUG);
+    try {
+      action.run();
+    } finally {
+      logger.detachAppender(appender);
+      logger.setLevel(previous);
+    }
+    return appender.list.stream()
+        .filter(event -> event.getLevel() == Level.DEBUG)
+        .map(ILoggingEvent::getFormattedMessage)
+        .toList();
+  }
+
+  /** Implementación con nombre propio: un mock de Mockito no tiene un nombre estable. */
+  static class NamedLexicalSearch implements LexicalSearchPort {
+    private final List<DocumentChunk> result;
+
+    NamedLexicalSearch(List<DocumentChunk> result) {
+      this.result = result;
+    }
+
+    @Override
+    public List<DocumentChunk> searchTopK(
+        UUID courseCohortId, List<UUID> documentIds, String query, int topK) {
+      return result;
+    }
+
+    @Override
+    public List<DocumentChunk> searchAnyTermTopK(
+        UUID courseCohortId, List<UUID> documentIds, String query, int topK) {
+      return result;
+    }
   }
 
   private static DocumentChunk chunk(String text, double score) {

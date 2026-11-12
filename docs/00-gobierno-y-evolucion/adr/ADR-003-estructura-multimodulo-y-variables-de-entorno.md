@@ -74,7 +74,7 @@ Reemplaza la tabla de ADR-001 §4. **Obligatoria** = sin default en `application
 | `GATEWAY_URL` | `http://api-gateway:8080` | Llamadas micro-a-micro |
 | `APP_CLIENT_ID` / `APP_CLIENT_SECRET` | `llm-service` / vacío | Credenciales M2M |
 | `JWKS_URL` / `JWKS_REFRESH_MS` | users-service / 300000 | Estado del JWKS |
-| `TRUST_UNSIGNED_BEARER` | `false` | Solo dev/tests (ver ADR-001 §3) |
+| `TRUST_UNSIGNED_BEARER` | `false` | Solo con el perfil `dev` activo y `prod` ausente (ver ADR-001 §3) |
 | `LLM_COURSES_BASE_URL` | **obligatoria** (`http://localhost:4300` solo con perfil `workbench`) | Base del courses-service, por Gateway |
 | `GROQ_API_KEY` / `GROQ_MODEL` / `GROQ_BASE_URL` | vacío / ver `.env.example` | Proveedor LLM de prueba |
 | `LLM_ONNX_LOCAL_ENABLED` / `_MODEL_ID` / `_MODEL_PATH` / `_TOKENIZER_PATH` | `false` / `multilingual-e5-base` / vacío / vacío | Proveedor de embeddings en proceso (ADR-023). Con `ENABLED=true` las dos rutas son obligatorias: el modelo se carga al arrancar y el servicio no levanta si faltan los archivos |

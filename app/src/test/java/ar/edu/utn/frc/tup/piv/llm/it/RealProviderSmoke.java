@@ -23,7 +23,7 @@ class RealProviderSmoke extends AbstractIntegrationIT {
   private static final String PROVIDER_KEY = "openai-compatible";
   private static final String DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
   private static final ProviderCapabilities CAPABILITIES =
-      new ProviderCapabilities(true, true, true, true, true, true, false, true);
+      new ProviderCapabilities(true, true, true, true, true, true, false, true, false);
 
   @Autowired ModelInvocationService models;
   @Autowired ProviderCredentialRepository credentials;

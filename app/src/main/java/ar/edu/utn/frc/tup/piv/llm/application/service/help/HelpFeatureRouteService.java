@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -98,13 +99,12 @@ public class HelpFeatureRouteService {
     List<HelpFeatureRef> features = chunks.listFeatures(audience, null, null);
     Map<String, HelpFeatureRoutePort.Stored> stored = new LinkedHashMap<>();
     routes.findAll(audience).forEach(entry -> stored.put(entry.titleKey(), entry));
-    Set<String> present = new HashSet<>();
     List<Item> items = features.stream().map(ref -> {
-      String key = HelpTitleKey.of(ref.featureTitle());
-      present.add(key);
-      HelpFeatureRoutePort.Stored found = stored.get(key);
+      HelpFeatureRoutePort.Stored found = stored.get(HelpTitleKey.of(ref.featureTitle()));
       return new Item(ref.featureNumber(), ref.featureTitle(), found == null ? null : found.route());
     }).toList();
+    Set<String> present = features.stream().map(ref -> HelpTitleKey.of(ref.featureTitle()))
+        .collect(Collectors.toSet());
     List<Orphan> orphans = stored.values().stream().filter(entry -> !present.contains(entry.titleKey()))
         .map(entry -> {
           LOG.debug("Ruta huérfana: audiencia={} titulo={}", audience, entry.featureTitle());
