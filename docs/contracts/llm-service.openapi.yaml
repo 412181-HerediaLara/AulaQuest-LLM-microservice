@@ -1,9 +1,6 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-openapi: 3.1.0
-info:
-  title: LLM Service HTTP API
   version: 4.78.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-

@@ -633,9 +633,10 @@ public class ModelInvocationService {
           invokeTutorCandidate(candidate, request, operation, observation);
       // La key personal es solo del Tutor; el agente de código usa la del sistema.
       if (function != ModelFunction.TUTOR) {
-        if (!chain.enabled()) {
-          throw configurationFailure(function, FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada");
-        }
+        var query = FunctionAvailabilityResolver.chainQuery(function, null, () -> chain);
+        var decision = availability.organization(query);
+        decision.requireServable().orThrow(FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada",
+            message -> configurationFailure(function, message));
         return invokeTutorChain(function, chain, routing, operation, trail, call, timeout);
       }
       var query = FunctionAvailabilityResolver.tutorQuery(() -> chain);
