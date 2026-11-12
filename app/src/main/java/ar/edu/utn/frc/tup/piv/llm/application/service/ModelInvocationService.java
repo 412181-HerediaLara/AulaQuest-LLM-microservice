@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionFallbackPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
@@ -61,6 +63,8 @@ public class ModelInvocationService {
   /** Diagnóstico técnico sin causas, prompts, respuestas ni credenciales. */
   private static final Logger LOG = LoggerFactory.getLogger(ModelInvocationService.class);
 
+  /** Compuerta por función: modo de la organización y dependencia del moderador. */
+  private FunctionGate functionGate;
   /** Configuración de qué modelo atiende cada función de IA. */
   private final FunctionModelAssignmentPort configs;
   /** Repositorio de deployments, de donde se toma proveedor y modelo. */
@@ -125,6 +129,9 @@ public class ModelInvocationService {
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
     return invokeInternal(function, systemPrompt, userPrompt, timeout, InvocationExtras.NONE, null);
   }
+
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setFunctionGate(FunctionGate gate) { this.functionGate = gate; }
 
   /** @param personalKeysParam activaciones de la key personal por curso */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -229,6 +236,7 @@ public class ModelInvocationService {
   }
 
   private FunctionModelConfiguration requireEnabledConfig(ModelFunction function) {
+    checkGate(function, FunctionGate.Source.SYSTEM);
     var config = configurationFor(function).orElseThrow(
         () -> configurationFailure(
             function, FUNCTION_LABEL_PREFIX + name(function) + " no tiene modelo asignado"));
@@ -423,6 +431,7 @@ public class ModelInvocationService {
   private ModelInvocationResult invokeStudentScoped(TutorRequest request, StudentCall student,
       CallerIdentity actor) {
     ModelFunction function = request.function();
+    checkGate(function, FunctionGate.Source.STUDENT);
     var deployment = deployments.byId(student.deploymentId()).orElseThrow(
         () -> configurationFailure(function, "El modelo que fijó el curso ya no existe"));
     var candidate = new ModelCandidateChainPort.ModelCandidate(0, deployment, student.credentialId());
@@ -460,6 +469,22 @@ public class ModelInvocationService {
         invokeInternalScoped(function, systemPrompt, userPrompt, timeout, safeExtras, actor));
   }
 
+  private boolean teacherOnly(ModelFunction function, boolean systemKeyOnly) {
+    if (functionGate == null || !function.tutorProfile() || systemKeyOnly
+        || AiCallScope.current().domain() == AiCallDomain.ASSISTANT) {
+      return false;
+    }
+    var request = new FunctionGate.Request(function, OrganizationScopeContext.current().orElse(null),
+        AiCallScope.current().courseCohortId(), AiCallScope.current().domain(), FunctionGate.Source.SYSTEM);
+    return functionGate.inspect(request).reason() == FunctionGate.Reason.FUNCTION_TEACHER_KEY_ONLY;
+  }
+  private void checkGate(ModelFunction function, FunctionGate.Source source) {
+    if (functionGate != null && function.tutorProfile()) {
+      functionGate.require(new FunctionGate.Request(function, OrganizationScopeContext.current().orElse(null),
+          AiCallScope.current().courseCohortId(), AiCallScope.current().domain(), source));
+    }
+  }
+
   private void ensureTutorDeadline(
       TutorOperation operation, ModelFunction function,
       ModelDeploymentSummary deployment, String providerKey) {
@@ -480,6 +505,8 @@ public class ModelInvocationService {
       Duration timeout,
       InvocationExtras extras,
       CallerIdentity actor) {
+    boolean teacherOnly = teacherOnly(function, extras.systemKeyOnly());
+    checkGate(function, teacherOnly ? FunctionGate.Source.TEACHER : FunctionGate.Source.SYSTEM);
     var personal = extras.systemKeyOnly() ? Optional.<ModelInvocationResult>empty()
         : personalUse(function).flatMap(use -> personalFunction.attempt(use,
             candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout,
@@ -489,7 +516,7 @@ public class ModelInvocationService {
     }
     if (function.tutorProfile() && tutorRouting.isPresent()) {
       return invokeTutor(new TutorRequest(function, systemPrompt, userPrompt, timeout, extras.expectedScoreKeys(),
-          extras.outputCapOverride(), extras.conversation()), extras.systemKeyOnly(), actor);
+          extras.outputCapOverride(), extras.conversation()), extras.systemKeyOnly(), teacherOnly, actor);
     }
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
@@ -630,8 +657,9 @@ public class ModelInvocationService {
   }
 
   private ModelInvocationResult invokeTutor(
-      TutorRequest request, boolean systemKeyOnly, CallerIdentity actor) {
+      TutorRequest request, boolean systemKeyOnly, boolean teacherOnly, CallerIdentity actor) {
     ModelFunction function = request.function();
+    checkGate(function, teacherOnly ? FunctionGate.Source.TEACHER : FunctionGate.Source.SYSTEM);
     keys.prefetchTutorKey(function);
     Duration timeout = request.timeout();
     TutorOperation operation = executor.startTutorOperation(timeout);
@@ -647,13 +675,20 @@ public class ModelInvocationService {
       PersonalTutorAttempt.Call call = (candidate, observation) ->
           invokeTutorCandidate(candidate, request, operation, observation);
       // La key personal es solo del Tutor; el agente de código usa la del sistema.
+      if (teacherOnly && function != ModelFunction.TUTOR) {
+        throw ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException.teacherKeyOnly(name(function));
+      }
       if (systemKeyOnly || function != ModelFunction.TUTOR) {
         return invokeTutorChain(function, chain, routing, operation, trail, call, timeout);
       }
       // La key personal no guarda reserva: si no responde a tiempo, el resultado
       // es incierto y no se pasa a la cadena del sistema (PersonalTutorAttempt).
-      return personalTutor.attempt(routing.eligibility(), operation, trail, call)
-          .orElseGet(() -> invokeTutorChain(function, chain, routing, operation, trail, call, timeout));
+      var personal = personalTutor.attempt(routing.eligibility(), operation, trail, call);
+      if (teacherOnly) {
+        return personal.orElseThrow(() ->
+            ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException.teacherKeyOnly(name(function)));
+      }
+      return personal.orElseGet(() -> invokeTutorChain(function, chain, routing, operation, trail, call, timeout));
     } finally {
       tutorRouting.orElseThrow().observability().record(trail, actor);
     }

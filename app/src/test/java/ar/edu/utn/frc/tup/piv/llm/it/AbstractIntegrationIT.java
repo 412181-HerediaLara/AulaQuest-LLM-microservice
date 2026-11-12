@@ -251,7 +251,7 @@ public abstract class AbstractIntegrationIT {
         encrypted.nonce(),
         TEACHER,
         TestOrganization.ID);
-    for (String function : java.util.List.of("tutor", "evaluator", "embedding")) {
+    for (String function : java.util.List.of("tutor", "evaluator", "embedding", "moderator")) {
       java.util.UUID deployment = fakeDeployment(function);
       String modelId =
           "evaluator".equals(function) ? "fake-evaluator-v1" : "fake-" + function;
