@@ -49,7 +49,7 @@ final class OpenAiStreamParser implements SseStreaming.EventParser {
     JsonNode usage = chunk.path("usage");
     if (usage.isObject()) {
       out.usage(token(usage, "prompt_tokens"), token(usage, "completion_tokens"), null,
-          token(usage.path("prompt_tokens_details"), "cached_tokens"), null);
+          ChatReplyMapper.cachedTokens(usage), null);
     }
   }
 

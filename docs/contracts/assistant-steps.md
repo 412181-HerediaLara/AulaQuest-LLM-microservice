@@ -22,11 +22,17 @@ Cabeceras: `Idempotency-Key` (UUID del paso, obligatoria), `Accept-Language` (es
 ```
 
 - `assistance`: `SOCRATIC_TUTOR` | `ASSISTED` | `AGENT`. Otro valor: 422.
+- Modelo: `ASSISTED` y `AGENT` corren por la función `CODE_AGENT` (cadena, breaker, presupuesto diario y cupos
+  propios; asignable global y por curso); `SOCRATIC_TUTOR` por `TUTOR`. Sin modelo `CODE_AGENT` asignado, o con la
+  fila deshabilitada, el paso responde 503 `SERVICE_UNAVAILABLE` como cuando falla la cadena del Tutor (nunca usa
+  los modelos del Tutor). El contrato HTTP (ruta, request, response, SSE, errores, scopes) no cambia.
+  **Aviso de despliegue:** hasta que un ADMIN asigne el modelo de `code_agent`, el agente de código queda
+  deshabilitado.
 - Roles: `system`, `user`, `assistant` (con `tool_calls: [{id, name, arguments}]`), `tool` (con `tool_call_id`,
   `error`). El prompt de política lo pone llm (`AssistancePromptCatalog`); los `system` del cliente se anexan como
   notas que no pueden relajarlo.
 - `tools` solo se usan en `AGENT`; en los demás niveles se descartan. Una tool pedida por el modelo que el
-  cliente no declaró se descarta; tope por paso `llm.assistant.max-tool-calls`.
+  cliente no declaró se descarta; tope por paso `max-tool-calls` del nivel (ver «Topes por nivel»).
 
 Respuesta 200:
 
@@ -53,10 +59,10 @@ Idempotencia y reintentos:
   del registro: el reintento con la misma `Idempotency-Key` vuelve a correr y reutiliza esa fila.
 - Un paso cancelado nunca queda como respuesta de su clave y su fila `CANCELLED` se conserva (es el registro de
   lo que el alumno ya vio); un reintento con esa clave responde 409, el cliente usa una clave nueva.
-- El tamaño (`llm.assistant.max-request-chars`), la huella de idempotencia y `request_hash`/`request_bytes` del
+- El tamaño (`max-request-chars` del nivel), la huella de idempotencia y `request_hash`/`request_bytes` del
   registro cuentan también los argumentos de tools y los resultados de tools; `request_bytes` son bytes UTF-8.
 - El historial que llega al proveedor (mensajes `user`, `assistant`, argumentos de tool calls y resultados de
-  tools) pasa por el mismo tope `llm.assistant.max-context-chars` y por `SecretRedactor`, que solo quita
+  tools) pasa por el tope `max-context-chars` del nivel y por `SecretRedactor`, que solo quita
   literales (valores entre comillas y formas conocidas de token), no expresiones como `input("...")`.
 
 ## SSE
@@ -99,6 +105,45 @@ organización; 404 si no (también si es de otra organización); 401/403 sin ser
 cancelado devuelve `finish_reason: cancelled` y queda registrado como `CANCELLED` con lo que el alumno ya recibió:
 el texto emitido, las huellas de sus bloques de código, las tool calls enviadas y el uso conocido. Si no llegó a
 entregar nada, el paso se devuelve a la cuota diaria.
+
+## Topes por nivel
+
+Cada paso lee los topes de su `assistance`. `ASSISTED` y `AGENT` tienen los suyos
+(`llm.assistant.levels.<assisted|agent>.*`, variables `LLM_ASSISTANT_ASSISTED_*` y `LLM_ASSISTANT_AGENT_*`);
+`SOCRATIC_TUTOR` sigue con los compartidos `llm.assistant.*`. El tutor socrático (`/tutor/*`, `llm.tutor.*`) y
+`LLM_PROVIDERS_DEFAULT_MAX_OUTPUT_TOKENS` no cambian.
+
+| Tope | `ASSISTED` | `AGENT` | `SOCRATIC_TUTOR` (compartido) |
+|---|---|---|---|
+| `max-output-tokens` (tope de salida de la cadena TUTOR) | 2048 | 4096 | 1024 |
+| `step-timeout-ms` | 60000 | 90000 | 60000 |
+| `max-context-chars` (por pieza del historial) | 60000 | 120000 | 40000 |
+| `max-request-chars` (todo el pedido) | 300000 | 600000 | 200000 |
+| `max-messages` | 60 | 120 | 60 |
+| `max-tool-calls` (solo `AGENT` corre tools) | 8 | 12 | 8 |
+
+Precedencia: la variable del nivel (`LLM_ASSISTANT_AGENT_MAX_OUTPUT_TOKENS`), si no la compartida
+(`LLM_ASSISTANT_MAX_OUTPUT_TOKENS`), si no el valor de la tabla. Un despliegue que ya fijaba la compartida
+conserva su valor en los dos niveles; uno sin variables toma los nuevos valores. Las cuotas diarias
+(`daily-steps.*`) ya eran por nivel y no cambian. El wire JSON no cambia: un pedido que pasa el tope de su nivel
+responde el mismo 422 con `max`/`max_chars` del nivel.
+
+## Caché de prompt del proveedor
+
+Lo que llega al proveedor empieza siempre igual en todos los pasos de un intento: el prompt de sistema del nivel
+(texto fijo + modo del intento + lenguaje + notas `system` del cliente, sin fechas, ids ni orden aleatorio) y las
+tools ordenadas por nombre. Después va el historial, que solo crece. Así el prefijo se puede servir de la caché
+de prompt del proveedor entre pasos de un turno y entre turnos.
+
+| Proveedor | Qué se hace | `cached_tokens` |
+|---|---|---|
+| Anthropic | `cache_control: ephemeral` en el bloque de sistema (o en la última tool si no hay sistema), ya existente. | `cache_read_input_tokens` |
+| OpenAI (`api.openai.com`) | Caché automática por prefijo; además se envía `prompt_cache_key` = `tpi-assistant-` + 32 hex de SHA-256 de `nivel\|attempt_id` (estable por intento y nivel, sin revelar el id). | `usage.prompt_tokens_details.cached_tokens` |
+| Otros OpenAI-compatibles (Groq, OpenRouter, ...) | Solo el prefijo estable. No se envía `prompt_cache_key`: algunos hosts rechazan campos desconocidos con 400. | `prompt_tokens_details.cached_tokens`; si falta, `usage.cached_tokens` o `usage.prompt_cache_hit_tokens` |
+| Gemini | Caché implícita por prefijo; no se crean `cachedContents` explícitos. | `usageMetadata.cachedContentTokenCount` |
+
+`cached_tokens` aparece en `usage` (JSON y evento `done` del SSE) y en el registro (`assistant_step.cached_tokens`)
+solo cuando el proveedor lo informa.
 
 ## Reglas
 

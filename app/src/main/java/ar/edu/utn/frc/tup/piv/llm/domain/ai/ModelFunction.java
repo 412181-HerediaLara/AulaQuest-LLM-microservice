@@ -48,7 +48,12 @@ public enum ModelFunction {
    * asignable global y por curso, pero por defecto hereda la configuración de
    * {@link #TUTOR}: sin fila propia, el agente usa la función TUTOR. El dominio
    * de consumo sigue siendo {@code agent}. */
-  AGENT;
+  AGENT,
+  /** Agente de código: niveles ASSISTED y AGENT de /assistant/steps. Mismo perfil de
+   * ejecución que el Tutor pero separado (cadena, failover, plazo, breaker, cupos y
+   * presupuesto propios). Sin modelo asignado queda deshabilitado: nunca usa los
+   * modelos del Tutor. */
+  CODE_AGENT;
 
   /** La cola y los lotes de la moderación social no tienen modelo propio:
    * usan el de {@link #SOCIAL_MODERATION}.
@@ -63,27 +68,34 @@ public enum ModelFunction {
     return assignable() && this != SOCIAL_MODERATION;
   }
 
-  /** Solo el Tutor y la moderación social admiten cadena de respaldos.
+  /** Solo el Tutor, el agente de código y la moderación social
+   * admiten cadena de respaldos.
    * @return true si la función puede tener respaldos */
   public boolean supportsBackups() {
-    return this == TUTOR || this == SOCIAL_MODERATION;
+    return this == TUTOR || this == CODE_AGENT || this == SOCIAL_MODERATION;
   }
 
   /** @return cantidad máxima de respaldos; 0 si no admite */
   public int maxBackups() {
     return switch (this) {
-      case TUTOR -> 2;
+      case TUTOR, CODE_AGENT -> 2;
       case SOCIAL_MODERATION -> 1;
       default -> 0;
     };
   }
 
-  /** El evaluador de prácticos, el agente y el clasificador de intención
-   * reaccionan solo a sus propias llamadas: una ráfaga de otra función con el
-   * mismo proveedor no les abre el breaker, y los timeouts del clasificador no
-   * dejan sin tutor al alumno.
+  /** El evaluador de prácticos, el agente, el agente de código y el
+   * clasificador de intención reaccionan solo a sus propias llamadas:
+   * una ráfaga de otra función con el mismo proveedor no les abre el
+   * breaker, y los timeouts del clasificador no dejan sin tutor al alumno.
    * @return true si la función tiene un breaker aparte de las demás */
   public boolean ownBreaker() {
-    return this == PRACTICAL_GRADER || this == AGENT || this == MODERATOR;
+    return this == PRACTICAL_GRADER || this == AGENT || this == MODERATOR
+        || this == CODE_AGENT;
+  }
+
+  /** @return true si la función corre con el perfil de ejecución del Tutor */
+  public boolean tutorProfile() {
+    return this == TUTOR || this == CODE_AGENT;
   }
 }

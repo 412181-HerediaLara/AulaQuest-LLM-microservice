@@ -275,7 +275,7 @@ public class ModelInvocationService {
         new GatewayExecutor.FailurePolicy(
             "El adaptador de " + name(function) + " superó el timeout de " + timeout.toMillis() + "ms",
             "Fallo al invocar el modelo de " + name(function), ModelTimeoutException::new,
-            function != ModelFunction.TUTOR));
+            !function.tutorProfile()));
     return withDeployment(function, executor.run(spec), deployment.id(), options.profileHash());
   }
 
@@ -283,7 +283,7 @@ public class ModelInvocationService {
   // los respaldos globales; el TUTOR tiene su propia cadena del curso.
   private boolean globalFallbacks(ModelFunction function) {
     return fallbackExecutor.isPresent()
-        && function != ModelFunction.TUTOR
+        && !function.tutorProfile()
         && function != ModelFunction.AUTHORING
         && function != ModelFunction.AGENT
         && !keys.courseChose(function);
@@ -375,15 +375,19 @@ public class ModelInvocationService {
         new InvocationExtras(null, outputCapOverride, null), actor);
   }
 
-  /** One step of the assistant over the TUTOR chain, with native roles.
-   * @param conversation messages with roles (system first) and tools
+  /** @param function TUTOR or CODE_AGENT, selects the chain
+   * @param conversation messages with roles and tools
    * @param timeout deadline of the step
-   * @param outputCapOverride cap of output tokens, or {@code null}
-   * @param actor authenticated caller
-   * @return the answer, with the tool calls the model asked for */
-  public ModelInvocationResult invokeAssistant(
+   * @param outputCapOverride output token cap, or {@code null}
+   * @param actor caller
+   * @return the answer with its tool calls; fails if not a TUTOR profile */
+  public ModelInvocationResult invokeAssistant(ModelFunction function,
       AssistantConversation conversation, Duration timeout, Integer outputCapOverride, CallerIdentity actor) {
-    return invokeInternal(ModelFunction.TUTOR, ConversationInvocations.systemText(conversation),
+    Objects.requireNonNull(function, "function");
+    if (!function.tutorProfile()) {
+      throw new IllegalArgumentException("El asistente solo corre con funciones de perfil TUTOR");
+    }
+    return invokeInternal(function, ConversationInvocations.systemText(conversation),
         conversation.lastUserText(), timeout,
         new InvocationExtras(null, outputCapOverride, null, true, conversation), actor);
   }
@@ -406,10 +410,10 @@ public class ModelInvocationService {
     if (operation != null && !operation.examineCandidate()) {
       var facts = GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED);
       var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
-      TutorFailureLog.failure(deployment, new GatewayExecutor.FailureObservation(facts, decision,
+      TutorFailureLog.failure(function, deployment, new GatewayExecutor.FailureObservation(facts, decision,
           operation.attempts()), operation);
-      executor.recordTutorDeadlineBeforeCandidate(providerKey, deployment.modelId());
-      throw new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
+      executor.recordTutorDeadlineBeforeCandidate(function, providerKey, deployment.modelId());
+      throw new ModelTimeoutException("Se agotó el plazo de la operación " + function.name());
     }
   }
 
@@ -427,8 +431,8 @@ public class ModelInvocationService {
     if (personal.isPresent()) {
       return personal.get();
     }
-    if (function == ModelFunction.TUTOR && tutorRouting.isPresent()) {
-      return invokeTutor(new TutorRequest(systemPrompt, userPrompt, timeout, extras.expectedScoreKeys(),
+    if (function.tutorProfile() && tutorRouting.isPresent()) {
+      return invokeTutor(new TutorRequest(function, systemPrompt, userPrompt, timeout, extras.expectedScoreKeys(),
           extras.outputCapOverride(), extras.conversation()), extras.systemKeyOnly(), actor);
     }
     TutorOperation operation = startOperation(function, timeout);
@@ -495,9 +499,9 @@ public class ModelInvocationService {
                 ModelTimeoutException::new,
                 retries(function)),
             AiCallScope.current());
-    return function == ModelFunction.TUTOR
+    return function.tutorProfile()
         ? executor.runTutor(spec, operation,
-            observation -> TutorFailureLog.failure(deployment, observation, operation))
+            observation -> TutorFailureLog.failure(function, deployment, observation, operation))
         : executor.run(spec);
   }
 
@@ -566,48 +570,51 @@ public class ModelInvocationService {
   }
 
   private TutorOperation startOperation(ModelFunction function, Duration timeout) {
-    return function == ModelFunction.TUTOR ? executor.startTutorOperation(timeout) : null;
+    return function.tutorProfile() ? executor.startTutorOperation(timeout) : null;
   }
 
   private ModelInvocationResult invokeTutor(
       TutorRequest request, boolean systemKeyOnly, CallerIdentity actor) {
-    keys.prefetchTutorKey();
+    ModelFunction function = request.function();
+    keys.prefetchTutorKey(function);
     Duration timeout = request.timeout();
     TutorOperation operation = executor.startTutorOperation(timeout);
-    var trail = new RoutingAuditTrail();
+    var trail = new RoutingAuditTrail(function);
     try {
       var routing = tutorRouting.orElseThrow();
       var course = AiCallScope.current().courseCohortId();
-      var courseChain = course == null ? null : routing.chains().loadRuntime(ModelFunction.TUTOR, course);
-      var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(ModelFunction.TUTOR);
+      var courseChain = course == null ? null : routing.chains().loadRuntime(function, course);
+      var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(function);
       if (!chain.enabled()) {
-        throw configurationFailure(ModelFunction.TUTOR, "La función tutor está deshabilitada");
+        throw configurationFailure(function, FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada");
       }
       PersonalTutorAttempt.Call call = (candidate, observation) ->
           invokeTutorCandidate(candidate, request, operation, observation);
-      if (systemKeyOnly) {
-        return invokeTutorChain(chain, routing, operation, trail, call, timeout);
+      // La key personal es solo del Tutor; el agente de código usa la del sistema.
+      if (systemKeyOnly || function != ModelFunction.TUTOR) {
+        return invokeTutorChain(function, chain, routing, operation, trail, call, timeout);
       }
       // La key personal no guarda reserva: si no responde a tiempo, el resultado
       // es incierto y no se pasa a la cadena del sistema (PersonalTutorAttempt).
       return personalTutor.attempt(routing.eligibility(), operation, trail, call)
-          .orElseGet(() -> invokeTutorChain(chain, routing, operation, trail, call, timeout));
+          .orElseGet(() -> invokeTutorChain(function, chain, routing, operation, trail, call, timeout));
     } finally {
       tutorRouting.orElseThrow().observability().record(trail, actor);
     }
   }
 
-  private ModelInvocationResult invokeTutorChain(ModelCandidateChainPort.RuntimeChain chain,
+  private ModelInvocationResult invokeTutorChain(ModelFunction function,
+      ModelCandidateChainPort.RuntimeChain chain,
       TutorRoutingDependencies routing, TutorOperation operation, RoutingAuditTrail trail,
       PersonalTutorAttempt.Call call, Duration timeout) {
-    var failures = new TutorFailures(operation, trail);
+    var failures = new TutorFailures(function, operation, trail);
     var candidates = chain.candidates();
     // La reserva y la prueba aparte solo cuentan con uno posterior que pueda atender.
     var canAnswer = TutorPrimaryProbe.oncePerTurn(routing.eligibility()::isEligible);
     for (int index = 0; index < candidates.size(); index++) {
       var candidate = candidates.get(index);
       long candidateStarted = trail.startCandidate();
-      guardCandidate(candidate, operation, failures, trail);
+      guardCandidate(function, candidate, operation, failures, trail);
       if (!routing.eligibility().isEligible(candidate)) {
         trail.skipped(candidate, candidateStarted);
         continue;
@@ -618,8 +625,8 @@ public class ModelInvocationService {
       operation.followedByAnother(TutorPrimaryProbe.anotherAfter(reachable, index, canAnswer));
       // Un candidato que vuelve después de fallar se prueba aparte, no con la
       // pregunta del alumno, si otro posterior puede responderla.
-      if (primaryProbe.replaces(reachable, index, canAnswer)) {
-        probe(candidate, routing.observability(), timeout);
+      if (primaryProbe.replaces(function, reachable, index, canAnswer)) {
+        probe(function, candidate, routing.observability(), timeout);
         trail.skipped(candidate, candidateStarted);
         continue;
       }
@@ -644,14 +651,15 @@ public class ModelInvocationService {
       financial.requireEconomicCandidate();
     }
     failures.exhausted();
-    throw new ProviderUnavailableException("La función tutor no tiene candidato invocable");
+    throw new ProviderUnavailableException(
+        FUNCTION_LABEL_PREFIX + name(function) + " no tiene candidato invocable");
   }
 
-  private void probe(ModelCandidateChainPort.ModelCandidate candidate,
+  private void probe(ModelFunction function, ModelCandidateChainPort.ModelCandidate candidate,
       RoutingObservability observability, Duration timeout) {
-    primaryProbe.start(candidate, new TutorPrimaryProbe.Check(observability, timeout,
+    primaryProbe.start(candidate, new TutorPrimaryProbe.Check(function, observability, timeout,
         (prompts, operation, observation) -> invokeTutorCandidate(candidate,
-            new TutorRequest(prompts[0], prompts[1], timeout, null, null), operation, observation)));
+            new TutorRequest(function, prompts[0], prompts[1], timeout, null, null), operation, observation)));
   }
 
   private static TutorRoutingDependencies requireCompleteRouting(
@@ -663,7 +671,7 @@ public class ModelInvocationService {
     return routing;
   }
 
-  private void guardCandidate(
+  private void guardCandidate(ModelFunction function,
       ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation,
       TutorFailures failures, RoutingAuditTrail trail) {
     if (failures.present() && !operation.canAttempt()) {
@@ -671,7 +679,7 @@ public class ModelInvocationService {
     }
     if (!operation.examineCandidate()) {
       trail.exhausted();
-      throw deadlineExhausted(candidate, operation);
+      throw deadlineExhausted(function, candidate, operation);
     }
   }
 
@@ -700,6 +708,8 @@ public class ModelInvocationService {
 
   /** Conserva el estado necesario para decidir el avance entre candidatos TUTOR. */
   private final class TutorFailures {
+    /** Función del perfil TUTOR que recorre la cadena. */
+    private final ModelFunction function;
     /** Operación compartida por todos los candidatos del recorrido. */
     private final TutorOperation operation;
     /** Historia segura de la misma operación. */
@@ -714,10 +724,13 @@ public class ModelInvocationService {
     /**
      * Crea el acumulador para una única operación TUTOR.
      *
+     * @param functionParam función del perfil TUTOR del recorrido
      * @param operationParam operación compartida por el recorrido
      * @param trailParam auditoría del mismo recorrido
      */
-    private TutorFailures(TutorOperation operationParam, RoutingAuditTrail trailParam) {
+    private TutorFailures(ModelFunction functionParam, TutorOperation operationParam,
+        RoutingAuditTrail trailParam) {
+      function = functionParam;
       operation = operationParam;
       trail = trailParam;
     }
@@ -732,7 +745,7 @@ public class ModelInvocationService {
 
     private void record(ModelCandidateChainPort.ModelCandidate candidate, CandidateFailure candidateFailure,
         InvocationFailurePolicy.Access candidateAccess) {
-      TutorFailureLog.failure(candidate.deployment(), candidateFailure.observation(), operation);
+      TutorFailureLog.failure(function, candidate.deployment(), candidateFailure.observation(), operation);
       if (candidateFailure.observation().decision().action() == Action.STOP) {
         throw candidateFailure.exception();
       }
@@ -742,7 +755,7 @@ public class ModelInvocationService {
     }
 
     private void exhausted() {
-      TutorFailureLog.terminal("CANDIDATES_EXHAUSTED", operation.attempts());
+      TutorFailureLog.terminal(function, "CANDIDATES_EXHAUSTED", operation.attempts());
       if (failure != null) {
         throw failure;
       }
@@ -752,19 +765,20 @@ public class ModelInvocationService {
       trail.exhausted();
       String terminal = operation.remaining().isZero()
           ? "DEADLINE_EXHAUSTED" : "ATTEMPT_LIMIT_EXHAUSTED";
-      TutorFailureLog.terminal(terminal, operation.attempts());
+      TutorFailureLog.terminal(function, terminal, operation.attempts());
       throw failure;
     }
   }
 
-  private ModelTimeoutException deadlineExhausted(
+  private ModelTimeoutException deadlineExhausted(ModelFunction function,
       ModelCandidateChainPort.ModelCandidate candidate, TutorOperation operation) {
     var facts = GatewayFailureSignal.gateway(Signal.DEADLINE_EXHAUSTED);
-    var decision = new InvocationFailurePolicy().decide(ModelFunction.TUTOR, facts.signal(), facts.failure());
-    TutorFailureLog.failure(candidate.deployment(),
+    var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
+    TutorFailureLog.failure(function, candidate.deployment(),
         new GatewayExecutor.FailureObservation(facts, decision, operation.attempts()), operation);
-    executor.recordTutorDeadlineBeforeCandidate(candidate.deployment().provider(), candidate.deployment().modelId());
-    return new ModelTimeoutException("Se agotó el plazo de la operación TUTOR");
+    executor.recordTutorDeadlineBeforeCandidate(function, candidate.deployment().provider(),
+        candidate.deployment().modelId());
+    return new ModelTimeoutException("Se agotó el plazo de la operación " + function.name());
   }
 
   private ModelInvocationResult invokeTutorCandidate(
@@ -773,22 +787,23 @@ public class ModelInvocationService {
       TutorOperation operation,
       AtomicReference<GatewayExecutor.FailureObservation> observation) {
     var deployment = candidate.deployment();
+    var function = request.function();
     var schema = request.expectedScoreKeys() == null
         ? new ModelResponseSchema() : new ModelResponseSchema(request.expectedScoreKeys());
     int estimatedIn = ConversationInvocations.estimatedInput(request.systemPrompt(), request.userPrompt(),
         request.conversation());
-    Function<Duration, ModelInvocationResult> timedCall = effectiveTimeout -> normalized(ModelFunction.TUTOR,
-        adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(ModelFunction.TUTOR,
+    Function<Duration, ModelInvocationResult> timedCall = effectiveTimeout -> normalized(function,
+        adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(function,
             request.systemPrompt(), request.userPrompt(), effectiveTimeout, deployment.modelId(), false)
                 .withConversation(request.conversation()),
             deployment, operation, null, request.outputCapOverride())), schema);
     var spec = new GatewayExecutor.Spec<>(
-        new GatewayExecutor.Target(ModelFunction.TUTOR, deployment.provider(), deployment.modelId(),
+        new GatewayExecutor.Target(function, deployment.provider(), deployment.modelId(),
             keys.credentialOf(deployment)),
         new GatewayExecutor.Execution<>(estimatedIn, request.timeout(),
             new GatewayExecutor.Callbacks<>(
-                () -> normalized(ModelFunction.TUTOR, adapter.invoke(new ResolvedModelInvocation(
-                    new ModelInvocationRequest(ModelFunction.TUTOR, request.systemPrompt(),
+                () -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
+                    new ModelInvocationRequest(function, request.systemPrompt(),
                         request.userPrompt(), request.timeout(), deployment.modelId())
                         .withConversation(request.conversation()), deployment,
                     null, null, request.outputCapOverride())), schema),
@@ -805,25 +820,25 @@ public class ModelInvocationService {
   // claves de la rúbrica (o null), tope de salida propio (o null) y la
   // conversación por roles nativos (o null para un único prompt).
   private record TutorRequest(
-      String systemPrompt, String userPrompt, Duration timeout,
+      ModelFunction function, String systemPrompt, String userPrompt, Duration timeout,
       List<String> expectedScoreKeys, Integer outputCapOverride, AssistantConversation conversation) {
-    /** Request of the socratic tutor and the probes: one flattened prompt.
+    /** @param functionParam función del pedido: TUTOR, CODE_AGENT o una sonda
      * @param systemParam instrucciones del sistema
      * @param userParam contenido del usuario
      * @param timeoutParam plazo de la invocación
      * @param keysParam claves de la rúbrica, o {@code null}
-     * @param capParam tope de salida propio, o {@code null} */
-    TutorRequest(String systemParam, String userParam, Duration timeoutParam, List<String> keysParam,
-        Integer capParam) {
-      this(systemParam, userParam, timeoutParam, keysParam, capParam, null);
+     * @param capParam tope de salida, o {@code null} */
+    TutorRequest(ModelFunction functionParam, String systemParam, String userParam,
+        Duration timeoutParam, List<String> keysParam, Integer capParam) {
+      this(functionParam, systemParam, userParam, timeoutParam, keysParam, capParam, null);
     }
   }
 
   private ModelUnavailableException configurationFailure(ModelFunction function, String message) {
-    if (function == ModelFunction.TUTOR) {
+    if (function.tutorProfile()) {
       var facts = GatewayFailureSignal.gateway(Signal.FUNCTION_UNAVAILABLE);
       var decision = new InvocationFailurePolicy().decide(function, facts.signal(), facts.failure());
-      TutorFailureLog.failure(null, new GatewayExecutor.FailureObservation(facts, decision, 0), null);
+      TutorFailureLog.failure(function, null, new GatewayExecutor.FailureObservation(facts, decision, 0), null);
     }
     return new ModelUnavailableException(message);
   }

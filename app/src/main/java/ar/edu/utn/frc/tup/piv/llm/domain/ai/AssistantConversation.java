@@ -10,9 +10,10 @@ import java.util.stream.Collectors;
 /** A conversation with native roles that reaches the provider as is.
  * @param messages messages in order, the system instructions first
  * @param tools tools the model may ask for; empty for none
- * @param streaming how to stream the answer, or {@code null} to wait */
+ * @param streaming how to stream the answer, or {@code null} to wait
+ * @param cacheKey key of the calls sharing this prefix, or {@code null} */
 public record AssistantConversation(List<ChatMessage> messages, List<ToolDefinition> tools,
-    AssistantStreaming streaming) {
+    AssistantStreaming streaming, String cacheKey) {
   /** Keeps both lists immutable and non-null. */
   public AssistantConversation {
     messages = List.copyOf(Objects.requireNonNullElse(messages, List.of()));
@@ -23,13 +24,28 @@ public record AssistantConversation(List<ChatMessage> messages, List<ToolDefinit
    * @param messagesParam messages in order, the system instructions first
    * @param toolsParam tools the model may ask for */
   public AssistantConversation(List<ChatMessage> messagesParam, List<ToolDefinition> toolsParam) {
-    this(messagesParam, toolsParam, null);
+    this(messagesParam, toolsParam, null, null);
+  }
+
+  /** A conversation without a prompt cache key.
+   * @param messagesParam messages in order, the system instructions first
+   * @param toolsParam tools the model may ask for
+   * @param streamingParam how to stream the answer, or {@code null} to wait */
+  public AssistantConversation(List<ChatMessage> messagesParam, List<ToolDefinition> toolsParam,
+      AssistantStreaming streamingParam) {
+    this(messagesParam, toolsParam, streamingParam, null);
+  }
+
+  /** @param key stable key of the calls sharing this prompt prefix
+   * @return the same conversation carrying that key */
+  public AssistantConversation withCacheKey(String key) {
+    return new AssistantConversation(messages, tools, streaming, key);
   }
 
   /** @param streamingParam how to stream the answer
    * @return the same conversation, streamed */
   public AssistantConversation withStreaming(AssistantStreaming streamingParam) {
-    return new AssistantConversation(messages, tools, streamingParam);
+    return new AssistantConversation(messages, tools, streamingParam, cacheKey);
   }
 
   /** @return the text of the last user or tool turn, the logical user prompt */

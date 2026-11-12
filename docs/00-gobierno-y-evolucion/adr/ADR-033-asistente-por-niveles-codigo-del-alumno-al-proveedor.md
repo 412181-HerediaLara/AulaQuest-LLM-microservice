@@ -25,8 +25,10 @@ el contexto llega en los mensajes de `POST /assistant/steps`.
    el alumno pegó un bloque devuelto, sin conservar el bloque.
 4. **Contenido completo:** guardar texto de prompts o respuestas requiere una decisión nueva y un
    consentimiento explícito; no existe hoy ninguna propiedad que lo active.
-5. **Proveedores:** el contenido sale por la misma cadena de modelos del tutor (breakers, respaldo, ledger,
-   `ai_call_log` con dominio `assistant`); no hay camino directo a un proveedor.
+5. **Proveedores:** `ASSISTED` y `AGENT` salen por la cadena de `CODE_AGENT`, con breaker, presupuesto y cupos
+   propios (breakers, respaldo, ledger, `ai_call_log` con dominio `assistant` y `function_key=CODE_AGENT`); sin
+   modelo asignado el agente de código queda deshabilitado y nunca usa los modelos del Tutor. `SOCRATIC_TUTOR`
+   sigue por la cadena del Tutor. No hay camino directo a un proveedor.
 6. **Multi-tenant:** las tablas nuevas llevan `organization_id NOT NULL` sin valor por defecto y todas las
    consultas filtran por la organización del llamador.
 

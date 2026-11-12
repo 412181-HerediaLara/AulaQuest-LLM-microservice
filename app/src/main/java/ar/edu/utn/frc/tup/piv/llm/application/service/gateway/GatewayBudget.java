@@ -30,6 +30,10 @@ public class GatewayBudget {
   /** Fracción del límite a partir de la cual se emite la alerta temprana por
    * LOG. */
   private static final double ALERT_RATIO = 0.8;
+  /** Tope diario de llamadas de CODE_AGENT (presupuesto propio, igual al del Tutor). */
+  private static final int CODE_AGENT_MAX_CALLS = 5000;
+  /** Tope diario de costo (USD) para la función CODE_AGENT. */
+  private static final BigDecimal CODE_AGENT_MAX_COST_USD = BigDecimal.valueOf(10);
   /** Tope diario de llamadas para la función TUTOR. */
   private static final int TUTOR_MAX_CALLS = 5000;
   /** Tope diario de costo (USD) para la función TUTOR. */
@@ -142,6 +146,7 @@ public class GatewayBudget {
     this.policies = policiesParam;
     this.period = LocalDate.now(clockParam.withZone(ZoneOffset.UTC));
     limits.put(ModelFunction.TUTOR, new Limit(TUTOR_MAX_CALLS, TUTOR_MAX_COST_USD));
+    limits.put(ModelFunction.CODE_AGENT, new Limit(CODE_AGENT_MAX_CALLS, CODE_AGENT_MAX_COST_USD));
     limits.put(ModelFunction.EVALUATOR, new Limit(EVALUATOR_MAX_CALLS, EVALUATOR_MAX_COST_USD));
     limits.put(ModelFunction.MODERATOR, new Limit(MODERATOR_MAX_CALLS, MODERATOR_MAX_COST_USD));
     limits.put(ModelFunction.GENERATOR, new Limit(GENERATOR_MAX_CALLS, GENERATOR_MAX_COST_USD));
@@ -219,14 +224,14 @@ public class GatewayBudget {
    * @return permiso que debe cerrarse al finalizar */
   synchronized Permit admit(ModelFunction function) {
     check(function);
-    if (PersonalKeyCall.active() || LocalProviderCall.active() || function != ModelFunction.TUTOR) {
+    if (PersonalKeyCall.active() || LocalProviderCall.active() || !function.tutorProfile()) {
       return Permit.NOOP;
     }
-    return tutor.acquire(key(function).organizationId());
+    return tutor.acquire(function, key(function).organizationId());
   }
 
   private GatewayBudgetPort.BudgetPolicyLimits tutorPolicy(ModelFunction function) {
-    return function == ModelFunction.TUTOR && policies != null
+    return function.tutorProfile() && policies != null
         ? policies.currentLimits(function).orElse(null) : null;
   }
 
@@ -238,7 +243,7 @@ public class GatewayBudget {
   /** Permiso que se libera aun ante un rechazo del proveedor o del circuito. */
   @FunctionalInterface
   interface Permit extends AutoCloseable {
-    /** Sin reserva para funciones distintas del tutor o llamadas exentas. */
+    /** Sin reserva para funciones distintas del perfil TUTOR o llamadas exentas. */
     Permit NOOP = () -> { };
 
     @Override

@@ -116,7 +116,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   public ModelInvocationResult invoke(ResolvedModelInvocation invocation) {
     var request = invocation.request();
     var deployment =
-        (request.function() == ModelFunction.TUTOR
+        (request.function().tutorProfile()
             ? deployments.runtimeDeployment(invocation.deployment().id())
             : deployments.forId(invocation.deployment().id()))
             .orElseThrow(
@@ -182,10 +182,10 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   private static ProviderInvocation withRoles(ModelInvocationRequest request,
       ProviderInvocation invocation) {
     if (request.conversation() != null) {
-      return invocation.withConversation(
-          request.conversation().messages(), request.conversation().tools());
+      return invocation.withConversation(request.conversation().messages(), request.conversation().tools())
+          .withPromptCacheKey(request.conversation().cacheKey());
     }
-    if (request.function() == ModelFunction.TUTOR && request.systemPrompt() != null
+    if (request.function().tutorProfile() && request.systemPrompt() != null
         && !request.systemPrompt().isBlank()) {
       return invocation.withConversation(List.of(ChatMessage.system(request.systemPrompt()),
           ChatMessage.user(request.userPrompt())), List.of());

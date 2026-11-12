@@ -53,7 +53,7 @@ class InvocationFailurePolicyTest {
   }
 
   @ParameterizedTest
-  @EnumSource(value = ModelFunction.class, names = "TUTOR", mode = EnumSource.Mode.EXCLUDE)
+  @EnumSource(value = ModelFunction.class, names = {"TUTOR", "CODE_AGENT"}, mode = EnumSource.Mode.EXCLUDE)
   void doesNotEnableTheNewMatrixForOtherFunctions(ModelFunction function) {
     var result = policy.decide(function, Signal.PROVIDER, ProviderFailure.http(503));
     assertThat(result.action()).isEqualTo(Action.STOP);
@@ -95,5 +95,16 @@ class InvocationFailurePolicyTest {
     assertThatNullPointerException().isThrownBy(() -> policy.decide(ModelFunction.TUTOR, null, ProviderFailure.UNKNOWN));
     assertThatNullPointerException().isThrownBy(() -> policy.decide(ModelFunction.TUTOR, Signal.PROVIDER, null));
     assertThat(policy.decide(null, Signal.PROVIDER, ProviderFailure.http(503)).action()).isEqualTo(Action.STOP);
+  }
+
+  @ParameterizedTest
+  @EnumSource(Signal.class)
+  void theCodeAgentDecidesExactlyLikeTheTutorForEverySignalAndCategory(Signal signal) {
+    for (ProviderFailureCategory category : ProviderFailureCategory.values()) {
+      var failure = ProviderFailure.of(category);
+      var tutor = policy.decide(ModelFunction.TUTOR, signal, failure);
+      var code = policy.decide(ModelFunction.CODE_AGENT, signal, failure);
+      assertThat(code).isEqualTo(tutor);
+    }
   }
 }

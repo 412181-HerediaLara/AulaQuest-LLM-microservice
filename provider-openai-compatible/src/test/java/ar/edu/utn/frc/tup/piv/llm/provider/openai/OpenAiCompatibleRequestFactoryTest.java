@@ -2,15 +2,20 @@ package ar.edu.utn.frc.tup.piv.llm.provider.openai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ContentBlock;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.net.http.HttpRequest;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.Flow;
 import org.junit.jupiter.api.Test;
 
@@ -92,6 +97,47 @@ class OpenAiCompatibleRequestFactoryTest {
     assertThat(format.get("json_schema").get("name").asText()).isEqualTo("response");
     assertThat(format.get("json_schema").get("strict").asBoolean()).isFalse();
     assertThat(format.get("json_schema").get("schema")).isEqualTo(json.readTree(schema));
+  }
+
+  @Test
+  void onlyOpenAiItselfGetsThePromptCacheKey() throws Exception {
+    var factory = new OpenAiCompatibleRequestFactory(json);
+    var keyed = invocation().withPromptCacheKey("tpi-assistant-abc");
+
+    var openAi = json.readTree(body(factory.create("https://api.openai.com/v1", "synthetic-test-key", keyed)));
+    var groq = json.readTree(body(factory.create("https://api.groq.com/openai/v1", "synthetic-test-key", keyed)));
+    var unkeyed = json.readTree(body(factory.create("https://api.openai.com/v1", "synthetic-test-key",
+        invocation())));
+
+    assertThat(openAi.get("prompt_cache_key").asText()).isEqualTo("tpi-assistant-abc");
+    assertThat(groq.has("prompt_cache_key")).isFalse();
+    assertThat(unkeyed.has("prompt_cache_key")).isFalse();
+  }
+
+  @Test
+  void twoStepsOfATurnShareTheSerializedSystemFirstTurnAndTools() throws Exception {
+    var factory = new OpenAiCompatibleRequestFactory(json);
+    var tools = List.of(new ToolDefinition("list_dir", "list", "{\"type\":\"object\"}"),
+        new ToolDefinition("read_file", "read", "{\"type\":\"object\",\"properties\":{\"path\":{}}}"));
+    var system = ChatMessage.system("Sos el asistente. Modo del intento: PRACTICE.");
+    var question = ChatMessage.user("<mensaje_alumno>\n¿Qué hace Main?\n</mensaje_alumno>");
+    var call = new ToolCall("call_1", "read_file", "{\"path\":\"Main.java\"}");
+    var first = invocation().withConversation(List.of(system, question), tools).withPromptCacheKey("k");
+    var second = invocation().withConversation(List.of(system, question,
+        new ChatMessage(ChatMessage.Role.ASSISTANT, List.of(new ContentBlock.ToolUse(call))),
+        new ChatMessage(ChatMessage.Role.TOOL, List.of(new ContentBlock.ToolResult("call_1", "class Main {}",
+            false)))), tools).withPromptCacheKey("k");
+
+    String one = body(factory.create("https://api.openai.com/v1", "synthetic-test-key", first));
+    String two = body(factory.create("https://api.openai.com/v1", "synthetic-test-key", second));
+
+    String firstTurns = json.writeValueAsString(json.readTree(one).get("messages"));
+    String prefix = firstTurns.substring(0, firstTurns.length() - 1);
+    assertThat(two).contains(prefix);
+    assertThat(two.indexOf(prefix)).isEqualTo(one.indexOf(prefix));
+    assertThat(json.writeValueAsString(json.readTree(two).get("tools")))
+        .isEqualTo(json.writeValueAsString(json.readTree(one).get("tools")));
+    assertThat(json.readTree(two).get("prompt_cache_key")).isEqualTo(json.readTree(one).get("prompt_cache_key"));
   }
 
   private static ProviderInvocation invocation() {

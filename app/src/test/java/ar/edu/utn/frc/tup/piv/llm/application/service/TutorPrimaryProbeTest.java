@@ -138,9 +138,24 @@ class TutorPrimaryProbeTest {
         "rev-1").breakerKey();
     when(executor.breakerState(revisioned)).thenReturn(Optional.of(CircuitBreaker.State.HALF_OPEN));
 
-    assertThat(withKey.replaces(List.of(principal, backup), 0, candidate -> true)).isFalse();
+    assertThat(withKey.replaces(ModelFunction.TUTOR, List.of(principal, backup), 0, candidate -> true)).isFalse();
     withKey.useRevisions(revisions);
-    assertThat(withKey.replaces(List.of(principal, backup), 0, candidate -> true)).isTrue();
+    assertThat(withKey.replaces(ModelFunction.TUTOR, List.of(principal, backup), 0, candidate -> true)).isTrue();
+  }
+
+  @Test
+  void theCodeAgentHasItsOwnBreakerKeyApartFromTheTutor() {
+    UUID key = UUID.randomUUID();
+    var withKey = new TutorPrimaryProbe(executor, deployment -> key, queued::add);
+    var principal = candidate("provider-a", "model-a");
+    var backup = candidate("provider-b", "model-b");
+    String codeAgentKey = new GatewayExecutor.Target(ModelFunction.CODE_AGENT, "provider-a", "model-a", key)
+        .breakerKey();
+    when(executor.breakerState(codeAgentKey)).thenReturn(Optional.of(CircuitBreaker.State.HALF_OPEN));
+
+    assertThat(codeAgentKey).endsWith("|code_agent");
+    assertThat(withKey.replaces(ModelFunction.CODE_AGENT, List.of(principal, backup), 0, candidate -> true)).isTrue();
+    assertThat(withKey.replaces(ModelFunction.TUTOR, List.of(principal, backup), 0, candidate -> true)).isFalse();
   }
 
   private static ModelCandidate candidate(String provider, String model) {

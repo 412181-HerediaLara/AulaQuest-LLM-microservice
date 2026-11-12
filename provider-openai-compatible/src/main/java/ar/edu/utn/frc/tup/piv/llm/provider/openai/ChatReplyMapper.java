@@ -26,7 +26,7 @@ final class ChatReplyMapper {
     String fingerprint = normalized(response.path("system_fingerprint").asText(null));
     return new ProviderReply(text, input == null ? 0 : input, output == null ? 0 : output,
         fingerprint, new ProviderReply.ReportedUsage(input, output, null,
-            reportedToken(usage.path("prompt_tokens_details"), "cached_tokens"), null),
+            cachedTokens(usage), null),
         finishReason(normalized(choice.path("finish_reason").asText(null))), calls);
   }
 
@@ -41,6 +41,20 @@ final class ChatReplyMapper {
       case "tool_calls" -> FinishReason.TOOL_USE;
       default -> FinishReason.UNKNOWN;
     };
+  }
+
+  /** @param usage usage object of a reply or of the last stream chunk
+   * @return input tokens served from the prompt cache, or {@code null}: OpenAI,
+   *     Groq and OpenRouter report {@code prompt_tokens_details.cached_tokens};
+   *     some compatible hosts report {@code cached_tokens} or
+   *     {@code prompt_cache_hit_tokens} next to the totals */
+  static Integer cachedTokens(JsonNode usage) {
+    Integer details = reportedToken(usage.path("prompt_tokens_details"), "cached_tokens");
+    if (details != null) {
+      return details;
+    }
+    Integer flat = reportedToken(usage, "cached_tokens");
+    return flat != null ? flat : reportedToken(usage, "prompt_cache_hit_tokens");
   }
 
   private static Integer reportedToken(JsonNode usage, String field) {

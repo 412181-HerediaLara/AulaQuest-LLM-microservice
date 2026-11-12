@@ -36,4 +36,10 @@ public enum Assistance {
   public boolean allowsTools() {
     return this == AGENT;
   }
+
+  /** @return the model function that serves this level: the Tutor for the socratic
+   * level, the code agent for the others */
+  public ModelFunction modelFunction() {
+    return this == SOCRATIC_TUTOR ? ModelFunction.TUTOR : ModelFunction.CODE_AGENT;
+  }
 }

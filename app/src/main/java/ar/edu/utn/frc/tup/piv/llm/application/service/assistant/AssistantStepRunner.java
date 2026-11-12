@@ -28,7 +28,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /** Runs an admitted step: registry, cancel handle, intent label, the model
- * call through the TUTOR chain and the output filter of the level. */
+ * call through the chain of the level's function and the level's output filter. */
 final class AssistantStepRunner {
   /** log. */
   private static final Logger LOG = LoggerFactory.getLogger(AssistantStepRunner.class);
@@ -52,8 +52,6 @@ final class AssistantStepRunner {
   private final AssistantStepService.Gates gates;
   /** Quota and registry of the steps. */
   private final AssistantStepLedger ledger;
-  /** Builds what reaches the provider. */
-  private final AssistantConversationFactory conversations;
   /** prompts. */
   private final AssistancePromptCatalog prompts = new AssistancePromptCatalog();
 
@@ -67,7 +65,6 @@ final class AssistantStepRunner {
     this.settings = settingsParam;
     this.gates = gatesParam;
     this.ledger = ledgerParam;
-    this.conversations = new AssistantConversationFactory(settingsParam.maxContextChars());
   }
 
   /** @param admission the admitted step
@@ -126,7 +123,8 @@ final class AssistantStepRunner {
       return blocked;
     }
     var prompt = prompts.assistant(command.assistance());
-    AssistantConversation conversation = conversations.conversation(command, prompt.system());
+    AssistantConversation conversation = new AssistantConversationFactory(
+        settings.caps(command.assistance()).maxContextChars()).conversation(command, prompt.system());
     final AssistantConversation sent = session == null
         ? conversation : conversation.withStreaming(session.streaming());
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, command.context().courseId(),
@@ -180,20 +178,22 @@ final class AssistantStepRunner {
   private ModelInvocationResult invoke(Admission admission, AiCallAttribution attribution,
       AssistantConversation conversation) {
     Command command = admission.command();
+    ModelFunction function = command.assistance().modelFunction();
+    AssistantSettings.StepCaps caps = settings.caps(command.assistance());
     IndividualBudgetInvocation individual = gates.individual();
     if (individual == null || !individual.enforces(command.context().courseId())) {
-      return models.invokeAssistant(conversation, settings.stepTimeout(), settings.maxOutputTokens(),
+      return models.invokeAssistant(function, conversation, caps.stepTimeout(), caps.maxOutputTokens(),
           admission.actor());
     }
-    var request = LogicalInvocationRequest.assistant(admission.actor(), attribution,
+    var request = LogicalInvocationRequest.assistant(function, admission.actor(), attribution,
         command.idempotencyKey(), admission.fingerprint());
-    return individual.invoke(request, settings.stepTimeout(), List.of(ModelFunction.TUTOR),
-        () -> models.invokeAssistant(conversation, settings.stepTimeout(), settings.maxOutputTokens(),
-            admission.actor()));
+    return individual.invoke(request, caps.stepTimeout(), List.of(function),
+        () -> models.invokeAssistant(function, conversation, caps.stepTimeout(),
+            caps.maxOutputTokens(), admission.actor()));
   }
 
   private ToolCallPolicy policy(Command command) {
-    return new ToolCallPolicy(command.assistance(), command.tools(), settings.maxToolCalls());
+    return new ToolCallPolicy(command.assistance(), command.tools(), settings.caps(command.assistance()).maxToolCalls());
   }
 
   private TutorIntentClassifier.Classification classify(String lastUser) {

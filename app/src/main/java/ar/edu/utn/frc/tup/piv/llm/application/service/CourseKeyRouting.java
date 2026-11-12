@@ -60,20 +60,21 @@ final class CourseKeyRouting {
 
   // HU 10088: la key del principal se lee antes de que corra el plazo del
   // tutor; si falla, la llamada real informa el error.
-  /** Precarga la key del principal del tutor del curso (o el global). */
-  void prefetchTutorKey() {
+  /** Precarga la key del principal de la cadena de la función (curso o global).
+   * @param function función del perfil TUTOR cuya cadena se precarga */
+  void prefetchTutorKey(ModelFunction function) {
     if (prefetch.isEmpty() || chains.isEmpty()) {
       return;
     }
     UUID course = AiCallScope.current().courseCohortId();
     try {
-      var chain = course == null ? chains.get().loadRuntime(ModelFunction.TUTOR)
-          : chains.get().loadRuntime(ModelFunction.TUTOR, course);
+      var chain = course == null ? chains.get().loadRuntime(function)
+          : chains.get().loadRuntime(function, course);
       chain.candidates().stream().findFirst()
           .ifPresent(candidate -> prefetch.get().prefetch(candidate.credentialId()));
     } catch (FunctionModelNotAssignedException | IllegalStateException
         | org.springframework.dao.DataAccessException unassigned) {
-      LOG.debug("Sin cadena TUTOR para precargar la key");
+      LOG.debug("Sin cadena {} para precargar la key", function);
     }
   }
 }

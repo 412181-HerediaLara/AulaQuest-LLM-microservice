@@ -82,7 +82,7 @@ class AssistantStreamingTest {
   /** Plays the deltas into the listener the way a provider adapter would. */
   private void providerSays(List<String> deltas, ToolCall... calls) {
     org.mockito.Mockito.doAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+      AssistantConversation conversation = call.getArgument(1);
       assertThat(conversation.streaming()).isNotNull();
       var attempt = conversation.streaming().begin();
       deltas.forEach(attempt.listener()::onTextDelta);
@@ -91,7 +91,7 @@ class AssistantStreamingTest {
       }
       return new ModelInvocationResult(String.join("", deltas), "anthropic", "claude", 11, 7).withCompletion(
           new ModelInvocationResult.Completion(ModelRun.FinishReason.STOP, null, List.of(calls)));
-    }).when(models).invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class));
+    }).when(models).invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
   }
 
   /** Collects what the step releases. */
@@ -177,8 +177,8 @@ class AssistantStreamingTest {
 
   @Test
   void aSecondProviderAttemptAfterBytesWentOutIsRefused() {
-    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
       conversation.streaming().begin().listener().onTextDelta("First attempt text.\n");
       conversation.streaming().begin();
       return null;
@@ -192,8 +192,8 @@ class AssistantStreamingTest {
   void cancellingMidStreamAbortsTheProviderCallAndEndsCancelled() {
     var started = new java.util.concurrent.atomic.AtomicReference<String>();
     var controlSeen = new java.util.concurrent.atomic.AtomicReference<ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl>();
-    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
       var attempt = conversation.streaming().begin();
       controlSeen.set(attempt.control());
       attempt.listener().onTextDelta("Partial line.\n");
@@ -236,11 +236,11 @@ class AssistantStreamingTest {
   @Test
   void theCacheHitOfTheProviderIsPersistedWithTheStep() {
     org.mockito.Mockito.doAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+      AssistantConversation conversation = call.getArgument(1);
       conversation.streaming().begin().listener().onTextDelta("Hello.\n");
       return new ModelInvocationResult("Hello.\n", "anthropic", "claude", 100, 7).withCompletion(
           new ModelInvocationResult.Completion(ModelRun.FinishReason.STOP, null, List.of(), 25));
-    }).when(models).invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class));
+    }).when(models).invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
 
     var result = service.stream(command(Assistance.ASSISTED, List.of(), null), actor, new Collector());
 
@@ -282,8 +282,8 @@ class AssistantStreamingTest {
   @Test
   void aCancelAfterABlockWentOutKeepsItsFingerprintAndIsNotTheAnswerOfTheKey() {
     var started = new java.util.concurrent.atomic.AtomicReference<String>();
-    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
       var attempt = conversation.streaming().begin();
       attempt.listener().onTextDelta("Look:\n```java\nint x = 1;\n```\nand then");
       assertThat(service.cancel(started.get())).isTrue();
@@ -314,8 +314,8 @@ class AssistantStreamingTest {
   @Test
   void aCancelBeforeAnythingWentOutGivesTheStepBackToTheQuota() {
     var started = new java.util.concurrent.atomic.AtomicReference<String>();
-    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
       conversation.streaming().begin();
       assertThat(service.cancel(started.get())).isTrue();
       throw new StreamCancelledException();
@@ -346,8 +346,8 @@ class AssistantStreamingTest {
           null, null, 0L, null);
     });
     var controls = new ArrayList<ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl>();
-    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
       var attempt = conversation.streaming().begin();
       controls.add(attempt.control());
       attempt.control().throwIfStopped();
@@ -372,8 +372,8 @@ class AssistantStreamingTest {
   @Test
   void eachProviderAttemptHasItsOwnControlSoATimeoutCanFallBack() {
     var controls = new ArrayList<ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl>();
-    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
       var first = conversation.streaming().begin();
       controls.add(first.control());
       first.control().expire();
@@ -395,8 +395,8 @@ class AssistantStreamingTest {
 
   @Test
   void aSecondAttemptIsRefusedWhenTheFirstLeftTextOrAnOpenBlockPending() {
-    when(models.invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+    when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
+      AssistantConversation conversation = call.getArgument(1);
       conversation.streaming().begin().listener().onTextDelta("Half a line, no newline");
       conversation.streaming().begin();
       return null;
@@ -405,11 +405,11 @@ class AssistantStreamingTest {
         new Collector())).isInstanceOf(RuntimeException.class);
 
     org.mockito.Mockito.doAnswer(call -> {
-      AssistantConversation conversation = call.getArgument(0);
+      AssistantConversation conversation = call.getArgument(1);
       conversation.streaming().begin().listener().onTextDelta("```java\nint x");
       conversation.streaming().begin();
       return null;
-    }).when(models).invokeAssistant(any(), any(), any(), nullable(CallerIdentity.class));
+    }).when(models).invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
     var out = new Collector();
     assertThatThrownBy(() -> service.stream(command(Assistance.ASSISTED, List.of(), null), actor, out))
         .isInstanceOf(RuntimeException.class);
