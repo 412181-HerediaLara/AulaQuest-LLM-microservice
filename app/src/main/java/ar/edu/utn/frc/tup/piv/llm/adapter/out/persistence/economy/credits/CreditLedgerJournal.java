@@ -48,6 +48,28 @@ public final class CreditLedgerJournal {
     jdbc.queryForObject("select set_config('llm.credit_writer','LEDGER_V1',true)", String.class);
   }
 
+  /** Rechecks the existing FIXED hold under the caller's cohort lock before authorizing a new attempt.
+   * @param course locked cohort
+   * @param operation canonical operation
+   * @param amount amount held for the operation */
+  public void requireFixedBacking(UUID course, UUID operation, BigDecimal amount) {
+    if (amount.signum() == 0 || !Boolean.TRUE.equals(jdbc.queryForObject(
+        "select exists(select 1 from llm.credit_economy_cohorts where course_cohort_id=? and mode='MANAGED')",
+        Boolean.class, course))) {
+      return;
+    }
+    var fact = facts.fixed(course, operation);
+    Map<UUID, BigDecimal> held = new HashMap<>();
+    for (var segment : facts.segments(fact, RESERVATION, false)) {
+      held.merge(segment.lot(), segment.remaining(), BigDecimal::add);
+    }
+    BigDecimal total = held.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+    if (total.compareTo(amount) != 0 || held.entrySet().stream().anyMatch(fragment ->
+        !positions.dispatchable(fragment.getKey(), fragment.getValue()))) {
+      throw failure(EconomicFailure.Reason.INSUFFICIENT_BALANCE);
+    }
+  }
+
   /** @param course already locked cohort, before canonical mutation */
   public void prepare(UUID course) {
     // One round trip on the inference path: writer flag and pending opening together.

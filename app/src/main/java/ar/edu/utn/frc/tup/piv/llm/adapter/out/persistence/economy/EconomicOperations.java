@@ -89,6 +89,7 @@ final class EconomicOperations {
 
   void requireDispatchCapacity(StoredEconomicOperation operation) {
     accounts.requireContinuation(operation.command());
+    sql.requireFixedBacking(operation);
   }
 
   void requireClaim(StoredEconomicOperation operation, EconomicClaim claim) {

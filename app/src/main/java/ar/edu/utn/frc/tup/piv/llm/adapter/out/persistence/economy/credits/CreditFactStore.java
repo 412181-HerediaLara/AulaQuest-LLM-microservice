@@ -24,6 +24,12 @@ final class CreditFactStore {
         (rs, row) -> fact(rs), course);
   }
 
+  CreditFinancialFact fixed(UUID course, UUID operation) {
+    return jdbc.queryForObject("select * from llm.credit_canonical_facts"
+        + " where course_cohort_id=? and reference_type='FIXED' and reference_id=?",
+        (rs, row) -> fact(rs), course, operation);
+  }
+
   List<CreditFinancialFact> changed() {
     return jdbc.query("""
         select f.* from llm.credit_canonical_facts f join (

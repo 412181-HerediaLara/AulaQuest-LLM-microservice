@@ -32,6 +32,10 @@ final class EconomicSql {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", ignore, "physical:" + operationId);
   }
 
+  void requireFixedBacking(StoredEconomicOperation operation) {
+    journal.requireFixedBacking(operation.command().account().courseCohortId(), operation.id(), operation.command().amountUsd());
+  }
+
   void physicalEvent(UUID attemptId, String type) {
     jdbc.update("insert into llm.gateway_economic_events(attempt_id, event_type, generation, reference) values (?, ?, 0, ?)",
         attemptId, type, attemptId.toString());
