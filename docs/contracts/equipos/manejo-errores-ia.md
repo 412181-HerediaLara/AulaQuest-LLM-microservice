@@ -58,6 +58,7 @@ No exigir igualdad literal: usar los códigos y campos del contrato.
 | Cuota operativa del agente | Rechazo existente de cuota / `reason_code=quota_exceeded` | Esperar según intervalo orientativo; no confundir con recarga económica. |
 | Rate limit/capacidad o agotamiento económico del proveedor, sin alternativa | 503, `error=provider_unavailable`, `code=SERVICE_UNAVAILABLE` | No pedir al alumno recargar su saldo como solución. Administración revisa credencial/capacidad. |
 | Configuración o solicitud rechazada por proveedor | 422, `code=LLM_PROVIDER_REJECTED` | Revisar modelo/configuración con quien administra. No reenviar idénticamente de forma ciega. |
+| Key propia del alumno rechazada | 424, `code=LLM_STUDENT_KEY`, `reason=STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA o STUDENT_KEY_FAILED` | Pedirle al alumno que revise o reemplace su key. No es una falla de la plataforma. |
 | Vault no disponible | 503, `error=secret_store_unavailable` | Esperar/soporte. Nunca solicitar que el alumno pegue una key. |
 | Identidad ausente / rol o membresía inválidos | 401 / 403 según guard | Reautenticar o corregir autorización, sin ampliar permisos desde frontend. |
 | Courses no confirma acceso | Error controlado de dependencia del recorrido | No asumir pertenencia por UUID ni mostrar datos cacheados de otro usuario. |

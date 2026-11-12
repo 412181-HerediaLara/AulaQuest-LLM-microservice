@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationDraftRevision
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationPolicyNotConfiguredException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CredentialInUseException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.IdempotencyKeyReusedException;
@@ -1082,6 +1083,17 @@ public final class ApiExceptionHandler {
       p.setProperty(PROP_ERROR, ERROR_VALIDATION);
     }
     return p;
+  }
+
+  /** Key del alumno rechazada: agrega la razón estable al problema.
+   * @param exception falla con su razón.
+   * @param request petición HTTP en curso.
+   * @return problema RFC 9457 con el código y la razón. */
+  @ExceptionHandler(StudentKeyException.class)
+  ProblemDetail studentKey(StudentKeyException exception, HttpServletRequest request) {
+    ProblemDetail problem = ProblemDetailsFactory.coded(exception, request);
+    problem.setProperty("reason", exception.reason());
+    return problem;
   }
 
   /** Falla con código del catálogo: el estado sale del código o del override.

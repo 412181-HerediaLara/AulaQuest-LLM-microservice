@@ -1,0 +1,222 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.AvailableModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.PinnedModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.KeyReport;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.ModelChoice;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PolicyView;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.StudentKeyStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService.Overview;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyProvider;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+
+/** Formas de cable de la key propia del alumno y de la política del curso.
+ * Ninguna respuesta lleva la key: solo la máscara y el estado. */
+public final class StudentKeyDtos {
+  /** Largo máximo del nombre de un campo desconocido al informarlo. */
+  private static final int MAX_FIELD_NAME = 64;
+  /** Nombre en el cable del modo de práctica. */
+  static final String PRACTICE_MODE = "practice_mode";
+
+  private StudentKeyDtos() { }
+
+  /** @param name nombre de campo recibido
+   * @return el nombre, acotado para informarlo */
+  static String clip(String name) {
+    return name.length() > MAX_FIELD_NAME ? name.substring(0, MAX_FIELD_NAME) : name;
+  }
+
+  /** Cuerpo que rechaza los campos que no conoce, en vez de ignorarlos: el
+   * alumno no puede mandar una URL ni una configuración. */
+  static class StrictBody {
+    /** Nombres de los campos desconocidos que llegaron. */
+    private final Set<String> unknown = new TreeSet<>();
+
+    /** @param name campo desconocido
+     * @param value su valor, que se descarta */
+    @JsonAnySetter
+    void unknownField(String name, Object value) {
+      unknown.add(clip(name));
+    }
+
+    /** Falla con 400 si el cuerpo trajo campos que no se aceptan. */
+    void rejectUnknownFields() {
+      if (!unknown.isEmpty()) {
+        throw CatalogCodes.invalid("El cuerpo tiene campos que no se aceptan.", unknown.iterator().next(),
+            CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+      }
+    }
+  }
+
+  /** Alta o rotación de la key. Su {@code toString} no muestra la key. */
+  public static final class SaveKeyRequest extends StrictBody {
+    /** Key del alumno. */
+    @JsonProperty("api_key")
+    private String apiKey;
+    /** Versión del consentimiento aceptada. */
+    @JsonProperty("consent_version")
+    private String consentVersion;
+    /** Si aceptó. */
+    @JsonProperty("consent_accepted")
+    private Boolean consentAccepted;
+
+    /** @return la key, solo para guardarla */
+    String secret() {
+      return apiKey;
+    }
+
+    /** @return versión aceptada */
+    String consent() {
+      return consentVersion;
+    }
+
+    /** @return si aceptó el consentimiento */
+    boolean accepted() {
+      return Boolean.TRUE.equals(consentAccepted);
+    }
+
+    @Override
+    public String toString() {
+      return "SaveKeyRequest[apiKey=***, consentVersion=" + consentVersion + ", consentAccepted=" + consentAccepted + "]";
+    }
+  }
+
+  /** Prueba de conexión: con {@code api_key} prueba esa key, sin ella la guardada. */
+  public static final class TestKeyRequest extends StrictBody {
+    /** Key a probar sin guardarla. */
+    @JsonProperty("api_key")
+    private String apiKey;
+
+    /** @return la key a probar, o {@code null} */
+    String secret() {
+      return apiKey;
+    }
+
+    @Override
+    public String toString() {
+      return "TestKeyRequest[apiKey=***]";
+    }
+  }
+
+  /** @param provider nombre público
+   * @param label nombre para mostrar */
+  public record AdmittedProvider(String provider, String label) {
+    static AdmittedProvider from(StudentKeyProvider source) {
+      return new AdmittedProvider(source.id(), source.label());
+    }
+  }
+
+  // Una key del alumno: lleva la máscara, nunca la key.
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record KeyItem(String provider, @JsonProperty("masked_key") String maskedKey, String status,
+      @JsonProperty("last_failure_reason") String lastFailureReason,
+      @JsonProperty("last_failure_at") Instant lastFailureAt,
+      @JsonProperty("consent_version") String consentVersion, @JsonProperty("created_at") Instant createdAt,
+      @JsonProperty("rotated_at") Instant rotatedAt, @JsonProperty("last_used_at") Instant lastUsedAt) {
+    static KeyItem from(StoredKey key) {
+      return new KeyItem(key.provider(), key.mask(), key.status(), key.lastFailureReason(), key.lastFailureAt(),
+          key.consentVersion(), key.createdAt(), key.rotatedAt(), key.lastUsedAt());
+    }
+  }
+
+  /** @param admittedProviders proveedores admitidos
+   * @param consentVersion consentimiento vigente
+   * @param keys keys del alumno */
+  public record KeyOverview(@JsonProperty("admitted_providers") List<AdmittedProvider> admittedProviders,
+      @JsonProperty("consent_version") String consentVersion, List<KeyItem> keys) {
+    static KeyOverview from(Overview overview) {
+      return new KeyOverview(overview.admitted().stream().map(AdmittedProvider::from).toList(),
+          overview.consentVersion(), overview.keys().stream().map(KeyItem::from).toList());
+    }
+  }
+
+  /** @param ok si el proveedor aceptó la key
+   * @param latencyMs latencia del proveedor */
+  public record TestResult(boolean ok, @JsonProperty("latency_ms") long latencyMs) { }
+
+  /** @param provider nombre público
+   * @param deploymentId despliegue del sistema
+   * @param modelId modelo
+   * @param displayName nombre para mostrar */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record ModelItem(String provider, @JsonProperty("deployment_id") UUID deploymentId,
+      @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName) {
+    static ModelItem from(PinnedModel model) {
+      return new ModelItem(model.provider(), model.deploymentId(), model.modelId(), null);
+    }
+
+    static ModelItem from(AvailableModel model) {
+      return new ModelItem(model.provider(), model.deploymentId(), model.modelId(), model.displayName());
+    }
+  }
+
+  /** @param provider nombre público
+   * @param deploymentId despliegue elegido */
+  public record ModelRequest(String provider, @JsonProperty("deployment_id") UUID deploymentId) {
+    ModelChoice toChoice() {
+      return new ModelChoice(provider, deploymentId);
+    }
+  }
+
+  /** Cambio de política. {@code assessment_mode} solo admite {@code SYSTEM_ONLY}.
+   * @param practiceMode modo de práctica
+   * @param assessmentMode modo de evaluación si se envía
+   * @param models modelos a fijar */
+  public record PolicyRequest(@JsonProperty(PRACTICE_MODE) String practiceMode,
+      @JsonProperty("assessment_mode") String assessmentMode, List<ModelRequest> models) { }
+
+  // Política del curso, con los modelos fijados y los disponibles.
+  public record PolicyResponse(@JsonProperty("course_id") UUID courseId, boolean configured,
+      @JsonProperty(PRACTICE_MODE) String practiceMode, @JsonProperty("assessment_mode") String assessmentMode,
+      List<ModelItem> models, @JsonProperty("available_models") List<ModelItem> availableModels,
+      @JsonProperty("admitted_providers") List<String> admittedProviders,
+      @JsonProperty("updated_at") Instant updatedAt, @JsonProperty("updated_by") UUID updatedBy) {
+    static PolicyResponse from(PolicyView view) {
+      var policy = view.policy();
+      return new PolicyResponse(view.courseId(), view.configured(), view.practiceMode(), "SYSTEM_ONLY",
+          view.models().stream().map(ModelItem::from).toList(),
+          view.available().stream().map(ModelItem::from).toList(), view.admittedProviders(),
+          policy == null ? null : policy.updatedAt(), policy == null ? null : policy.updatedBy());
+    }
+  }
+
+  /** @param studentId alumno
+   * @param status {@code CONFIGURED}, {@code FAILING} o {@code MISSING}
+   * @param providers proveedores de sus keys */
+  public record StudentStatusItem(@JsonProperty("student_id") UUID studentId, String status, List<String> providers) {
+    static StudentStatusItem from(StudentKeyStatus status) {
+      return new StudentStatusItem(status.studentId(), status.status(), status.providers());
+    }
+  }
+
+  /** @param courseId curso
+   * @param practiceMode modo de práctica vigente
+   * @param students estado de cada alumno
+   * @param total alumnos consultados
+   * @param withoutKey alumnos sin key
+   * @param failing alumnos con keys fallidas */
+  public record KeyReportResponse(@JsonProperty("course_id") UUID courseId,
+      @JsonProperty(PRACTICE_MODE) String practiceMode, List<StudentStatusItem> students, int total,
+      @JsonProperty("without_key") int withoutKey, int failing) {
+    static KeyReportResponse from(UUID courseId, KeyReport report) {
+      return new KeyReportResponse(courseId, report.practiceMode(),
+          report.students().stream().map(StudentStatusItem::from).toList(), report.students().size(),
+          report.withoutKey(), report.failing());
+    }
+  }
+
+  /** @param courseId curso
+   * @param practiceMode modo de práctica */
+  public record ModeResponse(@JsonProperty("course_id") UUID courseId,
+      @JsonProperty(PRACTICE_MODE) String practiceMode) { }
+}

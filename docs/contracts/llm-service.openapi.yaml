@@ -2523,6 +2523,82 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /me/assistant-key:
+    get:
+      summary: 'My own API keys for the IDE assistant (BYOK): admitted providers, current consent version and my keys, masked'
+      description: Solo alumnos. La key nunca se devuelve, solo `masked_key` y el estado.
+      operationId: getMyAssistantKeys
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Admitted providers and my masked keys, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOverview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /me/assistant-key/{provider}:
+    put:
+      summary: 'Store or rotate my key for one provider. The key is tried with the provider first; if it is rejected nothing is stored'
+      description: |
+        `provider` es `openai` o `gemini` (otro valor, 404). Falta el consentimiento, es falso o es de una versión
+        vieja: 422 con `reason=STUDENT_KEY_CONSENT_REQUIRED`. Un campo desconocido (por ejemplo `base_url`): 400.
+        El proveedor rechaza la key: 424 `LLM_STUDENT_KEY` con `reason` `STUDENT_KEY_INVALID`, `STUDENT_KEY_QUOTA` o
+        `STUDENT_KEY_FAILED`; el detalle es un texto fijo.
+      operationId: putMyAssistantKey
+      security: [{gatewayUser: []}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyInput'}}}}
+      responses: {'200': {description: The stored key, masked, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKey'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '424': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Delete my key for one provider (secret, credential and row)
+      operationId: deleteMyAssistantKey
+      security: [{gatewayUser: []}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      responses: {'204': {description: Key deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /me/assistant-key/{provider}/connection-test:
+    post:
+      summary: 'Test a key with the provider. With api_key it tries that key without storing it; without a body it tests my stored key'
+      description: Probar la key guardada con éxito la deja `ACTIVE` y sin falla; si falla queda `FAILING` con su razón.
+      operationId: testMyAssistantKey
+      security: [{gatewayUser: []}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestInput'}}}}
+      responses: {'200': {description: The provider accepted the key, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestResult'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '424': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/student-key-policy:
+    get:
+      summary: 'Student-key policy of a course: practice mode, pinned system models and the models the course can pin'
+      description: Sin política, `configured` es falso y el modo es `SYSTEM_ONLY`. La evaluación siempre usa la key del sistema.
+      operationId: getCourseStudentKeyPolicy
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The policy, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace the student-key policy of a course
+      description: |
+        422 si el modo no es `SYSTEM_ONLY` y no hay modelos, si un proveedor se repite o no está admitido, si el
+        despliegue no está entre `available_models` (o no es del proveedor indicado) o si `assessment_mode` es otro
+        que `SYSTEM_ONLY`. Un docente de solo lectura no puede cambiarla.
+      operationId: putCourseStudentKeyPolicy
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicyInput'}}}}
+      responses: {'200': {description: The stored policy, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Remove the policy; the course goes back to the system key only
+      operationId: deleteCourseStudentKeyPolicy
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'204': {description: Policy removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/student-keys:
+    get:
+      summary: 'Which students of a course already stored a key (never the key): CONFIGURED, FAILING or MISSING'
+      description: 'Hasta 500 `student_ids` separados por coma (más, 422). CONFIGURED: al menos una key activa de un proveedor fijado por el curso (sin modelos fijados, cualquier proveedor admitido); FAILING: tiene keys y todas fallan; MISSING: ninguna.'
+      operationId: getCourseStudentKeys
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: student_ids, in: query, required: false, schema: {type: string}}]
+      responses: {'200': {description: Status of each student, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyReport'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /assistant/student-key-mode:
+    get:
+      summary: Student-key practice mode of a course (practical-challenge-service only)
+      description: Servicio a servicio (rol `MS`, scope `llm.assistant.step`). Sin política responde `SYSTEM_ONLY`; una cohorte de otra organización, el 404 uniforme.
+      operationId: getAssistantStudentKeyMode
+      security: [{gatewayService: []}]
+      parameters: [{name: course_id, in: query, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The mode, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyMode'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
   /attempts/{attemptId}/evaluation:
     get:
       summary: Nota explicada del intento, para su alumno (US #4423)
@@ -6747,6 +6823,80 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    StudentAssistantKeyProvider:
+      type: object
+      properties: {provider: {type: string, enum: [openai, gemini]}, label: {type: string}}
+    StudentAssistantKey:
+      type: object
+      description: Una key del alumno. Nunca lleva la key, solo su máscara.
+      properties:
+        provider: {type: string, enum: [openai, gemini]}
+        masked_key: {type: string}
+        status: {type: string, enum: [ACTIVE, FAILING]}
+        last_failure_reason: {type: string, nullable: true, enum: [STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA, STUDENT_KEY_FAILED]}
+        last_failure_at: {type: string, format: date-time, nullable: true}
+        consent_version: {type: string}
+        created_at: {type: string, format: date-time}
+        rotated_at: {type: string, format: date-time, nullable: true}
+        last_used_at: {type: string, format: date-time, nullable: true}
+    StudentAssistantKeyOverview:
+      type: object
+      properties:
+        admitted_providers: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKeyProvider'}}
+        consent_version: {type: string}
+        keys: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKey'}}
+    StudentAssistantKeyInput:
+      type: object
+      description: Cuerpo estricto; un campo desconocido responde 400.
+      required: [api_key, consent_version, consent_accepted]
+      properties: {api_key: {type: string, writeOnly: true}, consent_version: {type: string}, consent_accepted: {type: boolean}}
+    StudentAssistantKeyTestInput:
+      type: object
+      properties: {api_key: {type: string, writeOnly: true}}
+    StudentAssistantKeyTestResult:
+      type: object
+      properties: {ok: {type: boolean}, latency_ms: {type: integer, format: int64}}
+    StudentKeyPolicyModel:
+      type: object
+      properties: {provider: {type: string, enum: [openai, gemini]}, deployment_id: {type: string, format: uuid}, model_id: {type: string}, display_name: {type: string}}
+    StudentKeyPolicyModelInput:
+      type: object
+      required: [provider, deployment_id]
+      properties: {provider: {type: string, enum: [openai, gemini]}, deployment_id: {type: string, format: uuid}}
+    StudentKeyPolicyInput:
+      type: object
+      required: [practice_mode]
+      properties:
+        practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+        assessment_mode: {type: string, enum: [SYSTEM_ONLY]}
+        models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModelInput'}}
+    StudentKeyPolicy:
+      type: object
+      properties:
+        course_id: {type: string, format: uuid}
+        configured: {type: boolean}
+        practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+        assessment_mode: {type: string, enum: [SYSTEM_ONLY]}
+        models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModel'}}
+        available_models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModel'}}
+        admitted_providers: {type: array, items: {type: string}}
+        updated_at: {type: string, format: date-time, nullable: true}
+        updated_by: {type: string, format: uuid, nullable: true}
+    StudentKeyStatusItem:
+      type: object
+      properties: {student_id: {type: string, format: uuid}, status: {type: string, enum: [CONFIGURED, FAILING, MISSING]}, providers: {type: array, items: {type: string}}}
+    StudentKeyReport:
+      type: object
+      properties:
+        course_id: {type: string, format: uuid}
+        practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+        students: {type: array, items: {$ref: '#/components/schemas/StudentKeyStatusItem'}}
+        total: {type: integer}
+        without_key: {type: integer}
+        failing: {type: integer}
+    StudentKeyMode:
+      type: object
+      properties: {course_id: {type: string, format: uuid}, practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}}
     CourseMutationForbiddenProblem:
       type: object
       description: 'Problem Details de la 403 de mutación sobre un curso. `params.reason` solo aparece cuando Cursos respondió la membresía y esta no habilita la mutación.'
@@ -7734,6 +7884,7 @@ components:
         - LLM_CONSUMPTION_PROVIDER_UNKNOWN
         - LLM_CONSUMPTION_VIEW_DISABLED
         - LLM_PROVIDER_REJECTED
+        - LLM_STUDENT_KEY
         - LLM_MODEL_DEPLOYMENT_DUPLICATE
         - LLM_CREDENTIAL_DUPLICATED
         - LLM_CREDENTIAL_IN_USE
