@@ -121,6 +121,7 @@ tardía refina el mismo intento; no se fabrica otro cargo o identidad por replay
 | Tutor del alumno | `tutor` | Generación y auxiliares facturables dentro de asistencia protegida | Modo IA, guardarraíles, cadena y topes operativos |
 | Clasificador del tutor | `moderator`, separado de tutor | Sí, si forma parte de esa asistencia | Plazo y degradación del clasificador |
 | Embeddings de asistencia | No | Si son externos y están ligados a la asistencia; local certificado sin retención monetaria | Destino, bindings y límites técnicos |
+| Asistente del IDE con la key del alumno (`ASSISTED`/`AGENT`, práctica) | Key del alumno (`STUDENT`), nunca la del docente | No: la llamada va fuera de `IndividualBudgetInvocation` y de los créditos | Cuotas diarias de pasos, topes por paso, `turn_id` fijo; ADR-034 |
 | Agente | `agent`, solo generación | Alumno protegido: recuperación/generación del sistema; docente verificado: institucional | Identidad y cuotas propias |
 | Chat RAG | No hereda key personal de tutor | Alumno protegido: embeddings/respuesta; docente: sin cargo individual | Propiedad de conversación y modo IA |
 | Evaluación de uso del tutor | `evaluator`, mismo modelo calibrado | No por llevar identidad estudiantil | Calibración, diferido, cuota y `CourseBudgetGate` |
@@ -157,6 +158,16 @@ dueño identificado, además de ONNX local, conservando sus filas físicas. Mant
 la selección anterior de éxitos/costos registrados y la ventana desde medianoche UTC.
 Una fila sin evidencia de key no se reclasifica como personal. Estos contadores
 operativos no son el ledger financiero ni una garantía distribuida de gasto exacto.
+
+## Key propia del alumno en el asistente (ADR-034)
+
+Una llamada de `/assistant/steps` con la key del alumno (alcance `STUDENT`) **queda fuera de los créditos de la
+plataforma**: no pasa por `IndividualBudgetInvocation`, no reserva ni liquida partidas, corre como llamada personal
+(`PersonalKeyCall`, sin topes de `GatewayBudget` ni cobro) y su fila de `ai_call_log` lleva `credential_scope = STUDENT`,
+que las consultas de consumo de créditos y de la restauración diaria dejan afuera, igual que a las keys USER. El
+reporte de la key personal del docente (`USER`) no cambia. Lo que sí rige: las cuotas diarias de pasos del asistente,
+los topes por paso, el clasificador (con la key del sistema, que se cobra como siempre) y el guardarraíl de salida.
+El alumno paga el uso con su proveedor; la plataforma no garantiza el saldo de esa key ni la repone.
 
 ## Aislamiento por organización (PR 3, 2026-11)
 

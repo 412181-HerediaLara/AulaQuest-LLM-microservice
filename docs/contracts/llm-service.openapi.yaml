@@ -2501,13 +2501,14 @@ paths:
                 description: >
                   Eventos `step` ({step_id}), `text_delta` ({step_id, text}), `tool_call` ({step_id, tool_call:
                   {id, name, arguments}, allowed}), `usage` ({step_id, prompt_tokens, completion_tokens,
-                  latency_ms, provider?, model?, cached_tokens?}), `end` ({step_id, finish_reason,
+                  latency_ms, provider?, model?, cached_tokens?, credential_scope?}), `end` ({step_id, finish_reason,
                   code_fragments}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
-                  title, status, detail, code, retry_after?, error}). Cada `data:` es un objeto JSON.
+                  title, status, detail, code, retry_after?, reason?, fallback_next_turn?, error}). Cada `data:` es un objeto JSON.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '409': { description: 'La Idempotency-Key sigue en curso o ya corresponde a un paso completado o cancelado (LLM_REQUEST_IN_PROGRESS)', content: { application/problem+json: { schema: { type: object } } } }
         '422': { $ref: '#/components/responses/Problem' }
+        '424': { description: 'La key propia del alumno no sirvió (LLM_STUDENT_KEY); reason y fallback_next_turn son miembros de primer nivel', content: { application/problem+json: { schema: { $ref: '#/components/schemas/AssistantStudentKeyProblem' } } } }
         '429': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /assistant/steps/{step_id}:
@@ -9018,8 +9019,10 @@ components:
         attempt_id: {type: string, format: uuid}
         student_id: {type: string, format: uuid}
         course_id: {type: string, format: uuid}
-        attempt_mode: {type: string}
+        attempt_mode: {type: string, enum: [PRACTICE, ASSESSMENT], description: 'Solo el valor exacto PRACTICE puede usar la key propia del alumno; cualquier otro usa la del sistema.'}
         language: {type: string}
+        turn_id: {type: string, maxLength: 128, description: 'Opcional. Turno del asistente: la credencial elegida en su primer paso rige todo el turno. Sin turn_id se usa la key del sistema.'}
+        student_key_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Opcional. Modo que Prácticos congeló al abrir el intento; ausente o desconocido equivale a SYSTEM_ONLY.'}
     AssistantCodeFragment:
       type: object
       properties:
@@ -9045,6 +9048,17 @@ components:
         intent_label: {type: string}
         finish_reason: {type: string, enum: [stop, length, tool_calls, content_filter, cancelled]}
         usage: {$ref: '#/components/schemas/AssistantUsage'}
+        provider: {type: string, description: 'Opcional. Proveedor que respondió; ausente si el paso no llamó a un modelo.'}
+        model: {type: string, description: 'Opcional. Modelo que respondió.'}
+        credential_scope: {type: string, enum: [SYSTEM, COURSE, STUDENT], description: 'Opcional. De quién fue la key de la llamada: SYSTEM (global), COURSE (del curso) o STUDENT (la del alumno).'}
+    AssistantStudentKeyProblem:
+      type: object
+      description: 'ProblemDetail 424 LLM_STUDENT_KEY del asistente: la key propia del alumno no sirvió. Nunca lleva texto del proveedor ni es un 429.'
+      properties:
+        status: {type: integer, enum: [424]}
+        code: {type: string, enum: [LLM_STUDENT_KEY]}
+        reason: {type: string, enum: [STUDENT_KEY_REQUIRED, STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA, STUDENT_KEY_FAILED]}
+        fallback_next_turn: {type: boolean, description: 'true si el modo del turno es STUDENT_THEN_SYSTEM: el turno siguiente puede usar la key del sistema.'}
     TutorInteractionInput:
       type: object
       required: [attempt_id, challenge_id, course_cohort_id, learner_id, message, risk_level]
