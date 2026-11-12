@@ -58,7 +58,7 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
   @Test
   void listGivesEveryFunctionWithTheDefaultWhereThereIsNoRowAndNeverSocialModeration() throws Exception {
     send(orgA, get(BASE)).andExpect(status().isOk())
-        .andExpect(jsonPath("$.items.length()").value(9))
+        .andExpect(jsonPath("$.items.length()").value(10))
         .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].mode").value("ORGANIZATION"))
         .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].is_default").value(true))
         .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].version").value(0))
