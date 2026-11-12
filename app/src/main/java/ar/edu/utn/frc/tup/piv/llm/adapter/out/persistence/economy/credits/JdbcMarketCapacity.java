@@ -120,7 +120,8 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
   }
 
   private UUID configureLocked(Cap cap, Long packageCredits, UUID course, UUID command) {
-    var current = jdbc.query("select id,version,kind,state,package_credits from llm.credit_market_caps"
+    String packageColumn = packageCredits == null ? "null::bigint" : PACKAGE_CREDITS;
+    var current = jdbc.query("select id,version,kind,state," + packageColumn + " as package_credits from llm.credit_market_caps"
         + " where organization_id=? and course_cohort_id=? and offer_reference=?",
         (rs, row) -> new CapState(rs.getObject("id", UUID.class), rs.getLong(VERSION), rs.getString("kind"), rs.getString(STATE),
             rs.getObject(PACKAGE_CREDITS, Long.class)),
