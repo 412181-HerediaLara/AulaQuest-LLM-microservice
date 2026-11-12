@@ -99,6 +99,26 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aRetriedStepDoesNotKeepTheGuardActionOfTheFailedTry() {
+    var owner = owner(UUID.randomUUID(), UUID.randomUUID(), Assistance.ASSISTED);
+    UUID key = UUID.randomUUID();
+    String hash = CodeFragments.hash("guard").substring(CodeFragments.PREFIX.length());
+    UUID failed = UUID.randomUUID();
+    registry.startStep(owner, true, new AssistantRegistryPort.StepStart(failed, key, hash, 10));
+    registry.stepEnded(failed, new AssistantRegistryPort.StepEnd("FAILED", "other", "error",
+        CodeFragments.hash(""), 0, 0, new AssistantRegistryPort.Usage(0, 0, null, 1L, null, null), null,
+        List.of(), GuardAction.SOLUTION_HIDDEN));
+    assertThat(jdbc.queryForObject("select guard_action from llm.assistant_step where id = ?", String.class,
+        failed)).isEqualTo("SOLUTION_HIDDEN");
+
+    UUID retried = UUID.randomUUID();
+    registry.startStep(owner, true, new AssistantRegistryPort.StepStart(retried, key, hash, 12));
+
+    assertThat(jdbc.queryForObject("select guard_action from llm.assistant_step where id = ?", String.class,
+        retried)).isNull();
+  }
+
+  @Test
   void aKeyStillRunningCompletedOrCancelledCannotStartAnotherStep() {
     var owner = owner(UUID.randomUUID(), UUID.randomUUID(), Assistance.ASSISTED);
     String hash = CodeFragments.hash("x").substring(CodeFragments.PREFIX.length());

@@ -284,6 +284,21 @@ class AssistantStepServiceTest {
   }
 
   @Test
+  void aStoredAnswerFromBeforeGuardActionReplaysAsNone() {
+    modelSays(answer("Así:\n```java\n" + "int a = 1;\n".repeat(15) + "```\nListo."));
+    var first = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+    assertThat(first.guardAction()).isEqualTo(GuardAction.TRIMMED);
+    var stored = (com.fasterxml.jackson.databind.node.ObjectNode) new ObjectMapper().valueToTree(first);
+    stored.remove("guardAction");
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.of(stored));
+
+    var again = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+
+    assertThat(again.guardAction()).isEqualTo(GuardAction.NONE);
+    assertThat(again.content()).isEqualTo(first.content());
+  }
+
+  @Test
   void aCancelledStepReportsCancelledAndIsRecordedAsSuch() {
     var started = new java.util.concurrent.atomic.AtomicReference<String>();
     when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
