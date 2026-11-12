@@ -32,16 +32,6 @@ public record ProviderInvocation(
     messages = Optional.ofNullable(messages).map(List::copyOf).orElse(null);
   }
 
-  /** Construye la invocación con la conversación y sin la marca de no guardar.
-   * La marca solo la pone {@link #withoutProviderStorage()}. */
-  public ProviderInvocation(String modelIdParam, String promptParam, InferenceSettings settingsParam,
-      Duration timeoutParam, Supplier<Duration> remainingTimeParam, boolean providerRetriesAllowedParam,
-      DecisionRequest decisionParam, List<ChatMessage> messagesParam, List<ToolDefinition> toolsParam,
-      String sessionIdParam, String promptCacheKeyParam) {
-    this(modelIdParam, promptParam, settingsParam, timeoutParam, remainingTimeParam, providerRetriesAllowedParam,
-        decisionParam, messagesParam, toolsParam, sessionIdParam, promptCacheKeyParam, false);
-  }
-
   /** Construye una invocación de un solo prompt, con todos los parámetros
    * anteriores y sin conversación. */
   public ProviderInvocation(String modelIdParam, String promptParam, InferenceSettings settingsParam,
