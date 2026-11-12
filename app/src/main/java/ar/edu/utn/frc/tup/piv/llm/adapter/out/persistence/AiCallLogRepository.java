@@ -45,7 +45,7 @@ public class AiCallLogRepository implements AiCallLogPort {
           + " coalesce(sum(coalesce(input_tokens::bigint, 0) + coalesce(output_tokens, 0)), 0) as tokens"
           + " from llm.ai_call_log l where occurred_at >= ?"
           + " and (outcome in ('OK','VALID') or cost_usd > 0)"
-          + " and credential_scope is distinct from 'USER'"
+          + " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))"
           + " and not exists (select 1 from llm.provider_credentials c"
           + " where c.id=l.credential_id and c.owner_user_id is not null)"
           + " and lower(btrim(provider)) <> 'onnx-local'"
