@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.credits.market;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort.Scope;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort.OrderView;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelCommands.Caller;
@@ -115,6 +116,48 @@ public class MarketCreditChannelService {
   public OrderView order(Caller caller, UUID cohort, String order) {
     managed(caller, cohort);
     return find(caller, cohort, MarketChannelCommands.reference(order));
+  }
+
+  /** Closes an order with verified payment. The legacy client omits cohort in its closure request.
+   * @param caller verified technical caller
+   * @param cohort optional asserted cohort
+   * @param reference stable Mercado order
+   * @param hold Accounting hold
+   * @param cause closure reason
+   * @return durable disposition */
+  public MarketCapacityPort.Disposition closeUndelivered(Caller caller, UUID cohort, String reference, String hold, String cause) {
+    var order = dispositionOrder(caller, cohort, reference, hold);
+    return market.closeUndelivered(order, cause);
+  }
+
+  /** @param caller verified technical caller
+   * @param cohort asserted cohort
+   * @param reference stable Mercado order
+   * @return existing terminal proof */
+  public MarketCapacityPort.Disposition disposition(Caller caller, UUID cohort, String reference) {
+    return market.disposition(dispositionOrder(caller, cohort, reference, null))
+        .orElseThrow(() -> new MarketChannelException(Code.ORDER_NOT_FOUND));
+  }
+
+  /** @param context authorized institutional decision
+   * @param orderRef stable Mercado order
+   * @param hold committed hold
+   * @param cause withdrawal reason
+   * @return terminal withdrawal proof */
+  public MarketCapacityPort.Disposition withdraw(FundingRequestPort.Context context, String orderRef, String hold, String cause) {
+    var checkpoint = context.checkpoint();
+    var caller = new Caller("market-service", checkpoint.scope().organizationId(), checkpoint.requestId(), checkpoint.traceparent());
+    var order = dispositionOrder(caller, checkpoint.scope().courseCohortId(), orderRef, hold);
+    return market.withdrawDelivered(order, context, cause);
+  }
+
+  private MarketCapacityPort.Order dispositionOrder(Caller caller, UUID cohort, String reference, String hold) {
+    var current = channel.order(caller.organization(), caller.service(), MarketChannelCommands.reference(reference))
+        .filter(view -> cohort == null || cohort.equals(view.cohort()))
+        .orElseThrow(() -> new MarketChannelException(Code.ORDER_NOT_FOUND));
+    var scope = managed(caller, current.cohort());
+    return new MarketCapacityPort.Order(scope, caller.identity(), key("CLOSE_UNDELIVERED", reference), current.pool(),
+        reference, current.student(), DIRECT_PURCHASE, current.amountUsd(), MarketEvidence.hold(hold));
   }
 
   /** Operation 5: delivers once, only after a verified COMMITTED debit.

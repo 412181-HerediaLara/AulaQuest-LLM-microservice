@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelCommands.PoolView;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketPoolProvisioningService;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.market.WholeCreditsDeserializer;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -69,8 +71,8 @@ public class MarketPoolController {
    * @param packages packages the pool can sell
    * @param evidence optional reason; defaults to the offer reference */
   public record MarketPoolProvision(@NotBlank @JsonProperty("offer_id") String offerId,
-      @NotNull @Positive @JsonProperty("package_credits") Long packageCredits,
-      @NotNull @Positive Long packages, String evidence) { }
+      @NotNull @Positive @JsonProperty("package_credits") @JsonDeserialize(using = WholeCreditsDeserializer.class) Long packageCredits,
+      @NotNull @Positive @JsonDeserialize(using = WholeCreditsDeserializer.class) Long packages, String evidence) { }
 
   /** @param capacityPoolId pool Mercado links the offer to
    * @param offerId Mercado offer id

@@ -99,6 +99,7 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
           coalesce(sum(free) filter(where purchased),0) purchased_free,
           coalesce(sum(pending-free) filter(where purchased),0) purchased_reserved,
           coalesce(sum(pending) filter(where backing<>'ACTIVE'),0) frozen,
+          coalesce(sum(free) filter(where backing<>'ACTIVE'),0) frozen_unreserved,
           coalesce(sum(pending) filter(where backing<>'ACTIVE' and purchased),0) purchased_frozen,
           coalesce(sum(free) filter(where not purchased),0) reducible,
           min(restriction_reason) filter(where backing<>'ACTIVE' and pending>0) reason from p
@@ -121,8 +122,54 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
             credits(value(totals, "usable"))),
         new Acquired(credits(gross), credits(covered), credits(value(totals, "purchased_reserved")), credits(purchasedFree),
             credits(purchasedFree.add(value(totals, "purchased_reserved")))),
-        new Restrictions(credits(value(totals, "frozen")), credits(value(totals, "purchased_frozen")), (String) totals.get("reason")),
-        new Reduction(credits(minimum), credits(ProtectedAllocation.maximumReduction(assigned, minimum, value(totals, "reducible")))));
+        new Restrictions(credits(value(totals, "frozen")), credits(value(totals, "purchased_frozen")),
+            (String) totals.get("reason"), credits(value(totals, "frozen_unreserved"))),
+        new Reduction(credits(minimum), credits(ProtectedAllocation.maximumReduction(assigned, minimum, value(totals, "reducible")))),
+        breakdown(scope, student), purchases(scope, student));
+  }
+
+  private List<SourceBalance> breakdown(Scope scope, UUID student) {
+    return jdbc.query("""
+        with p as (
+          select l.*,s.kind,s.backing,s.approval,s.restriction_reason,s.restricted_at,
+            consumed_usd+consumption_coverage_usd c,reserved_usd+reservation_coverage_usd r,
+            greatest(allocated_usd-consumed_usd-consumption_coverage_usd-reserved_usd-reservation_coverage_usd,0) free
+          from llm.credit_lot_positions l join llm.credit_funding_sources s on s.id=l.source_id
+          where l.course_cohort_id=? and l.student_id=? and s.organization_id=?
+        )
+        select kind,acquisition,backing,restriction_reason,restricted_at,sum(allocated_usd) assigned,
+          sum(c) consumed,sum(r) reserved,
+          coalesce(sum(free) filter(where backing='ACTIVE' and approval='APPROVED'),0) usable,
+          coalesce(sum(free) filter(where backing<>'ACTIVE'),0) frozen
+        from p group by kind,acquisition,backing,restriction_reason,restricted_at
+        order by kind,acquisition,backing,restricted_at
+        """, (rs, row) -> {
+          var since = rs.getTimestamp("restricted_at");
+          return new SourceBalance(rs.getString("kind"), rs.getString("acquisition"), rs.getString("backing"),
+              rs.getString("restriction_reason"), since == null ? null : since.toInstant(), credits(rs.getBigDecimal("assigned")),
+              credits(rs.getBigDecimal("consumed")), credits(rs.getBigDecimal("reserved")), credits(rs.getBigDecimal("usable")),
+              credits(rs.getBigDecimal("frozen")));
+        }, scope.courseCohortId(), student, scope.organizationId());
+  }
+
+  private List<Purchase> purchases(Scope scope, UUID student) {
+    return jdbc.query("""
+        select o.id,o.order_reference,o.amount_usd,d.kind,coalesce(sum(greatest(
+          p.allocated_usd-p.consumed_usd-p.consumption_coverage_usd-p.reserved_usd-p.reservation_coverage_usd,0)),0) remaining
+        from llm.credit_market_orders o
+        left join llm.credit_market_order_dispositions d on d.order_id=o.id
+        left join llm.credit_lot_positions p on p.order_id=o.id and p.student_id=o.student_id
+        where o.course_cohort_id=? and o.organization_id=? and o.student_id=? and o.state='DELIVERED'
+        group by o.id,d.kind order by o.order_reference limit 100
+        """, (rs, row) -> {
+          BigDecimal amount = rs.getBigDecimal("amount_usd");
+          String disposition = rs.getString("kind");
+          boolean eligible = disposition == null && CreditMarketDispositions.withdrawable(jdbc, scope.courseCohortId(),
+              rs.getObject("id", UUID.class)).stream().map(CreditMarketDispositions.Fragment::amount)
+              .reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(amount) == 0;
+          return new Purchase(rs.getString("order_reference"), credits(amount), credits(disposition == null ? BigDecimal.ZERO : amount),
+              credits(rs.getBigDecimal("remaining")), eligible, disposition);
+        }, scope.courseCohortId(), scope.organizationId(), student);
   }
 
   @Override

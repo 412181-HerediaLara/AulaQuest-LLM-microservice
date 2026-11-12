@@ -48,7 +48,7 @@ public interface MarketChannelPort {
   // applied = consumed or applied to prior debt, reserved = held by
   // in-flight AI operations, remaining = protected and still usable.
   record Position(BigDecimal deliveredUsd, BigDecimal appliedUsd, BigDecimal reservedUsd, BigDecimal remainingUsd,
-      boolean restricted) { }
+      boolean restricted, BigDecimal withdrawnUsd) { }
 
   /** @param scope organization and cohort
    * @param caller technical caller and correlation
