@@ -44,6 +44,7 @@ Respuesta 200:
   "tool_calls": [{"id": "call_1", "name": "apply_patch", "arguments": "{...}"}],
   "intent_label": "asks_how_to",
   "finish_reason": "stop | length | tool_calls | content_filter | cancelled",
+  "guard_action": "NONE | TRIMMED | SOLUTION_HIDDEN",
   "usage": {"prompt_tokens": 812, "completion_tokens": 96, "latency_ms": 4210, "provider": "anthropic", "model": "..."}
 }
 ```
@@ -65,10 +66,22 @@ Idempotencia y reintentos:
   tools) pasa por el tope `max-context-chars` del nivel y por `SecretRedactor`, que solo quita
   literales (valores entre comillas y formas conocidas de token), no expresiones como `input("...")`.
 
+### `guard_action`
+
+Qué hizo el filtro de salida con la respuesta del paso (aditivo; se guarda también en `llm.assistant_step.guard_action`,
+V236, nullable para los pasos anteriores). Sirve para armar el perfil de uso de IA del alumno; el filtro no cambia.
+
+- `NONE`: la respuesta llegó sin cambios. También en un paso rechazado por el clasificador o por el filtro de
+  entrada (no hubo llamada al modelo).
+- `TRIMMED`: se enmascaró código (bloques largos o líneas con forma de código).
+- `SOLUTION_HIDDEN`: la respuesta revelaba `expected_solution` y se reemplazó por el aviso fijo.
+
+Precedencia si ocurren varias: `SOLUTION_HIDDEN` > `TRIMMED` > `NONE`. En SSE viene en el evento `end`.
+
 ## SSE
 
 Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_id}`, para poder cancelar),
-`text_delta` (`text`), `tool_call` (`tool_call`, `allowed`), `usage` y `end` (`finish_reason`, `code_fragments`).
+`text_delta` (`text`), `tool_call` (`tool_call`, `allowed`), `usage` y `end` (`finish_reason`, `code_fragments`, `intent_label` si lo hay, `guard_action`).
 
 - La validación, la clave de idempotencia y la cuota se resuelven **antes** de abrir el stream: 422, 409 y 429
   (con `Retry-After`) son respuestas HTTP normales, sin eventos.
