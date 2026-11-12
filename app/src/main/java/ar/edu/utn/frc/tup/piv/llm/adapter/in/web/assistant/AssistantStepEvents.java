@@ -74,7 +74,8 @@ final class AssistantStepEvents {
     putIfKnown(counts, "cached_tokens", usage.cachedTokens());
     send("usage", counts);
     send("end", Map.of(AssistantStepController.STEP_ID, id, "finish_reason", result.finishReason(),
-        "code_fragments", result.codeFragments().stream().map(AssistantStepDtos.Fragment::of).toList()));
+        "code_fragments", result.codeFragments().stream().map(AssistantStepDtos.Fragment::of).toList(),
+        "guard_action", result.guardAction().name()));
   }
 
   /** A failure after the stream opened, as ProblemDetail members.

@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantStreaming;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
@@ -109,6 +110,11 @@ final class AssistantStreamSession {
   /** @return whether the guard stopped the stream for revealing the solution */
   synchronized boolean leaked() {
     return guard != null && guard.leaked();
+  }
+
+  /** @return lo que hizo el filtro de salida con el texto liberado */
+  synchronized GuardAction guardAction() {
+    return guard == null ? GuardAction.NONE : guard.action();
   }
 
   /** @return the tool calls sent to the client */

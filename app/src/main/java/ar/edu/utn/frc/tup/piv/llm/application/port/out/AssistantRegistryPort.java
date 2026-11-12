@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -33,9 +34,11 @@ public interface AssistantRegistryPort {
   // How a step ended: COMPLETED, CANCELLED or FAILED; intent label of the
   // request; finish reason of the answer; hash and size of the answer text;
   // code blocks handed to the student; tokens, latency and model; prompt
-  // version used; and the tool calls the answer asked for.
+  // version used; the tool calls the answer asked for; and what the output
+  // filter did with the answer.
   record StepEnd(String status, String intentLabel, String finishReason, String responseHash,
-      int responseBytes, int codeBlocks, Usage usage, String promptVersion, List<ToolCallRow> toolCalls) { }
+      int responseBytes, int codeBlocks, Usage usage, String promptVersion, List<ToolCallRow> toolCalls,
+      GuardAction guardAction) { }
 
   // Usage of a step: input, output and prompt-cache tokens (each null when
   // unknown), elapsed time, provider key and model id.
