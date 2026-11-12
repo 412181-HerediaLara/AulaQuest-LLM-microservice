@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -101,6 +102,12 @@ public final class ProblemDetailsFactory {
     ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, exception.getMessage());
     addCorrelation(problem, request);
     decorate(problem, known.code(), exception.params(), exception.errors());
+    if (exception instanceof StudentKeyException studentKey) {
+      problem.setProperty("reason", studentKey.reason());
+      if (studentKey.fallbackNextTurn() != null) {
+        problem.setProperty("fallback_next_turn", studentKey.fallbackNextTurn());
+      }
+    }
     if (status == HttpStatus.FORBIDDEN) {
       problem.setProperty("error", "forbidden");
     } else if (status == HttpStatus.BAD_REQUEST) {

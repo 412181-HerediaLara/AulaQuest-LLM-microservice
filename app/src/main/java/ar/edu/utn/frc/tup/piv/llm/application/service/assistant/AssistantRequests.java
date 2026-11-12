@@ -15,6 +15,8 @@ import java.util.Map;
 final class AssistantRequests {
   /** Initial capacity of the canonical text of a request. */
   private static final int CANONICAL_CAPACITY = 1024;
+  /** Maximum length of the id of a turn. */
+  private static final int MAX_TURN_ID = 128;
   /** Field of the messages in validation errors. */
   private static final String MESSAGES = "messages";
 
@@ -43,6 +45,10 @@ final class AssistantRequests {
     if (context == null || context.attemptId() == null || context.studentId() == null) {
       throw CatalogCodes.unprocessable("attempt_context.attempt_id y student_id son obligatorios",
           "attempt_context", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    if (context.turnId() != null && context.turnId().length() > MAX_TURN_ID) {
+      throw CatalogCodes.unprocessable("attempt_context.turn_id supera el largo máximo", "attempt_context.turn_id",
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("max", MAX_TURN_ID));
     }
   }
 

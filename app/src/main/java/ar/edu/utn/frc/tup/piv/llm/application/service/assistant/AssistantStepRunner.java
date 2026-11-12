@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AssistancePromptCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Admission;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Command;
@@ -43,6 +44,10 @@ final class AssistantStepRunner {
   /** What a step without classifier reports. */
   private static final TutorIntentClassifier.Classification UNCLASSIFIED =
       new TutorIntentClassifier.Classification(null, null, 0L, null);
+
+  /** The choice of a step that does not use the student own key. */
+  private static final StudentKeyRouting.CredentialChoice NO_STUDENT_KEY =
+      new StudentKeyRouting.CredentialChoice(StudentKeyRouting.Scope.SYSTEM, null, null, null, null, false);
 
   /** models. */
   private final ModelInvocationService models;
@@ -180,6 +185,10 @@ final class AssistantStepRunner {
     Command command = admission.command();
     ModelFunction function = command.assistance().modelFunction();
     AssistantSettings.StepCaps caps = settings.caps(command.assistance());
+    StudentKeyRouting.CredentialChoice choice = choose(admission, function);
+    if (choice.student()) {
+      return invokeWithStudentKey(admission, conversation, choice);
+    }
     IndividualBudgetInvocation individual = gates.individual();
     if (individual == null || !individual.enforces(command.context().courseId())) {
       return models.invokeAssistant(function, conversation, caps.stepTimeout(), caps.maxOutputTokens(),
@@ -190,6 +199,41 @@ final class AssistantStepRunner {
     return individual.invoke(request, caps.stepTimeout(), List.of(function),
         () -> models.invokeAssistant(function, conversation, caps.stepTimeout(),
             caps.maxOutputTokens(), admission.actor()));
+  }
+
+  // The key of the turn: the student own key only in a practice that froze it
+  // and whose course still allows it. Without it, the system key as always.
+  private StudentKeyRouting.CredentialChoice choose(Admission admission, ModelFunction function) {
+    Command command = admission.command();
+    var context = command.context();
+    if (gates.studentKeys() == null) {
+      return NO_STUDENT_KEY;
+    }
+    return gates.studentKeys().choose(new StudentKeyRouting.ChoiceRequest(admission.organization(),
+        AiCallDomain.ASSISTANT, command.assistance(), function, context.studentId(), context.courseId(),
+        context.attemptMode(), context.studentKeyMode(), context.turnId()));
+  }
+
+  // The student key pays for its own call: no platform credits, no fallback to
+  // the system key inside the turn. A failure goes back with its reason.
+  private ModelInvocationResult invokeWithStudentKey(Admission admission, AssistantConversation conversation,
+      StudentKeyRouting.CredentialChoice choice) {
+    Command command = admission.command();
+    ModelFunction function = command.assistance().modelFunction();
+    AssistantSettings.StepCaps caps = settings.caps(command.assistance());
+    ModelInvocationResult result;
+    try {
+      result = models.invokeAssistantWithStudentKey(function, conversation, caps.stepTimeout(),
+          caps.maxOutputTokens(), admission.actor(),
+          new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()));
+    } catch (RuntimeException failure) {
+      if (gates.inFlight().isCancelled(admission.stepUuid())) {
+        throw failure;
+      }
+      throw gates.studentKeys().failed(choice, failure);
+    }
+    gates.studentKeys().succeeded(choice);
+    return result.withCredentialScope(StudentKeyRouting.Scope.STUDENT.name());
   }
 
   private ToolCallPolicy policy(Command command) {

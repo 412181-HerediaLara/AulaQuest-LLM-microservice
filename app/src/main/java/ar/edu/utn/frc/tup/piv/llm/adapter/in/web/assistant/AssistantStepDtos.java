@@ -48,10 +48,17 @@ interface AssistantStepDtos {
         declared.add(new ToolDefinition(tool.name(), tool.description(),
             tool.parameters() == null ? null : tool.parameters().toString()));
       }
-      var context = attemptContext == null ? new Context(null, null, null, null, null) : attemptContext;
+      var context = attemptContext == null ? new Context(null, null, null, null, null, null, null) : attemptContext;
       return new AssistantStepService.Command(key, level, converted, declared, expectedSolution,
           new AssistantStepService.AttemptContext(context.attemptId(), context.studentId(), context.courseId(),
-              context.attemptMode(), context.language()), language);
+              context.attemptMode(), context.language(), context.turnId(), keyMode(context.studentKeyMode())),
+          language);
+    }
+
+    // Unknown or absent values fail closed to the system key.
+    private static String keyMode(String requested) {
+      return "STUDENT_THEN_SYSTEM".equals(requested) || "STUDENT_ONLY".equals(requested)
+          ? requested : "SYSTEM_ONLY";
     }
 
     @Override
@@ -120,17 +127,23 @@ interface AssistantStepDtos {
    * @param attemptId attempt
    * @param studentId student
    * @param courseId course cohort
-   * @param attemptMode PRACTICE or EXAM
-   * @param language programming language of the challenge */
+   * @param attemptMode PRACTICE or ASSESSMENT
+   * @param language programming language of the challenge
+   * @param turnId turn of the assistant the step belongs to (up to 128 characters)
+   * @param studentKeyMode mode the practice froze; unknown or absent counts as SYSTEM_ONLY */
   record Context(
       @JsonProperty("attempt_id") UUID attemptId,
       @JsonProperty("student_id") UUID studentId,
       @JsonProperty("course_id") UUID courseId,
       @JsonProperty("attempt_mode") String attemptMode,
-      @JsonProperty("language") String language) { }
+      @JsonProperty("language") String language,
+      @JsonProperty("turn_id") String turnId,
+      @JsonProperty("student_key_mode") String studentKeyMode) { }
 
   // Response body: step id, text for the student, fingerprints of the code
-  // blocks, tools to run, label of the request, why the step ended, usage.
+  // blocks, tools to run, label of the request, why the step ended, usage and,
+  // when a model answered, its provider, model and the scope of the key
+  // (SYSTEM, COURSE or STUDENT).
   record StepResponse(
       @JsonProperty("step_id") String stepId,
       @JsonProperty("content") String content,
@@ -138,7 +151,10 @@ interface AssistantStepDtos {
       @JsonProperty("tool_calls") List<Call> toolCalls,
       @JsonProperty("intent_label") String intentLabel,
       @JsonProperty("finish_reason") String finishReason,
-      @JsonProperty("usage") UsageBody usage) {
+      @JsonProperty("usage") UsageBody usage,
+      @JsonProperty("provider") String provider,
+      @JsonProperty("model") String model,
+      @JsonProperty("credential_scope") String credentialScope) {
 
     static StepResponse from(AssistantStepService.Result result) {
       var usage = result.usage();
@@ -146,7 +162,7 @@ interface AssistantStepDtos {
           result.codeFragments().stream().map(Fragment::of).toList(),
           result.toolCalls().stream().map(Call::of).toList(), result.intentLabel(), result.finishReason(),
           new UsageBody(usage.promptTokens(), usage.completionTokens(), usage.latencyMs(), usage.provider(),
-              usage.model()));
+              usage.model()), usage.provider(), usage.model(), usage.credentialScope());
     }
   }
 

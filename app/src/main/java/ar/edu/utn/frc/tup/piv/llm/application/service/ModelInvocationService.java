@@ -82,6 +82,8 @@ public class ModelInvocationService {
   private PersonalTutorAttempt personalTutor = PersonalTutorAttempt.NONE;
   /** Key personal que un docente activó para otras funciones del curso. */
   private PersonalKeyAttempt personalFunction = PersonalKeyAttempt.NONE;
+  /** Revisiones de key, para informar con qué alcance salió una llamada del asistente. */
+  private ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision revisions;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
@@ -136,6 +138,7 @@ public class ModelInvocationService {
   void setTargetRevisions(
       ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision revisionsParam) {
     primaryProbe.useRevisions(revisionsParam);
+    this.revisions = revisionsParam;
   }
 
   /** @param function etapa de una operación del tutor
@@ -390,6 +393,59 @@ public class ModelInvocationService {
     return invokeInternal(function, ConversationInvocations.systemText(conversation),
         conversation.lastUserText(), timeout,
         new InvocationExtras(null, outputCapOverride, null, true, conversation), actor);
+  }
+
+  /** Un paso del asistente con la key de un alumno y el modelo que fijó el curso:
+   * un solo intento, sin cadena ni respaldo del sistema, fuera de los créditos.
+   * @param function TUTOR or CODE_AGENT
+   * @param conversation messages with roles and tools
+   * @param timeout deadline of the step
+   * @param outputCapOverride output token cap, or {@code null}
+   * @param actor caller
+   * @param student key del alumno y despliegue del sistema que fija el modelo
+   * @return the answer with its tool calls */
+  public ModelInvocationResult invokeAssistantWithStudentKey(ModelFunction function,
+      AssistantConversation conversation, Duration timeout, Integer outputCapOverride, CallerIdentity actor,
+      StudentCall student) {
+    Objects.requireNonNull(function, "function");
+    if (!function.tutorProfile()) {
+      throw new IllegalArgumentException("El asistente solo corre con funciones de perfil TUTOR");
+    }
+    return GatewayPhysicalScope.operation(() -> invokeStudentScoped(new TutorRequest(function,
+        ConversationInvocations.systemText(conversation), conversation.lastUserText(), timeout, null,
+        outputCapOverride, conversation), student, actor));
+  }
+
+  /** @param credentialId credencial con alcance STUDENT
+   * @param deploymentId despliegue del sistema cuyo modelo fijó el curso */
+  public record StudentCall(java.util.UUID credentialId, java.util.UUID deploymentId) { }
+
+  private ModelInvocationResult invokeStudentScoped(TutorRequest request, StudentCall student,
+      CallerIdentity actor) {
+    ModelFunction function = request.function();
+    var deployment = deployments.byId(student.deploymentId()).orElseThrow(
+        () -> configurationFailure(function, "El modelo que fijó el curso ya no existe"));
+    var candidate = new ModelCandidateChainPort.ModelCandidate(0, deployment, student.credentialId());
+    TutorOperation operation = executor.startTutorOperation(request.timeout());
+    var trail = new RoutingAuditTrail(function);
+    try {
+      long started = trail.startCandidate();
+      if (!operation.examineCandidate()) {
+        trail.exhausted();
+        throw deadlineExhausted(function, candidate, operation);
+      }
+      var attempt = attemptCandidate(candidate, (picked, observation) ->
+          invokeTutorCandidate(picked, request, operation, observation, student.credentialId()));
+      if (attempt.result() != null) {
+        trail.succeeded(candidate, started, operation.recoverySucceeded());
+        return attempt.result();
+      }
+      trail.failed(candidate, started, attempt.failure().observation(), operation.attempts() > 0);
+      TutorFailureLog.failure(function, deployment, attempt.failure().observation(), operation);
+      throw attempt.failure().exception();
+    } finally {
+      tutorRouting.orElseThrow().observability().record(trail, actor);
+    }
   }
 
   private ModelInvocationResult invokeInternal(
@@ -786,6 +842,17 @@ public class ModelInvocationService {
       TutorRequest request,
       TutorOperation operation,
       AtomicReference<GatewayExecutor.FailureObservation> observation) {
+    return invokeTutorCandidate(candidate, request, operation, observation, null);
+  }
+
+  // Con studentCredential la llamada sale con la key del alumno en vez de la del
+  // despliegue; el resto del recorrido es el mismo.
+  private ModelInvocationResult invokeTutorCandidate(
+      ModelCandidateChainPort.ModelCandidate candidate,
+      TutorRequest request,
+      TutorOperation operation,
+      AtomicReference<GatewayExecutor.FailureObservation> observation,
+      java.util.UUID studentCredential) {
     var deployment = candidate.deployment();
     var function = request.function();
     var schema = request.expectedScoreKeys() == null
@@ -796,24 +863,34 @@ public class ModelInvocationService {
         adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(function,
             request.systemPrompt(), request.userPrompt(), effectiveTimeout, deployment.modelId(), false)
                 .withConversation(request.conversation()),
-            deployment, operation, null, request.outputCapOverride())), schema);
+            deployment, operation, null, request.outputCapOverride()).withCredential(studentCredential)), schema);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(function, deployment.provider(), deployment.modelId(),
-            keys.credentialOf(deployment)),
+            studentCredential != null ? studentCredential : keys.credentialOf(deployment)),
         new GatewayExecutor.Execution<>(estimatedIn, request.timeout(),
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
                     new ModelInvocationRequest(function, request.systemPrompt(),
                         request.userPrompt(), request.timeout(), deployment.modelId())
                         .withConversation(request.conversation()), deployment,
-                    null, null, request.outputCapOverride())), schema),
+                    null, null, request.outputCapOverride()).withCredential(studentCredential)), schema),
                 result -> ConversationInvocations.usageOf(result, estimatedIn),
                 result -> ConversationInvocations.validateTutorResult(schema, result)), timedCall),
         new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
             + request.timeout().toMillis() + "ms", "Fallo al invocar el modelo de tutor",
             ModelTimeoutException::new, false),
         AiCallScope.current());
-    return executor.runTutor(spec, operation, observation::set);
+    return scoped(executor.runTutor(spec, operation, observation::set), spec.credentialId(), studentCredential);
+  }
+
+  // El asistente informa con qué alcance de key salió la llamada (SYSTEM, COURSE o STUDENT).
+  private ModelInvocationResult scoped(ModelInvocationResult result, java.util.UUID credentialId,
+      java.util.UUID studentCredential) {
+    if (AiCallScope.current().domain() != AiCallDomain.ASSISTANT || result == null) {
+      return result;
+    }
+    String scope = studentCredential != null ? "STUDENT" : revisions == null ? null : revisions.scopeLabel(credentialId);
+    return scope == null ? result : result.withCredentialScope(scope);
   }
 
   // Pedido del tutor: instrucciones del sistema, contenido del usuario, plazo,

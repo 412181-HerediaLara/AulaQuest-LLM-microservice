@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -78,10 +79,24 @@ public class AssistantStepService {
   /** Gates a step passes through.
    * @param classifier intent classifier
    * @param individual individual budget, may be {@code null}
-   * @param inFlight running steps */
+   * @param inFlight running steps
+   * @param studentKeys choice of the student's own key, may be {@code null} */
   @Component
   public record Gates(TutorIntentClassifier classifier, IndividualBudgetInvocation individual,
-      AssistantInFlight inFlight) { }
+      AssistantInFlight inFlight, StudentKeyRouting studentKeys) {
+    /** Canonical constructor Spring wires. */
+    @org.springframework.beans.factory.annotation.Autowired
+    public Gates { }
+
+    /** Gates without the student's own key: every step uses the system key.
+     * @param classifierParam intent classifier
+     * @param individualParam individual budget, may be {@code null}
+     * @param inFlightParam running steps */
+    public Gates(TutorIntentClassifier classifierParam, IndividualBudgetInvocation individualParam,
+        AssistantInFlight inFlightParam) {
+      this(classifierParam, individualParam, inFlightParam, null);
+    }
+  }
 
   /** @param modelsParam model gateway
    * @param portsParam storage
@@ -114,16 +129,43 @@ public class AssistantStepService {
    * @param attemptId attempt
    * @param studentId student
    * @param courseId course cohort, may be {@code null}
-   * @param attemptMode PRACTICE or EXAM
-   * @param programmingLanguage language of the challenge */
+   * @param attemptMode PRACTICE or ASSESSMENT
+   * @param programmingLanguage language of the challenge
+   * @param turnId turn of the assistant the step belongs to, may be {@code null}
+   * @param studentKeyMode mode the practice froze: SYSTEM_ONLY, STUDENT_THEN_SYSTEM or STUDENT_ONLY */
   public record AttemptContext(UUID attemptId, UUID studentId, UUID courseId, String attemptMode,
-      String programmingLanguage) { }
+      String programmingLanguage, String turnId, String studentKeyMode) {
+    /** Context of an attempt that does not offer the student's own key.
+     * @param attemptIdParam attempt
+     * @param studentIdParam student
+     * @param courseIdParam course cohort, may be {@code null}
+     * @param attemptModeParam PRACTICE or ASSESSMENT
+     * @param programmingLanguageParam language of the challenge */
+    public AttemptContext(UUID attemptIdParam, UUID studentIdParam, UUID courseIdParam, String attemptModeParam,
+        String programmingLanguageParam) {
+      this(attemptIdParam, studentIdParam, courseIdParam, attemptModeParam, programmingLanguageParam, null, null);
+    }
+  }
 
   // Usage of a step: input and output tokens, elapsed time, provider key,
   // model id and input tokens served from the provider's prompt cache (null
-  // when the provider does not report it).
+  // when the provider does not report it) and scope of the key (SYSTEM, COURSE
+  // or STUDENT; null when no model was called).
   public record Usage(int promptTokens, int completionTokens, long latencyMs, String provider,
-      String model, Integer cachedTokens) {
+      String model, Integer cachedTokens, String credentialScope) {
+    /** Usage without the scope of the key.
+     * @param promptTokensParam input tokens
+     * @param completionTokensParam output tokens
+     * @param latencyMsParam elapsed time
+     * @param providerParam provider key
+     * @param modelParam model id
+     * @param cachedTokensParam input tokens served from the cache, or {@code null} */
+    public Usage(int promptTokensParam, int completionTokensParam, long latencyMsParam,
+        String providerParam, String modelParam, Integer cachedTokensParam) {
+      this(promptTokensParam, completionTokensParam, latencyMsParam, providerParam, modelParam, cachedTokensParam,
+          null);
+    }
+
     /** Usage without cache information.
      * @param promptTokensParam input tokens
      * @param completionTokensParam output tokens

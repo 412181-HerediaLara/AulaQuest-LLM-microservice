@@ -72,6 +72,7 @@ final class AssistantStepEvents {
     putIfKnown(counts, "provider", usage.provider());
     putIfKnown(counts, "model", usage.model());
     putIfKnown(counts, "cached_tokens", usage.cachedTokens());
+    putIfKnown(counts, "credential_scope", usage.credentialScope());
     send("usage", counts);
     send("end", Map.of(AssistantStepController.STEP_ID, id, "finish_reason", result.finishReason(),
         "code_fragments", result.codeFragments().stream().map(AssistantStepDtos.Fragment::of).toList()));

@@ -99,7 +99,7 @@ final class AssistantResults {
 
   private static Usage usage(ModelInvocationResult model, long started) {
     return new Usage(orZero(model.inputTokens()), orZero(model.outputTokens()), elapsed(started),
-        model.provider(), model.model(), model.completion().cachedTokens());
+        model.provider(), model.model(), model.completion().cachedTokens(), model.credentialScope());
   }
 
   private static String finishReason(ModelInvocationResult model, List<ToolCall> calls) {

@@ -6,6 +6,8 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 /** Por qué la key de un alumno no sirvió. El texto del proveedor nunca llega al
  * cliente: solo esta razón. */
 public enum StudentKeyFailure {
+  /** El curso exige la key del alumno y no tiene una que sirva. */
+  STUDENT_KEY_REQUIRED,
   /** El proveedor rechazó la key. */
   STUDENT_KEY_INVALID,
   /** La key no tiene cuota o llegó al límite del proveedor. */
