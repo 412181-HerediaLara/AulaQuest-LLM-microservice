@@ -20,12 +20,12 @@ final class ChatReplyMapper {
 
   private ChatReplyMapper() { }
 
-  static ProviderReply map(JsonNode response) {
+  static ProviderReply map(JsonNode response, GeminiThoughtSignatures signatures) {
     // Solo se pide un candidato: el resto, si llegara, no es la
     // respuesta.
     JsonNode candidate = response.path("candidates").path(0);
     String text = visibleText(candidate);
-    List<ToolCall> calls = toolCalls(candidate);
+    List<ToolCall> calls = toolCalls(candidate, signatures);
     FinishReason finish = calls.isEmpty() ? finishReason(candidate) : FinishReason.TOOL_USE;
     // Un corte por SAFETY/RECITATION puede traer texto parcial: no se
     // entrega truncado. Un MAX_TOKENS sin texto (todo fue razonamiento)
@@ -67,13 +67,15 @@ final class ChatReplyMapper {
 
   // Gemini returns calls whole and without ids: they are numbered in order
   // under a prefix of their own reply.
-  private static List<ToolCall> toolCalls(JsonNode candidate) {
+  private static List<ToolCall> toolCalls(JsonNode candidate, GeminiThoughtSignatures signatures) {
     List<ToolCall> calls = new ArrayList<>();
     String prefix = GeminiCallIds.prefix();
     for (JsonNode part : candidate.path("content").path("parts")) {
       JsonNode call = part.path("functionCall");
       if (call.isObject()) {
         String id = call.hasNonNull("id") ? call.path("id").asText() : prefix + calls.size();
+        // Gemini 3+ firma la llamada: se guarda para reenviarla en el historial.
+        signatures.remember(id, part.path("thoughtSignature").asText(null));
         calls.add(new ToolCall(id, call.path("name").asText(null),
             call.path("args").isMissingNode() ? null : call.path("args").toString()));
       }

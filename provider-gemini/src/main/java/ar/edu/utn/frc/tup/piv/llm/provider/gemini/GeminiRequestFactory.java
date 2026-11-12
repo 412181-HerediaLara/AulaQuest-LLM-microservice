@@ -27,8 +27,12 @@ final class GeminiRequestFactory {
   /** JSON factory. */
   private final ObjectMapper json;
 
-  GeminiRequestFactory(ObjectMapper jsonParam) {
+  /** Memory of the thought signatures of the calls. */
+  private final GeminiThoughtSignatures signatures;
+
+  GeminiRequestFactory(ObjectMapper jsonParam, GeminiThoughtSignatures signaturesParam) {
     this.json = jsonParam;
+    this.signatures = signaturesParam;
   }
 
   /** @param invocation the call to translate
@@ -100,7 +104,12 @@ final class GeminiRequestFactory {
     switch (block) {
       case ContentBlock.Text text -> parts.addObject().put(TEXT, text.text());
       case ContentBlock.ToolUse use -> {
-        var call = parts.addObject().putObject("functionCall");
+        var part = parts.addObject();
+        // Gemini 3 exige la firma de razonamiento junto al functionCall (hermana,
+        // no dentro). Si no se conoce (reinicio, otra instancia) se usa el valor
+        // de reemplazo que Google documenta para historiales sin firma.
+        part.put("thoughtSignature", signatures.lookupOrFallback(use.call().id()));
+        var call = part.putObject("functionCall");
         call.put(NAME, use.call().name());
         call.set("args", json.readTree(use.call().argumentsJson()));
       }
