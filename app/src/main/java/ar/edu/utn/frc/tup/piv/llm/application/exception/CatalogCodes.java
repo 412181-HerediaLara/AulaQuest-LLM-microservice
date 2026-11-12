@@ -45,6 +45,8 @@ public final class CatalogCodes {
 
   /** Destinatario que no es alumno activo del curso. */
   public static final String LLM_STUDENT_NOT_ACTIVE = "LLM_STUDENT_NOT_ACTIVE";
+  /** La key propia del alumno para el asistente no sirve. */
+  public static final String LLM_STUDENT_KEY = "LLM_STUDENT_KEY";
   /** El actor no es docente ni administra el curso. */
   public static final String LLM_COURSE_NOT_TEACHER = "LLM_COURSE_NOT_TEACHER";
   /** Identidad delegada ausente o inconsistente. */

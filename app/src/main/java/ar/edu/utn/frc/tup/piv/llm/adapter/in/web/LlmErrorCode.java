@@ -135,6 +135,8 @@ public enum LlmErrorCode {
 
   /** El proveedor rechaza credencial, modelo o pedido. */
   LLM_PROVIDER_REJECTED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La key propia del alumno para el asistente no sirve. */
+  LLM_STUDENT_KEY(HttpStatus.FAILED_DEPENDENCY),
   /** Ese modelo ya existe. */
   LLM_MODEL_DEPLOYMENT_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Nombre o URL repetidos en el mismo alcance. */
