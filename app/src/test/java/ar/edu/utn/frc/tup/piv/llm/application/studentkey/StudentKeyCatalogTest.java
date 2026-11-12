@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 class StudentKeyCatalogTest {
   @Test
-  void byDefaultOpenAiAndGeminiAreAdmittedWithTheFixedOpenAiUrl() {
+  void explicitConfigurationAdmitsOpenAiAndGeminiWithTheFixedOpenAiUrl() {
     var catalog = new StudentKeyCatalog("openai,gemini", "byok-v1");
 
     assertThat(catalog.admittedIds()).containsExactly("openai", "gemini");
@@ -17,6 +17,31 @@ class StudentKeyCatalogTest {
     assertThat(openai.providerKey()).isEqualTo("openai-compatible");
     assertThat(openai.configuration()).containsEntry("baseUrl", "https://api.openai.com/v1");
     assertThat(catalog.require("gemini").providerKey()).isEqualTo("gemini");
+  }
+
+  @Test
+  void defaultConfigurationAdmitsOnlyOpenAi() throws Exception {
+    var annotation = StudentKeyCatalog.class.getConstructors()[0].getParameters()[0]
+        .getAnnotation(org.springframework.beans.factory.annotation.Value.class);
+    assertThat(annotation.value()).isEqualTo("${llm.student-keys.admitted-providers:openai}");
+    try (var stream = getClass().getResourceAsStream("/application.yml")) {
+      assertThat(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
+          .contains("LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai}");
+    }
+    assertThat(new StudentKeyCatalog("openai", "byok-v1").find("gemini")).isEmpty();
+  }
+
+  @Test
+  void catalogContainsProviderFormatsAndHosts() {
+    var catalog = new StudentKeyCatalog("openai,gemini", "byok-v1");
+    var openai = catalog.require("openai");
+    var gemini = catalog.require("gemini");
+    assertThat(openai.keyPrefix()).isEqualTo("sk-");
+    assertThat(gemini.keyPrefix()).isEqualTo("AIza");
+    assertThat(openai.minKeyLength()).isEqualTo(20);
+    assertThat(gemini.maxKeyLength()).isEqualTo(256);
+    assertThat(openai.allowedHosts()).containsExactly("api.openai.com");
+    assertThat(gemini.allowedHosts()).containsExactly("generativelanguage.googleapis.com");
   }
 
   @Test

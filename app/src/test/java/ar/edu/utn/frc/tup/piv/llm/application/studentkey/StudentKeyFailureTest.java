@@ -41,6 +41,18 @@ class StudentKeyFailureTest {
   }
 
   @Test
+  void changedAndSuspendedFailuresRetainTheirReason() {
+    for (var failure : new StudentKeyFailure[] {
+        StudentKeyFailure.STUDENT_KEY_CHANGED, StudentKeyFailure.STUDENT_KEY_SUSPENDED}) {
+      var rejected = StudentKeyException.rejected(failure);
+      var inTurn = StudentKeyException.inTurn(failure, NextTurnSource.NONE, java.util.List.of());
+      assertThat(rejected.reason()).isEqualTo(failure.name());
+      assertThat(inTurn.reason()).isEqualTo(failure.name());
+      assertThat(inTurn.httpStatus()).isEqualTo(424);
+    }
+  }
+
+  @Test
   void theExceptionCarriesTheReasonAndAFixedDetail() {
     var rejected = StudentKeyException.rejected(StudentKeyFailure.STUDENT_KEY_QUOTA);
     var consent = StudentKeyException.consentRequired();

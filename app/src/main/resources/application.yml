@@ -71,7 +71,12 @@ llm:
   # Solo se admiten openai y gemini (Anthropic queda fuera aunque se configure); el consentimiento
   # vigente se versiona y la key que falla por cuota espera el enfriamiento antes de reintentarse.
   student-keys:
-    admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai,gemini}
+    admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai}
+    allowed-hosts: ${LLM_STUDENT_KEYS_ALLOWED_HOSTS:api.openai.com,generativelanguage.googleapis.com}
+    suspend-after-failures: ${LLM_STUDENT_KEYS_SUSPEND_AFTER_FAILURES:5}
+    limits:
+      connection-tests-per-hour: ${LLM_STUDENT_KEYS_CONNECTION_TESTS_PER_HOUR:10}
+      saves-per-hour: ${LLM_STUDENT_KEYS_SAVES_PER_HOUR:5}
     consent-version: ${LLM_STUDENT_KEYS_CONSENT_VERSION:byok-v1}
     quota-cooldown: ${LLM_STUDENT_KEYS_QUOTA_COOLDOWN:PT1H}
   # Presupuesto de IA de la plataforma para lo que arma el admin (apagado por defecto).
@@ -724,7 +729,7 @@ llm:
     # El tiempo que usa se descuenta de invocation-timeout-ms.
     intent-classifier:
       enabled: ${LLM_TUTOR_INTENT_CLASSIFIER_ENABLED:true}
-      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1500}
+      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:2500}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
     # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta

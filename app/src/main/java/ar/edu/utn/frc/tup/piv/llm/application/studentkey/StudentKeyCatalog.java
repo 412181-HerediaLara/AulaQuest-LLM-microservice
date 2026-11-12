@@ -21,8 +21,10 @@ public class StudentKeyCatalog {
 
   /** Proveedores que el código permite, en orden de presentación. */
   private static final List<StudentKeyProvider> ALLOWED = List.of(
-      new StudentKeyProvider("openai", "OpenAI", "openai-compatible", Map.of("baseUrl", OPENAI_BASE_URL)),
-      new StudentKeyProvider("gemini", "Google Gemini", "gemini", Map.of()));
+      new StudentKeyProvider("openai", "OpenAI", "openai-compatible", Map.of("baseUrl", OPENAI_BASE_URL),
+          "sk-", 20, 256, List.of("api.openai.com")),
+      new StudentKeyProvider("gemini", "Google Gemini", "gemini", Map.of(),
+          "AIza", 20, 256, List.of("generativelanguage.googleapis.com")));
 
   /** Los permitidos que además están configurados. */
   private final List<StudentKeyProvider> admittedProviders;
@@ -33,7 +35,7 @@ public class StudentKeyCatalog {
   /** @param admittedParam proveedores configurados, separados por coma
    * @param consentVersionParam versión vigente del consentimiento */
   public StudentKeyCatalog(
-      @Value("${llm.student-keys.admitted-providers:openai,gemini}") String admittedParam,
+      @Value("${llm.student-keys.admitted-providers:openai}") String admittedParam,
       @Value("${llm.student-keys.consent-version:byok-v1}") String consentVersionParam) {
     Set<String> configured = Arrays.stream(admittedParam.split(","))
         .map(value -> value.trim().toLowerCase(Locale.ROOT)).collect(Collectors.toSet());

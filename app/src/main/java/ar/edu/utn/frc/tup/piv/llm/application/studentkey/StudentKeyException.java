@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import java.util.Map;
+import java.util.List;
 
 /** Falla de la key del alumno, con una razón estable (reason).
  * El detalle es fijo: nunca lleva la key ni el texto del proveedor. */
@@ -21,6 +22,8 @@ public final class StudentKeyException extends CodedException {
   private final String failureReason;
   /** Si el próximo turno puede seguir con la key del sistema; {@code null} si no aplica. */
   private Boolean nextTurnFallback;
+  private NextTurnSource nextSource;
+  private transient List<SkippedKey> skippedKeys;
 
   private StudentKeyException(String reasonParam, String detail, int status) {
     super(CODE, detail, Map.of());
@@ -47,6 +50,22 @@ public final class StudentKeyException extends CodedException {
     exception.nextTurnFallback = fallbackNextTurn;
     return exception;
   }
+
+  /** Creates a turn failure with the source for the next turn. */
+  public static StudentKeyException inTurn(StudentKeyFailure failure, NextTurnSource source,
+      List<SkippedKey> skipped) {
+    StudentKeyException exception = inTurn(failure, false);
+    exception.nextTurnFallback = null;
+    exception.nextSource = source;
+    exception.skippedKeys = List.copyOf(skipped);
+    return exception;
+  }
+
+  /** @return next turn source, when known */
+  public NextTurnSource nextTurnSource() { return nextSource; }
+
+  /** @return skipped credentials, when known */
+  public List<SkippedKey> skippedKeys() { return skippedKeys; }
 
   /** @return 422: el consentimiento falta, es falso o es de una versión vieja */
   public static StudentKeyException consentRequired() {

@@ -13,7 +13,11 @@ public enum StudentKeyFailure {
   /** La key no tiene cuota o llegó al límite del proveedor. */
   STUDENT_KEY_QUOTA,
   /** Cualquier otra falla del proveedor. */
-  STUDENT_KEY_FAILED;
+  STUDENT_KEY_FAILED,
+  /** The credential changed during the turn. */
+  STUDENT_KEY_CHANGED,
+  /** The credential is suspended. */
+  STUDENT_KEY_SUSPENDED;
 
   /** @param failure falla del proveedor
    * @return la razón que corresponde */
