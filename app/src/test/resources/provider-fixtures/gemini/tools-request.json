@@ -4,7 +4,7 @@
     {"role": "user", "parts": [{"text": "Fix the bug"}]},
     {"role": "model", "parts": [
       {"text": "Let me look."},
-      {"functionCall": {"name": "read_file", "args": {"path": "Main.java"}}}
+      {"thoughtSignature": "skip_thought_signature_validator", "functionCall": {"name": "read_file", "args": {"path": "Main.java"}}}
     ]},
     {"role": "user", "parts": [
       {"functionResponse": {"name": "read_file", "response": {"output": "public class Main {}"}}}
