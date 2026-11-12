@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatMessageRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatSessionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -54,6 +55,7 @@ class HelpAdminManualChatTest {
   private static HelpChatService chat;
   private static InMemoryChunks store;
   private static Lexical embedder;
+  private static HelpFeatureRoutePort featureRoutePort;
   /** Umbral del sustituto léxico: sale de la brecha medida en {@link #inScopeAndOffTopicQuestionsAreSeparableByTheThreshold}. */
   private static final double THRESHOLD = 0.28;
   private static final UUID ORG = UUID.randomUUID();
@@ -169,6 +171,7 @@ class HelpAdminManualChatTest {
 
   @BeforeAll
   static void ingestTheRealManualAndBuildTheChat() throws Exception {
+    featureRoutePort = mock(HelpFeatureRoutePort.class);
     Lexical lexical = new Lexical();
     FixedModelEmbeddingService embeddings = mock(FixedModelEmbeddingService.class);
     when(embeddings.embedBatch(anyList(), any(Duration.class))).thenAnswer(call -> {
@@ -189,6 +192,7 @@ class HelpAdminManualChatTest {
     when(manuals.findById(any(UUID.class))).thenAnswer(call -> Optional.of(saved.get(0)));
     PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
     when(tm.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+    HelpFeatureRoutePort featureRoutePort = mock(HelpFeatureRoutePort.class);
 
     InMemoryChunks chunks = new InMemoryChunks();
     store = chunks;
@@ -196,7 +200,8 @@ class HelpAdminManualChatTest {
     var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L, 5000);
     when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     var ingestion = new HelpManualIngestionService(manuals, chunks,
-        new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder, tm, Runnable::run);
+        new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder,
+        featureRoutePort, tm, Runnable::run);
     ingestion.submit(HelpManualPdfFixture.pdf("MANUAL DE AYUDA PARA ADMINISTRADORES\n" + HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
         new HelpManualTarget(HelpAudience.ADMIN, HelpScope.PLATFORM, null), USER);
 

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
@@ -12,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -80,6 +82,9 @@ public class HelpManualIngestionService {
   /** Vectorizador de los bloques. */
   private final HelpManualEmbedder embedder;
 
+  /** Puerto de rutas de pantalla. */
+  private final HelpFeatureRoutePort routes;
+
   /** Plantilla transacción. */
   private final TransactionTemplate transactionTemplate;
 
@@ -87,25 +92,20 @@ public class HelpManualIngestionService {
   private final Executor indexingExecutor;
 
 
-  /**
-   * @param manualRepositoryParam repositorio de manuales
-   * @param chunkRepositoryParam repositorio de fragmentos
-   * @param readerParam lector del PDF y de su estructura
-   * @param embedderParam vectorizador de los bloques
-   * @param transactionManagerParam gestor de transacciones
-   * @param indexingExecutorParam ejecutor de la indexación
-   */
+  /** Constructor. */
   public HelpManualIngestionService(
       HelpManualRepositoryPort manualRepositoryParam,
       HelpManualChunkRepositoryPort chunkRepositoryParam,
       HelpManualReader readerParam,
       HelpManualEmbedder embedderParam,
+      HelpFeatureRoutePort routesParam,
       PlatformTransactionManager transactionManagerParam,
       @Qualifier("helpIndexingExecutor") Executor indexingExecutorParam) {
     this.manualRepository = manualRepositoryParam;
     this.chunkRepository = chunkRepositoryParam;
     this.reader = readerParam;
     this.embedder = embedderParam;
+    this.routes = routesParam;
     this.transactionTemplate = new TransactionTemplate(transactionManagerParam);
     this.indexingExecutor = indexingExecutorParam;
   }
@@ -160,9 +160,10 @@ public class HelpManualIngestionService {
       List<HelpExtractedPage> pages = extractPages(pending);
       manualRepository.updateCounts(manualId, pages.size(), 0);
       manualRepository.touchProgress(manualId, Instant.now());
-      List<HelpManualChunk> rawChunks = parseOrFail(manualId, pages);
+      List<HelpParsedFeature> parsedFeatures = parseOrFail(pages);
+      List<HelpManualChunk> rawChunks = toChunks(manualId, parsedFeatures);
       List<HelpManualChunk> embedded = embedder.embed(manualId, manual.uploadedBy(), rawChunks);
-      activate(manual, pages.size(), embedded);
+      activate(manual, pages.size(), embedded, parsedFeatures, manual.uploadedBy());
       LOG.info("Manual activado [id={}, aud={}, ver={}]", manualId, manual.audience(), manual.version());
     } catch (HelpManualConflictException | HelpPdfExtractionException | HelpPdfValidationException e) {
       fail(manualId, e.getMessage());
@@ -237,16 +238,17 @@ public class HelpManualIngestionService {
     return manual;
   }
 
-  private List<HelpManualChunk> parseOrFail(UUID manualId, List<HelpExtractedPage> pages) {
-    List<HelpManualChunk> chunks = toChunks(manualId, reader.features(pages));
-    if (chunks.isEmpty()) {
+  private List<HelpParsedFeature> parseOrFail(List<HelpExtractedPage> pages) {
+    List<HelpParsedFeature> features = reader.features(pages);
+    if (features.isEmpty()) {
       throw new HelpPdfExtractionException(STRUCTURE_ERROR);
     }
-    return chunks;
+    return features;
   }
 
   // Reemplazo atómico: el manual anterior sigue activo si cualquier paso falla.
-  private void activate(HelpManual manual, int pageCount, List<HelpManualChunk> chunks) {
+  private void activate(HelpManual manual, int pageCount, List<HelpManualChunk> chunks,
+      List<HelpParsedFeature> parsedFeatures, UUID uploadedBy) {
     Instant now = Instant.now();
     try {
       transactionTemplate.executeWithoutResult(status -> {
@@ -257,9 +259,24 @@ public class HelpManualIngestionService {
         }
         chunkRepository.saveAll(chunks);
         manualRepository.updateCounts(manual.id(), pageCount, chunks.size());
+        upsertRoutes(manual.audience(), parsedFeatures, uploadedBy);
       });
     } catch (DuplicateKeyException e) {
       throw new HelpManualConflictException(CONFLICT_MESSAGE, e);
+    }
+  }
+
+  private void upsertRoutes(HelpAudience audience, List<HelpParsedFeature> features, UUID userId) {
+    List<HelpFeatureRoutePort.Stored> entries = new ArrayList<>();
+    for (HelpParsedFeature feature : features) {
+      if (feature.route() != null && !feature.route().isBlank()) {
+        String key = HelpTitleKey.of(feature.featureTitle());
+        entries.add(new HelpFeatureRoutePort.Stored(
+            key, feature.featureTitle(), feature.featureNumber(), feature.route()));
+      }
+    }
+    if (!entries.isEmpty()) {
+      routes.upsertAll(audience, entries, userId);
     }
   }
 

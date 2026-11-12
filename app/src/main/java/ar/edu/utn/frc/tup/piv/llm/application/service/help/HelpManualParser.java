@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAppRoute;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -23,6 +25,9 @@ public class HelpManualParser {
 
   /** Encabezado de funcionalidad, ej. "12.2 Configurar umbrales". */
   private static final Pattern FEATURE = Pattern.compile("^(\\d{1,3})\\.(\\d{1,3})\\s+(\\S.*)$");
+
+  /** Ruta de pantalla embebida (puede ser null). */
+  private static final Pattern ROUTE = Pattern.compile("(?i)^ruta\\s*:\\s*(.*)$");
 
   /** Encabezado numerado: un apartado ("3. Procedimiento") o un grupo. */
   private static final Pattern NUMBERED = Pattern.compile("^(\\d{1,3})\\.\\s+(\\S.*)$");
@@ -82,10 +87,16 @@ public class HelpManualParser {
     private final int page;
     /** Líneas por apartado. */
     private final Map<HelpBlockType, List<String>> lines = new EnumMap<>(HelpBlockType.class);
+    /** Ruta de pantalla embebida (puede ser null). */
+    private String route;
 
     void appendTitle(String continuation) {
       this.featureTitle = featureTitle + " " + continuation;
       this.extraTitleLines++;
+    }
+
+    void setRoute(String routeParam) {
+      this.route = routeParam;
     }
 
     Draft(int groupNumberParam, String groupTitleParam, String numberParam, String titleParam, int pageParam) {
@@ -154,15 +165,36 @@ public class HelpManualParser {
     if (state.current.isPresent() && heading.isPresent()) {
       state.block = heading;
       state.current.get().lines.computeIfAbsent(heading.get(), key -> new ArrayList<>());
-    } else if (feature.matches()) {
+      return 0;
+    }
+    if (feature.matches()) {
       openFeature(state, feature, line.page());
-    } else if (groupExtra >= 0) {
+      return 0;
+    }
+    if (groupExtra >= 0) {
       openGroup(state, lines, index, numbered, groupExtra);
       return groupExtra;
-    } else if (continuesTitle(state, line.text())) {
-      state.current.get().appendTitle(line.text());
+    }
+    if (state.current.isPresent() && state.block.isEmpty()) {
+      Matcher routeMatcher = ROUTE.matcher(line.text());
+      if (routeMatcher.matches()) {
+        String routeValue = routeMatcher.group(1).trim();
+        try {
+          new HelpAppRoute(routeValue);
+        } catch (HelpInvalidRouteException e) {
+          throw new HelpPdfExtractionException(
+              "Ruta inválida en la funcionalidad " + state.current.get().featureNumber + ": " + routeValue, e);
+        }
+        state.current.get().setRoute(routeValue);
+        return 0;
+      }
+      if (continuesTitle(state, line.text())) {
+        state.current.get().appendTitle(line.text());
+        return 0;
+      }
     } else if (state.current.isPresent() && state.block.isPresent()) {
       state.current.get().lines.get(state.block.get()).add(line.text());
+      return 0;
     }
     return 0;
   }
@@ -248,7 +280,8 @@ public class HelpManualParser {
       }
     });
     return new HelpParsedFeature(
-        draft.groupNumber, draft.groupTitle, draft.featureNumber, draft.featureTitle, draft.page, blocks);
+        draft.groupNumber, draft.groupTitle, draft.featureNumber, draft.featureTitle, draft.page, blocks,
+        draft.route);
   }
 
   private List<Line> toLines(List<HelpExtractedPage> pages) {

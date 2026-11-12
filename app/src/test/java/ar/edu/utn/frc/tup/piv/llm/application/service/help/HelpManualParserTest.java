@@ -342,4 +342,91 @@ class HelpManualParserTest {
     assertThat(features).extracting(HelpParsedFeature::featureNumber).containsExactly("12.1");
     assertThat(features.get(0).blocks().get(HelpBlockType.UBICACION)).contains("13. Cursos");
   }
+
+  @Test
+  void rutaDePantallaSeAsociaALaFuncionalidadAbierta() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: /admin/resumen
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: El «Resumen» es la pantalla de inicio.
+        """)));
+
+    assertThat(features).hasSize(1);
+    assertThat(features.get(0).route()).isEqualTo("/admin/resumen");
+  }
+
+  @Test
+  void rutaDePantallaAceptaMayusculasYEspacios() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        RUTA:   /admin/alerts
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """)));
+
+    assertThat(features).hasSize(1);
+    assertThat(features.get(0).route()).isEqualTo("/admin/alerts");
+  }
+
+  @Test
+  void funcionSinRutaQuedaConRutaNula() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """)));
+
+    assertThat(features).hasSize(1);
+    assertThat(features.get(0).route()).isNull();
+  }
+
+  @Test
+  void rutaInvalidaEsRechazada() {
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: http://example.com/evil
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+  }
+
+  @Test
+  void rutaConEsquemaHostOParentSegmentEsRechazada() {
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: //host/path
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: javascript:alert(1)
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: /a/../b
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+  }
+
+  @Test
+  void rutaVocalizadaEsRechazada() {
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta:
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+  }
 }
