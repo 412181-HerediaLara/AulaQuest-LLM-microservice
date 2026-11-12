@@ -67,6 +67,13 @@ management:
         enabled: true
       show-details: never
 llm:
+  # BYOK del asistente: el alumno usa su propia API key en la práctica si el curso lo habilita.
+  # Solo se admiten openai y gemini (Anthropic queda fuera aunque se configure); el consentimiento
+  # vigente se versiona y la key que falla por cuota espera el enfriamiento antes de reintentarse.
+  student-keys:
+    admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai,gemini}
+    consent-version: ${LLM_STUDENT_KEYS_CONSENT_VERSION:byok-v1}
+    quota-cooldown: ${LLM_STUDENT_KEYS_QUOTA_COOLDOWN:PT1H}
   # Presupuesto de IA de la plataforma para lo que arma el admin (apagado por defecto).
   platform-ai:
     enabled: ${LLM_PLATFORM_AI_ENABLED:false}
