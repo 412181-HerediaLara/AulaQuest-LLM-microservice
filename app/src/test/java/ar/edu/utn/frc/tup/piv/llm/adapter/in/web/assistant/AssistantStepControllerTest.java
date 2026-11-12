@@ -190,7 +190,7 @@ class AssistantStepControllerTest {
     assertThat(stream)
         .contains("event:step").contains("event:text_delta").contains("event:tool_call")
         .contains("event:usage").contains("event:end")
-        .contains("\"finish_reason\":\"tool_calls\"").contains("\"guard_action\":\"TRIMMED\"").contains("\"allowed\":true")
+        .contains("\"finish_reason\":\"tool_calls\"").contains("\"guard_action\":\"TRIMMED\"").contains("\"intent_label\":\"asks_how_to\"").contains("\"allowed\":true")
         .contains("\"prompt_tokens\":812").contains("\"latency_ms\":4210")
         .contains("\"provider\":\"anthropic\"").contains("\"model\":\"claude\"");
     assertThat(stream.indexOf("event:text_delta")).isLessThan(stream.indexOf("event:tool_call"));
