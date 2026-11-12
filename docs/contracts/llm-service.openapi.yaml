@@ -2565,7 +2565,7 @@ paths:
       operationId: getCourseStudentKeyPolicy
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: The policy, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The policy, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
     put:
       summary: Replace the student-key policy of a course
       description: |
@@ -2576,13 +2576,13 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicyInput'}}}}
-      responses: {'200': {description: The stored policy, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The stored policy, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}, '422': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: Remove the policy; the course goes back to the system key only
       operationId: deleteCourseStudentKeyPolicy
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'204': {description: Policy removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'204': {description: Policy removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/student-keys:
     get:
       summary: 'Which students of a course already stored a key (never the key): CONFIGURED, FAILING or MISSING'
@@ -2590,7 +2590,7 @@ paths:
       operationId: getCourseStudentKeys
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: student_ids, in: query, required: false, schema: {type: string}}]
-      responses: {'200': {description: Status of each student, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyReport'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: Status of each student, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyReport'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}, '422': {$ref: '#/components/responses/Problem'}}
   /assistant/student-key-mode:
     get:
       summary: Student-key practice mode of a course (practical-challenge-service only)
@@ -2598,7 +2598,7 @@ paths:
       operationId: getAssistantStudentKeyMode
       security: [{gatewayService: []}]
       parameters: [{name: course_id, in: query, required: true, schema: {type: string, format: uuid}}]
-      responses: {'200': {description: The mode, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyMode'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The mode, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyMode'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /attempts/{attemptId}/evaluation:
     get:
       summary: Nota explicada del intento, para su alumno (US #4423)
