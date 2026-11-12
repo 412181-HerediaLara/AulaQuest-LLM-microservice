@@ -747,8 +747,10 @@ class CreditMarketChannelIT {
     assertThat(linked.pool()).isEqualTo(provisioned.pool());
     assertThat(linked.packagesAvailable()).isEqualTo(2);
     assertThat(teacher.provision(intent, OFFER, PACKAGE, 2).pool()).isEqualTo(provisioned.pool());
-    assertThatThrownBy(() -> teacher.provision(context(), OFFER, PACKAGE, 9)).isInstanceOf(IllegalStateException.class);
-    assertThatThrownBy(() -> teacher.provision(context(), OFFER, PACKAGE * 2, 2)).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> teacher.provision(context(), OFFER, PACKAGE, 9))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException.class);
+    assertThatThrownBy(() -> teacher.provision(context(), OFFER, PACKAGE * 2, 2))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException.class);
     assertThat(count("credit_market_caps")).isEqualTo(1);
     // A pool never exceeds the course's own capacity (1 USD = 20 packages of 5000 credits).
     assertThatThrownBy(() -> teacher.provision(context(), "5678", PACKAGE, 1000)).isInstanceOf(IllegalStateException.class);
