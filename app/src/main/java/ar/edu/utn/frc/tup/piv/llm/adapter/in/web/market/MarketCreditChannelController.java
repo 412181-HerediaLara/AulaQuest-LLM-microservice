@@ -193,13 +193,6 @@ public class MarketCreditChannelController {
   public record ClosureBody(@JsonProperty("contract_version") String version, @JsonProperty(COHORT) UUID cohort,
       @JsonProperty("hold_id") String hold, String reason) { }
 
-  /** @param version emitted contract version
-   * @param order Mercado order reference
-   * @param reservation financial reservation
-   * @param state terminal disposition
-   * @param at durable decision time
-   * @param proof immutable disposition identity
-   * @param hold verified Accounting hold */
   public record FinalityResponse(@JsonProperty("contract_version") String version, @JsonProperty(ORDER_PATH) UUID order,
       @JsonProperty("reservation_id") UUID reservation, String state, @JsonProperty("closed_at") Instant at,
       @JsonProperty("proof_id") UUID proof, @JsonProperty("hold_id") String hold) { }

@@ -48,7 +48,7 @@ public final class CreditLedgerJournal {
     jdbc.queryForObject("select set_config('llm.credit_writer','LEDGER_V1',true)", String.class);
   }
 
-  /** Rechecks the existing FIXED hold under the caller's cohort lock before authorizing a new attempt.
+  /** Checks FIXED collateral under the cohort lock.
    * @param course locked cohort
    * @param operation canonical operation
    * @param amount amount held for the operation */

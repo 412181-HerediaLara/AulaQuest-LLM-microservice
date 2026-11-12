@@ -43,6 +43,8 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
       end domain""";
   /** Own database. */
   private final JdbcTemplate jdbc;
+  /** SQL projection kind column. */
+  private static final String KIND = "kind";
   /** Consistent snapshot across projections. */
   private final TransactionTemplate reads;
 
@@ -145,7 +147,7 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
         order by kind,acquisition,backing,restricted_at
         """, (rs, row) -> {
           var since = rs.getTimestamp("restricted_at");
-          return new SourceBalance(rs.getString("kind"), rs.getString("acquisition"), rs.getString("backing"),
+          return new SourceBalance(rs.getString(KIND), rs.getString("acquisition"), rs.getString("backing"),
               rs.getString("restriction_reason"), since == null ? null : since.toInstant(), credits(rs.getBigDecimal("assigned")),
               credits(rs.getBigDecimal("consumed")), credits(rs.getBigDecimal("reserved")), credits(rs.getBigDecimal("usable")),
               credits(rs.getBigDecimal("frozen")));
@@ -163,7 +165,7 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
         group by o.id,d.kind order by o.order_reference limit 100
         """, (rs, row) -> {
           BigDecimal amount = rs.getBigDecimal("amount_usd");
-          String disposition = rs.getString("kind");
+          String disposition = rs.getString(KIND);
           boolean eligible = disposition == null && CreditMarketDispositions.withdrawable(jdbc, scope.courseCohortId(),
               rs.getObject("id", UUID.class)).stream().map(CreditMarketDispositions.Fragment::amount)
               .reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(amount) == 0;
@@ -176,7 +178,7 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
   public List<Source> sources(Scope scope) {
     return snapshot(scope, () -> jdbc.query("select s.*,p.funding_usd from llm.credit_funding_sources s"
         + " join llm.credit_source_positions p on p.source_id=s.id where s.course_cohort_id=? order by s.fifo_sequence",
-        (rs, row) -> new Source(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getObject("responsible_user_id", UUID.class),
+        (rs, row) -> new Source(rs.getObject("id", UUID.class), rs.getString(KIND), rs.getObject("responsible_user_id", UUID.class),
             credits(rs.getBigDecimal("requested_usd")), credits(rs.getBigDecimal("funding_usd")), rs.getString("approval"),
             rs.getString("backing"), rs.getString("restriction_reason"), rs.getLong("version")), scope.courseCohortId()));
   }
@@ -200,7 +202,7 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
         + " where s.course_cohort_id=? and s.backing_policy_id=p.id)) order by p.id", (rs, row) -> {
           UUID id = rs.getObject("id", UUID.class);
           UUID subject = rs.getObject("subject_id", UUID.class);
-          String kind = rs.getString("kind");
+          String kind = rs.getString(KIND);
           BigDecimal limit = rs.getBigDecimal("limit_usd");
           BigDecimal used = policies.used(id, kind, subject);
           return new Policy(id, kind, subject, credits(limit), credits(used), credits(limit.subtract(used).max(BigDecimal.ZERO)),

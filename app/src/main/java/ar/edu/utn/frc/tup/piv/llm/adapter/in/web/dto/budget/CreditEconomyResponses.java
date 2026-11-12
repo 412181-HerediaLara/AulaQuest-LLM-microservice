@@ -48,14 +48,6 @@ public final class CreditEconomyResponses {
    * @param distributable usable uncommitted course capacity */
   public record Commitments(String assigned, String market, String frozen, String distributable) { }
 
-  /** Student obligations, remaining rights and safe discretionary reduction.
-   * @param identity authorized beneficiary and cohort
-   * @param balance canonical and usable balances
-   * @param acquired acquired allocation and rights
-   * @param restrictions public restrictions
-   * @param reduction materializable reduction limits
-   * @param breakdown amounts by source and acquisition categories
-   * @param purchases commercial rights belonging to the student */
   public record Student(@JsonUnwrapped StudentIdentity identity, Balance balance, Acquired acquired,
       Restrictions restrictions, Reduction reduction, List<SourceBalance> breakdown, List<Purchase> purchases) {
     /** @param value consistent application snapshot
@@ -67,16 +59,6 @@ public final class CreditEconomyResponses {
     }
   }
 
-  /** @param funding source category
-   * @param acquisition free or purchased rights
-   * @param backing backing state
-   * @param reason public reason
-   * @param restrictedAt recorded restriction time
-   * @param assigned original assignment
-   * @param consumed rights spent
-   * @param reserved outstanding reservations
-   * @param usable spendable rights
-   * @param frozen restricted rights outside reservations */
   public record SourceBalance(String funding, String acquisition, String backing, String reason,
       @JsonProperty("restricted_at") Instant restrictedAt, String assigned, String consumed, String reserved,
       String usable, @JsonProperty("frozen_unreserved") String frozen) {

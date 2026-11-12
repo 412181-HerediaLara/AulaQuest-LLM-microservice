@@ -118,8 +118,7 @@ public class MarketCreditChannelService {
     return find(caller, cohort, MarketChannelCommands.reference(order));
   }
 
-  /** Closes an order with verified payment. The legacy client omits cohort in its closure request.
-   * @param caller verified technical caller
+  /** @param caller verified technical caller
    * @param cohort optional asserted cohort
    * @param reference stable Mercado order
    * @param hold Accounting hold

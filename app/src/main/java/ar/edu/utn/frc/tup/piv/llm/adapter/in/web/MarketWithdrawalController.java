@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Institutional withdrawal of delivered rights, with money handled separately by Mercado. */
+/** Institutional withdrawal of delivered rights. */
 @RestController
 @ConditionalOnProperty(name = {"llm.credits.market.enabled", "llm.credits.market.finality-enabled"}, havingValue = "true")
 @RequestMapping("/api/llm/v2/credits/courses/{course}/market/orders")

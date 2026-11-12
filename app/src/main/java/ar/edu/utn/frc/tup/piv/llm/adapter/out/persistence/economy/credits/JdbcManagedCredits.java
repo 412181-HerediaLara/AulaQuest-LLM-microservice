@@ -41,7 +41,7 @@ public final class JdbcManagedCredits implements ManagedCreditPort {
           int updated = jdbc.update("update llm.credit_economy_cohorts set mode='MANAGED', transition_reference=?,version=version+1"
               + " where course_cohort_id=? and organization_id=? and mode='TRACKING' and checkpoint_reference=?",
               context.checkpoint().evidenceReference(), course, scope.organizationId(), activation.checkpoint());
-          if (updated != 1) {
+          if (updated == 0) {
             throw new IllegalStateException("Tracking checkpoint does not match");
           }
           var ledger = new CreditLedgerJournal(jdbc);

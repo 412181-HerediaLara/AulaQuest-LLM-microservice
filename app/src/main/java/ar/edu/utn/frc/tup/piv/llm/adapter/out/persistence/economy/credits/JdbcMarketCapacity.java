@@ -29,6 +29,18 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
   private static final String VERSION = "version";
   /** Atomic authorization of a direct sale pool. */
   private static final String PROVISION = "market.cap.provision";
+  /** Direct purchase terms and states. */
+  private static final String DIRECT_PURCHASE = "DIRECT_PURCHASE";
+  /** State of a historically delivered order. */
+  private static final String DELIVERED = "DELIVERED";
+  /** Durable held reservation state. */
+  private static final String RESERVED = "RESERVED";
+  /** Durable ambiguous state. */
+  private static final String RECONCILIATION_REQUIRED = "RECONCILIATION_REQUIRED";
+  /** Bound package column and journal key. */
+  private static final String PACKAGE_CREDITS = "package_credits";
+  /** Reservation posting dimension. */
+  private static final String RESERVATION = "RESERVATION";
   /** Durable state column. */
   private static final String STATE = "state";
   /** Accounting dimension or reference. */
@@ -76,7 +88,7 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
   @Override
   public UUID provisionCap(Cap cap, long packageCredits) {
     CreditPresentationPolicy.usdForWholeCredits(Long.toString(packageCredits));
-    if (cap.expectedVersion() != 0 || !"DIRECT_PURCHASE".equals(cap.acquisition())) {
+    if (cap.expectedVersion() != 0 || !DIRECT_PURCHASE.equals(cap.acquisition())) {
       throw new IllegalArgumentException("Initial direct purchase commitment required");
     }
     return configureCap(cap, packageCredits);
@@ -91,42 +103,12 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
         "acquisition", cap.acquisition(), "amount", cap.amountUsd().toPlainString(),
         VERSION, Long.toString(cap.expectedVersion())));
     if (packageCredits != null) {
-      terms.put("package_credits", packageCredits.toString());
+      terms.put(PACKAGE_CREDITS, packageCredits.toString());
     }
     UUID command = journal.execute(cap.context(), packageCredits == null ? "market.cap.set" : PROVISION, terms, id -> {
           UUID course = cap.context().checkpoint().scope().courseCohortId();
           lock(cap.context().checkpoint().scope().organizationId(), course);
-          var current = jdbc.query("select id,version,kind,state,package_credits from llm.credit_market_caps"
-              + " where organization_id=? and course_cohort_id=? and offer_reference=?",
-              (rs, row) -> new CapState(rs.getObject("id", UUID.class), rs.getLong(VERSION), rs.getString("kind"), rs.getString(STATE),
-                  rs.getObject("package_credits", Long.class)),
-              cap.context().checkpoint().scope().organizationId(), course, cap.offerReference());
-          String kind = AUCTION.equals(cap.acquisition()) ? AUCTION : "DIRECT";
-          if (current.isEmpty()) {
-            if (cap.expectedVersion() != 0) {
-              throw new IllegalStateException("Cap version conflict");
-            }
-            result[0] = UUID.randomUUID();
-            jdbc.update("insert into llm.credit_market_caps(id,course_cohort_id,organization_id,authorized_by,offer_reference,kind,state)"
-                + " values (?,?,?,?,?,?,'OPEN')", result[0], course, cap.context().checkpoint().scope().organizationId(),
-                cap.context().actor(), cap.offerReference(), kind);
-          } else {
-            var previous = current.getFirst();
-            if (packageCredits != null) {
-              result[0] = resumeLegacyProvision(cap, packageCredits, previous);
-              return;
-            }
-            if (previous.version() != cap.expectedVersion() || !kind.equals(previous.kind()) || !"OPEN".equals(previous.state())) {
-              throw new IllegalStateException("Cap version conflict");
-            }
-            result[0] = previous.id();
-            jdbc.update("update llm.credit_market_caps set version=version+1 where id=?", previous.id());
-          }
-          changeCap(cap, id, result[0]);
-          if (packageCredits != null) {
-            jdbc.update("update llm.credit_market_caps set package_credits=?,version=version+1 where id=?",
-                packageCredits, result[0]);
-          }
+          result[0] = configureLocked(cap, packageCredits, course, id);
         });
     if (result[0] != null) {
       return result[0];
@@ -135,6 +117,49 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
         + " and offer_reference=? and exists(select 1 from llm.credit_commands where id=?)", UUID.class,
         cap.context().checkpoint().scope().organizationId(), cap.context().checkpoint().scope().courseCohortId(),
         cap.offerReference(), command);
+  }
+
+  private UUID configureLocked(Cap cap, Long packageCredits, UUID course, UUID command) {
+    var current = jdbc.query("select id,version,kind,state,package_credits from llm.credit_market_caps"
+        + " where organization_id=? and course_cohort_id=? and offer_reference=?",
+        (rs, row) -> new CapState(rs.getObject("id", UUID.class), rs.getLong(VERSION), rs.getString("kind"), rs.getString(STATE),
+            rs.getObject(PACKAGE_CREDITS, Long.class)),
+        cap.context().checkpoint().scope().organizationId(), course, cap.offerReference());
+    String kind = AUCTION.equals(cap.acquisition()) ? AUCTION : "DIRECT";
+    UUID pool;
+    if (current.isEmpty()) {
+      pool = createCap(cap, course, kind);
+    } else {
+      var previous = current.getFirst();
+      if (packageCredits != null) {
+        return resumeLegacyProvision(cap, packageCredits, previous);
+      }
+      if (previous.version() != cap.expectedVersion() || !kind.equals(previous.kind()) || !"OPEN".equals(previous.state())) {
+        throw new IllegalStateException("Cap version conflict");
+      }
+      pool = previous.id();
+      jdbc.update("update llm.credit_market_caps set version=version+1 where id=?", pool);
+    }
+    changeCap(cap, command, pool);
+    if (packageCredits != null) {
+      bind(pool, packageCredits);
+    }
+    return pool;
+  }
+
+  private UUID createCap(Cap cap, UUID course, String kind) {
+    if (cap.expectedVersion() != 0) {
+      throw new IllegalStateException("Cap version conflict");
+    }
+    UUID pool = UUID.randomUUID();
+    jdbc.update("insert into llm.credit_market_caps(id,course_cohort_id,organization_id,authorized_by,offer_reference,kind,state)"
+        + " values (?,?,?,?,?,?,'OPEN')", pool, course, cap.context().checkpoint().scope().organizationId(),
+        cap.context().actor(), cap.offerReference(), kind);
+    return pool;
+  }
+
+  private void bind(UUID pool, long packageCredits) {
+    jdbc.update("update llm.credit_market_caps set package_credits=?,version=version+1 where id=?", packageCredits, pool);
   }
 
   private UUID resumeLegacyProvision(Cap cap, long packageCredits, CapState previous) {
@@ -156,7 +181,7 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
       if (!"OPEN".equals(previous.state()) || previous.version() != 1) {
         throw new IllegalStateException("Legacy pool requires reconciliation");
       }
-      jdbc.update("update llm.credit_market_caps set package_credits=?,version=version+1 where id=?", packageCredits, previous.id());
+      bind(previous.id(), packageCredits);
     }
     return previous.id();
   }
@@ -186,7 +211,7 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
   @Override
   public UUID bindPackage(PackageBinding binding) {
     return journal.execute(binding.context(), "market.cap.package", Map.of("cap", binding.cap().toString(),
-        "offer", binding.offerReference(), "package_credits", Long.toString(binding.packageCredits()),
+        "offer", binding.offerReference(), PACKAGE_CREDITS, Long.toString(binding.packageCredits()),
         VERSION, Long.toString(binding.expectedVersion())), command -> {
           var scope = binding.context().checkpoint().scope();
           lock(scope.organizationId(), scope.courseCohortId());
@@ -197,8 +222,8 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
             throw new MarketChannelException(Code.CAPACITY_POOL_NOT_FOUND);
           }
           var previous = rows.getFirst();
-          if (previous.get("package_credits") != null) {
-            if (((Number) previous.get("package_credits")).longValue() != binding.packageCredits()) {
+          if (previous.get(PACKAGE_CREDITS) != null) {
+            if (((Number) previous.get(PACKAGE_CREDITS)).longValue() != binding.packageCredits()) {
               throw new IdempotencyConflictException("Package definition cannot change", null);
             }
           } else {
@@ -218,11 +243,11 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
       var lots = capLots(order.cap(), true);
       boolean enough = positions.available(lots).compareTo(order.amountUsd()) >= 0 && availableAward(order);
       jdbc.update("update llm.credit_market_orders set state=?,version=version+1 where id=?",
-          enough ? "RESERVED" : "REJECTED", id);
+          enough ? RESERVED : "REJECTED", id);
       if (enough) {
         var recording = recording(order);
         for (var fragment : CreditLotAllocator.reserve(lots, order.amountUsd())) {
-          recording.post(fragment.lotId(), "RESERVATION", fragment.amountUsd(), MARKET_ORDER, id, null);
+          recording.post(fragment.lotId(), RESERVATION, fragment.amountUsd(), MARKET_ORDER, id, null);
         }
       }
     });
@@ -243,7 +268,7 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
       UUID allocation = UUID.randomUUID();
       var acquisitions = new CreditAllocationJournal(jdbc);
       for (var fragment : held) {
-        recording.post(fragment.lotId(), "RESERVATION", fragment.amountUsd().negate(), MARKET_ORDER, id, null);
+        recording.post(fragment.lotId(), RESERVATION, fragment.amountUsd().negate(), MARKET_ORDER, id, null);
         recording.post(fragment.lotId(), ALLOCATION, fragment.amountUsd().negate(), MARKET_ORDER, id, null);
         UUID lot = UUID.randomUUID();
         jdbc.update("insert into llm.credit_lots(id,course_cohort_id,source_id,parent_id,student_id,order_id,acquisition,fifo_at)"
@@ -270,7 +295,7 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
     return act(order, "CANCEL", id -> {
       var recording = recording(order);
       for (var fragment : held(id)) {
-        recording.post(fragment.lotId(), "RESERVATION", fragment.amountUsd().negate(), MARKET_ORDER, id, null);
+        recording.post(fragment.lotId(), RESERVATION, fragment.amountUsd().negate(), MARKET_ORDER, id, null);
       }
       jdbc.update("update llm.credit_market_orders set state='CANCELLED',version=version+1 where id=?", id);
     });
@@ -283,12 +308,12 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
 
   @Override
   public Disposition closeUndelivered(Order order, String cause) {
-    if (!"DIRECT_PURCHASE".equals(order.acquisition())) {
+    if (!DIRECT_PURCHASE.equals(order.acquisition())) {
       throw new MarketChannelException(Code.ORDER_STATE_CONFLICT);
     }
     String hold = MarketEvidence.declaredHold(order.evidence()).orElseThrow(() -> new MarketChannelException(Code.INVALID_REQUEST));
     if (disposition(order).isEmpty()) {
-      if ("DELIVERED".equals(inspect(order).state())) {
+      if (DELIVERED.equals(inspect(order).state())) {
         throw new MarketChannelException(Code.ORDER_ALREADY_DELIVERED);
       }
       evidence().requireEvidence(order, "CLOSE_UNDELIVERED");
@@ -302,19 +327,19 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
     lockOrder(order);
     lock(order.scope().organizationId(), order.scope().courseCohortId());
     var snapshot = inspect(order);
-    if ("DELIVERED".equals(snapshot.state())) {
+    if (DELIVERED.equals(snapshot.state())) {
       throw new MarketChannelException(Code.ORDER_ALREADY_DELIVERED);
     }
     boolean replay = commands.register(order, action, snapshot.order(), cause);
     if (replay) {
       return disposition(order).orElseThrow();
     }
-    if (!"RESERVED".equals(snapshot.state()) && !"RECONCILIATION_REQUIRED".equals(snapshot.state())) {
+    if (!RESERVED.equals(snapshot.state()) && !RECONCILIATION_REQUIRED.equals(snapshot.state())) {
       throw new MarketChannelException(Code.ORDER_STATE_CONFLICT);
     }
     var recording = recording(order);
     for (var fragment : held(snapshot.order())) {
-      recording.post(fragment.lotId(), "RESERVATION", fragment.amountUsd().negate(), MARKET_ORDER, snapshot.order(), null);
+      recording.post(fragment.lotId(), RESERVATION, fragment.amountUsd().negate(), MARKET_ORDER, snapshot.order(), null);
     }
     jdbc.update("update llm.credit_market_orders set state='CLOSED_UNDELIVERED',version=version+1 where id=?", snapshot.order());
     return dispositions.insert(order.scope(), snapshot.order(), commandId(), "CLOSED_UNDELIVERED", hold, cause);
@@ -343,7 +368,7 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
     if (disposition(order).isPresent()) {
       throw new MarketChannelException(Code.ORDER_CLOSED);
     }
-    if (!"DELIVERED".equals(snapshot.state()) || !"DIRECT_PURCHASE".equals(order.acquisition())) {
+    if (!DELIVERED.equals(snapshot.state()) || !DIRECT_PURCHASE.equals(order.acquisition())) {
       throw new MarketChannelException(Code.ORDER_NOT_WITHDRAWABLE);
     }
     if (!commands.deliveredWith(order, snapshot.order())) {
@@ -422,12 +447,12 @@ public final class JdbcMarketCapacity implements MarketCapacityPort {
       requireTerms(order, row);
       String state = (String) row.get(STATE);
       boolean replay = commands.register(order, action, id);
-      if (replay || "RESERVE".equals(action) || "DELIVER".equals(action) && "DELIVERED".equals(state)
+      if (replay || "RESERVE".equals(action) || "DELIVER".equals(action) && DELIVERED.equals(state)
           || "CANCEL".equals(action) && "CANCELLED".equals(state)
-          || "UNCERTAIN".equals(action) && "RECONCILIATION_REQUIRED".equals(state)) {
+          || "UNCERTAIN".equals(action) && RECONCILIATION_REQUIRED.equals(state)) {
         return id;
       }
-      if (!"RESERVED".equals(state) && !"RECONCILIATION_REQUIRED".equals(state)) {
+      if (!RESERVED.equals(state) && !RECONCILIATION_REQUIRED.equals(state)) {
         throw new IllegalStateException("Terminal financial order cannot be resurrected");
       }
       operation.accept(id);

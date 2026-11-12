@@ -41,7 +41,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketCredi
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketPoolProvisioningService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CourseBudgetRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CredentialRevision;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicAccount;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
+import java.time.Duration;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import java.math.BigDecimal;
@@ -107,7 +114,7 @@ class CreditMarketChannelIT {
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
-    // V225 (asistente por niveles) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), que no tocan el Mercado de Créditos.
+    // V225 (asistente por niveles), V234 (retenciones EXPOSED), V235 (CODE_AGENT) y V236 (disposiciones de Mercado).
     assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(17);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
@@ -131,7 +138,7 @@ class CreditMarketChannelIT {
         + " values (?,?,0.10,'PROFESSOR_ASSIGNMENT',?,?)", course, student, UUID.randomUUID(), actor);
     jdbc.queryForObject("select llm.credit_import_cohort(?,?,?,'checkpoint-test',?)", Object.class, course, organization,
         "approved-test-cut", TRACE);
-    // Approved-transition fixture only: no production activation command exists.
+    // Seed an already activated cohort for tests of order commands.
     jdbc.update("update llm.credit_economy_cohorts set mode='MANAGED',transition_reference='approved-test-frontend'"
         + " where course_cohort_id=?", course);
   }
@@ -873,6 +880,28 @@ class CreditMarketChannelIT {
   }
 
   @Test
+  void twoInstitutionalWithdrawalDecisionsHaveOneWinner() throws Exception {
+    UUID source = teacherSource();
+    UUID pool = provision("0.05");
+    String order = UUID.randomUUID().toString();
+    String hold = UUID.randomUUID().toString();
+    var market = service(jdbc, accounting);
+    var principal = new Caller("market-service", organization, "b8-request", TRACE);
+    market.reserve(principal, reservation(order, pool, student, PACKAGE));
+    accounting.commit(hold, order, student);
+    market.credit(principal, settlement(order, hold));
+    backing().change(new FundingBackingPort.Change(context(), source, "FROZEN", null, 2, 2));
+    var first = context();
+    var second = context();
+    var outcomes = race(() -> market.withdraw(first, order, hold, "first approval").kind(),
+        () -> service(database(), accounting).withdraw(second, order, hold, "other approval").kind());
+    assertThat(outcomes).containsExactlyInAnyOrder("WITHDRAWN_AFTER_DELIVERY", "ORDER_CLOSED");
+    assertThat(jdbc.queryForObject("select count(*) from llm.credit_market_order_dispositions where course_cohort_id=?",
+        Integer.class, course)).isEqualTo(1);
+    reconciles();
+  }
+
+  @Test
   void deliveredPurchaseThatCoveredHistoricalDebtCannotBeWithdrawn() {
     UUID source = teacherSource();
     new JdbcEconomicLedgerAdapter(jdbc, manager(jdbc)).open(new EconomicLedgerPort.AccountOpening(
@@ -891,6 +920,52 @@ class CreditMarketChannelIT {
     expect(Code.ORDER_NOT_FOUND, () -> market.disposition(principal, course, order));
     reconciles();
   }
+
+  @Test
+  void mixedBackingMustBeEntirelyFrozenBeforeWithdrawal() {
+    UUID source = teacherSource("0.10", "0.8750");
+    UUID pool = provision("0.05");
+    var purchase = deliveredPurchase(pool);
+    backing().change(new FundingBackingPort.Change(context(), source, "FROZEN", null, 2, 2));
+    expect(Code.ORDER_NOT_WITHDRAWABLE, () -> purchase.market().withdraw(context(), purchase.order(), purchase.hold(), "mixed backing"));
+    reconciles();
+  }
+
+  @Test
+  void withdrawalRejectsAReservedAndThenPartiallyConsumedPurchase() {
+    UUID source = teacherSource();
+    var purchase = deliveredPurchase(provision("0.05"));
+    var ledger = new JdbcEconomicLedgerAdapter(jdbc, manager(jdbc));
+    var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
+    ledger.open(new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "withdrawal-fixture"));
+    var command = new LogicalOperation(new LogicalOperation.Key("test-service", "tutor", UUID.randomUUID(), "a".repeat(64)),
+        account, new LogicalOperation.Terms(ModelFunction.TUTOR, "test-fixed", new BigDecimal("0.12")),
+        new LogicalOperation.Trace("withdrawal-fixture", TRACE), new AiCallAttribution(AiCallDomain.TUTOR, course, student));
+    var reserved = ledger.reserve(command, Duration.ofMinutes(1));
+    var attempt = new EconomicLedgerPort.Attempt(UUID.randomUUID(), 1, new EconomicLedgerPort.Target("fake", "fake", null), null);
+    ledger.authorize(reserved.claim(), attempt);
+    backing().change(new FundingBackingPort.Change(context(), source, "FROZEN", null, 2, 2));
+    expect(Code.ORDER_NOT_WITHDRAWABLE, () -> purchase.market().withdraw(context(), purchase.order(), purchase.hold(), "reserved"));
+    ledger.record(attempt.id(), new PhysicalEvidence(PhysicalEvidence.Outcome.VALID, TokenUsage.unknown(), 10));
+    ledger.confirm(reserved.claim(), attempt.id());
+    expect(Code.ORDER_NOT_WITHDRAWABLE, () -> purchase.market().withdraw(context(), purchase.order(), purchase.hold(), "partially spent"));
+    assertThat(purchase.market().order(new Caller("market-service", organization, "b8-request", TRACE), course, purchase.order())
+        .position().appliedUsd()).isEqualByComparingTo("0.02");
+    reconciles();
+  }
+
+  private DeliveredPurchase deliveredPurchase(UUID pool) {
+    String order = UUID.randomUUID().toString();
+    String hold = UUID.randomUUID().toString();
+    var market = service(jdbc, accounting);
+    var principal = new Caller("market-service", organization, "b8-request", TRACE);
+    market.reserve(principal, reservation(order, pool, student, PACKAGE));
+    accounting.commit(hold, order, student);
+    market.credit(principal, settlement(order, hold));
+    return new DeliveredPurchase(market, order, hold);
+  }
+
+  private record DeliveredPurchase(MarketCreditChannelService market, String order, String hold) { }
 
   @Test
   void accountingAdapterDeliversOnlyACommittedHoldOfTheSamePurchaseExactlyOnce() throws Exception {

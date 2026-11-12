@@ -81,7 +81,7 @@ final class CreditMarketDispositions {
         from (select * from llm.student_ai_allocation where course_cohort_id=? and student_id=?
           order by created_at desc,id desc limit 1) last where allocated_usd>=?
         """, allocation, total, financialOrder, course, order.student(), total);
-    if (written != 1) {
+    if (written == 0) {
       throw new IllegalStateException("Purchase withdrawal does not match the canonical allocation");
     }
     ledger.flush();
