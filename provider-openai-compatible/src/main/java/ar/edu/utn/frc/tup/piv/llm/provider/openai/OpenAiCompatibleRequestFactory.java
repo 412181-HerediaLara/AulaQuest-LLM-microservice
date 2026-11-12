@@ -110,6 +110,10 @@ final class OpenAiCompatibleRequestFactory {
       jsonSchema.set("schema", json.readTree(format.jsonSchema()));
       jsonSchema.put("strict", false);
     }
+    // Una key de alumno pide que OpenAI no guarde el intercambio.
+    if (invocation.forbidProviderStorage()) {
+      payload.put("store", false);
+    }
     if (stream) {
       payload.put("stream", true);
       payload.putObject("stream_options").put("include_usage", true);

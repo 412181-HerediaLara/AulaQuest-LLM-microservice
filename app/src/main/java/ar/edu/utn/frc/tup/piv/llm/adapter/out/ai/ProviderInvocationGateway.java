@@ -182,6 +182,7 @@ public class ProviderInvocationGateway {
     preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
+    var sent = storageRule(credential, invocation);
     try {
       measured(PREPARATION, credential, () -> {
         adapter.validate(material);
@@ -190,7 +191,7 @@ public class ProviderInvocationGateway {
       return available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
           () -> measured(PROVIDER_STAGE, credential, () -> format == null
-              ? adapter.invoke(material, invocation) : adapter.invoke(material, invocation, format))));
+              ? adapter.invoke(material, sent) : adapter.invoke(material, sent, format))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }
@@ -221,8 +222,8 @@ public class ProviderInvocationGateway {
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
           () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(
           material,
-          new ProviderInvocation(
-              invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
+          storageRule(credential, new ProviderInvocation(
+              invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout())),
           onDelta))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
@@ -241,6 +242,7 @@ public class ProviderInvocationGateway {
     preparing();
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
+    var sent = storageRule(credential, invocation);
     try {
       measured(PREPARATION, credential, () -> {
         adapter.validate(material);
@@ -249,7 +251,7 @@ public class ProviderInvocationGateway {
       ProviderReply reply = available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential,
           invocation.modelId(), invocation.prompt(),
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
-          () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(material, invocation, listener, control))));
+          () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(material, sent, listener, control))));
       if (deploymentObservations != null && deploymentId != null) {
         deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
       }
@@ -354,6 +356,12 @@ public class ProviderInvocationGateway {
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {
     return failure instanceof EconomicFailure
         ? failure : redacted(failure, material);
+  }
+
+  // La key de un alumno pide siempre que el proveedor no guarde el intercambio.
+  private static ProviderInvocation storageRule(ProviderCredentialPort.Credential credential,
+      ProviderInvocation invocation) {
+    return "STUDENT".equals(credential.scopeName()) ? invocation.withoutProviderStorage() : invocation;
   }
 
   private static void preparing() {

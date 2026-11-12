@@ -15,11 +15,13 @@ import java.util.function.Supplier;
 // session id of the conversation it belongs to (or null for none); and a stable
 // key that groups calls sharing a prompt prefix, for providers that route
 // their prompt cache by it (or null; a provider that has no such field
-// ignores it).
+// ignores it); and whether the provider must not store the exchange (the key
+// belongs to a student, so the request asks for no storage).
 public record ProviderInvocation(
     String modelId, String prompt, InferenceSettings settings, Duration timeout,
     Supplier<Duration> remainingTime, boolean providerRetriesAllowed, DecisionRequest decision,
-    List<ChatMessage> messages, List<ToolDefinition> tools, String sessionId, String promptCacheKey) {
+    List<ChatMessage> messages, List<ToolDefinition> tools, String sessionId, String promptCacheKey,
+    boolean forbidProviderStorage) {
 
   /** Separator between system messages. */
   private static final String SEPARATOR = "\n\n";
@@ -30,13 +32,23 @@ public record ProviderInvocation(
     messages = Optional.ofNullable(messages).map(List::copyOf).orElse(null);
   }
 
+  /** Construye la invocación con la conversación y sin la marca de no guardar.
+   * La marca solo la pone {@link #withoutProviderStorage()}. */
+  public ProviderInvocation(String modelIdParam, String promptParam, InferenceSettings settingsParam,
+      Duration timeoutParam, Supplier<Duration> remainingTimeParam, boolean providerRetriesAllowedParam,
+      DecisionRequest decisionParam, List<ChatMessage> messagesParam, List<ToolDefinition> toolsParam,
+      String sessionIdParam, String promptCacheKeyParam) {
+    this(modelIdParam, promptParam, settingsParam, timeoutParam, remainingTimeParam, providerRetriesAllowedParam,
+        decisionParam, messagesParam, toolsParam, sessionIdParam, promptCacheKeyParam, false);
+  }
+
   /** Construye una invocación de un solo prompt, con todos los parámetros
    * anteriores y sin conversación. */
   public ProviderInvocation(String modelIdParam, String promptParam, InferenceSettings settingsParam,
       Duration timeoutParam, Supplier<Duration> remainingTimeParam, boolean providerRetriesAllowedParam,
       DecisionRequest decisionParam) {
     this(modelIdParam, promptParam, settingsParam, timeoutParam, remainingTimeParam, providerRetriesAllowedParam,
-        decisionParam, null, List.of(), null, null);
+        decisionParam, null, List.of(), null, null, false);
   }
 
   /** Construye una invocación sin plazo agregado.
@@ -73,7 +85,7 @@ public record ProviderInvocation(
    * @return nuevo {@code ProviderInvocation} con {@code decision = decisionParam} */
   public ProviderInvocation withDecision(DecisionRequest decisionParam) {
     return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
-        providerRetriesAllowed, decisionParam, messages, tools, sessionId, promptCacheKey);
+        providerRetriesAllowed, decisionParam, messages, tools, sessionId, promptCacheKey, forbidProviderStorage);
   }
 
   /** Crea una copia con la conversación por roles y las tools indicadas.
@@ -82,14 +94,14 @@ public record ProviderInvocation(
    * @return nuevo {@code ProviderInvocation} que se envía por roles nativos */
   public ProviderInvocation withConversation(List<ChatMessage> conversation, List<ToolDefinition> toolList) {
     return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
-        providerRetriesAllowed, decision, conversation, toolList, sessionId, promptCacheKey);
+        providerRetriesAllowed, decision, conversation, toolList, sessionId, promptCacheKey, forbidProviderStorage);
   }
 
   /** @param key key of the calls sharing this prompt prefix, or {@code null}
    * @return the same call carrying that prompt cache key */
   public ProviderInvocation withPromptCacheKey(String key) {
     return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
-        providerRetriesAllowed, decision, messages, tools, sessionId, key);
+        providerRetriesAllowed, decision, messages, tools, sessionId, key, forbidProviderStorage);
   }
 
   /** Crea una copia con el id de sesión indicado.
@@ -97,7 +109,13 @@ public record ProviderInvocation(
    * @return nuevo {@code ProviderInvocation} con ese id de sesión */
   public ProviderInvocation withSessionId(String sessionIdParam) {
     return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
-        providerRetriesAllowed, decision, messages, tools, sessionIdParam, promptCacheKey);
+        providerRetriesAllowed, decision, messages, tools, sessionIdParam, promptCacheKey, forbidProviderStorage);
+  }
+
+  /** @return the same call asking the provider not to store the exchange */
+  public ProviderInvocation withoutProviderStorage() {
+    return new ProviderInvocation(modelId, prompt, settings, timeout, remainingTime,
+        providerRetriesAllowed, decision, messages, tools, sessionId, promptCacheKey, true);
   }
 
   /** @return the system instructions of the conversation, joined; empty when there

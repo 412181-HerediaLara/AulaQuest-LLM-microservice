@@ -71,6 +71,10 @@ public final class CredentialEconomicAvailability {
    * @param call frontera física, no descubrimiento de modelos
    * @return respuesta sin reintentos ni reapertura automática */
   public <T> T execute(Credential credential, Supplier<T> call) {
+    // La key de un alumno no se suspende: su estado lo lleva la key del alumno.
+    if ("STUDENT".equals(credential.scopeName())) {
+      return call.get();
+    }
     boolean personal = personal(credential);
     if (!enabled && !personal) {
       return call.get();

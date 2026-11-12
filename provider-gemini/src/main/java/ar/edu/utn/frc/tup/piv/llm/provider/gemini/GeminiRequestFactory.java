@@ -65,6 +65,10 @@ final class GeminiRequestFactory {
       generation.put("responseMimeType", "application/json");
       generation.set("responseJsonSchema", withoutSchemaKeyword(json.readTree(format.jsonSchema())));
     }
+    // Una key de alumno pide que Google no guarde el intercambio.
+    if (invocation.forbidProviderStorage()) {
+      payload.put("store", false);
+    }
     return payload;
   }
 
