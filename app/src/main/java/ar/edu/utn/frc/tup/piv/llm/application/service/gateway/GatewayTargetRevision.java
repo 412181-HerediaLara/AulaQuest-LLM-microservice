@@ -1,7 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyNotAllowedException;
 import java.util.Locale;
 import java.util.Optional;
@@ -14,10 +19,16 @@ import org.springframework.stereotype.Component;
  * pasa por acá antes de salir al proveedor (decisión del 2026-10-21). */
 @Component
 public final class GatewayTargetRevision {
+  /** Alcance de la key de un alumno. */
+  private static final String STUDENT = "STUDENT";
   /** Catálogo público; null únicamente en constructores históricos. */
   private final ProviderCredentialPort credentials;
   /** Activaciones de la key personal; sin ellas no sale ninguna. */
   private final PersonalKeyRouting personalKeys;
+  /** Keys de los alumnos; sin ellas no sale ninguna. */
+  private StudentAssistantKeyPort studentKeys;
+  /** Organización de la llamada, para la key del alumno. */
+  private OrganizationScopeContext organizations;
 
   /** @param credentialsParam catálogo, sin acceso a secretos */
   public GatewayTargetRevision(ProviderCredentialPort credentialsParam) {
@@ -31,6 +42,27 @@ public final class GatewayTargetRevision {
       Optional<PersonalKeyRouting> personalKeysParam) {
     credentials = credentialsParam;
     personalKeys = personalKeysParam.orElse(null);
+  }
+
+  /** @param studentKeysParam keys de los alumnos
+   * @param organizationsParam organización de la llamada */
+  @Autowired(required = false)
+  void setStudentKeys(StudentAssistantKeyPort studentKeysParam, OrganizationScopeContext organizationsParam) {
+    this.studentKeys = studentKeysParam;
+    this.organizations = organizationsParam;
+  }
+
+  /** @param credentialId key de una llamada
+   * @return alcance que se informa al cliente ({@code SYSTEM}, {@code COURSE} o {@code STUDENT}), o
+   *     {@code null} si no se conoce */
+  public String scopeLabel(java.util.UUID credentialId) {
+    if (credentials == null || credentialId == null) {
+      return null;
+    }
+    return credentials.get(credentialId).map(value -> switch (value.scopeName()) {
+      case "GLOBAL" -> "SYSTEM";
+      default -> value.scopeName();
+    }).orElse(null);
   }
 
   /** Sin el control de key personal: solo para leer el estado de su breaker.
@@ -72,7 +104,11 @@ public final class GatewayTargetRevision {
     var credential = credentials.get(spec.credentialId());
     var owner = credential.map(ProviderCredentialPort.Credential::ownerUserId).orElse(null);
     boolean personal = owner != null;
-    if (personal && (personalKeys == null
+    boolean student = credential.map(value -> STUDENT.equals(value.scopeName())).orElse(false);
+    if (student && !admitsStudentKey(spec, owner)) {
+      throw new PersonalKeyNotAllowedException(spec.function());
+    }
+    if (personal && !student && (personalKeys == null
         || !personalKeys.admits(spec.attribution(), spec.function(), spec.credentialId(), owner))) {
       throw new PersonalKeyNotAllowedException(spec.function());
     }
@@ -84,6 +120,20 @@ public final class GatewayTargetRevision {
         spec.credentialId(), revision);
     return new Prepared<>(new GatewayExecutor.Spec<>(target, spec.execution(), spec.failure(),
         spec.attribution()), personal);
+  }
+
+  // La key de un alumno solo sale en el asistente, para ese alumno, con el tutor
+  // o el agente de código y mientras siga siendo su key en esta organización.
+  private <T> boolean admitsStudentKey(GatewayExecutor.Spec<T> spec, java.util.UUID owner) {
+    AiCallAttribution attribution = spec.attribution();
+    boolean allowed = attribution != null && attribution.domain() == AiCallDomain.ASSISTANT
+        && owner.equals(attribution.userId())
+        && (spec.function() == ModelFunction.TUTOR || spec.function() == ModelFunction.CODE_AGENT);
+    if (!allowed || studentKeys == null || organizations == null) {
+      return false;
+    }
+    return organizations.organizationId()
+        .map(organization -> studentKeys.ownsCredential(organization, owner, spec.credentialId())).orElse(false);
   }
 
   /** Una función con breaker propio suma su nombre a la clave.

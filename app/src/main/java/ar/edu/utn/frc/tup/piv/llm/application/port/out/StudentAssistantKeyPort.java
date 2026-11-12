@@ -53,6 +53,18 @@ public interface StudentAssistantKeyPort {
   Optional<UsableKey> findUsable(UUID organizationId, UUID studentId, Collection<String> providers,
       Instant quotaRetryBefore);
 
+  /** @param organizationId organización del contexto de la llamada
+   * @param studentId alumno dueño que se espera
+   * @param credentialId credencial con alcance STUDENT
+   * @return si esa credencial es la key de ese alumno en esa organización */
+  boolean ownsCredential(UUID organizationId, UUID studentId, UUID credentialId);
+
+  /** Anota la falla de una key sin cortarla: sigue activa y se vuelve a usar.
+   * @param credentialId credencial de la key
+   * @param reason razón estable ({@code STUDENT_KEY_*})
+   * @param at momento de la falla */
+  void recordFailure(UUID credentialId, String reason, Instant at);
+
   /** Marca una key como fallida con su razón.
    * @param credentialId credencial de la key
    * @param reason razón estable ({@code STUDENT_KEY_*})

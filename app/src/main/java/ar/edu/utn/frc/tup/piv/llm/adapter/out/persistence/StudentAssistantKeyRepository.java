@@ -130,6 +130,21 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
 
   /** {@inheritDoc} */
   @Override
+  public boolean ownsCredential(UUID organizationId, UUID studentId, UUID credentialId) {
+    Integer found = jdbc.queryForObject("select count(*) from llm.student_assistant_key where organization_id=?"
+        + " and student_id=? and credential_id=?", Integer.class, organizationId, studentId, credentialId);
+    return found != null && found > 0;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void recordFailure(UUID credentialId, String reason, Instant at) {
+    jdbc.update("update llm.student_assistant_key set last_failure_reason=?,last_failure_at=?"
+        + " where credential_id=?", reason, Timestamp.from(at), credentialId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public void markFailing(UUID credentialId, String reason, Instant at) {
     jdbc.update("update llm.student_assistant_key set status='FAILING',last_failure_reason=?,last_failure_at=?"
         + " where credential_id=?", reason, Timestamp.from(at), credentialId);
