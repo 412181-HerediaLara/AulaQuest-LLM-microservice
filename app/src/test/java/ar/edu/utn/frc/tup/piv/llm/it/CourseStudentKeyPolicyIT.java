@@ -191,8 +191,8 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aReadOnlyProfessorReadsButDoesNotChangeThePolicy() throws Exception {
-    call(professor("PROFESSOR_READ_ONLY", course, get(policyUri())), 200);
+  void aReadOnlyProfessorNeitherReadsNorChangesThePolicy() throws Exception {
+    call(professor("PROFESSOR_READ_ONLY", course, get(policyUri())), 403);
     call(professor("PROFESSOR_READ_ONLY", course, put(policyUri()).content(pin("SYSTEM_ONLY"))), 403);
     call(professor("PROFESSOR_READ_ONLY", course, delete(policyUri())), 403);
     call(GatewayHeaders.humanAs(professor, "STUDENT").apply(get(policyUri()))

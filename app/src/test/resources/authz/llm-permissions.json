@@ -198,10 +198,6 @@
       "scope": "organization"
     },
     {
-      "code": "llm.student-key-policy.read",
-      "scope": "organization"
-    },
-    {
       "code": "llm.student-key-policy.manage",
       "scope": "organization"
     },

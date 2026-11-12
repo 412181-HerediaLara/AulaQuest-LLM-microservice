@@ -3,7 +3,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
-import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_READ_ONLY_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 
@@ -40,9 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
 public class CourseStudentKeyPolicyController {
-  /** Permiso de las rutas que leen. */
-  private static final String READ = "llm.student-key-policy.read";
-  /** Permiso de las rutas que cambian la política. */
+  /** Permiso de todas las rutas del docente: ver y cambiar la política. */
   private static final String MANAGE = "llm.student-key-policy.manage";
 
   /** Casos de uso de la política. */
@@ -64,8 +61,8 @@ public class CourseStudentKeyPolicyController {
 
   /** @param courseId curso
    * @return la política y los modelos que el curso puede fijar */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = MANAGE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/student-key-policy")
   public PolicyResponse get(@PathVariable UUID courseId) {
     GatewayUserSupport.requireHumanAccount();
@@ -102,8 +99,8 @@ public class CourseStudentKeyPolicyController {
   /** @param courseId curso
    * @param studentIds alumnos separados por coma, hasta 500
    * @return quiénes ya cargaron su key y quiénes no, sin mostrar ninguna key */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = READ,
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = MANAGE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/student-keys")
   public KeyReportResponse studentKeys(@PathVariable UUID courseId,
       @RequestParam(name = "student_ids", defaultValue = "") String studentIds) {
