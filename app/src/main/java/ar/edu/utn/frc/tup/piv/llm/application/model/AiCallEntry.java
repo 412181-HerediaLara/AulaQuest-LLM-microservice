@@ -27,7 +27,12 @@ public record AiCallEntry(
    * @param credentialId key usada (HU 10113, tarea 10139), o {@code null}
    * @param organizationId organizacion del contexto, o {@code null} */
   public record Call(ModelFunction function, String provider, String model, java.util.UUID credentialId,
-      java.util.UUID organizationId) {
+      java.util.UUID organizationId, String credentialScope) {
+    /** Compatible constructor without a scope snapshot. */
+    public Call(ModelFunction function, String provider, String model, java.util.UUID credentialId,
+        java.util.UUID organizationId) {
+      this(function, provider, model, credentialId, organizationId, null);
+    }
     /** Sin organizacion en el contexto.
      * @param functionParam funcion de IA invocada
      * @param providerParam proveedor usado

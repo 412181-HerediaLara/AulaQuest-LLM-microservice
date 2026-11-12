@@ -8,7 +8,12 @@ import java.util.UUID;
  * @param courseCohortId curso-cohorte, o {@code null} si no hay curso
  * @param userId usuario que origino la llamada, o {@code null} */
 public record AiCallAttribution(
-    AiCallDomain domain, UUID courseCohortId, UUID userId) {
+    AiCallDomain domain, UUID courseCohortId, UUID userId, String routingReason) {
+
+  /** Compatible constructor without a routing reason. */
+  public AiCallAttribution(AiCallDomain domain, UUID courseCohortId, UUID userId) {
+    this(domain, courseCohortId, userId, null);
+  }
 
   /** Llamada sin atribucion. */
   public static final AiCallAttribution NONE =

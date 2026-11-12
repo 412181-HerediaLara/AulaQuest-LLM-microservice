@@ -323,7 +323,12 @@ public class GatewayUsageLog {
    * @param provider proveedor usado
    * @param model modelo usado
    * @param credentialId key usada, o {@code null} si no se conoce */
-  public record CallIdentity(ModelFunction function, String provider, String model, UUID credentialId) {
+  public record CallIdentity(ModelFunction function, String provider, String model, UUID credentialId,
+      String credentialScope) {
+    /** Compatible constructor without a scope snapshot. */
+    public CallIdentity(ModelFunction function, String provider, String model, UUID credentialId) {
+      this(function, provider, model, credentialId, null);
+    }
     /** Sin key conocida.
      * @param functionParam función invocada
      * @param providerParam proveedor usado
@@ -458,7 +463,8 @@ public class GatewayUsageLog {
                   call.identity().function(), providerOrUnknown(call), modelOrUnknown(call),
                   call.identity().credentialId(),
                   // Se captura acá: el contexto no cruza al hilo del escritor.
-                  organizations == null ? null : organizations.organizationId().orElse(null)),
+                  organizations == null ? null : organizations.organizationId().orElse(null),
+                  call.identity().credentialScope()),
               attribution,
               courseAiEnabled(attribution.courseCohortId()),
               new AiCallEntry.Measure(
