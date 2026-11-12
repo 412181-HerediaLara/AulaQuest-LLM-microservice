@@ -1334,9 +1334,12 @@ class CreditProvenanceIT {
   }
 
   private UUID approvedTeacher(String amount, UUID owner) {
-    var key = new ProviderCredentialRepository(jdbc, new ObjectMapper()).create(new ProviderCredentialPort.StoredCredential(
-        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "fake", "owned-financing"), null, Map.of(),
-        new VaultSecret("test/only/not-accessed", 1), "test-mask", owner), owner);
+    ProviderCredentialPort.Credential key;
+    try (var ignored = ownerScope()) {
+      key = new ProviderCredentialRepository(jdbc, new ObjectMapper()).create(new ProviderCredentialPort.StoredCredential(
+          new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "fake", "owned-financing"), null, Map.of(),
+          new VaultSecret("test/only/not-accessed", 1), "test-mask", owner), owner);
+    }
     var requestContext = new FundingRequestPort.Context(context().checkpoint(), owner, UUID.randomUUID());
     UUID source = funding().request(request(key, amount, requestContext));
     long version = jdbc.queryForObject("select version from llm.credit_economy_cohorts where course_cohort_id=?", Long.class, course);
@@ -2209,9 +2212,11 @@ class CreditProvenanceIT {
   }
 
   private ProviderCredentialPort.Credential credential() {
-    return new ProviderCredentialRepository(jdbc, new ObjectMapper()).create(new ProviderCredentialPort.StoredCredential(
-        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "fake", "test-personal"), null, Map.of(),
-        new VaultSecret("test/only/not-accessed", 1), "test-mask", actor), actor);
+    try (var ignored = ownerScope()) {
+      return new ProviderCredentialRepository(jdbc, new ObjectMapper()).create(new ProviderCredentialPort.StoredCredential(
+          new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "fake", "test-personal"), null, Map.of(),
+          new VaultSecret("test/only/not-accessed", 1), "test-mask", actor), actor);
+    }
   }
 
   private FundingRequestPort.Context context() {

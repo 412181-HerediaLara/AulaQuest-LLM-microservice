@@ -51,7 +51,8 @@ class RagRetrievalServiceTest {
 
   @Test
   void dispatchesToTheVectorStoreWhenTheQueryCarriesAVector() {
-    when(vectorStore.searchTopK(any(), anyList(), any(), anyInt())).thenReturn(List.of());
+    when(vectorStore.searchTopK(any(), anyList(), any(), anyInt()))
+        .thenReturn(List.of(DocumentChunk.nuevo(cohort, documentId, "doc.pdf", 1, 0, "texto")));
 
     MaterialRetrievalPort.RetrievalResult result =
         service(false).retrieve(cohort, docs, new RetrievalQuery("pregunta", new float[4], 5));
@@ -59,6 +60,31 @@ class RagRetrievalServiceTest {
     assertThat(result.modality()).isEqualTo(RagModality.CON_IA);
     verify(vectorStore).searchTopK(eq(cohort), eq(docs), any(), eq(5));
     verify(lexicalSearch, never()).searchTopK(any(), anyList(), anyString(), anyInt());
+  }
+
+  @Test
+  void aVectorSearchWithNothingComparableAnswersLexicallyWhileTheIndexIsRebuilt() {
+    DocumentChunk hit = DocumentChunk.nuevo(cohort, documentId, "doc.pdf", 1, 0, "texto");
+    when(vectorStore.searchTopK(any(), anyList(), any(), anyInt())).thenReturn(List.of());
+    when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt())).thenReturn(List.of(hit));
+
+    MaterialRetrievalPort.RetrievalResult result =
+        service(false).retrieve(cohort, docs, new RetrievalQuery("pregunta", new float[4], 5));
+
+    assertThat(result.modality()).isEqualTo(RagModality.SIN_IA);
+    assertThat(result.chunks()).containsExactly(hit);
+  }
+
+  @Test
+  void anEmptyVectorSearchStaysDenseWhenTheLexicalOneFindsNothingEither() {
+    when(vectorStore.searchTopK(any(), anyList(), any(), anyInt())).thenReturn(List.of());
+    when(lexicalSearch.searchTopK(any(), anyList(), anyString(), anyInt())).thenReturn(List.of());
+
+    MaterialRetrievalPort.RetrievalResult result =
+        service(false).retrieve(cohort, docs, new RetrievalQuery("pregunta", new float[4], 5));
+
+    assertThat(result.modality()).isEqualTo(RagModality.CON_IA);
+    assertThat(result.chunks()).isEmpty();
   }
 
   @Test

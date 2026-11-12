@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
@@ -192,7 +193,8 @@ public class AssignedModerationClassifiers {
   private List<ModelCandidate> assignedCandidates() {
     try {
       var chain = chains.loadRuntime(ModelFunction.SOCIAL_MODERATION);
-      return chain.enabled() ? chain.candidates() : List.of();
+      return FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.chainQuery(
+          ModelFunction.SOCIAL_MODERATION, null, () -> chain)).unavailable() ? List.of() : chain.candidates();
     } catch (FunctionModelNotAssignedException | IllegalStateException
         | OrganizationScopeUnavailableException unassigned) {
       return List.of();

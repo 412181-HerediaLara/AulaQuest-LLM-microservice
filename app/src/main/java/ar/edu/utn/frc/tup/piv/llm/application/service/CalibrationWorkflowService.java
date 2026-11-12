@@ -15,6 +15,8 @@ public class CalibrationWorkflowService {
   private final CalibrationWorkflowStore store;
   /** Activa el evaluador del curso con su calibración; falta en tests. */
   private final CourseEvaluatorCalibrationService courseEvaluators;
+  /** Calibración pagada por el docente (fase 4c), o {@code null}. */
+  private ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibration teacherKeys;
 
   /** @param storeParam persistencia del estado de corridas y cola */
   public CalibrationWorkflowService(CalibrationWorkflowStore storeParam) {
@@ -28,6 +30,12 @@ public class CalibrationWorkflowService {
       CalibrationWorkflowStore storeParam, CourseEvaluatorCalibrationService courseEvaluatorsParam) {
     this.store = storeParam;
     this.courseEvaluators = courseEvaluatorsParam;
+  }
+
+  /** @param teacherKeysParam calibración pagada por la key del docente */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setTeacherKeys(ar.edu.utn.frc.tup.piv.llm.application.calibration.TeacherKeyCalibration teacherKeysParam) {
+    this.teacherKeys = teacherKeysParam;
   }
 
   /** Transiciona una corrida de QUEUED a RUNNING.
@@ -68,6 +76,11 @@ public class CalibrationWorkflowService {
           "CALIBRATION_RUN_NOT_PASSED", "Only a passed calibration can be activated");
     }
     store.activate(courseId, runId, actor);
+    // Pagada por el docente: su modelo no tiene calibración base de la
+    // plataforma; queda como evaluador del curso y su key se activa acá mismo.
+    if (teacherKeys != null && teacherKeys.promoteIfTeacherFunded(courseId, runId)) {
+      return;
+    }
     if (courseEvaluators != null) {
       courseEvaluators.activateCourseEvaluator(courseId, runId);
     }

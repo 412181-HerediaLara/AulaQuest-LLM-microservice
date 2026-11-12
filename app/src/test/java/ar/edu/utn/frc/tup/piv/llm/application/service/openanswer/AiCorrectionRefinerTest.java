@@ -162,6 +162,20 @@ class AiCorrectionRefinerTest {
     assertThat(refiner.refine(question(false), PARTIAL).outcome()).isEqualTo(AiOutcome.UNAVAILABLE);
   }
 
+  // El corte de la política llega con su motivo hasta el resultado; una falla del proveedor, sin motivo.
+  @Test
+  void aPolicyCutKeepsItsReasonAndAProviderFailureHasNone() {
+    when(judge.evaluate(any(), any(), anyList(), any(), any()))
+        .thenThrow(new AiCorrectionUnavailableException("cortada", new IllegalStateException(), "STUDENT_CAP"));
+    var cut = refiner.refine(question(false), PARTIAL);
+    assertThat(cut.outcome()).isEqualTo(AiOutcome.UNAVAILABLE);
+    assertThat(cut.unavailableReason()).isEqualTo("STUDENT_CAP");
+
+    org.mockito.Mockito.doThrow(new AiCorrectionUnavailableException("caído", new IllegalStateException()))
+        .when(judge).evaluate(any(), any(), anyList(), any(), any());
+    assertThat(refiner.refine(question(false), PARTIAL).unavailableReason()).isNull();
+  }
+
   // Una falla que el adaptador no envolvió tampoco llega como 500.
   @Test
   void anUnexpectedFailureIsAlsoUnavailable() {

@@ -19,6 +19,7 @@ AdminGoldenSetController.get	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,
 AdminGoldenSetController.list	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 AdminGoldenSetController.publish	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 AdminGoldenSetController.updateCase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+AdminPersonalKeyController.deactivate	llm.catalog.write	ADMIN
 AdminRubricAssistController.requestPreflight	llm.rubric-template.write	ADMIN
 AdminRubricAssistController.preflight	llm.rubric-template.write	ADMIN
 AdminRubricAssistController.requestProposal	llm.rubric-template.write	ADMIN
@@ -89,6 +90,7 @@ ConversationController.messages	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 CourseAgentController.availability	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 CourseAgentController.get	llm.course-agent.read	DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseAgentController.put	llm.course-agent.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseAiFunctionsController.list	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseAiSetupController.apply	llm.provider-credential.write	DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseBudgetController.assign	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseBudgetController.assignBulk	llm.budget.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -185,6 +187,12 @@ EvaluatorSkillsController.listFavorites	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROF
 EvaluatorSkillsController.listTags	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.removeFavorite	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.updateCourseSkills	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+FunctionPolicyController.cancelPending	llm.catalog.write	ADMIN
+FunctionPolicyController.change	llm.catalog.write	ADMIN
+FunctionPolicyController.history	llm.catalog.read	ADMIN
+FunctionPolicyController.impact	llm.catalog.read	ADMIN
+FunctionPolicyController.list	llm.catalog.read	ADMIN
+FallbackUsageController.usage	llm.catalog.read	ADMIN
 GatewayUsageController.policies	llm.consumption.read	ADMIN
 GatewayUsageController.updatePolicy	llm.consumption.write	ADMIN
 GenerationDraftController.approve	llm.generation.write	ADMIN,PROFESSOR
@@ -267,6 +275,9 @@ PersonalKeyController.activate	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,P
 PersonalKeyController.deactivate	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 PersonalKeyController.list	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 PersonalKeyController.probe	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+PersonalKeyController.reindexEstimate	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+PersonalKeyController.updateStudentCap	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+PersonalKeyTermsController.terms	llm.personal-key.read	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ProviderCredentialAdminController.registerModel	llm.provider.write	ADMIN
 ProviderCredentialAdminController.removeModel	llm.provider.write	ADMIN
 ProviderCredentialAdminController.replaceRequestLimit	llm.provider.write	ADMIN

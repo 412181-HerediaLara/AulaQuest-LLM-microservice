@@ -22,6 +22,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorOperation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.DecisionQuestion;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -78,10 +80,12 @@ public class ModelInvocationService {
   private final CourseKeyRouting keys;
   /** Prueba aparte de un candidato TUTOR que vuelve después de fallar. */
   private final TutorPrimaryProbe primaryProbe;
-  /** Key personal que un docente activó para el tutor del curso. */
-  private PersonalTutorAttempt personalTutor = PersonalTutorAttempt.NONE;
+  /** Qué key personal y modelo de la organización rigen cada función. */
+  private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.none();
   /** Key personal que un docente activó para otras funciones del curso. */
   private PersonalKeyAttempt personalFunction = PersonalKeyAttempt.NONE;
+  /** Qué hace cada llamada con la política: cortar, respaldar, reservar. */
+  private PolicyRouting policyRouting = PolicyRouting.NONE;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
@@ -127,8 +131,9 @@ public class ModelInvocationService {
   /** @param personalKeysParam activaciones de la key personal por curso */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
-    this.personalTutor = new PersonalTutorAttempt(personalKeysParam);
+    this.availability = new FunctionAvailabilityResolver(personalKeysParam);
     this.personalFunction = new PersonalKeyAttempt(personalKeysParam);
+    this.policyRouting = new PolicyRouting(availability);
   }
 
   /** @param revisionsParam revisiones de key, para leer el breaker real del principal */
@@ -142,11 +147,7 @@ public class ModelInvocationService {
    * @return si esa etapa saldría primero con una key personal; no sustituye
    *     la revalidación del despacho */
   boolean hasPersonalKey(ModelFunction function) {
-    return switch (function) {
-      case TUTOR -> personalTutor.available();
-      case MODERATOR -> personalFunction.available(PersonalKeyUse.MODERATOR);
-      default -> false;
-    };
+    return availability.hasPersonal(function);
   }
 
   /** @param function función de IA
@@ -226,14 +227,22 @@ public class ModelInvocationService {
   }
 
   private FunctionModelConfiguration requireEnabledConfig(ModelFunction function) {
-    var config = configurationFor(function).orElseThrow(
-        () -> configurationFailure(
-            function, FUNCTION_LABEL_PREFIX + name(function) + " no tiene modelo asignado"));
-    if (!config.enabled()) {
-      throw configurationFailure(function,
-          FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada");
-    }
-    return config;
+    String label = FUNCTION_LABEL_PREFIX + name(function);
+    return availability.organization(
+        FunctionAvailabilityResolver.query(function, null, () -> configurationFor(function)))
+        .configOrThrow(label + " no tiene modelo asignado", label + " está deshabilitada",
+            message -> configurationFailure(function, message));
+  }
+
+  // Solo la key personal: no consulta la configuración de la organización.
+  private static FunctionAvailabilityResolver.Query personalQuery(ModelFunction function, PersonalKeyUse use) {
+    return FunctionAvailabilityResolver.query(function, use, Optional::empty);
+  }
+
+  // Key personal elegida por el resolver; si falla, sigue el sistema.
+  private <T> Optional<T> attemptPersonal(ModelFunction function, PersonalKeyAttempt.Call<T> call) {
+    return personalUse(function).flatMap(use -> availability.personal(personalQuery(function, use))
+        .flatMap(candidate -> personalFunction.attempt(candidate, use, call)));
   }
 
   // ADR-027: la configuración del curso; si no la personalizó, la global.
@@ -424,17 +433,51 @@ public class ModelInvocationService {
       Duration timeout,
       InvocationExtras extras,
       CallerIdentity actor) {
+    var decision = extras.systemKeyOnly() ? null : policyDecision(function);
     var personal = extras.systemKeyOnly() ? Optional.<ModelInvocationResult>empty()
-        : personalUse(function).flatMap(use -> personalFunction.attempt(use,
-            candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout,
-                extras)));
+        : personal(decision, function, candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt,
+            timeout, extras));
     if (personal.isPresent()) {
       return personal.get();
     }
-    if (function.tutorProfile() && tutorRouting.isPresent()) {
+    if (decision != null) {
+      policyRouting.requireFallback(decision);
+    }
+    if (usesTutorChain(function)) {
       return invokeTutor(new TutorRequest(function, systemPrompt, userPrompt, timeout, extras.expectedScoreKeys(),
           extras.outputCapOverride(), extras.conversation()), extras.systemKeyOnly(), actor);
     }
+    if (decision == null) {
+      return invokeOrganization(function, systemPrompt, userPrompt, timeout, extras);
+    }
+    return policyRouting.organization(decision,
+        () -> invokeOrganization(function, systemPrompt, userPrompt, timeout, extras), policyRouting::costOf);
+  }
+
+  // Sin política, la key del docente como siempre; con ella, la elegida.
+  private Optional<ModelInvocationResult> personal(FunctionAvailabilityResolver.Decision decision,
+      ModelFunction function, PersonalKeyAttempt.Call<ModelInvocationResult> call) {
+    if (decision == null) {
+      return attemptPersonal(function, call);
+    }
+    return personalUse(function).flatMap(use -> policyRouting.personal(decision, use, personalFunction, call));
+  }
+
+  private boolean usesTutorChain(ModelFunction function) {
+    return function.tutorProfile() && tutorRouting.isPresent();
+  }
+
+  // Con política activa se decide acá; el tutor con cadena decide en su camino.
+  private FunctionAvailabilityResolver.Decision policyDecision(ModelFunction function) {
+    if (!policyRouting.active() || usesTutorChain(function)) {
+      return null;
+    }
+    return policyRouting.decide(FunctionAvailabilityResolver.query(function, personalUse(function).orElse(null),
+        () -> configurationFor(function)));
+  }
+
+  private ModelInvocationResult invokeOrganization(ModelFunction function, String systemPrompt, String userPrompt,
+      Duration timeout, InvocationExtras extras) {
     TutorOperation operation = startOperation(function, timeout);
     var config = requireEnabledConfig(function);
 
@@ -514,9 +557,10 @@ public class ModelInvocationService {
    * @return la respuesta, o vacío si no hay key personal usable o falló */
   public Optional<ModelInvocationResult> invokeWithPersonalKeyOnly(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
-    return personalUse(function).flatMap(use -> personalFunction.attempt(use,
-        candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt, timeout,
-            InvocationExtras.NONE)));
+    // Una función apagada por la organización no sirve ni con key personal.
+    personalUse(function).ifPresent(use -> policyRouting.requireNotOff(personalQuery(function, use)));
+    return attemptPersonal(function, candidate -> invokePersonal(function, candidate, systemPrompt, userPrompt,
+        timeout, InvocationExtras.NONE));
   }
 
   // Llamadas que pasan por acá y admiten key personal: clasificador, generador
@@ -585,19 +629,31 @@ public class ModelInvocationService {
       var course = AiCallScope.current().courseCohortId();
       var courseChain = course == null ? null : routing.chains().loadRuntime(function, course);
       var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(function);
-      if (!chain.enabled()) {
-        throw configurationFailure(function, FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada");
-      }
       PersonalTutorAttempt.Call call = (candidate, observation) ->
           invokeTutorCandidate(candidate, request, operation, observation);
       // La key personal es solo del Tutor; el agente de código usa la del sistema.
-      if (systemKeyOnly || function != ModelFunction.TUTOR) {
+      if (function != ModelFunction.TUTOR) {
+        if (!chain.enabled()) {
+          throw configurationFailure(function, FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada");
+        }
+        return invokeTutorChain(function, chain, routing, operation, trail, call, timeout);
+      }
+      var query = FunctionAvailabilityResolver.tutorQuery(() -> chain);
+      // La cadena apagada corta antes que la key personal.
+      var decision = systemKeyOnly ? availability.organization(query) : availability.decide(query);
+      decision.requireServable().orThrow("La función tutor está deshabilitada",
+          message -> configurationFailure(ModelFunction.TUTOR, message));
+      if (systemKeyOnly) {
         return invokeTutorChain(function, chain, routing, operation, trail, call, timeout);
       }
       // La key personal no guarda reserva: si no responde a tiempo, el resultado
       // es incierto y no se pasa a la cadena del sistema (PersonalTutorAttempt).
-      return personalTutor.attempt(routing.eligibility(), operation, trail, call)
-          .orElseGet(() -> invokeTutorChain(function, chain, routing, operation, trail, call, timeout));
+      return PersonalTutorAttempt.attempt(decision.personalOrNull(), routing.eligibility(), operation, trail, call)
+          .orElseGet(() -> {
+            policyRouting.requireFallback(decision);
+            return policyRouting.organization(decision,
+                () -> invokeTutorChain(function, chain, routing, operation, trail, call, timeout), policyRouting::costOf);
+          });
     } finally {
       tutorRouting.orElseThrow().observability().record(trail, actor);
     }

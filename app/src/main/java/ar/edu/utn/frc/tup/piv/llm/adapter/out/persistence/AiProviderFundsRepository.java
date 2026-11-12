@@ -102,8 +102,8 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
   }
 
   /** Global and course keys of the request's organization plus the personal
-   * keys, which the caller still filters by owner. Without an organization only
-   * personal keys.
+   * keys of that organization (or still without one), which the caller still
+   * filters by owner. Without an organization only personal keys.
    * @return active keys, oldest first */
   @Override
   public List<FundedKey> keys() {
@@ -111,9 +111,10 @@ public class AiProviderFundsRepository implements AiProviderFundsPort {
         "select c.id, c.provider_key, c.display_name, c.scope, c.course_cohort_id, c.owner_user_id"
             + " from llm.provider_credentials c"
             + " where c.state = 'ACTIVE'"
-            + " and (c.scope = 'USER' or c.organization_id = ?::uuid)"
+            + " and (c.organization_id = ?::uuid or (c.scope = 'USER' and (c.organization_id is null or ?::uuid is null)))"
             + " order by c.created_at, c.id",
         (rs, row) -> fundedKey(rs),
+        organizations.optionalOrganizationFilter().orElse(null),
         organizations.optionalOrganizationFilter().orElse(null));
   }
 

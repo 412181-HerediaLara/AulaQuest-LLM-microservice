@@ -43,6 +43,7 @@ class AdminRouteOrganizationCoverageTest {
   private static final Map<String, String> ISOLATED = Map.ofEntries(
       entry("ProviderCredentialAdminController", "AdminProviderOrganizationIsolationIT"),
       entry("AiConsumptionController", "AdminProviderOrganizationIsolationIT"),
+      entry("AdminPersonalKeyController", "PersonalKeyActivationLifecycleIT"),
       entry("AdminCalibrationDraftController", "AdministrativeOrganizationIsolationIT"),
       entry("ModelAssignmentController", "ModelOrganizationIsolationIT"),
       entry("CourseModelAssignmentController#overrides", "ModelOrganizationIsolationIT"),

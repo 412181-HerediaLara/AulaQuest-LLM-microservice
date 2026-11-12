@@ -33,9 +33,12 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
    * y chocar revelaría que la otra ya lo tiene. Un curso ya pertenece a una sola. */
   private static final String SAME_ORGANIZATION = " and organization_id=?::uuid";
 
-  /** Una key por id solo se toca desde su organización; las personales no
-   * tienen y el servicio comprueba que sean de quien llama. */
-  private static final String OWN_KEY = " and (scope='USER' or organization_id=?)";
+  /** Una key por id solo se toca desde su organización, también las personales:
+   * una organización no ve ni usa las keys USER de otra. Una personal que
+   * todavía no tiene organización (la completa el backfill de V226) la puede
+   * tocar su dueño, y el servicio comprueba que sea de quien llama. */
+  private static final String OWN_KEY =
+      " and (organization_id=? or (scope='USER' and organization_id is null))";
 
   /** Funciones globales de la organización de la llamada. */
   private static final String OWN_FUNCTION = " and f.organization_id=?";
@@ -140,8 +143,9 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   @Override
   public List<UUID> ownedCredentialIds(UUID owner) {
     return jdbc.queryForList(
-        "select id from llm.provider_credentials where state='ACTIVE' and owner_user_id=? order by created_at",
-        UUID.class, owner);
+        "select id from llm.provider_credentials where state='ACTIVE' and owner_user_id=?"
+            + " and (organization_id=? or organization_id is null) order by created_at",
+        UUID.class, owner, organizations.organizationFilter());
   }
 
   /** @param course curso

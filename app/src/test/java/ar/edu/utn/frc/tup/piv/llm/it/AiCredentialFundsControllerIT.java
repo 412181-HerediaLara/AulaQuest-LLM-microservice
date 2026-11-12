@@ -61,6 +61,10 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
   }
 
   private UUID credential(String scope, UUID owner) {
+    return credential(scope, owner, TestOrganization.ID);
+  }
+
+  private UUID credential(String scope, UUID owner, UUID organization) {
     UUID id = UUID.randomUUID();
     jdbc.update(
         "insert into llm.provider_credentials (id, provider_key, display_name, public_configuration,"
@@ -69,7 +73,7 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
             + " values (?, 'fake', ?, '{}'::jsonb, 'No necesita clave',"
             + " ?, 'ACTIVE', ?::llm.provider_credential_scope, 'VAULT', ?, 1, ?, ?, ?)",
         id, "Fondos " + id, TEACHER, scope, "tpi/g03/llm-providers/it/" + id, owner,
-        "COURSE".equals(scope) ? COURSE : null, TestOrganization.ID);
+        "COURSE".equals(scope) ? COURSE : null, organization);
     return id;
   }
 
@@ -358,26 +362,35 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
   }
 
   @Test
-  @DisplayName("La key personal conserva su saldo, su corrección y su consumo al cambiar de organización")
-  void aPersonalKeyKeepsItsFundsWhenTheTeacherSwitchesOrganization() throws Exception {
+  @DisplayName("La key personal con organización solo se ve y se fondea desde ella, y conserva saldo, corrección y consumo;"
+      + " sin organización se ve desde cualquiera hasta que se asigne")
+  void aPersonalKeyIsSeenAndFundedOnlyFromItsOwnOrganization() throws Exception {
     UUID otherOrganization = UUID.randomUUID();
     String funds = "/api/llm/me/provider-credentials/" + mine + "/funds";
     callAt(mine, "7.00000000", Instant.now().minusSeconds(3600));
     mvc.perform(inOrganization(TestOrganization.ID, put(funds)).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
         .content(body("3"))).andExpect(status().isOk());
-    mvc.perform(inOrganization(otherOrganization, post(funds + "/top-ups"))
+    mvc.perform(inOrganization(TestOrganization.ID, post(funds + "/top-ups"))
         .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString()).content(body("2"))).andExpect(status().isCreated());
     call(mine, "0.50000000");
 
     var here = item(body(mvc.perform(inOrganization(TestOrganization.ID, get("/api/llm/me/provider-credentials")))
         .andExpect(status().isOk())), mine).get("funds");
-    var there = item(body(mvc.perform(inOrganization(otherOrganization, get("/api/llm/me/provider-credentials")))
-        .andExpect(status().isOk())), mine).get("funds");
-
     assertThat(here.get("funded_usd").asText()).isEqualTo("5.0000");
     assertThat(here.get("remaining_usd").asText()).isEqualTo("4.5000");
     assertThat(here.get("since").asText()).isNotBlank();
-    assertThat(there).isEqualTo(here);
+    // Desde otra organización la key no aparece y no se la puede fondear.
+    var there = body(mvc.perform(inOrganization(otherOrganization, get("/api/llm/me/provider-credentials")))
+        .andExpect(status().isOk()));
+    assertThat(item(there, mine)).isNull();
+    mvc.perform(inOrganization(otherOrganization, post(funds + "/top-ups"))
+        .header(IDEMPOTENCY_KEY, UUID.randomUUID().toString()).content(body("2"))).andExpect(status().isNotFound());
+    mvc.perform(inOrganization(otherOrganization, put(funds)).header(IDEMPOTENCY_KEY, UUID.randomUUID().toString())
+        .content(body("3"))).andExpect(status().isNotFound());
+    // El saldo no cambió por los intentos ajenos.
+    var after = item(body(mvc.perform(inOrganization(TestOrganization.ID, get("/api/llm/me/provider-credentials")))
+        .andExpect(status().isOk())), mine).get("funds");
+    assertThat(after).isEqualTo(here);
     // La key global sigue siendo solo de su organización.
     mvc.perform(declare(global, "10", "saldo de la organización")).andExpect(status().isOk());
     var foreign = body(mvc.perform(user(UUID.randomUUID(), "ADMIN", get(CREDENTIALS))

@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.http.OrganizationServiceToken;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.market.AccountingHoldVerifier;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.market.VerifiedMarketPurchaseEvidence;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.JdbcEconomicLedgerAdapter;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcFundingApprovals;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcFundingBacking;
@@ -104,8 +105,12 @@ class CreditMarketChannelIT {
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
-    // V225 (asistente por niveles) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), que no tocan el Mercado de Créditos.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(16);
+    // V225 (asistente por niveles), V234 (resolución de retenciones EXPOSED), V235 (función CODE_AGENT),
+    // V236 (organización de las keys personales), V237 (política de disponibilidad por función),
+    // V239 (baja lógica de las activaciones), V240 (retención de política de las inferencias de prácticos),
+    // V241 (financiamiento de la corrida de calibración) y V243 (retención de política de las evaluaciones diferidas),
+    // que no tocan el Mercado de Créditos.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(22);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
@@ -876,9 +881,14 @@ class CreditMarketChannelIT {
     var mapper = new ObjectMapper();
     var funding = new JdbcFundingRequests(jdbc, manager(jdbc), new ProviderCredentialRepository(jdbc, mapper), mapper);
     funding.configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course, BigDecimal.ONE, 0));
-    var credential = new ProviderCredentialRepository(jdbc, mapper).create(new ProviderCredentialPort.StoredCredential(
-        new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "fake", "test-personal"), null, Map.of(),
-        new VaultSecret("test/only/not-accessed", 1), "test-mask", actor), actor);
+    // Since V228 an active key needs an organization: the personal key is created in the course's one.
+    var scope = new OrganizationScopeContext();
+    ProviderCredentialPort.Credential credential;
+    try (var ignored = scope.bindOrganization(organization)) {
+      credential = new ProviderCredentialRepository(jdbc, mapper, scope).create(new ProviderCredentialPort.StoredCredential(
+          new ProviderCredentialPort.CredentialIdentity(UUID.randomUUID(), "fake", "test-personal"), null, Map.of(),
+          new VaultSecret("test/only/not-accessed", 1), "test-mask", actor), actor);
+    }
     UUID source = funding.request(new FundingRequestPort.Request(context(), credential.id(), CredentialRevision.of(credential),
         null, new BigDecimal("0.10")));
     new JdbcFundingApprovals(jdbc, manager(jdbc), new CourseBudgetRepository(jdbc), new ProviderCredentialRepository(jdbc, mapper),
