@@ -119,7 +119,7 @@ final class OpenAiCompatibleRequestFactory {
         .build();
   }
 
-  // Una key de alumno pide que OpenAI no guarde el intercambio; el stream pide el uso.
+  // Key de alumno: sin guardar. Stream: pide el uso.
   private static void addDelivery(ObjectNode payload, ProviderInvocation invocation, boolean stream) {
     if (invocation.forbidProviderStorage()) {
       payload.put("store", false);
