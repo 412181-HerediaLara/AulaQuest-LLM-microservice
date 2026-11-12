@@ -110,7 +110,17 @@ final class OpenAiCompatibleRequestFactory {
       jsonSchema.set("schema", json.readTree(format.jsonSchema()));
       jsonSchema.put("strict", false);
     }
-    // Una key de alumno pide que OpenAI no guarde el intercambio.
+    addDelivery(payload, invocation, stream);
+    return HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
+        .timeout(invocation.effectiveTimeout())
+        .header("Authorization", "Bearer " + apiKey)
+        .header("Content-Type", "application/json")
+        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload)))
+        .build();
+  }
+
+  // Una key de alumno pide que OpenAI no guarde el intercambio; el stream pide el uso.
+  private static void addDelivery(ObjectNode payload, ProviderInvocation invocation, boolean stream) {
     if (invocation.forbidProviderStorage()) {
       payload.put("store", false);
     }
@@ -118,12 +128,6 @@ final class OpenAiCompatibleRequestFactory {
       payload.put("stream", true);
       payload.putObject("stream_options").put("include_usage", true);
     }
-    return HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
-        .timeout(invocation.effectiveTimeout())
-        .header("Authorization", "Bearer " + apiKey)
-        .header("Content-Type", "application/json")
-        .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload)))
-        .build();
   }
 
   private static void addMessages(ObjectNode payload, ProviderInvocation invocation) {
