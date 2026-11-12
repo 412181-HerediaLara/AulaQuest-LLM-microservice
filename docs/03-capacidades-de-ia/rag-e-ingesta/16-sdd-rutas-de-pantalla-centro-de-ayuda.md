@@ -260,3 +260,15 @@ primero a `develop`, o que esta rama parta de él.
   se decidió resolverlo en el front y con la validación de portada.
 - **Pendiente:** las rutas huérfanas no se pueden borrar (el `DELETE` resuelve por número en el manual
   activo). Propuesta: `DELETE /help/routes/{audience}?feature_title=…`, que requiere aprobar el contrato.
+
+
+### Correcciones de revisión
+
+- Migración pendiente renumerada a V242; el CHECK rechaza segmentos `..`.
+- Los títulos normalizados deben ser únicos dentro del manual.
+- PUT y DELETE por número requieren `manual_version` en query; una versión anterior responde 409.
+  La lectura y escritura usan una instantánea transaccional REPEATABLE_READ.
+- DELETE `/help/routes/{audience}?title=...` permite eliminar rutas por título, incluidas huérfanas,
+  con el mismo permiso de escritura. No depende del manual activo.
+- Se mantiene la portada obligatoria y se explicita en OpenAPI: los consumidores deben adaptar
+  sus PDFs. La compatibilidad con PDFs anteriores sin portada no se presume.

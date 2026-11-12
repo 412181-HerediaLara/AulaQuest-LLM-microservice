@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
@@ -23,6 +24,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 /**
  * Gestión de la ruta de pantalla de cada guía. Los manuales son de
@@ -118,21 +120,27 @@ public class HelpFeatureRouteService {
    *
    * @param audience audiencia
    * @param entries filas a guardar
+   * @param version versión del manual que vio el cliente
    * @param userId quien cambia las rutas
    * @return listado resultante
    */
-  @Transactional
-  public Listing save(HelpAudience audience, List<Entry> entries, UUID userId) {
-    activeManual(audience);
+  @Transactional(isolation = Isolation.REPEATABLE_READ)
+  public Listing save(HelpAudience audience, List<Entry> entries, UUID userId, int version) {
+    requireVersion(audience, version);
     Map<String, HelpFeatureRef> byNumber = new LinkedHashMap<>();
-    chunks.listFeatures(audience, null, null).forEach(ref -> byNumber.put(ref.featureNumber(), ref));
+    Set<String> titles = new HashSet<>();
+    chunks.listFeatures(audience, null, null).forEach(ref -> {
+      if (!titles.add(HelpTitleKey.of(ref.featureTitle()))) {
+        throw new HelpInvalidRouteException("Título repetido en el manual: " + ref.featureTitle());
+      }
+      byNumber.put(ref.featureNumber(), ref);
+    });
     List<String> unknown = entries.stream().map(Entry::featureNumber)
         .filter(number -> !byNumber.containsKey(number)).distinct().toList();
     if (!unknown.isEmpty()) {
       throw new HelpInvalidRouteException("Guías inexistentes en el manual activo: " + String.join(", ", unknown));
     }
     Set<String> seenNumbers = new HashSet<>();
-    Map<String, String> titlesByKey = new LinkedHashMap<>();
     List<HelpFeatureRoutePort.Stored> upserts = new ArrayList<>();
     List<String> deletes = new ArrayList<>();
     for (Entry entry : entries) {
@@ -141,10 +149,6 @@ public class HelpFeatureRouteService {
       }
       HelpFeatureRef ref = byNumber.get(entry.featureNumber());
       String key = HelpTitleKey.of(ref.featureTitle());
-      String previous = titlesByKey.put(key, ref.featureTitle());
-      if (previous != null) {
-        throw new HelpInvalidRouteException("Título repetido en el manual: " + ref.featureTitle());
-      }
       if (entry.route() == null || entry.route().isBlank()) {
         deletes.add(key);
       } else {
@@ -159,15 +163,28 @@ public class HelpFeatureRouteService {
 
   /**
    * @param audience audiencia
+   * @param version versión del manual que vio el cliente
    * @param featureNumber número de la guía del manual activo
    */
-  @Transactional
-  public void delete(HelpAudience audience, String featureNumber) {
-    activeManual(audience);
+  @Transactional(isolation = Isolation.REPEATABLE_READ)
+  public void delete(HelpAudience audience, String featureNumber, int version) {
+    requireVersion(audience, version);
     HelpFeatureRef ref = chunks.listFeatures(audience, null, null).stream()
         .filter(candidate -> candidate.featureNumber().equals(featureNumber)).findFirst()
         .orElseThrow(() -> new HelpFeatureNotFoundException(featureNumber));
     routes.delete(audience, HelpTitleKey.of(ref.featureTitle()));
+  }
+
+  /** Borra una ruta guardada por su título, incluso si la guía ya no existe. */
+  @Transactional
+  public void deleteByTitle(HelpAudience audience, String title) {
+    routes.delete(audience, HelpTitleKey.of(title));
+  }
+
+  private void requireVersion(HelpAudience audience, int version) {
+    if (activeManual(audience).version() != version) {
+      throw new HelpManualConflictException("El manual cambió. Recargá las guías antes de guardar.");
+    }
   }
 
   private HelpManual activeManual(HelpAudience audience) {

@@ -98,7 +98,7 @@ final class HelpBlockItems {
   static String purpose(HelpBlockType type, String content) {
     List<HelpItem> items = parse(type, content);
     return items.stream().filter(HelpBlockItems::isPurpose)
-        .map(HelpItem::text).findFirst()
+        .map(HelpBlockItems::text).findFirst()
         .orElseGet(() -> items.isEmpty() ? ""
             : firstSentence(items.get(0).text()));
   }
@@ -117,7 +117,7 @@ final class HelpBlockItems {
    */
   static List<String> location(List<HelpItem> items) {
     String route = items.stream().filter(HelpBlockItems::isRoute)
-        .map(HelpItem::text).findFirst()
+        .map(HelpBlockItems::text).findFirst()
         .orElseGet(() -> items.stream().map(HelpItem::text)
             .filter(text -> !text.isBlank()).findFirst().orElse(""));
     String clean = route.strip().replaceAll("[:.]$", "").strip();
@@ -149,6 +149,11 @@ final class HelpBlockItems {
    */
   static boolean isKnownLabel(String label) {
     return NORMALIZED_LABELS.contains(HelpText.normalize(label));
+  }
+
+  private static String text(HelpItem item) {
+    return item.text().isBlank()
+        ? item.children().stream().map(HelpBlockItems::text).collect(Collectors.joining(" ")) : item.text();
   }
 
   private static boolean isPurpose(HelpItem item) {

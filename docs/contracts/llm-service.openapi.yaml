@@ -2720,6 +2720,9 @@ paths:
         avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
         Tamaño máximo 25 MB (`413` si lo supera). La falta de estructura o una funcionalidad repetida no responden `422`: la ingesta es asíncrona y el manual queda en `FAILED`. `409` si ese rol ya tiene una indexación en curso.
         Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
+        La primera página debe declarar MANUAL DE AYUDA PARA ESTUDIANTES, DOCENTES, GESTORES o
+        ADMINISTRADORES, de acuerdo con audience. Sin título reconocible o con audiencia distinta,
+        responde 400 antes de registrar el manual. Esta precondición requiere adaptar los PDFs anteriores.
       operationId: uploadHelpManual
       security: [{gatewayUser: []}]
       requestBody:
@@ -2945,6 +2948,19 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
   /v1/help/routes/{audience}:
+    delete:
+      tags: [Help]
+      summary: Borra una ruta por título, incluida una huérfana
+      operationId: deleteHelpRouteByTitle
+      security: [{gatewayUser: []}]
+      parameters:
+        - { name: audience, in: path, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
+        - { name: title, in: query, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '204': { description: Ruta borrada }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
     put:
       tags: [Help]
       summary: Guarda un lote de rutas de pantalla
@@ -2957,6 +2973,7 @@ paths:
       operationId: saveHelpFeatureRoutes
       security: [{gatewayUser: []}]
       parameters:
+        - { name: manual_version, in: query, required: true, schema: { type: integer }, description: Versión obtenida del listado; si cambió responde 409. }
         - { name: audience, in: path, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
       requestBody:
         required: true
@@ -2975,6 +2992,7 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
   /v1/help/routes/{audience}/{featureNumber}:
     delete:
@@ -2984,6 +3002,7 @@ paths:
       operationId: deleteHelpFeatureRoute
       security: [{gatewayUser: []}]
       parameters:
+        - { name: manual_version, in: query, required: true, schema: { type: integer }, description: Versión obtenida del listado; si cambió responde 409. }
         - { name: audience, in: path, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
         - name: featureNumber
           in: path
@@ -2994,6 +3013,7 @@ paths:
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
   /v1/courses/{courseCohortId}/generation-material/documents:
     get:

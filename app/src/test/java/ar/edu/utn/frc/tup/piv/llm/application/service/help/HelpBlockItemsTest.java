@@ -241,6 +241,17 @@ class HelpBlockItemsTest {
   }
 
   @Test
+  void labelsOnSeparateLinesKeepTheirContent() {
+    String logic = HelpBlockRenderer.render(HelpBlockType.LOGICA,
+        List.of("Propósito y Concepto:", "Permite consultar alertas."));
+    assertThat(HelpBlockItems.purpose(HelpBlockType.LOGICA, logic)).isEqualTo("Permite consultar alertas.");
+    String location = HelpBlockRenderer.render(HelpBlockType.UBICACION,
+        List.of("Ruta de Navegación Exacta:", "Menú lateral › Alertas."));
+    assertThat(HelpBlockItems.location(HelpBlockItems.parse(HelpBlockType.UBICACION, location)))
+        .containsExactly("Menú lateral", "Alertas");
+  }
+
+  @Test
   void itemChildrenAreRequired() {
     assertThatThrownBy(() -> new HelpItem("a", "b", null))
         .isInstanceOf(NullPointerException.class);

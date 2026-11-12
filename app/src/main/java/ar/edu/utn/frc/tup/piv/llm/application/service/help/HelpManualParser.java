@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAppRoute;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
@@ -251,10 +252,14 @@ public class HelpManualParser {
 
   private void rejectDuplicates(List<HelpParsedFeature> features) {
     Map<String, HelpParsedFeature> seen = new HashMap<>();
+    Set<String> titles = new HashSet<>();
     for (HelpParsedFeature feature : features) {
       HelpParsedFeature first = seen.putIfAbsent(feature.featureNumber(), feature);
       if (first != null) {
         throw new HelpPdfExtractionException(duplicateMessage(first, feature));
+      }
+      if (!titles.add(HelpTitleKey.of(feature.featureTitle()))) {
+        throw new HelpPdfExtractionException("Título repetido en el manual: " + shorten(feature.featureTitle()));
       }
     }
   }
@@ -297,7 +302,7 @@ public class HelpManualParser {
     return Arrays.stream(page.text().split("\\R"))
         .map(HelpManualParser::clean)
         .filter(text -> !text.isEmpty() && !PAGE_NUMBER.matcher(text).matches()
-            && !TOC_LINE.matcher(text).matches())
+            && !(FEATURE.matcher(text).matches() && TOC_LINE.matcher(text).matches()))
         .map(text -> new Line(page.pageNumber(), text))
         .toList();
   }

@@ -429,4 +429,17 @@ class HelpManualParserTest {
         """))))
         .isInstanceOf(HelpPdfExtractionException.class);
   }
+  @Test
+  void contentEndingInSpacedNumbersIsNotAnIndexEntry() {
+    var features = parser.parse(List.of(new HelpExtractedPage(1,
+        "12.1 Acceder\n3. Procedimiento Paso a Paso\nIngresá el código  1234")));
+    assertThat(features.get(0).blocks().get(HelpBlockType.PROCEDIMIENTO)).contains("1234");
+  }
+
+  @Test
+  void normalizedTitlesMustBeUniqueAcrossNumbers() {
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1,
+        "12.1 Configuración\n1. Lógica\nTexto.\n12.2 Configuracion\n1. Lógica\nOtro texto."))))
+        .isInstanceOf(HelpPdfExtractionException.class).hasMessageContaining("Título repetido");
+  }
 }

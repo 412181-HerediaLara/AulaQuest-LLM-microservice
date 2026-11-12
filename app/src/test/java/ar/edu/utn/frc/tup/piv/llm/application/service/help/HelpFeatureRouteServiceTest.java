@@ -51,6 +51,22 @@ class HelpFeatureRouteServiceTest {
   }
 
   @Test
+  void staleVersionCannotWriteOrDelete() {
+    assertThatThrownBy(() -> service.save(AUD, List.of(new HelpFeatureRouteService.Entry("12.3", "/x")), USER, 2))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException.class);
+    assertThatThrownBy(() -> service.delete(AUD, "12.3", 2))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException.class);
+    verify(routes, never()).upsertAll(any(), any(), any());
+  }
+
+  @Test
+  void orphanCanBeDeletedWithoutAnActiveManual() {
+    when(manuals.findActiveSummary(AUD, null)).thenReturn(Optional.empty());
+    service.deleteByTitle(AUD, "Guía vieja");
+    verify(routes).delete(AUD, "guia vieja");
+  }
+
+  @Test
   void listShowsGuidesWithAndWithoutRouteAndOrphans() {
     when(routes.findAll(AUD)).thenReturn(List.of(
         new HelpFeatureRoutePort.Stored("revisar las alertas", "Revisar las alertas", "12.3", "/admin/alerts"),
@@ -68,15 +84,15 @@ class HelpFeatureRouteServiceTest {
     when(manuals.findActiveSummary(AUD, null)).thenReturn(Optional.empty());
 
     assertThatThrownBy(() -> service.list(AUD)).isInstanceOf(HelpManualNotFoundException.class);
-    assertThatThrownBy(() -> service.save(AUD, List.of(), USER)).isInstanceOf(HelpManualNotFoundException.class);
-    assertThatThrownBy(() -> service.delete(AUD, "12.3")).isInstanceOf(HelpManualNotFoundException.class);
+    assertThatThrownBy(() -> service.save(AUD, List.of(), USER, 3)).isInstanceOf(HelpManualNotFoundException.class);
+    assertThatThrownBy(() -> service.delete(AUD, "12.3", 3)).isInstanceOf(HelpManualNotFoundException.class);
   }
 
   @Test
   void saveUpsertsByTitleAndEmptyRouteDeletes() {
     var listing = service.save(AUD, List.of(
         new HelpFeatureRouteService.Entry("12.3", "/admin/alerts"),
-        new HelpFeatureRouteService.Entry("12.4", null)), USER);
+        new HelpFeatureRouteService.Entry("12.4", null)), USER, 3);
 
     verify(routes).upsertAll(AUD, List.of(new HelpFeatureRoutePort.Stored(
         "revisar las alertas", "Revisar las alertas", "12.3", "/admin/alerts")), USER);
@@ -86,7 +102,7 @@ class HelpFeatureRouteServiceTest {
 
   @Test
   void aBlankRouteAlsoDeletes() {
-    service.save(AUD, List.of(new HelpFeatureRouteService.Entry("12.3", "  ")), USER);
+    service.save(AUD, List.of(new HelpFeatureRouteService.Entry("12.3", "  ")), USER, 3);
 
     verify(routes).delete(AUD, "revisar las alertas");
   }
@@ -95,7 +111,7 @@ class HelpFeatureRouteServiceTest {
   void unknownNumbersAreRejectedAndNothingIsSaved() {
     assertThatThrownBy(() -> service.save(AUD, List.of(
         new HelpFeatureRouteService.Entry("12.3", "/admin/alerts"),
-        new HelpFeatureRouteService.Entry("99.9", "/x")), USER))
+        new HelpFeatureRouteService.Entry("99.9", "/x")), USER, 3))
         .isInstanceOf(HelpInvalidRouteException.class).hasMessageContaining("99.9");
     verify(routes, never()).upsertAll(any(), any(), any());
   }
@@ -103,7 +119,7 @@ class HelpFeatureRouteServiceTest {
   @Test
   void anInvalidRouteIsRejectedAndNothingIsSaved() {
     assertThatThrownBy(() -> service.save(AUD, List.of(
-        new HelpFeatureRouteService.Entry("12.3", "http://evil")), USER))
+        new HelpFeatureRouteService.Entry("12.3", "http://evil")), USER, 3))
         .isInstanceOf(HelpInvalidRouteException.class);
     verify(routes, never()).upsertAll(any(), any(), any());
   }
@@ -112,23 +128,23 @@ class HelpFeatureRouteServiceTest {
   void repeatedNumbersAndRepeatedTitlesAreRejected() {
     assertThatThrownBy(() -> service.save(AUD, List.of(
         new HelpFeatureRouteService.Entry("12.3", "/a"),
-        new HelpFeatureRouteService.Entry("12.3", "/b")), USER))
+        new HelpFeatureRouteService.Entry("12.3", "/b")), USER, 3))
         .isInstanceOf(HelpInvalidRouteException.class).hasMessageContaining("repetida");
 
     when(chunks.listFeatures(AUD, null, null)).thenReturn(List.of(
         new HelpFeatureRef(12, "M", "12.3", "Mismo título"), new HelpFeatureRef(12, "M", "12.4", "mismo titulo")));
     assertThatThrownBy(() -> service.save(AUD, List.of(
         new HelpFeatureRouteService.Entry("12.3", "/a"),
-        new HelpFeatureRouteService.Entry("12.4", "/b")), USER))
+        new HelpFeatureRouteService.Entry("12.4", "/b")), USER, 3))
         .isInstanceOf(HelpInvalidRouteException.class).hasMessageContaining("Título repetido");
     verify(routes, never()).upsertAll(any(), any(), any());
   }
 
   @Test
   void deleteResolvesTheTitleOfTheNumber() {
-    service.delete(AUD, "12.4");
+    service.delete(AUD, "12.4", 3);
 
     verify(routes).delete(AUD, "enviar una alerta");
-    assertThatThrownBy(() -> service.delete(AUD, "99.9")).isInstanceOf(HelpFeatureNotFoundException.class);
+    assertThatThrownBy(() -> service.delete(AUD, "99.9", 3)).isInstanceOf(HelpFeatureNotFoundException.class);
   }
 }

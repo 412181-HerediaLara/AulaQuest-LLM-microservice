@@ -63,10 +63,10 @@ class HelpFeatureRouteControllerTest {
   @Test
   void saveReturnsTheResultingListingAndRecordsTheUser() {
     when(service.save(HelpAudience.ADMIN,
-        List.of(new HelpFeatureRouteService.Entry("12.3", "/admin/alerts")), userId)).thenReturn(listing());
+        List.of(new HelpFeatureRouteService.Entry("12.3", "/admin/alerts")), userId, 3)).thenReturn(listing());
 
     var response = controller.save("ADMIN", new HelpFeatureRouteRequest(
-        List.of(new HelpFeatureRouteRequest.Entry("12.3", "/admin/alerts"))));
+        List.of(new HelpFeatureRouteRequest.Entry("12.3", "/admin/alerts"))), 3);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().items()).hasSize(2);
@@ -74,19 +74,19 @@ class HelpFeatureRouteControllerTest {
 
   @Test
   void deleteReturns204() {
-    var response = controller.delete("ADMIN", "12.3");
+    var response = controller.delete("ADMIN", "12.3", 3);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-    verify(service).delete(HelpAudience.ADMIN, "12.3");
+    verify(service).delete(HelpAudience.ADMIN, "12.3", 3);
   }
 
   @Test
   void unknownAudienceOrMalformedNumberIs400BeforeTheService() {
     assertThatThrownBy(() -> controller.list("NOPE")).isInstanceOf(HelpInvalidParameterException.class);
-    assertThatThrownBy(() -> controller.save("NOPE", new HelpFeatureRouteRequest(List.of())))
+    assertThatThrownBy(() -> controller.save("NOPE", new HelpFeatureRouteRequest(List.of()), 3))
         .isInstanceOf(HelpInvalidParameterException.class);
-    assertThatThrownBy(() -> controller.delete("NOPE", "12.3")).isInstanceOf(HelpInvalidParameterException.class);
-    assertThatThrownBy(() -> controller.delete("ADMIN", "12")).isInstanceOf(HelpInvalidParameterException.class);
-    verify(service, never()).delete(HelpAudience.ADMIN, "12");
+    assertThatThrownBy(() -> controller.delete("NOPE", "12.3", 3)).isInstanceOf(HelpInvalidParameterException.class);
+    assertThatThrownBy(() -> controller.delete("ADMIN", "12", 3)).isInstanceOf(HelpInvalidParameterException.class);
+    verify(service, never()).delete(HelpAudience.ADMIN, "12", 3);
   }
 }

@@ -50,35 +50,51 @@ public class HelpFeatureRouteController {
 
   /**
    * @param audience audiencia
+   * @param version versión del manual listado
    * @param request lote de rutas
    * @return listado resultante
    */
   @RequirePermission(value = "llm.help-manual.write", legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
   @PutMapping("/{audience}")
   public ResponseEntity<HelpFeatureRouteResponse> save(
-      @PathVariable String audience, @Valid @RequestBody HelpFeatureRouteRequest request) {
+      @PathVariable String audience, @Valid @RequestBody HelpFeatureRouteRequest request,
+      @RequestParam("manual_version") int version) {
     GatewayUserSupport.requireHumanAccount();
     HelpAudience parsed = parseAudience(audience);
     var entries = request.items().stream()
         .map(e -> new HelpFeatureRouteService.Entry(e.featureNumber(), e.route())).toList();
     var userId = HumanPrincipalSupport.requireUser().delegatedUserId();
-    return ResponseEntity.ok(HelpFeatureRouteResponse.fromDomain(service.save(parsed, entries, userId)));
+    return ResponseEntity.ok(HelpFeatureRouteResponse.fromDomain(service.save(parsed, entries, userId, version)));
   }
 
   /**
    * @param audience audiencia
+   * @param version versión del manual listado
    * @param featureNumber número de la guía
    * @return 204
    */
   @RequirePermission(value = "llm.help-manual.write", legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
   @DeleteMapping("/{audience}/{featureNumber}")
-  public ResponseEntity<Void> delete(@PathVariable String audience, @PathVariable String featureNumber) {
+  public ResponseEntity<Void> delete(@PathVariable String audience, @PathVariable String featureNumber,
+      @RequestParam("manual_version") int version) {
     GatewayUserSupport.requireHumanAccount();
     HelpAudience parsed = parseAudience(audience);
     if (!FEATURE_NUMBER.matcher(featureNumber).matches()) {
       throw new HelpInvalidParameterException("featureNumber debe tener el formato N.M (ej. 12.3)");
     }
-    service.delete(parsed, featureNumber);
+    service.delete(parsed, featureNumber, version);
+    return ResponseEntity.noContent().build();
+  }
+
+  /** Borra una ruta por título, incluida una huérfana. */
+  @RequirePermission(value = "llm.help-manual.write", legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
+  @DeleteMapping("/{audience}")
+  public ResponseEntity<Void> deleteByTitle(@PathVariable String audience, @RequestParam String title) {
+    GatewayUserSupport.requireHumanAccount();
+    if (title.isBlank()) {
+      throw new HelpInvalidParameterException("title es obligatorio");
+    }
+    service.deleteByTitle(parseAudience(audience), title);
     return ResponseEntity.noContent().build();
   }
 

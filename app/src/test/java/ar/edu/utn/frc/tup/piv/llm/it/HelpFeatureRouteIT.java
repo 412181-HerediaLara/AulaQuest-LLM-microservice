@@ -41,7 +41,7 @@ class HelpFeatureRouteIT extends AbstractIntegrationIT {
   }
 
   private MockHttpServletRequestBuilder platform(MockHttpServletRequestBuilder builder) {
-    return GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN").apply(builder);
+    return GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN").apply(builder).param("manual_version", "1");
   }
 
   private MockHttpServletRequestBuilder putRoutes(String audience, String body) {
@@ -172,6 +172,8 @@ class HelpFeatureRouteIT extends AbstractIntegrationIT {
     assertThatThrownBy(() -> jdbc.update(insert, "a", "http://evil.example", TEACHER))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThatThrownBy(() -> jdbc.update(insert, "a", "/a//b", TEACHER))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update(insert, "a", "/a/../b", TEACHER))
         .isInstanceOf(DataIntegrityViolationException.class);
     jdbc.update(insert, "a", "/ok", TEACHER);
     assertThatThrownBy(() -> jdbc.update(insert, "a", "/otra", TEACHER))

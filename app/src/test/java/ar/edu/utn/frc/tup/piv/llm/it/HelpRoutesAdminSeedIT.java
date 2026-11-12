@@ -47,7 +47,7 @@ class HelpRoutesAdminSeedIT extends AbstractIntegrationIT {
 
     String body = Files.readString(SEED);
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN").apply(put(ROUTES + "/ADMIN"))
-            .contentType(MediaType.APPLICATION_JSON).content(body))
+            .param("manual_version", "1").contentType(MediaType.APPLICATION_JSON).content(body))
         .andExpect(status().isOk());
 
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN").apply(get(ROUTES)).param("audience", "ADMIN"))
