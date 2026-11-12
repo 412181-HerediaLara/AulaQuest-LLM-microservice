@@ -90,13 +90,16 @@ class StudentKeyConsumptionIT extends AbstractIntegrationIT {
 
   @Test
   void theSystemCapsDoNotCountStudentKeyCalls() {
+    // A call before the period stays out of the exact total.
+    jdbc.update("delete from llm.ai_call_log where provider <> ?", PROVIDER);
+    jdbc.update("insert into llm.ai_call_log (occurred_at, organization_id, function_key, provider, model, domain,"
+        + " input_tokens, output_tokens, cost_usd, latency_ms, outcome, attempts) values (?, ?, 'TUTOR', ?, 'm1',"
+        + " 'tutor', 1, 1, 100.00, 1, 'OK', 1)", Timestamp.from(DAY.minusSeconds(3600)), TestOrganization.ID, PROVIDER);
+
     var usage = callLog.successfulUsageSince(DAY.minusSeconds(60)).stream()
         .filter(day -> TestOrganization.ID.equals(day.organizationId())).toList();
 
-    assertThat(usage).extracting(day -> day.costUsd().doubleValue()).doesNotContain(15.0);
-    assertThat(usage.stream().mapToDouble(day -> day.costUsd().doubleValue()).sum()).isGreaterThanOrEqualTo(9.0);
-    assertThat(jdbc.queryForObject("select coalesce(sum(cost_usd), 0) from llm.ai_call_log where provider = ?"
-        + " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))", BigDecimal.class,
-        PROVIDER)).isEqualByComparingTo("9.00");
+    assertThat(usage).singleElement()
+        .satisfies(day -> assertThat(day.costUsd()).isEqualByComparingTo("9.00"));
   }
 }
