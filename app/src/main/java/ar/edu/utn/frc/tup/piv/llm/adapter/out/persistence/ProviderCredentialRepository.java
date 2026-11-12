@@ -140,8 +140,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
   }
 
   // Una key global o personal no tiene curso del que heredar la organización: sin
-  // ella no sería de nadie (y desde V238 el CHECK rechaza una key activa sin
-  // organización con un 500), así que falla antes de escribirse. La de curso la
+  // ella no sería de nadie, así que falla antes de escribirse. La de curso la
   // completa el trigger de V196 con la dueña del curso si el contexto no la trae,
   // y si el curso no tiene dueña el CHECK de V218 rechaza la fila: nunca queda una
   // key de curso sin organización.

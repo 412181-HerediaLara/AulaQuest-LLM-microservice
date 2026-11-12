@@ -158,7 +158,7 @@ Los PR van apilados: cada uno parte del anterior de su cadena. Al mergear uno, e
 
 ### Migraciones finales
 
-- tpi-llm: M1 = V236, M2 = V237, M3 = V238, M4 = V239, M5 = V240 (prácticos) + V243 (evaluador); calibración = V241.
+- tpi-llm: M1 = V236, M2 = V237, M3 = V238 (diferida a follow-up), M4 = V239, M5 = V240 (prácticos) + V243 (evaluador); calibración = V241.
 - tpi-notifications: V137.
 - tpi-practical-challenge: V183.
 
