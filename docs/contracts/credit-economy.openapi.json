@@ -36,9 +36,13 @@
                   "properties": {
                     "reference": {
                       "type": "string",
-                      "maxLength": 200
+                      "maxLength": 200,
+                      "minLength": 1
                     }
-                  }
+                  },
+                  "required": [
+                    "reference"
+                  ]
                 }
               }
             }
@@ -54,7 +58,10 @@
                       "reference": {
                         "type": "string"
                       }
-                    }
+                    },
+                    "required": [
+                      "reference"
+                    ]
                   }
                 }
               }
@@ -81,20 +88,73 @@
         }
       },
       "/api/llm/v2/credits/courses/{course}/economy/activation": {
-      "get": {
-        "operationId": "credits_managed_readiness",
-        "description": "ADMIN. Diagnóstico de configuración, respaldo y conciliación para el checkpoint existente.",
-        "security": [{"gatewayUser": []}],
-        "x-required-effective-permission": "llm.budget-admin.write",
-        "parameters": [{"name": "course", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
-        "responses": {
-          "200": {"description": "Estado sin mutaciones", "content": {"application/json": {"schema": {"type": "object",
-            "properties": {"mode": {"type": "string"}, "version": {"type": "integer"}, "reconciled": {"type": "boolean"},
-              "backed": {"type": "boolean"}, "drained": {"type": "boolean"}, "configured": {"type": "boolean"}}}}}},
-          "403": {"description": "Falta autorización"},
-          "404": {"description": "Checkpoint inexistente"}
-        }
-      },
+        "get": {
+          "operationId": "credits_managed_readiness",
+          "description": "ADMIN. Diagnóstico de configuración, respaldo y conciliación para el checkpoint existente.",
+          "security": [
+            {
+              "gatewayUser": []
+            }
+          ],
+          "x-required-effective-permission": "llm.budget-admin.write",
+          "parameters": [
+            {
+              "name": "course",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Estado sin mutaciones",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "integer"
+                      },
+                      "reconciled": {
+                        "type": "boolean"
+                      },
+                      "backed": {
+                        "type": "boolean"
+                      },
+                      "drained": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "version",
+                      "reconciled",
+                      "backed",
+                      "drained",
+                      "configured"
+                    ]
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Falta autorización"
+            },
+            "404": {
+              "description": "Checkpoint inexistente"
+            }
+          }
+        },
         "post": {
           "operationId": "credits_activate_managed",
           "description": "ADMIN. Requiere ENFORCE para la cohorte, checkpoint conciliado, respaldo y evidencia de compatibilidad.",
@@ -132,22 +192,37 @@
                   "type": "object",
                   "properties": {
                     "checkpoint_reference": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     },
                     "transition_reference": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     },
                     "compatibility_reference": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     },
                     "reason": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     },
                     "version": {
                       "type": "integer",
                       "minimum": 1
                     }
-                  }
+                  },
+                  "required": [
+                    "checkpoint_reference",
+                    "transition_reference",
+                    "compatibility_reference",
+                    "reason",
+                    "version"
+                  ]
                 }
               }
             }
@@ -164,7 +239,10 @@
                         "type": "string",
                         "format": "uuid"
                       }
-                    }
+                    },
+                    "required": [
+                      "id"
+                    ]
                   }
                 }
               }
@@ -241,12 +319,21 @@
                       "format": "uuid"
                     },
                     "evidence": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     },
                     "reason": {
-                      "type": "string"
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
                     }
-                  }
+                  },
+                  "required": [
+                    "hold_id",
+                    "evidence",
+                    "reason"
+                  ]
                 }
               }
             }
@@ -272,10 +359,15 @@
                       },
                       "decided_at": {
                         "type": "string",
-                        "format": "date-time",
-                        "nullable": true
+                        "format": "date-time"
                       }
-                    }
+                    },
+                    "required": [
+                      "order_id",
+                      "proof_id",
+                      "state",
+                      "decided_at"
+                    ]
                   }
                 }
               }
