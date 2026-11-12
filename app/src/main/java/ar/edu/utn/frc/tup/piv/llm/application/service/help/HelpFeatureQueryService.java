@@ -19,12 +19,15 @@ import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Lectura del manual activo para el Centro de ayuda: índice y detalle.
  * Solo lectura: sin RAG, sin embeddings y sin modelo.
  */
 @Service
+@Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
 public class HelpFeatureQueryService {
 
   /** Registro de referencias descartadas. */

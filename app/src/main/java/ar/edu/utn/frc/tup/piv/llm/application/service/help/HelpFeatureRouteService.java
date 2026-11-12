@@ -95,7 +95,7 @@ public class HelpFeatureRouteService {
    * @param audience audiencia
    * @return guías del manual activo con su ruta y las rutas huérfanas
    */
-  @Transactional(readOnly = true)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Listing list(HelpAudience audience) {
     HelpManual manual = activeManual(audience);
     List<HelpFeatureRef> features = chunks.listFeatures(audience, null, null);
@@ -175,7 +175,10 @@ public class HelpFeatureRouteService {
     routes.delete(audience, HelpTitleKey.of(ref.featureTitle()));
   }
 
-  /** Borra una ruta guardada por su título, incluso si la guía ya no existe. */
+  /** Borra una ruta guardada por su título, incluso si la guía ya no existe.
+   * @param audience audiencia de la guía
+   * @param title título de la guía
+   */
   @Transactional
   public void deleteByTitle(HelpAudience audience, String title) {
     routes.delete(audience, HelpTitleKey.of(title));

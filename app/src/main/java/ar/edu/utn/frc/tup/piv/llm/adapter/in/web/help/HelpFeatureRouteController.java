@@ -86,7 +86,11 @@ public class HelpFeatureRouteController {
     return ResponseEntity.noContent().build();
   }
 
-  /** Borra una ruta por título, incluida una huérfana. */
+  /** Borra una ruta por título, incluida una huérfana.
+   * @param audience audiencia de la guía
+   * @param title título de la guía
+   * @return respuesta sin contenido
+   */
   @RequirePermission(value = "llm.help-manual.write", legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
   @DeleteMapping("/{audience}")
   public ResponseEntity<Void> deleteByTitle(@PathVariable String audience, @RequestParam String title) {

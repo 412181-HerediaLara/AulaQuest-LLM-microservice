@@ -92,7 +92,15 @@ public class HelpManualIngestionService {
   private final Executor indexingExecutor;
 
 
-  /** Constructor. */
+  /** Constructor.
+   * @param manualRepositoryParam repositorio de manuales
+   * @param chunkRepositoryParam repositorio de fragmentos
+   * @param readerParam lector del PDF
+   * @param embedderParam vectorizador
+   * @param routesParam repositorio de rutas
+   * @param transactionManagerParam gestor de transacciones
+   * @param indexingExecutorParam ejecutor de indexación
+   */
   public HelpManualIngestionService(
       HelpManualRepositoryPort manualRepositoryParam,
       HelpManualChunkRepositoryPort chunkRepositoryParam,
