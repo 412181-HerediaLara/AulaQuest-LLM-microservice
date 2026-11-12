@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/** Keys personales que todavía no tienen organización (V226). */
+/** Keys personales que todavía no tienen organización (V236). */
 public interface PersonalCredentialOrganizationPort {
   /** Toma, con {@code FOR UPDATE SKIP LOCKED} dentro de la transacción en
    * curso, keys USER activas sin organización y sin activaciones habilitadas,

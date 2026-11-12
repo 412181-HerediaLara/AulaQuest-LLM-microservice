@@ -30,7 +30,7 @@ public class CourseAiFunctionsReadRepository implements CourseAiFunctionsReadPor
         + " from llm.personal_key_course_activation where enabled and course_cohort_id=? and owner_user_id=?",
         rs -> {
           Timestamp accepted = rs.getTimestamp("terms_accepted_at");
-          // 'embedding' ya es válido en la tabla (V229) pero todavía no es un uso: se omite.
+          // 'embedding' ya es válido en la tabla (V239) pero todavía no es un uso: se omite.
           String function = rs.getString("function");
           var found = new Terms(rs.getBigDecimal("student_cap_usd"), rs.getString("student_cap_period"),
               rs.getString("terms_version"), accepted == null ? null : accepted.toInstant());

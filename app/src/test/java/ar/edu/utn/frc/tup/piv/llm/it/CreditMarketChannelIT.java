@@ -881,7 +881,7 @@ class CreditMarketChannelIT {
     var mapper = new ObjectMapper();
     var funding = new JdbcFundingRequests(jdbc, manager(jdbc), new ProviderCredentialRepository(jdbc, mapper), mapper);
     funding.configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course, BigDecimal.ONE, 0));
-    // Since V228 an active key needs an organization: the personal key is created in the course's one.
+    // Since V238 an active key needs an organization: the personal key is created in the course's one.
     var scope = new OrganizationScopeContext();
     ProviderCredentialPort.Credential credential;
     try (var ignored = scope.bindOrganization(organization)) {

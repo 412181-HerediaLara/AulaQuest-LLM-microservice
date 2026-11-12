@@ -12,7 +12,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Adaptador JDBC de la baja de activaciones por membresía (V229). */
+/** Adaptador JDBC de la baja de activaciones por membresía (V239). */
 @Repository
 public class PersonalKeyMembershipRepository implements PersonalKeyMembershipPort {
   /** Evento de la baja automática. */

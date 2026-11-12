@@ -14,9 +14,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** M4 (V229) sobre una base V227 con activaciones de V175 y V187: se conservan todas, su organización queda completa,
+/** M4 (V239) sobre una base V237 con activaciones de V175 y V187: se conservan todas, su organización queda completa,
  * la unicidad pasa a ser entre las habilitadas, el modelo no se puede borrar y el historial no admite cambios. */
-class FlywayV229PersonalKeyActivationSoftDeleteTest {
+class FlywayV239PersonalKeyActivationSoftDeleteTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final UUID ORG_B = UUID.fromString("b0000000-0000-4000-8000-00000000000b");
   private static final String TABLE = "llm.personal_key_course_activation";
@@ -26,7 +26,7 @@ class FlywayV229PersonalKeyActivationSoftDeleteTest {
     try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
       postgres.start();
-      flyway(postgres, "227").migrate();
+      flyway(postgres, "237").migrate();
       JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
           postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
       UUID registered = UUID.randomUUID();
@@ -60,7 +60,7 @@ class FlywayV229PersonalKeyActivationSoftDeleteTest {
           .isEqualTo("NO");
       assertThat(jdbc.queryForObject("select count(*) from " + TABLE + " where enabled", Integer.class)).isEqualTo(3);
       assertThat(jdbc.queryForObject("select deactivated_at is not null from " + TABLE + " where function='evaluator'",
-          Boolean.class)).as("la que V226 apagó queda con su marca de baja").isTrue();
+          Boolean.class)).as("la que V236 apagó queda con su marca de baja").isTrue();
       assertThat(jdbc.queryForObject("select count(*) from " + TABLE + " where enabled and deactivated_at is not null",
           Integer.class)).isZero();
 

@@ -12,9 +12,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** M3 (V228) sobre una base V227: aborta si queda una key USER activa sin organización y, una vez
+/** M3 (V238) sobre una base V237: aborta si queda una key USER activa sin organización y, una vez
  * aplicada, una key activa exige organización mientras una inactiva puede no tenerla. */
-class FlywayV228ActiveKeysOrganizationTest {
+class FlywayV238ActiveKeysOrganizationTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final UUID ORG_A = UUID.fromString("a0000000-0000-4000-8000-00000000000a");
 
@@ -23,7 +23,7 @@ class FlywayV228ActiveKeysOrganizationTest {
     try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
       postgres.start();
-      flyway(postgres, "227").migrate();
+      flyway(postgres, "237").migrate();
       JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
           postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
       UUID orphan = userKey(jdbc, null, "ACTIVE");
@@ -31,14 +31,14 @@ class FlywayV228ActiveKeysOrganizationTest {
       userKey(jdbc, ORG_A, "ACTIVE");
 
       assertThatThrownBy(() -> flyway(postgres, null).migrate())
-          .hasMessageContaining("V228")
+          .hasMessageContaining("V238")
           .hasMessageContaining("keys USER activas sin organización")
           .hasMessageContaining("backfill");
-      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("227");
+      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("237");
 
       jdbc.update("update llm.provider_credentials set organization_id = ? where id = ?", DEFAULT_ORG, orphan);
-      flyway(postgres, "228").migrate();
-      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("228");
+      flyway(postgres, "238").migrate();
+      assertThat(flyway(postgres, null).info().current().getVersion().getVersion()).isEqualTo("238");
       assertThat(jdbc.queryForObject("select count(*) from llm.provider_credentials", Integer.class)).isEqualTo(3);
 
       assertThatThrownBy(() -> userKey(jdbc, null, "ACTIVE"))

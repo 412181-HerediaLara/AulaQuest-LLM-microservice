@@ -35,7 +35,7 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
 
   /** Una key por id solo se toca desde su organización, también las personales:
    * una organización no ve ni usa las keys USER de otra. Una personal que
-   * todavía no tiene organización (la completa el backfill de V226) la puede
+   * todavía no tiene organización (la completa el backfill de V236) la puede
    * tocar su dueño, y el servicio comprueba que sea de quien llama. */
   private static final String OWN_KEY =
       " and (organization_id=? or (scope='USER' and organization_id is null))";

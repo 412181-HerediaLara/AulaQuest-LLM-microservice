@@ -14,9 +14,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** M5 (V230, parte de inference_operations) sobre una base V229 con operaciones de inferencia de cada estado: se
+/** M5 (V240, parte de inference_operations) sobre una base V239 con operaciones de inferencia de cada estado: se
  * conservan todas con sus valores, ai_hold_until queda vacío y solo cabe en WAITING, y los motivos nuevos se aceptan. */
-class FlywayV230PracticalInferencePolicyHoldTest {
+class FlywayV240PracticalInferencePolicyHoldTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final String TABLE = "llm.inference_operations";
 
@@ -25,15 +25,15 @@ class FlywayV230PracticalInferencePolicyHoldTest {
     try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
       postgres.start();
-      flyway(postgres, "229").migrate();
+      flyway(postgres, "239").migrate();
       JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
           postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
       insert(jdbc, "WAITING", "BUDGET_EXHAUSTED", null);
       insert(jdbc, "FAILED", null, "PROVIDER_ERROR");
       UUID accepted = insert(jdbc, "ACCEPTED", null, null);
-      assertRejected("motivo de espera nuevo antes de V230",
+      assertRejected("motivo de espera nuevo antes de V240",
           () -> insert(jdbc, "WAITING", "FUNCTION_OFF", null));
-      assertRejected("motivo de fallo nuevo antes de V230",
+      assertRejected("motivo de fallo nuevo antes de V240",
           () -> insert(jdbc, "FAILED", null, "AI_UNAVAILABLE_MANUAL"));
 
       flyway(postgres, null).migrate();

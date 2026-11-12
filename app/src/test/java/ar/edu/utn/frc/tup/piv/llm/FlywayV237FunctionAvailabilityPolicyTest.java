@@ -14,9 +14,9 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** M2 (V227) sobre una base V226 con datos: las funciones apagadas pasan a OFF, las encendidas no generan fila,
+/** M2 (V237) sobre una base V236 con datos: las funciones apagadas pasan a OFF, las encendidas no generan fila,
  * los CHECK de la política se cumplen y el historial no admite UPDATE ni DELETE. */
-class FlywayV227FunctionAvailabilityPolicyTest {
+class FlywayV237FunctionAvailabilityPolicyTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final UUID ORG_B = UUID.fromString("b0000000-0000-4000-8000-00000000000b");
 
@@ -25,7 +25,7 @@ class FlywayV227FunctionAvailabilityPolicyTest {
     try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
       postgres.start();
-      flyway(postgres, "226").migrate();
+      flyway(postgres, "236").migrate();
       JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
           postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
       seedConfig(jdbc, DEFAULT_ORG, "tutor", false);

@@ -15,7 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Completa la organización de las keys personales que V226 dejó sin ella (sin
+/** Completa la organización de las keys personales que V236 dejó sin ella (sin
  * activaciones): le pregunta a Usuarios (permisos del docente) y, si la
  * respuesta trae su organización, se la asigna. Si no se puede decidir (Usuarios
  * no responde o no informa organización) la key queda sin organización, y no se

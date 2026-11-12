@@ -15,8 +15,8 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** Active personal keys without organization: the backfill cursor and the owner's management. It runs on a V226 database
- * of its own: the backfill only has work before M3 (V228), which forbids such keys. */
+/** Active personal keys without organization: the backfill cursor and the owner's management. It runs on a V236 database
+ * of its own: the backfill only has work before M3 (V238), which forbids such keys. */
 class PersonalCredentialOrganizationCursorTest {
   private static final UUID ORG_A = UUID.fromString("a0000000-0000-4000-8000-00000000000a");
   private static final UUID ORG_B = UUID.fromString("b0000000-0000-4000-8000-00000000000b");
@@ -26,7 +26,7 @@ class PersonalCredentialOrganizationCursorTest {
   void theBackfillCursorWalksTheKeysWithoutOrganizationInCreationOrder() {
     try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
-      JdbcTemplate jdbc = migratedToV226(postgres);
+      JdbcTemplate jdbc = migratedToV236(postgres);
       var unassigned = new PersonalCredentialOrganizationRepository(jdbc);
       jdbc.update("update llm.provider_credentials set organization_id=? where scope='USER'"
           + " and organization_id is null", ORG_A);
@@ -51,7 +51,7 @@ class PersonalCredentialOrganizationCursorTest {
   void aKeyStillWithoutOrganizationRemainsManageableByItsOwner() {
     try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
-      JdbcTemplate jdbc = migratedToV226(postgres);
+      JdbcTemplate jdbc = migratedToV236(postgres);
       var scope = new OrganizationScopeContext();
       var repository = new ProviderCredentialAdminRepository(jdbc, new ObjectMapper(), scope);
       UUID unassigned = userKey(jdbc);
@@ -63,11 +63,11 @@ class PersonalCredentialOrganizationCursorTest {
     }
   }
 
-  private static JdbcTemplate migratedToV226(PostgreSQLContainer<?> postgres) {
+  private static JdbcTemplate migratedToV236(PostgreSQLContainer<?> postgres) {
     postgres.start();
     Flyway.configure()
         .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-        .schemas("llm").defaultSchema("llm").createSchemas(true).target("226")
+        .schemas("llm").defaultSchema("llm").createSchemas(true).target("236")
         .placeholders(Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001"))
         .load().migrate();
     return new JdbcTemplate(new DriverManagerDataSource(

@@ -11,10 +11,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** M1 (V226) over a populated V220 database: each personal key gets the organization of its
+/** M1 (V236) over a populated V220 database: each personal key gets the organization of its
  * activations, a key activated in two organizations stays in the most recent one and the other
  * activation is switched off (the row stays), and a key without activations is left for the job. */
-class FlywayV226UserKeysOrganizationTest {
+class FlywayV236UserKeysOrganizationTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final UUID ORG_A = UUID.fromString("a0000000-0000-4000-8000-00000000000a");
   private static final UUID ORG_B = UUID.fromString("b0000000-0000-4000-8000-00000000000b");
@@ -60,7 +60,7 @@ class FlywayV226UserKeysOrganizationTest {
       int activationsBefore = jdbc.queryForObject(
           "select count(*) from llm.personal_key_course_activation", Integer.class);
 
-      flyway(postgres, "226").migrate();
+      flyway(postgres, "236").migrate();
 
       assertThat(organizationOf(jdbc, oneOrg)).isEqualTo(ORG_A);
       assertThat(enabledActivations(jdbc, oneOrg)).isEqualTo(2);

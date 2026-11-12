@@ -30,14 +30,14 @@ ALTER TABLE llm.personal_key_course_activation
   ADD CONSTRAINT personal_key_course_activation_cap_with_period_check
     CHECK (student_cap_usd IS NULL OR student_cap_period IS NOT NULL);
 
--- 2. Las activaciones ya deshabilitadas (V226 las apagó con un NOTICE) quedan con la marca de baja.
+-- 2. Las activaciones ya deshabilitadas (V236 las apagó con un NOTICE) quedan con la marca de baja.
 UPDATE llm.personal_key_course_activation
    SET deactivated_at = updated_at,
        deactivation_reason = 'Desactivada antes de registrar la baja lógica'
  WHERE NOT enabled AND deactivated_at IS NULL;
 
 -- 3. Organización: la del curso; un curso sin fila en course_organizations es de la organización por
--- defecto (misma regla que V226). Después queda obligatoria: el trigger de V223 ya la exigía en cada INSERT.
+-- defecto (misma regla que V236). Después queda obligatoria: el trigger de V223 ya la exigía en cada INSERT.
 UPDATE llm.personal_key_course_activation a
    SET organization_id = coalesce(
          (SELECT o.organization_id FROM llm.course_organizations o WHERE o.course_id = a.course_cohort_id),
