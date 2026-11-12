@@ -50,7 +50,7 @@ final class GeminiThoughtSignatures {
   /** @param callId id de la llamada que generó este adapter
    * @param signature firma recibida, ignorada si es nula o vacía */
   void remember(String callId, String signature) {
-    if (callId == null || signature == null || signature.isEmpty()) {
+    if (callId == null || signature == null || signature.isBlank()) {
       return;
     }
     synchronized (entries) {

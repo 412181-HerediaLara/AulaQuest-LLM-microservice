@@ -101,6 +101,31 @@ class GeminiThoughtSignatureTest {
   }
 
   @Test
+  void blankSignatureInResponseUsesFallbackOnReplay() {
+    assertResponseSignatureUsesFallback("\"   \"");
+  }
+
+  @Test
+  void nullSignatureInResponseUsesFallbackOnReplay() {
+    assertResponseSignatureUsesFallback("null");
+  }
+
+  private static void assertResponseSignatureUsesFallback(String signatureJson) {
+    var captured = new ArrayList<HttpRequest>();
+    var adapter = new GeminiProviderAdapter(JSON, request -> {
+      captured.add(request);
+      return ProviderRequestBodies.fixture("gemini/tool-use-response-signed.json")
+          .replace("\"sig-reply-1\"", signatureJson);
+    });
+
+    ProviderReply reply = adapter.invoke(CREDENTIAL, ToolConversationFixture.invocation());
+    adapter.invoke(CREDENTIAL, historyWith(reply.toolCalls().get(0)));
+
+    assertThat(functionCallPart(captured.get(1)).path("thoughtSignature").asText())
+        .isEqualTo(GeminiThoughtSignatures.SKIP_VALIDATOR);
+  }
+
+  @Test
   void unknownCallIdUsesTheDocumentedFallback() {
     var captured = new ArrayList<HttpRequest>();
     var adapter = new GeminiProviderAdapter(JSON, request -> {
