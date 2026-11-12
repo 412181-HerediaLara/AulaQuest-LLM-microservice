@@ -7,6 +7,214 @@
     "x-contract-status": "candidate-not-approved"
   },
   "paths": {
+      "/api/llm/internal/v1/credit-market/orders/{order_id}/closure": {
+        "post": {
+          "security": [
+            {
+              "gatewayService": []
+            }
+          ],
+          "parameters": [
+            {
+              "name": "order_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Resultado durable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "contract_version": {
+                        "type": "string"
+                      },
+                      "order_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "reservation_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "CLOSED_UNDELIVERED",
+                          "WITHDRAWN_AFTER_DELIVERY"
+                        ]
+                      },
+                      "closed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "proof_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "hold_id": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Solicitud inválida"
+            },
+            "403": {
+              "description": "Falta autorización"
+            },
+            "404": {
+              "description": "Recurso inexistente"
+            },
+            "409": {
+              "description": "Conflicto económico o de idempotencia"
+            },
+            "422": {
+              "description": "Evidencia contradictoria"
+            },
+            "503": {
+              "description": "Dependencia indisponible"
+            }
+          },
+          "operationId": "credit_market_close_order",
+          "description": "Cierre pagado sin entrega. Requiere purchase scope y flag finality. Cohorte inferida solo para el cliente #392.",
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "contract_version": {
+                      "type": "string",
+                      "enum": [
+                        "b8-candidate-1",
+                        "b8-candidate-2"
+                      ]
+                    },
+                    "cohort_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "hold_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/llm/internal/v1/credit-market/orders/{order_id}/disposition": {
+        "get": {
+          "security": [
+            {
+              "gatewayService": []
+            }
+          ],
+          "parameters": [
+            {
+              "name": "order_id",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "cohort_id",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Resultado durable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "contract_version": {
+                        "type": "string"
+                      },
+                      "order_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "reservation_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string",
+                        "enum": [
+                          "CLOSED_UNDELIVERED",
+                          "WITHDRAWN_AFTER_DELIVERY"
+                        ]
+                      },
+                      "closed_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "nullable": true
+                      },
+                      "proof_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "hold_id": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Solicitud inválida"
+            },
+            "403": {
+              "description": "Falta autorización"
+            },
+            "404": {
+              "description": "Recurso inexistente"
+            },
+            "409": {
+              "description": "Conflicto económico o de idempotencia"
+            },
+            "422": {
+              "description": "Evidencia contradictoria"
+            },
+            "503": {
+              "description": "Dependencia indisponible"
+            }
+          },
+          "operationId": "credit_market_order_disposition",
+          "description": "Prueba terminal del mismo caller y organización con flag finality."
+        }
+      },
     "/api/llm/internal/v1/credit-market/pools/link": {
       "post": {
         "operationId": "credit_market_link_pool",
@@ -200,7 +408,7 @@
           "cohort_id": {"type": "string", "format": "uuid"},
           "student_id": {"type": "string", "format": "uuid"},
           "credits_quantity": {"type": "integer", "format": "int64"},
-          "reservation_status": {"type": "string", "enum": ["RESERVED", "REJECTED", "CANCELLED", "DELIVERED", "RECONCILIATION_REQUIRED"]},
+          "reservation_status": {"type": "string", "enum": ["RESERVED", "REJECTED", "CANCELLED", "DELIVERED", "RECONCILIATION_REQUIRED", "CLOSED_UNDELIVERED"]},
           "delivery_status": {"type": "string", "enum": ["DELIVERED", "NOT_DELIVERED"]},
           "rejection_code": {"type": "string", "enum": ["INSUFFICIENT_CAPACITY"]},
           "version": {"type": "integer", "format": "int64"},
@@ -210,13 +418,38 @@
       "Delivery": {
         "type": "object",
         "description": "Posición actual de lo entregado, recalculada en cada lectura.",
-        "required": ["credits_delivered", "credits_applied", "credits_in_use", "credits_remaining", "backing_restricted"],
+        "required": [
+          "credits_delivered",
+          "credits_applied",
+          "credits_in_use",
+          "credits_remaining",
+          "backing_restricted"
+        ],
         "properties": {
-          "credits_delivered": {"type": "integer", "format": "int64"},
-          "credits_applied": {"type": "integer", "format": "int64"},
-          "credits_in_use": {"type": "integer", "format": "int64"},
-          "credits_remaining": {"type": "integer", "format": "int64"},
-          "backing_restricted": {"type": "boolean"}
+          "credits_delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credits_applied": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credits_in_use": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credits_remaining": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "backing_restricted": {
+            "type": "boolean"
+          },
+          "credits_withdrawn": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
         }
       },
       "Problem": {
