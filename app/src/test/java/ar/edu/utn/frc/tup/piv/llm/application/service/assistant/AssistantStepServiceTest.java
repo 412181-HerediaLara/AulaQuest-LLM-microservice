@@ -506,4 +506,78 @@ class AssistantStepServiceTest {
 
     assertThat(result.usage().cachedTokens()).isEqualTo(100);
   }
+
+  @Test
+  void classifierTokensAreRecordedForAnsweredAndBlockedSteps() {
+    when(classifier.isEnabled()).thenReturn(true);
+    when(classifier.classify(anyString(), any(Duration.class)))
+        .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "m", 1L, null, "v", 5, 3))
+        .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.ASKS_SOLUTION, "m", 1L, null, "v", 7, 2));
+    modelSays(answer("ok"));
+    var answered = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+    var blocked = service.step(command(Assistance.SOCRATIC_TUTOR, "solucion", List.of(), null), actor);
+    assertThat(answered.usage().promptTokens()).isEqualTo(11);
+    assertThat(answered.usage().classifierPromptTokens()).isEqualTo(5);
+    assertThat(answered.usage().classifierCompletionTokens()).isEqualTo(3);
+    assertThat(blocked.usage().promptTokens()).isZero();
+    assertThat(blocked.usage().classifierPromptTokens()).isEqualTo(7);
+    assertThat(blocked.usage().classifierCompletionTokens()).isEqualTo(2);
+    var ends = ArgumentCaptor.forClass(AssistantRegistryPort.StepEnd.class);
+    verify(registry, org.mockito.Mockito.times(2)).stepEnded(any(), ends.capture());
+    assertThat(ends.getAllValues().get(0).usage().classifierPromptTokens()).isEqualTo(5);
+    assertThat(ends.getAllValues().get(1).usage().classifierCompletionTokens()).isEqualTo(2);
+  }
+
+  @Test
+  void disabledAndTimedOutClassifierReportZeroTokens() {
+    modelSays(answer("ok"));
+    var disabled = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+    when(classifier.isEnabled()).thenReturn(true);
+    when(classifier.classify(anyString(), any(Duration.class))).thenReturn(
+        new TutorIntentClassifier.Classification(null, null, 1L, TutorIntentClassifier.Failure.TIMEOUT));
+    var timedOut = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+    assertThat(disabled.usage().classifierPromptTokens()).isZero();
+    assertThat(timedOut.usage().classifierPromptTokens()).isZero();
+    assertThat(timedOut.usage().classifierCompletionTokens()).isZero();
+  }
+
+  @Test
+  void classifierOutcomesDistinguishUnavailableFromUnreadable() {
+    for (var failure : TutorIntentClassifier.Failure.values()) {
+      var result = new TutorIntentClassifier.Classification(null, null, 0L, failure);
+      var expected = switch (failure) {
+        case BUDGET -> TutorIntentClassifier.ClassifierOutcome.BUDGET;
+        case UNAVAILABLE, ERROR -> TutorIntentClassifier.ClassifierOutcome.UNAVAILABLE;
+        case TIMEOUT -> TutorIntentClassifier.ClassifierOutcome.TIMEOUT;
+        case UNREADABLE -> TutorIntentClassifier.ClassifierOutcome.UNREADABLE;
+      };
+      assertThat(result.outcome()).isEqualTo(expected);
+      assertThat(result.blocks()).isFalse();
+    }
+  }
+
+  @Test
+  void realClassifierMapsGatewayFailuresAndUnreadableResults() {
+    var gateway = mock(ModelInvocationService.class);
+    var actual = new TutorIntentClassifier(gateway, true, 2500, 0.8);
+    var call = when(gateway.invokeDecision(eq(ModelFunction.MODERATOR), anyString(), anyString(), any(), any()));
+    call.thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException(ModelFunction.MODERATOR, "budget"))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException("down"))
+        .thenThrow(new ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException("timeout"))
+        .thenReturn(new ModelInvocationResult("bad", "p", "m", 5, 3))
+        .thenReturn(new ModelInvocationResult("{\"intent\":\"off_topic\",\"confidence\":0.2}",
+            "p", "typesafe/jev", 4, 2));
+    assertThat(actual.classify("hi", Duration.ofSeconds(3)).outcome())
+        .isEqualTo(TutorIntentClassifier.ClassifierOutcome.BUDGET);
+    assertThat(actual.classify("hi", Duration.ofSeconds(3)).outcome())
+        .isEqualTo(TutorIntentClassifier.ClassifierOutcome.UNAVAILABLE);
+    assertThat(actual.classify("hi", Duration.ofSeconds(3)).outcome())
+        .isEqualTo(TutorIntentClassifier.ClassifierOutcome.TIMEOUT);
+    var unreadable = actual.classify("hi", Duration.ofSeconds(3));
+    assertThat(unreadable.outcome()).isEqualTo(TutorIntentClassifier.ClassifierOutcome.UNREADABLE);
+    assertThat(unreadable.promptTokens()).isEqualTo(5);
+    assertThat(unreadable.completionTokens()).isEqualTo(3);
+    assertThat(actual.classify("hi", Duration.ofSeconds(3)).outcome())
+        .isEqualTo(TutorIntentClassifier.ClassifierOutcome.UNREADABLE);
+  }
 }

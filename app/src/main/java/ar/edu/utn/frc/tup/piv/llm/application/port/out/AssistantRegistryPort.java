@@ -40,7 +40,13 @@ public interface AssistantRegistryPort {
   // Usage of a step: input, output and prompt-cache tokens (each null when
   // unknown), elapsed time, provider key and model id.
   record Usage(Integer promptTokens, Integer completionTokens, Integer cachedTokens, long latencyMs,
-      String provider, String model) { }
+      String provider, String model, Integer classifierPromptTokens, Integer classifierCompletionTokens) {
+    /** Compatibility constructor. */
+    public Usage(Integer promptTokens, Integer completionTokens, Integer cachedTokens, long latencyMs,
+        String provider, String model) {
+      this(promptTokens, completionTokens, cachedTokens, latencyMs, provider, model, 0, 0);
+    }
+  }
 
   /** Adds one step to the daily counter if the cap allows it, atomically.
    * @param learnerId student

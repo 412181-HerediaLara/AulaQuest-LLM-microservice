@@ -68,6 +68,8 @@ final class AssistantStepEvents {
     counts.put(AssistantStepController.STEP_ID, id);
     counts.put("prompt_tokens", usage.promptTokens());
     counts.put("completion_tokens", usage.completionTokens());
+    counts.put("classifier_prompt_tokens", usage.classifierPromptTokens());
+    counts.put("classifier_completion_tokens", usage.classifierCompletionTokens());
     counts.put("latency_ms", usage.latencyMs());
     putIfKnown(counts, "provider", usage.provider());
     putIfKnown(counts, "model", usage.model());

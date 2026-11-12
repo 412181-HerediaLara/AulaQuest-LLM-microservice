@@ -152,7 +152,13 @@ public class AssistantStepService {
   // when the provider does not report it) and scope of the key (SYSTEM, COURSE
   // or STUDENT; null when no model was called).
   public record Usage(int promptTokens, int completionTokens, long latencyMs, String provider,
-      String model, Integer cachedTokens, String credentialScope) {
+      String model, Integer cachedTokens, String credentialScope, int classifierPromptTokens,
+      int classifierCompletionTokens) {
+    /** Compatibility constructor. */
+    public Usage(int promptTokens, int completionTokens, long latencyMs, String provider,
+        String model, Integer cachedTokens, String credentialScope) {
+      this(promptTokens, completionTokens, latencyMs, provider, model, cachedTokens, credentialScope, 0, 0);
+    }
     /** Usage without the scope of the key.
      * @param promptTokensParam input tokens
      * @param completionTokensParam output tokens

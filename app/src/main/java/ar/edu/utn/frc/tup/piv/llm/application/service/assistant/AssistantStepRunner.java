@@ -118,12 +118,15 @@ final class AssistantStepRunner {
     long started = System.nanoTime();
     String lastUser = AssistantRequests.lastUserText(command.messages());
     // One classification per user turn: a tool result continues the turn.
+    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, command.context().courseId(),
+        command.context().studentId());
     var classification = AssistantRequests.startsNewTurn(command.messages())
-        ? classify(lastUser) : UNCLASSIFIED;
+        ? AiCallScope.with(attribution,
+            () -> classify(lastUser, settings.caps(command.assistance()).stepTimeout())) : UNCLASSIFIED;
     String label = IntentLabels.of(classification, lastUser);
     if (blocks(classification, command.assistance())) {
-      Result blocked = AssistantResults.refused(stepId,
-          classification.intent().notice(command.responseLanguage()), label);
+      Result blocked = AssistantResults.withClassifier(AssistantResults.refused(stepId,
+          classification.intent().notice(command.responseLanguage()), label), classification);
       ledger.end(stepUuid, COMPLETED, blocked, null, started);
       return blocked;
     }
@@ -132,8 +135,6 @@ final class AssistantStepRunner {
         settings.caps(command.assistance()).maxContextChars()).conversation(command, prompt.system());
     final AssistantConversation sent = session == null
         ? conversation : conversation.withStreaming(session.streaming());
-    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, command.context().courseId(),
-        command.context().studentId());
     AssistantInFlight inFlight = gates.inFlight();
     try {
       ModelInvocationResult model = AiCallScope.with(attribution, () -> invoke(admission, attribution, sent));
@@ -143,17 +144,20 @@ final class AssistantStepRunner {
       boolean cancelled = inFlight.isCancelled(stepUuid);
       Result result = cancelled ? AssistantResults.partial(stepId, label, session, model, started)
           : AssistantResults.answered(stepId, label, model, delivered(command, model, session), started);
+      result = AssistantResults.withClassifier(result, classification);
       settle(session, cancelled);
       ledger.end(stepUuid, cancelled ? CANCELLED : COMPLETED, result, prompt.version(), started);
       return result;
     } catch (RuntimeException failure) {
       if (inFlight.isCancelled(stepUuid)) {
-        Result result = AssistantResults.partial(stepId, label, session, null, started);
+        Result result = AssistantResults.withClassifier(
+            AssistantResults.partial(stepId, label, session, null, started), classification);
         settle(session, true);
         ledger.end(stepUuid, CANCELLED, result, prompt.version(), started);
         return result;
       }
-      ledger.end(stepUuid, "FAILED", AssistantResults.failed(stepId, label), prompt.version(), started);
+      ledger.end(stepUuid, "FAILED", AssistantResults.withClassifier(AssistantResults.failed(stepId, label),
+          classification), prompt.version(), started);
       throw unavailable(failure);
     }
   }
@@ -240,14 +244,15 @@ final class AssistantStepRunner {
     return new ToolCallPolicy(command.assistance(), command.tools(), settings.caps(command.assistance()).maxToolCalls());
   }
 
-  private TutorIntentClassifier.Classification classify(String lastUser) {
+  private TutorIntentClassifier.Classification classify(String lastUser, Duration stepTimeout) {
     TutorIntentClassifier classifier = gates.classifier() == null
         ? TutorIntentClassifier.disabled() : gates.classifier();
     if (!classifier.isEnabled() || lastUser.isBlank()) {
       return UNCLASSIFIED;
     }
     String text = lastUser.length() > CLASSIFIER_CHARS ? lastUser.substring(0, CLASSIFIER_CHARS) : lastUser;
-    return classifier.classify(text, CLASSIFIER_BUDGET);
+    Duration budget = stepTimeout.compareTo(CLASSIFIER_BUDGET) < 0 ? stepTimeout : CLASSIFIER_BUDGET;
+    return classifier.classify(text, budget);
   }
 
   // The label is always returned; asking for the solution only stops the

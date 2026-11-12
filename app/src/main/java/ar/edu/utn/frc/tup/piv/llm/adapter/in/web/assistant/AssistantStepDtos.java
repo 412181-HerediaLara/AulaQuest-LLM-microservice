@@ -162,7 +162,8 @@ interface AssistantStepDtos {
           result.codeFragments().stream().map(Fragment::of).toList(),
           result.toolCalls().stream().map(Call::of).toList(), result.intentLabel(), result.finishReason(),
           new UsageBody(usage.promptTokens(), usage.completionTokens(), usage.latencyMs(), usage.provider(),
-              usage.model()), usage.provider(), usage.model(), usage.credentialScope());
+              usage.model(), usage.classifierPromptTokens(), usage.classifierCompletionTokens()),
+          usage.provider(), usage.model(), usage.credentialScope());
     }
   }
 
@@ -193,5 +194,7 @@ interface AssistantStepDtos {
       @JsonProperty("completion_tokens") int completionTokens,
       @JsonProperty("latency_ms") long latencyMs,
       @JsonProperty("provider") String provider,
-      @JsonProperty("model") String model) { }
+      @JsonProperty("model") String model,
+      @JsonProperty("classifier_prompt_tokens") int classifierPromptTokens,
+      @JsonProperty("classifier_completion_tokens") int classifierCompletionTokens) { }
 }

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Command;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Result;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Usage;
@@ -31,6 +32,14 @@ final class AssistantResults {
         ? AssistantStepService.FINISH_CONTENT_FILTER : finishReason(model, delivered.calls());
     return new Result(stepId, delivered.content(), CodeFragments.of(delivered.content()),
         delivered.calls(), label, finish, usage(model, started));
+  }
+
+  static Result withClassifier(Result result, TutorIntentClassifier.Classification classification) {
+    Usage u = result.usage();
+    Usage usage = new Usage(u.promptTokens(), u.completionTokens(), u.latencyMs(), u.provider(), u.model(),
+        u.cachedTokens(), u.credentialScope(), classification.promptTokens(), classification.completionTokens());
+    return new Result(result.stepId(), result.content(), result.codeFragments(), result.toolCalls(),
+        result.intentLabel(), result.finishReason(), usage);
   }
 
   /** What reached the student.

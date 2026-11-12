@@ -119,9 +119,11 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
     var usage = end.usage();
     jdbc.update("UPDATE llm.assistant_step SET status = ?, intent_label = ?, finish_reason = ?, response_hash = ?,"
         + " response_bytes = ?, code_blocks = ?, prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,"
+        + " classifier_prompt_tokens = ?, classifier_completion_tokens = ?,"
         + " latency_ms = ?, provider = ?, model = ?, prompt_version = ? WHERE id = ? AND organization_id = ?",
         end.status(), end.intentLabel(), end.finishReason(), end.responseHash(), end.responseBytes(),
-        end.codeBlocks(), usage.promptTokens(), usage.completionTokens(), usage.cachedTokens(), usage.latencyMs(),
+        end.codeBlocks(), usage.promptTokens(), usage.completionTokens(), usage.cachedTokens(),
+        usage.classifierPromptTokens(), usage.classifierCompletionTokens(), usage.latencyMs(),
         usage.provider(), usage.model(), end.promptVersion(), stepId, organization);
     for (ToolCallRow call : end.toolCalls()) {
       jdbc.update("INSERT INTO llm.assistant_tool_call (id, organization_id, step_id, call_id, tool_name,"

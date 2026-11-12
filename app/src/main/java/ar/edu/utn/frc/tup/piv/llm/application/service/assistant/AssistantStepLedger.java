@@ -93,7 +93,8 @@ final class AssistantStepLedger {
     registry.stepEnded(stepId, new AssistantRegistryPort.StepEnd(status, result.intentLabel(),
         result.finishReason(), CodeFragments.hash(content), content.getBytes(StandardCharsets.UTF_8).length,
         result.codeFragments().size(), new AssistantRegistryPort.Usage(usage.promptTokens(),
-            usage.completionTokens(), usage.cachedTokens(), latency, usage.provider(), usage.model()),
+            usage.completionTokens(), usage.cachedTokens(), latency, usage.provider(), usage.model(),
+            usage.classifierPromptTokens(), usage.classifierCompletionTokens()),
         promptVersion, tools));
   }
 }
