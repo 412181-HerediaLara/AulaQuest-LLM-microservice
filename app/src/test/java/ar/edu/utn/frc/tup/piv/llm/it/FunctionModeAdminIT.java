@@ -22,6 +22,18 @@ class FunctionModeAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theModeOfOneOrganizationIsNotVisibleFromAnother() throws Exception {
+    assertThat(mvc.perform(admin(put(ROUTE + "/tutor").content("{\"mode\":\"OFF\"}")))
+        .andReturn().getResponse().getStatus()).isEqualTo(200);
+    var other = mvc.perform(GatewayHeaders.humanAs(GatewayHeaders.ADMIN, "ADMIN").apply(get(ROUTE))
+        .header("X-Organization-Id", java.util.UUID.randomUUID().toString())).andReturn().getResponse();
+    assertThat(other.getStatus()).as(other.getContentAsString()).isEqualTo(200);
+    var tutor = json.readTree(other.getContentAsString()).get("functions").get(0);
+    assertThat(tutor.get("function").asText()).isEqualTo("tutor");
+    assertThat(tutor.get("mode").asText()).isEqualTo("ORGANIZATION");
+  }
+
+  @Test
   void listUpdateAndValidation() throws Exception {
     var list = mvc.perform(admin(get(ROUTE))).andReturn().getResponse();
     assertThat(list.getStatus()).isEqualTo(200);

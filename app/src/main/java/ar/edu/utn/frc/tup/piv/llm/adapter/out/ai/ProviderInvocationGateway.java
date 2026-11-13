@@ -68,8 +68,11 @@ public class ProviderInvocationGateway {
   private static final String DEFAULT_STUDENT_HOSTS = "api.openai.com,generativelanguage.googleapis.com";
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
-  /** Hosts a los que puede salir una llamada con la key de un alumno. */
-  private Set<String> studentHosts = hostsOf(DEFAULT_STUDENT_HOSTS);
+  /** Hosts de la propiedad, separados por coma; Spring los deja en el campo sin invocar ningún método. */
+  @Value("${llm.student-keys.allowed-hosts:" + DEFAULT_STUDENT_HOSTS + "}")
+  private String configuredStudentHosts = DEFAULT_STUDENT_HOSTS;
+  /** Hosts fijados a mano (pruebas); si es null rigen los de la propiedad. */
+  private Set<String> studentHosts;
 
   /** Único camino para leer en claro los secretos de una credencial. */
   private final ProviderSecretStorePort secretStore;
@@ -127,8 +130,7 @@ public class ProviderInvocationGateway {
   }
 
   /** @param hostsParam hosts de salida de la key del alumno, separados por coma; vacío no admite ninguno */
-  @Autowired(required = false)
-  void setStudentHosts(@Value("${llm.student-keys.allowed-hosts:" + DEFAULT_STUDENT_HOSTS + "}") String hostsParam) {
+  void setStudentHosts(String hostsParam) {
     this.studentHosts = hostsOf(hostsParam);
   }
 
@@ -392,7 +394,8 @@ public class ProviderInvocationGateway {
       return;
     }
     String host = fixedHost(credential.providerKey(), credential.configuration());
-    if (host == null || !studentHosts.contains(host)) {
+    Set<String> allowed = studentHosts != null ? studentHosts : hostsOf(configuredStudentHosts);
+    if (host == null || !allowed.contains(host)) {
       throw new ProviderException("STUDENT_ENDPOINT_NOT_ALLOWED",
           "El destino de la key del alumno no está permitido", null,
           ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
