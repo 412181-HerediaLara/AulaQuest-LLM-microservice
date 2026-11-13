@@ -239,8 +239,7 @@ public final class GatewayPhysicalAccounting {
     }
 
     private static boolean personalKey(EconomicLedgerPort.Target target) {
-      return target.credential() != null
-          && ("STUDENT".equals(target.credential().scope()) || "USER".equals(target.credential().scope()));
+      return target.credential() != null && "STUDENT".equals(target.credential().scope());
     }
 
     private boolean authorize(EconomicLedgerPort.Attempt attempt, Instant deadline, ProviderCostQuotes.DispatchBounds bounds) {

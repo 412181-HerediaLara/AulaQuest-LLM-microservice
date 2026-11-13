@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -249,6 +250,28 @@ class StudentKeyAssistantQuotaIT extends StudentKeyAssistantQuotaFixture {
     assertThat(usedSteps()).isEqualTo(assistedDailyCap);
     assertThat(providerCalls(STUDENT_SECRET)).isEqualTo(2);
     assertThat(providerCalls(SYSTEM_SECRET)).isZero();
+  }
+
+  @Test
+  void aStudentCallKeepsItsScopeInTheLogWhenTheKeyIsDeletedRightAfterTheProviderAnswers() throws Exception {
+    // El alcance viaja con la invocación: no se lee de provider_credentials al escribir el log.
+    java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean(true);
+    com.github.tomakehurst.wiremock.http.RequestListener deleteTheKey = (request, response) -> {
+      if (armed.get() && ("Bearer " + STUDENT_SECRET).equals(request.getHeader("Authorization"))) {
+        jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
+        jdbc.update("delete from llm.provider_credentials where id = ?", studentCredential);
+      }
+    };
+    PROVIDER.addMockServiceRequestListener(deleteTheKey);
+    try {
+      JsonNode answer = step("STUDENT_ONLY", "turn-scope", 200);
+      assertThat(answer.get("credential_scope").asText()).isEqualTo("STUDENT");
+    } finally {
+      armed.set(false);
+    }
+    await().atMost(java.time.Duration.ofSeconds(10)).untilAsserted(() ->
+        assertThat(jdbc.queryForList("select credential_scope::text from llm.ai_call_log where credential_id = ?",
+            String.class, studentCredential)).isNotEmpty().containsOnly("STUDENT"));
   }
 
   @Test

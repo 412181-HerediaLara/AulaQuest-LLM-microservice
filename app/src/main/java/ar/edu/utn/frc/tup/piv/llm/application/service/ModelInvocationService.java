@@ -487,6 +487,14 @@ public class ModelInvocationService {
   // sistema que el turno fijó.
   private ModelInvocationResult invokeFixedCandidate(TutorRequest request, StudentCall fixed,
       CallerIdentity actor, boolean student) {
+    // El alcance se fija al invocar: si el alumno borra su key antes de que se
+    // escriba ai_call_log, la fila sigue siendo STUDENT y no dinero de plataforma.
+    return AiCallScope.withCredentialScope(student ? StudentKeyRouting.Scope.STUDENT.name() : null,
+        () -> invokeFixedCandidateScoped(request, fixed, actor, student));
+  }
+
+  private ModelInvocationResult invokeFixedCandidateScoped(TutorRequest request, StudentCall fixed,
+      CallerIdentity actor, boolean student) {
     ModelFunction function = request.function();
     functionGate.require(function, student ? FunctionGate.Source.STUDENT : FunctionGate.Source.SYSTEM);
     var deployment = deployments.byId(fixed.deploymentId()).orElseThrow(
