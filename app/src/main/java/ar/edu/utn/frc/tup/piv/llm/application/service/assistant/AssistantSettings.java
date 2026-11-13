@@ -87,7 +87,7 @@ public class AssistantSettings {
   }
 
   /** @param value output token cap of one step */
-  @Value("${llm.assistant.max-output-tokens:1024}")
+  @Value("${llm.assistant.max-output-tokens:4096}")
   public void setMaxOutputTokens(int value) {
     this.outputTokenCap = value;
   }
@@ -142,7 +142,7 @@ public class AssistantSettings {
   }
 
   /** @param value messages accepted in one request */
-  @Value("${llm.assistant.max-messages:60}")
+  @Value("${llm.assistant.max-messages:200}")
   public void setMaxMessages(int value) {
     this.messageCap = value;
   }
@@ -171,7 +171,7 @@ public class AssistantSettings {
   }
 
   /** @param value output token cap of one ASSISTED step */
-  @Value("${llm.assistant.levels.assisted.max-output-tokens:${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:2048}}")
+  @Value("${llm.assistant.levels.assisted.max-output-tokens:${LLM_ASSISTANT_MAX_OUTPUT_TOKENS:4096}}")
   public void setAssistedMaxOutputTokens(int value) {
     assistedLimits.outputTokens = value;
   }
@@ -195,7 +195,7 @@ public class AssistantSettings {
   }
 
   /** @param value messages accepted in one ASSISTED request */
-  @Value("${llm.assistant.levels.assisted.max-messages:${LLM_ASSISTANT_MAX_MESSAGES:60}}")
+  @Value("${llm.assistant.levels.assisted.max-messages:${LLM_ASSISTANT_MAX_MESSAGES:200}}")
   public void setAssistedMaxMessages(int value) {
     assistedLimits.messages = value;
   }
@@ -231,7 +231,7 @@ public class AssistantSettings {
   }
 
   /** @param value messages accepted in one AGENT request */
-  @Value("${llm.assistant.levels.agent.max-messages:${LLM_ASSISTANT_MAX_MESSAGES:120}}")
+  @Value("${llm.assistant.levels.agent.max-messages:${LLM_ASSISTANT_MAX_MESSAGES:200}}")
   public void setAgentMaxMessages(int value) {
     agentLimits.messages = value;
   }

@@ -875,6 +875,12 @@ paths:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1sources'
   /v2/credits/courses/{course}/funding/substitutions:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1substitutions'
+  /v2/credits/courses/{course}/economy/checkpoint:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy~1checkpoint'
+  /v2/credits/courses/{course}/economy/activation:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy~1activation'
+  /v2/credits/courses/{course}/market/orders/{order}/withdrawal:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1orders~1{order}~1withdrawal'
   /v2/credits/courses/{course}/market/pools:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools'
   /v2/credits/courses/{course}/me:
@@ -2613,7 +2619,7 @@ paths:
                   Eventos `step` ({step_id}), `text_delta` ({step_id, text}), `tool_call` ({step_id, tool_call:
                   {id, name, arguments}, allowed}), `usage` ({step_id, prompt_tokens, completion_tokens,
                   latency_ms, provider?, model?, cached_tokens?}), `end` ({step_id, finish_reason,
-                  code_fragments}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
+                  code_fragments, intent_label?, guard_action}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
                   title, status, detail, code, retry_after?, error}). Cada `data:` es un objeto JSON.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -9122,6 +9128,10 @@ components:
         intent_label: {type: string}
         finish_reason: {type: string, enum: [stop, length, tool_calls, content_filter, cancelled]}
         usage: {$ref: '#/components/schemas/AssistantUsage'}
+        guard_action:
+          type: string
+          enum: [NONE, TRIMMED, SOLUTION_HIDDEN]
+          description: Qué hizo el filtro de salida con la respuesta. SOLUTION_HIDDEN > TRIMMED > NONE; NONE si el paso no llamó al modelo. En SSE viene en el evento `end`.
     TutorInteractionInput:
       type: object
       required: [attempt_id, challenge_id, course_cohort_id, learner_id, message, risk_level]
@@ -10476,7 +10486,7 @@ components:
         id: {type: string, format: uuid}
         source:
           type: string
-          enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP, MARKET_PURCHASE]
+          enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP, MARKET_PURCHASE, MARKET_WITHDRAWAL]
           description: 'MARKET_PURCHASE identifica adquisición comercial interna; requiere adaptar consumidores estrictos antes de habilitar compras. No cambia los orígenes históricos ni acredita integración externa.'
         delta_usd: {$ref: '#/components/schemas/FinancialUsd'}
         allocated_usd: {$ref: '#/components/schemas/FinancialUsd'}

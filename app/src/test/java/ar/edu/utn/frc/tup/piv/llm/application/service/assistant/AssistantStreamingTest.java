@@ -19,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
@@ -159,6 +160,25 @@ class AssistantStreamingTest {
     service.stream(command(Assistance.ASSISTED, List.of(), null), actor, out);
 
     assertThat(out.text.toString()).doesNotContain("total += a[i];").contains("Fine idea.").contains("That is it.");
+  }
+
+  @Test
+  void theGuardActionOfAStreamIsNoneTrimmedOrSolutionHidden() {
+    providerSays(List.of("Use an accumulator.\n"));
+    assertThat(service.stream(command(Assistance.ASSISTED, List.of(), SOLUTION), actor, new Collector())
+        .guardAction()).isEqualTo(GuardAction.NONE);
+
+    providerSays(List.of("Here:\n", "```java\n" + "int a = 1;\n".repeat(8) + "```\n"));
+    assertThat(service.stream(command(Assistance.ASSISTED, List.of(), null), actor, new Collector())
+        .guardAction()).isEqualTo(GuardAction.TRIMMED);
+
+    providerSays(List.of("Fine.\nfor (int i = 0; i < n; i++) {\n  total += a[i];\n}\n"));
+    assertThat(service.stream(command(Assistance.ASSISTED, List.of(), null), actor, new Collector())
+        .guardAction()).isEqualTo(GuardAction.TRIMMED);
+
+    providerSays(List.of("Try:\n```java\n", SOLUTION, "\n```\n"));
+    assertThat(service.stream(command(Assistance.ASSISTED, List.of(), SOLUTION), actor, new Collector())
+        .guardAction()).isEqualTo(GuardAction.SOLUTION_HIDDEN);
   }
 
   @Test

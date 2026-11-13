@@ -86,6 +86,30 @@ class MarketCreditChannelControllerTest {
   }
 
   @Test
+  void closureSupportsTheDeployedRequestShapeAndRequiresExplicitRollout() throws Exception {
+    UUID hold = UUID.randomUUID();
+    UUID proof = UUID.randomUUID();
+    var body = "{\"contract_version\":\"b8-candidate-1\",\"hold_id\":\"" + hold + "\",\"reason\":\"blocked\"}";
+    String route = BASE + "/orders/" + order + "/closure";
+    mvc.perform(service(post(route)).content(body)).andExpect(status().isNotFound());
+    verifyNoInteractions(service);
+    var enabled = MockMvcBuilders.standaloneSetup(new MarketCreditChannelController(
+        new MarketChannelAuthorization("tpi-market", PURCHASE, POOL), service, true))
+        .setControllerAdvice(new MarketCreditChannelAdvice()).build();
+    when(service.closeUndelivered(any(), eq(null), eq(order.toString()), eq(hold.toString()), eq("blocked")))
+        .thenReturn(new MarketCapacityPort.Disposition(proof, UUID.randomUUID(), "CLOSED_UNDELIVERED",
+            java.time.Instant.EPOCH, hold.toString()));
+    enabled.perform(service(post(route)).content(body)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.state").value("CLOSED_UNDELIVERED"))
+        .andExpect(jsonPath("$.proof_id").value(proof.toString()));
+    enabled.perform(service(post(route)).content(body.replace("b8-candidate-1", "unknown")))
+        .andExpect(status().isBadRequest());
+    when(service.closeUndelivered(any(), eq(null), eq(order.toString()), eq(hold.toString()), eq("blocked")))
+        .thenThrow(new MarketChannelException(Code.PAYMENT_UNVERIFIABLE));
+    enabled.perform(service(post(route)).content(body)).andExpect(status().isServiceUnavailable());
+  }
+
+  @Test
   void candidateOneLinkPayloadNeedsNoPackageCreditsFieldAndKeepsExplicitRejections() throws Exception {
     var channel = mock(MarketChannelPort.class);
     var capacity = mock(MarketCapacityPort.class);
@@ -313,8 +337,8 @@ class MarketCreditChannelControllerTest {
 
   private OrderView view(String state, BigDecimal delivered) {
     var position = delivered.signum() == 0
-        ? new Position(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false)
-        : new Position(delivered, new BigDecimal("0.02"), BigDecimal.ZERO, new BigDecimal("0.03"), false);
+        ? new Position(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, BigDecimal.ZERO)
+        : new Position(delivered, new BigDecimal("0.02"), BigDecimal.ZERO, new BigDecimal("0.03"), false, BigDecimal.ZERO);
     return new OrderView(UUID.randomUUID(), cohort, pool, student, new BigDecimal("0.05"), state, 1, position);
   }
 }

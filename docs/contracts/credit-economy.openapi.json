@@ -3,9 +3,396 @@
   "info": {
     "title": "G03 Credit economy HTTP",
     "description": "Contrato propio aditivo. Rollout llm.credits.http-enabled=false por defecto; exige authz ON, permisos efectivos y transición frontend acreditada. No concede permisos Identity ni define M2M. Cada ruta exige además el permiso general de presupuesto declarado en llm-service y el permiso efectivo específico indicado por x-required-effective-permission. Las lecturas financieras requieren llm.budget.read más su capacidad económica específica. No hay fallback por roles dentro de estas operaciones. Las respuestas monetarias son strings de Créditos CREDITS_V1 (100000 por USD); amount_usd en los comandos mantiene USD exactos con hasta cuatro decimales.",
-    "version": "0.3.0"
+    "version": "0.4.0"
   },
   "paths": {
+      "/api/llm/v2/credits/courses/{course}/economy/checkpoint": {
+        "post": {
+          "operationId": "credits_checkpoint",
+          "description": "ADMIN. Registra checkpoint TRACKING con rollout explícito.",
+          "security": [
+            {
+              "gatewayUser": []
+            }
+          ],
+          "x-required-effective-permission": "llm.budget-admin.write",
+          "parameters": [
+            {
+              "name": "course",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reference": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "reference"
+                  ]
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Resultado durable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "reference": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "reference"
+                    ]
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Solicitud inválida"
+            },
+            "403": {
+              "description": "Falta autorización"
+            },
+            "404": {
+              "description": "Recurso inexistente"
+            },
+            "409": {
+              "description": "Conflicto económico o de idempotencia"
+            },
+            "422": {
+              "description": "Evidencia contradictoria"
+            },
+            "503": {
+              "description": "Dependencia indisponible"
+            }
+          }
+        }
+      },
+      "/api/llm/v2/credits/courses/{course}/economy/activation": {
+        "get": {
+          "operationId": "credits_managed_readiness",
+          "description": "ADMIN. Diagnóstico de configuración, respaldo y conciliación para el checkpoint existente.",
+          "security": [
+            {
+              "gatewayUser": []
+            }
+          ],
+          "x-required-effective-permission": "llm.budget-admin.write",
+          "parameters": [
+            {
+              "name": "course",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Estado sin mutaciones",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "mode": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "integer"
+                      },
+                      "reconciled": {
+                        "type": "boolean"
+                      },
+                      "backed": {
+                        "type": "boolean"
+                      },
+                      "drained": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "mode",
+                      "version",
+                      "reconciled",
+                      "backed",
+                      "drained",
+                      "configured"
+                    ]
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Falta autorización"
+            },
+            "404": {
+              "description": "Checkpoint inexistente"
+            }
+          }
+        },
+        "post": {
+          "operationId": "credits_activate_managed",
+          "description": "ADMIN. Requiere ENFORCE para la cohorte, checkpoint conciliado, respaldo y evidencia de compatibilidad.",
+          "security": [
+            {
+              "gatewayUser": []
+            }
+          ],
+          "x-required-effective-permission": "llm.budget-admin.write",
+          "parameters": [
+            {
+              "name": "course",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "checkpoint_reference": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "transition_reference": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "compatibility_reference": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "checkpoint_reference",
+                    "transition_reference",
+                    "compatibility_reference",
+                    "reason",
+                    "version"
+                  ]
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Resultado durable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Solicitud inválida"
+            },
+            "403": {
+              "description": "Falta autorización"
+            },
+            "404": {
+              "description": "Recurso inexistente"
+            },
+            "409": {
+              "description": "Conflicto económico o de idempotencia"
+            },
+            "422": {
+              "description": "Evidencia contradictoria"
+            },
+            "503": {
+              "description": "Dependencia indisponible"
+            }
+          }
+        }
+      },
+      "/api/llm/v2/credits/courses/{course}/market/orders/{order}/withdrawal": {
+        "post": {
+          "operationId": "credits_market_withdraw",
+          "description": "ADMIN. Retira una compra íntegra congelada sin consumo, exposición ni deuda aplicada. Requiere B8 y finality.",
+          "security": [
+            {
+              "gatewayUser": []
+            }
+          ],
+          "x-required-effective-permission": "llm.budget-admin.write",
+          "parameters": [
+            {
+              "name": "course",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "order",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "hold_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "evidence": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "reason": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    }
+                  },
+                  "required": [
+                    "hold_id",
+                    "evidence",
+                    "reason"
+                  ]
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Resultado durable",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "order_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "proof_id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "decided_at": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "order_id",
+                      "proof_id",
+                      "state",
+                      "decided_at"
+                    ]
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Solicitud inválida"
+            },
+            "403": {
+              "description": "Falta autorización"
+            },
+            "404": {
+              "description": "Recurso inexistente"
+            },
+            "409": {
+              "description": "Conflicto económico o de idempotencia"
+            },
+            "422": {
+              "description": "Evidencia contradictoria"
+            },
+            "503": {
+              "description": "Dependencia indisponible"
+            }
+          }
+        }
+      },
     "/api/llm/v2/credits/courses/{course}/market/pools": {
       "post": {
         "security": [
@@ -14,7 +401,7 @@
           }
         ],
         "operationId": "credits_market_pool_provision",
-        "description": "B8 (PROPUESTO). Existe solo con llm.credits.market.enabled=true. Requiere identidad humana, organización verificada, llm.budget.write efectivo y fresco y membresía docente con escritura en la cohorte. La cohorte debe estar en la economía MANAGED. Reserva parte de la capacidad propia de la cohorte como cupo DIRECT_PURCHASE de una oferta de Mercado y fija su paquete inmutable; no crea Créditos. Repetirlo devuelve el mismo cupo; otro package_credits para la misma oferta responde 409 credit_state_conflict, igual que la capacidad insuficiente o la cohorte no MANAGED. Mercado lo vincula después con POST /pools/link.",
+        "description": "B8 (PROPUESTO). Existe solo con llm.credits.market.enabled=true. Requiere identidad humana, organización verificada, llm.budget.write efectivo y fresco y membresía docente con escritura en la cohorte. La cohorte debe estar en la economía MANAGED. Reserva parte de la capacidad propia de la cohorte como cupo DIRECT_PURCHASE de una oferta de Mercado y fija su paquete inmutable; no crea Créditos. Repetir con la misma llave y términos devuelve el mismo cupo. Cambiar stock, paquete o términos requiere una nueva oferta. Límite de tamaño INT de Accounting. Mercado lo vincula después con POST /pools/link.",
         "x-required-effective-permission": "llm.budget.write",
         "parameters": [
           {
@@ -2072,6 +2459,68 @@
   },
   "components": {"securitySchemes": {"gatewayUser": {"type": "apiKey", "in": "header", "name": "X-User-Id", "description": "Identidad humana verificada por el API Gateway; no admite M2M."}},
     "schemas": {
+        "SourceBalance": {
+          "type": "object",
+          "properties": {
+            "funding": {
+              "type": "string"
+            },
+            "acquisition": {
+              "type": "string"
+            },
+            "backing": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "nullable": true
+            },
+            "restricted_at": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "assigned": {
+              "type": "string"
+            },
+            "consumed": {
+              "type": "string"
+            },
+            "reserved": {
+              "type": "string"
+            },
+            "usable": {
+              "type": "string"
+            },
+            "frozen_unreserved": {
+              "type": "string"
+            }
+          }
+        },
+        "Purchase": {
+          "type": "object",
+          "properties": {
+            "order_id": {
+              "type": "string"
+            },
+            "delivered": {
+              "type": "string"
+            },
+            "withdrawn": {
+              "type": "string"
+            },
+            "remaining": {
+              "type": "string"
+            },
+            "technically_eligible": {
+              "type": "boolean"
+            },
+            "disposition": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        },
       "MarketPoolProvision": {
         "additionalProperties": false,
         "properties": {
@@ -2154,6 +2603,7 @@
         "additionalProperties": false,
         "properties": {
           "gross": {
+            "description": "Total histórico de Créditos adquiridos por compra, incluidos los retirados posteriormente. El remanente vigente se consulta en purchases y el saldo gastable en balance.usable.",
             "type": "string"
           },
           "prior_consumption": {
@@ -2544,6 +2994,9 @@
           "reason": {
             "type": "string",
             "nullable": true
+          },
+          "frozen_unreserved": {
+            "type": "string"
           }
         },
         "type": "object",
@@ -2637,6 +3090,18 @@
           },
           "reduction": {
             "$ref": "#/components/schemas/Reduction"
+          },
+          "breakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceBalance"
+            }
+          },
+          "purchases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Purchase"
+            }
           }
         },
         "type": "object",

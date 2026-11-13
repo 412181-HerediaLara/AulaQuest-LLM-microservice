@@ -398,6 +398,46 @@ class CreditProvenanceIT {
     assertThat(jdbc.queryForObject("select llm.credit_facts_match(?)", Boolean.class, course)).isTrue();
   }
 
+  @Test
+  void fixedHoldCannotAuthorizeAfterItsTeacherBackingFreezes() {
+    enroll();
+    managedFixture();
+    var funding = funding();
+    funding.configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course, BigDecimal.ONE, 0));
+    UUID teacher = funding.request(request(credential(), "0.10", context()));
+    approvedFundingFixture(teacher);
+    teacherGrantFixture(teacher);
+    var ledger = new JdbcEconomicLedgerAdapter(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()));
+    var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
+    ledger.open(new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "fixed-freeze"));
+    var held = ledger.reserve(operation(account, new BigDecimal("0.12")), Duration.ofMinutes(1));
+    var attempt = new EconomicLedgerPort.Attempt(UUID.randomUUID(), 1,
+        new EconomicLedgerPort.Target("synthetic-provider", "synthetic-model", UUID.randomUUID()), null);
+    backing(jdbc).change(new FundingBackingPort.Change(context(), teacher, "FROZEN", null, 2, 2));
+    assertThatThrownBy(() -> ledger.authorize(held.claim(), attempt))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.class);
+    assertThat(sourcePosting("TEACHER", "RESERVATION")).isEqualByComparingTo("0.02");
+    backing(jdbc).substitute(new FundingBackingPort.Substitution(context(), teacher, new BigDecimal("0.10"), 3, 2));
+    assertThat(ledger.authorize(held.claim(), attempt)).isTrue();
+    assertThat(ledger.authorize(held.claim(), attempt)).isFalse();
+  }
+
+  @Test
+  void providerCostCannotDispatchAgainstBackingFrozenAfterAdmission() {
+    UUID source = teacherSetup();
+    teacherGrantFixture(source);
+    var ledger = new JdbcEconomicLedgerAdapter(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()));
+    var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
+    ledger.open(new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "cost-freeze"));
+    var admitted = ledger.begin(costRequest("0.12"));
+    backing(jdbc).change(new FundingBackingPort.Change(context(), source, "FROZEN", null, 2, 2));
+    var attempt = costAttempt();
+    assertThatThrownBy(() -> ledger.authorize(admitted.claim(), attempt, new BigDecimal("0.12")))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.class);
+    ledger.finish(admitted.claim());
+    reconciles();
+  }
+
   /** One FIXED fact split across two sources: v2 keeps one posting per lot, both with the fact's domain; v1 shows one row. */
   private void assertConsumptionDomainSurvivesSourceSplit(UUID operation) {
     assertThat(jdbc.queryForList("select distinct reference_type from llm.credit_postings where course_cohort_id=?"

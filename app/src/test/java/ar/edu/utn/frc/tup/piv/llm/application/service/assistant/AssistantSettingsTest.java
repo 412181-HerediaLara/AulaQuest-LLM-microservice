@@ -16,7 +16,7 @@ import org.springframework.core.io.ClassPathResource;
  * back to the shared one; the socratic level keeps the shared caps. */
 class AssistantSettingsTest {
   private static final StepCaps SOCRATIC_DEFAULTS =
-      new StepCaps(1024, Duration.ofMillis(60_000), 40_000, 200_000, 60, 8);
+      new StepCaps(4096, Duration.ofMillis(60_000), 40_000, 200_000, 200, 8);
 
   private final ApplicationContextRunner bare = new ApplicationContextRunner()
       .withUserConfiguration(AssistantSettings.class);
@@ -35,9 +35,9 @@ class AssistantSettingsTest {
     bare.run(context -> {
       var settings = context.getBean(AssistantSettings.class);
       assertThat(settings.caps(Assistance.ASSISTED))
-          .isEqualTo(new StepCaps(2048, Duration.ofMillis(60_000), 60_000, 300_000, 60, 8));
+          .isEqualTo(new StepCaps(4096, Duration.ofMillis(60_000), 60_000, 300_000, 200, 8));
       assertThat(settings.caps(Assistance.AGENT))
-          .isEqualTo(new StepCaps(4096, Duration.ofMillis(90_000), 120_000, 600_000, 120, 12));
+          .isEqualTo(new StepCaps(4096, Duration.ofMillis(90_000), 120_000, 600_000, 200, 12));
       assertThat(settings.caps(Assistance.SOCRATIC_TUTOR)).isEqualTo(SOCRATIC_DEFAULTS);
     });
   }
@@ -46,8 +46,10 @@ class AssistantSettingsTest {
   void theApplicationYamlHoldsTheSameDefaults() {
     withYaml.run(context -> {
       var settings = context.getBean(AssistantSettings.class);
-      assertThat(settings.caps(Assistance.ASSISTED).maxOutputTokens()).isEqualTo(2048);
+      assertThat(settings.caps(Assistance.ASSISTED).maxOutputTokens()).isEqualTo(4096);
       assertThat(settings.caps(Assistance.AGENT).maxOutputTokens()).isEqualTo(4096);
+      assertThat(settings.caps(Assistance.ASSISTED).maxMessages()).isEqualTo(200);
+      assertThat(settings.caps(Assistance.AGENT).maxMessages()).isEqualTo(200);
       assertThat(settings.caps(Assistance.AGENT).stepTimeout()).isEqualTo(Duration.ofSeconds(90));
       assertThat(settings.caps(Assistance.AGENT).maxRequestChars()).isEqualTo(600_000);
       assertThat(settings.caps(Assistance.SOCRATIC_TUTOR)).isEqualTo(SOCRATIC_DEFAULTS);

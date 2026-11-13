@@ -12,6 +12,30 @@ import org.springframework.jdbc.core.JdbcTemplate;
 final class CreditFactStore {
   /** Accounting dimension or reference. */
   private static final String COVERAGE = "_COVERAGE";
+  /** Fixed operation fact kind. */
+  private static final String FIXED = "FIXED";
+  /** Reservation posting dimension. */
+  private static final String RESERVATION = "RESERVATION";
+  /** Reservation coverage posting dimension. */
+  private static final String RESERVATION_COVERAGE = "RESERVATION_COVERAGE";
+  /** Reservation and consumption fragments, including reassigned coverage. */
+  private static final String SEGMENT_QUERY = """
+        select * from (
+          select p.id segment,p.id original,p.lot_id,p.lot_id original_lot,false covered,p.sequence original_sequence,
+            p.sequence segment_sequence,p.delta_usd+coalesce((select sum(c.delta_usd) from llm.credit_postings c
+              where c.related_posting_id=p.id and c.lot_id=p.lot_id
+                and ((c.dimension=? and c.delta_usd<0) or c.dimension=?)),0) remaining
+          from llm.credit_postings p where p.course_cohort_id=? and p.reference_type=? and p.reference_id=?
+            and p.dimension=? and p.delta_usd>0
+          union all
+          select p.id,o.id,p.lot_id,o.lot_id,true,o.sequence,p.sequence,
+            p.delta_usd+coalesce((select sum(c.delta_usd) from llm.credit_postings c
+              where c.related_posting_id=p.id and c.dimension=? and c.delta_usd<0),0)
+          from llm.credit_postings p join llm.credit_postings o on o.id=p.related_posting_id
+          where p.course_cohort_id=? and p.reference_type=? and p.reference_id=? and p.dimension=? and p.delta_usd>0
+            and o.dimension=? and p.lot_id<>o.lot_id
+        ) fragments where remaining>0
+        """;
   /** Own database in the caller's transaction. */
   private final JdbcTemplate jdbc;
 
@@ -22,6 +46,28 @@ final class CreditFactStore {
   List<CreditFinancialFact> all(UUID course) {
     return jdbc.query("select * from llm.credit_canonical_facts where course_cohort_id=? order by occurred_at,reference_type,reference_id",
         (rs, row) -> fact(rs), course);
+  }
+
+  boolean fixedBackingAvailable(UUID course, UUID operation, BigDecimal amount) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        select case when not exists (
+          select 1 from llm.credit_economy_cohorts where course_cohort_id=? and mode='MANAGED'
+        ) then true when not exists (
+          select 1 from llm.credit_canonical_facts where course_cohort_id=? and reference_type='FIXED' and reference_id=?
+        ) then false else (
+          select coalesce(sum(held.amount),0)=?
+            and coalesce(sum(held.amount) filter(where s.approval='APPROVED' and s.backing='ACTIVE' and p.cap_id is null
+              and (case when p.student_id is null then s.signed_consumable_usd
+                else p.allocated_usd-p.consumed_usd-p.consumption_coverage_usd end)>=held.amount),0)=?
+        from (select lot_id,sum(remaining) amount from (
+        """ + SEGMENT_QUERY + """
+        ) segments group by lot_id) held
+        left join llm.credit_lot_positions p on p.id=held.lot_id
+        left join llm.credit_source_positions s on s.source_id=p.source_id
+        ) end
+        """, Boolean.class, course, course, operation, amount, amount,
+        RESERVATION, RESERVATION_COVERAGE, course, FIXED, operation, RESERVATION,
+        RESERVATION_COVERAGE, course, FIXED, operation, RESERVATION_COVERAGE, RESERVATION));
   }
 
   List<CreditFinancialFact> changed() {
@@ -53,23 +99,8 @@ final class CreditFactStore {
 
   List<Segment> segments(CreditFinancialFact fact, String dimension, boolean reverse) {
     String coverage = dimension + COVERAGE;
-    var result = jdbc.query("""
-        select * from (
-          select p.id segment,p.id original,p.lot_id,p.lot_id original_lot,false covered,p.sequence original_sequence,
-            p.sequence segment_sequence,p.delta_usd+coalesce((select sum(c.delta_usd) from llm.credit_postings c
-              where c.related_posting_id=p.id and c.lot_id=p.lot_id
-                and ((c.dimension=? and c.delta_usd<0) or c.dimension=?)),0) remaining
-          from llm.credit_postings p where p.course_cohort_id=? and p.reference_type=? and p.reference_id=?
-            and p.dimension=? and p.delta_usd>0
-          union all
-          select p.id,o.id,p.lot_id,o.lot_id,true,o.sequence,p.sequence,
-            p.delta_usd+coalesce((select sum(c.delta_usd) from llm.credit_postings c
-              where c.related_posting_id=p.id and c.dimension=? and c.delta_usd<0),0)
-          from llm.credit_postings p join llm.credit_postings o on o.id=p.related_posting_id
-          where p.course_cohort_id=? and p.reference_type=? and p.reference_id=? and p.dimension=? and p.delta_usd>0
-            and o.dimension=? and p.lot_id<>o.lot_id
-        ) fragments where remaining>0 order by original_sequence,covered,segment_sequence
-        """, (rs, row) -> new Segment(rs.getObject("segment", UUID.class), rs.getObject("original", UUID.class),
+    var result = jdbc.query(SEGMENT_QUERY + " order by original_sequence,covered,segment_sequence",
+        (rs, row) -> new Segment(rs.getObject("segment", UUID.class), rs.getObject("original", UUID.class),
             rs.getObject("lot_id", UUID.class), rs.getObject("original_lot", UUID.class), rs.getBoolean("covered"),
             rs.getBigDecimal("remaining")), dimension, coverage, fact.course(), fact.reference().kind(), fact.reference().id(),
         dimension, coverage, fact.course(), fact.reference().kind(), fact.reference().id(), coverage, dimension);

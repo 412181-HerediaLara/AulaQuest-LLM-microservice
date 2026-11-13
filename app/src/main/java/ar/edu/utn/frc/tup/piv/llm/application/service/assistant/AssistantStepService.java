@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.Individual
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
@@ -141,7 +142,13 @@ public class AssistantStepService {
   // caller may run, intent label, finish reason (stop, length, tool_calls,
   // content_filter or cancelled) and usage.
   public record Result(String stepId, String content, List<CodeFragments.Fragment> codeFragments,
-      List<ToolCall> toolCalls, String intentLabel, String finishReason, Usage usage) { }
+      List<ToolCall> toolCalls, String intentLabel, String finishReason, Usage usage, GuardAction guardAction) {
+    /** @return la acción del filtro, NONE si la respuesta guardada no la trae */
+    @Override
+    public GuardAction guardAction() {
+      return guardAction == null ? GuardAction.NONE : guardAction;
+    }
+  }
 
   /** Receives a streamed step. All it gets already passed the filter. */
   public interface Events {
