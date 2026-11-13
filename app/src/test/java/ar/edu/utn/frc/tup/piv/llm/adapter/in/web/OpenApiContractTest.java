@@ -82,15 +82,24 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.78.1");
   }
 
-  // Penalizaciones (registro 2026-11-12) publican la 4.79.0, la vigente.
   @Test
   @SuppressWarnings("unchecked")
-  void penaltiesContractPublished479WithItsChangeEntry() throws IOException {
+  void helpCenterContractPublished479WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.79.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.79.0");
+  }
+
+  // Penalizaciones (registro 2026-11-12) publican la 4.80.0, la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void penaltiesContractPublished480WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("version")).isEqualTo("4.80.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.80.0");
   }
 
   @Test

@@ -15,7 +15,7 @@ import java.util.List;
 // aplicada. justification es solo para el docente. criteria_scores viaja
 // solo con la IA aplicada sobre una rúbrica con criterios (4.36.0).
 // rubric_score y penalty_scores, solo con la IA aplicada y penalizaciones en
-// el pedido (4.79.0); ahí score es el neto, ya descontado.
+// el pedido (4.80.0); ahí score es el neto, ya descontado.
 public record OpenAnswerCorrectionResponse(
     @JsonProperty("correct") boolean correct,
     @JsonProperty("needs_review") boolean needsReview,

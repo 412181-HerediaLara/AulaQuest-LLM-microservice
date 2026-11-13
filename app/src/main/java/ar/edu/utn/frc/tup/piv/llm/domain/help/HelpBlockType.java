@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.help;
 
 import java.text.Normalizer;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -28,6 +29,14 @@ public enum HelpBlockType {
   HelpBlockType(String labelParam, String headingPrefixParam) {
     this.text = labelParam;
     this.headingPrefix = headingPrefixParam;
+  }
+
+  /**
+   * @param name nombre del apartado (ej. PROCEDIMIENTO)
+   * @return apartado, o vacío si el nombre no es uno de los cinco
+   */
+  public static Optional<HelpBlockType> fromName(String name) {
+    return Arrays.stream(values()).filter(type -> type.name().equals(name)).findFirst();
   }
 
   /**

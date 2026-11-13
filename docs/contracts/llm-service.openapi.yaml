@@ -1,14 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.79.0
+  version: 4.80.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.79.0 (aditivo)
+    ## Cambios de la 4.80.0 (aditivo)
 
     `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `penalties`, opcional (registro 2026-11-12): de 1 a 10 reglas del docente con `key`, `name`, `description` y `weight`; ausente, null o vacía equivale a no mandarlas. Funcionan con la rúbrica de texto (propia, predefinida o la por defecto) y con `criteria`. Cada `weight` va de más de 0 hasta 100 y es cuánto de la pregunta descuenta como máximo; los pesos suman como mucho 100 (no tienen que sumar 100). Las claves no se repiten entre penalizaciones ni con las de `criteria`, y sus nombres y descripciones cuentan en el mismo tope de 4000 caracteres que `criteria` y `grading_instructions`. Una inválida es 400 con su ruta (`penalties[0].weight`), y se validan aunque `ai_correction` sea false, como `criteria`; solo las usa el camino con IA. El modelo no ve los pesos: dice cuánto no se cumplió cada regla (`breach`, de 0 a 1) y LLM descuenta `weight/100 × breach` de la pregunta: `score = max(0, rubric_score − Σ deduction)`, y `correct` tiene en cuenta ese neto: con `criteria`, el neto contra el umbral, como siempre; con la rúbrica de texto, el veredicto del modelo, que una penalización solo apaga si hizo cruzar el umbral (la rúbrica lo alcanzaba y el neto ya no, ambos redondeados a un decimal). Con `ai_outcome` APPLIED y penalizaciones, la respuesta suma `rubric_score` (la rúbrica antes de descontar) y `penalty_scores`, y `prompt_version` es `open-answer-rubric-v1-p1` o `open-answer-rubric-v2-p1`. Sin penalizaciones el pedido, el prompt, el fingerprint y la respuesta quedan exactamente igual que antes.
+
+    ## Cambios de la 4.79.0
+
+    Centro de ayuda. Aditivo: `GET /help/features` y `GET /help/features/{featureNumber}` (índice y detalle de guías del manual activo, con `route` o `null`); gestión de rutas de pantalla con `GET /help/routes` (paginado opcional `page`/`size` y `orphans_page`/`orphans_size`), `PUT /help/routes/{audience}`, `DELETE /help/routes/{audience}/{featureNumber}` y `DELETE /help/routes/{audience}?title=`; código de error `LLM_HELP_ROUTE_INVALID` (422). Cambio de comportamiento: `POST /help/manuals` responde 400 si la portada no declara una única audiencia («MANUAL DE AYUDA PARA ESTUDIANTES / DOCENTES / GESTORES / ADMINISTRADORES») que coincida con la elegida, o si el PDF no se puede leer; antes esos PDFs podían aceptarse con 202. Migración V256.
 
     ## Cambios de la 4.78.1
 
@@ -2896,6 +2900,10 @@ paths:
         avance con `GET /v1/help/manuals` hasta `ACTIVE` o `FAILED`.
         Tamaño máximo 25 MB (`413` si lo supera). La falta de estructura o una funcionalidad repetida no responden `422`: la ingesta es asíncrona y el manual queda en `FAILED`. `409` si ese rol ya tiene una indexación en curso.
         Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
+        La primera página debe declarar MANUAL DE AYUDA PARA ESTUDIANTES, DOCENTES, GESTORES o
+        ADMINISTRADORES, de acuerdo con audience. Sin título reconocible, con dos audiencias distintas,
+        con audiencia distinta de la elegida o con un PDF ilegible, responde 400 antes de registrar el manual.
+        Esta precondición requiere adaptar los PDFs anteriores.
       operationId: uploadHelpManual
       security: [{gatewayUser: []}]
       requestBody:
@@ -3050,6 +3058,153 @@ paths:
         '204': { description: Sesión cerrada y eliminada }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/features:
+    get:
+      tags: [Help]
+      summary: Índice de guías del manual de ayuda activo de la audiencia del llamador
+      description: |
+        Lectura estructurada para el Centro de ayuda: funcionalidades del manual activo agrupadas por capítulo,
+        con el propósito de cada una. No usa RAG, embeddings ni modelo. La audiencia sale de los permisos de
+        la sesión (`llm.help-{student,professor,gestor,admin}.read`, cualquiera de ellos), nunca de un parámetro.
+        Sin manual activo responde `200` con `manual: null` y `groups: []`. Texto plano, sin HTML ni Markdown.
+      operationId: listHelpFeatures
+      security: [{gatewayUser: []}]
+      responses:
+        '200':
+          description: Índice de guías
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpFeatureIndexResponse'
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+  /v1/help/features/{featureNumber}:
+    get:
+      tags: [Help]
+      summary: Detalle de una guía del manual de ayuda activo
+      description: |
+        Ubicación en segmentos, apartados ya partidos en ítems y guías relacionadas (solo las que existen
+        en el mismo manual). Mismos permisos y audiencia que el índice. `featureNumber` con formato
+        distinto de `N.M` responde `400`; una guía inexistente o sin manual activo, `404`.
+      operationId: getHelpFeature
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: featureNumber
+          in: path
+          required: true
+          schema: { type: string, pattern: '^\d{1,3}\.\d{1,3}$', example: '12.3' }
+      responses:
+        '200':
+          description: Detalle de la guía
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpFeatureDetailResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/routes:
+    get:
+      tags: [Help]
+      summary: Guías del manual activo con su ruta de pantalla
+      description: |
+        Una fila por guía del manual activo (alcance plataforma) de la audiencia, con su ruta o `null`, y las
+        rutas guardadas cuyo título ya no está en el manual (`orphans`). Permiso `llm.help-manual.read`.
+        Audiencia desconocida `400`; sin manual activo `404`.
+
+        Paginado en el servidor, por tabla: `page`/`size` para las guías y `orphans_page`/`orphans_size` para las
+        huérfanas. Sin ninguno de los dos de una tabla se devuelven todas sus filas, sin `items_page` ni
+        `orphans_page`. Con solo uno, `page` vale 0 y `size` 50. `page` < 0 o `size` fuera de 1 a 200 responde `400`.
+      operationId: listHelpFeatureRoutes
+      security: [{gatewayUser: []}]
+      parameters:
+        - { name: audience, in: query, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
+        - { name: page, in: query, required: false, schema: { type: integer, minimum: 0 }, description: Página de guías, desde cero. }
+        - { name: size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 }, description: Guías por página. }
+        - { name: orphans_page, in: query, required: false, schema: { type: integer, minimum: 0 }, description: Página de huérfanas, desde cero. }
+        - { name: orphans_size, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 }, description: Huérfanas por página. }
+      responses:
+        '200':
+          description: Rutas de la audiencia
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpFeatureRouteResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/routes/{audience}:
+    delete:
+      tags: [Help]
+      summary: Borra una ruta por título, incluida una huérfana
+      description: Sin ninguna ruta guardada con ese título responde `404`.
+      operationId: deleteHelpRouteByTitle
+      security: [{gatewayUser: []}]
+      parameters:
+        - { name: audience, in: path, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
+        - { name: title, in: query, required: true, schema: { type: string, minLength: 1 } }
+      responses:
+        '204': { description: Ruta borrada }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+    put:
+      tags: [Help]
+      summary: Guarda un lote de rutas de pantalla
+      description: |
+        Upsert por lote, todo o nada: las guías que no vienen en el cuerpo no se tocan y una entrada sin `route`
+        (o `null`) borra la de esa guía. Cada `feature_number` se resuelve contra el manual activo y la ruta se
+        guarda por el título normalizado de la guía. `route` debe empezar con `/`, usar solo `[A-Za-z0-9._~/-]`,
+        sin `//` ni `..`, máx. 200. Números inexistentes, repetidos o una ruta inválida responden `422` y no se
+        guarda nada. Permiso `llm.help-manual.write`.
+      operationId: saveHelpFeatureRoutes
+      security: [{gatewayUser: []}]
+      parameters:
+        - { name: manual_version, in: query, required: true, schema: { type: integer }, description: Versión obtenida del listado; si cambió responde 409. }
+        - { name: audience, in: path, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HelpFeatureRouteRequest'
+      responses:
+        '200':
+          description: Rutas resultantes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HelpFeatureRouteResponse'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+  /v1/help/routes/{audience}/{featureNumber}:
+    delete:
+      tags: [Help]
+      summary: Borra la ruta de pantalla de una guía
+      description: Resuelve `featureNumber` contra el manual activo. Guía o manual inexistente `404`. Permiso `llm.help-manual.write`.
+      operationId: deleteHelpFeatureRoute
+      security: [{gatewayUser: []}]
+      parameters:
+        - { name: manual_version, in: query, required: true, schema: { type: integer }, description: Versión obtenida del listado; si cambió responde 409. }
+        - { name: audience, in: path, required: true, schema: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] } }
+        - name: featureNumber
+          in: path
+          required: true
+          schema: { type: string, pattern: '^\d{1,3}\.\d{1,3}$', example: '12.3' }
+      responses:
+        '204': { description: Ruta borrada }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
   /v1/courses/{courseCohortId}/generation-material/documents:
     get:
@@ -7189,6 +7344,130 @@ components:
       properties:
         session_id: { type: string, format: uuid }
         reply: { type: string }
+    HelpManualInfo:
+      type: object
+      required: [audience, version, activated_at]
+      properties:
+        audience: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] }
+        version: { type: integer, minimum: 1 }
+        activated_at: { type: string, format: date-time, nullable: true }
+    HelpFeatureIndexResponse:
+      type: object
+      required: [manual, groups]
+      properties:
+        manual:
+          nullable: true
+          allOf: [{ $ref: '#/components/schemas/HelpManualInfo' }]
+        groups:
+          type: array
+          items:
+            type: object
+            required: [number, title, features]
+            properties:
+              number: { type: integer }
+              title: { type: string }
+              features:
+                type: array
+                items:
+                  type: object
+                  required: [number, title, purpose]
+                  properties:
+                    number: { type: string, example: '12.3' }
+                    title: { type: string }
+                    purpose: { type: string }
+    HelpFeatureItem:
+      type: object
+      required: [label, text, children]
+      properties:
+        label: { type: string, nullable: true, description: Etiqueta de una lista cerrada, o el mensaje de un error; null si la línea no la tiene }
+        text: { type: string, description: Texto plano; vacío si la línea solo abre una lista o un subtítulo }
+        children:
+          type: array
+          items: { $ref: '#/components/schemas/HelpFeatureItem' }
+    HelpFeatureRouteRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [feature_number]
+            properties:
+              feature_number: { type: string, example: '12.3' }
+              route: { type: string, nullable: true, maxLength: 200, example: /admin/alerts }
+    HelpFeatureRouteResponse:
+      type: object
+      required: [audience, manual_version, items, orphans]
+      properties:
+        audience: { type: string, enum: [STUDENT, PROFESSOR, GESTOR, ADMIN] }
+        manual_version: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [feature_number, feature_title, route]
+            properties:
+              feature_number: { type: string }
+              feature_title: { type: string }
+              route: { type: string, nullable: true }
+        orphans:
+          type: array
+          items:
+            type: object
+            required: [feature_title, route]
+            properties:
+              feature_title: { type: string }
+              route: { type: string }
+        items_page: { $ref: '#/components/schemas/HelpRoutePage' }
+        orphans_page: { $ref: '#/components/schemas/HelpRoutePage' }
+    HelpRoutePage:
+      type: object
+      description: Datos de la página devuelta; solo está si se pidió paginar esa tabla.
+      required: [number, size, total_items, total_pages]
+      properties:
+        number: { type: integer, minimum: 0, description: Página, desde cero. }
+        size: { type: integer, minimum: 1, description: Filas por página. }
+        total_items: { type: integer, minimum: 0, description: Filas totales de la tabla. }
+        total_pages: { type: integer, minimum: 0, description: Cantidad de páginas. }
+    HelpFeatureDetailResponse:
+      type: object
+      required: [number, title, route, purpose, group, manual, location, blocks, references]
+      properties:
+        number: { type: string, example: '12.3' }
+        title: { type: string }
+        route:
+          type: string
+          nullable: true
+          description: Ruta de la pantalla en la app (ej. `/admin/alerts`); `null` si la guía no tiene ruta cargada. El front la valida contra su router.
+          example: /admin/alerts
+        purpose: { type: string }
+        group:
+          type: object
+          required: [number, title]
+          properties:
+            number: { type: integer }
+            title: { type: string }
+        manual: { $ref: '#/components/schemas/HelpManualInfo' }
+        location: { type: array, items: { type: string } }
+        blocks:
+          type: array
+          items:
+            type: object
+            required: [type, label, page, items]
+            properties:
+              type: { type: string, enum: [LOGICA, UBICACION, PROCEDIMIENTO, RESULTADO, ERRORES] }
+              label: { type: string }
+              page: { type: integer, minimum: 1 }
+              items: { type: array, items: { $ref: '#/components/schemas/HelpFeatureItem' } }
+        references:
+          type: array
+          items:
+            type: object
+            required: [number, title]
+            properties:
+              number: { type: string }
+              title: { type: string }
     EvaluatorChangeNotice:
       type: object
       required: [kept_deployment_id, kept_model, offered_deployment_id, offered_model, created_at]
@@ -8139,6 +8418,7 @@ components:
         - LLM_CREDENTIAL_IN_USE
         - LLM_MODEL_LIMIT_REACHED
         - LLM_RAG_INVALID_SOURCE_FILE
+        - LLM_HELP_ROUTE_INVALID
         - LLM_RAG_DOCUMENT_NOT_FOUND
         - LLM_RAG_QUALITY_REPORT_NOT_FOUND
         - LLM_RAG_DOCUMENT_CANNOT_BE_ACTIVATED
@@ -9607,7 +9887,7 @@ components:
           type: [array, 'null']
           maxItems: 10
           items: { $ref: '#/components/schemas/OpenAnswerGradingPenalty' }
-          description: "4.79.0. Penalizaciones de la pregunta (criterion.penalties del ítem), de la versión que vio el alumno; ausente, null o vacía equivale a no mandarlas. Los pesos suman como mucho 100; las claves no se repiten entre sí ni con las de criteria; sus nombres y descripciones cuentan en el tope conjunto de 4000 caracteres con criteria y grading_instructions. Funcionan con o sin criteria. Solo las usa el camino con IA, pero se validan siempre y, como criteria, entran a la huella de idempotencia aunque ai_correction sea false. Una inválida es 400 con una violación por ruta."
+          description: "4.80.0. Penalizaciones de la pregunta (criterion.penalties del ítem), de la versión que vio el alumno; ausente, null o vacía equivale a no mandarlas. Los pesos suman como mucho 100; las claves no se repiten entre sí ni con las de criteria; sus nombres y descripciones cuentan en el tope conjunto de 4000 caracteres con criteria y grading_instructions. Funcionan con o sin criteria. Solo las usa el camino con IA, pero se validan siempre y, como criteria, entran a la huella de idempotencia aunque ai_correction sea false. Una inválida es 400 con una violación por ruta."
         ai_correction:
           type: boolean
           description: "4.48.0. Marca de la pregunta (ai_correction del ítem). false: solo corrección sin IA, sin consultar el modo del curso ni llamar a modelos o embeddings; la respuesta sale NO_AI con ai_outcome NOT_APPLIED. Ausente o true: decide el modo del curso, como antes."
@@ -9622,7 +9902,7 @@ components:
         weight: { type: number, exclusiveMinimum: 0, maximum: 100, description: Peso del criterio; acepta decimales. }
     OpenAnswerGradingPenalty:
       type: object
-      description: "4.79.0. Regla del docente que, si la respuesta no la cumple, descuenta hasta weight por ciento de la pregunta (no de lo obtenido). Es criterio del docente, nunca llega al alumno."
+      description: "4.80.0. Regla del docente que, si la respuesta no la cumple, descuenta hasta weight por ciento de la pregunta (no de lo obtenido). Es criterio del docente, nunca llega al alumno."
       required: [key, name, description, weight]
       properties:
         key: { type: string, pattern: '^[\p{Ll}\p{Nd}_]{1,40}$', description: Identificador dentro de la pregunta, distinto de los de criteria; vuelve en penalty_scores. }
@@ -9700,7 +9980,7 @@ components:
         suspect_answer: { type: boolean, description: La respuesta parece traer instrucciones dirigidas a un modelo. No cambia correct ni review_reason. }
         corrector_version: { type: string, description: Versión de las reglas aplicadas. }
         ai_outcome: { type: string, enum: [APPLIED, NOT_APPLIED, UNAVAILABLE], description: "Qué pasó con la IA. APPLIED - corrigió con la rúbrica. NOT_APPLIED - no correspondía (curso sin IA, IA apagada o respuesta sospechosa). UNAVAILABLE - debía corregir y no pudo (proveedor, plazo, salida inválida, bolsa o cuota agotadas, o el modo del curso no se pudo confirmar), sin decir cuál; no se guarda bajo la clave de idempotencia y nunca se asienta sin el docente. Un valor desconocido se trata como UNAVAILABLE. Ausente en respuestas guardadas antes de la 4.15.0." }
-        score: { type: number, minimum: 0, maximum: 1, description: "Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. 4.79.0: con penalties en el pedido es el neto, max(0, rubric_score menos la suma de penalty_scores[].deduction)." }
+        score: { type: number, minimum: 0, maximum: 1, description: "Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. 4.80.0: con penalties en el pedido es el neto, max(0, rubric_score menos la suma de penalty_scores[].deduction)." }
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
         prompt_version: { type: string, description: Versión del prompt base de LLM que produjo el resultado. Solo con ai_outcome APPLIED. }
         model: { type: string, description: Modelo que produjo el resultado. Solo con ai_outcome APPLIED. }
@@ -9708,11 +9988,11 @@ components:
           type: array
           items: { $ref: '#/components/schemas/OpenAnswerCriterionScore' }
           description: "4.36.0. Desglose por criterio, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con criteria. score ya es el total ponderado: Tema 04 no recalcula nada con esta lista. Solo para el docente."
-        rubric_score: { type: number, minimum: 0, maximum: 1, description: "4.79.0. Puntaje de la rúbrica antes de descontar las penalizaciones. Solo con ai_outcome APPLIED y un pedido con penalties." }
+        rubric_score: { type: number, minimum: 0, maximum: 1, description: "4.80.0. Puntaje de la rúbrica antes de descontar las penalizaciones. Solo con ai_outcome APPLIED y un pedido con penalties." }
         penalty_scores:
           type: array
           items: { $ref: '#/components/schemas/OpenAnswerPenaltyScore' }
-          description: "4.79.0. Lo que descontó cada penalización, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con penalties. score ya es el neto: Tema 04 no recalcula nada con esta lista. Solo para el docente."
+          description: "4.80.0. Lo que descontó cada penalización, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con penalties. score ya es el neto: Tema 04 no recalcula nada con esta lista. Solo para el docente."
     OpenAnswerCriterionScore:
       type: object
       description: Puntaje que el modelo le dio a un criterio. No es una nota.
@@ -9725,7 +10005,7 @@ components:
         justification: { type: string, maxLength: 1000, description: Por qué. Solo para el docente; se muestra como texto. }
     OpenAnswerPenaltyScore:
       type: object
-      description: 4.79.0. Lo que descontó una penalización. No es una nota.
+      description: 4.80.0. Lo que descontó una penalización. No es una nota.
       required: [key, name, weight, breach, deduction, justification]
       properties:
         key: { type: string }

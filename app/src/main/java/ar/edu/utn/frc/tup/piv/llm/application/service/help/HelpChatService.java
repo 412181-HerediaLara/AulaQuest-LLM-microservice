@@ -160,7 +160,8 @@ public class HelpChatService {
     if (pending.isPresent()) {
       HelpPendingResolver.Resolved resolved = pending.get();
       return resolved.continuation() != null
-          ? new Outcome(resolved.continuation(), null) : featureOutcome(resolved.blocks(), question, message);
+          ? new Outcome(resolved.continuation(), null)
+          : featureOutcome(resolved.blocks(), question.withIntent(resolved.intent()), message);
     }
     Optional<String> courtesy = pendingResolver.courtesy(message);
     if (courtesy.isPresent()) {
@@ -243,7 +244,8 @@ public class HelpChatService {
     List<HelpFeatureRef> options = ranking.closeCandidates(AMBIGUITY_MARGIN, settings.similarityThreshold(), MAX_OPTIONS);
     if (options.size() >= MIN_AMBIGUOUS) {
       return new Outcome(HelpAnswerComposer.disambiguation(options), null,
-          options.stream().map(HelpFeatureRef::featureNumber).collect(Collectors.joining(",")), null);
+          options.stream().map(HelpFeatureRef::featureNumber).collect(Collectors.joining(",")) + question.intentSuffix(),
+          null);
     }
     List<HelpManualChunk> blocks = chunkRepository.findFeatureBlocks(audience, org, options.get(0).featureNumber());
     return blocks.isEmpty() ? new Outcome(OUT_OF_SCOPE_MESSAGE, null) : featureOutcome(blocks, question, message);
