@@ -192,6 +192,9 @@ FunctionPolicyController.coursePolicy	llm.catalog.read	ADMIN
 FunctionPolicyController.courseImpact	llm.catalog.read	ADMIN
 FunctionPolicyController.removeCourse	llm.catalog.write	ADMIN
 FunctionPolicyController.courseHistory	llm.catalog.read	ADMIN
+FunctionPolicyController.bulkCourseImpact	llm.catalog.read	ADMIN
+FunctionPolicyController.changeCourses	llm.catalog.write	ADMIN
+FunctionPolicyController.removeCourses	llm.catalog.write	ADMIN
 FunctionPolicyController.cancelPending	llm.catalog.write	ADMIN
 FunctionPolicyController.change	llm.catalog.write	ADMIN
 FunctionPolicyController.changeCourse	llm.catalog.write	ADMIN
