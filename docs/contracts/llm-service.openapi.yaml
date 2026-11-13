@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.78.0
+  version: 4.78.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.78.1 (aditivo)
+
+    Rechazo al activar respaldo hacia la organización en TEACHER_KEY_ONLY sin modelo habilitado (422 `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL`).
 
     ## Cambios de la 4.78.0 (aditivo; modos por función e integración)
 
@@ -2444,7 +2448,7 @@ paths:
         - {$ref: '#/components/parameters/FunctionPolicyFunction'}
         - {name: If-Match, in: header, required: false, description: Versión leída de la política; sin ella se usa la vigente, schema: {type: integer, minimum: 0}}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyChange'}}}}
-      responses: {'200': {description: La política resultante, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'La política cambió desde la versión leída (`CONFLICT`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID` o `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'200': {description: La política resultante, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'La política cambió desde la versión leída (`CONFLICT`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`, `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED` o `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /function-policies/{function}/impact:
     get:
       summary: Impacto de cambiar la función a un modo (ADMIN)
@@ -8053,6 +8057,7 @@ components:
         - LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN
         - LLM_FUNCTION_POLICY_INVALID
         - LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED
+        - LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL
         - LLM_DEPLOYMENT_KIND_MISMATCH
         - LLM_PERSONAL_KEY_NOT_ALLOWED
         - LLM_PROVIDER_NOT_INSTALLED

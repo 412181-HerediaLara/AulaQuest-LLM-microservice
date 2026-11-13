@@ -25,6 +25,12 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
   private final UUID orgA = UUID.randomUUID();
   private final UUID orgB = UUID.randomUUID();
 
+  @org.junit.jupiter.api.AfterEach
+  void cleanUp() {
+    jdbc.update("delete from llm.function_availability_policy where organization_id in (?, ?)", orgA, orgB);
+    jdbc.update("delete from llm.function_model_config where organization_id in (?, ?)", orgA, orgB);
+  }
+
   private MockHttpServletRequestBuilder as(UUID org, String role, MockHttpServletRequestBuilder request) {
     return GatewayHeaders.humanAs(GatewayHeaders.ADMIN, role).apply(request)
         .header("X-Organization-Id", org).header("X-Request-Id", "function-policy-it");
@@ -114,6 +120,9 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
     assertThat(historyCount(orgA, "generator", "CHANGED")).isEqualTo(1);
 
     Instant future = Instant.now().plus(30, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS);
+    jdbc.update("insert into llm.function_model_config(organization_id,function,model_deployment_id,enabled,"
+        + "updated_at,updated_by_user_id) values (?,?,?,true,now(),?)", orgA, "authoring",
+        fakeDeployment("tutor"), GatewayHeaders.ADMIN);
     putPolicy(orgA, "authoring", policyBody("TEACHER_KEY_ONLY", "effective_at", future.toString()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
@@ -279,5 +288,19 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_INVALID"));
     send(orgA, get(BASE + "/agent/impact").param("mode", "OFF")).andExpect(status().isUnprocessableEntity());
     send(orgA, get(BASE + "/tutor/impact")).andExpect(status().isBadRequest());
+  }
+
+  @Test
+  void teacherKeyOnlyModeWithFallbackRequiresAnOrganizationModel() throws Exception {
+    putPolicy(orgA, "evaluator", policyBody("TEACHER_KEY_ONLY"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL"))
+        .andExpect(jsonPath("$.detail").value(
+            "La organización no tiene un modelo habilitado para esta función: asigná uno antes de activar el respaldo."));
+
+    putPolicy(orgA, "evaluator", policyBody("TEACHER_KEY_ONLY", "fallback_to_organization", false))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pending_mode").value("TEACHER_KEY_ONLY"))
+        .andExpect(jsonPath("$.fallback_to_organization").value(false));
   }
 }

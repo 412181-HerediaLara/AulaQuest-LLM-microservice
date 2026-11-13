@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.M
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.RuntimeChain;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
@@ -143,7 +144,15 @@ public final class FunctionAvailabilityResolver {
    *     está apagada (función, override del curso o cadena) */
   public Decision organization(Query query) {
     if (query.chain() != null) {
-      var chain = query.chain().get();
+      RuntimeChain chain;
+      try {
+        chain = query.chain().get();
+      } catch (FunctionModelNotAssignedException notAssigned) {
+        return Decision.unavailable(Reason.NOT_ASSIGNED);
+      }
+      if (chain == null) {
+        return Decision.unavailable(Reason.NOT_ASSIGNED);
+      }
       return chain.enabled() ? Decision.organization(null, chain)
           : Decision.unavailable(Reason.FUNCTION_OFF);
     }

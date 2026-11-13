@@ -2,11 +2,15 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.policy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyImpactPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
@@ -60,8 +64,16 @@ public class FunctionPolicyAdminService {
   private TeacherNoticePort notices;
   /** Despierta lo retenido al volver a ORGANIZATION, o {@code null}. */
   private AiHoldWakeup wakeup;
+  /** Asignaciones de modelo de la organización, o {@code null}. */
+  private final FunctionModelAssignmentPort configs;
+  /** Cadenas de candidatos de la organización, o {@code null}. */
+  private final ModelCandidateChainPort chains;
+  /** Ámbito de organización de la llamada, o {@code null}. */
+  private final OrganizationScopeContext organizations;
 
   /**
+   * Constructor liviano para pruebas sin consulta de modelos.
+   *
    * @param policiesParam políticas guardadas
    * @param historyParam historial
    * @param impactsParam conteos de cursos y activaciones
@@ -69,10 +81,32 @@ public class FunctionPolicyAdminService {
    */
   public FunctionPolicyAdminService(FunctionPolicyPort policiesParam, FunctionPolicyHistoryPort historyParam,
       FunctionPolicyImpactPort impactsParam, Clock clockParam) {
+    this(policiesParam, historyParam, impactsParam, clockParam, null, null, null);
+  }
+
+  /**
+   * Constructor principal con verificación de modelos de la organización.
+   *
+   * @param policiesParam políticas guardadas
+   * @param historyParam historial
+   * @param impactsParam conteos de cursos y activaciones
+   * @param clockParam reloj
+   * @param configsParam asignaciones de modelo
+   * @param chainsParam cadenas de candidatos
+   * @param organizationsParam contexto de organización
+   */
+  @Autowired
+  public FunctionPolicyAdminService(FunctionPolicyPort policiesParam, FunctionPolicyHistoryPort historyParam,
+      FunctionPolicyImpactPort impactsParam, Clock clockParam,
+      FunctionModelAssignmentPort configsParam, ModelCandidateChainPort chainsParam,
+      OrganizationScopeContext organizationsParam) {
     this.policies = policiesParam;
     this.historyLog = historyParam;
     this.impacts = impactsParam;
     this.clock = clockParam;
+    this.configs = configsParam;
+    this.chains = chainsParam;
+    this.organizations = organizationsParam;
   }
 
   /** @param noticesParam avisos in-app del cambio de modo */
@@ -156,6 +190,7 @@ public class FunctionPolicyAdminService {
     }
     validate(function, change);
     requireAcknowledged(function, change);
+    requireServableFallback(organizationId, function, change);
     Instant now = clock.instant();
     Instant effective = change.mode() == null ? now
         : FunctionAvailabilityPolicy.schedule(now, change.mode(), change.effectiveAt());
@@ -382,6 +417,54 @@ public class FunctionPolicyAdminService {
     return new FunctionPolicyHistoryEntry(policy.organizationId(), policy.function(), action, previous, next,
         policy.fallbackToOrganization(), policy.fallbackCapUsd(), policy.fallbackCapPeriod(), policy.aiHoldHours(),
         effectiveAt, actor, reason.strip(), null);
+  }
+
+  private void requireServableFallback(UUID organizationId, ModelFunction function, Change change) {
+    if (change.mode() == FunctionMode.TEACHER_KEY_ONLY && change.fallbackToOrganization()) {
+      if (!organizationServes(organizationId, function)) {
+        throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL,
+            "La organización no tiene un modelo habilitado para esta función: asigná uno antes de activar el respaldo.",
+            Map.of(FUNCTION, function.name()));
+      }
+    }
+  }
+
+  private boolean organizationServes(UUID organizationId, ModelFunction function) {
+    if (configs == null && chains == null) {
+      return true;
+    }
+    AutoCloseable binding = organizations != null && organizationId != null
+        ? organizations.bindOrganization(organizationId)
+        : null;
+    try {
+      FunctionAvailabilityResolver.Query query;
+      if (function.tutorProfile()) {
+        if (chains == null) {
+          return true;
+        }
+        query = FunctionAvailabilityResolver.chainQuery(function, null, () -> {
+          try {
+            return chains.loadRuntime(function);
+          } catch (FunctionModelNotAssignedException notAssigned) {
+            return null;
+          }
+        });
+      } else {
+        if (configs == null) {
+          return true;
+        }
+        query = FunctionAvailabilityResolver.query(function, null, () -> configs.findConfiguration(function));
+      }
+      return !FunctionAvailabilityResolver.none().organization(query).unavailable();
+    } finally {
+      if (binding != null) {
+        try {
+          binding.close();
+        } catch (Exception ignored) {
+          // ignore
+        }
+      }
+    }
   }
 
   private static String supersededReason(String reason) {

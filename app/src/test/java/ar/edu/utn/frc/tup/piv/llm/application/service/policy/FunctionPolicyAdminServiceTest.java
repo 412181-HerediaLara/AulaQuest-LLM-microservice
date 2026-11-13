@@ -3,11 +3,17 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.policy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyImpactPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyAdminService.Change;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
@@ -38,8 +44,15 @@ class FunctionPolicyAdminServiceTest {
   private final MemoryPolicies policies = new MemoryPolicies();
   private final MemoryHistory history = new MemoryHistory();
   private final MemoryImpacts impacts = new MemoryImpacts();
+  private final MemoryConfigs configs = new MemoryConfigs();
+  private final MemoryChains chains = new MemoryChains();
   private final FunctionPolicyAdminService service = new FunctionPolicyAdminService(policies, history, impacts,
-      Clock.fixed(NOW, ZoneOffset.UTC));
+      Clock.fixed(NOW, ZoneOffset.UTC), configs, chains, null);
+
+  FunctionPolicyAdminServiceTest() {
+    chains.map.put(ModelFunction.TUTOR,
+        new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, true, List.of()));
+  }
 
   private static Change change(FunctionMode mode, Instant at) {
     return new Change(mode, at, true, null, null, null, false, "motivo");
@@ -477,5 +490,114 @@ class FunctionPolicyAdminServiceTest {
     public int activeKeys(UUID organizationId, ModelFunction function) {
       return keys;
     }
+  }
+
+  private static final class MemoryConfigs implements FunctionModelAssignmentPort {
+    final Map<ModelFunction, FunctionModelConfiguration> map = new HashMap<>();
+
+    @Override
+    public Optional<UUID> findDeploymentId(ModelFunction function) {
+      return Optional.ofNullable(map.get(function)).map(FunctionModelConfiguration::modelDeploymentId);
+    }
+
+    @Override
+    public Optional<FunctionModelConfiguration> findConfiguration(ModelFunction function) {
+      return Optional.ofNullable(map.get(function));
+    }
+
+    @Override
+    public boolean enabled(ModelFunction function) {
+      return Optional.ofNullable(map.get(function)).map(FunctionModelConfiguration::enabled).orElse(false);
+    }
+
+    @Override
+    public void upsert(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
+      map.put(function, new FunctionModelConfiguration(deploymentId, true));
+    }
+
+    @Override
+    public void upsertPreservingEnabled(ModelFunction function, UUID deploymentId, CallerIdentity actor) {
+      boolean was = enabled(function);
+      map.put(function, new FunctionModelConfiguration(deploymentId, was));
+    }
+
+    @Override
+    public void delete(ModelFunction function) {
+      map.remove(function);
+    }
+  }
+
+  private static final class MemoryChains implements ModelCandidateChainPort {
+    final Map<ModelFunction, RuntimeChain> map = new HashMap<>();
+
+    @Override
+    public RuntimeChain loadRuntime(ModelFunction function) {
+      RuntimeChain chain = map.get(function);
+      if (chain == null) {
+        throw new FunctionModelNotAssignedException(function);
+      }
+      return chain;
+    }
+
+    @Override
+    public LiveCandidateState readLive(UUID deploymentId) {
+      return null;
+    }
+  }
+
+  @Test
+  void teacherKeyOnlyWithFallbackRejectsWhenOrganizationHasNoModel() {
+    configs.map.remove(ModelFunction.EVALUATOR);
+    assertThatThrownBy(() -> service.change(ORG, ModelFunction.EVALUATOR,
+        change(FunctionMode.TEACHER_KEY_ONLY, null), ADMIN, null))
+        .satisfies(e -> assertCode(e, CatalogCodes.LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL))
+        .hasMessage("La organización no tiene un modelo habilitado para esta función: "
+            + "asigná uno antes de activar el respaldo.");
+
+    configs.map.put(ModelFunction.EVALUATOR, new FunctionModelConfiguration(UUID.randomUUID(), false));
+    assertThatThrownBy(() -> service.change(ORG, ModelFunction.EVALUATOR,
+        change(FunctionMode.TEACHER_KEY_ONLY, null), ADMIN, null))
+        .satisfies(e -> assertCode(e, CatalogCodes.LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL));
+
+    chains.map.remove(ModelFunction.TUTOR);
+    assertThatThrownBy(() -> service.change(ORG, ModelFunction.TUTOR,
+        change(FunctionMode.TEACHER_KEY_ONLY, null), ADMIN, null))
+        .satisfies(e -> assertCode(e, CatalogCodes.LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL));
+
+    chains.map.put(ModelFunction.TUTOR,
+        new ModelCandidateChainPort.RuntimeChain(ModelFunction.TUTOR, false, List.of()));
+    assertThatThrownBy(() -> service.change(ORG, ModelFunction.TUTOR,
+        change(FunctionMode.TEACHER_KEY_ONLY, null), ADMIN, null))
+        .satisfies(e -> assertCode(e, CatalogCodes.LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL));
+  }
+
+  @Test
+  void teacherKeyOnlyWithFallbackAcceptsWhenOrganizationHasModel() {
+    configs.map.put(ModelFunction.EVALUATOR, new FunctionModelConfiguration(UUID.randomUUID(), true));
+    var view = service.change(ORG, ModelFunction.EVALUATOR,
+        change(FunctionMode.TEACHER_KEY_ONLY, null), ADMIN, null);
+
+    assertThat(view.policy().fallbackToOrganization()).isTrue();
+    assertThat(view.policy().pending().mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+  }
+
+  @Test
+  void teacherKeyOnlyWithoutFallbackAcceptsWhenOrganizationHasNoModel() {
+    configs.map.remove(ModelFunction.EVALUATOR);
+    Change noFallback = new Change(FunctionMode.TEACHER_KEY_ONLY, null, false, null, null, null, false, "motivo");
+    var view = service.change(ORG, ModelFunction.EVALUATOR, noFallback, ADMIN, null);
+
+    assertThat(view.policy().fallbackToOrganization()).isFalse();
+    assertThat(view.policy().pending().mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+  }
+
+  @Test
+  void organizationModeWithFallbackAcceptsWhenOrganizationHasNoModel() {
+    configs.map.remove(ModelFunction.EVALUATOR);
+    Change orgMode = new Change(FunctionMode.ORGANIZATION, null, true, null, null, null, false, "motivo");
+    var view = service.change(ORG, ModelFunction.EVALUATOR, orgMode, ADMIN, null);
+
+    assertThat(view.policy().mode()).isEqualTo(FunctionMode.ORGANIZATION);
+    assertThat(view.policy().fallbackToOrganization()).isTrue();
   }
 }
