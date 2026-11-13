@@ -19,7 +19,7 @@ final class CreditFactStore {
   /** Reservation coverage posting dimension. */
   private static final String RESERVATION_COVERAGE = "RESERVATION_COVERAGE";
   /** Reservation and consumption fragments, including reassigned coverage. */
-  private static final String SEGMENTS = """
+  private static final String SEGMENT_QUERY = """
         select * from (
           select p.id segment,p.id original,p.lot_id,p.lot_id original_lot,false covered,p.sequence original_sequence,
             p.sequence segment_sequence,p.delta_usd+coalesce((select sum(c.delta_usd) from llm.credit_postings c
@@ -60,7 +60,7 @@ final class CreditFactStore {
               and (case when p.student_id is null then s.signed_consumable_usd
                 else p.allocated_usd-p.consumed_usd-p.consumption_coverage_usd end)>=held.amount),0)=?
         from (select lot_id,sum(remaining) amount from (
-        """ + SEGMENTS + """
+        """ + SEGMENT_QUERY + """
         ) segments group by lot_id) held
         left join llm.credit_lot_positions p on p.id=held.lot_id
         left join llm.credit_source_positions s on s.source_id=p.source_id
@@ -99,7 +99,7 @@ final class CreditFactStore {
 
   List<Segment> segments(CreditFinancialFact fact, String dimension, boolean reverse) {
     String coverage = dimension + COVERAGE;
-    var result = jdbc.query(SEGMENTS + " order by original_sequence,covered,segment_sequence",
+    var result = jdbc.query(SEGMENT_QUERY + " order by original_sequence,covered,segment_sequence",
         (rs, row) -> new Segment(rs.getObject("segment", UUID.class), rs.getObject("original", UUID.class),
             rs.getObject("lot_id", UUID.class), rs.getObject("original_lot", UUID.class), rs.getBoolean("covered"),
             rs.getBigDecimal("remaining")), dimension, coverage, fact.course(), fact.reference().kind(), fact.reference().id(),
