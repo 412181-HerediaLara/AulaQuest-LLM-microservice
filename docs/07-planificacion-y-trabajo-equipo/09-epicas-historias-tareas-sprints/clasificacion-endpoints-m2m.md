@@ -403,10 +403,12 @@ tolerancia de tres operaciones. Registro:
 
 ## 13. Adenda 2026-11-12 — Key propia del alumno en el asistente (BYOK)
 
-Nueve rutas aditivas (ADR-034). Cuatro son del alumno sobre su propia key, cuatro del docente sobre la política del
-curso y el estado de las keys, y una es servicio a servicio para que Prácticos conozca el modo del curso. Los permisos
-nuevos son dos: `llm.assistant-key.manage` y `llm.student-key-policy.manage` (las cuatro rutas del docente comparten el
-segundo; el docente de solo lectura no tiene acceso). El inventario esperado de AllEndpointsRequireIdentityIT suma
+Dieciséis rutas aditivas (ADR-034; OpenAPI 4.78.0). Seis son del alumno sobre su propia key, cinco del docente sobre la
+política del curso y el estado de las keys, cuatro del ADMIN (modo de cada función y marcas BYOK de los modelos) y una es
+servicio a servicio para que Prácticos conozca el modo del curso. Los permisos de las rutas del alumno y del docente son
+dos: `llm.assistant-key.manage` y `llm.student-key-policy.manage` (las rutas del docente comparten el segundo; el
+docente de solo lectura no tiene acceso); las del ADMIN reutilizan `llm.catalog.read` y `llm.catalog.write`. No hay
+permisos nuevos en 4.78.0. El inventario esperado de AllEndpointsRequireIdentityIT suma
 estas rutas. Las rutas de `/assistant/steps` no cambian de guard: solo suman campos opcionales y el error 424
 `LLM_STUDENT_KEY` (ver [assistant-steps](../../contracts/assistant-steps.md)).
 
@@ -419,5 +421,12 @@ estas rutas. Las rutas de `/assistant/steps` no cambian de guard: solo suman cam
 | 267 | GET | `/api/llm/courses/{courseId}/student-key-policy` | `CourseStudentKeyPolicyController.get` | **A** | `llm.student-key-policy.manage` (ADMIN, GESTOR, PROFESSOR, TEACHER, DOCENTE; no PROFESSOR_READ_ONLY) y `requireCourseManager`; curso de otra organización: 404 uniforme | CourseStudentKeyPolicyIT, CourseStudentKeyPolicyOrganizationIT |
 | 268 | PUT | `/api/llm/courses/{courseId}/student-key-policy` | `CourseStudentKeyPolicyController.put` | **A** | `llm.student-key-policy.manage` y `requireCourseEditor`; 404 uniforme de otra organización | CourseStudentKeyPolicyIT, CourseStudentKeyPolicyOrganizationIT |
 | 269 | DELETE | `/api/llm/courses/{courseId}/student-key-policy` | `CourseStudentKeyPolicyController.delete` | **A** | `llm.student-key-policy.manage` y `requireCourseEditor`; 404 uniforme de otra organización | CourseStudentKeyPolicyIT, CourseStudentKeyPolicyOrganizationIT |
-| 270 | GET | `/api/llm/courses/{courseId}/student-keys` | `CourseStudentKeyPolicyController.studentKeys` | **A** | `llm.student-key-policy.manage` y `requireCourseManager`; estado por alumno (CONFIGURED, FAILING, MISSING), nunca la key; 404 uniforme de otra organización | CourseStudentKeyPolicyIT, CourseStudentKeyPolicyOrganizationIT |
+| 270 | GET | `/api/llm/courses/{courseId}/student-keys` | `CourseStudentKeyPolicyController.studentKeys` | **A** | `llm.student-key-policy.manage` y `requireCourseManager`; estado por alumno del padrón del curso en Courses (CONFIGURED, FAILING, MISSING; `student_ids` es solo un filtro), nunca la key; 404 uniforme de otra organización | CourseStudentKeyPolicyIT, CourseStudentKeyPolicyOrganizationIT |
 | 271 | GET | `/api/llm/assistant/student-key-mode` | `StudentKeyModeController.mode` | **B** | servicio `practical-challenge-service` con rol `MS` y scope `llm.assistant.step` (`@PreAuthorize` igual que `/assistant/steps`; permiso `llm.conversation.read`); curso de otra organización: 404 uniforme | CourseStudentKeyPolicyOrganizationIT |
+| 272 | PUT | `/api/llm/me/assistant-key/order` | `StudentAssistantKeyController.order` | **A** | principal user con rol STUDENT (`llm.assistant-key.manage`); define principal y respaldo entre sus propias keys, cuerpo estricto | StudentAssistantKeyIT |
+| 273 | GET | `/api/llm/me/assistant-key/courses` | `StudentAssistantKeyController.courses` | **A** | principal user con rol STUDENT; solo cursos de su organización donde es alumno activo, el resto se omite sin error | StudentKeyCourseViewIT |
+| 274 | GET | `/api/llm/courses/{courseId}/student-key-policy/provider-impact` | `CourseStudentKeyPolicyController.providerImpact` | **A** | `llm.student-key-policy.manage` y `requireCourseManager`; solo cuentas, nunca quiénes; 404 uniforme de otra organización | CourseStudentKeyRosterIT |
+| 275 | GET | `/api/llm/admin/function-modes` | `FunctionModeController.list` | **A** | permiso `llm.catalog.read` (ADMIN) de la organización del pedido | FunctionModeAdminIT |
+| 276 | PUT | `/api/llm/admin/function-modes/{function}` | `FunctionModeController.put` | **A** | permiso `llm.catalog.write` (ADMIN) y principal humano; `moderator` no admite `TEACHER_KEY_ONLY` | FunctionModeAdminIT |
+| 277 | GET | `/api/llm/admin/byok-models` | `ByokModelAdminController.list` | **A** | permiso `llm.catalog.read` (ADMIN) de la organización del pedido | ByokModelAdminIT |
+| 278 | PUT | `/api/llm/admin/byok-models` | `ByokModelAdminController.replace` | **A** | permiso `llm.catalog.write` (ADMIN) y principal humano; reemplaza las marcas de la organización | ByokModelAdminIT |

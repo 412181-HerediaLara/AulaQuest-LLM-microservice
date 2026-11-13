@@ -23,8 +23,12 @@ Cabeceras: `Idempotency-Key` (UUID del paso, obligatoria), `Accept-Language` (es
 ```
 
 - `assistance`: `SOCRATIC_TUTOR` | `ASSISTED` | `AGENT`. Otro valor: 422.
-- `attempt_context.attempt_mode`: `PRACTICE` | `ASSESSMENT`. Solo el valor exacto `PRACTICE` puede usar la key propia
-  del alumno; cualquier otro (incluidos vacío, `null`, `EXAM` o `practice`) usa la key del sistema.
+- `attempt_context.attempt_mode`: string abierto (OpenAPI 4.78.0 no lo limita con un `enum`); valores conocidos
+  `PRACTICE` y `ASSESSMENT`. Solo el valor exacto `PRACTICE` puede usar la key propia del alumno; cualquier otro
+  (incluidos vacío, `null`, `EXAM` o `practice`) usa la key del sistema.
+- `attempt_context.token_cap` (opcional, entero >= 1; ausente o `null` = sin tope; menor que 1 es 422 con campo
+  `attempt_context.token_cap`): tope de tokens del nivel de este paso en este intento, congelado por Prácticos. Ver
+  «Tope de tokens por desafío».
 - `attempt_context.turn_id` (opcional, hasta 128 caracteres; más es 422) y `attempt_context.student_key_mode`
   (opcional: `SYSTEM_ONLY` | `STUDENT_THEN_SYSTEM` | `STUDENT_ONLY`; ausente o desconocido equivale a `SYSTEM_ONLY`).
   Ver «Key propia del alumno».
@@ -50,21 +54,30 @@ Respuesta 200:
   "tool_calls": [{"id": "call_1", "name": "apply_patch", "arguments": "{...}"}],
   "intent_label": "asks_how_to",
   "finish_reason": "stop | length | tool_calls | content_filter | cancelled",
-  "usage": {"prompt_tokens": 812, "completion_tokens": 96, "latency_ms": 4210, "provider": "anthropic", "model": "..."},
+  "usage": {"prompt_tokens": 812, "completion_tokens": 96, "latency_ms": 4210, "provider": "anthropic", "model": "...",
+            "classifier_prompt_tokens": 120, "classifier_completion_tokens": 8},
   "provider": "anthropic",
   "model": "...",
-  "credential_scope": "SYSTEM | COURSE | STUDENT"
+  "credential_scope": "SYSTEM | COURSE | STUDENT",
+  "skipped_keys": [{"provider": "openai", "reason": "failing"}]
 }
 ```
 
 `provider`, `model` y `credential_scope` (`SYSTEM` para la key global, `COURSE` para la del curso, `STUDENT` para la del
 alumno) son aditivos y no vienen cuando el paso no llamó a un modelo (rechazo del clasificador o del filtro de entrada).
+`usage.classifier_prompt_tokens` y `usage.classifier_completion_tokens` son los tokens del clasificador de intención de
+este paso (0 si no corrió, es decir en los pasos que continúan un turno). `skipped_keys` lista las keys del alumno que se
+saltearon al decidir el turno (`provider` y `reason`: `provider_not_admitted`, `no_model_for_function`, `suspended`,
+`failing` o `quota_cooldown`); no viene si no hubo y nunca incluye la key ni su máscara.
 
 Errores (ProblemDetail): 401 (servicio o scope), 403 (delegado inválido o sin rol `MS`), 409
 `LLM_REQUEST_IN_PROGRESS` si la clave sigue en curso o ya corresponde a un paso completado o cancelado, 422
 (cuerpo; `messages` debe terminar en un `user` no vacío o en un `tool`, sin contar las notas `system`), 429
 `Cuota diaria` con `Retry-After`, 503 `SERVICE_UNAVAILABLE` si la cadena de modelos falla, 424 `LLM_STUDENT_KEY` si
-la key propia del alumno no sirve (ver «Key propia del alumno»).
+la key propia del alumno no sirve (ver «Key propia del alumno»). Con la key del alumno y sin `turn_id`, 422 con campo
+`attempt_context.turn_id`: nunca cae a la key del sistema en silencio. Además del 409 de idempotencia, otras tres familias
+de 409 que se distinguen por `code` (ver «Tope de tokens por desafío», «Compuerta de función» y «Clasificador de
+intención»).
 
 Idempotencia y reintentos:
 
@@ -101,7 +114,8 @@ Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_
 - `tool_call` sale cuando la llamada llega completa, con el mismo filtro que `tool_calls` de la respuesta JSON
   (solo `AGENT`, solo tools declaradas, tope por paso).
 - `usage` lleva `prompt_tokens` y `completion_tokens` (los que suma el cliente) y además `latency_ms`, y cuando se
-  conocen `provider`, `model`, `cached_tokens` y `credential_scope`.
+  conocen `provider`, `model`, `cached_tokens` y `credential_scope`, y siempre los tokens del clasificador
+  (`classifier_prompt_tokens`, `classifier_completion_tokens`) y `skipped_keys` si hubo.
 - Un fallo después de abierto el stream llega como `event: error` con miembros de ProblemDetail (`type`,
   `title`, `status`, `detail`, `code`, `retry_after` si corresponde, `step_id` si el paso ya existía) y el campo
   `error` de la primera versión. El stream siempre se cierra después.
@@ -145,39 +159,87 @@ responde el mismo 422 con `max`/`max_chars` del nivel.
 
 El asistente usa la key propia del alumno **solo** en intentos de práctica de cursos cuya política lo habilita
 (`/courses/{id}/student-key-policy`). Todo lo demás es igual: prompt, tools, filtro de salida, clasificador (con la key
-del sistema), topes por paso y cuotas diarias de pasos. Sin política el comportamiento es el de siempre y la respuesta
-solo suma los campos aditivos.
+del sistema), topes por paso y cuotas diarias de pasos. **Sin política, todo igual que hoy**: no hay flag; la
+activación es por datos y la respuesta solo suma los campos aditivos.
 
 La key del alumno se usa únicamente si se cumplen **todas** estas condiciones:
 
-1. dominio del asistente y `assistance` `ASSISTED` o `AGENT` (`SOCRATIC_TUTOR` siempre usa el sistema);
+1. dominio del asistente (los tres niveles: `SOCRATIC_TUTOR`, `ASSISTED` y `AGENT`; cada uno usa el modelo que el curso
+   fijó para su función, `tutor` o `code_agent`);
 2. `attempt_mode` exactamente `PRACTICE` (`ASSESSMENT` y todo lo demás, el sistema);
-3. `turn_id` no vacío;
+3. `turn_id` no vacío (sin él y con el modo en 4, el paso responde 422 y no se elige ninguna key);
 4. `student_key_mode` `STUDENT_THEN_SYSTEM` o `STUDENT_ONLY`, congelado por Prácticos;
 5. el curso tiene hoy una política con modo de práctica distinto de `SYSTEM_ONLY` (borrarla o pasarla a `SYSTEM_ONLY`
    corta la key propia para el turno siguiente);
-6. el alumno tiene una key usable de un proveedor fijado por el curso (gana la de menor posición). Una key que falló por
-   cuota se reintenta pasado `llm.student-keys.quota-cooldown`.
+6. el alumno tiene una key usable.
+
+**Principal y respaldo.** El alumno carga hasta una key por proveedor admitido y las ordena con
+`PUT /api/llm/me/assistant-key/order`: la primera es la principal (`priority` 1) y la segunda el respaldo (`priority`
+2). Al empezar el turno la cadena se evalúa una sola vez, en ese orden: se saltea (y se informa en `skipped_keys`) la
+key cuyo proveedor el curso no admite (`provider_not_admitted`), la que no tiene un modelo fijado y habilitado por el
+ADMIN para la función del nivel (`no_model_for_function`), la suspendida (`suspended`), la que falló y no se prueba sola
+(`failing`) y la que no tiene cuota mientras dura la espera `llm.student-keys.quota-cooldown` (`quota_cooldown`). Si
+ninguna sirve, `STUDENT_THEN_SYSTEM` usa la key del sistema y `STUDENT_ONLY` responde 424. Una key suspendida (5 fallas
+seguidas por defecto) sale de la cadena hasta que el alumno la rota o la prueba con éxito.
 
 **La credencial queda fija por turno.** El primer paso de un `turn_id` decide y lo guarda; los pasos siguientes del
-mismo turno usan lo guardado aunque la política o la key hayan cambiado. Si la key del turno ya no existe, el paso
-responde `STUDENT_KEY_REQUIRED`: nunca pasa al sistema a mitad de un turno. Si las condiciones 1 a 4 no se cumplen no
-se escribe nada.
+mismo turno usan lo guardado aunque la política o el estado de la key hayan cambiado. Si la key del turno ya no existe
+responde `STUDENT_KEY_REQUIRED`, y si se rotó o se borró entre dos pasos del mismo turno, `STUDENT_KEY_CHANGED`: nunca
+pasa al sistema a mitad de un turno. Si las condiciones 1 a 4 no se cumplen no se escribe nada.
 
-La llamada usa el modelo que el curso fijó para ese proveedor y la key del alumno. No usa créditos de la plataforma ni
-`IndividualBudgetInvocation`, no tiene respaldo dentro del turno y el proveedor recibe `"store": false`
-(OpenAI y Gemini; Anthropic no se admite). Al terminar bien la key queda `ACTIVE` con su último uso.
+La llamada usa el modelo que el curso fijó para ese proveedor y función, y la key del alumno. Solo entra a la llamada si
+el host del proveedor está en la lista permitida y con el endpoint fijo del catálogo; no usa créditos de la plataforma ni
+`IndividualBudgetInvocation`, no tiene respaldo dentro del turno y el proveedor recibe `"store": false`. Al terminar bien
+la key queda `ACTIVE` con su último uso. Gemini no está admitido por defecto
+(`llm.student-keys.admitted-providers=openai`).
 
-**Errores.** ProblemDetail 424, `code` `LLM_STUDENT_KEY`, con `reason` (`STUDENT_KEY_REQUIRED`, `STUDENT_KEY_INVALID`,
-`STUDENT_KEY_QUOTA`, `STUDENT_KEY_FAILED`) y `fallback_next_turn` (booleano) como miembros de primer nivel; el detalle
-es genérico y nunca lleva texto del proveedor. Nunca es 429. `fallback_next_turn` es `true` si el modo del turno es
-`STUDENT_THEN_SYSTEM`: el turno siguiente vuelve a decidir y puede usar el sistema; con `STUDENT_ONLY` es `false` y el
-turno siguiente repite el error de la key. Una key rechazada (`INVALID`) o sin cuota (`QUOTA`) queda `FAILING`; una falla
-del proveedor o un timeout (`FAILED`) solo se anota y la key sigue `ACTIVE`. En SSE el evento `error` lleva los mismos
-`status` (424), `code`, `reason` y `fallback_next_turn`.
+**Errores.** ProblemDetail 424, `code` `LLM_STUDENT_KEY`, con estos miembros de primer nivel:
+
+- `reason`: `STUDENT_KEY_REQUIRED`, `STUDENT_KEY_INVALID`, `STUDENT_KEY_QUOTA`, `STUDENT_KEY_FAILED`,
+  `STUDENT_KEY_CHANGED` o `STUDENT_KEY_SUSPENDED` (el curso exige key propia y la única usable está suspendida);
+- `next_turn_source`: qué se usará en el turno siguiente, calculado con la misma regla que ese turno va a usar:
+  `STUDENT_PRIMARY`, `STUDENT_BACKUP`, `SYSTEM` o `NONE` (el asistente queda cortado hasta que el alumno arregle su key);
+- `skipped_keys`: las keys saltadas, como arriba.
+
+El detalle es genérico y nunca lleva texto del proveedor. Nunca es 429. Una key rechazada (`INVALID`) o sin cuota
+(`QUOTA`) queda `FAILING`; una falla del proveedor o un timeout (`FAILED`) solo se anota y la key sigue `ACTIVE`. En SSE
+el evento `error` lleva los mismos `status` (424), `code`, `reason`, `next_turn_source` y `skipped_keys`.
 
 `GET /api/llm/assistant/student-key-mode?course_id=` (M2M, mismo guard que `/assistant/steps`: rol `MS` y scope
 `llm.assistant.step`) devuelve el modo de práctica vigente del curso para que Prácticos lo congele al abrir el intento.
+`GET /api/llm/me/assistant-key/courses?course_ids=` le dice al alumno, por curso y por nivel, qué key se usaría hoy.
+
+## Tope de tokens por desafío
+
+Prácticos manda en `attempt_context.token_cap` el tope de tokens del nivel de este paso para este intento. Se compara
+contra lo consumido por (`attempt_id`, `assistance`): la suma de los tokens del modelo y del clasificador de todos los
+pasos de ese intento en ese nivel, en cualquier estado, y **solo cuando el paso empieza un turno** (los pasos que
+continúan un turno ya empezado no se cortan a la mitad). Si ya llegó al tope, 409 `LLM_ASSISTANT_TOKEN_CAP_REACHED` con
+`reason` `CHALLENGE_TOKEN_CAP_REACHED`, `used_tokens`, `cap_tokens` y `assistance`. Vale para cualquier key (del alumno,
+del curso o del sistema) y no tiene respaldo. Ausente o `null` = sin tope.
+
+## Compuerta de función
+
+Antes de elegir la key, en cada paso (también en turnos ya fijados), se evalúa el modo que el ADMIN dio a la función del
+nivel (`tutor` para `SOCRATIC_TUTOR`, `code_agent` para `ASSISTED` y `AGENT`) en
+`/api/llm/admin/function-modes`. `OFF`: 409 `LLM_FUNCTION_DISABLED`, con cualquier key. `TEACHER_KEY_ONLY`: 409
+`LLM_FUNCTION_TEACHER_KEY_ONLY` en el dominio del asistente. Si el moderador (`moderator`) está en `OFF` o no tiene
+modelo, 409 `LLM_FUNCTION_MODERATOR_UNAVAILABLE` para el tutor y el agente de código. Los tres llevan `function`. Sin fila
+de modo rige `ORGANIZATION`: todo como hoy (503 si la función no tiene modelo). Ninguno marca la key del alumno como
+fallida.
+
+## Clasificador de intención
+
+El clasificador corre una vez por turno, con la key del sistema, y comparte con el paso un solo contador de tokens por
+nivel. En `SOCRATIC_TUTOR`, si no puede correr por presupuesto, caída o timeout, el paso se corta antes de llamar al
+modelo con 409 `LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE` (`reason` `ASSISTANT_CLASSIFIER_UNAVAILABLE`, `assistance`
+`SOCRATIC_TUTOR`); una respuesta ilegible o de baja confianza **no** corta: el paso sigue como otra intención y con el
+filtro de salida. En `ASSISTED` y `AGENT` el paso sigue sin clasificar (etiqueta heurística, tokens del clasificador en
+0). No marca la key del alumno como fallida y no tiene respaldo.
+
+**Orden de la admisión.** Validación → idempotencia → compuerta de función → tope (si el paso empieza turno) → filtro de
+entrada → cuota diaria → clasificador. Todo ocurre antes de abrir el stream: tope, compuerta y clasificador llegan como
+respuesta HTTP normal, nunca como evento SSE. Un fallo posterior a la cuota la devuelve y libera la clave de idempotencia.
 
 ## Caché de prompt del proveedor
 

@@ -41,6 +41,7 @@ public class FunctionModeController {
   @RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping
   public Listing list() {
+    HumanPrincipalSupport.requireUser();
     UUID org = organizations.requireOrganizationId();
     return new Listing(FUNCTIONS.stream().map(function -> modes.find(org, function)
         .map(FunctionModeController::view).orElseGet(() -> new View(key(function),

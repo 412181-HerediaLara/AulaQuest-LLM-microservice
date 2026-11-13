@@ -121,7 +121,7 @@ tardía refina el mismo intento; no se fabrica otro cargo o identidad por replay
 | Tutor del alumno | `tutor` | Generación y auxiliares facturables dentro de asistencia protegida | Modo IA, guardarraíles, cadena y topes operativos |
 | Clasificador del tutor | `moderator`, separado de tutor | Sí, si forma parte de esa asistencia | Plazo y degradación del clasificador |
 | Embeddings de asistencia | No | Si son externos y están ligados a la asistencia; local certificado sin retención monetaria | Destino, bindings y límites técnicos |
-| Asistente del IDE con la key del alumno (`ASSISTED`/`AGENT`, práctica) | Key del alumno (`STUDENT`), nunca la del docente | No: la llamada va fuera de `IndividualBudgetInvocation` y de los créditos | Cuotas diarias de pasos, topes por paso, `turn_id` fijo; ADR-034 |
+| Asistente del IDE con la key del alumno (tutor socrático, `ASSISTED`/`AGENT`, práctica) | Key del alumno (`STUDENT`), nunca la del docente | No: la llamada va fuera de `IndividualBudgetInvocation` y de los créditos | Cuotas diarias de pasos, topes por paso, tope de tokens por desafío, `turn_id` fijo; ADR-034 |
 | Agente | `agent`, solo generación | Alumno protegido: recuperación/generación del sistema; docente verificado: institucional | Identidad y cuotas propias |
 | Chat RAG | No hereda key personal de tutor | Alumno protegido: embeddings/respuesta; docente: sin cargo individual | Propiedad de conversación y modo IA |
 | Evaluación de uso del tutor | `evaluator`, mismo modelo calibrado | No por llevar identidad estudiantil | Calibración, diferido, cuota y `CourseBudgetGate` |

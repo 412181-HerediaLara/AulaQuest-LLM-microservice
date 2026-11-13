@@ -35,6 +35,7 @@ public class ByokModelAdminController {
   @RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping
   public ByokModelsResponse list() {
+    HumanPrincipalSupport.requireUser();
     return ByokModelsResponse.from(service.list());
   }
 
