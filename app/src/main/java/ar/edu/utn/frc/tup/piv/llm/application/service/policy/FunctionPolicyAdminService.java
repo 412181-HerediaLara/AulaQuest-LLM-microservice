@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
@@ -26,7 +27,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -51,6 +54,10 @@ public class FunctionPolicyAdminService {
   static final int CAP_SCALE = 4;
   /** Motivo del historial cuando quien cancela no da uno. */
   static final String DEFAULT_CANCEL_REASON = "Cancelado por el administrador";
+  /** Funciones que admiten key personal del docente (derivadas de PersonalKeyUse). */
+  private static final Set<ModelFunction> TEACHER_KEY_FUNCTIONS = Arrays.stream(PersonalKeyUse.values())
+      .map(PersonalKeyUse::function)
+      .collect(Collectors.toUnmodifiableSet());
 
   /** Políticas guardadas. */
   private final FunctionPolicyPort policies;
@@ -202,6 +209,11 @@ public class FunctionPolicyAdminService {
     if (function == ModelFunction.AGENT) {
       throw invalid("AGENT no tiene modo propio: hereda el del TUTOR", Map.of(FUNCTION, function.name()));
     }
+    if (mode == FunctionMode.TEACHER_KEY_ONLY && !TEACHER_KEY_FUNCTIONS.contains(function)) {
+      throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_MODE_UNSUPPORTED,
+          "Esta función no admite key del docente: elegí La organización o Apagada.",
+          Map.of(FUNCTION, function.name()));
+    }
     FunctionMode today = policies.find(organizationId, function)
         .flatMap(policy -> policy.effectiveAt(clock.instant()))
         .orElse(FunctionMode.ORGANIZATION);
@@ -350,6 +362,11 @@ public class FunctionPolicyAdminService {
     }
     if (function != ModelFunction.AGENT && change.mode() == null) {
       throw invalid("El modo es obligatorio", Map.of(FIELD, "mode"));
+    }
+    if (change.mode() == FunctionMode.TEACHER_KEY_ONLY && !TEACHER_KEY_FUNCTIONS.contains(function)) {
+      throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_MODE_UNSUPPORTED,
+          "Esta función no admite key del docente: elegí La organización o Apagada.",
+          Map.of(FUNCTION, function.name()));
     }
     if (change.reason() == null || change.reason().isBlank()) {
       throw invalid("El motivo es obligatorio", Map.of(FIELD, "reason"));

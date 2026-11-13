@@ -303,4 +303,45 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.pending_mode").value("TEACHER_KEY_ONLY"))
         .andExpect(jsonPath("$.fallback_to_organization").value(false));
   }
+
+  @Test
+  void codeAgentRejectsTeacherKeyOnlyMode() throws Exception {
+    putPolicy(orgA, "code_agent", policyBody("TEACHER_KEY_ONLY"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_MODE_UNSUPPORTED"))
+        .andExpect(jsonPath("$.detail").value(
+            "Esta función no admite key del docente: elegí La organización o Apagada."));
+
+    send(orgA, get(BASE + "/code_agent/impact").param("mode", "TEACHER_KEY_ONLY"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_MODE_UNSUPPORTED"))
+        .andExpect(jsonPath("$.detail").value(
+            "Esta función no admite key del docente: elegí La organización o Apagada."));
+  }
+
+  @Test
+  void codeAgentAcceptsOrganizationAndOffModes() throws Exception {
+    putPolicy(orgA, "code_agent", policyBody("ORGANIZATION"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"));
+
+    putPolicy(orgA, "code_agent", policyBody("OFF"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pending_mode").value("OFF"));
+
+    send(orgA, get(BASE + "/code_agent/impact").param("mode", "ORGANIZATION"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"));
+
+    send(orgA, get(BASE + "/code_agent/impact").param("mode", "OFF"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mode").value("OFF"));
+  }
+
+  @Test
+  void codeAgentIsListedInPolicyList() throws Exception {
+    send(orgA, get(BASE))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[?(@.function == 'code_agent')]").exists());
+  }
 }

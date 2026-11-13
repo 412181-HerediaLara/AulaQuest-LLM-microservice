@@ -601,4 +601,40 @@ class FunctionPolicyAdminServiceTest {
     assertThat(view.policy().mode()).isEqualTo(FunctionMode.ORGANIZATION);
     assertThat(view.policy().fallbackToOrganization()).isTrue();
   }
+
+  @Test
+  void codeAgentRejectsTeacherKeyOnlyMode() {
+    assertThatThrownBy(() -> service.change(ORG, ModelFunction.CODE_AGENT,
+        change(FunctionMode.TEACHER_KEY_ONLY, null), ADMIN, null))
+        .satisfies(e -> assertCode(e, CatalogCodes.LLM_FUNCTION_POLICY_MODE_UNSUPPORTED))
+        .hasMessage("Esta función no admite key del docente: elegí La organización o Apagada.");
+
+    assertThatThrownBy(() -> service.impact(ORG, ModelFunction.CODE_AGENT, FunctionMode.TEACHER_KEY_ONLY))
+        .satisfies(e -> assertCode(e, CatalogCodes.LLM_FUNCTION_POLICY_MODE_UNSUPPORTED))
+        .hasMessage("Esta función no admite key del docente: elegí La organización o Apagada.");
+  }
+
+  @Test
+  void codeAgentAcceptsOrganizationAndOffModes() {
+    var orgView = service.change(ORG, ModelFunction.CODE_AGENT,
+        change(FunctionMode.ORGANIZATION, null), ADMIN, null);
+    assertThat(orgView.policy().mode()).isEqualTo(FunctionMode.ORGANIZATION);
+
+    var offView = service.change(ORG, ModelFunction.CODE_AGENT,
+        change(FunctionMode.OFF, null), ADMIN, null);
+    assertThat(offView.policy().pending().mode()).isEqualTo(FunctionMode.OFF);
+
+    var impactOrg = service.impact(ORG, ModelFunction.CODE_AGENT, FunctionMode.ORGANIZATION);
+    assertThat(impactOrg.mode()).isEqualTo(FunctionMode.ORGANIZATION);
+
+    var impactOff = service.impact(ORG, ModelFunction.CODE_AGENT, FunctionMode.OFF);
+    assertThat(impactOff.mode()).isEqualTo(FunctionMode.OFF);
+  }
+
+  @Test
+  void codeAgentIsListedInManagedFunctionsAndPolicyList() {
+    assertThat(FunctionPolicyAdminService.managedFunctions()).contains(ModelFunction.CODE_AGENT);
+    var list = service.list(ORG);
+    assertThat(list).anyMatch(view -> view.policy().function() == ModelFunction.CODE_AGENT);
+  }
 }

@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.78.1
+  version: 4.78.2
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.78.2 (aditivo)
+
+    Modo `TEACHER_KEY_ONLY` admitido solo en funciones con mapeo de key personal (`PersonalKeyUse`). Para las demás funciones (como `CODE_AGENT`) se responde 422 `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED`. Se agregan `code_agent` y `CODE_AGENT` al parámetro `FunctionPolicyFunction`.
 
     ## Cambios de la 4.78.1 (aditivo)
 
@@ -2448,7 +2452,7 @@ paths:
         - {$ref: '#/components/parameters/FunctionPolicyFunction'}
         - {name: If-Match, in: header, required: false, description: Versión leída de la política; sin ella se usa la vigente, schema: {type: integer, minimum: 0}}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyChange'}}}}
-      responses: {'200': {description: La política resultante, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'La política cambió desde la versión leída (`CONFLICT`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`, `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED` o `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'200': {description: La política resultante, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'La política cambió desde la versión leída (`CONFLICT`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`, `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED`, `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL` o `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /function-policies/{function}/impact:
     get:
       summary: Impacto de cambiar la función a un modo (ADMIN)
@@ -2458,7 +2462,7 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/FunctionPolicyFunction'}
         - {name: mode, in: query, required: true, schema: {$ref: '#/components/schemas/FunctionPolicyMode'}}
-      responses: {'200': {description: Impacto, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyImpact'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`: modo desconocido, AGENT o moderación social', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+      responses: {'200': {description: Impacto, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyImpact'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID` o `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED`: modo desconocido, AGENT, moderación social o función sin soporte para key del docente', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /function-policies/{function}/pending:
     delete:
       summary: Cancela el cambio programado (ADMIN)
@@ -6639,7 +6643,7 @@ components:
       in: path
       required: true
       description: Función de IA; acepta mayúsculas o minúsculas. La moderación social no tiene política.
-      schema: {type: string, enum: [tutor, agent, moderator, evaluator, open_answer_grader, generator, authoring, practical_grader, embedding, TUTOR, AGENT, MODERATOR, EVALUATOR, OPEN_ANSWER_GRADER, GENERATOR, AUTHORING, PRACTICAL_GRADER, EMBEDDING]}
+      schema: {type: string, enum: [tutor, agent, moderator, evaluator, open_answer_grader, generator, authoring, practical_grader, embedding, code_agent, TUTOR, AGENT, MODERATOR, EVALUATOR, OPEN_ANSWER_GRADER, GENERATOR, AUTHORING, PRACTICAL_GRADER, EMBEDDING, CODE_AGENT]}
     AcceptLanguage:
       name: Accept-Language
       in: header
@@ -8058,6 +8062,7 @@ components:
         - LLM_FUNCTION_POLICY_INVALID
         - LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED
         - LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL
+        - LLM_FUNCTION_POLICY_MODE_UNSUPPORTED
         - LLM_DEPLOYMENT_KIND_MISMATCH
         - LLM_PERSONAL_KEY_NOT_ALLOWED
         - LLM_PROVIDER_NOT_INSTALLED
