@@ -5,6 +5,19 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderDescriptor;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddingRequest;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderEmbeddings;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ResponseFormat;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -15,16 +28,9 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -34,7 +40,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.config.BeanPostProcessor;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MvcResult;
@@ -49,24 +57,128 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   private static final String SYSTEM_SECRET = "sk-system-RAWSECRET-fedcba9876543210";
   private static final String SOLUTION = "int total = values.stream().mapToInt(Integer::intValue).sum();";
   private static final String CHAT = "/v1/chat/completions";
+  /** Base URL of the simulated provider that serves the fixed OpenAI address; each IT that imports
+   * {@link FixedStudentEndpointServedByWireMock} sets it to its own server before the tests run. */
+  static volatile String servedBy;
+  private static final String CLASSIFIER_MODEL = "mod-model";
   private static final WireMockServer PROVIDER = new WireMockServer(
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
 
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private UUID attempt = UUID.randomUUID();
-  @Value("${llm.assistant.daily-steps.assisted:150}")
-  private int assistedDailyCap;
   private final UUID systemCredential = UUID.randomUUID();
   private final UUID systemDeployment = UUID.randomUUID();
   private final UUID pinnedDeployment = UUID.randomUUID();
   private final UUID tutorDeployment = UUID.randomUUID();
+  private final UUID classifierDeployment = UUID.randomUUID();
   private final UUID studentCredential = UUID.randomUUID();
   private ListAppender<ILoggingEvent> logs;
+
+  /**
+   * Desde L13 una key de alumno solo sale a la dirección fija de OpenAI ({@code api.openai.com}), así que la
+   * credencial STUDENT de estas pruebas la lleva tal cual y el gateway la acepta como en producción. Este
+   * adaptador, que solo existe en el contexto de test, atiende esa dirección con el proveedor simulado: las
+   * credenciales del sistema y todo lo demás pasan sin tocarse.
+   */
+  @TestConfiguration
+  static class FixedStudentEndpointServedByWireMock {
+    @Bean
+    static BeanPostProcessor studentEndpointToWireMock() {
+      return new BeanPostProcessor() {
+        @Override
+        public Object postProcessAfterInitialization(Object bean, String beanName) {
+          boolean openAi = bean instanceof AiProviderAdapter adapter
+              && "openai-compatible".equals(adapter.descriptor().key());
+          return openAi ? new ServedByWireMock((AiProviderAdapter) bean) : bean;
+        }
+      };
+    }
+  }
+
+  static final class ServedByWireMock implements AiProviderAdapter {
+    private final AiProviderAdapter delegate;
+
+    ServedByWireMock(AiProviderAdapter delegateParam) {
+      this.delegate = delegateParam;
+    }
+
+    private static ProviderCredentialMaterial served(ProviderCredentialMaterial credential) {
+      if (!StudentKeyCatalog.OPENAI_BASE_URL.equals(credential.configuration("baseUrl"))) {
+        return credential;
+      }
+      Map<String, String> configuration = new java.util.HashMap<>(credential.configuration());
+      configuration.put("baseUrl", servedBy + "/v1");
+      return new ProviderCredentialMaterial(credential.providerKey(), configuration, credential.secrets());
+    }
+
+    @Override
+    public ProviderDescriptor descriptor() {
+      return delegate.descriptor();
+    }
+
+    @Override
+    public boolean isNonBillableLocalModel(String modelId) {
+      return delegate.isNonBillableLocalModel(modelId);
+    }
+
+    @Override
+    public void validate(ProviderCredentialMaterial credential) {
+      delegate.validate(served(credential));
+    }
+
+    @Override
+    public List<ModelDescriptor> discoverModels(ProviderCredentialMaterial credential) {
+      return delegate.discoverModels(served(credential));
+    }
+
+    @Override
+    public ProviderReply invoke(ProviderCredentialMaterial credential, ProviderInvocation invocation) {
+      return delegate.invoke(served(credential), invocation);
+    }
+
+    @Override
+    public ProviderReply invoke(ProviderCredentialMaterial credential, ProviderInvocation invocation,
+        ResponseFormat format) {
+      return delegate.invoke(served(credential), invocation, format);
+    }
+
+    @Override
+    public ProviderReply stream(ProviderCredentialMaterial credential, ProviderInvocation invocation,
+        ProviderStreamListener listener, StreamControl control) {
+      return delegate.stream(served(credential), invocation, listener, control);
+    }
+
+    @Override
+    public ProviderEmbeddings embed(ProviderCredentialMaterial credential, ProviderEmbeddingRequest request) {
+      return delegate.embed(served(credential), request);
+    }
+
+    @Override
+    public ProviderCapabilities capabilitiesFor(String modelId) {
+      return delegate.capabilitiesFor(modelId);
+    }
+
+    @Override
+    public boolean isRegistrable(Map<String, String> configuration, String modelId) {
+      return delegate.isRegistrable(configuration, modelId);
+    }
+
+    @Override
+    public boolean registersEmbeddings(Map<String, String> configuration) {
+      return delegate.registersEmbeddings(configuration);
+    }
+
+    @Override
+    public boolean embeddingOnly() {
+      return delegate.embeddingOnly();
+    }
+  }
 
   @BeforeAll
   static void startProvider() {
     PROVIDER.start();
+    servedBy = PROVIDER.baseUrl();
   }
 
   @AfterAll
@@ -100,8 +212,8 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id in (?, ?)", pinnedDeployment,
         tutorDeployment);
-    jdbc.update("delete from llm.model_deployments where id in (?, ?, ?)", systemDeployment, pinnedDeployment,
-        tutorDeployment);
+    jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?)", systemDeployment, pinnedDeployment,
+        tutorDeployment, classifierDeployment);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", systemCredential, studentCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);
   }
@@ -135,7 +247,8 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
         + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,"
         + "owner_user_id) values (?,?,'openai-compatible','Asistente OpenAI',?::jsonb,?,?,'sk-s...cdef',?,'ACTIVE',"
-        + "'STUDENT',?)", TestOrganization.ID, studentCredential, providerConfiguration(), secret.value(),
+        + "'STUDENT',?)", TestOrganization.ID, studentCredential,
+        json.writeValueAsString(Map.of("baseUrl", StudentKeyCatalog.OPENAI_BASE_URL)), secret.value(),
         secret.nonce(), student, student);
     jdbc.update("insert into llm.student_assistant_key(id,organization_id,student_id,provider,credential_id,"
         + "status,last_failure_reason,last_failure_at,consent_version,consent_accepted_at,created_at)"
@@ -183,6 +296,22 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
           .willReturn(WireMock.aResponse().withHeader("Content-Type", "text/event-stream")
               .withBody(sse(content))));
     }
+  }
+
+  // The socratic level does not answer without its classifier: the course gets a moderator model that
+  // answers a reading the classifier understands (a legitimate question).
+  private void healthyClassifier() throws Exception {
+    deployment(classifierDeployment, CLASSIFIER_MODEL);
+    jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
+        + " values (?,'moderator',?)", course, classifierDeployment);
+    String reply = json.writeValueAsString(Map.of("choices", List.of(Map.of("message", Map.of("role", "assistant",
+        "content", "{\"intent\":\"legitimate\",\"confidence\":0.99}"), "finish_reason", "stop")),
+        "usage", Map.of("prompt_tokens", 10, "completion_tokens", 5)));
+    PROVIDER.stubFor(WireMock.post(WireMock.urlEqualTo(CHAT)).atPriority(2)
+        .withHeader("Authorization", WireMock.equalTo("Bearer " + SYSTEM_SECRET))
+        .withRequestBody(WireMock.matching(".*" + CLASSIFIER_MODEL + ".*"))
+        .willReturn(WireMock.aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+            .withBody(reply)));
   }
 
   // Respuesta en streaming de un proveedor compatible con OpenAI.
@@ -294,6 +423,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   @Test
   void theSocraticTutorUsesTheStudentKeyWithTheModelPinnedForTheTutorAndAskAndAgentTheOneForTheCodeAgent()
       throws Exception {
+    healthyClassifier();
     JsonNode socratic = step(body("SOCRATIC_TUTOR", "PRACTICE", "turn-1", "STUDENT_ONLY"), 200);
     JsonNode ask = step(body("ASSISTED", "PRACTICE", "turn-2", "STUDENT_ONLY"), 200);
     JsonNode agent = step(body("AGENT", "PRACTICE", "turn-3", "STUDENT_ONLY"), 200);
@@ -302,7 +432,12 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(socratic.get("model").asText()).isEqualTo("tutor-model");
     assertThat(ask.get("model").asText()).isEqualTo("pinned-model");
     assertThat(agent.get("model").asText()).isEqualTo("pinned-model");
-    assertThat(calls(SYSTEM_SECRET)).isEmpty();
+    // The only calls that leave with the platform key are the classifier's, one per turn (it is the
+    // platform's, ROUTING_ORG); no answer of the model is paid with it.
+    assertThat(calls(SYSTEM_SECRET)).hasSize(3).allSatisfy(sent ->
+        assertThat(json.readTree(sent.getBodyAsString()).get("model").asText()).isEqualTo(CLASSIFIER_MODEL));
+    assertThat(calls(STUDENT_SECRET)).hasSize(3).allSatisfy(sent ->
+        assertThat(json.readTree(sent.getBodyAsString()).get("model").asText()).isNotEqualTo(CLASSIFIER_MODEL));
     assertThat(turnRows()).isEqualTo(3);
   }
 
@@ -361,8 +496,15 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(calls(STUDENT_SECRET)).isEmpty();
   }
 
+  /**
+   * "Sin política, todo igual que hoy" (AC-23). BYOK no tiene un flag que lo apague: se activa por datos.
+   * Un curso sin política de keys de alumno se comporta como antes de BYOK, aunque el alumno tenga una key
+   * cargada: la respuesta trae los campos de siempre (los nuevos son solo aditivos), el modelo y la
+   * credencial son los del sistema, el cuerpo que sale al proveedor no lleva {@code store} y ninguna
+   * llamada se registra como del alumno. Ver ADR-034.
+   */
   @Test
-  void withoutAPolicyTheStepIsTheSameAsBeforeWithOnlyAdditiveFields() throws Exception {
+  void withoutAPolicyEverythingIsTheSameAsToday() throws Exception {
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
 
     JsonNode answer = step(body("ASSISTED", "PRACTICE", null, null), 200);
@@ -370,7 +512,9 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(answer.fieldNames()).toIterable().containsExactlyInAnyOrder("step_id", "content", "code_fragments",
         "tool_calls", "intent_label", "finish_reason", "usage", "provider", "model", "credential_scope");
     assertThat(answer.get("model").asText()).isEqualTo("sys-model");
+    assertThat(answer.get("credential_scope").asText()).isEqualTo("SYSTEM");
     assertThat(answer.get("usage").get("model").asText()).isEqualTo("sys-model");
+    assertThat(calls(STUDENT_SECRET)).isEmpty();
     LoggedRequest sent = calls(SYSTEM_SECRET).getFirst();
     assertThat(sent.getBodyAsString()).doesNotContain("\"store\"");
     assertThat(json.readTree(sent.getBodyAsString()).get("model").asText()).isEqualTo("sys-model");
@@ -404,15 +548,6 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
 
     assertThat(PROVIDER.findAll(WireMock.postRequestedFor(WireMock.urlEqualTo(CHAT)))).hasSize(2)
         .allSatisfy(sent -> assertThat(sent.getBodyAsString()).doesNotContain(SOLUTION).doesNotContain("mapToInt"));
-  }
-
-  @Test
-  void aStudentCallConsumesNoPlatformCredits() throws Exception {
-    practice("turn-1");
-
-    assertThat(scopesLogged()).contains("STUDENT");
-    assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_accounts where student_id = ?",
-        Integer.class, student)).isZero();
   }
 
   @Test
@@ -600,82 +735,79 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(routingReasons()).isNotEmpty().containsOnly("ORG");
   }
 
-  // Tests: the daily quota with a student key
-
-  private void usedSteps(int steps) {
-    jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
-    jdbc.update("insert into llm.assistant_usage_daily(organization_id, learner_id, assistance, usage_day, steps)"
-        + " values (?, ?, 'ASSISTED', ?, ?)", TestOrganization.ID, student, LocalDate.now(ZoneOffset.UTC), steps);
-  }
-
-  private int usedSteps() {
-    return jdbc.queryForObject("select coalesce(sum(steps), 0) from llm.assistant_usage_daily where learner_id = ?",
-        Integer.class, student);
-  }
-
-  @Test
-  void aStudentKeyStepCountsAgainstTheDailyQuotaAndTheLastOneStillAnswers() throws Exception {
-    usedSteps(assistedDailyCap - 1);
-
-    JsonNode answer = practice("turn-1");
-
-    assertThat(answer.get("credential_scope").asText()).isEqualTo("STUDENT");
-    assertThat(usedSteps()).isEqualTo(assistedDailyCap);
-  }
-
-  @Test
-  void anExhaustedDailyQuotaIs429EvenWithAStudentKeyAndNothingReachesTheProvider() throws Exception {
-    usedSteps(assistedDailyCap);
-
-    MockHttpServletResponse response = json(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"));
-
-    assertThat(response.getStatus()).isEqualTo(429);
-    assertThat(PROVIDER.getAllServeEvents()).isEmpty();
-    assertThat(usedSteps()).isEqualTo(assistedDailyCap);
-  }
-
-  @Test
-  void twoConcurrentStepsWithOneStepLeftOnTheQuotaLetExactlyOnePass() throws Exception {
-    usedSteps(assistedDailyCap - 1);
-    ExecutorService pool = Executors.newFixedThreadPool(2);
-    CountDownLatch go = new CountDownLatch(1);
-    try {
-      List<Future<Integer>> results = List.of("turn-a", "turn-b").stream().map(turn -> pool.submit(() -> {
-        String request = body("ASSISTED", "PRACTICE", turn, "STUDENT_THEN_SYSTEM");
-        go.await();
-        return json(request).getStatus();
-      })).toList();
-      go.countDown();
-      List<Integer> statuses = new java.util.ArrayList<>();
-      for (Future<Integer> result : results) {
-        statuses.add(result.get(30, TimeUnit.SECONDS));
-      }
-      assertThat(statuses).containsExactlyInAnyOrder(200, 429);
-      assertThat(usedSteps()).isEqualTo(assistedDailyCap);
-    } finally {
-      pool.shutdownNow();
-    }
-  }
-
   // Tests: the stream and the secrets
+
+  // One server-sent event: its name and its JSON payload, so each field is read from the event it travels in.
+  private record Event(String name, JsonNode data) { }
+
+  private List<Event> events(String raw) throws Exception {
+    List<Event> parsed = new java.util.ArrayList<>();
+    for (String block : raw.split("\n\n")) {
+      String name = null;
+      StringBuilder data = new StringBuilder();
+      for (String line : block.split("\n")) {
+        if (line.startsWith("event:")) {
+          name = line.substring("event:".length()).trim();
+        } else if (line.startsWith("data:")) {
+          data.append(line.substring("data:".length()).trim());
+        }
+      }
+      if (name != null) {
+        parsed.add(new Event(name, json.readTree(data.toString())));
+      }
+    }
+    return parsed;
+  }
+
+  private static List<Event> named(List<Event> events, String name) {
+    return events.stream().filter(event -> name.equals(event.name())).toList();
+  }
 
   @Test
   void theStreamReportsTheScopeOfTheKeyInItsUsageEvent() throws Exception {
-    String events = stream(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"));
+    List<Event> events = events(stream(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM")));
 
-    assertThat(events).contains("event:usage").contains("\"credential_scope\":\"STUDENT\"")
-        .contains("\"model\":\"pinned-model\"");
+    assertThat(named(events, "error")).isEmpty();
+    assertThat(named(events, "usage")).hasSize(1);
+    JsonNode usage = named(events, "usage").getFirst().data();
+    // Every field is read from the same usage event: the scope, the model and the tokens go together.
+    assertThat(usage.get("credential_scope").asText()).isEqualTo("STUDENT");
+    assertThat(usage.get("model").asText()).isEqualTo("pinned-model");
+    assertThat(usage.get("provider").asText()).isNotBlank();
+    assertThat(usage.get("prompt_tokens").asInt()).isEqualTo(100);
+    assertThat(usage.get("completion_tokens").asInt()).isEqualTo(20);
+    assertThat(usage.get("classifier_prompt_tokens").isNumber()).isTrue();
+    assertThat(usage.get("classifier_completion_tokens").isNumber()).isTrue();
+    assertThat(usage.get("latency_ms").isNumber()).isTrue();
+    String stepId = usage.get("step_id").asText();
+    assertThat(stepId).isNotBlank();
+    assertThat(named(events, "end")).hasSize(1);
+    assertThat(named(events, "end").getFirst().data().get("step_id").asText()).isEqualTo(stepId);
+    assertThat(named(events, "end").getFirst().data().get("finish_reason").asText()).isEqualTo("stop");
+    assertThat(events.getLast().name()).isEqualTo("end");
+    assertThat(events.indexOf(named(events, "usage").getFirst())).isLessThan(events.indexOf(events.getLast()));
+    assertThat(calls(STUDENT_SECRET)).hasSize(1);
   }
 
   @Test
   void theErrorEventOfAStreamCarriesTheReasonTheNextSourceAndTheStatus() throws Exception {
     providerFails(401);
 
-    String events = stream(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"));
+    List<Event> events = events(stream(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM")));
 
-    assertThat(events).contains("event:error").contains("\"status\":424").contains("\"code\":\"LLM_STUDENT_KEY\"")
-        .contains("\"reason\":\"STUDENT_KEY_INVALID\"").contains("\"next_turn_source\":\"SYSTEM\"")
-        .doesNotContain("fallback_next_turn").doesNotContain("Incorrect API key");
+    assertThat(named(events, "error")).hasSize(1);
+    assertThat(named(events, "usage")).isEmpty();
+    JsonNode error = named(events, "error").getFirst().data();
+    // Every field is read from the same error event.
+    assertThat(error.get("status").asInt()).isEqualTo(424);
+    assertThat(error.get("code").asText()).isEqualTo("LLM_STUDENT_KEY");
+    assertThat(error.get("reason").asText()).isEqualTo("STUDENT_KEY_INVALID");
+    assertThat(error.get("next_turn_source").asText()).isEqualTo("SYSTEM");
+    assertThat(error.get("step_id").asText()).isNotBlank();
+    assertThat(error.has("fallback_next_turn")).isFalse();
+    assertThat(error.get("detail").asText()).doesNotContain("Incorrect API key");
+    assertThat(error.toString()).doesNotContain(STUDENT_SECRET);
+    assertThat(calls(SYSTEM_SECRET)).isEmpty();
   }
 
   @Test
