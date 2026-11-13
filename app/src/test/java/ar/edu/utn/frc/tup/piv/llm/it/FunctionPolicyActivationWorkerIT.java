@@ -2,10 +2,12 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseFunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.FunctionPolicyActivationWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.CourseFunctionPolicyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
@@ -31,6 +33,7 @@ class FunctionPolicyActivationWorkerIT extends AbstractIntegrationIT {
   @Autowired private FunctionPolicyActivationWorker worker;
   @Autowired private FunctionPolicyPort policies;
   @Autowired private FunctionPolicyHistoryPort history;
+  @Autowired private CourseFunctionPolicyPort coursePolicies;
 
   /** Crea en su propia organización una política con un cambio programado para {@code effectiveAt}. */
   private FunctionAvailabilityPolicy scheduled(UUID org, ModelFunction function, FunctionMode mode,
@@ -97,6 +100,38 @@ class FunctionPolicyActivationWorkerIT extends AbstractIntegrationIT {
     assertThat(after.pending()).isNull();
     assertThat(after.fallbackToOrganization()).isTrue();
     assertThat(applied(org, ModelFunction.EVALUATOR)).hasSize(1);
+  }
+
+  @Test
+  void aDueScheduledCourseRemovalSoftDeletesAndRecordsTheCourseInHistory() {
+    UUID org = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, org);
+    try (var ignored = organizationScope.bindOrganization(org)) {
+      policies.save(new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF,
+          true, null, null, 72, null, 0, ADMIN, NOW));
+      FunctionAvailabilityPolicy initial = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR,
+          FunctionMode.TEACHER_KEY_ONLY,
+          true, null, null, 72, null, 0, ADMIN, NOW);
+      CourseFunctionPolicyException saved = coursePolicies.save(course, initial, 0);
+      coursePolicies.schedule(new CourseFunctionPolicyPort.Schedule(course, saved.policy(),
+          new PendingModeChange(FunctionMode.OFF, NOW.minus(1, ChronoUnit.MINUTES), ADMIN,
+              NOW.minus(2, ChronoUnit.MINUTES)), true, saved.policy().version()));
+    }
+
+    worker.applyDue();
+
+    CourseFunctionPolicyException removed;
+    try (var ignored = organizationScope.bindOrganization(org)) {
+      removed = coursePolicies.findAny(org, course, ModelFunction.TUTOR).orElseThrow();
+    }
+    assertThat(removed.active()).isFalse();
+    assertThat(removed.policy().mode()).isEqualTo(FunctionMode.OFF);
+    assertThat(removed.pendingRemoval()).isFalse();
+    assertThat(removed.policy().version()).isEqualTo(3);
+    assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy_history"
+        + " where organization_id=? and course_cohort_id=? and function='tutor' and action='REMOVED'",
+        Integer.class, org, course)).isEqualTo(1);
   }
 
   @Test

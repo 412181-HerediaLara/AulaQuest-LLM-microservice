@@ -9,5 +9,7 @@ public enum PolicyHistoryAction {
   /** Un cambio programado empezó a regir. */
   APPLIED,
   /** Un cambio programado se canceló antes de regir. */
-  CANCELLED
+  CANCELLED,
+  /** Excepción por curso dada de baja lógicamente. */
+  REMOVED
 }

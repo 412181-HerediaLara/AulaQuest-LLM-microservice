@@ -48,6 +48,8 @@ public class TeacherNoticeRecipients {
     return jdbc.query("select distinct a.owner_user_id, a.organization_id, a.course_cohort_id, a.function"
         + " from llm.personal_key_course_activation a"
         + " where a.organization_id=? and a.function=? and a.owner_user_id is not null"
+        + " and not exists (select 1 from llm.course_function_policy p where p.organization_id=a.organization_id"
+        + " and p.course_cohort_id=a.course_cohort_id and p.function=a.function and p.active)"
         + (enabledOnly ? " and a.enabled" : ""),
         (rs, row) -> holder(rs), organizationId, function);
   }

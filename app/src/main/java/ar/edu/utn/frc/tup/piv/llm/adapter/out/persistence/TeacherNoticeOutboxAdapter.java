@@ -205,6 +205,29 @@ public class TeacherNoticeOutboxAdapter implements TeacherNoticePort {
   /** {@inheritDoc} */
   @Override
   @Transactional
+  public int courseModeChanged(TeacherNoticePort.CourseModeChange change) {
+    UUID organizationId = change.organizationId();
+    UUID courseId = change.courseId();
+    ModelFunction function = change.function();
+    FunctionMode mode = change.mode();
+    int policyVersion = change.policyVersion();
+    Instant effectiveAt = change.effectiveAt();
+    String function0 = wire(function);
+    UUID owner = recipients.ownerOf(courseId, function0).orElse(null);
+    if (owner == null) {
+      return 0;
+    }
+    boolean scheduled = effectiveAt != null && effectiveAt.isAfter(clock.instant());
+    String type = scheduled ? MODE_CHANGE_SCHEDULED : MODE_CHANGED;
+    String date = scheduled ? DAY.format(effectiveAt.atZone(LABEL_ZONE)) : null;
+    return write(type, organizationId, owner, key(courseId, function0, policyVersion),
+        TeacherNoticePayload.to(owner.toString()).function(functionName(function0))
+            .mode(modeLabel(mode), date)) ? 1 : 0;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
   public int gradingMovedToManual(UUID organizationId, UUID courseId, ModelFunction function, int pendingCount,
       String batchId) {
     String function0 = wire(function);

@@ -15,7 +15,9 @@ public class FunctionPolicyImpactRepository implements FunctionPolicyImpactPort 
   /** Cursos con activación habilitada, de la organización y la función. */
   private static final String ACTIVATIONS_FROM = " from llm.personal_key_course_activation a"
       + " join llm.course_organizations o on o.course_id = a.course_cohort_id"
-      + " where o.organization_id = ? and a.function = ? and a.enabled";
+      + " where o.organization_id = ? and a.function = ? and a.enabled"
+      + " and not exists (select 1 from llm.course_function_policy p where p.organization_id=o.organization_id"
+      + " and p.course_cohort_id=a.course_cohort_id and p.function=a.function and p.active)";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -41,6 +43,16 @@ public class FunctionPolicyImpactRepository implements FunctionPolicyImpactPort 
 
   /** {@inheritDoc} */
   @Override
+  public int courses(UUID organizationId, ModelFunction function) {
+    assertScope(organizationId);
+    return count("select count(*) from llm.course_organizations o where o.organization_id=?"
+        + " and not exists (select 1 from llm.course_function_policy p where p.organization_id=o.organization_id"
+        + " and p.course_cohort_id=o.course_id and p.function=? and p.active)", organizationId,
+        function.name().toLowerCase(java.util.Locale.ROOT));
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public int coursesWithActiveKey(UUID organizationId, ModelFunction function) {
     assertScope(organizationId);
     return use(function)
@@ -55,6 +67,15 @@ public class FunctionPolicyImpactRepository implements FunctionPolicyImpactPort 
     return use(function)
         .map(use -> count("select count(*)" + ACTIVATIONS_FROM, organizationId, use.wire()))
         .orElse(0);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int activeKeys(UUID organizationId, ModelFunction function, UUID courseId) {
+    assertScope(organizationId);
+    return use(function).map(use -> count("select count(*) from llm.personal_key_course_activation a"
+        + " where a.organization_id=? and a.course_cohort_id=? and a.function=? and a.enabled",
+        organizationId, courseId, use.wire())).orElse(0);
   }
 
   private int count(String sql, Object... args) {

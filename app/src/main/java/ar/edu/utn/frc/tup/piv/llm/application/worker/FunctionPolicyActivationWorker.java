@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseFunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.AfterCommit;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.CourseFunctionPolicyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
@@ -49,6 +51,8 @@ public class FunctionPolicyActivationWorker {
   private TeacherNoticePort notices;
   /** Despierta lo retenido al volver a ORGANIZATION, o {@code null}. */
   private AiHoldWakeup wakeup;
+  /** Excepciones de curso con cambios vencidos. */
+  private CourseFunctionPolicyPort coursePolicies;
 
   /**
    * @param policiesParam políticas con cambio vencido
@@ -94,6 +98,12 @@ public class FunctionPolicyActivationWorker {
     this.wakeup = wakeupParam;
   }
 
+  /** @param coursePoliciesParam políticas por curso con cambios vencidos */
+  @Autowired(required = false)
+  void setCoursePolicies(CourseFunctionPolicyPort coursePoliciesParam) {
+    this.coursePolicies = coursePoliciesParam;
+  }
+
   /** Aplica las políticas vencidas, de a una por transacción. Una que falla
    * queda pendiente para el próximo ciclo y corta este, para no repetirla. */
   @Scheduled(
@@ -129,21 +139,48 @@ public class FunctionPolicyActivationWorker {
   private boolean applyNext() {
     Instant now = clock.instant();
     var due = policies.lockNextDue(now);
+    if (due.isPresent()) {
+      FunctionAvailabilityPolicy policy = due.get();
+      try (var ignored = organizations.bindOrganization(policy.organizationId())) {
+        var pending = policy.pending();
+        var applied = policies.applyPending(policy.organizationId(), policy.function(), policy.version());
+        history.append(new FunctionPolicyHistoryEntry(policy.organizationId(), policy.function(),
+            PolicyHistoryAction.APPLIED, policy.mode(), pending.mode(), applied.fallbackToOrganization(),
+            applied.fallbackCapUsd(), applied.fallbackCapPeriod(), applied.aiHoldHours(), pending.effectiveAt(),
+            null, APPLIED_REASON, null, null));
+        LOG.info("Política de función aplicada [organization={}, function={}, previousMode={}, newMode={},"
+            + " effectiveAt={}, requestedBy={}, version={}]", policy.organizationId(), policy.function(),
+            policy.mode(), pending.mode(), pending.effectiveAt(), pending.requestedBy(), applied.version());
+        announce(applied, pending.mode(), pending.requestedBy());
+      }
+      return true;
+    }
+    return applyNextCourse(now);
+  }
+
+  private boolean applyNextCourse(Instant now) {
+    if (coursePolicies == null) {
+      return false;
+    }
+    var due = coursePolicies.lockNextDue(now);
     if (due.isEmpty()) {
       return false;
     }
-    FunctionAvailabilityPolicy policy = due.get();
-    try (var ignored = organizations.bindOrganization(policy.organizationId())) {
-      var pending = policy.pending();
-      var applied = policies.applyPending(policy.organizationId(), policy.function(), policy.version());
-      history.append(new FunctionPolicyHistoryEntry(policy.organizationId(), policy.function(),
-          PolicyHistoryAction.APPLIED, policy.mode(), pending.mode(), applied.fallbackToOrganization(),
-          applied.fallbackCapUsd(), applied.fallbackCapPeriod(), applied.aiHoldHours(), pending.effectiveAt(),
-          null, APPLIED_REASON, null));
-      LOG.info("Política de función aplicada [organization={}, function={}, previousMode={}, newMode={},"
-          + " effectiveAt={}, requestedBy={}, version={}]", policy.organizationId(), policy.function(),
-          policy.mode(), pending.mode(), pending.effectiveAt(), pending.requestedBy(), applied.version());
-      announce(applied, pending.mode(), pending.requestedBy());
+    CourseFunctionPolicyException exception = due.get();
+    FunctionAvailabilityPolicy current = exception.policy();
+    try (var ignored = organizations.bindOrganization(exception.organizationId())) {
+      var pending = current.pending();
+      var applied = coursePolicies.applyPending(new CourseFunctionPolicyPort.Apply(exception.courseCohortId(),
+          exception.organizationId(), exception.function(), current.version()));
+      history.append(new FunctionPolicyHistoryEntry(exception.organizationId(), exception.function(),
+          exception.pendingRemoval() ? PolicyHistoryAction.REMOVED : PolicyHistoryAction.APPLIED,
+          current.mode(), pending.mode(), current.fallbackToOrganization(), current.fallbackCapUsd(),
+          current.fallbackCapPeriod(), current.aiHoldHours(), pending.effectiveAt(), pending.requestedBy(),
+          exception.pendingRemoval() ? "Baja programada aplicada" : APPLIED_REASON, null, exception.courseCohortId()));
+      if (notices != null) {
+        notices.courseModeChanged(new TeacherNoticePort.CourseModeChange(exception.organizationId(),
+            exception.courseCohortId(), exception.function(), pending.mode(), applied.policy().version(), null));
+      }
     }
     return true;
   }
