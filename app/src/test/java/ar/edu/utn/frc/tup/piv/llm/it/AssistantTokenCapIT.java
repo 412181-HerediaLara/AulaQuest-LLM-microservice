@@ -162,7 +162,8 @@ class AssistantTokenCapIT extends AbstractIntegrationIT {
             CodeFragments.hash("request").substring(CodeFragments.PREFIX.length()), 7));
     registry.stepEnded(step, new AssistantRegistryPort.StepEnd("FAILED", "other", "error",
         CodeFragments.hash("answer"), 6, 0,
-        new AssistantRegistryPort.Usage(model, 0, null, 2L, "test", "model", classifier, 0), null, List.of()));
+        new AssistantRegistryPort.Usage(model, 0, null, 2L, "test", "model", classifier, 0), null, List.of(),
+        ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction.NONE));
   }
 
   // Requests

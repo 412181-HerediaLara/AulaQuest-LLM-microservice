@@ -107,7 +107,7 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
         + " request_bytes = EXCLUDED.request_bytes, intent_label = NULL, finish_reason = NULL,"
         + " response_hash = NULL, response_bytes = NULL, code_blocks = 0, prompt_tokens = NULL,"
         + " completion_tokens = NULL, cached_tokens = NULL, latency_ms = NULL, provider = NULL, model = NULL,"
-        + " prompt_version = NULL, created_at = now() WHERE s.status = 'FAILED'", start.stepId(),
+        + " prompt_version = NULL, guard_action = NULL, created_at = now() WHERE s.status = 'FAILED'", start.stepId(),
         organization(), turnId, start.idempotencyKey(), start.requestHash(), start.requestBytes());
     if (written == 0) {
       throw new CodedException(CatalogCodes.LLM_REQUEST_IN_PROGRESS,
@@ -132,11 +132,12 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
     jdbc.update("UPDATE llm.assistant_step SET status = ?, intent_label = ?, finish_reason = ?, response_hash = ?,"
         + " response_bytes = ?, code_blocks = ?, prompt_tokens = ?, completion_tokens = ?, cached_tokens = ?,"
         + " classifier_prompt_tokens = ?, classifier_completion_tokens = ?,"
-        + " latency_ms = ?, provider = ?, model = ?, prompt_version = ? WHERE id = ? AND organization_id = ?",
+        + " latency_ms = ?, provider = ?, model = ?, prompt_version = ?, guard_action = ?"
+        + " WHERE id = ? AND organization_id = ?",
         end.status(), end.intentLabel(), end.finishReason(), end.responseHash(), end.responseBytes(),
         end.codeBlocks(), usage.promptTokens(), usage.completionTokens(), usage.cachedTokens(),
         usage.classifierPromptTokens(), usage.classifierCompletionTokens(), usage.latencyMs(),
-        usage.provider(), usage.model(), end.promptVersion(), stepId, organization);
+        usage.provider(), usage.model(), end.promptVersion(), end.guardAction().name(), stepId, organization);
     for (ToolCallRow call : end.toolCalls()) {
       jdbc.update("INSERT INTO llm.assistant_tool_call (id, organization_id, step_id, call_id, tool_name,"
           + " arguments_hash, arguments_bytes) VALUES (?, ?, ?, ?, ?, ?, ?)", UUID.randomUUID(), organization,

@@ -86,6 +86,8 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   private static final int HTTP_SUCCESS_UPPER_BOUND_EXCLUSIVE = 300;
   /** Serializador JSON para armar/parsear payloads de la API de Gemini. */
   private final ObjectMapper json;
+  /** Thought signatures of the calls, shared by requests and replies. */
+  private final GeminiThoughtSignatures signatures;
   /** Translates invocations to the generateContent payload. */
   private final GeminiRequestFactory requests;
   /** Transporte HTTP sustituible para pruebas de respuestas del proveedor. */
@@ -114,7 +116,8 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
   GeminiProviderAdapter(ObjectMapper jsonParam, Function<HttpRequest, String> transport,
       java.util.Set<String> allowedModelsParam, HttpStreamTransport streamingTransport) {
     this.json = jsonParam;
-    this.requests = new GeminiRequestFactory(jsonParam);
+    this.signatures = new GeminiThoughtSignatures();
+    this.requests = new GeminiRequestFactory(jsonParam, signatures);
     this.streamTransport = streamingTransport == null
         ? new JdkHttpStreamTransport(http,
             (status, body) -> new ProviderException("PROVIDER_HTTP_" + status,
@@ -196,7 +199,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
     validate(credential);
     try {
       HttpRequest request = generateRequest(credential, invocation, format, false, invocation.effectiveTimeout());
-      return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)));
+      return ChatReplyMapper.map(json.readTree(responseTransport.apply(request)), signatures);
     } catch (Exception exception) {
       throw translateFailure(exception);
     }
@@ -210,7 +213,7 @@ final class GeminiProviderAdapter implements AiProviderAdapter {
       Duration deadline = invocation.effectiveTimeout();
       HttpRequest request = generateRequest(credential, invocation, null, true, deadline);
       return SseStreaming.run(new SseStreaming.Target(streamTransport, request, deadline), control, listener,
-          new GeminiStreamParser(json));
+          new GeminiStreamParser(json, signatures));
     } catch (Exception exception) {
       throw SseStreaming.failure(exception, GeminiProviderAdapter::translateFailure);
     }

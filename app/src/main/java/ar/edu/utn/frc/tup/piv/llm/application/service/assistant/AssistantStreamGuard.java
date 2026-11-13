@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FencedCode;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.OutputAntiLeakGuard;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -36,6 +37,8 @@ final class AssistantStreamGuard {
   private boolean inBlock;
   /** Whether a leak ended the stream. */
   private boolean stopped;
+  /** Lo más severo que hizo el filtro sobre lo liberado. */
+  private GuardAction applied = GuardAction.NONE;
 
   /** @param guardParam filter of the level
    * @param reviewParam level, expected solution and language of the review
@@ -125,6 +128,7 @@ final class AssistantStreamGuard {
     } else if (verdict.reason() == OutputAntiLeakGuard.Reason.SOLUTION) {
       stop();
     } else {
+      note(GuardAction.of(verdict.reason()));
       emit(verdict.message());
     }
   }
@@ -145,7 +149,17 @@ final class AssistantStreamGuard {
     if (!base.looksLikeCode(body, true)) {
       return line;
     }
+    note(GuardAction.TRIMMED);
     return ends ? hiddenMarker + LINE_BREAK : hiddenMarker;
+  }
+
+  private void note(GuardAction observed) {
+    applied = GuardAction.mostSevere(applied, observed);
+  }
+
+  /** @return lo más severo que hizo el filtro sobre lo liberado */
+  GuardAction action() {
+    return applied;
   }
 
   /** @return whether a leak of the expected solution ended the stream */
@@ -178,6 +192,7 @@ final class AssistantStreamGuard {
     boolean fresh = released.isEmpty() || released.endsWith(LINE_BREAK);
     release(fresh ? notice : LINE_BREAK + notice);
     stopped = true;
+    note(GuardAction.SOLUTION_HIDDEN);
     pending = "";
     inBlock = false;
   }

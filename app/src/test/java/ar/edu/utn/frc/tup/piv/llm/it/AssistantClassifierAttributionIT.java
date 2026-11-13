@@ -258,7 +258,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
         ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments.hash("request").substring(ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments.PREFIX.length()), 7));
     registry.stepEnded(step, new ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort.StepEnd("COMPLETED", "other", "stop",
         ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments.hash("answer"), 6, 0,
-        new ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort.Usage(11, 7, null, 2L, "test", "model", 5, 3), null, List.of()));
+        new ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort.Usage(11, 7, null, 2L, "test", "model", 5, 3), null, List.of(), ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction.NONE));
     var row = jdbc.queryForMap("select prompt_tokens, completion_tokens, classifier_prompt_tokens,"
         + " classifier_completion_tokens from llm.assistant_step where id = ?", step);
     assertThat(row.get("prompt_tokens")).isEqualTo(11);

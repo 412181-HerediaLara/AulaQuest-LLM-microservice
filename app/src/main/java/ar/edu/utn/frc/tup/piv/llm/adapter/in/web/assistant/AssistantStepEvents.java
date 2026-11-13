@@ -79,8 +79,13 @@ final class AssistantStepEvents {
       counts.put("skipped_keys", result.skippedKeys().stream().map(AssistantStepDtos.SkippedKeyBody::of).toList());
     }
     send("usage", counts);
-    send("end", Map.of(AssistantStepController.STEP_ID, id, "finish_reason", result.finishReason(),
-        "code_fragments", result.codeFragments().stream().map(AssistantStepDtos.Fragment::of).toList()));
+    Map<String, Object> end = new LinkedHashMap<>();
+    end.put(AssistantStepController.STEP_ID, id);
+    end.put("finish_reason", result.finishReason());
+    end.put("code_fragments", result.codeFragments().stream().map(AssistantStepDtos.Fragment::of).toList());
+    putIfKnown(end, "intent_label", result.intentLabel());
+    end.put("guard_action", result.guardAction().name());
+    send("end", end);
   }
 
   /** A failure after the stream opened, as ProblemDetail members.

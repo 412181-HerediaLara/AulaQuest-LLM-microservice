@@ -15,6 +15,7 @@ info:
     - **Política del curso.** `GET /courses/{courseId}/student-key-policy/provider-impact`. `StudentKeyPolicyModel` suma `function` (`tutor` o `code_agent`) y `valid`; el pedido acepta `function` por modelo (ausente = `code_agent`); la política suma `effective` (estado por nivel). `GET /courses/{courseId}/student-keys` (CAMBIA): el listado sale del padrón del curso en Courses y `student_ids` pasa a ser un filtro; una key `SUSPENDED` cuenta como `FAILING`; suma 503 si Courses no responde.
     - **ADMIN.** `GET /admin/function-modes` y `PUT /admin/function-modes/{function}` (modo `ORGANIZATION`, `TEACHER_KEY_ONLY` u `OFF` de `tutor`, `code_agent` y `moderator`); `GET` y `PUT /admin/byok-models` (marcas BYOK por modelo y función).
     - **Sin política, todo igual que hoy.** No hay flag: la key del alumno solo se usa si el curso tiene una política de práctica distinta de `SYSTEM_ONLY` y el alumno cargó una key; sin política (y sin fila de modo de función) el comportamiento es el de siempre. Gemini sigue sin estar admitido por defecto (`llm.student-keys.admitted-providers=openai`).
+    - **Filtro de salida (traído de develop).** `StepResponse` y el evento SSE `end` suman `guard_action` (`NONE`, `TRIMMED` o `SOLUTION_HIDDEN`) e `intent_label`; conviven con `credential_scope` y `skipped_keys`.
 
     ## Cambios de la 4.77.0 (aditivo)
 
@@ -861,6 +862,12 @@ paths:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1sources'
   /v2/credits/courses/{course}/funding/substitutions:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1substitutions'
+  /v2/credits/courses/{course}/economy/checkpoint:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy~1checkpoint'
+  /v2/credits/courses/{course}/economy/activation:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy~1activation'
+  /v2/credits/courses/{course}/market/orders/{order}/withdrawal:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1orders~1{order}~1withdrawal'
   /v2/credits/courses/{course}/market/pools:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools'
   /v2/credits/courses/{course}/me:
@@ -2512,7 +2519,7 @@ paths:
                   Eventos `step` ({step_id}), `text_delta` ({step_id, text}), `tool_call` ({step_id, tool_call:
                   {id, name, arguments}, allowed}), `usage` ({step_id, prompt_tokens, completion_tokens,
                   latency_ms, provider?, model?, cached_tokens?, credential_scope?}), `end` ({step_id, finish_reason,
-                  code_fragments}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
+                  code_fragments, intent_label?, guard_action}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
                   title, status, detail, code, retry_after?, reason?, next_turn_source?, skipped_keys?, error}). `usage` suma `classifier_prompt_tokens`, `classifier_completion_tokens` y `skipped_keys`. Tope, compuerta y clasificador nunca llegan como evento: se resuelven antes de abrir el stream. Cada `data:` es un objeto JSON.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -9285,6 +9292,10 @@ components:
         model: {type: string, description: 'Opcional. Modelo que respondió.'}
         credential_scope: {type: string, enum: [SYSTEM, COURSE, STUDENT], description: 'Opcional. De quién fue la key de la llamada: SYSTEM (global), COURSE (del curso) o STUDENT (la del alumno).'}
         skipped_keys: {type: array, items: {$ref: '#/components/schemas/SkippedKey'}, description: 'Keys del alumno que se saltearon al decidir este turno. Ausente si no hubo. Con SSE viaja en el evento usage.'}
+        guard_action:
+          type: string
+          enum: [NONE, TRIMMED, SOLUTION_HIDDEN]
+          description: Qué hizo el filtro de salida con la respuesta. SOLUTION_HIDDEN > TRIMMED > NONE; NONE si el paso no llamó al modelo. En SSE viene en el evento `end`.
     StudentKeyProblem:
       type: object
       description: 'ProblemDetail 424 de POST /assistant/steps, `code` LLM_STUDENT_KEY: la key propia del alumno no sirvió para este turno. Nunca lleva texto del proveedor ni es un 429. Con SSE los mismos miembros viajan en el evento error.'
@@ -10582,7 +10593,7 @@ components:
         id: {type: string, format: uuid}
         source:
           type: string
-          enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP, MARKET_PURCHASE]
+          enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP, MARKET_PURCHASE, MARKET_WITHDRAWAL]
           description: 'MARKET_PURCHASE identifica adquisición comercial interna; requiere adaptar consumidores estrictos antes de habilitar compras. No cambia los orígenes históricos ni acredita integración externa.'
         delta_usd: {$ref: '#/components/schemas/FinancialUsd'}
         allocated_usd: {$ref: '#/components/schemas/FinancialUsd'}

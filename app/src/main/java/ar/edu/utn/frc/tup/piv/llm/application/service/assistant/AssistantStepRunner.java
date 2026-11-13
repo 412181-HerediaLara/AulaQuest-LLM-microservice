@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
@@ -161,13 +162,15 @@ final class AssistantStepRunner {
   private AssistantResults.Delivered delivered(Command command, ModelInvocationResult model,
       AssistantStreamSession session) {
     if (session != null) {
-      return new AssistantResults.Delivered(session.emitted(), session.sentCalls(), session.leaked());
+      return new AssistantResults.Delivered(session.emitted(), session.sentCalls(), session.leaked(),
+          session.guardAction());
     }
     String text = model.text() == null ? "" : model.text();
     var verdict = text.isBlank() ? null
         : new AssistanceGuard(settings.maxBlockLines()).review(AssistantResults.review(command), text);
     return new AssistantResults.Delivered(verdict == null ? text : verdict.message(),
-        policy(command).filter(model.toolCalls()), false);
+        policy(command).filter(model.toolCalls()), false,
+        verdict == null ? GuardAction.NONE : GuardAction.of(verdict.reason()));
   }
 
   // A cancel of a JSON step interrupts its thread: the flag is cleared before

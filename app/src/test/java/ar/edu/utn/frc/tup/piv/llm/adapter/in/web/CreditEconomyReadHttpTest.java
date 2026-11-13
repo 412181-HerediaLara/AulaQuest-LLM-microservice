@@ -35,8 +35,8 @@ class CreditEconomyReadHttpTest {
     when(queries.student(scope, student)).thenReturn(new CreditEconomyQueryPort.Student(course, student, "CREDITS_V1",
         new CreditEconomyQueryPort.Balance("1000.000", "300.000", "200.000", "500.000", "100.000"),
         new CreditEconomyQueryPort.Acquired("500.000", "100.000", "100.000", "300.000", "400.000"),
-        new CreditEconomyQueryPort.Restrictions("400.000", "300.000", "BACKING_INVALID"),
-        new CreditEconomyQueryPort.Reduction("800.000", "200.000")));
+        new CreditEconomyQueryPort.Restrictions("400.000", "300.000", "BACKING_INVALID", "400.000"),
+        new CreditEconomyQueryPort.Reduction("800.000", "200.000"), List.of(), List.of()));
     when(queries.history(scope, student)).thenReturn(List.of());
     var mvc = MockMvcBuilders.standaloneSetup(new CreditEconomyController(guard, queries)).build();
     mvc.perform(get("/api/llm/v2/credits/courses/" + course + "/me").param("student", UUID.randomUUID().toString()))

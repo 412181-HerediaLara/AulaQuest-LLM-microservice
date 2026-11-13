@@ -25,8 +25,12 @@ final class GeminiStreamParser implements SseStreaming.EventParser {
   /** Prefix of the ids of the calls of this reply. */
   private final String idPrefix = GeminiCallIds.prefix();
 
-  GeminiStreamParser(ObjectMapper jsonParam) {
+  /** Memory of the thought signatures of the calls. */
+  private final GeminiThoughtSignatures signatures;
+
+  GeminiStreamParser(ObjectMapper jsonParam, GeminiThoughtSignatures signaturesParam) {
     this.json = jsonParam;
+    this.signatures = signaturesParam;
   }
 
   @Override
@@ -69,6 +73,8 @@ final class GeminiStreamParser implements SseStreaming.EventParser {
     if (call.isObject()) {
       String id = call.hasNonNull("id") ? call.path("id").asText() : idPrefix + calls;
       calls++;
+      // Gemini 3+ firma la llamada: se guarda para reenviarla en el historial.
+      signatures.remember(id, part.path("thoughtSignature").asText(null));
       out.toolComplete(id, call.path("name").asText(null),
           call.path("args").isMissingNode() ? null : call.path("args").toString());
     } else if (!part.path("thought").asBoolean(false) && part.hasNonNull("text")) {

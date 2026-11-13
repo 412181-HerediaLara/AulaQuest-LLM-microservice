@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepSer
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import java.util.List;
@@ -32,7 +33,7 @@ final class AssistantResults {
     String finish = delivered.leaked()
         ? AssistantStepService.FINISH_CONTENT_FILTER : finishReason(model, delivered.calls());
     return new Result(stepId, delivered.content(), CodeFragments.of(delivered.content()),
-        delivered.calls(), label, finish, usage(model, started));
+        delivered.calls(), label, finish, usage(model, started), delivered.guardAction());
   }
 
   static Result withClassifier(Result result, TutorIntentClassifier.Classification classification) {
@@ -40,7 +41,7 @@ final class AssistantResults {
     Usage usage = new Usage(u.promptTokens(), u.completionTokens(), u.latencyMs(), u.provider(), u.model(),
         u.cachedTokens(), u.credentialScope(), classification.promptTokens(), classification.completionTokens());
     return new Result(result.stepId(), result.content(), result.codeFragments(), result.toolCalls(),
-        result.intentLabel(), result.finishReason(), usage, result.skippedKeys());
+        result.intentLabel(), result.finishReason(), usage, result.guardAction(), result.skippedKeys());
   }
 
   /** @param result an answer
@@ -48,14 +49,15 @@ final class AssistantResults {
    * @return the same answer reporting them */
   static Result withSkipped(Result result, List<SkippedKey> skipped) {
     return new Result(result.stepId(), result.content(), result.codeFragments(), result.toolCalls(),
-        result.intentLabel(), result.finishReason(), result.usage(), skipped);
+        result.intentLabel(), result.finishReason(), result.usage(), result.guardAction(), skipped);
   }
 
   /** What reached the student.
    * @param content text after the output filter
    * @param calls tool calls the caller may run
-   * @param leaked whether the stream stopped for revealing the solution */
-  record Delivered(String content, List<ToolCall> calls, boolean leaked) { }
+   * @param leaked whether the stream stopped for revealing the solution
+   * @param guardAction lo que hizo el filtro de salida con la respuesta */
+  record Delivered(String content, List<ToolCall> calls, boolean leaked, GuardAction guardAction) { }
 
   // What a cancelled step had already handed over: the streamed text, its
   // code fingerprints, the tool calls sent and the usage known so far.
@@ -74,7 +76,7 @@ final class AssistantResults {
       usage = new Usage(0, 0, elapsed(started), null, null);
     }
     return new Result(stepId, content, CodeFragments.of(content), calls, label,
-        AssistantStepService.FINISH_CANCELLED, usage);
+        AssistantStepService.FINISH_CANCELLED, usage, session == null ? GuardAction.NONE : session.guardAction());
   }
 
   /** @param result answer of a step
@@ -89,7 +91,7 @@ final class AssistantResults {
    * @return an answer that did not call the model */
   static Result refused(String stepId, String notice, String label) {
     return new Result(stepId, notice, List.of(), List.of(), label, AssistantStepService.FINISH_STOP,
-        new Usage(0, 0, 0L, null, null));
+        new Usage(0, 0, 0L, null, null), GuardAction.NONE);
   }
 
   /** @param stepId public step id
@@ -97,7 +99,7 @@ final class AssistantResults {
    * @return what the registry keeps of a failed step */
   static Result failed(String stepId, String label) {
     return new Result(stepId, "", List.of(), List.of(), label, AssistantStepService.FINISH_ERROR,
-        new Usage(0, 0, 0L, null, null));
+        new Usage(0, 0, 0L, null, null), GuardAction.NONE);
   }
 
   /** @param result an answer
@@ -105,7 +107,7 @@ final class AssistantResults {
    * @return the same answer with that id */
   static Result withId(Result result, String stepId) {
     return new Result(stepId, result.content(), result.codeFragments(), result.toolCalls(),
-        result.intentLabel(), result.finishReason(), result.usage(), result.skippedKeys());
+        result.intentLabel(), result.finishReason(), result.usage(), result.guardAction(), result.skippedKeys());
   }
 
   /** @param command request

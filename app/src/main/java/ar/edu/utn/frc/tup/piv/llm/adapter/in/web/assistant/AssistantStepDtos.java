@@ -156,9 +156,10 @@ interface AssistantStepDtos {
       @JsonProperty("token_cap") Long tokenCap) { }
 
   // Response body: step id, text for the student, fingerprints of the code
-  // blocks, tools to run, label of the request, why the step ended, usage and,
+  // blocks, tools to run, label of the request, why the step ended, usage,
   // when a model answered, its provider, model and the scope of the key
-  // (SYSTEM, COURSE or STUDENT).
+  // (SYSTEM, COURSE or STUDENT), and what the output filter did (NONE,
+  // TRIMMED or SOLUTION_HIDDEN).
   record StepResponse(
       @JsonProperty("step_id") String stepId,
       @JsonProperty("content") String content,
@@ -170,6 +171,7 @@ interface AssistantStepDtos {
       @JsonProperty("provider") String provider,
       @JsonProperty("model") String model,
       @JsonProperty("credential_scope") String credentialScope,
+      @JsonProperty("guard_action") String guardAction,
       @JsonProperty("skipped_keys") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<SkippedKeyBody> skippedKeys) {
 
     static StepResponse from(AssistantStepService.Result result) {
@@ -179,7 +181,7 @@ interface AssistantStepDtos {
           result.toolCalls().stream().map(Call::of).toList(), result.intentLabel(), result.finishReason(),
           new UsageBody(usage.promptTokens(), usage.completionTokens(), usage.latencyMs(), usage.provider(),
               usage.model(), usage.classifierPromptTokens(), usage.classifierCompletionTokens()),
-          usage.provider(), usage.model(), usage.credentialScope(),
+          usage.provider(), usage.model(), usage.credentialScope(), result.guardAction().name(),
           result.skippedKeys().stream().map(SkippedKeyBody::of).toList());
     }
   }

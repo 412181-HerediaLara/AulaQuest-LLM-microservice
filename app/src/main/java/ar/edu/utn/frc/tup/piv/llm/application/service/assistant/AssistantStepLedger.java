@@ -95,6 +95,6 @@ final class AssistantStepLedger {
         result.codeFragments().size(), new AssistantRegistryPort.Usage(usage.promptTokens(),
             usage.completionTokens(), usage.cachedTokens(), latency, usage.provider(), usage.model(),
             usage.classifierPromptTokens(), usage.classifierCompletionTokens()),
-        promptVersion, tools));
+        promptVersion, tools, result.guardAction()));
   }
 }

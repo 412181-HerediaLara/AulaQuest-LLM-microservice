@@ -409,3 +409,7 @@ AdminGoldenSetAuthoringController.externalValidation	llm.rubric-template.write	A
 AdminGoldenSetAuthoringController.requestProposal	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.proposal	llm.rubric-template.write	ADMIN
 CalibrationModelController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+ManagedCreditController.activate	llm.budget-admin.write	ADMIN
+ManagedCreditController.checkpoint	llm.budget-admin.write	ADMIN
+MarketWithdrawalController.withdraw	llm.budget-admin.write	ADMIN
+ManagedCreditController.readiness	llm.budget-admin.write	ADMIN

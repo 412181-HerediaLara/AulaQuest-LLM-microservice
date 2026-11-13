@@ -48,6 +48,16 @@ public final class CreditLedgerJournal {
     jdbc.queryForObject("select set_config('llm.credit_writer','LEDGER_V1',true)", String.class);
   }
 
+  /** Checks FIXED collateral under the cohort lock.
+   * @param course locked cohort
+   * @param operation canonical operation
+   * @param amount amount held for the operation */
+  public void requireFixedBacking(UUID course, UUID operation, BigDecimal amount) {
+    if (amount.signum() != 0 && !facts.fixedBackingAvailable(course, operation, amount)) {
+      throw failure(EconomicFailure.Reason.INSUFFICIENT_BALANCE);
+    }
+  }
+
   /** @param course already locked cohort, before canonical mutation */
   public void prepare(UUID course) {
     // One round trip on the inference path: writer flag and pending opening together.

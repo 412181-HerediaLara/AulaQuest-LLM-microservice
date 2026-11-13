@@ -27,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepSer
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import java.util.List;
 import java.util.UUID;
@@ -56,7 +57,7 @@ class AssistantStepControllerTest {
     var fragment = new CodeFragments.Fragment("java", 1, "sha256:aa", "sha256:bb");
     result = new AssistantStepService.Result("step_" + "a".repeat(32), "Usá entrySet().", List.of(fragment),
         List.of(new ToolCall("call_1", "apply_patch", "{\"path\":\"a\"}")), "asks_how_to", "tool_calls",
-        new AssistantStepService.Usage(812, 96, 4210L, "anthropic", "claude"), List.of());
+        new AssistantStepService.Usage(812, 96, 4210L, "anthropic", "claude"), GuardAction.TRIMMED, List.of());
     when(service.step(any(), any())).thenReturn(result);
     when(service.admit(any(), any())).thenReturn(new AssistantStepService.Admission(null, null, null,
         UUID.randomUUID(), null, null, null, false, new java.util.concurrent.atomic.AtomicBoolean(),
@@ -129,6 +130,7 @@ class AssistantStepControllerTest {
         .andExpect(jsonPath("$.tool_calls[0].name").value("apply_patch"))
         .andExpect(jsonPath("$.intent_label").value("asks_how_to"))
         .andExpect(jsonPath("$.finish_reason").value("tool_calls"))
+        .andExpect(jsonPath("$.guard_action").value("TRIMMED"))
         .andExpect(jsonPath("$.usage.prompt_tokens").value(812))
         .andExpect(jsonPath("$.usage.completion_tokens").value(96))
         .andExpect(jsonPath("$.usage.latency_ms").value(4210))
@@ -193,7 +195,7 @@ class AssistantStepControllerTest {
     assertThat(stream)
         .contains("event:step").contains("event:text_delta").contains("event:tool_call")
         .contains("event:usage").contains("event:end")
-        .contains("\"finish_reason\":\"tool_calls\"").contains("\"allowed\":true")
+        .contains("\"finish_reason\":\"tool_calls\"").contains("\"guard_action\":\"TRIMMED\"").contains("\"intent_label\":\"asks_how_to\"").contains("\"allowed\":true")
         .contains("\"prompt_tokens\":812").contains("\"latency_ms\":4210")
         .contains("\"provider\":\"anthropic\"").contains("\"model\":\"claude\"");
     assertThat(stream.indexOf("event:text_delta")).isLessThan(stream.indexOf("event:tool_call"));
