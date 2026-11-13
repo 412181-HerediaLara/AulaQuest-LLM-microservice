@@ -477,7 +477,7 @@ class HelpManualIngestionServiceTest {
     ingestionService.submit(PDF, "manual.pdf", student(), userId);
 
     ArgumentCaptor<List<HelpFeatureRoutePort.Stored>> captor = ArgumentCaptor.forClass(List.class);
-    verify(featureRoutePort).upsertAll(eq(HelpAudience.STUDENT), captor.capture(), eq(userId));
+    verify(featureRoutePort).insertIfAbsent(eq(HelpAudience.STUDENT), captor.capture(), eq(userId));
     List<HelpFeatureRoutePort.Stored> entries = captor.getValue();
     assertThat(entries).hasSize(1);
     assertThat(entries.get(0).titleKey()).isEqualTo("consultar el resumen");
@@ -497,20 +497,20 @@ class HelpManualIngestionServiceTest {
     ingestionService.submit(PDF, "manual.pdf", organization, userId);
 
     verify(featureRoutePort, never()).upsertAll(any(), anyList(), any());
-    verify(featureRoutePort, never()).findByTitleKey(any(), any());
+    verify(featureRoutePort, never()).insertIfAbsent(any(), anyList(), any());
   }
 
   @Test
   void unaRutaYaGuardadaNoSePisaConLaDelPDF() {
-    when(featureRoutePort.findByTitleKey(HelpAudience.STUDENT, "consultar el resumen"))
-        .thenReturn(java.util.Optional.of("/admin/otra"));
     when(manualParser.parse(pages)).thenReturn(List.of(
         new HelpParsedFeature(12, "Monitoreo", "12.1", "Consultar el resumen", 1,
             Map.of(HelpBlockType.PROCEDIMIENTO, "1. Hacé clic."), "/admin/resumen")));
 
     ingestionService.submit(PDF, "manual.pdf", student(), userId);
 
+    // El PDF nunca usa el upsert: solo inserta si no hay ruta guardada.
     verify(featureRoutePort, never()).upsertAll(any(), anyList(), any());
+    verify(featureRoutePort).insertIfAbsent(eq(HelpAudience.STUDENT), anyList(), eq(userId));
   }
 
   @Test
@@ -522,5 +522,6 @@ class HelpManualIngestionServiceTest {
     ingestionService.submit(PDF, "manual.pdf", student(), userId);
 
     verify(featureRoutePort, never()).upsertAll(any(), anyList(), any());
+    verify(featureRoutePort, never()).insertIfAbsent(any(), anyList(), any());
   }
 }

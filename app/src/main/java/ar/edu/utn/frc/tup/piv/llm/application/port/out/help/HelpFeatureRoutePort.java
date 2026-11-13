@@ -35,6 +35,15 @@ public interface HelpFeatureRoutePort {
   void upsertAll(HelpAudience audience, List<Stored> entries, UUID userId);
 
   /**
+   * Inserta las rutas que todavía no existen; las ya guardadas no se tocan.
+   *
+   * @param audience audiencia
+   * @param entries rutas a guardar
+   * @param userId quien las carga
+   */
+  void insertIfAbsent(HelpAudience audience, List<Stored> entries, UUID userId);
+
+  /**
    * Borra la ruta de una guía.
    *
    * @param audience audiencia

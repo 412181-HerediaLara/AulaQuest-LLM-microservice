@@ -54,15 +54,13 @@ public class HelpManualContentStore {
     for (HelpParsedFeature feature : features) {
       if (feature.route() != null && !feature.route().isBlank()) {
         String key = HelpTitleKey.of(feature.featureTitle());
-        if (routes.findByTitleKey(audience, key).isPresent()) {
-          continue;
-        }
         entries.add(new HelpFeatureRoutePort.Stored(
             key, feature.featureTitle(), feature.featureNumber(), feature.route()));
       }
     }
     if (!entries.isEmpty()) {
-      routes.upsertAll(audience, entries, userId);
+      // Atómico en la base: una ruta cargada por API en paralelo no se pisa.
+      routes.insertIfAbsent(audience, entries, userId);
     }
   }
 }

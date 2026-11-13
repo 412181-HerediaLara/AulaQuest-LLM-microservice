@@ -61,4 +61,12 @@ class JdbcHelpFeatureRouteRepositoryTest {
     when(jdbc.update(contains("DELETE"), eq("ADMIN"), eq("k"))).thenReturn(1);
     assertThat(repo.delete(HelpAudience.ADMIN, "k")).isEqualTo(1);
   }
+
+  @Test
+  void insertIfAbsentNeverOverwritesAStoredRoute() {
+    UUID user = UUID.randomUUID();
+    repo.insertIfAbsent(HelpAudience.ADMIN, List.of(new HelpFeatureRoutePort.Stored("k", "K", "1.1", "/r")), user);
+    verify(jdbc).update(contains("ON CONFLICT (audience, title_key) DO NOTHING"),
+        eq("ADMIN"), eq("k"), eq("K"), eq("1.1"), eq("/r"), eq(user));
+  }
 }

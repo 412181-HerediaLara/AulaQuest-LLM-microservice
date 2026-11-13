@@ -56,6 +56,18 @@ public class JdbcHelpFeatureRouteRepository implements HelpFeatureRoutePort {
     }
   }
 
+  /** {@inheritDoc} Inserta cada ruta solo si no hay una guardada para ese título. */
+  @Override
+  public void insertIfAbsent(HelpAudience audience, List<Stored> entries, UUID userId) {
+    for (Stored entry : entries) {
+      jdbc.update(
+          "INSERT INTO llm.help_feature_routes "
+              + "(audience, title_key, feature_title, feature_number, route, updated_by) "
+              + "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (audience, title_key) DO NOTHING",
+          audience.name(), entry.titleKey(), entry.featureTitle(), entry.featureNumber(), entry.route(), userId);
+    }
+  }
+
   /** {@inheritDoc} Borra la ruta de una guía. */
   @Override
   public int delete(HelpAudience audience, String titleKey) {
