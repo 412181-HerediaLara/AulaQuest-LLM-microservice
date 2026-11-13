@@ -27,8 +27,98 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
 
   @org.junit.jupiter.api.AfterEach
   void cleanUp() {
+    jdbc.update("delete from llm.course_function_policy where organization_id in (?, ?)", orgA, orgB);
+    jdbc.update("delete from llm.course_organizations where organization_id in (?, ?)", orgA, orgB);
     jdbc.update("delete from llm.function_availability_policy where organization_id in (?, ?)", orgA, orgB);
     jdbc.update("delete from llm.function_model_config where organization_id in (?, ?)", orgA, orgB);
+  }
+
+  @Test
+  void courseExceptionCanBeCreatedRemovedAndReactivatedAndIsScopedToItsOrganization() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID foreignCourse = UUID.randomUUID();
+    UUID courseTeacher = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?),(?,?)",
+        course, orgA, foreignCourse, orgB);
+    jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
+        + "model_deployment_id,enabled) values (?,?,?,?,true)", courseTeacher, course, "tutor",
+        fakeDeployment("tutor"));
+
+    send(orgA, put(BASE + "/code_agent/courses/" + course).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("TEACHER_KEY_ONLY"))))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_MODE_UNSUPPORTED"));
+    send(orgA, put(BASE + "/generator/courses/" + course).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("TEACHER_KEY_ONLY", "fallback_to_organization", true))))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL"));
+    send(orgA, put(BASE + "/moderator/courses/" + course).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("OFF"))))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED"));
+    send(orgA, put(BASE + "/moderator/courses/" + course).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("OFF", "acknowledge_dependents", true))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pending_mode").value("OFF"));
+
+    send(orgA, put(BASE + "/tutor/courses/" + course).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("OFF"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.course_id").value(course.toString()))
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
+        .andExpect(jsonPath("$.pending_mode").value("OFF"))
+        .andExpect(jsonPath("$.active").value(true))
+        .andExpect(jsonPath("$.version").value(1));
+    assertThat(jdbc.queryForObject("select count(*) from llm.event_outbox where event_type=? and message_key=?"
+        + " and organization_id=?", Integer.class, "AI_FUNCTION_MODE_CHANGE_SCHEDULED", courseTeacher.toString(), orgA))
+        .as("el cambio de excepción avisa al dueño del curso").isEqualTo(1);
+
+    putPolicy(orgA, "tutor", policyBody("OFF")).andExpect(status().isOk());
+    assertThat(jdbc.queryForObject("select count(*) from llm.event_outbox where event_type=? and message_key=?"
+        + " and organization_id=?", Integer.class, "AI_FUNCTION_MODE_CHANGE_SCHEDULED", courseTeacher.toString(), orgA))
+        .as("el cambio de organización omite el curso con excepción activa").isEqualTo(1);
+
+    send(orgA, get(BASE + "/tutor/courses")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].course_id").value(course.toString()));
+    send(orgA, get(BASE)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].function").value("TUTOR"))
+        .andExpect(jsonPath("$.items[0].course_exceptions").value(1));
+    send(orgA, get(BASE + "/tutor/courses/" + course)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
+        .andExpect(jsonPath("$.pending_mode").value("OFF"));
+    send(orgA, get(BASE + "/tutor/courses/" + foreignCourse)).andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("LLM_COURSE_COHORT_NOT_FOUND"));
+
+    send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
+        BASE + "/tutor/courses/" + course).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(Map.of("reason", "restaurar default", "version", 1))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.active").value(false))
+        .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
+        .andExpect(jsonPath("$.pending_removal").value(false))
+        .andExpect(jsonPath("$.version").value(2));
+    assertThat(jdbc.queryForObject("select count(*) from llm.course_function_policy"
+        + " where organization_id=? and course_cohort_id=? and function='tutor'", Integer.class, orgA, course))
+        .as("la baja es lógica").isEqualTo(1);
+    assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy_history"
+        + " where organization_id=? and course_cohort_id=? and action='REMOVED'", Integer.class, orgA, course))
+        .isEqualTo(1);
+
+    send(orgA, put(BASE + "/tutor/courses/" + course).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("OFF"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.active").value(true))
+        .andExpect(jsonPath("$.version").value(3));
+    send(orgA, put(BASE + "/tutor/courses/" + course).header("If-Match", 1)
+        .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(policyBody("OFF"))))
+        .andExpect(status().isConflict());
+    send(orgA, get(BASE + "/tutor/courses/" + course + "/history")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(3))
+        .andExpect(jsonPath("$.items[0].course_cohort_id").value(course.toString()))
+        .andExpect(jsonPath("$.items[0].action").value("SCHEDULED"))
+        .andExpect(jsonPath("$.items[1].action").value("REMOVED"))
+        .andExpect(jsonPath("$.items[2].action").value("SCHEDULED"));
   }
 
   private MockHttpServletRequestBuilder as(UUID org, String role, MockHttpServletRequestBuilder request) {
@@ -266,19 +356,22 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
           + "model_deployment_id,enabled) values (?,?,?,?,true)", UUID.randomUUID(), course, "moderator",
           fakeDeployment("tutor"));
     }
+    jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode,"
+        + "fallback_to_org,ai_hold_hours,version,active,updated_at) values (?,?,?, 'ORGANIZATION',true,72,1,true,now())",
+        orgA, withoutKey, "moderator");
 
     send(orgA, get(BASE + "/moderator/impact").param("mode", "OFF")).andExpect(status().isOk())
         .andExpect(jsonPath("$.function").value("MODERATOR"))
         .andExpect(jsonPath("$.mode").value("OFF"))
-        .andExpect(jsonPath("$.courses_affected").value(2))
-        .andExpect(jsonPath("$.courses_without_tutor").value(2))
-        .andExpect(jsonPath("$.teacher_keys_affected").value(1))
-        .andExpect(jsonPath("$.dependent_functions[0].function").value("TUTOR"))
-        .andExpect(jsonPath("$.dependent_functions[0].courses").value(2))
-        .andExpect(jsonPath("$.dependent_functions[1].function").value("AGENT"));
-    send(orgA, get(BASE + "/moderator/impact").param("mode", "teacher_key_only")).andExpect(status().isOk())
         .andExpect(jsonPath("$.courses_affected").value(1))
         .andExpect(jsonPath("$.courses_without_tutor").value(1))
+        .andExpect(jsonPath("$.teacher_keys_affected").value(1))
+        .andExpect(jsonPath("$.dependent_functions[0].function").value("TUTOR"))
+        .andExpect(jsonPath("$.dependent_functions[0].courses").value(1))
+        .andExpect(jsonPath("$.dependent_functions[1].function").value("AGENT"));
+    send(orgA, get(BASE + "/moderator/impact").param("mode", "teacher_key_only")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.courses_affected").value(0))
+        .andExpect(jsonPath("$.courses_without_tutor").value(0))
         .andExpect(jsonPath("$.teacher_keys_affected").value(0));
     send(orgA, get(BASE + "/evaluator/impact").param("mode", "OFF")).andExpect(status().isOk())
         .andExpect(jsonPath("$.courses_affected").value(2))
