@@ -14,10 +14,10 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** The 422 of a step request tells "too many messages" apart from "too large"
- * and from "does not end in a turn"; 200 messages fit the default caps. */
+ * and from "does not end in a turn"; each assistance level has its own cap. */
 class AssistantRequestsTest {
   private static final int MESSAGE_CAP = 3;
 
@@ -84,19 +84,19 @@ class AssistantRequestsTest {
   }
 
   @ParameterizedTest
-  @EnumSource(value = Assistance.class, names = {"ASSISTED", "AGENT", "SOCRATIC_TUTOR"})
-  void messageCountLimitIsEnforcedForEachAssistanceLevel(Assistance assistance) {
+  @CsvSource({"ASSISTED, 210", "AGENT, 220", "SOCRATIC_TUTOR, 200"})
+  void messageCountLimitIsEnforcedForEachAssistanceLevel(Assistance assistance, int cap) {
     var messages = new ArrayList<ChatMessage>();
-    for (int index = 0; index < 199; index++) {
+    for (int index = 0; index < cap - 1; index++) {
       messages.add(index % 2 == 0 ? ChatMessage.user("q") : ChatMessage.assistant("a"));
     }
     messages.add(ChatMessage.user("last"));
     var settings = new AssistantSettings();
     settings.setMaxMessages(200);
     settings.setMaxRequestChars(200_000);
-    settings.setAssistedMaxMessages(200);
+    settings.setAssistedMaxMessages(210);
     settings.setAssistedMaxRequestChars(200_000);
-    settings.setAgentMaxMessages(200);
+    settings.setAgentMaxMessages(220);
     settings.setAgentMaxRequestChars(200_000);
     assertThatCode(() -> AssistantRequests.validate(command(assistance, messages), settings))
         .doesNotThrowAnyException();
@@ -106,7 +106,7 @@ class AssistantRequestsTest {
         .isInstanceOfSatisfying(CodedException.class, failure -> {
           assertThat(onlyError(failure)).containsEntry("field", "messages")
               .containsEntry("code", CatalogCodes.VALIDATION_TOO_LONG)
-              .containsEntry("params", Map.of("max", 200, "count", 201));
+              .containsEntry("params", Map.of("max", cap, "count", cap + 1));
         });
   }
 }
