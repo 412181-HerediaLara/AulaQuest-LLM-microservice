@@ -851,6 +851,12 @@ paths:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1sources'
   /v2/credits/courses/{course}/funding/substitutions:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1funding~1substitutions'
+  /v2/credits/courses/{course}/economy/checkpoint:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy~1checkpoint'
+  /v2/credits/courses/{course}/economy/activation:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1economy~1activation'
+  /v2/credits/courses/{course}/market/orders/{order}/withdrawal:
+    $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1orders~1{order}~1withdrawal'
   /v2/credits/courses/{course}/market/pools:
     $ref: 'credit-economy.openapi.json#/paths/~1api~1llm~1v2~1credits~1courses~1{course}~1market~1pools'
   /v2/credits/courses/{course}/me:
@@ -10157,7 +10163,7 @@ components:
         id: {type: string, format: uuid}
         source:
           type: string
-          enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP, MARKET_PURCHASE]
+          enum: [ADMIN_POOL, PROFESSOR_ASSIGNMENT, AUTO_INITIAL, ADMIN_TOP_UP, PROFESSOR_TOP_UP, MARKET_PURCHASE, MARKET_WITHDRAWAL]
           description: 'MARKET_PURCHASE identifica adquisición comercial interna; requiere adaptar consumidores estrictos antes de habilitar compras. No cambia los orígenes históricos ni acredita integración externa.'
         delta_usd: {$ref: '#/components/schemas/FinancialUsd'}
         allocated_usd: {$ref: '#/components/schemas/FinancialUsd'}

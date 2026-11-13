@@ -43,6 +43,8 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
       end domain""";
   /** Own database. */
   private final JdbcTemplate jdbc;
+  /** SQL projection kind column. */
+  private static final String KIND = "kind";
   /** Consistent snapshot across projections. */
   private final TransactionTemplate reads;
 
@@ -99,6 +101,7 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
           coalesce(sum(free) filter(where purchased),0) purchased_free,
           coalesce(sum(pending-free) filter(where purchased),0) purchased_reserved,
           coalesce(sum(pending) filter(where backing<>'ACTIVE'),0) frozen,
+          coalesce(sum(free) filter(where backing<>'ACTIVE'),0) frozen_unreserved,
           coalesce(sum(pending) filter(where backing<>'ACTIVE' and purchased),0) purchased_frozen,
           coalesce(sum(free) filter(where not purchased),0) reducible,
           min(restriction_reason) filter(where backing<>'ACTIVE' and pending>0) reason from p
@@ -121,15 +124,64 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
             credits(value(totals, "usable"))),
         new Acquired(credits(gross), credits(covered), credits(value(totals, "purchased_reserved")), credits(purchasedFree),
             credits(purchasedFree.add(value(totals, "purchased_reserved")))),
-        new Restrictions(credits(value(totals, "frozen")), credits(value(totals, "purchased_frozen")), (String) totals.get("reason")),
-        new Reduction(credits(minimum), credits(ProtectedAllocation.maximumReduction(assigned, minimum, value(totals, "reducible")))));
+        new Restrictions(credits(value(totals, "frozen")), credits(value(totals, "purchased_frozen")),
+            (String) totals.get("reason"), credits(value(totals, "frozen_unreserved"))),
+        new Reduction(credits(minimum), credits(ProtectedAllocation.maximumReduction(assigned, minimum, value(totals, "reducible")))),
+        breakdown(scope, student), purchases(scope, student));
+  }
+
+  private List<SourceBalance> breakdown(Scope scope, UUID student) {
+    return jdbc.query("""
+        with p as (
+          select l.*,s.kind,s.backing,s.approval,s.restriction_reason,s.restricted_at,
+            consumed_usd+consumption_coverage_usd c,reserved_usd+reservation_coverage_usd r,
+            greatest(allocated_usd-consumed_usd-consumption_coverage_usd-reserved_usd-reservation_coverage_usd,0) free
+          from llm.credit_lot_positions l join llm.credit_funding_sources s on s.id=l.source_id
+          where l.course_cohort_id=? and l.student_id=? and s.organization_id=?
+        )
+        select kind,acquisition,backing,restriction_reason,restricted_at,sum(allocated_usd) assigned,
+          sum(c) consumed,sum(r) reserved,
+          coalesce(sum(free) filter(where backing='ACTIVE' and approval='APPROVED'),0) usable,
+          coalesce(sum(free) filter(where backing<>'ACTIVE'),0) frozen
+        from p group by kind,acquisition,backing,restriction_reason,restricted_at
+        order by kind,acquisition,backing,restricted_at
+        """, (rs, row) -> {
+          var since = rs.getTimestamp("restricted_at");
+          return new SourceBalance(rs.getString(KIND), rs.getString("acquisition"), rs.getString("backing"),
+              rs.getString("restriction_reason"), since == null ? null : since.toInstant(), credits(rs.getBigDecimal("assigned")),
+              credits(rs.getBigDecimal("consumed")), credits(rs.getBigDecimal("reserved")), credits(rs.getBigDecimal("usable")),
+              credits(rs.getBigDecimal("frozen")));
+        }, scope.courseCohortId(), student, scope.organizationId());
+  }
+
+  private List<Purchase> purchases(Scope scope, UUID student) {
+    return jdbc.query("""
+        select o.id,o.order_reference,o.amount_usd,d.kind,coalesce(sum(greatest(
+          p.allocated_usd-p.consumed_usd-p.consumption_coverage_usd-p.reserved_usd-p.reservation_coverage_usd,0)),0) remaining,
+          d.kind is null and o.amount_usd=eligible.amount eligible
+        from llm.credit_market_orders o
+        left join llm.credit_market_order_dispositions d on d.order_id=o.id
+        left join llm.credit_lot_positions p on p.order_id=o.id and p.student_id=o.student_id
+        left join lateral (
+          select sum(lots.allocated_usd) amount from (
+        """ + CreditMarketDispositions.WITHDRAWABLE_LOTS + """
+          and p.course_cohort_id=o.course_cohort_id and p.order_id=o.id) lots
+        ) eligible on true
+        where o.course_cohort_id=? and o.organization_id=? and o.student_id=? and o.state='DELIVERED'
+        group by o.id,d.kind,eligible.amount order by o.order_reference limit 100
+        """, (rs, row) -> {
+          BigDecimal amount = rs.getBigDecimal("amount_usd");
+          String disposition = rs.getString(KIND);
+          return new Purchase(rs.getString("order_reference"), credits(amount), credits(disposition == null ? BigDecimal.ZERO : amount),
+              credits(rs.getBigDecimal("remaining")), rs.getBoolean("eligible"), disposition);
+        }, scope.courseCohortId(), scope.organizationId(), student);
   }
 
   @Override
   public List<Source> sources(Scope scope) {
     return snapshot(scope, () -> jdbc.query("select s.*,p.funding_usd from llm.credit_funding_sources s"
         + " join llm.credit_source_positions p on p.source_id=s.id where s.course_cohort_id=? order by s.fifo_sequence",
-        (rs, row) -> new Source(rs.getObject("id", UUID.class), rs.getString("kind"), rs.getObject("responsible_user_id", UUID.class),
+        (rs, row) -> new Source(rs.getObject("id", UUID.class), rs.getString(KIND), rs.getObject("responsible_user_id", UUID.class),
             credits(rs.getBigDecimal("requested_usd")), credits(rs.getBigDecimal("funding_usd")), rs.getString("approval"),
             rs.getString("backing"), rs.getString("restriction_reason"), rs.getLong("version")), scope.courseCohortId()));
   }
@@ -153,7 +205,7 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
         + " where s.course_cohort_id=? and s.backing_policy_id=p.id)) order by p.id", (rs, row) -> {
           UUID id = rs.getObject("id", UUID.class);
           UUID subject = rs.getObject("subject_id", UUID.class);
-          String kind = rs.getString("kind");
+          String kind = rs.getString(KIND);
           BigDecimal limit = rs.getBigDecimal("limit_usd");
           BigDecimal used = policies.used(id, kind, subject);
           return new Policy(id, kind, subject, credits(limit), credits(used), credits(limit.subtract(used).max(BigDecimal.ZERO)),

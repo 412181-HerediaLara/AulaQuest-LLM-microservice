@@ -34,6 +34,11 @@ public interface MarketChannelPort {
    * @return the durable order and its delivered position */
   Optional<OrderView> order(UUID organization, String caller, String reference);
 
+  /** @param scope authorized institutional scope
+   * @param reference commercial order reference
+   * @return unambiguous durable owner of a direct purchase */
+  Optional<String> directOrderOwner(CreditProvenancePort.Scope scope, String reference);
+
   /** Stops new reservations; releases only free, active capacity.
    * @param request authorized technical closure request
    * @return released capacity and whether commitments remain */
@@ -48,7 +53,7 @@ public interface MarketChannelPort {
   // applied = consumed or applied to prior debt, reserved = held by
   // in-flight AI operations, remaining = protected and still usable.
   record Position(BigDecimal deliveredUsd, BigDecimal appliedUsd, BigDecimal reservedUsd, BigDecimal remainingUsd,
-      boolean restricted) { }
+      boolean restricted, BigDecimal withdrawnUsd) { }
 
   /** @param scope organization and cohort
    * @param caller technical caller and correlation

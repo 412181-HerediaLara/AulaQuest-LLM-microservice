@@ -1,12 +1,14 @@
 -- name: buyer-order
 select o.id,o.course_cohort_id,o.cap_id,o.student_id,o.amount_usd,o.state,o.version,
-          coalesce(sum(p.allocated_usd),0) delivered,
+          case when o.state='DELIVERED' then o.amount_usd else 0 end delivered,
+          case when d.kind='WITHDRAWN_AFTER_DELIVERY' then o.amount_usd else 0 end withdrawn,
           coalesce(sum(p.consumed_usd+p.consumption_coverage_usd),0) applied,
           coalesce(sum(p.reserved_usd+p.reservation_coverage_usd),0) reserved,
           coalesce(sum(greatest(p.allocated_usd-p.consumed_usd-p.consumption_coverage_usd
             -p.reserved_usd-p.reservation_coverage_usd,0)),0) remaining,
           coalesce(bool_or(p.allocated_usd>0 and (s.backing<>'ACTIVE' or s.approval<>'APPROVED')),false) restricted
         from llm.credit_market_orders o
+        left join llm.credit_market_order_dispositions d on d.order_id=o.id
         left join lateral (
           select l.source_id,
             coalesce(sum(x.delta_usd) filter (where x.dimension='ALLOCATION'),0) allocated_usd,
@@ -21,7 +23,7 @@ select o.id,o.course_cohort_id,o.cap_id,o.student_id,o.amount_usd,o.state,o.vers
         ) p on true
         left join llm.credit_funding_sources s on s.id=p.source_id
         where o.organization_id=? and o.caller_service=? and o.order_reference=?
-        group by o.id
+        group by o.id,d.kind
         ;
 
 -- name: global

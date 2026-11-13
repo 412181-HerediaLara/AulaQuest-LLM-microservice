@@ -42,7 +42,7 @@ public final class VerifiedMarketPurchaseEvidence implements MarketPurchaseEvide
           throw new MarketChannelException(Code.PAYMENT_EVIDENCE_MISMATCH);
         }
       }
-      case "DELIVER" -> require(order, Status.COMMITTED);
+      case "DELIVER", "CLOSE_UNDELIVERED", "WITHDRAW_DELIVERED" -> require(order, Status.COMMITTED);
       case "CANCEL" -> require(order, Status.RELEASED);
       // UNCERTAIN asserts no payment outcome in B7, but B8 has no route or
       // agreed evidence that marks an order uncertain: closed until agreed.
