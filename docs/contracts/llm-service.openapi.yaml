@@ -2585,7 +2585,7 @@ paths:
   /me/assistant-key/{provider}/connection-test:
     post:
       summary: 'Test a key with the provider. With api_key it tries that key without storing it; without a body it tests my stored key'
-      description: Probar la key guardada con éxito la deja `ACTIVE` y sin falla; si falla queda `FAILING` con su razón.
+      description: Probar la key guardada con éxito la deja `ACTIVE` y sin falla; si falla queda `FAILING` con su razón. Sin cuerpo o `{}` prueba la key guardada; un `Content-Type` que no sea JSON responde 415.
       operationId: testMyAssistantKey
       security: [{gatewayUser: []}]
       parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
