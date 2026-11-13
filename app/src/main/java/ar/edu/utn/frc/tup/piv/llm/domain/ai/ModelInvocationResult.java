@@ -19,28 +19,6 @@ public record ModelInvocationResult(
     }
   }
 
-  /** Resultado sin el alcance de la credencial, que pone quien eligió la key.
-   * @param textParam texto
-   * @param providerParam proveedor
-   * @param modelParam modelo
-   * @param inputTokensParam tokens de entrada
-   * @param outputTokensParam tokens de salida
-   * @param deploymentIdParam despliegue
-   * @param profileHashParam hash del perfil
-   * @param profileSnapshotIdParam snapshot del perfil
-   * @param systemPromptParam prompt de sistema
-   * @param userPromptParam prompt de usuario
-   * @param invocationIdParam id de la invocación
-   * @param completionParam cierre */
-  public ModelInvocationResult(String textParam, String providerParam, String modelParam,
-      Integer inputTokensParam, Integer outputTokensParam, UUID deploymentIdParam, String profileHashParam,
-      UUID profileSnapshotIdParam, String systemPromptParam, String userPromptParam, UUID invocationIdParam,
-      Completion completionParam) {
-    this(textParam, providerParam, modelParam, inputTokensParam, outputTokensParam, deploymentIdParam,
-        profileHashParam, profileSnapshotIdParam, systemPromptParam, userPromptParam, invocationIdParam,
-        completionParam, null);
-  }
-
   /** Construye el resultado sin conteo de tokens, para cuando el proveedor no
    * los informó.
    * @param textParam texto generado por el modelo
@@ -48,21 +26,21 @@ public record ModelInvocationResult(
    * @param modelParam modelo usado */
   public ModelInvocationResult(String textParam, String providerParam, String modelParam) {
     this(textParam, providerParam, modelParam, null, null, null, null, null, null, null,
-        UUID.randomUUID(), null);
+        UUID.randomUUID(), null, null);
   }
 
   /** Construye un resultado con identidad de deployment y conteos de tokens. */
   public ModelInvocationResult(String textParam, String providerParam, String modelParam,
       Integer inputTokensParam, Integer outputTokensParam) {
     this(textParam, providerParam, modelParam, inputTokensParam, outputTokensParam, null, null,
-        null, null, null, UUID.randomUUID(), null);
+        null, null, null, UUID.randomUUID(), null, null);
   }
 
   /** Construction preserving resolved structured profile identity. */
   public ModelInvocationResult(String textParam, String providerParam, String modelParam,
       Integer inputTokensParam, Integer outputTokensParam, UUID deploymentIdParam) {
     this(textParam, providerParam, modelParam, inputTokensParam, outputTokensParam,
-        deploymentIdParam, null, null, null, null, UUID.randomUUID(), null);
+        deploymentIdParam, null, null, null, null, UUID.randomUUID(), null, null);
   }
 
   /** Adds immutable EVALUATOR request context to a gateway response.
