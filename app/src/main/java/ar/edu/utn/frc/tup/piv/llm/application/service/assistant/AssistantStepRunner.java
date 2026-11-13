@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -193,16 +194,19 @@ final class AssistantStepRunner {
     if (choice.student()) {
       return invokeWithStudentKey(admission, conversation, choice);
     }
+    // A turn that chose the system keeps its credential, deployment and model in every step.
+    Supplier<ModelInvocationResult> call = choice.pinnedSystem()
+        ? () -> models.invokeAssistantPinned(function, conversation, caps.stepTimeout(), caps.maxOutputTokens(),
+            admission.actor(), new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()))
+        : () -> models.invokeAssistant(function, conversation, caps.stepTimeout(), caps.maxOutputTokens(),
+            admission.actor());
     IndividualBudgetInvocation individual = gates.individual();
     if (individual == null || !individual.enforces(command.context().courseId())) {
-      return models.invokeAssistant(function, conversation, caps.stepTimeout(), caps.maxOutputTokens(),
-          admission.actor());
+      return call.get();
     }
     var request = LogicalInvocationRequest.assistant(function, admission.actor(), attribution,
         command.idempotencyKey(), admission.fingerprint());
-    return individual.invoke(request, caps.stepTimeout(), List.of(function),
-        () -> models.invokeAssistant(function, conversation, caps.stepTimeout(),
-            caps.maxOutputTokens(), admission.actor()));
+    return individual.invoke(request, caps.stepTimeout(), List.of(function), call);
   }
 
   // The key of the turn: the student own key only in a practice that froze it
@@ -214,7 +218,8 @@ final class AssistantStepRunner {
       return NO_STUDENT_KEY;
     }
     return gates.studentKeys().choose(new StudentKeyRouting.ChoiceRequest(admission.organization(),
-        AiCallDomain.ASSISTANT, command.assistance(), function, context.studentId(), context.courseId(),
+        AiCallDomain.ASSISTANT, command.assistance(), function, context.studentId(), context.attemptId(),
+        context.courseId(),
         context.attemptMode(), context.studentKeyMode(), context.turnId()));
   }
 

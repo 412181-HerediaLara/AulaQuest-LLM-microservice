@@ -22,6 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Qué credencial usa cada turno del asistente: la key del alumno o la del
  * sistema. La key del alumno solo entra en práctica, con el modo que la
@@ -31,7 +32,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class StudentKeyRouting {
   /** Único modo de intento que admite la key del alumno. */
-  private static final String PRACTICE = "PRACTICE";
+  public static final String PRACTICE = "PRACTICE";
   /** Modo que cae a la key del sistema si la del alumno no sirve. */
   public static final String STUDENT_THEN_SYSTEM = "STUDENT_THEN_SYSTEM";
   /** Modo que exige la key del alumno. */
@@ -51,6 +52,8 @@ public class StudentKeyRouting {
   private final CourseStudentKeyPolicyPort policies;
   /** Credencial fijada por turno. */
   private final AssistantTurnCredentialPort turns;
+  /** Modelos: elige el candidato real del sistema cuando el turno sale por él. */
+  private final ModelInvocationService models;
   /** Reloj. */
   private final Clock clock;
   /** Espera antes de reintentar una key que falló por cuota. */
@@ -59,14 +62,16 @@ public class StudentKeyRouting {
   /** @param keysParam keys de los alumnos
    * @param policiesParam política de los cursos
    * @param turnsParam credencial fijada por turno
+   * @param modelsParam modelos, para fijar el candidato real del sistema
    * @param clockParam reloj
    * @param cooldownParam espera de una key sin cuota */
   public StudentKeyRouting(StudentAssistantKeyPort keysParam, CourseStudentKeyPolicyPort policiesParam,
-      AssistantTurnCredentialPort turnsParam, Clock clockParam,
+      AssistantTurnCredentialPort turnsParam, ModelInvocationService modelsParam, Clock clockParam,
       @Value("${llm.student-keys.quota-cooldown:PT1H}") Duration cooldownParam) {
     this.keys = keysParam;
     this.policies = policiesParam;
     this.turns = turnsParam;
+    this.models = modelsParam;
     this.clock = clockParam;
     this.quotaCooldown = cooldownParam == null ? DEFAULT_COOLDOWN : cooldownParam;
   }
@@ -84,19 +89,20 @@ public class StudentKeyRouting {
    * @param assistance nivel del asistente
    * @param function función del modelo
    * @param studentId alumno
+   * @param attemptId intento del turno
    * @param courseCohortId curso
    * @param attemptMode modo del intento tal como llegó
    * @param studentKeyMode modo que la práctica congeló
    * @param turnId turno del asistente */
   public record ChoiceRequest(UUID organizationId, AiCallDomain domain, Assistance assistance,
-      ModelFunction function, UUID studentId, UUID courseCohortId, String attemptMode, String studentKeyMode,
+      ModelFunction function, UUID studentId, UUID attemptId, UUID courseCohortId, String attemptMode, String studentKeyMode,
       String turnId) { }
 
   /** @param scope dueño de la credencial
-   * @param credentialId key del alumno, o {@code null} con la del sistema
-   * @param provider proveedor de la key del alumno
-   * @param modelId modelo fijado por el curso
-   * @param deploymentId despliegue del sistema que fija el modelo
+   * @param credentialId key del alumno, o la credencial real del sistema que fijó el turno
+   * @param provider proveedor de la key del alumno o del candidato del sistema
+   * @param modelId modelo fijado por el curso o por el turno
+   * @param deploymentId despliegue que fija el modelo; con el sistema, el que fijó el turno
    * @param fallbackNextTurn si una falla de la key deja al próximo turno caer al sistema */
   public record CredentialChoice(Scope scope, UUID credentialId, String provider, String modelId,
       UUID deploymentId, boolean fallbackNextTurn) {
@@ -104,23 +110,36 @@ public class StudentKeyRouting {
     public boolean student() {
       return scope == Scope.STUDENT;
     }
+
+    /** @return si el sistema fijó para el turno su credencial y despliegue reales */
+    public boolean pinnedSystem() {
+      return scope == Scope.SYSTEM && deploymentId != null;
+    }
   }
 
   /** @param request datos del paso
    * @return la credencial del turno
-   * @throws StudentKeyException 424 si el modo exige la key del alumno y no sirve */
+   * @throws StudentKeyException 424 si el modo exige la key del alumno y no sirve, o si la key
+   *     cambió desde que empezó el turno */
+  @Transactional
   public CredentialChoice choose(ChoiceRequest request) {
     if (!eligible(request)) {
       return SYSTEM;
     }
     boolean fallback = STUDENT_THEN_SYSTEM.equals(request.studentKeyMode());
-    var fixed = turns.find(request.organizationId(), request.studentId(), request.turnId());
+    // La decisión se serializa por turno: dos pasos concurrentes terminan con la misma elección.
+    turns.lockTurn(request.organizationId(), request.studentId(), request.attemptId(), request.turnId());
+    var fixed = find(request);
     if (fixed.isEmpty()) {
-      CredentialChoice decided = decide(request, fallback);
+      Decision decided = decide(request, fallback);
       turns.insertIfAbsent(row(request, decided));
-      fixed = turns.find(request.organizationId(), request.studentId(), request.turnId());
+      fixed = find(request);
     }
     return fixed.map(row -> fromRow(request, row, fallback)).orElse(SYSTEM);
+  }
+
+  private Optional<TurnCredential> find(ChoiceRequest request) {
+    return turns.find(request.organizationId(), request.studentId(), request.attemptId(), request.turnId());
   }
 
   /** La key sirvió: queda activa y con su último uso.
@@ -162,30 +181,44 @@ public class StudentKeyRouting {
     boolean mode = STUDENT_THEN_SYSTEM.equals(request.studentKeyMode())
         || STUDENT_ONLY.equals(request.studentKeyMode());
     return request.domain() == AiCallDomain.ASSISTANT && assisted && PRACTICE.equals(request.attemptMode())
+        && request.attemptId() != null
         && request.turnId() != null && !request.turnId().isBlank() && mode
         && request.organizationId() != null && request.studentId() != null;
   }
 
+  // Lo decidido en el primer paso del turno y la versión del secreto de la key con la que empezó.
+  private record Decision(CredentialChoice choice, Integer secretVersion) { }
+
   // Primer paso del turno: la política vigente y la key del alumno deciden.
-  private CredentialChoice decide(ChoiceRequest request, boolean fallback) {
+  private Decision decide(ChoiceRequest request, boolean fallback) {
     Optional<Policy> policy = request.courseCohortId() == null ? Optional.empty()
         : policies.find(request.organizationId(), request.courseCohortId());
     if (policy.isEmpty() || SYSTEM_ONLY.equals(policy.get().practiceMode()) || policy.get().models().isEmpty()) {
-      return SYSTEM;
+      return system(request);
     }
     Instant retryBefore = clock.instant().minus(quotaCooldown);
     for (PinnedModel model : policy.get().models()) {
       Optional<UsableKey> usable = keys.findUsable(request.organizationId(), request.studentId(),
           List.of(model.provider()), retryBefore);
       if (usable.isPresent()) {
-        return new CredentialChoice(Scope.STUDENT, usable.get().credentialId(), model.provider(), model.modelId(),
-            model.deploymentId(), fallback);
+        int version = keys.find(request.organizationId(), request.studentId(), model.provider())
+            .map(StoredKey::secretVersion).orElse(1);
+        return new Decision(new CredentialChoice(Scope.STUDENT, usable.get().credentialId(), model.provider(),
+            model.modelId(), model.deploymentId(), fallback), version);
       }
     }
     if (fallback) {
-      return SYSTEM;
+      return system(request);
     }
     throw StudentKeyException.inTurn(missingReason(request, policy.get().models()), false);
+  }
+
+  // El sistema atiende el turno: se fijan su credencial, su despliegue y su modelo reales.
+  private Decision system(ChoiceRequest request) {
+    CredentialChoice pinned = request.function() == null ? SYSTEM
+        : models.pickSystem(request.function()).map(pick -> new CredentialChoice(Scope.SYSTEM, pick.credentialId(),
+            pick.provider(), pick.modelId(), pick.deploymentId(), false)).orElse(SYSTEM);
+    return new Decision(pinned, null);
   }
 
   // STUDENT_ONLY sin key que sirva: no hay key de ningún proveedor del curso, o
@@ -210,23 +243,35 @@ public class StudentKeyRouting {
     }
   }
 
-  private TurnCredential row(ChoiceRequest request, CredentialChoice choice) {
+  private TurnCredential row(ChoiceRequest request, Decision decision) {
+    CredentialChoice choice = decision.choice();
     return new TurnCredential(request.organizationId(), request.turnId(), request.studentId(),
         request.courseCohortId(), choice.scope().name(), choice.credentialId(), choice.provider(),
-        choice.modelId(), choice.deploymentId(), clock.instant());
+        choice.modelId(), choice.deploymentId(), clock.instant(), request.attemptId(), decision.secretVersion(),
+        null, null, null);
   }
 
-  // Pasos siguientes: lo fijado manda, aunque la política o la key hayan cambiado.
+  // Pasos siguientes: lo fijado manda, aunque la política o la cadena hayan cambiado. Con la key del
+  // alumno, que siga siendo la misma y con el mismo secreto; si no, el turno falla y no pasa al sistema.
   private CredentialChoice fromRow(ChoiceRequest request, TurnCredential row, boolean fallback) {
     if (!Scope.STUDENT.name().equals(row.credentialScope())) {
-      return SYSTEM;
+      return new CredentialChoice(Scope.SYSTEM, row.credentialId(), row.provider(), row.modelId(),
+          row.deploymentId(), false);
     }
-    boolean present = row.credentialId() != null
-        && keys.ownsCredential(request.organizationId(), request.studentId(), row.credentialId());
-    if (!present) {
-      throw StudentKeyException.inTurn(StudentKeyFailure.STUDENT_KEY_REQUIRED, fallback);
+    if (!sameSecret(request, row)) {
+      throw StudentKeyException.inTurn(StudentKeyFailure.STUDENT_KEY_CHANGED, fallback);
     }
     return new CredentialChoice(Scope.STUDENT, row.credentialId(), row.provider(), row.modelId(),
         row.deploymentId(), fallback);
+  }
+
+  private boolean sameSecret(ChoiceRequest request, TurnCredential row) {
+    if (row.credentialId() == null || row.provider() == null) {
+      return false;
+    }
+    return keys.find(request.organizationId(), request.studentId(), row.provider())
+        .filter(key -> row.credentialId().equals(key.credentialId()))
+        .filter(key -> row.secretVersion() == null || row.secretVersion() == key.secretVersion())
+        .isPresent();
   }
 }

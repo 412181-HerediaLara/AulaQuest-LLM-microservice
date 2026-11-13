@@ -424,17 +424,74 @@ public class ModelInvocationService {
         outputCapOverride, conversation), student, actor));
   }
 
-  /** @param credentialId credencial con alcance STUDENT
-   * @param deploymentId despliegue del sistema cuyo modelo fijó el curso */
+  /** @param credentialId credencial con la que sale la llamada
+   * @param deploymentId despliegue cuyo modelo fija la llamada */
   public record StudentCall(java.util.UUID credentialId, java.util.UUID deploymentId) { }
+
+  /** Credencial, despliegue y modelo reales con los que el sistema atiende un turno.
+   * @param credentialId credencial del despliegue
+   * @param deploymentId despliegue elegido
+   * @param provider proveedor del despliegue
+   * @param modelId modelo del despliegue */
+  public record SystemPick(java.util.UUID credentialId, java.util.UUID deploymentId, String provider,
+      String modelId) { }
+
+  /** Elige el primer candidato elegible de la cadena de la función, para fijarlo en un turno.
+   * No llama a ningún modelo.
+   * @param function TUTOR or CODE_AGENT
+   * @return el candidato, o vacío si no hay cadena habilitada con un candidato elegible */
+  public Optional<SystemPick> pickSystem(ModelFunction function) {
+    if (!function.tutorProfile() || tutorRouting.isEmpty()) {
+      return Optional.empty();
+    }
+    var routing = tutorRouting.get();
+    var course = AiCallScope.current().courseCohortId();
+    var courseChain = course == null ? null : routing.chains().loadRuntime(function, course);
+    var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(function);
+    if (!chain.enabled()) {
+      return Optional.empty();
+    }
+    return chain.candidates().stream().filter(routing.eligibility()::isEligible).findFirst().map(candidate ->
+        new SystemPick(candidate.credentialId() != null ? candidate.credentialId()
+            : keys.credentialOf(candidate.deployment()), candidate.deployment().id(),
+            candidate.deployment().provider(), candidate.deployment().modelId()));
+  }
+
+  /** Un paso del asistente con la credencial, el despliegue y el modelo que el sistema fijó para
+   * el turno: un solo intento, sin cambiar de candidato dentro del turno.
+   * @param function TUTOR or CODE_AGENT
+   * @param conversation messages with roles and tools
+   * @param timeout deadline of the step
+   * @param outputCapOverride output token cap, or {@code null}
+   * @param actor caller
+   * @param pinned credencial y despliegue fijados
+   * @return the answer with its tool calls */
+  public ModelInvocationResult invokeAssistantPinned(ModelFunction function,
+      AssistantConversation conversation, Duration timeout, Integer outputCapOverride, CallerIdentity actor,
+      StudentCall pinned) {
+    Objects.requireNonNull(function, "function");
+    if (!function.tutorProfile()) {
+      throw new IllegalArgumentException("El asistente solo corre con funciones de perfil TUTOR");
+    }
+    return GatewayPhysicalScope.operation(() -> invokeFixedCandidate(new TutorRequest(function,
+        ConversationInvocations.systemText(conversation), conversation.lastUserText(), timeout, null,
+        outputCapOverride, conversation), pinned, actor, false));
+  }
 
   private ModelInvocationResult invokeStudentScoped(TutorRequest request, StudentCall student,
       CallerIdentity actor) {
+    return invokeFixedCandidate(request, student, actor, true);
+  }
+
+  // Un solo candidato fijo: la key del alumno (student) o la credencial del sistema que el turno fijó.
+  private ModelInvocationResult invokeFixedCandidate(TutorRequest request, StudentCall fixed,
+      CallerIdentity actor, boolean student) {
     ModelFunction function = request.function();
-    checkGate(function, FunctionGate.Source.STUDENT);
-    var deployment = deployments.byId(student.deploymentId()).orElseThrow(
-        () -> configurationFailure(function, "El modelo que fijó el curso ya no existe"));
-    var candidate = new ModelCandidateChainPort.ModelCandidate(0, deployment, student.credentialId());
+    checkGate(function, student ? FunctionGate.Source.STUDENT : FunctionGate.Source.SYSTEM);
+    var deployment = deployments.byId(fixed.deploymentId()).orElseThrow(
+        () -> configurationFailure(function, student ? "El modelo que fijó el curso ya no existe"
+            : "El modelo que fijó el turno ya no existe"));
+    var candidate = new ModelCandidateChainPort.ModelCandidate(0, deployment, fixed.credentialId());
     TutorOperation operation = executor.startTutorOperation(request.timeout());
     var trail = new RoutingAuditTrail(function);
     try {
@@ -444,7 +501,7 @@ public class ModelInvocationService {
         throw deadlineExhausted(function, candidate, operation);
       }
       var attempt = attemptCandidate(candidate, (picked, observation) ->
-          invokeTutorCandidate(picked, request, operation, observation, student.credentialId()));
+          invokeTutorCandidate(picked, request, operation, observation, fixed.credentialId(), student));
       if (attempt.result() != null) {
         trail.succeeded(candidate, started, operation.recoverySucceeded());
         return attempt.result();
@@ -877,7 +934,7 @@ public class ModelInvocationService {
       TutorRequest request,
       TutorOperation operation,
       AtomicReference<GatewayExecutor.FailureObservation> observation) {
-    return invokeTutorCandidate(candidate, request, operation, observation, null);
+    return invokeTutorCandidate(candidate, request, operation, observation, null, false);
   }
 
   // Con studentCredential la llamada sale con la key del alumno en vez de la del
@@ -887,7 +944,7 @@ public class ModelInvocationService {
       TutorRequest request,
       TutorOperation operation,
       AtomicReference<GatewayExecutor.FailureObservation> observation,
-      java.util.UUID studentCredential) {
+      java.util.UUID studentCredential, boolean student) {
     var deployment = candidate.deployment();
     var function = request.function();
     var schema = request.expectedScoreKeys() == null
@@ -915,16 +972,16 @@ public class ModelInvocationService {
             + request.timeout().toMillis() + "ms", "Fallo al invocar el modelo de tutor",
             ModelTimeoutException::new, false),
         AiCallScope.current());
-    return scoped(executor.runTutor(spec, operation, observation::set), spec.credentialId(), studentCredential);
+    return scoped(executor.runTutor(spec, operation, observation::set), spec.credentialId(), student);
   }
 
   // El asistente informa con qué alcance de key salió la llamada (SYSTEM, COURSE o STUDENT).
   private ModelInvocationResult scoped(ModelInvocationResult result, java.util.UUID credentialId,
-      java.util.UUID studentCredential) {
+      boolean student) {
     if (AiCallScope.current().domain() != AiCallDomain.ASSISTANT || result == null) {
       return result;
     }
-    String scope = studentCredential != null ? "STUDENT" : revisions == null ? null : revisions.scopeLabel(credentialId);
+    String scope = student ? "STUDENT" : revisions == null ? null : revisions.scopeLabel(credentialId);
     return scope == null ? result : result.withCredentialScope(scope);
   }
 

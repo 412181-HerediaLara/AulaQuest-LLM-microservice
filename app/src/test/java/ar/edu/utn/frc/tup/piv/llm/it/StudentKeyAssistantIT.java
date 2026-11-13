@@ -15,9 +15,16 @@ import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -27,6 +34,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MvcResult;
@@ -46,6 +54,9 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
 
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
+  private UUID attempt = UUID.randomUUID();
+  @Value("${llm.assistant.daily-steps.assisted:150}")
+  private int assistedDailyCap;
   private final UUID systemCredential = UUID.randomUUID();
   private final UUID systemDeployment = UUID.randomUUID();
   private final UUID pinnedDeployment = UUID.randomUUID();
@@ -81,6 +92,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   void cleanUp() {
     ((Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME)).detachAppender(logs);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
+    jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
@@ -178,7 +190,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
 
   private String body(String assistance, String attemptMode, String turnId, String keyMode) throws Exception {
     Map<String, Object> context = new java.util.LinkedHashMap<>();
-    context.put("attempt_id", UUID.randomUUID());
+    context.put("attempt_id", attempt);
     context.put("student_id", student);
     context.put("course_id", course);
     context.put("attempt_mode", attemptMode);
@@ -229,6 +241,12 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
         .withHeader("Authorization", WireMock.equalTo("Bearer " + secret)));
   }
 
+  // The classifier logs its own row for the student: the scopes of every call of the step.
+  private List<String> scopesLogged() {
+    return jdbc.queryForList("select credential_scope from llm.ai_call_log where user_id = ?", String.class,
+        student);
+  }
+
   private int turnRows() {
     return jdbc.queryForObject("select count(*) from llm.assistant_turn_credential where student_id = ?",
         Integer.class, student);
@@ -248,7 +266,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
 
   @ParameterizedTest
   @NullAndEmptySource
-  @ValueSource(strings = {"ASSESSMENT", "EXAM", "practice", "Practice", "TRAINING"})
+  @ValueSource(strings = {" ", "ASSESSMENT", "EXAM", "practice", "Practice", "TRAINING"})
   void onlyAnExactPracticeAttemptCanUseTheStudentKey(String attemptMode) throws Exception {
     JsonNode answer = step(body("ASSISTED", attemptMode, "turn-1", "STUDENT_THEN_SYSTEM"), 200);
 
@@ -267,9 +285,21 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(turnRows()).isZero();
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"STUDENT_THEN_SYSTEM", "STUDENT_ONLY"})
+  void aPracticeWithAStudentModeAndNoTurnIdIs422AndNeverFallsToTheSystem(String keyMode) throws Exception {
+    for (String turnId : new String[] {null, "", "  "}) {
+      JsonNode problem = step(body("ASSISTED", "PRACTICE", turnId, keyMode), 422);
+
+      assertThat(problem.toString()).contains("attempt_context.turn_id");
+    }
+    assertThat(PROVIDER.getAllServeEvents()).isEmpty();
+    assertThat(turnRows()).isZero();
+  }
+
   @Test
-  void withoutATurnIdTheSystemKeyIsUsedAndNothingIsWritten() throws Exception {
-    JsonNode answer = step(body("ASSISTED", "PRACTICE", null, "STUDENT_THEN_SYSTEM"), 200);
+  void withoutAStudentModeATurnIdIsNotNeededAndNothingIsWritten() throws Exception {
+    JsonNode answer = step(body("ASSISTED", "PRACTICE", null, "SYSTEM_ONLY"), 200);
 
     assertThat(answer.get("credential_scope").asText()).isEqualTo("SYSTEM");
     assertThat(calls(STUDENT_SECRET)).isEmpty();
@@ -323,8 +353,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     LoggedRequest sent = calls(SYSTEM_SECRET).getFirst();
     assertThat(sent.getBodyAsString()).doesNotContain("\"store\"");
     assertThat(json.readTree(sent.getBodyAsString()).get("model").asText()).isEqualTo("sys-model");
-    assertThat(jdbc.queryForObject("select credential_scope from llm.ai_call_log where user_id = ?", String.class,
-        student)).isNotEqualTo("STUDENT");
+    assertThat(scopesLogged()).isNotEmpty().doesNotContain("STUDENT");
   }
 
   // Tests: the student key
@@ -360,8 +389,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   void aStudentCallConsumesNoPlatformCredits() throws Exception {
     practice("turn-1");
 
-    assertThat(jdbc.queryForObject("select credential_scope from llm.ai_call_log where user_id = ?", String.class,
-        student)).isEqualTo("STUDENT");
+    assertThat(scopesLogged()).contains("STUDENT");
     assertThat(jdbc.queryForObject("select count(*) from llm.gateway_economic_accounts where student_id = ?",
         Integer.class, student)).isZero();
   }
@@ -443,9 +471,119 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
 
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"), 424);
 
-    assertThat(failure.get("reason").asText()).isEqualTo("STUDENT_KEY_REQUIRED");
+    assertThat(failure.get("reason").asText()).isEqualTo("STUDENT_KEY_CHANGED");
     assertThat(failure.get("fallback_next_turn").asBoolean()).isTrue();
     assertThat(calls(SYSTEM_SECRET)).isEmpty();
+  }
+
+  @Test
+  void aKeyRotatedBetweenTwoStepsOfTheTurnFailsWithChangedAndNeverSwitchesToTheSystem() throws Exception {
+    practice("turn-1");
+    jdbc.update("update llm.student_assistant_key set secret_version = secret_version + 1 where student_id = ?",
+        student);
+
+    JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"), 424);
+
+    assertThat(failure.get("code").asText()).isEqualTo("LLM_STUDENT_KEY");
+    assertThat(failure.get("reason").asText()).isEqualTo("STUDENT_KEY_CHANGED");
+    assertThat(calls(STUDENT_SECRET)).hasSize(1);
+    assertThat(calls(SYSTEM_SECRET)).isEmpty();
+    assertThat(turnScope("turn-1")).isEqualTo("STUDENT");
+  }
+
+  @Test
+  void aSystemTurnKeepsItsRealCredentialDeploymentAndModelEvenIfTheChainChangesBetweenSteps() throws Exception {
+    jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
+
+    JsonNode first = practice("turn-1");
+
+    assertThat(first.get("credential_scope").asText()).isEqualTo("SYSTEM");
+    Map<String, Object> row = jdbc.queryForMap("select credential_scope, credential_id, deployment_id, model_id,"
+        + " secret_version, attempt_id from llm.assistant_turn_credential where student_id = ? and turn_id = ?",
+        student, "turn-1");
+    assertThat(row).containsEntry("credential_scope", "SYSTEM").containsEntry("credential_id", systemCredential)
+        .containsEntry("deployment_id", systemDeployment).containsEntry("model_id", "sys-model")
+        .containsEntry("attempt_id", attempt);
+    assertThat(row.get("secret_version")).isNull();
+    jdbc.update("update llm.course_function_model_config set model_deployment_id = ? where course_cohort_id = ?",
+        pinnedDeployment, course);
+
+    JsonNode retry = practice("turn-1");
+
+    assertThat(retry.get("model").asText()).isEqualTo("sys-model");
+    assertThat(calls(SYSTEM_SECRET)).hasSize(2).allSatisfy(sent ->
+        assertThat(json.readTree(sent.getBodyAsString()).get("model").asText()).isEqualTo("sys-model"));
+    assertThat(practice("turn-2").get("model").asText()).isEqualTo("pinned-model");
+  }
+
+  @Test
+  void theSameTurnIdInAnotherAttemptDoesNotRecoverTheRowOfTheFirstOne() throws Exception {
+    practice("turn-1");
+    attempt = UUID.randomUUID();
+    jdbc.update("update llm.student_assistant_key set status = 'FAILING', last_failure_reason = 'STUDENT_KEY_INVALID',"
+        + " last_failure_at = now() where student_id = ?", student);
+
+    JsonNode other = practice("turn-1");
+
+    assertThat(other.get("credential_scope").asText()).isEqualTo("SYSTEM");
+    assertThat(turnRows()).isEqualTo(2);
+  }
+
+  // Tests: the daily quota with a student key
+
+  private void usedSteps(int steps) {
+    jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
+    jdbc.update("insert into llm.assistant_usage_daily(organization_id, learner_id, assistance, usage_day, steps)"
+        + " values (?, ?, 'ASSISTED', ?, ?)", TestOrganization.ID, student, LocalDate.now(ZoneOffset.UTC), steps);
+  }
+
+  private int usedSteps() {
+    return jdbc.queryForObject("select coalesce(sum(steps), 0) from llm.assistant_usage_daily where learner_id = ?",
+        Integer.class, student);
+  }
+
+  @Test
+  void aStudentKeyStepCountsAgainstTheDailyQuotaAndTheLastOneStillAnswers() throws Exception {
+    usedSteps(assistedDailyCap - 1);
+
+    JsonNode answer = practice("turn-1");
+
+    assertThat(answer.get("credential_scope").asText()).isEqualTo("STUDENT");
+    assertThat(usedSteps()).isEqualTo(assistedDailyCap);
+  }
+
+  @Test
+  void anExhaustedDailyQuotaIs429EvenWithAStudentKeyAndNothingReachesTheProvider() throws Exception {
+    usedSteps(assistedDailyCap);
+
+    MockHttpServletResponse response = json(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"));
+
+    assertThat(response.getStatus()).isEqualTo(429);
+    assertThat(PROVIDER.getAllServeEvents()).isEmpty();
+    assertThat(usedSteps()).isEqualTo(assistedDailyCap);
+  }
+
+  @Test
+  void twoConcurrentStepsWithOneStepLeftOnTheQuotaLetExactlyOnePass() throws Exception {
+    usedSteps(assistedDailyCap - 1);
+    ExecutorService pool = Executors.newFixedThreadPool(2);
+    CountDownLatch go = new CountDownLatch(1);
+    try {
+      List<Future<Integer>> results = List.of("turn-a", "turn-b").stream().map(turn -> pool.submit(() -> {
+        String request = body("ASSISTED", "PRACTICE", turn, "STUDENT_THEN_SYSTEM");
+        go.await();
+        return json(request).getStatus();
+      })).toList();
+      go.countDown();
+      List<Integer> statuses = new java.util.ArrayList<>();
+      for (Future<Integer> result : results) {
+        statuses.add(result.get(30, TimeUnit.SECONDS));
+      }
+      assertThat(statuses).containsExactlyInAnyOrder(200, 429);
+      assertThat(usedSteps()).isEqualTo(assistedDailyCap);
+    } finally {
+      pool.shutdownNow();
+    }
   }
 
   // Tests: the stream and the secrets
