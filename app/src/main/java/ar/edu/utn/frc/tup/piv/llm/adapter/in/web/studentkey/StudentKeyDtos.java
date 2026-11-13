@@ -1,11 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.AvailableModel;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.PinnedModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.ByokModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Mark;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionModel;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.KeyReport;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.ModelChoice;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PinnedView;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PolicyView;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.StudentKeyStatus;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService.Overview;
@@ -158,26 +160,71 @@ public final class StudentKeyDtos {
   public record TestResult(boolean ok, @JsonProperty("latency_ms") long latencyMs) { }
 
   /** @param provider nombre público
+   * @param function {@code tutor} o {@code code_agent}
    * @param deploymentId despliegue del sistema
    * @param modelId modelo
-   * @param displayName nombre para mostrar */
+   * @param displayName nombre para mostrar, solo en los disponibles
+   * @param valid solo en los fijados: si el modelo sigue habilitado para esa función */
   @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record ModelItem(String provider, @JsonProperty("deployment_id") UUID deploymentId,
-      @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName) {
-    static ModelItem from(PinnedModel model) {
-      return new ModelItem(model.provider(), model.deploymentId(), model.modelId(), null);
+  public record ModelItem(String provider, String function, @JsonProperty("deployment_id") UUID deploymentId,
+      @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName,
+      Boolean valid) {
+    static ModelItem from(PinnedView view) {
+      var pin = view.pin();
+      return new ModelItem(pin.provider(), pin.function(), pin.deploymentId(), pin.modelId(), null, view.valid());
     }
 
-    static ModelItem from(AvailableModel model) {
-      return new ModelItem(model.provider(), model.deploymentId(), model.modelId(), model.displayName());
+    static ModelItem from(FunctionModel model) {
+      return new ModelItem(model.provider(), model.function(), model.deploymentId(), model.modelId(),
+          model.displayName(), null);
     }
   }
 
   /** @param provider nombre público
+   * @param function {@code tutor} o {@code code_agent}; ausente equivale a {@code code_agent}
    * @param deploymentId despliegue elegido */
-  public record ModelRequest(String provider, @JsonProperty("deployment_id") UUID deploymentId) {
+  public record ModelRequest(String provider, String function,
+      @JsonProperty("deployment_id") UUID deploymentId) {
     ModelChoice toChoice() {
-      return new ModelChoice(provider, deploymentId);
+      return new ModelChoice(provider, function, deploymentId);
+    }
+  }
+
+  /** Marca BYOK de un modelo, tal como la manda el ADMIN.
+   * @param deploymentId despliegue del sistema
+   * @param tutorEnabled habilitado para el tutor
+   * @param codeAgentEnabled habilitado para Ask y Agent */
+  public record ByokMarkRequest(@JsonProperty("deployment_id") UUID deploymentId,
+      @JsonProperty("tutor_enabled") boolean tutorEnabled,
+      @JsonProperty("code_agent_enabled") boolean codeAgentEnabled) {
+    Mark toMark() {
+      return new Mark(deploymentId, tutorEnabled, codeAgentEnabled);
+    }
+  }
+
+  /** @param models marcas a dejar; los modelos que no vienen quedan sin marca */
+  public record ByokModelsRequest(List<ByokMarkRequest> models) { }
+
+  /** @param deploymentId despliegue del sistema
+   * @param provider proveedor del catálogo
+   * @param modelId modelo
+   * @param displayName nombre para mostrar
+   * @param tutorEnabled habilitado para el tutor
+   * @param codeAgentEnabled habilitado para Ask y Agent */
+  public record ByokModelItem(@JsonProperty("deployment_id") UUID deploymentId, String provider,
+      @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName,
+      @JsonProperty("tutor_enabled") boolean tutorEnabled,
+      @JsonProperty("code_agent_enabled") boolean codeAgentEnabled) {
+    static ByokModelItem from(ByokModel model) {
+      return new ByokModelItem(model.deploymentId(), model.provider(), model.modelId(), model.displayName(),
+          model.tutorEnabled(), model.codeAgentEnabled());
+    }
+  }
+
+  /** @param models modelos del sistema con sus dos marcas */
+  public record ByokModelsResponse(List<ByokModelItem> models) {
+    static ByokModelsResponse from(List<ByokModel> models) {
+      return new ByokModelsResponse(models.stream().map(ByokModelItem::from).toList());
     }
   }
 
@@ -197,8 +244,8 @@ public final class StudentKeyDtos {
     static PolicyResponse from(PolicyView view) {
       var policy = view.policy();
       return new PolicyResponse(view.courseId(), view.configured(), view.practiceMode(), "SYSTEM_ONLY",
-          view.models().stream().map(ModelItem::from).toList(),
-          view.available().stream().map(ModelItem::from).toList(), view.admittedProviders(),
+          view.pinned().stream().map(ModelItem::from).toList(),
+          view.enabled().stream().map(ModelItem::from).toList(), view.admittedProviders(),
           policy == null ? null : policy.updatedAt(), policy == null ? null : policy.updatedBy());
     }
   }

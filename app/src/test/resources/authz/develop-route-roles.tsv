@@ -227,6 +227,8 @@ InstitutionalCalibrationController.profile	llm.calibrations.read	ADMIN,DOCENTE,G
 InstitutionalCalibrationMetricsController.metrics	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 FunctionModeController.list	llm.catalog.read	ADMIN
 FunctionModeController.put	llm.catalog.write	ADMIN
+ByokModelAdminController.list	llm.catalog.read	ADMIN
+ByokModelAdminController.replace	llm.catalog.write	ADMIN
 ModelAssignmentController.candidates	llm.catalog.read	ADMIN
 ModelAssignmentController.deleteAgent	llm.catalog.write	ADMIN
 ModelAssignmentController.get	llm.catalog.read	ADMIN

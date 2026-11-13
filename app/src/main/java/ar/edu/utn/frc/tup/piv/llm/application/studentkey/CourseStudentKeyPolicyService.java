@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.AvailableModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionPin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.PinnedModel;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
@@ -38,6 +40,11 @@ public class CourseStudentKeyPolicyService {
   public static final String FAILING = "FAILING";
   /** Estado de un alumno sin key. */
   public static final String MISSING = "MISSING";
+  /** Código del error de un modelo que el ADMIN no habilitó para la función. */
+  public static final String BYOK_MODEL_NOT_ENABLED = "BYOK_MODEL_NOT_ENABLED";
+  /** Funciones en las que se fija un modelo. */
+  private static final Set<String> FUNCTIONS = Set.of(CourseStudentKeyPolicyPort.TUTOR,
+      CourseStudentKeyPolicyPort.CODE_AGENT);
   /** Campo de los modelos en los errores de validación. */
   private static final String MODELS_FIELD = "models";
 
@@ -88,10 +95,14 @@ public class CourseStudentKeyPolicyService {
   public PolicyView replace(UUID course, Change change, UUID actor) {
     UUID organization = organizations.requireOrganizationId();
     List<AvailableModel> available = policies.availableModels(organization, course, catalog.admittedIds());
-    validate(change, available);
-    List<PinnedModel> pinned = change.models().stream().map(choice -> pin(choice, available)).toList();
-    policies.save(new Policy(organization, course, change.practiceMode(), SYSTEM_ONLY, pinned, actor,
-        clock.instant()));
+    List<FunctionModel> enabled = policies.availableByFunction(organization, course, catalog.admittedIds());
+    validate(change, available, enabled);
+    List<FunctionPin> pins = change.models().stream().map(choice -> pin(choice, available)).toList();
+    List<PinnedModel> codeAgent = pins.stream()
+        .filter(pin -> CourseStudentKeyPolicyPort.CODE_AGENT.equals(pin.function()))
+        .map(pin -> new PinnedModel(pin.provider(), pin.deploymentId(), pin.modelId())).toList();
+    policies.save(new Policy(organization, course, change.practiceMode(), SYSTEM_ONLY, codeAgent, actor,
+        clock.instant(), pins));
     return viewOf(organization, course);
   }
 
@@ -125,9 +136,10 @@ public class CourseStudentKeyPolicyService {
 
   private PolicyView viewOf(UUID organization, UUID course) {
     List<AvailableModel> available = policies.availableModels(organization, course, catalog.admittedIds());
+    List<FunctionModel> enabled = policies.availableByFunction(organization, course, catalog.admittedIds());
     return policies.find(organization, course)
-        .map(policy -> new PolicyView(course, true, policy, available, catalog.admittedIds()))
-        .orElseGet(() -> new PolicyView(course, false, null, available, catalog.admittedIds()));
+        .map(policy -> new PolicyView(course, true, policy, available, catalog.admittedIds(), enabled))
+        .orElseGet(() -> new PolicyView(course, false, null, available, catalog.admittedIds(), enabled));
   }
 
   private Set<String> relevantProviders(Optional<Policy> policy) {
@@ -149,14 +161,14 @@ public class CourseStudentKeyPolicyService {
     return (int) students.stream().filter(student -> status.equals(student.status())).count();
   }
 
-  private PinnedModel pin(ModelChoice choice, List<AvailableModel> available) {
+  private FunctionPin pin(ModelChoice choice, List<AvailableModel> available) {
     AvailableModel found = available.stream()
         .filter(model -> model.deploymentId().equals(choice.deploymentId()) && model.provider().equals(choice.provider()))
         .findFirst().orElseThrow(() -> invalid("El modelo no está disponible para este curso.", MODELS_FIELD));
-    return new PinnedModel(found.provider(), found.deploymentId(), found.modelId());
+    return new FunctionPin(found.provider(), choice.functionOrDefault(), found.deploymentId(), found.modelId());
   }
 
-  private void validate(Change change, List<AvailableModel> available) {
+  private void validate(Change change, List<AvailableModel> available, List<FunctionModel> enabled) {
     if (!PRACTICE_MODES.contains(change.practiceMode())) {
       throw invalid("El modo de práctica no es válido.", "practice_mode");
     }
@@ -166,16 +178,27 @@ public class CourseStudentKeyPolicyService {
     if (!SYSTEM_ONLY.equals(change.practiceMode()) && change.models().isEmpty()) {
       throw invalid("Hay que fijar al menos un modelo del sistema.", MODELS_FIELD);
     }
-    Set<String> providers = new HashSet<>();
+    Set<String> pairs = new HashSet<>();
     for (ModelChoice choice : change.models()) {
       if (catalog.find(choice.provider()).isEmpty()) {
         throw invalid("El proveedor no está admitido.", MODELS_FIELD);
       }
-      if (!providers.add(choice.provider())) {
-        throw invalid("Hay un solo modelo por proveedor.", MODELS_FIELD);
+      if (!FUNCTIONS.contains(choice.functionOrDefault())) {
+        throw invalid("La función no es válida.", MODELS_FIELD);
+      }
+      if (!pairs.add(choice.provider() + "|" + choice.functionOrDefault())) {
+        throw invalid("Hay un solo modelo por proveedor y función.", MODELS_FIELD);
       }
     }
-    change.models().forEach(choice -> pin(choice, available));
+    for (ModelChoice choice : change.models()) {
+      FunctionPin pinned = pin(choice, available);
+      boolean marked = enabled.stream().anyMatch(model -> model.deploymentId().equals(pinned.deploymentId())
+          && model.function().equals(pinned.function()));
+      if (!marked) {
+        throw CatalogCodes.unprocessable("El modelo no está habilitado para esta función.", MODELS_FIELD,
+            BYOK_MODEL_NOT_ENABLED, Map.of("function", pinned.function()));
+      }
+    }
   }
 
   private static RuntimeException invalid(String detail, String field) {
@@ -183,8 +206,14 @@ public class CourseStudentKeyPolicyService {
   }
 
   /** @param provider nombre público del proveedor
+   * @param function {@code tutor} o {@code code_agent}; {@code null} equivale a {@code code_agent}
    * @param deploymentId despliegue del sistema que se fija */
-  public record ModelChoice(String provider, UUID deploymentId) { }
+  public record ModelChoice(String provider, String function, UUID deploymentId) {
+    /** @return la función pedida, o {@code code_agent} si no vino */
+    String functionOrDefault() {
+      return function == null ? CourseStudentKeyPolicyPort.CODE_AGENT : function;
+    }
+  }
 
   /** @param practiceMode modo de práctica pedido
    * @param assessmentMode modo de evaluación si el cliente lo envió, o {@code null}
@@ -195,9 +224,20 @@ public class CourseStudentKeyPolicyService {
    * @param configured si el curso tiene política propia
    * @param policy la política, o {@code null} si no está configurada
    * @param available modelos que el curso puede fijar
-   * @param admittedProviders proveedores admitidos */
+   * @param admittedProviders proveedores admitidos
+   * @param enabled modelos habilitados por el ADMIN, una entrada por (modelo, función) */
   public record PolicyView(UUID courseId, boolean configured, Policy policy, List<AvailableModel> available,
-      List<String> admittedProviders) {
+      List<String> admittedProviders, List<FunctionModel> enabled) {
+    /** @return modelos fijados de todas las funciones, con si siguen habilitados */
+    public List<PinnedView> pinned() {
+      if (policy == null) {
+        return List.of();
+      }
+      return policy.pins().stream().map(pin -> new PinnedView(pin, enabled.stream().anyMatch(
+          model -> model.deploymentId().equals(pin.deploymentId()) && model.function().equals(pin.function()))))
+          .toList();
+    }
+
     /** @return modo de práctica vigente */
     public String practiceMode() {
       return policy == null ? SYSTEM_ONLY : policy.practiceMode();
@@ -208,6 +248,10 @@ public class CourseStudentKeyPolicyService {
       return policy == null ? List.of() : policy.models();
     }
   }
+
+  /** @param pin modelo fijado
+   * @param valid si sigue habilitado por el ADMIN para esa función y disponible para el curso */
+  public record PinnedView(FunctionPin pin, boolean valid) { }
 
   /** @param studentId alumno
    * @param status {@code CONFIGURED}, {@code FAILING} o {@code MISSING}
