@@ -101,3 +101,5 @@ quedan idénticos.
 
 Consecuencia de contrato: OpenAPI 4.78.0. `attempt_mode` vuelve a ser un string abierto; el booleano que decía si el
 turno siguiente podía usar el sistema se reemplazó por `next_turn_source`.
+
+Checklist manual para habilitar proveedores y modelos (Gemini, AC-59, AC-L5): [byok-habilitacion-de-proveedores-y-modelos](../../06-operacion-calidad-y-pruebas/byok-habilitacion-de-proveedores-y-modelos.md).
