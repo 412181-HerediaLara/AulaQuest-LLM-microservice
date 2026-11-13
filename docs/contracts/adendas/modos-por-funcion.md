@@ -145,7 +145,7 @@ AGENT no tiene modo propio: hereda el TUTOR efectivo del curso (la excepción si
 
 Quitar una excepción es un cambio de modo a la política de la organización. Requiere motivo y sigue las reglas de vigencia y aviso de un PUT. Si el resultado es TEACHER_KEY_ONLY u OFF viniendo de ORGANIZATION, exige fecha efectiva y aviso. La baja es lógica: la excepción queda inactiva, sin borrar su fila. Un cambio de la política de la organización no afecta a los cursos que tengan una excepción activa para esa función, sea inmediato o programado; esos cursos quedan fuera del impacto y de los avisos.
 
-Todos los endpoints respetan el alcance de `organizations.organizationFilter()`. El curso se busca en `llm.course_organizations`; si no tiene fila, pertenece a la organización por defecto, igual que en V218 y `EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL`. Un curso inexistente o de otra organización responde 404.
+Todos los endpoints respetan el alcance de `organizations.organizationFilter()`. La organización del curso se obtiene de `llm.course_organizations`; si no tiene fila, se considera de la organización por defecto, igual que en V218 y `EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL`. Si la organización resultante no coincide con la del request, responde 404 `LLM_COURSE_COHORT_NOT_FOUND`. tpi-llm no consulta tpi-courses para comprobar existencia: un curso aceptado por esta regla se trata como válido. Los endpoints que requieren una excepción devuelven el mismo 404 si no hay una excepción activa.
 
 #### 1.8.1 GET /function-policies/{function}/courses
 
@@ -172,17 +172,17 @@ Respuesta: `items`.
 
 #### 1.8.2 GET /function-policies/{function}/courses/{courseId}
 
-Devuelve la excepción del curso. Respuesta: los campos de una política de 1.1, más `course_id`, `course_name` (propuesto y opcional) y `pending_removal`. 404 `LLM_COURSE_COHORT_NOT_FOUND` si el curso no existe, pertenece a otra organización o no tiene excepción activa.
+Devuelve la excepción del curso. Respuesta: los campos de una política de 1.1, más `course_id`, `course_name` (propuesto y opcional) y `pending_removal`. 404 `LLM_COURSE_COHORT_NOT_FOUND` si la organización del curso no coincide con la del request o no tiene excepción activa.
 
 #### 1.8.3 PUT /function-policies/{function}/courses/{courseId}
 
 Crea o cambia la excepción completa. Cuerpo: los mismos campos y reglas de 1.2, incluida `reason`, `effective_at` opcional y `version` para concurrencia. Un PUT sobre una excepción con baja pendiente cancela esa baja (propuesto). Respuesta: política resultante con los mismos campos de 1.8.2.
 
-Errores: `CONFLICT` (409) por conflicto de versión; `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL` (422), evaluado por el resolver con el modelo del curso si lo tiene; `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED` (422), si TEACHER_KEY_ONLY no está admitido por una función sin `PersonalKeyUse`; `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED` (422) para MODERATOR cuando no se confirma el impacto sobre TUTOR o AGENT de ese curso; curso inexistente o ajeno (`LLM_COURSE_COHORT_NOT_FOUND`, 404).
+Errores: `CONFLICT` (409) por conflicto de versión; `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL` (422), evaluado por el resolver con el modelo del curso si lo tiene; `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED` (422), si TEACHER_KEY_ONLY no está admitido por una función sin `PersonalKeyUse`; `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED` (422) para MODERATOR cuando no se confirma el impacto sobre TUTOR o AGENT de ese curso; organización del curso distinta a la del request (`LLM_COURSE_COHORT_NOT_FOUND`, 404).
 
 #### 1.8.4 GET /function-policies/{function}/courses/{courseId}/impact?mode=
 
-Calcula el impacto de un modo en ese curso. Parámetro `mode` obligatorio: ORGANIZATION, TEACHER_KEY_ONLY u OFF. Respuesta: campos de impacto de 1.3, limitados al curso, incluidos activaciones con key afectadas y si el curso se queda sin TUTOR o AGENT por el MODERATOR (campos propuestos). Curso inexistente o ajeno: `LLM_COURSE_COHORT_NOT_FOUND` (404).
+Calcula el impacto de un modo en ese curso. Parámetro `mode` obligatorio: ORGANIZATION, TEACHER_KEY_ONLY u OFF. Respuesta: campos de impacto de 1.3, limitados al curso, incluidos activaciones con key afectadas y si el curso se queda sin TUTOR o AGENT por el MODERATOR (campos propuestos). Organización del curso distinta a la del request: `LLM_COURSE_COHORT_NOT_FOUND` (404).
 
 #### 1.8.5 DELETE /function-policies/{function}/courses/{courseId}
 
@@ -195,7 +195,7 @@ Quita la excepción y vuelve a la política de la organización. El cambio puede
 | version | integer | sí | Versión esperada para control de concurrencia |
 | acknowledge_dependents | boolean | condicional | Confirma el impacto sobre TUTOR y AGENT si se quita una excepción de MODERATOR, igual que en el PUT de organización |
 
-Errores: `CONFLICT` (409) por conflicto de versión; `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED` (422) al quitar una excepción MODERATOR si no se confirma el impacto sobre TUTOR o AGENT de ese curso; curso inexistente, ajeno o sin excepción activa: `LLM_COURSE_COHORT_NOT_FOUND` (404).
+Errores: `CONFLICT` (409) por conflicto de versión; `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED` (422) al quitar una excepción MODERATOR si no se confirma el impacto sobre TUTOR o AGENT de ese curso; organización del curso distinta a la del request o ausencia de excepción activa: `LLM_COURSE_COHORT_NOT_FOUND` (404).
 
 #### 1.8.6 GET /function-policies/{function}/courses/{courseId}/history
 
