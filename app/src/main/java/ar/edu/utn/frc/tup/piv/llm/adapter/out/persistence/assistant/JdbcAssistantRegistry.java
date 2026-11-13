@@ -20,6 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcAssistantRegistry implements AssistantRegistryPort {
   /** How long a turn stays open for follow-up steps, in minutes. */
   private static final int TURN_WINDOW_MINUTES = 30;
+  /** Finish reason of a step that waits for tool results. */
+  private static final String TOOL_CALLS = "tool_calls";
 
   /** Database access. */
   private final JdbcTemplate jdbc;
@@ -73,6 +75,19 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
         + " WHERE t.organization_id = ? AND t.attempt_id = ? AND t.assistance = ?",
         Long.class, organization(), attemptId, assistance.name());
     return total == null ? 0L : total;
+  }
+
+  /** The latest recent turn of the owner ended its last step with tool calls. */
+  @Override
+  public boolean continuesOpenTurn(TurnOwner owner) {
+    List<String> last = jdbc.queryForList("SELECT s.finish_reason FROM llm.assistant_step s"
+        + " WHERE s.organization_id = ? AND s.turn_id = (SELECT t.id FROM llm.assistant_turn t"
+        + " WHERE t.organization_id = ? AND t.attempt_id = ? AND t.learner_id = ? AND t.assistance = ?"
+        + " AND t.created_at > ? ORDER BY t.created_at DESC LIMIT 1)"
+        + " ORDER BY s.created_at DESC LIMIT 1", String.class, organization(), organization(),
+        owner.attemptId(), owner.learnerId(), owner.assistance().name(),
+        OffsetDateTime.now(clock).minusMinutes(TURN_WINDOW_MINUTES));
+    return !last.isEmpty() && TOOL_CALLS.equals(last.get(0));
   }
 
   /** Finds the open turn of the attempt or starts a new one. */

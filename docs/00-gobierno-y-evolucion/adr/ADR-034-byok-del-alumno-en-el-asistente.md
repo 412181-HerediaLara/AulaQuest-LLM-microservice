@@ -99,6 +99,14 @@ quedan idénticos.
     conexión tienen un límite por hora (429 con `Retry-After`), los cuerpos de la key rechazan campos desconocidos
     (`additionalProperties: false`) y el listado de keys del curso sale del padrón en Courses.
 
+14. **Alcance de la compuerta y continuación verificada.** La compuerta de función (decisión 10) corre para toda llamada
+    de función `tutor` o `code_agent` en el gateway, no solo en el asistente: el tutor del curso, el chat RAG, el agente
+    de chat y las menciones también pueden responder 409 `LLM_FUNCTION_*` (documentado en OpenAPI 4.78.0). Un paso del
+    asistente solo cuenta como continuación si hay un turno abierto cuyo último paso terminó con `tool_calls`; el rol
+    del último mensaje que manda el cliente no basta, porque terminar cada pedido con un mensaje de herramienta saltaría
+    el tope (decisión 11) y el clasificador (decisión 12). El clasificador del asistente tiene su propio timeout
+    (`llm.assistant.intent-classifier.timeout-ms`, 2500 ms) y el tutor de curso conserva 1500 ms.
+
 Consecuencia de contrato: OpenAPI 4.78.0. `attempt_mode` vuelve a ser un string abierto; el booleano que decía si el
 turno siguiente podía usar el sistema se reemplazó por `next_turn_source`.
 

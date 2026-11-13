@@ -281,12 +281,28 @@ class AssistantTokenCapIT extends AbstractIntegrationIT {
   void aTurnThatCrossedTheCapKeepsBeingServedAndTheNextOneIsNot() throws Exception {
     UUID attempt = UUID.randomUUID();
     ok(body(attempt, student, Assistance.AGENT, 100L, false, null));
+    askedForTools(attempt);
     ok(body(attempt, student, Assistance.AGENT, 100L, true, null));
+    askedForTools(attempt);
     ok(body(attempt, student, Assistance.AGENT, 100L, true, null));
 
     // 240 of the first step plus 120 of each continuation.
     MockHttpServletResponse next = send(body(attempt, student, Assistance.AGENT, 100L, false, null));
     capReached(next, 480, 100, "AGENT");
+  }
+
+  // The provider stub always stops; a continuation is only one when the turn's last step asked for tools.
+  private void askedForTools(UUID attempt) {
+    jdbc.update("update llm.assistant_step set finish_reason = 'tool_calls' where turn_id in"
+        + " (select id from llm.assistant_turn where attempt_id = ?)", attempt);
+  }
+
+  @Test
+  void aToolResultWithoutAnOpenTurnThatAskedForToolsDoesNotSkipTheCap() throws Exception {
+    UUID attempt = UUID.randomUUID();
+    spent(attempt, student, Assistance.AGENT, 300, 0);
+
+    capReached(send(body(attempt, student, Assistance.AGENT, 100L, true, null)), 300, 100, "AGENT");
   }
 
   @Test

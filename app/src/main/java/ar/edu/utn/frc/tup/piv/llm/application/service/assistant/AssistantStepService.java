@@ -57,6 +57,8 @@ public class AssistantStepService {
   static final String FINISH_ERROR = "error";
   /** Time the intent classifier may take. */
   private static final Duration CLASSIFIER_BUDGET = Duration.ofSeconds(3);
+  /** Own time of the assistant's classifier when no property sets it. */
+  private static final Duration DEFAULT_CLASSIFIER_TIMEOUT = Duration.ofMillis(2500);
   /** Characters of the message the classifier looks at. */
   private static final int CLASSIFIER_CHARS = 2000;
   /** Routing reason of the classifier call, which runs on the platform key. */
@@ -89,6 +91,14 @@ public class AssistantStepService {
   private final TutorIntentClassifier classifier;
   /** Function gate, may be {@code null}. */
   private final FunctionGate functionGate;
+  /** Time the classifier may take for the assistant, apart from the course tutor's. */
+  private Duration classifierTimeout = DEFAULT_CLASSIFIER_TIMEOUT;
+
+  /** @param millis time the assistant's classifier may take, in milliseconds */
+  @org.springframework.beans.factory.annotation.Value("${llm.assistant.intent-classifier.timeout-ms:2500}")
+  public void setClassifierTimeoutMs(long millis) {
+    this.classifierTimeout = Duration.ofMillis(millis);
+  }
 
   /** Storage the step relies on.
    * @param registry quota and step registry
@@ -316,7 +326,7 @@ public class AssistantStepService {
     LocalDate day = null;
     try {
       requireFunction(command, organization);
-      boolean startsTurn = AssistantRequests.startsNewTurn(command.messages());
+      boolean startsTurn = ledger.startsNewTurn(command);
       if (startsTurn) {
         requireTokensLeft(command);
       }
@@ -379,7 +389,7 @@ public class AssistantStepService {
     Duration budget = stepTimeout.compareTo(CLASSIFIER_BUDGET) < 0 ? stepTimeout : CLASSIFIER_BUDGET;
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, command.context().courseId(),
         command.context().studentId(), ROUTING_ORG);
-    return AiCallScope.with(attribution, () -> intent.classify(text, budget));
+    return AiCallScope.with(attribution, () -> intent.classify(text, budget, classifierTimeout));
   }
 
   // The socratic level does not answer without its classifier; the other

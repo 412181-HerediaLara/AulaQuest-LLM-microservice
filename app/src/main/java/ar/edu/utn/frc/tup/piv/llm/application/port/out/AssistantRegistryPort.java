@@ -79,6 +79,14 @@ public interface AssistantRegistryPort {
    * @return the sum, 0 when there is no step */
   long usedTokens(UUID attemptId, Assistance assistance);
 
+  /** Whether a request that arrives with a tool result really continues a
+   * turn: the latest recent turn of the owner must exist and its last step
+   * must have ended asking for tool calls. The client's own message roles do
+   * not prove it.
+   * @param owner owner of the turn
+   * @return {@code true} when there is an open turn waiting for tool results */
+  boolean continuesOpenTurn(TurnOwner owner);
+
   /** @param owner owner of the turn
    * @param startsNewTurn whether it begins a turn or continues the latest one
    * @return the turn the step belongs to */

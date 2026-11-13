@@ -65,6 +65,7 @@ class AssistantStepServiceTest {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     when(registry.tryConsume(any(), any(), any(), anyInt())).thenReturn(true);
     when(registry.turnFor(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(UUID.randomUUID());
+    when(registry.continuesOpenTurn(any())).thenReturn(true);
     when(organizations.organizationId()).thenReturn(Optional.of(organization));
     when(classifier.isEnabled()).thenReturn(false);
     service = service(classifier);
@@ -194,7 +195,7 @@ class AssistantStepServiceTest {
   void aStepRefusedByTheClassifierHasNoGuardAction() {
     var intent = mock(TutorIntentClassifier.class);
     when(intent.isEnabled()).thenReturn(true);
-    when(intent.classify(anyString(), any(Duration.class)))
+    when(intent.classify(anyString(), any(Duration.class), any(Duration.class)))
         .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.OFF_TOPIC, "m", 1L, null));
 
     var result = service(intent).step(command(Assistance.ASSISTED, "contame un chiste", List.of(), null), actor);
@@ -262,7 +263,7 @@ class AssistantStepServiceTest {
   void askingForTheSolutionStopsTheSocraticLevelButNotAssisted() {
     var intent = mock(TutorIntentClassifier.class);
     when(intent.isEnabled()).thenReturn(true);
-    when(intent.classify(anyString(), any(Duration.class)))
+    when(intent.classify(anyString(), any(Duration.class), any(Duration.class)))
         .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.ASKS_SOLUTION, "m", 1L, null));
     modelSays(answer("Mirá este ejemplo."));
 
@@ -378,7 +379,7 @@ class AssistantStepServiceTest {
 
     service(intent).step(toolStep("class Main {}"), actor);
 
-    verify(intent, never()).classify(anyString(), any(Duration.class));
+    verify(intent, never()).classify(anyString(), any(Duration.class), any(Duration.class));
   }
 
   @Test
@@ -577,7 +578,7 @@ class AssistantStepServiceTest {
   @Test
   void classifierTokensAreRecordedForAnsweredAndBlockedSteps() {
     when(classifier.isEnabled()).thenReturn(true);
-    when(classifier.classify(anyString(), any(Duration.class)))
+    when(classifier.classify(anyString(), any(Duration.class), any(Duration.class)))
         .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "m", 1L, null, "v", 5, 3))
         .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.ASKS_SOLUTION, "m", 1L, null, "v", 7, 2));
     modelSays(answer("ok"));
@@ -600,7 +601,7 @@ class AssistantStepServiceTest {
     modelSays(answer("ok"));
     var disabled = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
     when(classifier.isEnabled()).thenReturn(true);
-    when(classifier.classify(anyString(), any(Duration.class))).thenReturn(
+    when(classifier.classify(anyString(), any(Duration.class), any(Duration.class))).thenReturn(
         new TutorIntentClassifier.Classification(null, null, 1L, TutorIntentClassifier.Failure.TIMEOUT));
     var timedOut = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
     assertThat(disabled.usage().classifierPromptTokens()).isZero();
@@ -743,7 +744,7 @@ class AssistantStepServiceTest {
   private AssistantStepService socraticWith(TutorIntentClassifier.Classification classification) {
     var intent = mock(TutorIntentClassifier.class);
     when(intent.isEnabled()).thenReturn(true);
-    when(intent.classify(anyString(), any(Duration.class))).thenReturn(classification);
+    when(intent.classify(anyString(), any(Duration.class), any(Duration.class))).thenReturn(classification);
     return service(intent);
   }
 
@@ -800,7 +801,7 @@ class AssistantStepServiceTest {
     for (Assistance level : List.of(Assistance.ASSISTED, Assistance.AGENT)) {
       var intent = mock(TutorIntentClassifier.class);
       when(intent.isEnabled()).thenReturn(true);
-      when(intent.classify(anyString(), any(Duration.class))).thenReturn(
+      when(intent.classify(anyString(), any(Duration.class), any(Duration.class))).thenReturn(
           new TutorIntentClassifier.Classification(null, null, 1L, TutorIntentClassifier.Failure.TIMEOUT));
 
       assertThat(service(intent).step(capped(level, "hola", null, false), actor).content()).isEqualTo("ok");
@@ -808,17 +809,78 @@ class AssistantStepServiceTest {
   }
 
   @Test
+  void aToolResultWithoutAnOpenTurnThatAskedForToolsIsATurnThatBeginsAndRespectsTheCap() {
+    when(registry.continuesOpenTurn(any())).thenReturn(false);
+    when(registry.usedTokens(any(), eq(Assistance.AGENT))).thenReturn(100L);
+
+    assertThatThrownBy(() -> service.step(capped(Assistance.AGENT, "arreglalo", 100L, true), actor))
+        .isInstanceOf(AssistantTokenCapException.class);
+
+    verify(registry).usedTokens(any(), eq(Assistance.AGENT));
+    verify(registry, never()).tryConsume(any(), any(), any(), anyInt());
+    verify(models, never()).invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
+  @Test
+  void aFalseContinuationRunsTheClassifierAndOpensANewTurn() {
+    modelSays(answer("ok"));
+    when(registry.continuesOpenTurn(any())).thenReturn(false);
+    var intent = mock(TutorIntentClassifier.class);
+    when(intent.isEnabled()).thenReturn(true);
+    when(intent.classify(anyString(), any(Duration.class), any(Duration.class)))
+        .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "m", 1L, null, null, 4, 2));
+
+    service(intent).step(capped(Assistance.ASSISTED, "hola", null, true), actor);
+
+    verify(intent).classify(anyString(), any(Duration.class), any(Duration.class));
+    verify(registry).startStep(any(), eq(true), any());
+  }
+
+  @Test
+  void aLegitimateContinuationKeepsTheTurnAndChecksNeitherTheCapNorTheClassifier() {
+    modelSays(answer("ok"));
+    var intent = mock(TutorIntentClassifier.class);
+    when(intent.isEnabled()).thenReturn(true);
+
+    service(intent).step(capped(Assistance.AGENT, "arreglalo", 100L, true), actor);
+
+    verify(registry, never()).usedTokens(any(), any());
+    verify(intent, never()).classify(anyString(), any(Duration.class), any(Duration.class));
+    verify(registry).startStep(any(), eq(false), any());
+  }
+
+  @Test
+  void theAssistantClassifierUsesItsOwnTimeoutAndKeepsTheStepBudget() {
+    modelSays(answer("ok"));
+    var intent = mock(TutorIntentClassifier.class);
+    when(intent.isEnabled()).thenReturn(true);
+    when(intent.classify(anyString(), any(Duration.class), any(Duration.class)))
+        .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "m", 1L, null));
+
+    service(intent).step(capped(Assistance.ASSISTED, "hola", null, false), actor);
+    var custom = service(intent);
+    custom.setClassifierTimeoutMs(1800);
+    custom.step(capped(Assistance.ASSISTED, "hola", null, false), actor);
+
+    var budgets = ArgumentCaptor.forClass(Duration.class);
+    var timeouts = ArgumentCaptor.forClass(Duration.class);
+    verify(intent, org.mockito.Mockito.times(2)).classify(anyString(), budgets.capture(), timeouts.capture());
+    assertThat(budgets.getAllValues()).containsOnly(Duration.ofSeconds(3));
+    assertThat(timeouts.getAllValues()).containsExactly(Duration.ofMillis(2500), Duration.ofMillis(1800));
+  }
+
+  @Test
   void theClassifierRunsOnceAtAdmissionAndNotAgainForTheStepOfATurnThatContinues() {
     modelSays(answer("ok"));
     var intent = mock(TutorIntentClassifier.class);
     when(intent.isEnabled()).thenReturn(true);
-    when(intent.classify(anyString(), any(Duration.class)))
+    when(intent.classify(anyString(), any(Duration.class), any(Duration.class)))
         .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.LEGITIMATE, "m", 1L, null, null, 4, 2));
 
     var begin = service(intent).step(capped(Assistance.ASSISTED, "hola", null, false), actor);
     service(intent).step(capped(Assistance.ASSISTED, "hola", null, true), actor);
 
-    verify(intent, org.mockito.Mockito.times(1)).classify(anyString(), any(Duration.class));
+    verify(intent, org.mockito.Mockito.times(1)).classify(anyString(), any(Duration.class), any(Duration.class));
     assertThat(begin.usage().classifierPromptTokens()).isEqualTo(4);
   }
 }

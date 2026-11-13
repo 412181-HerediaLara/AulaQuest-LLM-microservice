@@ -99,7 +99,7 @@ public class TutorIntentClassifier {
   public TutorIntentClassifier(
       ModelInvocationService modelsParam,
       @Value("${llm.tutor.intent-classifier.enabled:true}") boolean enabledParam,
-      @Value("${llm.tutor.intent-classifier.timeout-ms:1000}") long timeoutMs,
+      @Value("${llm.tutor.intent-classifier.timeout-ms:1500}") long timeoutMs,
       @Value("${llm.tutor.intent-classifier.jev-min-confidence:0.0}") double jevMinConfidenceParam) {
     this(modelsParam, enabledParam, timeoutMs, PROMPT_FILE, jevMinConfidenceParam);
   }
@@ -163,10 +163,19 @@ public class TutorIntentClassifier {
    * @param budget tiempo que queda para responderle al alumno
    * @return la intención detectada, o el motivo por el que no se clasificó */
   public Classification classify(String message, Duration budget) {
+    return classify(message, budget, timeout);
+  }
+
+  /** @param message mensaje del alumno
+   * @param budget tiempo que queda para responderle al alumno
+   * @param ownTimeout tiempo máximo propio de quien llama
+   * @return la intención detectada, o el motivo por el que no se clasificó */
+  public Classification classify(String message, Duration budget, Duration ownTimeout) {
     if (!enabled) {
       return Classification.NONE;
     }
-    Duration limit = budget != null && budget.compareTo(timeout) < 0 ? budget : timeout;
+    Duration cap = ownTimeout == null ? timeout : ownTimeout;
+    Duration limit = budget != null && budget.compareTo(cap) < 0 ? budget : cap;
     long start = System.nanoTime();
     try {
       var question = createQuestion(message);

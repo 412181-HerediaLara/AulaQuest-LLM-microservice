@@ -56,6 +56,7 @@ class AssistantStreamingTest {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     when(registry.tryConsume(any(), any(), any(), anyInt())).thenReturn(true);
     when(registry.turnFor(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(UUID.randomUUID());
+    when(registry.continuesOpenTurn(any())).thenReturn(true);
     when(organizations.organizationId()).thenReturn(Optional.of(UUID.randomUUID()));
     var settings = new AssistantSettings();
     settings.setStepTimeoutMs(30_000);
@@ -362,7 +363,7 @@ class AssistantStreamingTest {
     var started = new java.util.concurrent.atomic.AtomicReference<String>();
     var classifier = org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier.class);
     when(classifier.isEnabled()).thenReturn(true);
-    when(classifier.classify(anyString(), any())).thenReturn(
+    when(classifier.classify(anyString(), any(), any())).thenReturn(
         new ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier.Classification(null, null, 0L, null));
     var controls = new ArrayList<ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl>();
     when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {

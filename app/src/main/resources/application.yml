@@ -605,6 +605,10 @@ llm:
     max-request-chars: ${LLM_ASSISTANT_MAX_REQUEST_CHARS:200000}
     max-messages: ${LLM_ASSISTANT_MAX_MESSAGES:200}
     max-tool-calls: ${LLM_ASSISTANT_MAX_TOOL_CALLS:8}
+    # Tiempo propio del clasificador del asistente (tope de 3 s del paso); el del tutor de curso
+    # es llm.tutor.intent-classifier.timeout-ms.
+    intent-classifier:
+      timeout-ms: ${LLM_ASSISTANT_INTENT_CLASSIFIER_TIMEOUT_MS:2500}
     # Topes propios de ASSISTED y AGENT. Sin la variable del nivel vale la compartida de arriba
     # (LLM_ASSISTANT_MAX_OUTPUT_TOKENS, ...) y, sin esa, el valor por defecto del nivel. El nivel
     # socrático del asistente sigue usando los topes compartidos.
@@ -734,7 +738,8 @@ llm:
     # El tiempo que usa se descuenta de invocation-timeout-ms.
     intent-classifier:
       enabled: ${LLM_TUTOR_INTENT_CLASSIFIER_ENABLED:true}
-      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:2500}
+      # Solo el tutor de curso; el asistente tiene el suyo en llm.assistant.intent-classifier.
+      timeout-ms: ${LLM_TUTOR_INTENT_CLASSIFIER_TIMEOUT_MS:1500}
   courses:
     base-url: ${LLM_COURSES_BASE_URL}
     # Cursos no avisa cuando cambia ai_enabled: el nuevo modo se ve al vencer esta

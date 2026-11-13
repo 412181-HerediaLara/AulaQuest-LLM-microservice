@@ -64,15 +64,26 @@ final class AssistantStepLedger {
     registry.release(command.context().studentId(), command.assistance(), day);
   }
 
+  /** A request continues a turn only when it carries a tool result and the
+   * latest turn really ended asking for tool calls; anything else opens a turn.
+   * @param command request
+   * @return whether the request opens a turn */
+  boolean startsNewTurn(AssistantStepService.Command command) {
+    return AssistantRequests.startsNewTurn(command.messages()) || !registry.continuesOpenTurn(owner(command));
+  }
+
+  private static AssistantRegistryPort.TurnOwner owner(AssistantStepService.Command command) {
+    var context = command.context();
+    return new AssistantRegistryPort.TurnOwner(context.attemptId(), context.studentId(), context.courseId(),
+        command.assistance());
+  }
+
   /** Records the start of the step in its turn, in one transaction.
    * @param command request
    * @param stepId step
    * @param fingerprint hash of the request */
   void start(AssistantStepService.Command command, UUID stepId, String fingerprint) {
-    var context = command.context();
-    registry.startStep(new AssistantRegistryPort.TurnOwner(context.attemptId(), context.studentId(),
-            context.courseId(), command.assistance()),
-        AssistantRequests.startsNewTurn(command.messages()),
+    registry.startStep(owner(command), startsNewTurn(command),
         new AssistantRegistryPort.StepStart(stepId, command.idempotencyKey(), fingerprint,
             AssistantRequests.bytes(command)));
   }
