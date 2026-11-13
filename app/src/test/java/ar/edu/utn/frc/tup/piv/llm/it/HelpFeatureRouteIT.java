@@ -156,10 +156,11 @@ class HelpFeatureRouteIT extends AbstractIntegrationIT {
 
     mvc.perform(GatewayHeaders.humanAs(student, "STUDENT").apply(get(ROUTES)).param("audience", "STUDENT"))
         .andExpect(status().isForbidden());
-    mvc.perform(GatewayHeaders.humanAs(student, "STUDENT").apply(put(ROUTES + "/STUDENT"))
+    mvc.perform(GatewayHeaders.humanAs(student, "STUDENT").apply(put(ROUTES + "/STUDENT")).param("manual_version", "1")
             .contentType(MediaType.APPLICATION_JSON).content(ALERTS))
         .andExpect(status().isForbidden());
-    mvc.perform(GatewayHeaders.humanAs(student, "STUDENT").apply(delete(ROUTES + "/STUDENT/12.1")))
+    mvc.perform(GatewayHeaders.humanAs(student, "STUDENT").apply(delete(ROUTES + "/STUDENT/12.1"))
+            .param("manual_version", "1"))
         .andExpect(status().isForbidden());
     assertThat(jdbc.queryForObject("select count(*) from llm.help_feature_routes", Integer.class)).isZero();
   }
