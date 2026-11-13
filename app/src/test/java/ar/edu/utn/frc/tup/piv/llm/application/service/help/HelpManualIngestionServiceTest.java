@@ -487,6 +487,20 @@ class HelpManualIngestionServiceTest {
   }
 
   @Test
+  void unManualDeOrganizacionNoEscribeEnLaTablaDeRutasDePlataforma() {
+    when(manualParser.parse(pages)).thenReturn(List.of(
+        new HelpParsedFeature(12, "Monitoreo", "12.1", "Consultar el resumen", 1,
+            Map.of(HelpBlockType.PROCEDIMIENTO, "1. Hacé clic."), "/admin/resumen")));
+    HelpManualTarget organization = new HelpManualTarget(
+        HelpAudience.STUDENT, HelpScope.ORGANIZATION, java.util.UUID.randomUUID());
+
+    ingestionService.submit(PDF, "manual.pdf", organization, userId);
+
+    verify(featureRoutePort, never()).upsertAll(any(), anyList(), any());
+    verify(featureRoutePort, never()).findByTitleKey(any(), any());
+  }
+
+  @Test
   void unaRutaYaGuardadaNoSePisaConLaDelPDF() {
     when(featureRoutePort.findByTitleKey(HelpAudience.STUDENT, "consultar el resumen"))
         .thenReturn(java.util.Optional.of("/admin/otra"));

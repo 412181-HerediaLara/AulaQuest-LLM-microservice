@@ -2721,8 +2721,9 @@ paths:
         Tamaño máximo 25 MB (`413` si lo supera). La falta de estructura o una funcionalidad repetida no responden `422`: la ingesta es asíncrona y el manual queda en `FAILED`. `409` si ese rol ya tiene una indexación en curso.
         Requiere el permiso platform `llm.help-manual.write` (PLATFORM_SUPER_ADMIN).
         La primera página debe declarar MANUAL DE AYUDA PARA ESTUDIANTES, DOCENTES, GESTORES o
-        ADMINISTRADORES, de acuerdo con audience. Sin título reconocible o con audiencia distinta,
-        responde 400 antes de registrar el manual. Esta precondición requiere adaptar los PDFs anteriores.
+        ADMINISTRADORES, de acuerdo con audience. Sin título reconocible, con dos audiencias distintas,
+        con audiencia distinta de la elegida o con un PDF ilegible, responde 400 antes de registrar el manual.
+        Esta precondición requiere adaptar los PDFs anteriores.
       operationId: uploadHelpManual
       security: [{gatewayUser: []}]
       requestBody:
@@ -2959,6 +2960,7 @@ paths:
     delete:
       tags: [Help]
       summary: Borra una ruta por título, incluida una huérfana
+      description: Sin ninguna ruta guardada con ese título responde `404`.
       operationId: deleteHelpRouteByTitle
       security: [{gatewayUser: []}]
       parameters:
@@ -2969,6 +2971,7 @@ paths:
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
     put:
       tags: [Help]
       summary: Guarda un lote de rutas de pantalla

@@ -51,7 +51,8 @@ public class HelpPdfExtractor {
 
   /** Texto de la primera página (la portada), para validar el título.
    * @param pdfBytes bytes
-   * @return texto de la portada; vacío si no se puede leer
+   * @return texto de la portada; vacío si el PDF no tiene páginas
+   * @throws HelpPdfValidationException si el PDF no se puede leer
    */
   public String coverText(byte[] pdfBytes) {
     try (PDDocument document = Loader.loadPDF(
@@ -64,7 +65,10 @@ public class HelpPdfExtractor {
       stripper.setEndPage(1);
       return stripper.getText(document);
     } catch (IOException e) {
-      return "";
+      HelpPdfValidationException unreadable =
+          new HelpPdfValidationException("No se pudo leer el PDF para validar la portada");
+      unreadable.initCause(e);
+      throw unreadable;
     }
   }
 

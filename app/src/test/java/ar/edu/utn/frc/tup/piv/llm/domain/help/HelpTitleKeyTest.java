@@ -17,6 +17,12 @@ class HelpTitleKeyTest {
   }
 
   @Test
+  void plusAndHashKeepGuidesWithSimilarNamesApart() {
+    assertThat(HelpTitleKey.of("Escribir en C++")).isNotEqualTo(HelpTitleKey.of("Escribir en C#"));
+    assertThat(HelpTitleKey.of("Escribir en C++")).isNotEqualTo(HelpTitleKey.of("Escribir en C"));
+  }
+
+  @Test
   void emptyOrNullHasNoKey() {
     assertThat(HelpTitleKey.of(null)).isEmpty();
     assertThat(HelpTitleKey.of(" ... ")).isEmpty();

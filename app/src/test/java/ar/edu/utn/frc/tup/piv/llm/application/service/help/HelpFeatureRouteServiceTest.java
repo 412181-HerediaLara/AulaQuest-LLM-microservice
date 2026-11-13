@@ -62,8 +62,17 @@ class HelpFeatureRouteServiceTest {
   @Test
   void orphanCanBeDeletedWithoutAnActiveManual() {
     when(manuals.findActiveSummary(AUD, null)).thenReturn(Optional.empty());
+    when(routes.delete(AUD, "guia vieja")).thenReturn(1);
     service.deleteByTitle(AUD, "Guía vieja");
     verify(routes).delete(AUD, "guia vieja");
+  }
+
+  @Test
+  void deletingATitleWithoutAStoredRouteIsNotFound() {
+    when(routes.delete(AUD, "no existe")).thenReturn(0);
+
+    assertThatThrownBy(() -> service.deleteByTitle(AUD, "No existe"))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException.class);
   }
 
   @Test

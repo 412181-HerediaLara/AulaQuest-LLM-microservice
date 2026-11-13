@@ -23,6 +23,20 @@ class HelpAudienceTitleTest {
   }
 
   @Test
+  void aCoverNamingTwoDifferentAudiencesDeclaresNone() {
+    String cover = "MANUAL DE AYUDA PARA DOCENTES\nComplementa el manual de ayuda para estudiantes";
+
+    assertThat(HelpAudienceTitle.declaredIn(cover)).isEmpty();
+  }
+
+  @Test
+  void theSameAudienceRepeatedStillCounts() {
+    String cover = "MANUAL DE AYUDA PARA GESTORES\nManual de ayuda para los gestores";
+
+    assertThat(HelpAudienceTitle.declaredIn(cover)).contains(HelpAudience.GESTOR);
+  }
+
+  @Test
   void withoutATitleThereIsNoDeclaredAudience() {
     assertThat(HelpAudienceTitle.declaredIn("Guía rápida de la plataforma")).isEqualTo(Optional.empty());
     assertThat(HelpAudienceTitle.declaredIn(null)).isEmpty();

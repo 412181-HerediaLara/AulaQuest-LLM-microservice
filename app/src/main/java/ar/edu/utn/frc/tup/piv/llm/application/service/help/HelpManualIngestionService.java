@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -196,7 +197,7 @@ public class HelpManualIngestionService {
   }
 
   // El título de portada no puede contradecir la audiencia elegida.
-  // Sin título reconocible también se rechaza.
+  // Sin título reconocible, o con títulos de dos audiencias, también se rechaza.
   private void requireMatchingAudience(byte[] pdfBytes, HelpAudience chosen) {
     HelpAudience declared = HelpAudienceTitle.declaredIn(reader.coverText(pdfBytes)).orElseThrow(
         () -> new HelpPdfValidationException(
@@ -258,7 +259,10 @@ public class HelpManualIngestionService {
         }
         contentStore.saveChunks(chunks);
         manualRepository.updateCounts(manual.id(), pageCount, chunks.size());
-        contentStore.upsertRoutes(manual.audience(), parsedFeatures, uploadedBy);
+        // Las rutas son de plataforma: un manual de organización no las escribe.
+        if (manual.scope() == HelpScope.PLATFORM) {
+          contentStore.upsertRoutes(manual.audience(), parsedFeatures, uploadedBy);
+        }
       });
     } catch (DuplicateKeyException e) {
       throw new HelpManualConflictException(CONFLICT_MESSAGE, e);

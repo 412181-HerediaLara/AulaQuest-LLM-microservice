@@ -156,6 +156,17 @@ class HelpFeatureRouteIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void deletingAnOrphanByTitleWorksOnceAndTheSecondTimeIsNotFound() throws Exception {
+    manual(1, "Revisar las alertas");
+    jdbc.update("insert into llm.help_feature_routes (audience, title_key, feature_title, feature_number, route,"
+        + " updated_by) values ('STUDENT', 'vieja', 'Vieja', '9.9', '/vieja', ?)", TEACHER);
+
+    mvc.perform(platform(delete(ROUTES + "/STUDENT")).param("title", "Vieja")).andExpect(status().isNoContent());
+    mvc.perform(platform(delete(ROUTES + "/STUDENT")).param("title", "Vieja")).andExpect(status().isNotFound());
+    assertThat(jdbc.queryForObject("select count(*) from llm.help_feature_routes", Integer.class)).isZero();
+  }
+
+  @Test
   void anEmptyRouteAndDeleteRemoveIt() throws Exception {
     manual(1, "Revisar las alertas");
     mvc.perform(putRoutes("STUDENT", ALERTS)).andExpect(status().isOk());

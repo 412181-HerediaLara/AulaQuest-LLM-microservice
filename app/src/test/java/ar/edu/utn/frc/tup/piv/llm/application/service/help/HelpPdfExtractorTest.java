@@ -46,8 +46,12 @@ class HelpPdfExtractorTest {
   }
 
   @Test
-  void coverTextIsEmptyWhenThePdfCannotBeRead() {
-    assertThat(extractor.coverText("%PDF-1.4 roto".getBytes())).isEmpty();
+  void coverTextRejectsAPdfThatCannotBeRead() {
+    byte[] broken = "%PDF-1.4 roto".getBytes();
+
+    assertThatThrownBy(() -> extractor.coverText(broken))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("No se pudo leer");
   }
 
   @Test

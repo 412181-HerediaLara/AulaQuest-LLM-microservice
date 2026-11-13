@@ -3,7 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.domain.help;
 import java.text.Normalizer;
 import java.util.Locale;
 
-/** Clave estable de una guía: su título sin tildes, en minúsculas y sin puntuación. */
+/** Clave estable de una guía: título sin tildes ni puntuación, salvo + y #. */
 public final class HelpTitleKey {
 
   private HelpTitleKey() {
@@ -20,7 +20,7 @@ public final class HelpTitleKey {
     return Normalizer.normalize(title, Normalizer.Form.NFD)
         .replaceAll("\\p{M}", "")
         .toLowerCase(Locale.ROOT)
-        .replaceAll("[^\\p{L}\\p{N}\\s]", " ")
+        .replaceAll("[^\\p{L}\\p{N}\\s+#]", " ")
         .replaceAll("\\s+", " ")
         .trim();
   }

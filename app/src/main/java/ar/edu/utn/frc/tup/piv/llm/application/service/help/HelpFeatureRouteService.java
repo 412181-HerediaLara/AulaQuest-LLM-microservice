@@ -239,11 +239,13 @@ public class HelpFeatureRouteService {
 
   /** Borra una ruta guardada por su título, incluso si la guía ya no existe.
    * @param audience audiencia de la guía
-   * @param title título de la guía
+   * @param title título de la guía; sin ruta guardada falla con 404
    */
   @Transactional
   public void deleteByTitle(HelpAudience audience, String title) {
-    routes.delete(audience, HelpTitleKey.of(title));
+    if (routes.delete(audience, HelpTitleKey.of(title)) == 0) {
+      throw new HelpFeatureNotFoundException(title);
+    }
   }
 
   private void requireVersion(HelpAudience audience, int version) {
