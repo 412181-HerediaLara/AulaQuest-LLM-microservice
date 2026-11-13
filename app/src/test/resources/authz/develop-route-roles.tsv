@@ -187,8 +187,14 @@ EvaluatorSkillsController.listFavorites	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROF
 EvaluatorSkillsController.listTags	llm.skill.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.removeFavorite	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 EvaluatorSkillsController.updateCourseSkills	llm.skill.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+FunctionPolicyController.coursePolicies	llm.catalog.read	ADMIN
+FunctionPolicyController.coursePolicy	llm.catalog.read	ADMIN
+FunctionPolicyController.courseImpact	llm.catalog.read	ADMIN
+FunctionPolicyController.removeCourse	llm.catalog.write	ADMIN
+FunctionPolicyController.courseHistory	llm.catalog.read	ADMIN
 FunctionPolicyController.cancelPending	llm.catalog.write	ADMIN
 FunctionPolicyController.change	llm.catalog.write	ADMIN
+FunctionPolicyController.changeCourse	llm.catalog.write	ADMIN
 FunctionPolicyController.history	llm.catalog.read	ADMIN
 FunctionPolicyController.impact	llm.catalog.read	ADMIN
 FunctionPolicyController.list	llm.catalog.read	ADMIN
