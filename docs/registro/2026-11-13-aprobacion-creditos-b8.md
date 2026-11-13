@@ -8,4 +8,3 @@ El 12 de noviembre de 2026, `412785-Tejerina-Ridder` (G03) pidió implementar MA
 - **Orden Flyway.** Modos por Función reserva versiones hasta V243. Si se conserva esa numeración, su serie debe entrar antes que V244. Confirmar el orden con el equipo antes del primer despliegue. Si Créditos debe salir primero, volver a asignar la próxima versión libre de `develop` antes de integrar y coordinar la serie de Modos por Función.
 
 La autorización cubre implementación local. El despliegue y la habilitación del piloto requieren la coordinación descrita en el [runbook](../06-operacion-calidad-y-pruebas/piloto-b8-finalidad.md).
-
