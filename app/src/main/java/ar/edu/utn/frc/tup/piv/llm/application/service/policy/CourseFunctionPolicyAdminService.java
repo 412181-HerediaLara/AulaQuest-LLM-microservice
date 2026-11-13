@@ -62,6 +62,21 @@ public class CourseFunctionPolicyAdminService {
   public record CourseChange(UUID organizationId, UUID courseId, ModelFunction function,
       FunctionPolicyAdminService.Change change, UUID actor, Integer ifMatch) { }
 
+  /* Immutable bulk upsert command. */
+  public record BulkChange(UUID organizationId, List<UUID> courseIds, ModelFunction function,
+      FunctionPolicyAdminService.Change change, Map<UUID, Integer> versions, UUID actor) { }
+
+  /* Immutable bulk removal command. */
+  public record BulkRemoval(UUID organizationId, List<UUID> courseIds, ModelFunction function, String reason,
+      Instant effectiveAt, Map<UUID, Integer> versions, boolean acknowledgeDependents, UUID actor) { }
+
+  /* Aggregate impact result. */
+  public record BulkImpact(FunctionPolicyAdminService.Impact total,
+      List<CourseImpact> perCourse) { }
+
+  /* One course's impact. */
+  public record CourseImpact(UUID courseId, FunctionPolicyAdminService.Impact impact) { }
+
   // History data: policy, modes, action, effective date, actor, reason and course.
   private record HistoryChange(FunctionAvailabilityPolicy policy, FunctionMode previous, FunctionMode next,
       PolicyHistoryAction action, Instant effectiveAt, UUID actor, String reason, UUID courseId) { }
@@ -251,8 +266,10 @@ public class CourseFunctionPolicyAdminService {
     }
     int keys = impacts.activeKeys(organizationId, function, courseId);
     int affected = mode == FunctionMode.OFF ? 1 : keys > 0 ? 0 : 1;
-    Integer withoutTutor = function == ModelFunction.MODERATOR && mode != FunctionMode.ORGANIZATION ? affected
-        : function == ModelFunction.MODERATOR ? 0 : null;
+    Integer withoutTutor = null;
+    if (function == ModelFunction.MODERATOR) {
+      withoutTutor = mode == FunctionMode.ORGANIZATION ? Integer.valueOf(0) : affected;
+    }
     List<FunctionPolicyAdminService.Dependent> dependents = function == ModelFunction.MODERATOR
         ? List.of(new FunctionPolicyAdminService.Dependent(ModelFunction.TUTOR, withoutTutor),
             new FunctionPolicyAdminService.Dependent(ModelFunction.AGENT, withoutTutor)) : List.of();
@@ -260,12 +277,13 @@ public class CourseFunctionPolicyAdminService {
         mode == FunctionMode.OFF ? keys : 0);
   }
 
+  private boolean belongsToOrganization(UUID organizationId, UUID courseId) {
+    return courseOrganizations.organizationOfCourse(courseId).filter(organizationId::equals).isPresent()
+        && organizationScope.organizationFilter().equals(organizationId);
+  }
+
   private void requireCourseOrganization(UUID organizationId, UUID courseId) {
-    if (!courseOrganizations.organizationOfCourse(courseId).filter(organizationId::equals).isPresent()) {
-      throw courseNotFound();
-    }
-    UUID scoped = organizationScope.organizationFilter();
-    if (!scoped.equals(organizationId)) {
+    if (!belongsToOrganization(organizationId, courseId)) {
       throw courseNotFound();
     }
   }
