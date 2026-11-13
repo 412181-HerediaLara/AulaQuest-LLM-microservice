@@ -29,7 +29,7 @@ class EvaluatorConsumptionAttributionIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void cleanState() {
-    jdbc.update("DELETE FROM llm.ai_call_log");
+    purgeCallLog(null);
     jdbc.update("DELETE FROM llm.event_outbox");
     jdbc.update("DELETE FROM llm.deferred_evaluation_resumptions");
     jdbc.update("DELETE FROM llm.deferred_evaluation_failures");

@@ -20,6 +20,40 @@ public final class AiCallScope {
   private static final ThreadLocal<Boolean> CALIBRATION_AUTHORING =
       new ThreadLocal<>();
 
+  /** Credential scope selected for the current invocation. */
+  private static final ThreadLocal<String> CREDENTIAL_SCOPE = new ThreadLocal<>();
+
+  /**
+   * Captures the selected credential scope for the duration of an invocation.
+   *
+   * @param <T> type returned by the body
+   * @param scope credential scope to expose, or {@code null} to clear it
+   * @param body work to run while the scope is bound
+   * @return the value returned by the body
+   */
+  public static <T> T withCredentialScope(String scope, Supplier<T> body) {
+    String previous = CREDENTIAL_SCOPE.get();
+    if (scope == null) {
+      CREDENTIAL_SCOPE.remove();
+    } else {
+      CREDENTIAL_SCOPE.set(scope);
+    }
+    try {
+      return body.get();
+    } finally {
+      if (previous == null) {
+        CREDENTIAL_SCOPE.remove();
+      } else {
+        CREDENTIAL_SCOPE.set(previous);
+      }
+    }
+  }
+
+  /** @return credential scope captured before dispatch, if known */
+  public static String credentialScope() {
+    return CREDENTIAL_SCOPE.get();
+  }
+
   private AiCallScope() {
     // Clase utilitaria.
   }

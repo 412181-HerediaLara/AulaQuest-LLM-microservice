@@ -127,12 +127,13 @@ public interface EconomicLedgerPort {
 
   /** Destino comercial comprobado, independiente de la cuenta lógica.
    * @param id identidad pública de la credencial
-   * @param scope GLOBAL, COURSE o USER, según su propietario */
+   * @param scope GLOBAL, COURSE, USER o STUDENT, según su propietario */
   record CredentialAttribution(UUID id, String scope) {
     /** Solo admite alcances del enum provider_credential_scope (#182 y "Mis keys"). */
     public CredentialAttribution {
       Objects.requireNonNull(id, "id");
-      if (!"GLOBAL".equals(scope) && !"COURSE".equals(scope) && !"USER".equals(scope)) {
+      if (!"GLOBAL".equals(scope) && !"COURSE".equals(scope) && !"USER".equals(scope)
+          && !"STUDENT".equals(scope)) {
         throw new IllegalArgumentException("Alcance de credencial inválido");
       }
     }

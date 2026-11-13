@@ -39,7 +39,7 @@ class AiConsumptionErrorsIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     jdbc.update("delete from llm.ai_provider_funds");
     usage("acme", TestOrganization.ID);
   }

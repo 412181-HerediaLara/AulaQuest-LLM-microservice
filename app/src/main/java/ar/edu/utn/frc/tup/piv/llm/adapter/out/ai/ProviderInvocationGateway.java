@@ -53,6 +53,8 @@ public class ProviderInvocationGateway {
   private static final String UNSUPPORTED_OPERATION = "UNSUPPORTED_OPERATION";
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
+  /** Destinos permitidos para la key de un alumno. */
+  private final StudentEndpointPolicy studentEndpoints;
 
   /** Único camino para leer en claro los secretos de una credencial. */
   private final ProviderSecretStorePort secretStore;
@@ -97,16 +99,33 @@ public class ProviderInvocationGateway {
    * @param availabilityParam disponibilidad
    * @param metersParam métricas
    * @param organizationsParam organización de la llamada */
-  @Autowired
   public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
-      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam, MeterRegistry metersParam,
-      OrganizationScopeContext organizationsParam) {
+      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam,
+      MeterRegistry metersParam, OrganizationScopeContext organizationsParam) {
+    this(registryParam, secretStoreParam, observationsParam, availabilityParam, metersParam, organizationsParam,
+        new StudentEndpointPolicy(StudentEndpointPolicy.DEFAULT_HOSTS));
+  }
+
+  // Constructor de Spring; package-private porque solo lo usan el contenedor
+  // y las pruebas de este paquete.
+  @Autowired
+  ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
+      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam,
+      MeterRegistry metersParam, OrganizationScopeContext organizationsParam,
+      StudentEndpointPolicy endpointsParam) {
     this.registry = registryParam;
     this.secretStore = secretStoreParam;
     this.deploymentObservations = observationsParam;
     this.availability = availabilityParam;
     this.meters = metersParam;
     this.organizations = organizationsParam;
+    this.studentEndpoints = endpointsParam;
+  }
+
+  /** @param hostsParam hosts de salida de la key del alumno, separados por
+   *     coma; vacío no admite ninguno */
+  void setStudentHosts(String hostsParam) {
+    studentEndpoints.restrictTo(hostsParam);
   }
 
   /** Atajo con el almacén local (secretos cifrados con la clave maestra).
@@ -180,8 +199,10 @@ public class ProviderInvocationGateway {
   private ProviderReply invokeResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
       ProviderInvocation invocation, ResponseFormat format) {
     preparing();
+    studentEndpoints.require(credential);
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
+    var sent = storageRule(credential, invocation);
     try {
       measured(PREPARATION, credential, () -> {
         adapter.validate(material);
@@ -190,7 +211,7 @@ public class ProviderInvocationGateway {
       return available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential, invocation.modelId(), invocation.prompt(),
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
           () -> measured(PROVIDER_STAGE, credential, () -> format == null
-              ? adapter.invoke(material, invocation) : adapter.invoke(material, invocation, format))));
+              ? adapter.invoke(material, sent) : adapter.invoke(material, sent, format))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
     }
@@ -210,6 +231,7 @@ public class ProviderInvocationGateway {
   private ProviderReply streamResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
       StreamInvocation invocation, Consumer<String> onDelta) {
     preparing();
+    studentEndpoints.require(credential);
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -221,8 +243,8 @@ public class ProviderInvocationGateway {
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
           () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(
           material,
-          new ProviderInvocation(
-              invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout()),
+          storageRule(credential, new ProviderInvocation(
+              invocation.modelId(), invocation.prompt(), invocation.settings(), invocation.timeout())),
           onDelta))));
     } catch (RuntimeException failure) {
       throw safeFailure(failure, material);
@@ -239,8 +261,10 @@ public class ProviderInvocationGateway {
       ProviderInvocation invocation, ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener listener,
       ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl control) {
     preparing();
+    studentEndpoints.require(credential);
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
+    var sent = storageRule(credential, invocation);
     try {
       measured(PREPARATION, credential, () -> {
         adapter.validate(material);
@@ -249,7 +273,7 @@ public class ProviderInvocationGateway {
       ProviderReply reply = available(credential, () -> PhysicalProviderCall.chat(deploymentId, credential,
           invocation.modelId(), invocation.prompt(),
           invocation.settings() == null ? null : invocation.settings().maxOutputTokens(),
-          () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(material, invocation, listener, control))));
+          () -> measured(PROVIDER_STAGE, credential, () -> adapter.stream(material, sent, listener, control))));
       if (deploymentObservations != null && deploymentId != null) {
         deploymentObservations.recordObservation(deploymentId, reply.providerFingerprint());
       }
@@ -291,6 +315,7 @@ public class ProviderInvocationGateway {
   public ProviderEmbeddings embed(UUID deploymentId,
       ProviderCredentialPort.Credential credential, ProviderEmbeddingRequest request) {
     preparing();
+    studentEndpoints.require(credential);
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -354,6 +379,12 @@ public class ProviderInvocationGateway {
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {
     return failure instanceof EconomicFailure
         ? failure : redacted(failure, material);
+  }
+
+  // La key de un alumno pide siempre que el proveedor no guarde el intercambio.
+  private static ProviderInvocation storageRule(ProviderCredentialPort.Credential credential,
+      ProviderInvocation invocation) {
+    return "STUDENT".equals(credential.scopeName()) ? invocation.withoutProviderStorage() : invocation;
   }
 
   private static void preparing() {

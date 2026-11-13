@@ -64,7 +64,7 @@ class UserConsumptionControllerIT extends AbstractIntegrationIT {
   @BeforeEach
   void seed() {
     when(roster.rolesOf(any(), any())).thenReturn(rosterOfEveryCohort());
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     // Las cohortes pertenecen a la organización de test antes de los inserts de consumo.
     ownCourse(C1);
     ownCourse(C2);

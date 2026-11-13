@@ -110,16 +110,24 @@ final class OpenAiCompatibleRequestFactory {
       jsonSchema.set("schema", json.readTree(format.jsonSchema()));
       jsonSchema.put("strict", false);
     }
-    if (stream) {
-      payload.put("stream", true);
-      payload.putObject("stream_options").put("include_usage", true);
-    }
+    addDelivery(payload, invocation, stream);
     return HttpRequest.newBuilder(URI.create(baseUrl + "/chat/completions"))
         .timeout(invocation.effectiveTimeout())
         .header("Authorization", "Bearer " + apiKey)
         .header("Content-Type", "application/json")
         .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload)))
         .build();
+  }
+
+  // Key de alumno: sin guardar. Stream: pide el uso.
+  private static void addDelivery(ObjectNode payload, ProviderInvocation invocation, boolean stream) {
+    if (invocation.forbidProviderStorage()) {
+      payload.put("store", false);
+    }
+    if (stream) {
+      payload.put("stream", true);
+      payload.putObject("stream_options").put("include_usage", true);
+    }
   }
 
   private static void addMessages(ObjectNode payload, ProviderInvocation invocation) {

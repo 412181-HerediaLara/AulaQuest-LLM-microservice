@@ -1,0 +1,56 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey;
+
+import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
+
+import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ByokMarkRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ByokModelsRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ByokModelsResponse;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Mark;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokModelService;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** El ADMIN marca los modelos del sistema que los cursos pueden fijar para la
+ * key del alumno. */
+@RestController
+@RequestMapping("${app.api.private-path}/admin/byok-models")
+public class ByokModelAdminController {
+  /** Casos de uso de las marcas. */
+  private final ByokModelService service;
+
+  /** @param serviceParam casos de uso de las marcas */
+  public ByokModelAdminController(ByokModelService serviceParam) {
+    this.service = serviceParam;
+  }
+
+  /** @return los modelos del sistema de los proveedores del catálogo y sus dos marcas */
+  @RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
+  @GetMapping
+  public ByokModelsResponse list() {
+    HumanPrincipalSupport.requireUser();
+    return ByokModelsResponse.from(service.list());
+  }
+
+  /** @param request marcas a dejar; los modelos que no vienen quedan sin marca
+   * @return la lista completa, como el GET */
+  @RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
+  @PutMapping
+  public ByokModelsResponse replace(@RequestBody ByokModelsRequest request) {
+    if (request == null || request.models() == null) {
+      throw CatalogCodes.unprocessable("models es obligatorio.", "models", CatalogCodes.VALIDATION_REQUIRED,
+          Map.of());
+    }
+    UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
+    List<Mark> marks = request.models().stream().map(ByokMarkRequest::toMark).toList();
+    return ByokModelsResponse.from(service.replace(marks, actor));
+  }
+}

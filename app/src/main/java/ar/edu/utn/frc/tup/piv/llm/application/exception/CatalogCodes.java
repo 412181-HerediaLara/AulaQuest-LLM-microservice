@@ -45,6 +45,21 @@ public final class CatalogCodes {
 
   /** Destinatario que no es alumno activo del curso. */
   public static final String LLM_STUDENT_NOT_ACTIVE = "LLM_STUDENT_NOT_ACTIVE";
+  /** La key propia del alumno para el asistente no sirve. */
+  public static final String LLM_STUDENT_KEY = "LLM_STUDENT_KEY";
+  /** BYOK policy or limit. */
+  public static final String LLM_ASSISTANT_TOKEN_CAP_REACHED = "LLM_ASSISTANT_TOKEN_CAP_REACHED";
+  /** Classifier unavailable for the Socratic assistant. */
+  public static final String LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE = "LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE";
+  /** BYOK policy or limit. */
+  public static final String LLM_FUNCTION_DISABLED = "LLM_FUNCTION_DISABLED";
+  /** BYOK policy or limit. */
+  public static final String LLM_FUNCTION_TEACHER_KEY_ONLY = "LLM_FUNCTION_TEACHER_KEY_ONLY";
+  /** BYOK policy or limit. */
+  public static final String LLM_FUNCTION_MODERATOR_UNAVAILABLE = "LLM_FUNCTION_MODERATOR_UNAVAILABLE";
+  /** BYOK policy or limit. */
+  public static final String LLM_STUDENT_KEY_RATE_LIMITED = "LLM_STUDENT_KEY_RATE_LIMITED";
+
   /** El actor no es docente ni administra el curso. */
   public static final String LLM_COURSE_NOT_TEACHER = "LLM_COURSE_NOT_TEACHER";
   /** Identidad delegada ausente o inconsistente. */
