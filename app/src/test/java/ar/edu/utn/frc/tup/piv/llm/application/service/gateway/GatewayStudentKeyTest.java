@@ -56,7 +56,7 @@ class GatewayStudentKeyTest {
   void theOwnerCallsFromTheAssistantAsAPersonalCallWithoutThePersonalKeyActivation() {
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, ANA);
 
-    String active = revisions.dispatch(spec(attribution, ModelFunction.CODE_AGENT),
+    String active = dispatch(revisions, spec(attribution, ModelFunction.CODE_AGENT),
         resolved -> String.valueOf(PersonalKeyCall.active()));
 
     assertThat(active).isEqualTo("true");
@@ -67,17 +67,17 @@ class GatewayStudentKeyTest {
   void bothFunctionsOfTheAssistantAreAdmitted() {
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, ANA);
 
-    assertThat(revisions.resolve(spec(attribution, ModelFunction.TUTOR))).isNotNull();
-    assertThat(revisions.resolve(spec(attribution, ModelFunction.CODE_AGENT))).isNotNull();
+    assertThat(resolve(revisions, spec(attribution, ModelFunction.TUTOR))).isNotNull();
+    assertThat(resolve(revisions, spec(attribution, ModelFunction.CODE_AGENT))).isNotNull();
   }
 
   @Test
   void theKeyOfAnotherStudentIsRejected() {
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, BETO);
 
-    assertThatThrownBy(() -> revisions.resolve(spec(attribution, ModelFunction.CODE_AGENT)))
+    assertThatThrownBy(() -> resolve(revisions, spec(attribution, ModelFunction.CODE_AGENT)))
         .isInstanceOf(PersonalKeyNotAllowedException.class);
-    assertThatThrownBy(() -> revisions.dispatch(spec(attribution, ModelFunction.CODE_AGENT), resolved -> "never"))
+    assertThatThrownBy(() -> dispatch(revisions, spec(attribution, ModelFunction.CODE_AGENT), resolved -> "never"))
         .isInstanceOf(PersonalKeyNotAllowedException.class);
   }
 
@@ -85,7 +85,7 @@ class GatewayStudentKeyTest {
   void aCallWithoutAUserIsRejected() {
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, null);
 
-    assertThatThrownBy(() -> revisions.resolve(spec(attribution, ModelFunction.CODE_AGENT)))
+    assertThatThrownBy(() -> resolve(revisions, spec(attribution, ModelFunction.CODE_AGENT)))
         .isInstanceOf(PersonalKeyNotAllowedException.class);
   }
 
@@ -96,7 +96,7 @@ class GatewayStudentKeyTest {
         continue;
       }
       var attribution = new AiCallAttribution(domain, COURSE, ANA);
-      assertThatThrownBy(() -> revisions.resolve(spec(attribution, ModelFunction.TUTOR)))
+      assertThatThrownBy(() -> resolve(revisions, spec(attribution, ModelFunction.TUTOR)))
           .as(domain.name()).isInstanceOf(PersonalKeyNotAllowedException.class);
     }
   }
@@ -109,7 +109,7 @@ class GatewayStudentKeyTest {
       if (function == ModelFunction.TUTOR || function == ModelFunction.CODE_AGENT) {
         continue;
       }
-      assertThatThrownBy(() -> revisions.resolve(spec(attribution, function)))
+      assertThatThrownBy(() -> resolve(revisions, spec(attribution, function)))
           .as(function.name()).isInstanceOf(PersonalKeyNotAllowedException.class);
     }
   }
@@ -119,7 +119,7 @@ class GatewayStudentKeyTest {
     when(studentKeys.ownsCredential(ORGANIZATION, ANA, CREDENTIAL)).thenReturn(false);
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, ANA);
 
-    assertThatThrownBy(() -> revisions.resolve(spec(attribution, ModelFunction.CODE_AGENT)))
+    assertThatThrownBy(() -> resolve(revisions, spec(attribution, ModelFunction.CODE_AGENT)))
         .isInstanceOf(PersonalKeyNotAllowedException.class);
   }
 
@@ -127,11 +127,11 @@ class GatewayStudentKeyTest {
   void withoutAnOrganizationOrWithoutTheStudentKeysTheKeyIsRejected() {
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, ANA);
     when(organizations.organizationId()).thenReturn(Optional.empty());
-    assertThatThrownBy(() -> revisions.resolve(spec(attribution, ModelFunction.CODE_AGENT)))
+    assertThatThrownBy(() -> resolve(revisions, spec(attribution, ModelFunction.CODE_AGENT)))
         .isInstanceOf(PersonalKeyNotAllowedException.class);
 
     var bare = new GatewayTargetRevision(credentials, Optional.of(personalKeys));
-    assertThatThrownBy(() -> bare.resolve(spec(attribution, ModelFunction.CODE_AGENT)))
+    assertThatThrownBy(() -> resolve(bare, spec(attribution, ModelFunction.CODE_AGENT)))
         .isInstanceOf(PersonalKeyNotAllowedException.class);
   }
 
@@ -140,9 +140,48 @@ class GatewayStudentKeyTest {
     when(credentials.get(CREDENTIAL)).thenReturn(Optional.of(teacherCredential(ANA)));
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, ANA);
 
-    assertThatThrownBy(() -> revisions.resolve(spec(attribution, ModelFunction.CODE_AGENT)))
+    assertThatThrownBy(() -> resolve(revisions, spec(attribution, ModelFunction.CODE_AGENT)))
         .isInstanceOf(PersonalKeyNotAllowedException.class);
     verify(studentKeys, never()).ownsCredential(any(), any(), any());
+  }
+
+  @Test
+  void aKeyOutsideAPracticeAttemptIsRejectedForEveryCondition() {
+    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, ANA);
+    var other = UUID.randomUUID();
+    var spec = spec(attribution, ModelFunction.TUTOR);
+    var wrong = java.util.List.of(
+        new GatewayTargetRevision.StudentTurn("ASSESSMENT", ATTEMPT, ATTEMPT),
+        new GatewayTargetRevision.StudentTurn(null, ATTEMPT, ATTEMPT),
+        new GatewayTargetRevision.StudentTurn("PRACTICE", other, ATTEMPT),
+        new GatewayTargetRevision.StudentTurn("PRACTICE", null, null),
+        new GatewayTargetRevision.StudentTurn("PRACTICE", ATTEMPT, null));
+    for (var turn : wrong) {
+      assertThatThrownBy(() -> GatewayTargetRevision.StudentTurn.with(turn, () -> revisions.resolve(spec)))
+          .as(String.valueOf(turn)).isInstanceOf(PersonalKeyNotAllowedException.class);
+    }
+    assertThatThrownBy(() -> revisions.resolve(spec)).isInstanceOf(PersonalKeyNotAllowedException.class);
+  }
+
+  @Test
+  void theTurnScopeIsRestoredWhenItEnds() {
+    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, ANA);
+    var spec = spec(attribution, ModelFunction.TUTOR);
+    var practice = new GatewayTargetRevision.StudentTurn("PRACTICE", ATTEMPT, ATTEMPT);
+    GatewayTargetRevision.StudentTurn.with(practice, () -> {
+      GatewayTargetRevision.StudentTurn.with(new GatewayTargetRevision.StudentTurn("ASSESSMENT", ATTEMPT, ATTEMPT),
+          () -> assertThatThrownBy(() -> revisions.resolve(spec)).isInstanceOf(PersonalKeyNotAllowedException.class));
+      return assertThat(revisions.resolve(spec)).isNotNull();
+    });
+    assertThatThrownBy(() -> revisions.resolve(spec)).isInstanceOf(PersonalKeyNotAllowedException.class);
+  }
+
+  @Test
+  void aKeyOutsideTheAssistantDomainIsRejectedEvenInAPracticeAttempt() {
+    var attribution = new AiCallAttribution(AiCallDomain.EVALUATOR, COURSE, ANA);
+
+    assertThatThrownBy(() -> resolve(revisions, spec(attribution, ModelFunction.TUTOR)))
+        .isInstanceOf(PersonalKeyNotAllowedException.class);
   }
 
   @Test
@@ -151,6 +190,19 @@ class GatewayStudentKeyTest {
     when(credentials.get(CREDENTIAL)).thenReturn(Optional.of(globalCredential()));
     assertThat(revisions.scopeLabel(CREDENTIAL)).isEqualTo("SYSTEM");
     assertThat(revisions.scopeLabel(null)).isNull();
+  }
+
+  private static final UUID ATTEMPT = UUID.randomUUID();
+
+  private static GatewayExecutor.Spec<String> resolve(GatewayTargetRevision gate, GatewayExecutor.Spec<String> spec) {
+    return GatewayTargetRevision.StudentTurn.with(new GatewayTargetRevision.StudentTurn("PRACTICE", ATTEMPT, ATTEMPT),
+        () -> gate.resolve(spec));
+  }
+
+  private static String dispatch(GatewayTargetRevision gate, GatewayExecutor.Spec<String> spec,
+      java.util.function.Function<GatewayExecutor.Spec<String>, String> body) {
+    return GatewayTargetRevision.StudentTurn.with(new GatewayTargetRevision.StudentTurn("PRACTICE", ATTEMPT, ATTEMPT),
+        () -> gate.dispatch(spec, body));
   }
 
   private static GatewayExecutor.Spec<String> spec(AiCallAttribution attribution, ModelFunction function) {

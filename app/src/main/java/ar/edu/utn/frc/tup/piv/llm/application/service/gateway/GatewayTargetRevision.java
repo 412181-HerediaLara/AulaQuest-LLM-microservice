@@ -10,7 +10,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyNotAllowedException;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -21,6 +23,8 @@ import org.springframework.stereotype.Component;
 public final class GatewayTargetRevision {
   /** Alcance de la key de un alumno. */
   private static final String STUDENT = "STUDENT";
+  /** Modo de intento en el que la key del alumno puede salir. */
+  private static final String PRACTICE = "PRACTICE";
   /** Catálogo público; null únicamente en constructores históricos. */
   private final ProviderCredentialPort credentials;
   /** Activaciones de la key personal; sin ellas no sale ninguna. */
@@ -127,13 +131,48 @@ public final class GatewayTargetRevision {
   private <T> boolean admitsStudentKey(GatewayExecutor.Spec<T> spec, java.util.UUID owner) {
     AiCallAttribution attribution = spec.attribution();
     boolean allowed = attribution != null && attribution.domain() == AiCallDomain.ASSISTANT
-        && owner.equals(attribution.userId())
+        && owner.equals(attribution.userId()) && inPracticeOfPinnedAttempt()
         && (spec.function() == ModelFunction.TUTOR || spec.function() == ModelFunction.CODE_AGENT);
     if (!allowed || studentKeys == null || organizations == null) {
       return false;
     }
     return organizations.organizationId()
         .map(organization -> studentKeys.ownsCredential(organization, owner, spec.credentialId())).orElse(false);
+  }
+
+  // Fail-closed: sin el intento del turno abierto por quien llama, la key del alumno no sale.
+  private static boolean inPracticeOfPinnedAttempt() {
+    StudentTurn turn = StudentTurn.ACTIVE.get();
+    return turn != null && PRACTICE.equals(turn.attemptMode()) && turn.callAttemptId() != null
+        && turn.callAttemptId().equals(turn.pinnedAttemptId());
+  }
+
+  /** Intento del turno en el que sale una llamada con la key del alumno. Lo abre quien llama
+   * alrededor de la invocación; la compuerta lo lee y, sin él, rechaza la key.
+   * @param attemptMode modo del intento ({@code PRACTICE} o {@code ASSESSMENT})
+   * @param callAttemptId intento que hace la llamada
+   * @param pinnedAttemptId intento del turno que fijó la credencial */
+  public record StudentTurn(String attemptMode, UUID callAttemptId, UUID pinnedAttemptId) {
+    /** Turno vigente en este hilo. */
+    private static final ThreadLocal<StudentTurn> ACTIVE = new ThreadLocal<>();
+
+    /** @param <T> resultado
+     * @param turn intento del turno
+     * @param body invocación que usa la key del alumno
+     * @return lo que devuelve el cuerpo; el valor previo del hilo se restaura */
+    public static <T> T with(StudentTurn turn, Supplier<T> body) {
+      StudentTurn previous = ACTIVE.get();
+      ACTIVE.set(turn);
+      try {
+        return body.get();
+      } finally {
+        if (previous == null) {
+          ACTIVE.remove();
+        } else {
+          ACTIVE.set(previous);
+        }
+      }
+    }
   }
 
   /** Una función con breaker propio suma su nombre a la clave.

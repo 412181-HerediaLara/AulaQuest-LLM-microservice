@@ -12,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepSer
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Events;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Result;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -245,9 +246,11 @@ final class AssistantStepRunner {
     AssistantSettings.StepCaps caps = settings.caps(command.assistance());
     ModelInvocationResult result;
     try {
-      result = models.invokeAssistantWithStudentKey(function, conversation, caps.stepTimeout(),
-          caps.maxOutputTokens(), admission.actor(),
-          new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()));
+      var turn = new GatewayTargetRevision.StudentTurn(command.context().attemptMode(),
+          command.context().attemptId(), choice.origin() == null ? null : choice.origin().attemptId());
+      result = GatewayTargetRevision.StudentTurn.with(turn, () -> models.invokeAssistantWithStudentKey(function,
+          conversation, caps.stepTimeout(), caps.maxOutputTokens(), admission.actor(),
+          new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId())));
     } catch (RuntimeException failure) {
       // A rejection of the gate or a cancel is not a failure of the key: it stays untouched.
       if (gates.inFlight().isCancelled(admission.stepUuid()) || failure instanceof FunctionGateException) {

@@ -66,6 +66,6 @@ class ProviderInvocationGatewayStorageTest {
   private static Credential credential(String scope) {
     return new Credential(new CredentialIdentity(UUID.randomUUID(), "openai-compatible", "API", null, scope),
         new CredentialSecrets(new byte[] {1}, new byte[] {2}, "mask"),
-        new CredentialStatus(Map.of("baseUrl", "x"), "ACTIVE", Instant.now()));
+        new CredentialStatus(Map.of("baseUrl", "https://api.openai.com/v1"), "ACTIVE", Instant.now()));
   }
 }
