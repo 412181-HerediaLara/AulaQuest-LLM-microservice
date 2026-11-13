@@ -131,7 +131,7 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   public boolean ownerNameTaken(UUID owner, String name, UUID excludeId) {
     return Boolean.TRUE.equals(jdbc.queryForObject(
         "select exists(select 1 from llm.provider_credentials where state='ACTIVE' and lower(display_name)=lower(?)"
-            + " and id is distinct from ? and owner_user_id=?)",
+            + " and id is distinct from ? and owner_user_id=? and scope='USER')",
         Boolean.class, name.trim(), excludeId, owner));
   }
 
@@ -140,7 +140,7 @@ public class ProviderCredentialAdminRepository implements ProviderCredentialAdmi
   @Override
   public List<UUID> ownedCredentialIds(UUID owner) {
     return jdbc.queryForList(
-        "select id from llm.provider_credentials where state='ACTIVE' and owner_user_id=? order by created_at",
+        "select id from llm.provider_credentials where state='ACTIVE' and owner_user_id=? and scope='USER' order by created_at",
         UUID.class, owner);
   }
 

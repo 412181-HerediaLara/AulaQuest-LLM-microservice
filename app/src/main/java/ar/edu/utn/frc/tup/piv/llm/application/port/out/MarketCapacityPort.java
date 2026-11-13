@@ -4,7 +4,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.FundsAmount;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.CreditPresentationPolicy;
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Financial command boundary. */
@@ -16,6 +18,11 @@ public interface MarketCapacityPort {
   /** @param command authorized teacher command
    * @return durable cap identity */
   UUID configureCap(Cap command);
+
+  /** @param command authorized initial offer commitment
+   * @param packageCredits immutable package size
+   * @return atomically configured and bound pool */
+  UUID provisionCap(Cap command, long packageCredits);
 
   /** Internal G03 command only; never exposed to the commercial caller.
    * @param binding authorized immutable package definition
@@ -59,6 +66,28 @@ public interface MarketCapacityPort {
   /** @param order unresolved commercial operation; retains its financial hold
    * @return financial order identity */
   UUID uncertain(Order order);
+
+  /** @param order purchase and committed hold
+   * @param cause approved closure reason
+   * @return irreversible disposition */
+  Disposition closeUndelivered(Order order, String cause);
+
+  /** @param order purchase and committed hold
+   * @param context authorized institutional decision
+   * @param cause withdrawal reason
+   * @return irreversible disposition */
+  Disposition withdrawDelivered(Order order, FundingRequestPort.Context context, String cause);
+
+  /** @param order financial order identity
+   * @return persisted disposition, if decided */
+  Optional<Disposition> disposition(Order order);
+
+  /** @param proof durable command identifier
+   * @param reservation internal reservation
+   * @param kind terminal outcome
+   * @param at decision time
+   * @param hold verified Accounting hold */
+  record Disposition(UUID proof, UUID reservation, String kind, Instant at, String hold) { }
 
   /** @param scope authorized organization and cohort
    * @param cap financial cap

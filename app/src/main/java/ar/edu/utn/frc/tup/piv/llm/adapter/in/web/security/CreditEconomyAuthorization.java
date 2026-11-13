@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.method.HandlerMethod;
@@ -89,6 +90,18 @@ public class CreditEconomyAuthorization {
       }
     }
     return new Access(new CreditProvenancePort.Scope(organization, course), actor);
+  }
+
+  /** @param course target cohort
+   * @param permission effective administrative permission
+   * @return verified institutional administrator */
+  public Access requireAdmin(UUID course, String permission) {
+    var access = require(course, permission, Membership.NONE);
+    var authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (!GatewayIdentitySupport.detailsOf(authentication).userRoles().contains("ADMIN")) {
+      throw LlmErrorCode.FORBIDDEN.exception("Rol de administración requerido");
+    }
+    return access;
   }
 
   private AuthzIdentity requireIdentity(CallerIdentity actor, UUID organization) {

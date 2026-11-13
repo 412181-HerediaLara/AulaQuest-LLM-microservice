@@ -216,7 +216,7 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(jsonPath("$.criteria_scores").doesNotExist());
   }
 
-  // 4.78.0: las penalizaciones llegan al camino con IA y vuelven el neto,
+  // 4.79.0: las penalizaciones llegan al camino con IA y vuelven el neto,
   // la rúbrica antes de descontar y cada descuento en snake_case.
   @Test
   void penaltiesReachTheAiPathAndTheDiscountComesBack() throws Exception {

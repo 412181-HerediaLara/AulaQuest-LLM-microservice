@@ -1,0 +1,7 @@
+# Accounting y G03 · Reversión total de compras
+
+Reusar `PURCHASE_REFUND_REQUESTED` y la reversión del débito original de Accounting #467 para el piloto de compra directa. La organización autenticada debe coincidir con la de la orden, la cuenta y el hold. Correlacionar `order_id` de Mercado, `hold_id`, cohorte, alumno e importe cobrado. G03 verifica términos completos por GET de Accounting, incluyendo tipo DIRECT_PURCHASE, oferta y cantidad de Créditos.
+
+Mercado conserva una prueba G03 antes de publicar el refund. Para compra nunca entregada, exige `CLOSED_UNDELIVERED`. Para compra entregada, exige `WITHDRAWN_AFTER_DELIVERY`. La consulta M2M de Mercado verifica la prueba, el hold y la orden. Para validación independiente desde Accounting, se necesita ratificar un endpoint de consulta y un grant de lectura dedicados que permitan comprobar esa disposición bajo el tenant firmado. El endpoint actual limita la prueba al principal dueño de la orden. Acordar un campo versionado `proof_id` y motivo o versión de disposición en la integración. `llm_order_status` por sí solo no acredita retiro.
+
+Usar lock de cuenta y deduplicación por débito original. Mantener el hold COMMITTED después de la reversión, y conservar el asiento de refund por separado. Los reintentos deben devolver la misma reversión. Un error ambiguo conserva la disposición G03 y deja refund en conciliación. Sin refund parcial en el piloto. Habilitar el flujo posterior a entrega después de acordar autorización de productor, prueba y correlación.

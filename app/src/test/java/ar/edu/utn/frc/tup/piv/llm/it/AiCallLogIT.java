@@ -42,7 +42,7 @@ class AiCallLogIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void clean() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     jdbc.update("delete from llm.ai_model_price");
     // La llamada con curso toma la organización del curso (V196): los topes van por organización.
     ownCourse(COURSE);

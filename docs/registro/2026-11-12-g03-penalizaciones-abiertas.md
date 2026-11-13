@@ -1,6 +1,6 @@
 # Penalizaciones en la corrección de preguntas abiertas
 
-Fecha: 2026-11-12. OpenAPI 4.77.0 -> 4.78.0 (aditivo). Sin migración.
+Fecha: 2026-11-12. OpenAPI 4.78.1 -> 4.79.0 (aditivo). Sin migración.
 
 ## Qué cambia
 `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `penalties`: reglas del docente que, si la

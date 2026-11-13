@@ -255,6 +255,6 @@ public class FallbackInvocationExecutor {
         : new ModelInvocationResult(text, result.provider(), result.model(), result.inputTokens(),
             result.outputTokens(), result.deploymentId(), result.profileHash(),
             result.profileSnapshotId(), result.systemPrompt(), result.userPrompt(), result.invocationId(),
-            result.completion());
+            result.completion(), result.credentialScope());
   }
 }

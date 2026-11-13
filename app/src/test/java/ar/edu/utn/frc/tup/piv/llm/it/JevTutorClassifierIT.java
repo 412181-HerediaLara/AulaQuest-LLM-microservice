@@ -231,7 +231,7 @@ class JevTutorClassifierIT extends AbstractIntegrationIT {
 
     wireMock.stubFor(WireMock.post(urlEqualTo("/api/alpha/decisions"))
         .willReturn(aResponse()
-            .withFixedDelay(1500)
+            .withFixedDelay(3000)
             .withHeader("Content-Type", "application/json")
             .withBody("{\"answers\":{\"intent\":{\"choice\":\"asks_solution\",\"confidence\":0.99}}}")));
 

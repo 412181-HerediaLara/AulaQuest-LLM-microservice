@@ -1,11 +1,18 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyNotAllowedException;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -14,10 +21,18 @@ import org.springframework.stereotype.Component;
  * pasa por acá antes de salir al proveedor (decisión del 2026-10-21). */
 @Component
 public final class GatewayTargetRevision {
+  /** Alcance de la key de un alumno. */
+  private static final String STUDENT = "STUDENT";
+  /** Modo de intento en el que la key del alumno puede salir. */
+  private static final String PRACTICE = "PRACTICE";
   /** Catálogo público; null únicamente en constructores históricos. */
   private final ProviderCredentialPort credentials;
   /** Activaciones de la key personal; sin ellas no sale ninguna. */
   private final PersonalKeyRouting personalKeys;
+  /** Keys de los alumnos; sin ellas no sale ninguna. */
+  private StudentAssistantKeyPort studentKeys;
+  /** Organización de la llamada, para la key del alumno. */
+  private OrganizationScopeContext organizations;
 
   /** @param credentialsParam catálogo, sin acceso a secretos */
   public GatewayTargetRevision(ProviderCredentialPort credentialsParam) {
@@ -31,6 +46,27 @@ public final class GatewayTargetRevision {
       Optional<PersonalKeyRouting> personalKeysParam) {
     credentials = credentialsParam;
     personalKeys = personalKeysParam.orElse(null);
+  }
+
+  /** @param studentKeysParam keys de los alumnos
+   * @param organizationsParam organización de la llamada */
+  @Autowired(required = false)
+  void setStudentKeys(StudentAssistantKeyPort studentKeysParam, OrganizationScopeContext organizationsParam) {
+    this.studentKeys = studentKeysParam;
+    this.organizations = organizationsParam;
+  }
+
+  /** @param credentialId key de una llamada
+   * @return alcance que se informa al cliente ({@code SYSTEM}, {@code COURSE}
+   *     o {@code STUDENT}), o     {@code null} si no se conoce */
+  public String scopeLabel(UUID credentialId) {
+    if (credentials == null || credentialId == null) {
+      return null;
+    }
+    return credentials.get(credentialId).map(value -> switch (value.scopeName()) {
+      case "GLOBAL" -> "SYSTEM";
+      default -> value.scopeName();
+    }).orElse(null);
   }
 
   /** Sin el control de key personal: solo para leer el estado de su breaker.
@@ -72,7 +108,11 @@ public final class GatewayTargetRevision {
     var credential = credentials.get(spec.credentialId());
     var owner = credential.map(ProviderCredentialPort.Credential::ownerUserId).orElse(null);
     boolean personal = owner != null;
-    if (personal && (personalKeys == null
+    boolean student = credential.map(value -> STUDENT.equals(value.scopeName())).orElse(false);
+    if (student && !admitsStudentKey(spec, owner)) {
+      throw new PersonalKeyNotAllowedException(spec.function());
+    }
+    if (personal && !student && (personalKeys == null
         || !personalKeys.admits(spec.attribution(), spec.function(), spec.credentialId(), owner))) {
       throw new PersonalKeyNotAllowedException(spec.function());
     }
@@ -84,6 +124,57 @@ public final class GatewayTargetRevision {
         spec.credentialId(), revision);
     return new Prepared<>(new GatewayExecutor.Spec<>(target, spec.execution(), spec.failure(),
         spec.attribution()), personal);
+  }
+
+  // La key de un alumno solo sale en el asistente, para ese alumno, con el tutor
+  // o el agente de código y mientras siga siendo su key en esta organización.
+  private <T> boolean admitsStudentKey(GatewayExecutor.Spec<T> spec, UUID owner) {
+    AiCallAttribution attribution = spec.attribution();
+    boolean allowed = attribution != null && attribution.domain() == AiCallDomain.ASSISTANT
+        && owner.equals(attribution.userId()) && inPracticeOfPinnedAttempt()
+        && (spec.function() == ModelFunction.TUTOR || spec.function() == ModelFunction.CODE_AGENT);
+    if (!allowed || studentKeys == null || organizations == null) {
+      return false;
+    }
+    return organizations.organizationId()
+        .map(organization -> studentKeys.ownsCredential(organization, owner, spec.credentialId())).orElse(false);
+  }
+
+  // Fail-closed: sin el intento del turno abierto por quien llama, la key del
+  // alumno no sale.
+  private static boolean inPracticeOfPinnedAttempt() {
+    StudentTurn turn = StudentTurn.ACTIVE.get();
+    return turn != null && PRACTICE.equals(turn.attemptMode()) && turn.callAttemptId() != null
+        && turn.callAttemptId().equals(turn.pinnedAttemptId());
+  }
+
+  // Intento del turno en el que sale una llamada con la key del alumno. Lo
+  // abre quien llama alrededor de la invocación; la compuerta lo lee y, sin
+  // él, rechaza la key.
+  // - attemptMode: modo del intento ({@code PRACTICE} o {@code ASSESSMENT})
+  // - callAttemptId: intento que hace la llamada
+  // - pinnedAttemptId: intento del turno que fijó la credencial
+  public record StudentTurn(String attemptMode, UUID callAttemptId, UUID pinnedAttemptId) {
+    /** Turno vigente en este hilo. */
+    private static final ThreadLocal<StudentTurn> ACTIVE = new ThreadLocal<>();
+
+    /** @param <T> resultado
+     * @param turn intento del turno
+     * @param body invocación que usa la key del alumno
+     * @return lo que devuelve el cuerpo; el valor previo del hilo se restaura */
+    public static <T> T with(StudentTurn turn, Supplier<T> body) {
+      StudentTurn previous = ACTIVE.get();
+      ACTIVE.set(turn);
+      try {
+        return body.get();
+      } finally {
+        if (previous == null) {
+          ACTIVE.remove();
+        } else {
+          ACTIVE.set(previous);
+        }
+      }
+    }
   }
 
   /** Una función con breaker propio suma su nombre a la clave.

@@ -42,7 +42,7 @@ class OpenApiContractTest {
   /**
    * Rutas del código que el contrato aún no documenta. Solo puede achicarse: no subir este número.
    */
-  private static final int UNDOCUMENTED_ROUTE_COUNT_CEILING = 41;
+  private static final int UNDOCUMENTED_ROUTE_COUNT_CEILING = 7;
 
   @Test
   @SuppressWarnings("unchecked")
@@ -69,6 +69,88 @@ class OpenApiContractTest {
             + "\n  "
             + String.join("\n  ", undocumented));
     assertThat(undocumented.size()).isLessThanOrEqualTo(UNDOCUMENTED_ROUTE_COUNT_CEILING);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void byokContractPublished478WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("version")).isEqualTo("4.78.1");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.78.1");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void attemptModeIsAnOpenStringAndTheStudentKeyBodiesAreStrict() throws IOException {
+    Map<String, Object> schemas = schemas();
+    Map<String, Object> context = (Map<String, Object>) schemas.get("AssistantAttemptContext");
+    Map<String, Object> attemptMode =
+        (Map<String, Object>) ((Map<String, Object>) context.get("properties")).get("attempt_mode");
+
+    assertThat(attemptMode.get("type")).isEqualTo("string");
+    assertThat(attemptMode).doesNotContainKey("enum");
+    assertThat(attemptMode.get("description").toString()).contains("PRACTICE", "ASSESSMENT");
+    assertThat(((Map<String, Object>) schemas.get("StudentAssistantKeyInput")).get("additionalProperties"))
+        .isEqualTo(false);
+    assertThat(((Map<String, Object>) schemas.get("StudentAssistantKeyTestInput")).get("additionalProperties"))
+        .isEqualTo(false);
+    assertThat(((Map<String, Object>) schemas.get("StudentAssistantKeyOrderInput")).get("additionalProperties"))
+        .isEqualTo(false);
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void theStepProblemsAreDeclaredAndNextTurnSourceReplacesFallbackNextTurn() throws IOException {
+    Map<String, Object> schemas = schemas();
+
+    assertThat(schemas)
+        .containsKeys(
+            "StudentKeyProblem",
+            "TokenCapProblem",
+            "FunctionGateProblem",
+            "ClassifierUnavailableProblem",
+            "StudentKeyRateLimitProblem",
+            "NextTurnSource",
+            "SkippedKey",
+            "EffectiveReason");
+    assertThat(schemas).doesNotContainKey("AssistantStudentKeyProblem");
+    assertThat(((Map<String, Object>) schemas.get("StudentKeyProblem")).get("required").toString())
+        .contains("next_turn_source");
+    assertThat(((Map<String, Object>) schemas.get("ClassifierUnavailableProblem")).toString())
+        .contains("LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE", "ASSISTANT_CLASSIFIER_UNAVAILABLE");
+    assertThat(Files.readString(CONTRACT)).doesNotContain("fallback_next_turn");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void theByokRoutesAreInTheContract() throws IOException {
+    Set<String> declared = contractOperations();
+
+    assertThat(declared)
+        .contains(
+            "PUT /api/llm/me/assistant-key/order",
+            "GET /api/llm/me/assistant-key/courses",
+            "GET /api/llm/courses/{}/student-key-policy/provider-impact",
+            "GET /api/llm/admin/function-modes",
+            "PUT /api/llm/admin/function-modes/{}",
+            "GET /api/llm/admin/byok-models",
+            "PUT /api/llm/admin/byok-models");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> schemas() throws IOException {
+    return (Map<String, Object>)
+        ((Map<String, Object>) loadContract().get("components")).get("schemas");
+  }
+
+  private static Map<String, Object> loadContract() throws IOException {
+    try (InputStream in = Files.newInputStream(CONTRACT)) {
+      LoaderOptions options = new LoaderOptions();
+      options.setAllowDuplicateKeys(false);
+      return new Yaml(new SafeConstructor(options)).load(in);
+    }
   }
 
   @SuppressWarnings("unchecked")

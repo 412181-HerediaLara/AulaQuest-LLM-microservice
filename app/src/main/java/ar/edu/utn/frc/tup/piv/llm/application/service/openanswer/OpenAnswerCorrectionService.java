@@ -330,7 +330,7 @@ public class OpenAnswerCorrectionService {
   // El fingerprint ve teacher_context como el validador: recortada, y en
   // blanco o con la IA apagada no cuenta (contrato 4.71.0). Sin ella, el
   // JSON queda igual que antes por el NON_EMPTY del componente. Lo mismo
-  // con penalties (4.78.0): ausentes o vacías, el JSON no cambia.
+  // con penalties (4.79.0): ausentes o vacías, el JSON no cambia.
   private static OpenAnswerCorrectionCommand canonical(OpenAnswerCorrectionCommand command,
       ValidCorrection valid) {
     return new OpenAnswerCorrectionCommand(command.courseCohortId(), command.questionStatement(),

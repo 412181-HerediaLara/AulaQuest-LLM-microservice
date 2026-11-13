@@ -6,17 +6,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelCommands.PoolView;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
 /** Human side of B8 (PROPUESTO): the teacher of a MANAGED cohort sets aside
  * part of the cohort's own credit capacity as the pool of one Mercado offer
- * and fixes its package. It only composes the existing B7 commands
- * ({@code configureCap} and {@code bindPackage}); it creates no credits.
- * Provisioning again returns the same pool: the package never changes and
- * the pool is never resized here, since B7 has no agreed commercial reduction. */
+ * and fixes its package in the same B7 transaction. The original intent
+ * can be replayed. The pool is never resized by this command. */
 @Service
 @ConditionalOnProperty(name = "llm.credits.market.enabled", havingValue = "true")
 public class MarketPoolProvisioningService {
@@ -54,16 +51,8 @@ public class MarketPoolProvisioningService {
     if (!channel.managed(scope)) {
       throw new IllegalStateException("Cohort credit economy is not MANAGED");
     }
-    UUID pool = channel.directPool(scope, offer).orElseGet(() -> market.configureCap(new MarketCapacityPort.Cap(
-        context, offer, DIRECT_PURCHASE, packageUsd.multiply(BigDecimal.valueOf(packages)), 0)));
-    var bound = channel.packageCredits(scope, pool);
-    if (bound.isEmpty()) {
-      long version = market.inspect(scope, pool).version();
-      market.bindPackage(new MarketCapacityPort.PackageBinding(packageContext(context), pool, offer, packageCredits,
-          version));
-    } else if (bound.get() != packageCredits) {
-      throw new IllegalStateException("The offer already has a pool with another package");
-    }
+    UUID pool = market.provisionCap(new MarketCapacityPort.Cap(context, offer, DIRECT_PURCHASE,
+        packageUsd.multiply(BigDecimal.valueOf(packages)), 0), packageCredits);
     var snapshot = market.inspect(scope, pool);
     return new PoolView(pool, snapshot.state(), snapshot.version(), snapshot.amounts(), packageCredits, null);
   }
@@ -77,6 +66,9 @@ public class MarketPoolProvisioningService {
   }
 
   private static BigDecimal usd(long packageCredits) {
+    if (packageCredits > Integer.MAX_VALUE) {
+      throw new IllegalArgumentException("Package exceeds the Accounting quantity limit");
+    }
     try {
       return MarketChannelCommands.usd(packageCredits);
     } catch (MarketChannelException invalid) {
@@ -84,12 +76,4 @@ public class MarketPoolProvisioningService {
     }
   }
 
-  /** The package binding is its own journal command: it gets a key derived
-   * from the request's, so a retry with the same key replays both commands.
-   * @param context request context
-   * @return the same author and evidence with the derived key */
-  private static FundingRequestPort.Context packageContext(FundingRequestPort.Context context) {
-    UUID key = UUID.nameUUIDFromBytes(("market-pool-package:" + context.key()).getBytes(StandardCharsets.UTF_8));
-    return new FundingRequestPort.Context(context.checkpoint(), context.actor(), key);
-  }
 }

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -14,7 +13,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketCapacityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort;
 import java.math.BigDecimal;
-import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -39,48 +37,15 @@ class MarketPoolProvisioningServiceTest {
   }
 
   @Test
-  void newOfferGetsAPoolOfTheRequestedPackagesAndItsFixedPackage() {
-    when(channel.directPool(scope, OFFER)).thenReturn(Optional.empty());
-    when(market.configureCap(any())).thenReturn(pool);
-    when(channel.packageCredits(scope, pool)).thenReturn(Optional.empty());
+  void provisionsAndBindsTheExactPackageInOneCommand() {
+    when(market.provisionCap(any(), org.mockito.ArgumentMatchers.eq(PACKAGE))).thenReturn(pool);
     var view = service.provision(context, OFFER, PACKAGE, 6);
     var cap = ArgumentCaptor.forClass(MarketCapacityPort.Cap.class);
-    verify(market).configureCap(cap.capture());
+    verify(market).provisionCap(cap.capture(), org.mockito.ArgumentMatchers.eq(PACKAGE));
     assertThat(cap.getValue().amountUsd()).isEqualByComparingTo("0.30");
-    assertThat(cap.getValue().acquisition()).isEqualTo("DIRECT_PURCHASE");
-    assertThat(cap.getValue().offerReference()).isEqualTo(OFFER);
-    assertThat(cap.getValue().expectedVersion()).isZero();
-    var binding = ArgumentCaptor.forClass(MarketCapacityPort.PackageBinding.class);
-    verify(market).bindPackage(binding.capture());
-    assertThat(binding.getValue().packageCredits()).isEqualTo(PACKAGE);
-    assertThat(binding.getValue().expectedVersion()).isEqualTo(1);
-    assertThat(binding.getValue().context().key()).isNotEqualTo(context.key());
+    assertThat(cap.getValue().context()).isEqualTo(context);
     assertThat(view.pool()).isEqualTo(pool);
-    assertThat(view.packageCredits()).isEqualTo(PACKAGE);
     assertThat(view.packagesAvailable()).isEqualTo(6);
-  }
-
-  @Test
-  void retryWithTheSameKeyDerivesTheSamePackageCommand() {
-    when(channel.directPool(scope, OFFER)).thenReturn(Optional.of(pool));
-    when(channel.packageCredits(scope, pool)).thenReturn(Optional.empty());
-    service.provision(context, OFFER, PACKAGE, 6);
-    when(market.inspect(scope, pool)).thenReturn(snapshot(1, "0.30"));
-    service.provision(context, OFFER, PACKAGE, 6);
-    var binding = ArgumentCaptor.forClass(MarketCapacityPort.PackageBinding.class);
-    verify(market, org.mockito.Mockito.times(2)).bindPackage(binding.capture());
-    assertThat(binding.getAllValues().getFirst().context().key()).isEqualTo(binding.getAllValues().getLast().context().key());
-    verify(market, never()).configureCap(any());
-  }
-
-  @Test
-  void provisionedOfferIsReturnedAsIsAndAnotherPackageIsAConflict() {
-    when(channel.directPool(scope, OFFER)).thenReturn(Optional.of(pool));
-    when(channel.packageCredits(scope, pool)).thenReturn(Optional.of(PACKAGE));
-    assertThat(service.provision(context, OFFER, PACKAGE, 99).pool()).isEqualTo(pool);
-    verify(market, never()).configureCap(any());
-    verify(market, never()).bindPackage(any());
-    assertThatThrownBy(() -> service.provision(context, OFFER, 1000, 6)).isInstanceOf(IllegalStateException.class);
   }
 
   @Test

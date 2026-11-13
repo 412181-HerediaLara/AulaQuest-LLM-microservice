@@ -13,6 +13,7 @@ Esta carpeta indica **cómo sabemos que el servicio funciona correctamente y có
 7. [Evaluación diferida, verificación y degradación](06-evaluacion-diferida-verificacion-y-degradacion.md): vigencia periódica de la calibración, indisponibilidad del evaluador único sin fallback, resiliencia de entregas (RF-IA-27), cierre de curso condicionado a scores pendientes y reintentos de cálculo diferido (D-86 a D-94, D-100 a D-119, D-162, D-163, D-166).
 
 8. [Verificación del consumo y permisos de IA](07-verificacion-consumo-llm.md) — pruebas de presupuesto, conciliación, caché de Cursos y calibración.
+9. [BYOK del alumno: habilitación de proveedores y modelos](byok-habilitacion-de-proveedores-y-modelos.md) — checklist manual para encender Gemini (AC-19), marcar modelos socráticos (AC-59) y verificar `store:false` en OpenAI (AC-L5).
 
 ## Cómo leerla
 

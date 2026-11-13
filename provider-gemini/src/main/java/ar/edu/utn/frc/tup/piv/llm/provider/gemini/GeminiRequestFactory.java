@@ -69,6 +69,7 @@ final class GeminiRequestFactory {
       generation.put("responseMimeType", "application/json");
       generation.set("responseJsonSchema", withoutSchemaKeyword(json.readTree(format.jsonSchema())));
     }
+    // generateContent no tiene campo `store`: mandarlo da 400 (Unknown name "store").
     return payload;
   }
 

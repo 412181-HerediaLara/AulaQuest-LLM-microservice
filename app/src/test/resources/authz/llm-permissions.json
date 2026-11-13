@@ -2,6 +2,10 @@
   "source": "registry/generated/permissions.json (llm-service block) plus the PERM17-M3/M8 requests in reports10/CAT17-requests/llm.yml",
   "permissions": [
     {
+      "code": "llm.assistant-key.manage",
+      "scope": "organization"
+    },
+    {
       "code": "llm.budget-admin.write",
       "scope": "organization"
     },
@@ -191,6 +195,10 @@
     },
     {
       "code": "llm.skill.write",
+      "scope": "organization"
+    },
+    {
+      "code": "llm.student-key-policy.manage",
       "scope": "organization"
     },
     {

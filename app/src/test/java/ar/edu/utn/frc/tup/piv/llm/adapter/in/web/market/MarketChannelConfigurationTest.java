@@ -204,7 +204,7 @@ class MarketChannelConfigurationTest {
 
   private OrderView view(String state, BigDecimal delivered) {
     return new OrderView(UUID.randomUUID(), cohort, pool, student, new BigDecimal("0.05"), state, 1,
-        new Position(delivered, BigDecimal.ZERO, BigDecimal.ZERO, delivered, false));
+        new Position(delivered, BigDecimal.ZERO, BigDecimal.ZERO, delivered, false, BigDecimal.ZERO));
   }
 
   private PoolView poolView() {

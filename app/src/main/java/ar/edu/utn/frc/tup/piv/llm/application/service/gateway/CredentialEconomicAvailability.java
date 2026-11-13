@@ -21,6 +21,8 @@ import org.springframework.stereotype.Component;
  * un docente, que además se cortan un rato tras fallas seguidas (decisión D5). */
 @Component
 public final class CredentialEconomicAvailability {
+  /** Alcance de la key de un alumno. */
+  private static final String STUDENT_SCOPE = "STUDENT";
   /** Fallas seguidas que cortan una key personal, si no se configura otra cosa. */
   private static final int DEFAULT_THRESHOLD = 3;
   /** Primera espera de una key personal cortada, en minutos. */
@@ -71,6 +73,10 @@ public final class CredentialEconomicAvailability {
    * @param call frontera física, no descubrimiento de modelos
    * @return respuesta sin reintentos ni reapertura automática */
   public <T> T execute(Credential credential, Supplier<T> call) {
+    // La key de un alumno no se suspende: su estado lo lleva la key del alumno.
+    if (STUDENT_SCOPE.equals(credential.scopeName())) {
+      return call.get();
+    }
     boolean personal = personal(credential);
     if (!enabled && !personal) {
       return call.get();

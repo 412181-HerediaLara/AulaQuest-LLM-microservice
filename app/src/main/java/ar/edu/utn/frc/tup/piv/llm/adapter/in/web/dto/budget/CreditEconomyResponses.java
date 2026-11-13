@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 /** Explicit public projections; application records never travel on the HTTP wire. */
@@ -47,19 +48,36 @@ public final class CreditEconomyResponses {
    * @param distributable usable uncommitted course capacity */
   public record Commitments(String assigned, String market, String frozen, String distributable) { }
 
-  /** Student obligations, remaining rights and safe discretionary reduction.
-   * @param identity authorized beneficiary and cohort
-   * @param balance canonical and usable balances
-   * @param acquired acquired allocation and rights
-   * @param restrictions public restrictions
-   * @param reduction materializable reduction limits */
   public record Student(@JsonUnwrapped StudentIdentity identity, Balance balance, Acquired acquired,
-      Restrictions restrictions, Reduction reduction) {
+      Restrictions restrictions, Reduction reduction, List<SourceBalance> breakdown, List<Purchase> purchases) {
     /** @param value consistent application snapshot
      * @return public financial projection */
     public static Student from(CreditEconomyQueryPort.Student value) {
       return new Student(new StudentIdentity(value.cohort(), value.student(), value.policy()), Balance.from(value.balance()),
-          Acquired.from(value.acquired()), Restrictions.from(value.restrictions()), Reduction.from(value.reduction()));
+          Acquired.from(value.acquired()), Restrictions.from(value.restrictions()), Reduction.from(value.reduction()),
+          value.breakdown().stream().map(SourceBalance::from).toList(), value.purchases().stream().map(Purchase::from).toList());
+    }
+  }
+
+  public record SourceBalance(String funding, String acquisition, String backing, String reason,
+      @JsonProperty("restricted_at") Instant restrictedAt, String assigned, String consumed, String reserved,
+      String usable, @JsonProperty("frozen_unreserved") String frozen) {
+    static SourceBalance from(CreditEconomyQueryPort.SourceBalance value) {
+      return new SourceBalance(value.funding(), value.acquisition(), value.backing(), value.reason(), value.restrictedAt(),
+          value.assigned(), value.consumed(), value.reserved(), value.usable(), value.frozen());
+    }
+  }
+
+  /** @param order commercial order reference
+   * @param delivered historically delivered credits
+   * @param withdrawn permanently removed credits
+   * @param remaining outstanding purchased rights
+   * @param eligible technical eligibility for withdrawal
+   * @param disposition final disposition */
+  public record Purchase(@JsonProperty("order_id") String order, String delivered, String withdrawn, String remaining,
+      @JsonProperty("technically_eligible") boolean eligible, String disposition) {
+    static Purchase from(CreditEconomyQueryPort.Purchase value) {
+      return new Purchase(value.order(), value.delivered(), value.withdrawn(), value.remaining(), value.eligible(), value.disposition());
     }
   }
 
@@ -97,10 +115,12 @@ public final class CreditEconomyResponses {
   /** Public restriction information excludes private backing evidence.
    * @param frozen restricted assigned capacity
    * @param purchasedFrozen restricted purchased rights
-   * @param reason public restriction code, nullable */
-  public record Restrictions(String frozen, @JsonProperty("purchased_frozen") String purchasedFrozen, String reason) {
+   * @param reason public restriction code, nullable
+   * @param frozenUnreserved restricted rights outside reservations */
+  public record Restrictions(String frozen, @JsonProperty("purchased_frozen") String purchasedFrozen, String reason,
+      @JsonProperty("frozen_unreserved") String frozenUnreserved) {
     private static Restrictions from(CreditEconomyQueryPort.Restrictions value) {
-      return new Restrictions(value.frozen(), value.purchasedFrozen(), value.reason());
+      return new Restrictions(value.frozen(), value.purchasedFrozen(), value.reason(), value.frozenUnreserved());
     }
   }
 
