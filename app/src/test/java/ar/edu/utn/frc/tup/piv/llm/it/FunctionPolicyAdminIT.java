@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.worker.FunctionPolicyActivationWorker;
 import ar.edu.utn.frc.tup.piv.llm.support.GatewayHeaders;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -14,6 +15,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -24,6 +26,8 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
 
   private final UUID orgA = UUID.randomUUID();
   private final UUID orgB = UUID.randomUUID();
+
+  @Autowired private FunctionPolicyActivationWorker activationWorker;
 
   @org.junit.jupiter.api.AfterEach
   void cleanUp() {
@@ -119,6 +123,106 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.items[0].action").value("SCHEDULED"))
         .andExpect(jsonPath("$.items[1].action").value("REMOVED"))
         .andExpect(jsonPath("$.items[2].action").value("SCHEDULED"));
+  }
+
+  @Test
+  void bulkCourseExceptionsAreAtomicAndImpactMatchesTheSingles() throws Exception {
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    UUID third = UUID.randomUUID();
+    UUID foreign = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?),(?,?),(?,?),(?,?)",
+        first, orgA, second, orgA, third, orgA, foreign, orgB);
+    Map<String, Object> body = policyBody("ORGANIZATION");
+    body.put("course_ids", java.util.List.of(first, second, third));
+    send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(body))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(3));
+    assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy_history"
+        + " where organization_id=? and function='tutor' and course_cohort_id in (?,?,?)",
+        Integer.class, orgA, first, second, third)).isEqualTo(3);
+
+    Map<String, Object> impactBody = Map.of("course_ids", java.util.List.of(first, second, third), "mode", "OFF");
+    send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+        BASE + "/tutor/courses/impact").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(impactBody))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.total.courses_affected").value(3))
+        .andExpect(jsonPath("$.per_course.length()").value(3));
+
+    Map<String, Object> foreignBody = policyBody("OFF");
+    foreignBody.put("course_ids", java.util.List.of(first, foreign));
+    send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(foreignBody))).andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("LLM_COURSE_COHORT_NOT_FOUND"));
+    assertThat(jdbc.queryForObject("select count(*) from llm.course_function_policy"
+        + " where organization_id=? and function='tutor' and course_cohort_id in (?,?)",
+        Integer.class, orgA, first, second)).isEqualTo(2);
+
+    Map<String, Object> staleBody = policyBody("OFF");
+    staleBody.put("course_ids", java.util.List.of(first, second));
+    staleBody.put("versions", Map.of(first.toString(), 0, second.toString(), 1));
+    send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(staleBody))).andExpect(status().isConflict());
+    assertThat(jdbc.queryForObject("select count(*) from llm.course_function_policy"
+        + " where organization_id=? and function='tutor' and course_cohort_id in (?,?) and version=1",
+        Integer.class, orgA, first, second)).isEqualTo(2);
+
+    Map<String, Object> duplicateBody = policyBody("OFF");
+    duplicateBody.put("course_ids", java.util.List.of(first, first));
+    send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(duplicateBody))).andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_INVALID"));
+
+    Map<String, Object> fallbackBody = policyBody("TEACHER_KEY_ONLY", "fallback_to_organization", true);
+    fallbackBody.put("course_ids", java.util.List.of(first, second));
+    send(orgA, put(BASE + "/generator/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(fallbackBody))).andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL"))
+        .andExpect(jsonPath("$.params.course_id").value(first.toString()));
+
+    Map<String, Object> moderatorBody = policyBody("OFF");
+    moderatorBody.put("course_ids", java.util.List.of(first, second));
+    send(orgA, put(BASE + "/moderator/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(moderatorBody))).andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED"))
+        .andExpect(jsonPath("$.params.course_id").value(first.toString()));
+    moderatorBody.put("acknowledge_dependents", true);
+    send(orgA, put(BASE + "/moderator/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(moderatorBody))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(2));
+
+    Map<String, Object> emptyBody = policyBody("OFF");
+    emptyBody.put("course_ids", java.util.List.of());
+    send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(emptyBody))).andExpect(status().isBadRequest());
+    Map<String, Object> oversizedBody = policyBody("OFF");
+    oversizedBody.put("course_ids", java.util.stream.IntStream.range(0, 201)
+        .mapToObj(ignored -> UUID.randomUUID()).toList());
+    send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(oversizedBody))).andExpect(status().isBadRequest());
+
+    Map<String, Object> removalBody = new HashMap<>();
+    putPolicy(orgA, "tutor", policyBody("OFF", "effective_at",
+        Instant.now().minus(1, ChronoUnit.DAYS).toString())).andExpect(status().isOk());
+    removalBody.put("course_ids", java.util.List.of(first, second, third));
+    removalBody.put("reason", "retiro masivo");
+    removalBody.put("effective_at", Instant.now().plus(1, ChronoUnit.DAYS).toString());
+    removalBody.put("versions", Map.of(first.toString(), 1, second.toString(), 1, third.toString(), 1));
+    send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+        BASE + "/tutor/courses/removals").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(removalBody))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(3))
+        .andExpect(jsonPath("$.items[0].pending_removal").value(true));
+    jdbc.update("update llm.course_function_policy set pending_effective_at=now()-interval '1 second'"
+        + " where organization_id=? and function='tutor' and course_cohort_id in (?,?,?)",
+        orgA, first, second, third);
+    activationWorker.applyDue();
+    assertThat(jdbc.queryForObject("select count(*) from llm.course_function_policy"
+        + " where organization_id=? and function='tutor' and course_cohort_id in (?,?,?) and not active",
+        Integer.class, orgA, first, second, third)).isEqualTo(3);
+    assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy_history"
+        + " where organization_id=? and function='tutor' and action='REMOVED' and course_cohort_id in (?,?,?)",
+        Integer.class, orgA, first, second, third)).isEqualTo(3);
   }
 
   private MockHttpServletRequestBuilder as(UUID org, String role, MockHttpServletRequestBuilder request) {
