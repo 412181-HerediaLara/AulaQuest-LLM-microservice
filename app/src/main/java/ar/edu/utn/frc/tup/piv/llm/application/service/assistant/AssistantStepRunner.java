@@ -244,7 +244,7 @@ final class AssistantStepRunner {
     ModelInvocationResult result;
     try {
       var turn = new GatewayTargetRevision.StudentTurn(command.context().attemptMode(),
-          command.context().attemptId(), choice.origin() == null ? null : choice.origin().attemptId());
+          command.context().attemptId(), gates.studentKeys().pinnedAttemptId(choice).orElse(null));
       result = GatewayTargetRevision.StudentTurn.with(turn, () -> models.invokeAssistantWithStudentKey(function,
           conversation, new ModelInvocationService.StepLimits(caps.stepTimeout(), caps.maxOutputTokens()),
           admission.actor(),

@@ -174,6 +174,17 @@ public class StudentKeyRouting {
     return fixed.map(row -> fromRow(request, row)).orElse(CredentialChoice.system());
   }
 
+  /** Intento con el que quedó fijado el turno en su fila, no el que trae el
+   * pedido: es lo que la compuerta compara con el intento de la llamada.
+   * @param choice credencial elegida para el turno
+   * @return el intento persistido, o vacío si el turno no tiene fila (la key
+   *     del alumno no sale) */
+  @Transactional(readOnly = true)
+  public Optional<UUID> pinnedAttemptId(CredentialChoice choice) {
+    ChoiceRequest origin = choice.origin();
+    return origin == null ? Optional.empty() : find(origin).map(TurnCredential::attemptId);
+  }
+
   /** Qué usaría hoy un turno nuevo de este alumno, sin escribir nada ni tocar
    * el estado de ninguna key. Lo usan las vistas por curso.
    * @param request datos del turno hipotético

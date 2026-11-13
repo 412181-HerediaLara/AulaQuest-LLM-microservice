@@ -32,6 +32,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * coincide con lo que el turno siguiente usa; las keys que se saltean y por qué; el modelo del
  * docente para cada función; y que una compuerta que rechaza no toca ninguna key. */
 @org.springframework.context.annotation.Import(StudentKeyAssistantIT.FixedStudentEndpointServedByWireMock.class)
+@org.springframework.test.context.TestPropertySource(properties = "llm.student-keys.admitted-providers=openai,gemini")
 class StudentKeyChainIT extends AbstractIntegrationIT {
   private static final String STEPS = "/api/llm/assistant/steps";
   private static final String PRIMARY_SECRET = "sk-primary-RAWSECRET-0123456789abcdef";

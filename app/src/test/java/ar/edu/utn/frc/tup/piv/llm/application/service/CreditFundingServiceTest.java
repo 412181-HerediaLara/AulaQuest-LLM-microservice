@@ -38,6 +38,10 @@ class CreditFundingServiceTest {
     assertThatThrownBy(() -> service.request(context, key, BigDecimal.ONE)).isInstanceOf(NoSuchElementException.class);
     verifyNoInteractions(requests);
     when(metadata.ownerUserId()).thenReturn(context.actor());
+    when(metadata.scopeName()).thenReturn("STUDENT");
+    assertThatThrownBy(() -> service.request(context, key, BigDecimal.ONE)).isInstanceOf(NoSuchElementException.class);
+    verifyNoInteractions(requests);
+    when(metadata.scopeName()).thenReturn("USER");
     UUID pending = UUID.randomUUID();
     when(requests.requestOwned(any(), any(), any())).thenReturn(pending);
     assertThat(service.request(context, key, BigDecimal.ONE)).isEqualTo(pending);

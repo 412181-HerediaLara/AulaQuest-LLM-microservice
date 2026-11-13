@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.Credenti
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.Scope;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
@@ -78,12 +79,11 @@ class StudentKeyRoutingTest {
   private final Map<String, UUID> deployments = new HashMap<>();
   private final List<FunctionModel> enabled = new ArrayList<>();
   private StudentKeyRouting routing;
+  private StudentKeyCatalog catalog = new StudentKeyCatalog("openai,gemini", "byok-v1");
 
   @BeforeEach
   void wire() {
-    Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
-    routing = new StudentKeyRouting(keys, new StudentKeyChain(keys, policies, turns, clock, Duration.ofMinutes(30)),
-        turns, models, gate, clock);
+    wireRouting();
     when(keys.list(ORGANIZATION, STUDENT)).thenAnswer(call -> store.stream()
         .sorted(Comparator.comparingInt((Key key) -> key.priority)).map(Key::stored).toList());
     when(keys.find(eq(ORGANIZATION), eq(STUDENT), anyString())).thenAnswer(call -> store.stream()
@@ -118,6 +118,12 @@ class StudentKeyRoutingTest {
       key.failureAt = null;
       return null;
     }).when(keys).markActive(any());
+  }
+
+  private void wireRouting() {
+    Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    routing = new StudentKeyRouting(keys,
+        new StudentKeyChain(keys, policies, turns, catalog, clock, Duration.ofMinutes(30)), turns, models, gate, clock);
   }
 
   // Fixtures
@@ -839,6 +845,104 @@ class StudentKeyRoutingTest {
     assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(NextTurnSource.SYSTEM);
     when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.empty());
     assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(NextTurnSource.SYSTEM);
+  }
+
+  // Tests: provider switched off in the configuration (RL10B A1)
+
+  @Test
+  void aProviderRemovedFromTheAdmittedListIsSkippedInTheTurnEvenWithItsKeyAndPinSaved() {
+    catalog = new StudentKeyCatalog("openai", "byok-v1");
+    wireRouting();
+    policy(THEN, pin("gemini", CODE_AGENT));
+    key("gemini", 1);
+
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(choice.student()).isFalse();
+    assertThat(choice.skipped()).containsExactly(new SkippedKey("gemini", "provider_not_admitted"));
+  }
+
+  @Test
+  void theViewResolutionAgreesWithTheTurnWhenTheProviderIsSwitchedOff() {
+    catalog = new StudentKeyCatalog("openai", "byok-v1");
+    wireRouting();
+    policy(THEN, pin("gemini", CODE_AGENT), pin("openai", CODE_AGENT));
+    key("gemini", 1);
+    Key openai = key("openai", 2);
+
+    StudentKeyRouting.Resolution view = routing.resolve(practice(THEN, null));
+    CredentialChoice turn = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(view.provider()).isEqualTo("openai");
+    assertThat(view.skipped()).containsExactly(new SkippedKey("gemini", "provider_not_admitted"));
+    assertThat(turn.credentialId()).isEqualTo(openai.credential);
+    assertThat(turn.skipped()).isEqualTo(view.skipped());
+  }
+
+  @Test
+  void theStrictModeIsCutWhenTheOnlyKeyBelongsToAProviderSwitchedOff() {
+    catalog = new StudentKeyCatalog("openai", "byok-v1");
+    wireRouting();
+    policy(ONLY, pin("gemini", CODE_AGENT));
+    key("gemini", 1);
+
+    assertThatThrownBy(() -> routing.choose(practice(ONLY, "turn-1"))).isInstanceOf(StudentKeyException.class);
+    assertThat(routing.resolve(practice(ONLY, null)).source()).isEqualTo(NextTurnSource.NONE);
+  }
+
+  // Tests: the attempt pinned in the row of the turn (RL10B A2)
+
+  @Test
+  void theAttemptThatTheGateComparesIsTheOneOfTheRowNotTheOneOfTheRequest() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+    assertThat(routing.pinnedAttemptId(choice)).contains(ATTEMPT);
+
+    UUID other = UUID.randomUUID();
+    turns.rows.replaceAll((id, row) -> new TurnCredential(row.organizationId(), row.turnId(), row.studentId(),
+        row.courseId(), row.credentialScope(), row.credentialId(), row.provider(), row.modelId(), row.deploymentId(),
+        row.createdAt(), other, row.secretVersion(), row.keyRole(), row.nextTurnSource(), row.skippedKeys()));
+    // The request still says ATTEMPT; the row no longer matches, so nothing is pinned (fail-closed).
+    assertThat(routing.pinnedAttemptId(choice)).isEmpty();
+    assertThat(routing.pinnedAttemptId(CredentialChoice.system())).isEmpty();
+  }
+
+  // Tests: resolve() against choose() (RL10B A4)
+
+  @Test
+  void resolveAndChooseSelectTheSameSourceForTheSameInputs() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    Key primary = key("openai", 1);
+    key("gemini", 2);
+    assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(usedBy(practice(THEN, "t1")));
+
+    primary.status = StudentAssistantKeyPort.SUSPENDED;
+    StudentKeyRouting.Resolution view = routing.resolve(practice(THEN, null));
+    assertThat(view.source()).isEqualTo(NextTurnSource.STUDENT_BACKUP).isEqualTo(usedBy(practice(THEN, "t2")));
+    assertThat(view.skipped()).isEqualTo(routing.choose(practice(THEN, "t2")).skipped());
+
+    store.forEach(key -> key.status = StudentAssistantKeyPort.SUSPENDED);
+    assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(NextTurnSource.SYSTEM)
+        .isEqualTo(usedBy(practice(THEN, "t3")));
+    assertThat(routing.resolve(practice(ONLY, null)).source()).isEqualTo(NextTurnSource.NONE)
+        .isEqualTo(usedBy(practice(ONLY, "t4")));
+  }
+
+  @Test
+  void resolveSkipsTheFunctionGateAndTheAttemptModeByDesignWhileChooseEnforcesThem() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+    doThrow(FunctionGateException.disabled("code_agent")).when(gate).require(any());
+
+    // The view reports the gate apart (policyService.view), so resolve() does not throw.
+    assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(NextTurnSource.STUDENT_PRIMARY);
+    assertThatThrownBy(() -> routing.choose(practice(THEN, "turn-1"))).isInstanceOf(FunctionGateException.class);
+
+    // The view always asks as PRACTICE; a live turn out of PRACTICE never reads the chain.
+    ChoiceRequest assessment = request(Assistance.ASSISTED, "ASSESSMENT", THEN, "turn-2");
+    assertThat(routing.choose(assessment).student()).isFalse();
+    assertThat(routing.choose(assessment).chainEvaluated()).isFalse();
   }
 
   // Tests: outcomes of the key

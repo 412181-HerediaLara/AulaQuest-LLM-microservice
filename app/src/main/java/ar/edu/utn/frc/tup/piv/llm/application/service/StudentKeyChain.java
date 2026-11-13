@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.S
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import java.time.Clock;
@@ -51,6 +52,8 @@ class StudentKeyChain {
   private final CourseStudentKeyPolicyPort policies;
   /** Credencial fijada por turno. */
   private final AssistantTurnCredentialPort turns;
+  /** Proveedores que la configuración admite hoy. */
+  private final StudentKeyCatalog catalog;
   /** Reloj. */
   private final Clock clock;
   /** Espera antes de reintentar una key que falló por cuota. */
@@ -59,11 +62,12 @@ class StudentKeyChain {
   // Dependencies injected by Spring; package-private because only the
   // container and the tests of this package build it.
   StudentKeyChain(StudentAssistantKeyPort keysParam, CourseStudentKeyPolicyPort policiesParam,
-      AssistantTurnCredentialPort turnsParam, Clock clockParam,
-      @Value("${llm.student-keys.quota-cooldown:PT1H}") Duration cooldownParam) {
+      AssistantTurnCredentialPort turnsParam, StudentKeyCatalog catalogParam,
+      Clock clockParam, @Value("${llm.student-keys.quota-cooldown:PT1H}") Duration cooldownParam) {
     this.keys = keysParam;
     this.policies = policiesParam;
     this.turns = turnsParam;
+    this.catalog = catalogParam;
     this.clock = clockParam;
     this.quotaCooldown = cooldownParam == null ? DEFAULT_COOLDOWN : cooldownParam;
   }
@@ -181,7 +185,11 @@ class StudentKeyChain {
   private Evaluation walk(ChoiceRequest request, Policy policy, boolean fallback, Avoid avoid) {
     List<StoredKey> stored = keys.list(request.organizationId(), request.studentId());
     String function = functionOf(request);
-    Set<String> admitted = policy.pins().stream().map(FunctionPin::provider).collect(Collectors.toSet());
+    // Un proveedor quitado de la lista admitida deja sin uso las keys guardadas
+    // aunque el curso lo tenga fijado.
+    Set<String> operative = Set.copyOf(catalog.admittedIds());
+    Set<String> admitted = policy.pins().stream().map(FunctionPin::provider).filter(operative::contains)
+        .collect(Collectors.toSet());
     Set<UUID> enabled = stored.isEmpty() ? Set.of() : keys.enabledDeployments(request.organizationId(), function,
         policy.pins().stream().filter(candidate -> candidate.function().equals(function))
             .map(FunctionPin::deploymentId).toList());
