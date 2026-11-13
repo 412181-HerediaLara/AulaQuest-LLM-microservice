@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort.Mark;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionModel;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.KeyReport;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.LevelState;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.ModelChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PinnedView;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PolicyView;
@@ -240,15 +241,35 @@ public final class StudentKeyDtos {
       @JsonProperty(PRACTICE_MODE) String practiceMode, @JsonProperty("assessment_mode") String assessmentMode,
       List<ModelItem> models, @JsonProperty("available_models") List<ModelItem> availableModels,
       @JsonProperty("admitted_providers") List<String> admittedProviders,
-      @JsonProperty("updated_at") Instant updatedAt, @JsonProperty("updated_by") UUID updatedBy) {
+      @JsonProperty("updated_at") Instant updatedAt, @JsonProperty("updated_by") UUID updatedBy,
+      List<EffectiveItem> effective) {
     static PolicyResponse from(PolicyView view) {
       var policy = view.policy();
       return new PolicyResponse(view.courseId(), view.configured(), view.practiceMode(), "SYSTEM_ONLY",
           view.pinned().stream().map(ModelItem::from).toList(),
           view.enabled().stream().map(ModelItem::from).toList(), view.admittedProviders(),
-          policy == null ? null : policy.updatedAt(), policy == null ? null : policy.updatedBy());
+          policy == null ? null : policy.updatedAt(), policy == null ? null : policy.updatedBy(),
+          view.effective().stream().map(EffectiveItem::from).toList());
     }
   }
+
+  /** @param assistance nivel de asistencia
+   * @param function función que lo sirve
+   * @param available si responde
+   * @param reason por qué no responde; {@code null} si responde */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record EffectiveItem(String assistance, String function, boolean available, String reason) {
+    static EffectiveItem from(LevelState level) {
+      return new EffectiveItem(level.assistance(), level.function(), level.available(), level.reason());
+    }
+  }
+
+  /** @param courseId curso
+   * @param provider proveedor consultado
+   * @param primaryCount alumnos del padrón que lo tienen como key principal
+   * @param backupCount alumnos del padrón que lo tienen como respaldo */
+  public record ProviderImpactResponse(@JsonProperty("course_id") UUID courseId, String provider,
+      @JsonProperty("primary_count") int primaryCount, @JsonProperty("backup_count") int backupCount) { }
 
   /** @param studentId alumno
    * @param status {@code CONFIGURED}, {@code FAILING} o {@code MISSING}

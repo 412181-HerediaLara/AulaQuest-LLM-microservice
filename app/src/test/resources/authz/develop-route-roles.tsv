@@ -160,6 +160,7 @@ CourseRubricPackController.retire	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSO
 CourseRubricPackController.update	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseStudentKeyPolicyController.delete	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseStudentKeyPolicyController.get	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseStudentKeyPolicyController.providerImpact	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseStudentKeyPolicyController.put	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseStudentKeyPolicyController.studentKeys	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseRubricAssistController.lock	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

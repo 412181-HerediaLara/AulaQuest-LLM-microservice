@@ -1,10 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.LocalSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
@@ -15,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +40,9 @@ import org.springframework.transaction.annotation.Transactional;
 class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   @Autowired private StudentAssistantKeyPort keys;
   @Autowired private CourseStudentKeyPolicyPort policies;
+  @MockitoBean private CourseRosterPort roster;
+
+  private final Map<UUID, String> padron = new HashMap<>();
 
   private final UUID professor = UUID.randomUUID();
   private final UUID course = UUID.randomUUID();
@@ -48,6 +56,8 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   @BeforeEach
   void seed() {
     ownCourse(course);
+    padron.clear();
+    when(roster.rolesOf(any(), any())).thenAnswer(call -> new HashMap<>(padron));
     geminiDeployment = deployment("gemini", "{}", "GLOBAL", null, TestOrganization.ID, "gemini-2.5-flash");
     openAiDeployment = deployment("openai-compatible", "{\"baseUrl\":\"https://api.openai.com/v1\"}", "GLOBAL", null,
         TestOrganization.ID, "gpt-4.1-mini");
@@ -308,11 +318,49 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void thePolicyCarriesTheEffectiveStateOfTheThreeLevels() throws Exception {
+    JsonNode effective = asProfessor(get(policyUri()), 200).get("effective");
+
+    assertThat(effective).hasSize(3);
+    assertThat(values(effective, "assistance")).containsExactly("SOCRATIC_TUTOR", "ASSISTED", "AGENT");
+    assertThat(values(effective, "function")).containsExactly("tutor", "code_agent", "code_agent");
+    assertThat(effective.get(0).get("available").asBoolean()).isTrue();
+    assertThat(effective.get(0).get("reason").isNull()).isTrue();
+    // La semilla base no asigna modelo al agente de código.
+    assertThat(effective.get(1).get("available").asBoolean()).isFalse();
+    assertThat(effective.get(1).get("reason").asText()).isEqualTo("NO_MODEL_ASSIGNED");
+    assertThat(effective.get(2).get("reason").asText()).isEqualTo("NO_MODEL_ASSIGNED");
+  }
+
+  @Test
+  void theEffectiveStateReportsADisabledFunctionAndAMissingModerator() throws Exception {
+    mode("tutor", "OFF");
+    mode("code_agent", "TEACHER_KEY_ONLY");
+    JsonNode off = asProfessor(get(policyUri()), 200).get("effective");
+    assertThat(off.get(0).get("reason").asText()).isEqualTo("FUNCTION_DISABLED");
+    assertThat(off.get(1).get("reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
+    assertThat(off.get(2).get("available").asBoolean()).isFalse();
+
+    jdbc.update("delete from llm.function_mode");
+    mode("moderator", "OFF");
+    JsonNode noModerator = asProfessor(get(policyUri()), 200).get("effective");
+    assertThat(noModerator.get(0).get("reason").asText()).isEqualTo("MODERATOR_UNAVAILABLE");
+    assertThat(noModerator.get(0).get("available").asBoolean()).isFalse();
+  }
+
+  private void mode(String function, String mode) {
+    jdbc.update("insert into llm.function_mode (organization_id, function, mode, updated_by, updated_at)"
+        + " values (?, ?, ?, ?, now())", TestOrganization.ID, function, mode, TEACHER);
+  }
+
+  @Test
   void theStudentKeyReportCountsConfiguredFailingAndMissingStudents() throws Exception {
     UUID configured = student("openai", StudentAssistantKeyPort.ACTIVE);
     UUID failing = student("gemini", StudentAssistantKeyPort.FAILING);
     UUID missing = UUID.randomUUID();
     UUID foreign = foreignOrganizationStudent();
+    padron.put(missing, "STUDENT");
+    padron.put(foreign, "STUDENT");
     String ids = String.join(",", configured.toString(), failing.toString(), missing.toString(), foreign.toString());
 
     JsonNode anyProvider = asProfessor(get("/api/llm/courses/" + course + "/student-keys?student_ids=" + ids), 200);
@@ -339,12 +387,14 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   void theStudentKeyReportAcceptsAtMost500StudentsAndValidIds() throws Exception {
     String many = IntStream.range(0, 501).mapToObj(i -> UUID.randomUUID().toString()).collect(Collectors.joining(","));
     String exact = IntStream.range(0, 500).mapToObj(i -> UUID.randomUUID().toString()).collect(Collectors.joining(","));
+    UUID rostered = UUID.randomUUID();
+    padron.put(rostered, "STUDENT");
 
     asProfessor(get("/api/llm/courses/" + course + "/student-keys?student_ids=" + many), 422);
     assertThat(asProfessor(get("/api/llm/courses/" + course + "/student-keys?student_ids=" + exact), 200)
-        .get("total").asInt()).isEqualTo(500);
+        .get("total").asInt()).isZero();
     asProfessor(get("/api/llm/courses/" + course + "/student-keys?student_ids=not-a-uuid"), 422);
-    assertThat(asProfessor(get("/api/llm/courses/" + course + "/student-keys"), 200).get("total").asInt()).isZero();
+    assertThat(asProfessor(get("/api/llm/courses/" + course + "/student-keys"), 200).get("total").asInt()).isOne();
   }
 
   @Test
@@ -380,6 +430,7 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   private UUID student(String provider, String status) {
     UUID student = UUID.randomUUID();
     insertKey(TestOrganization.ID, student, provider, status);
+    padron.put(student, "STUDENT");
     return student;
   }
 

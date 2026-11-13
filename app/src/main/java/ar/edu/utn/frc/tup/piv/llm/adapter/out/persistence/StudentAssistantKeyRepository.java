@@ -205,6 +205,20 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
 
   /** {@inheritDoc} */
   @Override
+  public ProviderImpact providerImpact(UUID organizationId, Collection<UUID> studentIds, String provider) {
+    if (studentIds.isEmpty()) {
+      return new ProviderImpact(0, 0);
+    }
+    List<Object> args = new ArrayList<>(List.of(organizationId, provider));
+    args.addAll(studentIds);
+    return jdbc.queryForObject("select count(*) filter (where priority=1) as primary_count,"
+        + " count(*) filter (where priority>1) as backup_count from llm.student_assistant_key"
+        + " where organization_id=? and provider=? and student_id in (" + placeholders(studentIds.size()) + ")",
+        (rs, row) -> new ProviderImpact(rs.getInt("primary_count"), rs.getInt("backup_count")), args.toArray());
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public boolean consumeAction(UUID organizationId, UUID studentId, String action, Instant windowStart, int limit) {
     jdbc.update("delete from llm.student_key_action_count where organization_id=? and student_id=?"
         + " and window_start<?", organizationId, studentId,

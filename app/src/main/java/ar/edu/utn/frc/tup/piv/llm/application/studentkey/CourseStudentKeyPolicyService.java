@@ -9,7 +9,13 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.KeyStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseRosterPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.ProviderImpact;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -58,14 +64,23 @@ public class CourseStudentKeyPolicyService {
   private final OrganizationScopeContext organizations;
   /** Reloj del servicio. */
   private final Clock clock;
+  /** Padrón del curso, de Courses. */
+  private final CourseRosterPort roster;
+  /** Estado efectivo de cada función. */
+  private final FunctionGate gate;
 
   /** @param policiesParam política y modelos por curso
    * @param keysParam keys de los alumnos
    * @param catalogParam proveedores admitidos
    * @param organizationsParam organización del pedido
-   * @param clockParam reloj */
+   * @param clockParam reloj
+   * @param rosterParam padrón del curso
+   * @param gateParam compuerta de funciones */
   public CourseStudentKeyPolicyService(CourseStudentKeyPolicyPort policiesParam, StudentAssistantKeyPort keysParam,
-      StudentKeyCatalog catalogParam, OrganizationScopeContext organizationsParam, Clock clockParam) {
+      StudentKeyCatalog catalogParam, OrganizationScopeContext organizationsParam, Clock clockParam,
+      CourseRosterPort rosterParam, FunctionGate gateParam) {
+    this.roster = rosterParam;
+    this.gate = gateParam;
     this.policies = policiesParam;
     this.keys = keysParam;
     this.catalog = catalogParam;
@@ -112,21 +127,26 @@ public class CourseStudentKeyPolicyService {
     policies.delete(organizations.requireOrganizationId(), course);
   }
 
-  /** Cuántos alumnos del curso ya cargaron su key.
+  /** Estado de las keys de los alumnos del padrón del curso. Un id que no es alumno del curso se
+   * omite aunque se pida.
    * @param course curso (cohorte)
-   * @param studentIds alumnos a consultar, hasta {@link #MAX_STUDENTS}
+   * @param studentIds filtro opcional, hasta {@link #MAX_STUDENTS}; vacío = todo el padrón
+   * @param caller quien consulta, para la trazabilidad hacia Courses
    * @return estado de cada alumno y los totales */
-  public KeyReport report(UUID course, List<UUID> studentIds) {
+  public KeyReport report(UUID course, List<UUID> studentIds, CallerIdentity caller) {
     if (studentIds.size() > MAX_STUDENTS) {
       throw CatalogCodes.unprocessable("Se pueden consultar hasta " + MAX_STUDENTS + " alumnos por pedido.",
           "student_ids", CatalogCodes.VALIDATION_OUT_OF_RANGE, Map.of("max", MAX_STUDENTS));
     }
     UUID organization = organizations.requireOrganizationId();
+    List<UUID> rostered = rosterStudents(course, caller);
+    Set<UUID> inRoster = new HashSet<>(rostered);
+    List<UUID> scope = studentIds.isEmpty() ? rostered : studentIds.stream().filter(inRoster::contains).toList();
     Optional<Policy> policy = policies.find(organization, course);
     Set<String> relevant = relevantProviders(policy);
     Map<UUID, List<KeyStatus>> byStudent = new LinkedHashMap<>();
-    studentIds.forEach(id -> byStudent.put(id, new ArrayList<>()));
-    keys.statusesOf(organization, studentIds).stream().filter(status -> relevant.contains(status.provider()))
+    scope.forEach(id -> byStudent.put(id, new ArrayList<>()));
+    keys.statusesOf(organization, scope).stream().filter(status -> relevant.contains(status.provider()))
         .forEach(status -> byStudent.get(status.studentId()).add(status));
     List<StudentKeyStatus> students = byStudent.entrySet().stream()
         .map(entry -> statusOf(entry.getKey(), entry.getValue())).toList();
@@ -134,12 +154,50 @@ public class CourseStudentKeyPolicyService {
         count(students, MISSING), count(students, FAILING));
   }
 
+  /** Cuántos alumnos del padrón usan un proveedor, para avisar antes de quitarlo de la política.
+   * @param course curso (cohorte)
+   * @param provider nombre público del proveedor
+   * @param caller quien consulta
+   * @return conteo de principales y respaldos, sin identificar alumnos */
+  public ProviderImpact providerImpact(UUID course, String provider, CallerIdentity caller) {
+    if (provider == null || catalog.find(provider).isEmpty()) {
+      throw invalid("El proveedor no está admitido.", "provider");
+    }
+    UUID organization = organizations.requireOrganizationId();
+    return keys.providerImpact(organization, rosterStudents(course, caller), provider);
+  }
+
+  private List<UUID> rosterStudents(UUID course, CallerIdentity caller) {
+    return roster.rolesOf(course, caller).entrySet().stream()
+        .filter(entry -> "STUDENT".equalsIgnoreCase(entry.getValue()) || "ALUMNO".equalsIgnoreCase(entry.getValue()))
+        .map(Map.Entry::getKey).sorted().toList();
+  }
+
+  private List<LevelState> effective(UUID organization, UUID course) {
+    List<LevelState> levels = new ArrayList<>();
+    for (Assistance level : Assistance.values()) {
+      var function = level.modelFunction();
+      var domain = level == Assistance.SOCRATIC_TUTOR ? AiCallDomain.TUTOR : AiCallDomain.ASSISTANT;
+      FunctionGate.Reason reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
+          FunctionGate.Source.STUDENT)).reason();
+      if (reason == FunctionGate.Reason.ALLOWED) {
+        reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
+            FunctionGate.Source.SYSTEM)).reason();
+      }
+      boolean available = reason == FunctionGate.Reason.ALLOWED;
+      levels.add(new LevelState(level.name(), function.name().toLowerCase(java.util.Locale.ROOT), available,
+          available ? null : reason.name()));
+    }
+    return levels;
+  }
+
   private PolicyView viewOf(UUID organization, UUID course) {
     List<AvailableModel> available = policies.availableModels(organization, course, catalog.admittedIds());
     List<FunctionModel> enabled = policies.availableByFunction(organization, course, catalog.admittedIds());
+    List<LevelState> levels = effective(organization, course);
     return policies.find(organization, course)
-        .map(policy -> new PolicyView(course, true, policy, available, catalog.admittedIds(), enabled))
-        .orElseGet(() -> new PolicyView(course, false, null, available, catalog.admittedIds(), enabled));
+        .map(policy -> new PolicyView(course, true, policy, available, catalog.admittedIds(), enabled, levels))
+        .orElseGet(() -> new PolicyView(course, false, null, available, catalog.admittedIds(), enabled, levels));
   }
 
   private Set<String> relevantProviders(Optional<Policy> policy) {
@@ -225,9 +283,10 @@ public class CourseStudentKeyPolicyService {
    * @param policy la política, o {@code null} si no está configurada
    * @param available modelos que el curso puede fijar
    * @param admittedProviders proveedores admitidos
-   * @param enabled modelos habilitados por el ADMIN, una entrada por (modelo, función) */
+   * @param enabled modelos habilitados por el ADMIN, una entrada por (modelo, función)
+   * @param effective estado efectivo de los tres niveles */
   public record PolicyView(UUID courseId, boolean configured, Policy policy, List<AvailableModel> available,
-      List<String> admittedProviders, List<FunctionModel> enabled) {
+      List<String> admittedProviders, List<FunctionModel> enabled, List<LevelState> effective) {
     /** @return modelos fijados de todas las funciones, con si siguen habilitados */
     public List<PinnedView> pinned() {
       if (policy == null) {
@@ -248,6 +307,12 @@ public class CourseStudentKeyPolicyService {
       return policy == null ? List.of() : policy.models();
     }
   }
+
+  /** @param assistance nivel de asistencia
+   * @param function función que lo sirve ({@code tutor} o {@code code_agent})
+   * @param available si la función responde
+   * @param reason por qué no responde, o {@code null} */
+  public record LevelState(String assistance, String function, boolean available, String reason) { }
 
   /** @param pin modelo fijado
    * @param valid si sigue habilitado por el ADMIN para esa función y disponible para el curso */

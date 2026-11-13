@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.KeyRe
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ModelRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.PolicyRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.PolicyResponse;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ProviderImpactResponse;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService;
@@ -105,8 +106,21 @@ public class CourseStudentKeyPolicyController {
   public KeyReportResponse studentKeys(@PathVariable UUID courseId,
       @RequestParam(name = "student_ids", defaultValue = "") String studentIds) {
     GatewayUserSupport.requireHumanAccount();
-    courses.requireCourseManager(courseId, authorization::require);
-    return KeyReportResponse.from(courseId, service.report(courseId, parse(studentIds)));
+    CallerIdentity actor = courses.requireCourseManager(courseId, authorization::require);
+    return KeyReportResponse.from(courseId, service.report(courseId, parse(studentIds), actor));
+  }
+
+  /** @param courseId curso
+   * @param provider proveedor que el docente piensa quitar de la política
+   * @return cuántos alumnos del padrón lo tienen como principal y como respaldo, sin quiénes */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = MANAGE,
+      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @GetMapping("/student-key-policy/provider-impact")
+  public ProviderImpactResponse providerImpact(@PathVariable UUID courseId, @RequestParam String provider) {
+    GatewayUserSupport.requireHumanAccount();
+    CallerIdentity actor = courses.requireCourseManager(courseId, authorization::require);
+    var impact = service.providerImpact(courseId, provider, actor);
+    return new ProviderImpactResponse(courseId, provider, impact.primary(), impact.backup());
   }
 
   private static UUID requireUser(CallerIdentity actor) {

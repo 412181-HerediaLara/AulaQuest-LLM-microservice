@@ -96,6 +96,14 @@ public interface StudentAssistantKeyPort {
    * @return una fila por key encontrada */
   List<KeyStatus> statusesOf(UUID organizationId, Collection<UUID> studentIds);
 
+  /** Cuántos de los alumnos tienen el proveedor como key principal y cuántos como respaldo; solo
+   * cuentas, nunca quién.
+   * @param organizationId organización consultada
+   * @param studentIds alumnos del padrón autorizado
+   * @param provider nombre público del proveedor
+   * @return conteo de principales y respaldos */
+  ProviderImpact providerImpact(UUID organizationId, Collection<UUID> studentIds, String provider);
+
   /** Cuenta una acción del alumno en la ventana si todavía no llegó al límite.
    * @param organizationId organización del alumno
    * @param studentId alumno
@@ -145,4 +153,8 @@ public interface StudentAssistantKeyPort {
    * @param provider nombre público del proveedor
    * @param status {@code ACTIVE} o {@code FAILING} */
   record KeyStatus(UUID studentId, String provider, String status) { }
+
+  /** @param primary alumnos que lo tienen como key principal
+   * @param backup alumnos que lo tienen como respaldo */
+  record ProviderImpact(int primary, int backup) { }
 }
