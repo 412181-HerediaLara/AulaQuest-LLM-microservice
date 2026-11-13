@@ -25,6 +25,24 @@ public interface FunctionPolicyPort {
   Optional<FunctionAvailabilityPolicy> find(
       UUID organizationId, ModelFunction function);
 
+  /** Busca una excepción activa por curso; la ausencia hereda organización.
+   * @param organizationId organización
+   * @param courseId curso
+   * @param function función
+   * @return excepción activa, si existe */
+  default Optional<FunctionAvailabilityPolicy> findCourse(
+      UUID organizationId, UUID courseId, ModelFunction function) {
+    return Optional.empty();
+  }
+
+  /** Cuenta excepciones activas de una función.
+   * @param organizationId organización
+   * @param function función
+   * @return cantidad de cursos con excepción activa */
+  default int countCourseExceptions(UUID organizationId, ModelFunction function) {
+    return 0;
+  }
+
   /**
    * @param organizationId organización
    * @return las políticas guardadas de la organización, por función

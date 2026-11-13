@@ -219,6 +219,21 @@ public class FunctionPolicyContext {
         .orElseGet(() -> FunctionAvailabilityPolicy.defaultFor(organization, function));
   }
 
+  /** Resuelve la excepción activa del curso antes de la regla organizacional.
+   * @param organization organización del curso
+   * @param course curso, o {@code null} cuando no hay contexto de curso
+   * @param function función cuya política manda
+   * @return excepción activa, política de organización o default */
+  public FunctionAvailabilityPolicy policy(UUID organization, UUID course, ModelFunction function) {
+    if (organization != null && course != null) {
+      var coursePolicy = policies.findCourse(organization, course, function);
+      if (coursePolicy.isPresent()) {
+        return coursePolicy.get();
+      }
+    }
+    return policy(organization, function);
+  }
+
   /** @param deploymentId despliegue
    * @return su {@code provider:model}, o vacío si no existe */
   public Optional<String> providerModel(UUID deploymentId) {

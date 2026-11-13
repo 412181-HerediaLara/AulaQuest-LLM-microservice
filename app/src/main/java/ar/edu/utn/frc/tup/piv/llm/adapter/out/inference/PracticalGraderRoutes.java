@@ -38,7 +38,7 @@ final class PracticalGraderRoutes {
     if (context == null) {
       return Route.ORGANIZATION;
     }
-    var policy = context.policy(context.organizationOf(course).orElse(null), ModelFunction.PRACTICAL_GRADER);
+    var policy = context.policy(context.organizationOf(course).orElse(null), course, ModelFunction.PRACTICAL_GRADER);
     if (policy.version() == 0) {
       return Route.ORGANIZATION;
     }

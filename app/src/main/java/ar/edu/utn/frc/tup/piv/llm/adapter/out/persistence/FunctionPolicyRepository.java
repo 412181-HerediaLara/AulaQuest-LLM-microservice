@@ -29,6 +29,8 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public class FunctionPolicyRepository implements FunctionPolicyPort {
+  /** Prefijo SQL de consultas. */
+  private static final String SELECT_COLUMNS = "select ";
   /** Columnas de la política, en el orden del insert. */
   private static final String COLUMNS = "organization_id,function,mode,fallback_to_org,fallback_cap_usd,"
       + "fallback_cap_period,ai_hold_hours,pending_mode,pending_effective_at,pending_requested_by,"
@@ -54,7 +56,7 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
   public Optional<FunctionAvailabilityPolicy> find(UUID organizationId, ModelFunction function) {
     assertScope(organizationId);
     return jdbc
-        .query("select " + COLUMNS + " from llm.function_availability_policy where organization_id=? and function=?",
+        .query(SELECT_COLUMNS + COLUMNS + " from llm.function_availability_policy where organization_id=? and function=?",
             (rs, n) -> map(rs), organizationId, key(function))
         .stream()
         .findFirst();
@@ -62,9 +64,28 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
 
   /** {@inheritDoc} */
   @Override
+  public Optional<FunctionAvailabilityPolicy> findCourse(
+      UUID organizationId, UUID courseId, ModelFunction function) {
+    assertScope(organizationId);
+    return jdbc.query(SELECT_COLUMNS + COLUMNS + " from llm.course_function_policy"
+        + " where organization_id=? and course_cohort_id=? and function=? and active",
+        (rs, n) -> map(rs), organizationId, courseId, key(function)).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public int countCourseExceptions(UUID organizationId, ModelFunction function) {
+    assertScope(organizationId);
+    Integer count = jdbc.queryForObject(SELECT_COLUMNS + "count(*) from llm.course_function_policy"
+        + " where organization_id=? and function=? and active", Integer.class, organizationId, key(function));
+    return count == null ? 0 : count;
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public List<FunctionAvailabilityPolicy> findAll(UUID organizationId) {
     assertScope(organizationId);
-    return jdbc.query("select " + COLUMNS + " from llm.function_availability_policy where organization_id=?"
+    return jdbc.query(SELECT_COLUMNS + COLUMNS + " from llm.function_availability_policy where organization_id=?"
         + " order by function", (rs, n) -> map(rs), organizationId);
   }
 
@@ -126,7 +147,7 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
   @Override
   public Optional<FunctionAvailabilityPolicy> lockNextDue(Instant now) {
     return jdbc
-        .query("select " + COLUMNS + " from llm.function_availability_policy where pending_mode is not null"
+        .query(SELECT_COLUMNS + COLUMNS + " from llm.function_availability_policy where pending_mode is not null"
             + " and pending_effective_at <= ? order by pending_effective_at, organization_id, function"
             + " limit 1 for update skip locked", (rs, n) -> map(rs), Timestamp.from(now))
         .stream()

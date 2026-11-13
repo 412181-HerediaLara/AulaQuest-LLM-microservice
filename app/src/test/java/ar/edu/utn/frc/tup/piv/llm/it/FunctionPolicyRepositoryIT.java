@@ -188,6 +188,6 @@ class FunctionPolicyRepositoryIT extends AbstractIntegrationIT {
   private static FunctionPolicyHistoryEntry entry(UUID organization, ModelFunction function, PolicyHistoryAction action,
       String reason, Instant at) {
     return new FunctionPolicyHistoryEntry(organization, function, action, FunctionMode.ORGANIZATION, FunctionMode.OFF, true,
-        new BigDecimal("3"), FallbackCapPeriod.COURSE, 72, NOW, ADMIN, reason, at);
+        new BigDecimal("3"), FallbackCapPeriod.COURSE, 72, NOW, ADMIN, reason, at, null);
   }
 }
