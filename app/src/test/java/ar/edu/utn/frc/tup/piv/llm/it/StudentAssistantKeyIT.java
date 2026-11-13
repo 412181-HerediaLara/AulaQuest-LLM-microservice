@@ -15,9 +15,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.ConnectionResult;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
-import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.ConnectionResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
@@ -36,8 +36,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /** La key propia del alumno para el asistente (BYOK) de punta a punta contra Postgres: se prueba
  * antes de guardarse, vive en el almacén de claves y no vuelve nunca en una respuesta ni en un log.
@@ -209,6 +209,7 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
       keys.delete(keyId);
     }
   }
+
   @Test
   void withoutTheCurrentConsentNothingIsStored() throws Exception {
     JsonNode missing = call(ana, put(ROUTE + "/openai").content("{\"api_key\":\"" + RAW_KEY + "\"}"), 422);
