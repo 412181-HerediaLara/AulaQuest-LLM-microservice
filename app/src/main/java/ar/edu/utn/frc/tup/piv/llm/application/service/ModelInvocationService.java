@@ -634,10 +634,16 @@ public class ModelInvocationService {
       // La key personal es solo del Tutor; el agente de código usa la del sistema.
       if (function != ModelFunction.TUTOR) {
         var query = FunctionAvailabilityResolver.chainQuery(function, null, () -> chain);
-        var decision = availability.organization(query);
+        var decision = policyRouting.decideIfActive(query);
+        if (decision == null) {
+          decision = availability.organization(query);
+        }
         decision.requireServable().orThrow(FUNCTION_LABEL_PREFIX + name(function) + " está deshabilitada",
             message -> configurationFailure(function, message));
-        return invokeTutorChain(function, chain, routing, operation, trail, call, timeout);
+        policyRouting.requireFallback(decision);
+        return policyRouting.organization(decision,
+            () -> invokeTutorChain(function, chain, routing, operation, trail, call, timeout),
+            policyRouting::costOf);
       }
       var query = FunctionAvailabilityResolver.tutorQuery(() -> chain);
       // La cadena apagada corta antes que la key personal.
