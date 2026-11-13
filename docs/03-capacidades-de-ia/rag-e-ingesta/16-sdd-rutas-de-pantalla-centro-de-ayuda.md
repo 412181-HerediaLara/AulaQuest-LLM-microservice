@@ -264,7 +264,7 @@ primero a `develop`, o que esta rama parta de él.
 
 ### Correcciones de revisión
 
-- Migración pendiente renumerada a V242; el CHECK rechaza segmentos `..`.
+- Migración pendiente renumerada a V245 (develop tomó V244); el CHECK rechaza segmentos `..`.
 - Los títulos normalizados deben ser únicos dentro del manual.
 - PUT y DELETE por número requieren `manual_version` en query; una versión anterior responde 409.
   La lectura y escritura usan una instantánea transaccional REPEATABLE_READ.

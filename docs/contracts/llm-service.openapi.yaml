@@ -8,7 +8,7 @@ info:
 
     ## Cambios de la 4.79.0
 
-    Centro de ayuda. Aditivo: `GET /help/features` y `GET /help/features/{featureNumber}` (índice y detalle de guías del manual activo, con `route` o `null`); gestión de rutas de pantalla con `GET /help/routes` (paginado opcional `page`/`size` y `orphans_page`/`orphans_size`), `PUT /help/routes/{audience}`, `DELETE /help/routes/{audience}/{featureNumber}` y `DELETE /help/routes/{audience}?title=`; código de error `LLM_HELP_ROUTE_INVALID` (422). Cambio de comportamiento: `POST /help/manuals` responde 400 si la portada no declara una única audiencia («MANUAL DE AYUDA PARA ESTUDIANTES / DOCENTES / GESTORES / ADMINISTRADORES») que coincida con la elegida, o si el PDF no se puede leer; antes esos PDFs podían aceptarse con 202. Migración V242.
+    Centro de ayuda. Aditivo: `GET /help/features` y `GET /help/features/{featureNumber}` (índice y detalle de guías del manual activo, con `route` o `null`); gestión de rutas de pantalla con `GET /help/routes` (paginado opcional `page`/`size` y `orphans_page`/`orphans_size`), `PUT /help/routes/{audience}`, `DELETE /help/routes/{audience}/{featureNumber}` y `DELETE /help/routes/{audience}?title=`; código de error `LLM_HELP_ROUTE_INVALID` (422). Cambio de comportamiento: `POST /help/manuals` responde 400 si la portada no declara una única audiencia («MANUAL DE AYUDA PARA ESTUDIANTES / DOCENTES / GESTORES / ADMINISTRADORES») que coincida con la elegida, o si el PDF no se puede leer; antes esos PDFs podían aceptarse con 202. Migración V245.
 
     ## Cambios de la 4.77.0 (aditivo)
 
