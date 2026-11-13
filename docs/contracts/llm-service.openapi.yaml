@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.77.0
+  version: 4.78.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.78.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `penalties`, opcional (registro 2026-11-12): de 1 a 10 reglas del docente con `key`, `name`, `description` y `weight`; ausente, null o vacía equivale a no mandarlas. Funcionan con la rúbrica de texto (propia, predefinida o la por defecto) y con `criteria`. Cada `weight` va de más de 0 hasta 100 y es cuánto de la pregunta descuenta como máximo; los pesos suman como mucho 100 (no tienen que sumar 100). Las claves no se repiten entre penalizaciones ni con las de `criteria`, y sus nombres y descripciones cuentan en el mismo tope de 4000 caracteres que `criteria` y `grading_instructions`. Una inválida es 400 con su ruta (`penalties[0].weight`), y se validan aunque `ai_correction` sea false, como `criteria`; solo las usa el camino con IA. El modelo no ve los pesos: dice cuánto no se cumplió cada regla (`breach`, de 0 a 1) y LLM descuenta `weight/100 × breach` de la pregunta: `score = max(0, rubric_score − Σ deduction)`, y `correct` se decide sobre ese neto. Con `ai_outcome` APPLIED y penalizaciones, la respuesta suma `rubric_score` (la rúbrica antes de descontar) y `penalty_scores`, y `prompt_version` es `open-answer-rubric-v1-p1` o `open-answer-rubric-v2-p1`. Sin penalizaciones el pedido, el prompt, el fingerprint y la respuesta quedan exactamente igual que antes.
 
     ## Cambios de la 4.77.0 (aditivo)
 
@@ -9152,6 +9156,11 @@ components:
         teacher_context:
           type: string
           description: "4.71.0. Aclaración del docente para esta corrección (re-análisis de Tema 04), de 1 a 1000 caracteres después de recortar; vacía o en blanco equivale a no mandarla y más larga es 400. Solo la usa el camino con IA (con ai_correction false se ignora). Para el modelo es texto no confiable, como la rúbrica: orienta, pero no cambia las reglas, el formato ni el rango del puntaje. No vuelve en la respuesta ni se escribe en logs. Entra en el fingerprint de idempotencia ya recortada; en blanco o con ai_correction false no entra."
+        penalties:
+          type: array
+          maxItems: 10
+          items: { $ref: '#/components/schemas/OpenAnswerGradingPenalty' }
+          description: "4.78.0. Penalizaciones de la pregunta (criterion.penalties del ítem), de la versión que vio el alumno; vacía equivale a no mandarlas. Los pesos suman como mucho 100; las claves no se repiten entre sí ni con las de criteria; sus nombres y descripciones cuentan en el tope conjunto de 4000 caracteres con criteria y grading_instructions. Funcionan con o sin criteria. Solo las usa el camino con IA, pero se validan siempre. Una inválida es 400 con una violación por ruta."
         ai_correction:
           type: boolean
           description: "4.48.0. Marca de la pregunta (ai_correction del ítem). false: solo corrección sin IA, sin consultar el modo del curso ni llamar a modelos o embeddings; la respuesta sale NO_AI con ai_outcome NOT_APPLIED. Ausente o true: decide el modo del curso, como antes."
@@ -9164,6 +9173,15 @@ components:
         name: { type: string, minLength: 1, maxLength: 100, description: Nombre visible. }
         description: { type: string, minLength: 1, maxLength: 1000, description: Qué evalúa el criterio. }
         weight: { type: number, exclusiveMinimum: 0, maximum: 100, description: Peso del criterio; acepta decimales. }
+    OpenAnswerGradingPenalty:
+      type: object
+      description: "4.78.0. Regla del docente que, si la respuesta no la cumple, descuenta hasta weight por ciento de la pregunta (no de lo obtenido). Es criterio del docente, nunca llega al alumno."
+      required: [key, name, description, weight]
+      properties:
+        key: { type: string, pattern: '^[\p{Ll}\p{Nd}_]{1,40}$', description: Identificador dentro de la pregunta, distinto de los de criteria; vuelve en penalty_scores. }
+        name: { type: string, minLength: 1, maxLength: 100, description: Nombre visible. }
+        description: { type: string, minLength: 1, maxLength: 1000, description: Qué regla controla. }
+        weight: { type: number, exclusiveMinimum: 0, maximum: 100, description: "Cuánto de la pregunta descuenta como máximo, en por ciento; acepta decimales." }
     OpenAnswerRubricRef:
       type: object
       description: Rúbrica predefinida de la que salió grading_instructions (id y version de GET /v1/open-answer-rubrics). Solo informativa, no se valida contra el catálogo; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
@@ -9235,7 +9253,7 @@ components:
         suspect_answer: { type: boolean, description: La respuesta parece traer instrucciones dirigidas a un modelo. No cambia correct ni review_reason. }
         corrector_version: { type: string, description: Versión de las reglas aplicadas. }
         ai_outcome: { type: string, enum: [APPLIED, NOT_APPLIED, UNAVAILABLE], description: "Qué pasó con la IA. APPLIED - corrigió con la rúbrica. NOT_APPLIED - no correspondía (curso sin IA, IA apagada o respuesta sospechosa). UNAVAILABLE - debía corregir y no pudo (proveedor, plazo, salida inválida, bolsa o cuota agotadas, o el modo del curso no se pudo confirmar), sin decir cuál; no se guarda bajo la clave de idempotencia y nunca se asienta sin el docente. Un valor desconocido se trata como UNAVAILABLE. Ausente en respuestas guardadas antes de la 4.15.0." }
-        score: { type: number, minimum: 0, maximum: 1, description: Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. }
+        score: { type: number, minimum: 0, maximum: 1, description: "Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. 4.78.0: con penalties en el pedido es el neto, max(0, rubric_score menos la suma de penalty_scores[].deduction)." }
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
         prompt_version: { type: string, description: Versión del prompt base de LLM que produjo el resultado. Solo con ai_outcome APPLIED. }
         model: { type: string, description: Modelo que produjo el resultado. Solo con ai_outcome APPLIED. }
@@ -9243,6 +9261,11 @@ components:
           type: array
           items: { $ref: '#/components/schemas/OpenAnswerCriterionScore' }
           description: "4.36.0. Desglose por criterio, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con criteria. score ya es el total ponderado: Tema 04 no recalcula nada con esta lista. Solo para el docente."
+        rubric_score: { type: number, minimum: 0, maximum: 1, description: "4.78.0. Puntaje de la rúbrica antes de descontar las penalizaciones. Solo con ai_outcome APPLIED y un pedido con penalties." }
+        penalty_scores:
+          type: array
+          items: { $ref: '#/components/schemas/OpenAnswerPenaltyScore' }
+          description: "4.78.0. Lo que descontó cada penalización, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con penalties. score ya es el neto: Tema 04 no recalcula nada con esta lista. Solo para el docente."
     OpenAnswerCriterionScore:
       type: object
       description: Puntaje que el modelo le dio a un criterio. No es una nota.
@@ -9252,6 +9275,17 @@ components:
         name: { type: string }
         weight: { type: number }
         score: { type: number, minimum: 0, maximum: 1 }
+        justification: { type: string, maxLength: 1000, description: Por qué. Solo para el docente; se muestra como texto. }
+    OpenAnswerPenaltyScore:
+      type: object
+      description: 4.78.0. Lo que descontó una penalización. No es una nota.
+      required: [key, name, weight, breach, deduction, justification]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        weight: { type: number }
+        breach: { type: number, minimum: 0, maximum: 1, description: "Cuánto no se cumplió la regla: 0 la cumple, 1 no la cumple en absoluto." }
+        deduction: { type: number, minimum: 0, maximum: 1, description: "Lo descontado, como fracción de la pregunta: weight/100 × breach." }
         justification: { type: string, maxLength: 1000, description: Por qué. Solo para el docente; se muestra como texto. }
     OpenAnswerProblem:
       type: object
