@@ -64,7 +64,8 @@ public class HelpPdfExtractor {
       stripper.setStartPage(1);
       stripper.setEndPage(1);
       return stripper.getText(document);
-    } catch (IOException e) {
+    } catch (IOException | RuntimeException e) {
+      // PDFBox también falla con excepciones no chequeadas ante PDFs corruptos.
       HelpPdfValidationException unreadable =
           new HelpPdfValidationException("No se pudo leer el PDF para validar la portada");
       unreadable.initCause(e);

@@ -201,6 +201,7 @@ class HelpManualIngestionServiceTest {
         .isInstanceOf(HelpManualConflictException.class)
         .hasMessageContaining("indexándose");
     verify(manualRepository, never()).save(any(HelpManual.class));
+    verify(pdfExtractor, never()).coverText(any());
   }
 
   @Test

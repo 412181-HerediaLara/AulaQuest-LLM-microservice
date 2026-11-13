@@ -55,6 +55,13 @@ class HelpPdfExtractorTest {
   }
 
   @Test
+  void coverTextTurnsAnUncheckedPdfboxFailureIntoAValidationError() {
+    assertThatThrownBy(() -> extractor.coverText(null))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("No se pudo leer");
+  }
+
+  @Test
   void extractPagesRejectsNullOrEmptyBytes() {
     assertThatThrownBy(() -> extractor.extractPages(null))
         .isInstanceOf(HelpPdfValidationException.class);

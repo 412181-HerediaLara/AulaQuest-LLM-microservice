@@ -123,10 +123,11 @@ public class HelpManualIngestionService {
       HelpManualTarget target,
       UUID uploadedBy) {
     validateSize(pdfBytes);
-    requireMatchingAudience(pdfBytes, target.audience());
     if (manualRepository.existsIndexing(target.audience(), target.organizationId())) {
       throw new HelpManualConflictException(BUSY_MESSAGE);
     }
+    // Después del 409: no se abre el PDF si la subida igual se va a rechazar.
+    requireMatchingAudience(pdfBytes, target.audience());
     HelpManual manual = withoutPdf(register(pdfBytes, fileName, target, uploadedBy));
     AtomicReference<byte[]> pending = new AtomicReference<>(pdfBytes);
     Map<String, String> logContext = MDC.getCopyOfContextMap();
