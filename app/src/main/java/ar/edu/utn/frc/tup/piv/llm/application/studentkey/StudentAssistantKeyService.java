@@ -33,6 +33,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** La key propia del alumno para el asistente del IDE: alta (probada antes de
  * guardarla), rotación, baja y prueba de conexión. La key va al Vault, en la
@@ -73,15 +75,19 @@ public class StudentAssistantKeyService {
   private final Clock clock;
   /** Pruebas de conexión permitidas por alumno y hora. */
   private final int connectionTestsPerHour;
+  /** Transacción para mantener sincronizadas credencial y versión de la key. */
+  private final TransactionTemplate transactions;
   /** Altas permitidas por alumno y hora. */
   private final int savesPerHour;
 
   /** @param dependencies puertos y servicios que usa el caso de uso
+   * @param transactionManager administrador de transacciones
    * @param connectionTestsParam pruebas de conexión por alumno y hora
    * @param savesParam altas por alumno y hora */
-  public StudentAssistantKeyService(Dependencies dependencies,
+  public StudentAssistantKeyService(Dependencies dependencies, PlatformTransactionManager transactionManager,
       @Value("${llm.student-keys.limits.connection-tests-per-hour:10}") int connectionTestsParam,
       @Value("${llm.student-keys.limits.saves-per-hour:5}") int savesParam) {
+    this.transactions = new TransactionTemplate(transactionManager);
     this.connectionTestsPerHour = connectionTestsParam;
     this.savesPerHour = savesParam;
     this.catalog = dependencies.catalog();
@@ -277,8 +283,11 @@ public class StudentAssistantKeyService {
     Map<String, String> material = provider.secrets(apiKey);
     SecretHandle handle = secrets.store(
         new SecretSlot(credential.id(), null, student, organization, credential.secretHandle()), material);
-    credentialAdmin.rotate(credential.id(), handle, maskOf(provider, material), student);
-    keys.markRotated(stored.id(), request.consentVersion(), clock.instant());
+    // Vault conserva la versión anterior; el rollback descarta el secreto local.
+    transactions.executeWithoutResult(status -> {
+      credentialAdmin.rotate(credential.id(), handle, maskOf(provider, material), student);
+      keys.markRotated(stored.id(), request.consentVersion(), clock.instant());
+    });
   }
 
   private String maskOf(StudentKeyProvider provider, Map<String, String> material) {

@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -13,6 +15,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.ConnectionResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
@@ -33,6 +37,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 /** La key propia del alumno para el asistente (BYOK) de punta a punta contra Postgres: se prueba
  * antes de guardarse, vive en el almacén de claves y no vuelve nunca en una respuesta ni en un log.
@@ -46,7 +51,9 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
   private static final String CONSENT = "byok-v1";
 
   @MockitoSpyBean private ProviderCredentialAdminService connection;
-  @org.springframework.beans.factory.annotation.Autowired private StudentAssistantKeyPort keys;
+  @MockitoSpyBean private StudentAssistantKeyPort keys;
+  @org.springframework.beans.factory.annotation.Autowired private StudentAssistantKeyService service;
+  @org.springframework.beans.factory.annotation.Autowired private OrganizationScopeContext organizations;
 
   private final UUID ana = UUID.randomUUID();
   private final UUID beto = UUID.randomUUID();
@@ -177,6 +184,31 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
     assertThat(storedRows()).isEqualTo(1);
   }
 
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  void failedVersionUpdateRollsBackCredentialRotation() throws Exception {
+    call(ana, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 200);
+    UUID keyId = jdbc.queryForObject("select id from llm.student_assistant_key where student_id = ?", UUID.class, ana);
+    String query = "select c.secret_mask, c.encrypted_secrets, c.secret_nonce, k.secret_version"
+        + " from llm.provider_credentials c join llm.student_assistant_key k on k.credential_id = c.id"
+        + " where k.id = ?";
+    var before = jdbc.queryForMap(query, keyId);
+    try (var binding = organizations.bindOrganization(TestOrganization.ID)) {
+      doThrow(new org.springframework.dao.DataAccessResourceFailureException("markRotated failed")).when(keys).markRotated(any(), any(), any());
+
+      assertThatThrownBy(() -> service.save(ana, new StudentAssistantKeyService.SaveCommand(
+          "openai", "sk-test-OTHERSECRET-0987654321zyxw", CONSENT, true)))
+          .isInstanceOf(org.springframework.dao.DataAccessResourceFailureException.class).hasMessage("markRotated failed");
+
+      var after = jdbc.queryForMap(query, keyId);
+      assertThat(after.get("secret_mask")).isEqualTo(before.get("secret_mask"));
+      assertThat((byte[]) after.get("encrypted_secrets")).isEqualTo((byte[]) before.get("encrypted_secrets"));
+      assertThat((byte[]) after.get("secret_nonce")).isEqualTo((byte[]) before.get("secret_nonce"));
+      assertThat(after.get("secret_version")).isEqualTo(before.get("secret_version"));
+    } finally {
+      keys.delete(keyId);
+    }
+  }
   @Test
   void withoutTheCurrentConsentNothingIsStored() throws Exception {
     JsonNode missing = call(ana, put(ROUTE + "/openai").content("{\"api_key\":\"" + RAW_KEY + "\"}"), 422);
