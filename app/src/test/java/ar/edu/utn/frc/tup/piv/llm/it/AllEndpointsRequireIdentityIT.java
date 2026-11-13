@@ -105,7 +105,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 3 rutas de la fase 3 de la activación docente: GET /personal-keys/terms,
   //   PATCH /courses/{courseId}/personal-keys/{function}/student-cap y
   //   POST /admin/courses/{courseId}/personal-keys/{function}/deactivate (351 -> 354).
-  // + 5 rutas de /function-policies (listar, cambiar, impacto, cancelar pendiente e historial).
+  // + 6 rutas de excepciones por curso bajo /function-policies (lectura, cambio, baja, impacto e historial).
   // + 1 ruta de lectura del panel de funciones de IA del curso: GET /courses/{courseId}/ai-functions.
   // + 1 ruta: GET /function-policies/fallback-usage (informe de uso del respaldo).
   // + GET /courses/{courseId}/personal-keys/embedding/reindex-estimate.
@@ -114,7 +114,7 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 368;
+  private static final int INVENTARIO_ESPERADO = 373;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
