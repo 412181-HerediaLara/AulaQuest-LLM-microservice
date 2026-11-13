@@ -328,7 +328,7 @@ class StudentKeyAssistantCreditsEnforceIT extends StudentKeyAssistantQuotaFixtur
             .configurationFingerprint(systemConfiguration()));
     registry.add(prefix + "individual.prices[0].price-source", () -> "ai_model_price:" + SYSTEM_PRICE);
     registry.add(prefix + "individual.prices[0].limits.max-input-tokens", () -> 20000);
-    registry.add(prefix + "individual.prices[0].limits.max-output-tokens", () -> 2048);
+    registry.add(prefix + "individual.prices[0].limits.max-output-tokens", () -> 4096);
     registry.add(prefix + "individual.prices[0].limits.token-bound", () -> "BYTE_BPE");
   }
 

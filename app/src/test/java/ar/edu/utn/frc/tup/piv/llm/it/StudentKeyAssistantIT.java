@@ -510,7 +510,8 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     JsonNode answer = step(body("ASSISTED", "PRACTICE", null, null), 200);
 
     assertThat(answer.fieldNames()).toIterable().containsExactlyInAnyOrder("step_id", "content", "code_fragments",
-        "tool_calls", "intent_label", "finish_reason", "usage", "provider", "model", "credential_scope");
+        "tool_calls", "intent_label", "finish_reason", "usage", "provider", "model", "credential_scope",
+        "guard_action");
     assertThat(answer.get("model").asText()).isEqualTo("sys-model");
     assertThat(answer.get("credential_scope").asText()).isEqualTo("SYSTEM");
     assertThat(answer.get("usage").get("model").asText()).isEqualTo("sys-model");
