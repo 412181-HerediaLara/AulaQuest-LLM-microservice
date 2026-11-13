@@ -205,6 +205,20 @@ Devuelve el historial append-only de la excepción, con el `course_cohort_id` de
 
 Cada función suma `course_exceptions` (integer, sí), cantidad de excepciones activas para esa función y organización.
 
+#### 1.8.8 PUT /function-policies/{function}/courses
+
+Aplica una misma excepción completa a todos los cursos en una sola transacción. Cuerpo: `course_ids` (1 a 200 UUID sin repetidos), los campos de cambio de 1.2 (`mode`, `fallback_to_organization`, `fallback_cap_usd`, `fallback_cap_period`, `ai_hold_hours`), `reason`, `effective_at` opcional, `versions` opcional (objeto UUID → versión esperada) y `acknowledge_dependents` opcional. La versión omitida equivale a 0 para cursos sin excepción; para una excepción existente debe enviarse su versión.
+
+Respuesta 200: `{items: [...]}`, con una política por curso en el formato de 1.8.2. El lote se aplica todo o nada y agrega una fila de historial por curso con el mismo motivo. Un PUT cancela una baja pendiente como el PUT individual. Errores: 400 de validación para lista vacía, repetidos o más de 200; 404 `LLM_COURSE_COHORT_NOT_FOUND` con `course_ids` para cursos fuera de la organización; 409 `CONFLICT` con los cursos cuyas versiones no coinciden; y los 422 de 1.8.3, con `course_id` del primer curso que falla.
+
+#### 1.8.9 POST /function-policies/{function}/courses/removals
+
+Programa o aplica la baja lógica de las excepciones activas seleccionadas, todo o nada. Cuerpo: `course_ids` (1 a 200 UUID sin repetidos), `reason`, `effective_at` opcional, `versions` (objeto UUID → versión esperada) y `acknowledge_dependents` opcional. Para MODERATOR, la confirmación cubre el impacto sumado sobre los cursos seleccionados. Respuesta 200: `{items: [...]}` en el formato de 1.8.2; cada curso recibe su fila de historial con acción `REMOVED` al aplicar la baja, o `SCHEDULED` si queda pendiente. La ausencia de excepción activa responde 404 `LLM_COURSE_COHORT_NOT_FOUND`, igual que el DELETE individual. Aplican además los errores 400, 404 por organización, 409 por versiones y 422 de 1.8.5; un error revierte el lote completo.
+
+#### 1.8.10 POST /function-policies/{function}/courses/impact
+
+Calcula en una sola operación el impacto agregado de `course_ids` (1 a 200 UUID sin repetidos) para `mode` (ORGANIZATION, TEACHER_KEY_ONLY u OFF). Respuesta 200: los totales de 1.3 sumados y `per_course`, con una entrada por curso con los campos de 1.8.4. Rechaza lista inválida con 400, y curso ajeno con 404 `LLM_COURSE_COHORT_NOT_FOUND` incluyendo `course_ids`.
+
 ## 2. Endpoints docente
 
 ### 2.1 GET /courses/{id}/ai-functions
