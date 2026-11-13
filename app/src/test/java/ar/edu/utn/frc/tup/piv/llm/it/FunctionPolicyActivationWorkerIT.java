@@ -86,6 +86,20 @@ class FunctionPolicyActivationWorkerIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aScheduledTeacherFallbackActivatesEvenIfTheOrganizationNoLongerHasAModel() {
+    UUID org = UUID.randomUUID();
+    scheduled(org, ModelFunction.EVALUATOR, FunctionMode.TEACHER_KEY_ONLY, NOW.minus(1, ChronoUnit.MINUTES));
+
+    worker.applyDue();
+
+    var after = read(org, ModelFunction.EVALUATOR);
+    assertThat(after.mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+    assertThat(after.pending()).isNull();
+    assertThat(after.fallbackToOrganization()).isTrue();
+    assertThat(applied(org, ModelFunction.EVALUATOR)).hasSize(1);
+  }
+
+  @Test
   void twoConcurrentRunsApplyEachRowOnlyOnce() throws Exception {
     List<UUID> orgs = new ArrayList<>();
     for (int i = 0; i < 6; i++) {
