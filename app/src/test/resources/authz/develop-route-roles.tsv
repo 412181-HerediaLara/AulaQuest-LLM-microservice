@@ -344,6 +344,7 @@ ShadowRunController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PR
 SkillIncidentReprocessingController.reprocess	llm.moderation.write	ADMIN
 StudentCreditController.history	llm.my-budget.read	STUDENT
 StudentCreditController.summary	llm.my-budget.read	STUDENT
+StudentAssistantKeyController.order	llm.assistant-key.manage	STUDENT
 StudentAssistantKeyController.overview	llm.assistant-key.manage	STUDENT
 StudentAssistantKeyController.remove	llm.assistant-key.manage	STUDENT
 StudentAssistantKeyController.save	llm.assistant-key.manage	STUDENT

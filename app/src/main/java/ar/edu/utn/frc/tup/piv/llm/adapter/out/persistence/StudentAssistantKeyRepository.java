@@ -10,11 +10,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -29,10 +31,14 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
   private static final String SELECT =
       "select k.id,k.organization_id,k.student_id,k.provider,k.credential_id,k.status,k.last_failure_reason,"
           + "k.last_failure_at,k.consent_version,k.consent_accepted_at,k.created_at,k.rotated_at,k.last_used_at,"
-          + "c.secret_mask from llm.student_assistant_key k join llm.provider_credentials c on c.id=k.credential_id";
+          + "c.secret_mask,k.priority,k.consecutive_failures,k.secret_version,k.suspended_at"
+          + " from llm.student_assistant_key k join llm.provider_credentials c on c.id=k.credential_id";
 
   /** Razón por la que una key en enfriamiento vuelve a probarse. */
   private static final String QUOTA_REASON = "STUDENT_KEY_QUOTA";
+
+  /** Horas que dura la ventana fija de las acciones contadas. */
+  private static final int WINDOW_HOURS = 1;
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -40,17 +46,23 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
   /** Serializa la configuración pública. */
   private final ObjectMapper json;
 
+  /** Fallas seguidas que suspenden una key. */
+  private final int suspendAfterFailures;
+
   /** @param jdbcParam plantilla JDBC
-   * @param jsonParam serializador JSON */
-  public StudentAssistantKeyRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+   * @param jsonParam serializador JSON
+   * @param suspendAfterParam fallas seguidas que suspenden una key */
+  public StudentAssistantKeyRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam,
+      @Value("${llm.student-keys.suspend-after-failures:5}") int suspendAfterParam) {
     this.jdbc = jdbcParam;
     this.json = jsonParam;
+    this.suspendAfterFailures = Math.max(1, suspendAfterParam);
   }
 
   /** {@inheritDoc} */
   @Override
   public List<StoredKey> list(UUID organizationId, UUID studentId) {
-    return jdbc.query(SELECT + " where k.organization_id=? and k.student_id=? order by k.created_at",
+    return jdbc.query(SELECT + " where k.organization_id=? and k.student_id=? order by k.priority",
         mapper(), organizationId, studentId);
   }
 
@@ -78,9 +90,11 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
         columns.version(), key.studentId(), key.organizationId());
     jdbc.update(
         "insert into llm.student_assistant_key(id,organization_id,student_id,provider,credential_id,status,"
-            + "consent_version,consent_accepted_at,created_at) values(?,?,?,?,?,'ACTIVE',?,?,?)",
+            + "consent_version,consent_accepted_at,created_at,priority) values(?,?,?,?,?,'ACTIVE',?,?,?,"
+            + "(select coalesce(max(priority),0)+1 from llm.student_assistant_key where organization_id=?"
+            + " and student_id=?))",
         key.id(), key.organizationId(), key.studentId(), key.provider(), credential.id(), key.consentVersion(),
-        Timestamp.from(key.now()), Timestamp.from(key.now()));
+        Timestamp.from(key.now()), Timestamp.from(key.now()), key.organizationId(), key.studentId());
   }
 
   /** {@inheritDoc} */
@@ -88,6 +102,7 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
   public void markRotated(UUID keyId, String consentVersion, Instant now) {
     jdbc.update(
         "update llm.student_assistant_key set status='ACTIVE',last_failure_reason=null,last_failure_at=null,"
+            + "consecutive_failures=0,suspended_at=null,secret_version=secret_version+1,"
             + "consent_version=?,consent_accepted_at=?,rotated_at=? where id=?",
         consentVersion, Timestamp.from(now), Timestamp.from(now), keyId);
   }
@@ -96,9 +111,16 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
   @Override
   @Transactional
   public boolean delete(UUID keyId) {
-    List<UUID> credentials = jdbc.queryForList(
-        "select credential_id from llm.student_assistant_key where id=?", UUID.class, keyId);
+    var owners = jdbc.queryForList(
+        "select credential_id,organization_id,student_id from llm.student_assistant_key where id=?", keyId);
+    List<UUID> credentials = owners.stream().map(row -> (UUID) row.get("credential_id")).toList();
     jdbc.update("delete from llm.student_assistant_key where id=?", keyId);
+    for (var owner : owners) {
+      jdbc.update("update llm.student_assistant_key set priority=1 where organization_id=? and student_id=?"
+          + " and priority=2 and not exists (select 1 from llm.student_assistant_key where organization_id=?"
+          + " and student_id=? and priority=1)", owner.get("organization_id"), owner.get("student_id"),
+          owner.get("organization_id"), owner.get("student_id"));
+    }
     for (UUID credential : credentials) {
       jdbc.update("delete from llm.credential_economic_availability where credential_id=?", credential);
       jdbc.update("delete from llm.provider_credentials where id=? and scope='STUDENT'", credential);
@@ -121,8 +143,8 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
         + " join llm.provider_credentials c on c.id=k.credential_id"
         + " where k.organization_id=? and k.student_id=? and k.provider in (" + placeholders(providers.size()) + ")"
         + " and c.state='ACTIVE' and c.scope='STUDENT' and (k.status='ACTIVE'"
-        + " or (k.last_failure_reason=? and k.last_failure_at<=?))"
-        + " order by (k.status='ACTIVE') desc,k.created_at limit 1";
+        + " or (k.status='FAILING' and k.last_failure_reason=? and k.last_failure_at<=?))"
+        + " order by (k.status='ACTIVE') desc,k.priority limit 1";
     return jdbc.query(sql, (rs, row) -> new UsableKey(rs.getObject("id", UUID.class),
         rs.getObject("credential_id", UUID.class), rs.getString("provider"), rs.getString("provider_key")),
         args.toArray()).stream().findFirst();
@@ -139,22 +161,25 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
   /** {@inheritDoc} */
   @Override
   public void recordFailure(UUID credentialId, String reason, Instant at) {
-    jdbc.update("update llm.student_assistant_key set last_failure_reason=?,last_failure_at=?"
-        + " where credential_id=?", reason, Timestamp.from(at), credentialId);
+    jdbc.update("update llm.student_assistant_key set last_failure_reason=?,last_failure_at=?,"
+        + "consecutive_failures=consecutive_failures+1," + suspendWhenReached("status") + " where credential_id=?",
+        reason, Timestamp.from(at), suspendAfterFailures, Timestamp.from(at), suspendAfterFailures, credentialId);
   }
 
   /** {@inheritDoc} */
   @Override
   public void markFailing(UUID credentialId, String reason, Instant at) {
-    jdbc.update("update llm.student_assistant_key set status='FAILING',last_failure_reason=?,last_failure_at=?"
-        + " where credential_id=?", reason, Timestamp.from(at), credentialId);
+    jdbc.update("update llm.student_assistant_key set last_failure_reason=?,last_failure_at=?,"
+        + "consecutive_failures=consecutive_failures+1," + suspendWhenReached("'FAILING'")
+        + " where credential_id=?", reason, Timestamp.from(at), suspendAfterFailures, Timestamp.from(at),
+        suspendAfterFailures, credentialId);
   }
 
   /** {@inheritDoc} */
   @Override
   public void markActive(UUID credentialId) {
     jdbc.update("update llm.student_assistant_key set status='ACTIVE',last_failure_reason=null,"
-        + "last_failure_at=null where credential_id=?", credentialId);
+        + "last_failure_at=null,consecutive_failures=0,suspended_at=null where credential_id=?", credentialId);
   }
 
   /** {@inheritDoc} */
@@ -178,6 +203,45 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
             rs.getString("status")), args.toArray());
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public boolean consumeAction(UUID organizationId, UUID studentId, String action, Instant windowStart, int limit) {
+    jdbc.update("delete from llm.student_key_action_count where organization_id=? and student_id=?"
+        + " and window_start<?", organizationId, studentId,
+        Timestamp.from(windowStart.minus(WINDOW_HOURS, ChronoUnit.HOURS)));
+    return jdbc.update("insert into llm.student_key_action_count(organization_id,student_id,action,window_start,count)"
+        + " values(?,?,?,?,1) on conflict (organization_id,student_id,action,window_start) do update"
+        + " set count=llm.student_key_action_count.count+1 where llm.student_key_action_count.count<?",
+        organizationId, studentId, action, Timestamp.from(windowStart), limit) > 0;
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public void reorder(UUID organizationId, UUID studentId, List<String> providers) {
+    jdbc.update("update llm.student_assistant_key set priority=priority+100 where organization_id=?"
+        + " and student_id=?", organizationId, studentId);
+    int position = 1;
+    for (String provider : providers) {
+      jdbc.update("update llm.student_assistant_key set priority=? where organization_id=? and student_id=?"
+          + " and provider=?", position++, organizationId, studentId, provider);
+    }
+    List<UUID> rest = jdbc.queryForList("select id from llm.student_assistant_key where organization_id=?"
+        + " and student_id=? and priority>100 order by priority", UUID.class, organizationId, studentId);
+    for (UUID id : rest) {
+      jdbc.update("update llm.student_assistant_key set priority=? where id=?", position++, id);
+    }
+  }
+
+  /** Suspende al llegar al máximo de fallas seguidas, sin pisar el momento de una suspendida. El SQL
+   * pide el máximo, el momento y el máximo.
+   * @param otherwise lo que queda en {@code status} si no se llegó al máximo */
+  private static String suspendWhenReached(String otherwise) {
+    return "suspended_at=case when status<>'SUSPENDED' and consecutive_failures+1>=? then cast(? as timestamptz) else suspended_at end,"
+        + "status=case when status='SUSPENDED' or consecutive_failures+1>=? then 'SUSPENDED' else " + otherwise
+        + " end";
+  }
+
   private static String placeholders(int count) {
     return String.join(",", java.util.Collections.nCopies(count, "?"));
   }
@@ -187,7 +251,9 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
         rs.getObject("student_id", UUID.class), rs.getString("provider"), rs.getObject("credential_id", UUID.class),
         rs.getString("status"), rs.getString("last_failure_reason"), instant(rs, "last_failure_at"),
         rs.getString("consent_version"), instant(rs, "consent_accepted_at"), instant(rs, "created_at"),
-        instant(rs, "rotated_at"), instant(rs, "last_used_at"), rs.getString("secret_mask"));
+        instant(rs, "rotated_at"), instant(rs, "last_used_at"), rs.getString("secret_mask"),
+        rs.getInt("priority"), rs.getInt("consecutive_failures"), rs.getInt("secret_version"),
+        instant(rs, "suspended_at"));
   }
 
   private static Instant instant(ResultSet rs, String column) throws SQLException {

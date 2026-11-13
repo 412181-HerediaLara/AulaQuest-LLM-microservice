@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
-/** El esquema de la key del alumno (V240, V241) y los puertos que usa el asistente: qué filas acepta
+/** El esquema de la key del alumno (V240, V241, V245) y los puertos que usa el asistente: qué filas acepta
  * la base y qué key, política y credencial de turno devuelven los repositorios. Sin transacción de
  * test: cada rechazo de la base tiene que verse de verdad. */
 class StudentKeyPersistenceIT extends AbstractIntegrationIT {
@@ -44,6 +44,7 @@ class StudentKeyPersistenceIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     jdbc.update("delete from llm.provider_credentials where owner_user_id = ?", student);
+    jdbc.update("delete from llm.student_key_action_count where student_id = ?", student);
   }
 
   private void insertCredential(String scope, UUID owner, UUID cohort, UUID organization) {
@@ -185,5 +186,137 @@ class StudentKeyPersistenceIT extends AbstractIntegrationIT {
     assertThat(turns.find(TestOrganization.ID, student, "turn-1")).contains(first);
     assertThat(turns.find(UUID.randomUUID(), student, "turn-1")).isEmpty();
     assertThat(turns.find(TestOrganization.ID, UUID.randomUUID(), "turn-1")).isEmpty();
+  }
+
+  private Map<String, Object> row(String provider) {
+    return jdbc.queryForMap("select priority, status, consecutive_failures, secret_version, suspended_at"
+        + " from llm.student_assistant_key where student_id = ? and provider = ?", student, provider);
+  }
+
+  @Test
+  void theKeysTakeThePrioritiesInTheOrderTheyAreStoredAndThePriorityIsUnique() {
+    addKey("gemini", TestOrganization.ID);
+    addKey("openai", TestOrganization.ID);
+
+    assertThat(keys.list(TestOrganization.ID, student)).extracting(key -> key.provider() + key.priority())
+        .containsExactly("gemini1", "openai2");
+    assertThatThrownBy(() -> jdbc.update("update llm.student_assistant_key set priority = 1 where student_id = ?"
+        + " and provider = 'openai'", student)).isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update("update llm.student_assistant_key set consecutive_failures = -1"
+        + " where student_id = ?", student)).isInstanceOf(DataIntegrityViolationException.class);
+    jdbc.update("update llm.student_assistant_key set status = 'SUSPENDED' where student_id = ?"
+        + " and provider = 'openai'", student);
+    assertThat(row("openai")).containsEntry("status", "SUSPENDED").containsEntry("secret_version", 1);
+  }
+
+  @Test
+  void theFifthFailureInARowSuspendsTheKeyInTheSameStatementAndItStaysSuspended() {
+    UUID credential = addKey("openai", TestOrganization.ID);
+
+    for (int failure = 1; failure <= 4; failure++) {
+      keys.recordFailure(credential, "STUDENT_KEY_FAILED", NOW);
+    }
+    assertThat(row("openai")).containsEntry("status", "ACTIVE").containsEntry("consecutive_failures", 4)
+        .containsEntry("suspended_at", null);
+    keys.recordFailure(credential, "STUDENT_KEY_FAILED", NOW);
+
+    assertThat(row("openai")).containsEntry("status", "SUSPENDED").containsEntry("consecutive_failures", 5);
+    assertThat(jdbc.queryForObject("select suspended_at from llm.student_assistant_key where student_id = ?",
+        java.sql.Timestamp.class, student).toInstant()).isEqualTo(NOW);
+    keys.markFailing(credential, "STUDENT_KEY_QUOTA", NOW.plusSeconds(60));
+    keys.recordFailure(credential, "STUDENT_KEY_FAILED", NOW.plusSeconds(120));
+    assertThat(row("openai")).containsEntry("status", "SUSPENDED").containsEntry("consecutive_failures", 7);
+    assertThat(jdbc.queryForObject("select suspended_at from llm.student_assistant_key where student_id = ?",
+        java.sql.Timestamp.class, student).toInstant()).isEqualTo(NOW);
+    assertThat(keys.findUsable(TestOrganization.ID, student, List.of("openai"), NOW.plusSeconds(3600))).isEmpty();
+  }
+
+  @Test
+  void aFailingKeySuspendsAtTheFifthFailureAndAGenericFailureKeepsItFailing() {
+    UUID credential = addKey("openai", TestOrganization.ID);
+
+    keys.markFailing(credential, "STUDENT_KEY_QUOTA", NOW);
+    keys.recordFailure(credential, "STUDENT_KEY_FAILED", NOW);
+    assertThat(row("openai")).containsEntry("status", "FAILING").containsEntry("consecutive_failures", 2);
+    for (int failure = 3; failure <= 5; failure++) {
+      keys.markFailing(credential, "STUDENT_KEY_QUOTA", NOW);
+    }
+
+    assertThat(row("openai")).containsEntry("status", "SUSPENDED").containsEntry("consecutive_failures", 5);
+    assertThat(keys.statusesOf(TestOrganization.ID, List.of(student))).extracting(key -> key.status())
+        .containsExactly("SUSPENDED");
+  }
+
+  @Test
+  void aSuccessfulUseOrTestAndARotationBringTheKeyBackToActiveAtZero() {
+    UUID credential = addKey("openai", TestOrganization.ID);
+    UUID keyId = keys.find(TestOrganization.ID, student, "openai").orElseThrow().id();
+    for (int failure = 1; failure <= 5; failure++) {
+      keys.recordFailure(credential, "STUDENT_KEY_FAILED", NOW);
+    }
+
+    keys.markActive(credential);
+    assertThat(row("openai")).containsEntry("status", "ACTIVE").containsEntry("consecutive_failures", 0)
+        .containsEntry("suspended_at", null);
+    for (int failure = 1; failure <= 5; failure++) {
+      keys.markFailing(credential, "STUDENT_KEY_INVALID", NOW);
+    }
+    assertThat(row("openai")).containsEntry("status", "SUSPENDED");
+    keys.markRotated(keyId, "byok-v1", NOW.plusSeconds(5));
+
+    assertThat(row("openai")).containsEntry("status", "ACTIVE").containsEntry("consecutive_failures", 0)
+        .containsEntry("secret_version", 2).containsEntry("suspended_at", null);
+    keys.markRotated(keyId, "byok-v1", NOW.plusSeconds(10));
+    assertThat(keys.find(TestOrganization.ID, student, "openai")).hasValueSatisfying(key -> {
+      assertThat(key.secretVersion()).isEqualTo(3);
+      assertThat(key.consecutiveFailures()).isZero();
+      assertThat(key.suspendedAt()).isNull();
+    });
+  }
+
+  @Test
+  void deletingThePrimaryPromotesTheBackupAndReorderingSwapsThemWithoutTouchingTheKeys() {
+    UUID openai = addKey("openai", TestOrganization.ID);
+    addKey("gemini", TestOrganization.ID);
+
+    keys.reorder(TestOrganization.ID, student, List.of("gemini", "openai"));
+    assertThat(keys.list(TestOrganization.ID, student)).extracting(key -> key.provider() + key.priority())
+        .containsExactly("gemini1", "openai2");
+    assertThat(keys.find(TestOrganization.ID, student, "openai").orElseThrow().credentialId()).isEqualTo(openai);
+    keys.reorder(TestOrganization.ID, student, List.of("openai"));
+    assertThat(keys.list(TestOrganization.ID, student)).extracting(key -> key.provider() + key.priority())
+        .containsExactly("openai1", "gemini2");
+    assertThat(keys.delete(keys.find(TestOrganization.ID, student, "openai").orElseThrow().id())).isTrue();
+
+    assertThat(keys.list(TestOrganization.ID, student)).extracting(key -> key.provider() + key.priority())
+        .containsExactly("gemini1");
+    assertThat(keys.delete(UUID.randomUUID())).isFalse();
+  }
+
+  @Test
+  void theActionsAreCountedPerWindowAndNeverGoAboveTheLimit() {
+    Instant window = Instant.parse("2026-11-12T10:00:00Z");
+
+    for (int action = 1; action <= 3; action++) {
+      assertThat(keys.consumeAction(TestOrganization.ID, student, "SAVE", window, 3)).isTrue();
+    }
+    assertThat(keys.consumeAction(TestOrganization.ID, student, "SAVE", window, 3)).isFalse();
+    assertThat(keys.consumeAction(TestOrganization.ID, student, "CONNECTION_TEST", window, 3)).isTrue();
+    assertThat(keys.consumeAction(TestOrganization.ID, UUID.randomUUID(), "SAVE", window, 3)).isTrue();
+    assertThat(keys.consumeAction(TestOrganization.ID, student, "SAVE", window.plusSeconds(3600), 3)).isTrue();
+
+    assertThat(jdbc.queryForObject("select count from llm.student_key_action_count where student_id = ?"
+        + " and action = 'SAVE' and window_start = ?", Integer.class, student, java.sql.Timestamp.from(window)))
+        .isEqualTo(3);
+    assertThat(jdbc.queryForObject("select count(*) from llm.student_key_action_count where student_id = ?",
+        Integer.class, student)).isEqualTo(3);
+    assertThatThrownBy(() -> jdbc.update("update llm.student_key_action_count set action = 'OTHER' where student_id = ?",
+        student)).isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update("update llm.student_key_action_count set count = -1 where student_id = ?",
+        student)).isInstanceOf(DataIntegrityViolationException.class);
+    keys.consumeAction(TestOrganization.ID, student, "SAVE", window.plusSeconds(2 * 3600 + 1), 3);
+    assertThat(jdbc.queryForObject("select count(*) from llm.student_key_action_count where student_id = ?"
+        + " and window_start < ?", Integer.class, student, java.sql.Timestamp.from(window.plusSeconds(3600))))
+        .isZero();
   }
 }

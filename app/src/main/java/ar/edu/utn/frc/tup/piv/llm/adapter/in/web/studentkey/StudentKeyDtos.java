@@ -108,6 +108,18 @@ public final class StudentKeyDtos {
     }
   }
 
+  /** Orden de las keys: los proveedores, del principal al respaldo. */
+  public static final class OrderKeysRequest extends StrictBody {
+    /** Proveedores de las keys guardadas. */
+    @JsonProperty("providers")
+    private List<String> providers;
+
+    /** @return los proveedores en orden, o {@code null} si no vinieron */
+    List<String> providers() {
+      return providers;
+    }
+  }
+
   /** @param provider nombre público
    * @param label nombre para mostrar */
   public record AdmittedProvider(String provider, String label) {
@@ -118,13 +130,14 @@ public final class StudentKeyDtos {
 
   // Una key del alumno: lleva la máscara, nunca la key.
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record KeyItem(String provider, @JsonProperty("masked_key") String maskedKey, String status,
+  public record KeyItem(String provider, @JsonProperty("masked_key") String maskedKey, String status, int priority,
       @JsonProperty("last_failure_reason") String lastFailureReason,
       @JsonProperty("last_failure_at") Instant lastFailureAt,
       @JsonProperty("consent_version") String consentVersion, @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("rotated_at") Instant rotatedAt, @JsonProperty("last_used_at") Instant lastUsedAt) {
     static KeyItem from(StoredKey key) {
-      return new KeyItem(key.provider(), key.mask(), key.status(), key.lastFailureReason(), key.lastFailureAt(),
+      return new KeyItem(key.provider(), key.mask(), key.status(), key.priority(), key.lastFailureReason(),
+          key.lastFailureAt(),
           key.consentVersion(), key.createdAt(), key.rotatedAt(), key.lastUsedAt());
     }
   }

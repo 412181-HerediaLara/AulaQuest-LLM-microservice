@@ -5,6 +5,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STU
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.KeyItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.KeyOverview;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.OrderKeysRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.SaveKeyRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.TestKeyRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.TestResult;
@@ -50,6 +51,16 @@ public class StudentAssistantKeyController {
     return KeyOverview.from(service.overview(me()));
   }
 
+  /** Define cuál key es la principal y cuál el respaldo, sin recargar las keys.
+   * @param request proveedores de las keys guardadas, del principal al respaldo
+   * @return las keys en el orden nuevo; 422 si la lista no coincide con las guardadas */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PERMISSION, legacyRoles = {STUDENT_ROLE})
+  @PutMapping("/order")
+  public KeyOverview order(@RequestBody OrderKeysRequest request) {
+    request.rejectUnknownFields();
+    return KeyOverview.from(service.reorder(me(), request.providers()));
+  }
+
   /** Prueba la key con el proveedor y, si la acepta, la guarda o la rota.
    * @param provider proveedor admitido
    * @param request key y consentimiento
@@ -84,6 +95,6 @@ public class StudentAssistantKeyController {
       return new TestResult(true, service.testStored(student, provider));
     }
     request.rejectUnknownFields();
-    return new TestResult(true, service.testNew(provider, request.secret()));
+    return new TestResult(true, service.testNew(student, provider, request.secret()));
   }
 }

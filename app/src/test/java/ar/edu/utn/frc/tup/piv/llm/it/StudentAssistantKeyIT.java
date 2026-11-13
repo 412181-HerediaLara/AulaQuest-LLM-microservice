@@ -10,6 +10,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.ConnectionResult;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
@@ -36,12 +38,15 @@ import org.springframework.transaction.annotation.Transactional;
  * antes de guardarse, vive en el almacén de claves y no vuelve nunca en una respuesta ni en un log.
  * El proveedor real se reemplaza por una prueba de conexión simulada. */
 @Transactional
+@org.springframework.test.context.TestPropertySource(properties = "llm.student-keys.admitted-providers=openai,gemini")
 class StudentAssistantKeyIT extends AbstractIntegrationIT {
   private static final String ROUTE = "/api/llm/me/assistant-key";
   private static final String RAW_KEY = "sk-test-RAWSECRET-1234567890abcdef";
+  private static final String GEMINI_KEY = "AIzaGEMINISECRET-1234567890abcd";
   private static final String CONSENT = "byok-v1";
 
   @MockitoSpyBean private ProviderCredentialAdminService connection;
+  @org.springframework.beans.factory.annotation.Autowired private StudentAssistantKeyPort keys;
 
   private final UUID ana = UUID.randomUUID();
   private final UUID beto = UUID.randomUUID();
@@ -122,7 +127,7 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
 
   @Test
   void theOverviewListsAdmittedProvidersAndOnlyMaskedKeys() throws Exception {
-    call(ana, put(ROUTE + "/gemini").content(save(RAW_KEY, CONSENT, true)), 200);
+    call(ana, put(ROUTE + "/gemini").content(save(GEMINI_KEY, CONSENT, true)), 200);
 
     JsonNode overview = call(ana, get(ROUTE), 200);
 
@@ -150,7 +155,7 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
   void everyStudentCanStoreTheirKeyForTheSameProvider() throws Exception {
     call(ana, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 200);
     call(beto, put(ROUTE + "/openai").content(save("sk-test-BETOSECRET-5555555555aaaa", CONSENT, true)), 200);
-    call(beto, put(ROUTE + "/gemini").content(save("gm-test-BETOSECRET-5555555555bbbb", CONSENT, true)), 200);
+    call(beto, put(ROUTE + "/gemini").content(save("AIzaBETOSECRET-5555555555bbbb", CONSENT, true)), 200);
 
     assertThat(call(ana, get(ROUTE), 200).get("keys")).hasSize(1);
     assertThat(call(beto, get(ROUTE), 200).get("keys")).hasSize(2);
@@ -261,7 +266,7 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
 
   @Test
   void theConnectionTestOfANewKeyStoresNothing() throws Exception {
-    JsonNode ok = call(ana, post(ROUTE + "/gemini/connection-test").content("{\"api_key\":\"" + RAW_KEY + "\"}"), 200);
+    JsonNode ok = call(ana, post(ROUTE + "/gemini/connection-test").content("{\"api_key\":\"" + GEMINI_KEY + "\"}"), 200);
 
     assertThat(ok.get("ok").asBoolean()).isTrue();
     assertThat(storedRows()).isZero();
@@ -301,5 +306,144 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
         .header("X-Organization-Id", TestOrganization.ID.toString())).andReturn().getResponse();
 
     assertThat(response.getStatus()).isEqualTo(403);
+  }
+
+  private JsonNode keysOf(UUID user) throws Exception {
+    return call(user, get(ROUTE), 200).get("keys");
+  }
+
+  private static String order(String... providers) {
+    return "{\"providers\":[" + String.join(",", java.util.Arrays.stream(providers).map(p -> "\"" + p + "\"").toList())
+        + "]}";
+  }
+
+  private void saveBoth(UUID user) throws Exception {
+    call(user, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 200);
+    call(user, put(ROUTE + "/gemini").content(save(GEMINI_KEY, CONSENT, true)), 200);
+  }
+
+  @Test
+  void theFirstKeyStoredIsThePrimaryAndTheSecondTheBackup() throws Exception {
+    JsonNode first = call(ana, put(ROUTE + "/gemini").content(save(GEMINI_KEY, CONSENT, true)), 200);
+    JsonNode second = call(ana, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 200);
+
+    assertThat(first.get("priority").asInt()).isEqualTo(1);
+    assertThat(second.get("priority").asInt()).isEqualTo(2);
+    JsonNode keys = keysOf(ana);
+    assertThat(keys.get(0).get("provider").asText()).isEqualTo("gemini");
+    assertThat(keys.get(1).get("provider").asText()).isEqualTo("openai");
+    assertThat(keys.get(1).get("priority").asInt()).isEqualTo(2);
+  }
+
+  @Test
+  void theOrderChangesWithoutReloadingTheKeysAndTheOverviewFollowsIt() throws Exception {
+    saveBoth(ana);
+    var before = jdbc.queryForList("select provider, credential_id, secret_version from llm.student_assistant_key"
+        + " where student_id = ? order by provider", ana);
+
+    JsonNode swapped = call(ana, put(ROUTE + "/order").content(order("gemini", "openai")), 200);
+
+    assertThat(swapped.get("keys").get(0).get("provider").asText()).isEqualTo("gemini");
+    assertThat(swapped.get("keys").get(0).get("priority").asInt()).isEqualTo(1);
+    assertThat(swapped.get("keys").get(1).get("provider").asText()).isEqualTo("openai");
+    assertThat(swapped.get("admitted_providers")).hasSize(2);
+    assertThat(jdbc.queryForList("select provider, credential_id, secret_version from llm.student_assistant_key"
+        + " where student_id = ? order by provider", ana)).isEqualTo(before);
+    call(ana, put(ROUTE + "/order").content(order("openai", "gemini")), 200);
+    assertThat(keysOf(ana).get(0).get("provider").asText()).isEqualTo("openai");
+  }
+
+  @Test
+  void aListThatDoesNotMatchTheStoredKeysIsRejected() throws Exception {
+    saveBoth(ana);
+    call(beto, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 200);
+
+    for (String body : List.of(order("openai"), order("openai", "openai"), order("openai", "gemini", "openai"),
+        order("openai", "anthropic"), order(), "{}", "{\"providers\":[null,\"openai\"]}")) {
+      JsonNode problem = call(ana, put(ROUTE + "/order").content(body), 422);
+      assertThat(problem.get("code").asText()).isEqualTo("VALIDATION_ERROR");
+      assertThat(problem.get("errors").get(0).get("field").asText()).isEqualTo("providers");
+    }
+    call(beto, put(ROUTE + "/order").content(order("openai", "gemini")), 422);
+    call(ana, put(ROUTE + "/order").content("{\"providers\":[\"openai\",\"gemini\"],\"extra\":1}"), 400);
+    assertThat(keysOf(ana).get(0).get("provider").asText()).isEqualTo("openai");
+  }
+
+  @Test
+  void deletingThePrimaryPromotesTheBackup() throws Exception {
+    saveBoth(ana);
+
+    call(ana, delete(ROUTE + "/openai"), 204);
+
+    JsonNode keys = keysOf(ana);
+    assertThat(keys).hasSize(1);
+    assertThat(keys.get(0).get("provider").asText()).isEqualTo("gemini");
+    assertThat(keys.get(0).get("priority").asInt()).isEqualTo(1);
+    call(ana, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 200);
+    assertThat(keysOf(ana).get(1).get("provider").asText()).isEqualTo("openai");
+  }
+
+  @Test
+  void rotatingBumpsTheSecretVersionAndKeepsThePriority() throws Exception {
+    saveBoth(ana);
+    int before = jdbc.queryForObject("select secret_version from llm.student_assistant_key where student_id = ?"
+        + " and provider = 'gemini'", Integer.class, ana);
+
+    JsonNode rotated = call(ana, put(ROUTE + "/gemini").content(save("AIzaOTHERSECRET-0987654321zyxw", CONSENT, true)),
+        200);
+
+    assertThat(rotated.get("priority").asInt()).isEqualTo(2);
+    assertThat(jdbc.queryForObject("select secret_version from llm.student_assistant_key where student_id = ?"
+        + " and provider = 'gemini'", Integer.class, ana)).isEqualTo(before + 1);
+  }
+
+  @Test
+  void aKeyOfAnotherOrganizationDoesNotExistForTheStudent() throws Exception {
+    UUID otherOrganization = UUID.randomUUID();
+    var encrypted = crypto.encrypt("{}");
+    keys.insert(new StudentAssistantKeyPort.NewKey(UUID.randomUUID(), otherOrganization, ana, "openai",
+        new StudentAssistantKeyPort.NewCredential(UUID.randomUUID(), "openai-compatible", "Asistente", java.util.Map.of(),
+            new ProviderSecretStorePort.LocalSecret(encrypted.value(), encrypted.nonce()), "sk-t••••cdef"),
+        CONSENT, java.time.Instant.parse("2026-11-12T10:00:00Z")));
+
+    assertThat(keysOf(ana)).isEmpty();
+    call(ana, delete(ROUTE + "/openai"), 404);
+    call(ana, post(ROUTE + "/openai/connection-test"), 404);
+    call(ana, put(ROUTE + "/order").content(order("openai")), 422);
+  }
+
+  @Test
+  void fiveFailedConnectionTestsSuspendTheKeyAndASuccessfulOneReactivatesIt() throws Exception {
+    call(ana, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 200);
+    providerRejects(new ProviderException("PROVIDER_HTTP_401", "bad", null, ProviderFailure.http(401)));
+
+    for (int attempt = 1; attempt <= 5; attempt++) {
+      call(ana, post(ROUTE + "/openai/connection-test"), 424);
+    }
+
+    JsonNode suspended = keysOf(ana).get(0);
+    assertThat(suspended.get("status").asText()).isEqualTo("SUSPENDED");
+    assertThat(jdbc.queryForObject("select suspended_at is not null from llm.student_assistant_key where student_id = ?",
+        Boolean.class, ana)).isTrue();
+    providerAccepts();
+    call(ana, post(ROUTE + "/openai/connection-test"), 200);
+    JsonNode again = keysOf(ana).get(0);
+    assertThat(again.get("status").asText()).isEqualTo("ACTIVE");
+    assertThat(jdbc.queryForMap("select consecutive_failures, suspended_at from llm.student_assistant_key"
+        + " where student_id = ?", ana)).containsEntry("consecutive_failures", 0).containsEntry("suspended_at", null);
+  }
+
+  @Test
+  void rotatingASuspendedKeyActivatesIt() throws Exception {
+    call(ana, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 200);
+    jdbc.update("update llm.student_assistant_key set status = 'SUSPENDED', consecutive_failures = 5,"
+        + " suspended_at = now() where student_id = ?", ana);
+    assertThat(keysOf(ana).get(0).get("status").asText()).isEqualTo("SUSPENDED");
+
+    call(ana, put(ROUTE + "/openai").content(save("sk-test-OTHERSECRET-0987654321zyxw", CONSENT, true)), 200);
+
+    assertThat(keysOf(ana).get(0).get("status").asText()).isEqualTo("ACTIVE");
+    assertThat(jdbc.queryForObject("select consecutive_failures from llm.student_assistant_key where student_id = ?",
+        Integer.class, ana)).isZero();
   }
 }

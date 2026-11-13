@@ -17,10 +17,17 @@ public interface StudentAssistantKeyPort {
   String ACTIVE = "ACTIVE";
   /** Estado de una key que falló la última vez. */
   String FAILING = "FAILING";
+  /** Estado de una key que acumuló demasiadas fallas seguidas: no entra en la cadena hasta
+   * que se rota o una prueba sale bien. */
+  String SUSPENDED = "SUSPENDED";
+  /** Acción limitada: alta o rotación de una key. */
+  String ACTION_SAVE = "SAVE";
+  /** Acción limitada: prueba de conexión. */
+  String ACTION_CONNECTION_TEST = "CONNECTION_TEST";
 
   /** @param organizationId organización del alumno
    * @param studentId alumno
-   * @return sus keys, de la más vieja a la más nueva */
+   * @return sus keys, de la principal al respaldo */
   List<StoredKey> list(UUID organizationId, UUID studentId);
 
   /** @param organizationId organización del alumno
@@ -29,17 +36,19 @@ public interface StudentAssistantKeyPort {
    * @return la key, si la cargó */
   Optional<StoredKey> find(UUID organizationId, UUID studentId, String provider);
 
-  /** Crea la credencial con alcance STUDENT y la fila de la key, juntas.
+  /** Crea la credencial con alcance STUDENT y la fila de la key, juntas. La key queda en la
+   * primera posición libre: la primera cargada es la principal.
    * @param key datos de la key y de su credencial */
   void insert(NewKey key);
 
-  /** Registra una rotación: key activa, sin falla, con el consentimiento nuevo.
+  /** Registra una rotación: key activa, sin fallas, con el consentimiento nuevo y una versión
+   * más del secreto.
    * @param keyId key rotada
    * @param consentVersion versión aceptada
    * @param now momento de la rotación */
   void markRotated(UUID keyId, String consentVersion, Instant now);
 
-  /** Borra la fila de la key y su credencial.
+  /** Borra la fila de la key y su credencial. Si era la principal, el respaldo pasa a principal.
    * @param keyId key a borrar
    * @return si existía */
   boolean delete(UUID keyId);
@@ -59,19 +68,21 @@ public interface StudentAssistantKeyPort {
    * @return si esa credencial es la key de ese alumno en esa organización */
   boolean ownsCredential(UUID organizationId, UUID studentId, UUID credentialId);
 
-  /** Anota la falla de una key sin cortarla: sigue activa y se vuelve a usar.
+  /** Anota la falla de una key sin cortarla: sigue activa y se vuelve a usar. Suma a las fallas
+   * seguidas y, al llegar al máximo configurado, la deja suspendida en la misma sentencia.
    * @param credentialId credencial de la key
    * @param reason razón estable ({@code STUDENT_KEY_*})
    * @param at momento de la falla */
   void recordFailure(UUID credentialId, String reason, Instant at);
 
-  /** Marca una key como fallida con su razón.
+  /** Marca una key como fallida con su razón. Suma a las fallas seguidas y, al llegar al máximo
+   * configurado, la deja suspendida; una suspendida sigue suspendida.
    * @param credentialId credencial de la key
    * @param reason razón estable ({@code STUDENT_KEY_*})
    * @param at momento de la falla */
   void markFailing(UUID credentialId, String reason, Instant at);
 
-  /** Marca una key como activa y borra su última falla.
+  /** Marca una key como activa, sin fallas ni suspensión.
    * @param credentialId credencial de la key */
   void markActive(UUID credentialId);
 
@@ -85,10 +96,35 @@ public interface StudentAssistantKeyPort {
    * @return una fila por key encontrada */
   List<KeyStatus> statusesOf(UUID organizationId, Collection<UUID> studentIds);
 
+  /** Cuenta una acción del alumno en la ventana si todavía no llegó al límite.
+   * @param organizationId organización del alumno
+   * @param studentId alumno
+   * @param action {@code SAVE} o {@code CONNECTION_TEST}
+   * @param windowStart inicio de la hora de la ventana
+   * @param limit máximo de acciones permitidas en la ventana
+   * @return {@code true} si la acción se contó; {@code false} si la ventana ya estaba llena */
+  boolean consumeAction(UUID organizationId, UUID studentId, String action, Instant windowStart, int limit);
+
+  /** Reordena las keys del alumno sin tocar las keys: la primera pasa a principal y la segunda
+   * a respaldo.
+   * @param organizationId organización del alumno
+   * @param studentId alumno
+   * @param providers proveedores de las keys, del principal al respaldo */
+  void reorder(UUID organizationId, UUID studentId, List<String> providers);
+
   // Key guardada de un alumno: lleva la máscara, nunca la key.
   record StoredKey(UUID id, UUID organizationId, UUID studentId, String provider, UUID credentialId, String status,
       String lastFailureReason, Instant lastFailureAt, String consentVersion, Instant consentAcceptedAt,
-      Instant createdAt, Instant rotatedAt, Instant lastUsedAt, String mask) { }
+      Instant createdAt, Instant rotatedAt, Instant lastUsedAt, String mask, int priority, int consecutiveFailures,
+      int secretVersion, Instant suspendedAt) {
+    /** Key principal, sin fallas seguidas ni suspensión y con el secreto en su primera versión. */
+    public StoredKey(UUID id, UUID organizationId, UUID studentId, String provider, UUID credentialId, String status,
+        String lastFailureReason, Instant lastFailureAt, String consentVersion, Instant consentAcceptedAt,
+        Instant createdAt, Instant rotatedAt, Instant lastUsedAt, String mask) {
+      this(id, organizationId, studentId, provider, credentialId, status, lastFailureReason, lastFailureAt,
+          consentVersion, consentAcceptedAt, createdAt, rotatedAt, lastUsedAt, mask, 1, 0, 1, null);
+    }
+  }
 
   // Credencial nueva del alumno, con su secreto ya guardado.
   record NewCredential(UUID id, String providerKey, String displayName, Map<String, String> configuration,

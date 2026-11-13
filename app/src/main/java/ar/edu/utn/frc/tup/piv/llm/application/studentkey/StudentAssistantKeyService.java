@@ -19,12 +19,19 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /** La key propia del alumno para el asistente del IDE: alta (probada antes de
@@ -37,6 +44,14 @@ public class StudentAssistantKeyService {
   private static final Logger LOG = LoggerFactory.getLogger(StudentAssistantKeyService.class);
   /** Prefijo del nombre de la credencial del alumno. */
   private static final String NAME_PREFIX = "Asistente · ";
+  /** Campo del cuerpo con la key. */
+  private static final String API_KEY_FIELD = "api_key";
+  /** Campo del cuerpo con el orden de las keys. */
+  private static final String PROVIDERS_FIELD = "providers";
+  /** Código de campo: la key no empieza con el prefijo del proveedor. */
+  public static final String KEY_FORMAT = "STUDENT_KEY_FORMAT";
+  /** Código de campo: la key tiene un largo fuera de rango o espacios. */
+  public static final String KEY_LENGTH = "STUDENT_KEY_LENGTH";
 
   /** Proveedores admitidos y consentimiento vigente. */
   private final StudentKeyCatalog catalog;
@@ -56,9 +71,19 @@ public class StudentAssistantKeyService {
   private final OrganizationScopeContext organizations;
   /** Reloj del servicio. */
   private final Clock clock;
+  /** Pruebas de conexión permitidas por alumno y hora. */
+  private final int connectionTestsPerHour;
+  /** Altas permitidas por alumno y hora. */
+  private final int savesPerHour;
 
-  /** @param dependencies puertos y servicios que usa el caso de uso */
-  public StudentAssistantKeyService(Dependencies dependencies) {
+  /** @param dependencies puertos y servicios que usa el caso de uso
+   * @param connectionTestsParam pruebas de conexión por alumno y hora
+   * @param savesParam altas por alumno y hora */
+  public StudentAssistantKeyService(Dependencies dependencies,
+      @Value("${llm.student-keys.limits.connection-tests-per-hour:10}") int connectionTestsParam,
+      @Value("${llm.student-keys.limits.saves-per-hour:5}") int savesParam) {
+    this.connectionTestsPerHour = connectionTestsParam;
+    this.savesPerHour = savesParam;
     this.catalog = dependencies.catalog();
     this.keys = dependencies.keys();
     this.credentials = dependencies.credentials();
@@ -90,6 +115,8 @@ public class StudentAssistantKeyService {
     StudentKeyProvider provider = catalog.require(request.provider());
     requireConsent(request);
     String apiKey = requireKey(request.apiKey());
+    requireFormat(provider, apiKey);
+    consume(organization, student, StudentAssistantKeyPort.ACTION_SAVE, savesPerHour);
     probe(provider, apiKey);
     Optional<StoredKey> existing = keys.find(organization, student, provider.id());
     if (existing.isPresent()) {
@@ -114,24 +141,31 @@ public class StudentAssistantKeyService {
   }
 
   /** Prueba una key sin guardarla.
+   * @param student alumno que prueba
    * @param providerId proveedor
    * @param apiKey key a probar
    * @return latencia del proveedor en milisegundos */
-  public long testNew(String providerId, String apiKey) {
-    organizations.requireOrganizationId();
-    return probe(catalog.require(providerId), requireKey(apiKey));
+  public long testNew(UUID student, String providerId, String apiKey) {
+    UUID organization = organizations.requireOrganizationId();
+    StudentKeyProvider provider = catalog.require(providerId);
+    String candidate = requireKey(apiKey);
+    requireFormat(provider, candidate);
+    consume(organization, student, StudentAssistantKeyPort.ACTION_CONNECTION_TEST, connectionTestsPerHour);
+    return probe(provider, candidate);
   }
 
   /** Prueba la key guardada. Si sirve queda activa y sin falla; si no, queda
    * marcada como fallida con la razón.
    * @param student alumno dueño
    * @param providerId proveedor
-   * @return latencia del proveedor en milisegundos */
+   * @return latencia del proveedor en milisegundos
+   * @throws ResourceNotFoundException si no cargó una key de ese proveedor (404) */
   public long testStored(UUID student, String providerId) {
     UUID organization = organizations.requireOrganizationId();
     StudentKeyProvider provider = catalog.require(providerId);
     StoredKey stored = keys.find(organization, student, provider.id()).orElseThrow(this::notFound);
     Credential credential = credentials.get(stored.credentialId()).orElseThrow(this::notFound);
+    consume(organization, student, StudentAssistantKeyPort.ACTION_CONNECTION_TEST, connectionTestsPerHour);
     try {
       long latency = probe(provider, secrets.resolve(credential.secretHandle()).get(StudentKeyProvider.SECRET_FIELD));
       keys.markActive(stored.credentialId());
@@ -141,6 +175,66 @@ public class StudentAssistantKeyService {
         keys.markFailing(stored.credentialId(), rejected.reason(), clock.instant());
       }
       throw rejected;
+    }
+  }
+
+  /** Define cuál key es la principal y cuál el respaldo, sin recargar las keys.
+   * @param student alumno dueño
+   * @param providers proveedores de las keys guardadas, del principal al respaldo
+   * @return las keys del alumno en el orden nuevo
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 422 si la lista no coincide
+   *     exactamente con las keys guardadas */
+  public Overview reorder(UUID student, List<String> providers) {
+    UUID organization = organizations.requireOrganizationId();
+    List<String> wanted = normalized(providers);
+    List<String> stored = ownKeys(organization, student).stream().map(StoredKey::provider).toList();
+    if (wanted.isEmpty() || wanted.size() != new HashSet<>(wanted).size()
+        || !new HashSet<>(wanted).equals(new HashSet<>(stored))) {
+      throw CatalogCodes.unprocessable("La lista tiene que nombrar exactamente tus keys guardadas, sin repetir.",
+          PROVIDERS_FIELD, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+    }
+    keys.reorder(organization, student, wanted);
+    return overview(student);
+  }
+
+  private static List<String> normalized(List<String> providers) {
+    List<String> out = new ArrayList<>();
+    if (providers != null) {
+      for (String provider : providers) {
+        out.add(provider == null ? "" : provider.trim().toLowerCase(Locale.ROOT));
+      }
+    }
+    return out;
+  }
+
+  private List<StoredKey> ownKeys(UUID organization, UUID student) {
+    List<String> admitted = catalog.admittedIds();
+    return keys.list(organization, student).stream().filter(key -> admitted.contains(key.provider())).toList();
+  }
+
+  /** El largo y el prefijo se validan antes de llamar al proveedor; el mensaje no repite la key. */
+  private static void requireFormat(StudentKeyProvider provider, String apiKey) {
+    List<Map<String, Object>> errors = new ArrayList<>();
+    if (!apiKey.startsWith(provider.keyPrefix())) {
+      errors.add(CatalogCodes.fieldError(API_KEY_FIELD, KEY_FORMAT, Map.of("prefix", provider.keyPrefix())));
+    }
+    boolean spaces = apiKey.chars().anyMatch(Character::isWhitespace);
+    if (spaces || apiKey.length() < provider.minKeyLength() || apiKey.length() > provider.maxKeyLength()) {
+      errors.add(CatalogCodes.fieldError(API_KEY_FIELD, KEY_LENGTH,
+          Map.of("min", provider.minKeyLength(), "max", provider.maxKeyLength())));
+    }
+    if (!errors.isEmpty()) {
+      throw CatalogCodes.unprocessable("La key no tiene el formato que usa el proveedor.", errors);
+    }
+  }
+
+  /** Cuenta la acción en la hora en curso o falla con 429 y el tiempo que falta para la próxima hora. */
+  private void consume(UUID organization, UUID student, String action, int limit) {
+    Instant now = clock.instant();
+    Instant window = now.truncatedTo(ChronoUnit.HOURS);
+    if (!keys.consumeAction(organization, student, action, window, limit)) {
+      long seconds = Duration.between(now, window.plus(1, ChronoUnit.HOURS)).toSeconds();
+      throw new StudentKeyRateLimitException(action, Math.max(1, seconds));
     }
   }
 
