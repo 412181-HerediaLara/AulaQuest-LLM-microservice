@@ -153,6 +153,18 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
     }
   }
 
+  /** Manual activo sin PDF: el de la organización o, si no hay, el de plataforma.
+   * @param audiencia audiencia
+   * @param organizationId organización del llamador
+   * @return manual sin bytes, si existe
+   */
+  @Override
+  public Optional<HelpManual> findActiveSummary(HelpAudience audiencia, UUID organizationId) {
+    String sql = LIST_COLUMNS + " FROM llm.help_manuals WHERE audience = ? AND status = 'ACTIVE' "
+        + "AND (organization_id = ? OR organization_id IS NULL) ORDER BY (organization_id IS NULL) LIMIT 1";
+    return jdbc.query(sql, rowMapper, audiencia.name(), organizationId).stream().findFirst();
+  }
+
   /** Activa un manual que sigue en INDEXING.
    * @param id identificador
    * @param at instante de activación

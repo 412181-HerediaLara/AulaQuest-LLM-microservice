@@ -56,6 +56,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException;
@@ -183,7 +185,7 @@ public final class ApiExceptionHandler {
   }
 
   /**
-   * Manual o sesión de ayuda inexistente, ajena o de otra organización.
+   * Manual, sesión o guía de ayuda inexistente, ajena o de otra organización.
    *
    * @param exception excepción capturada
    * @param request petición HTTP
@@ -191,11 +193,27 @@ public final class ApiExceptionHandler {
    */
   @ExceptionHandler({
       HelpManualNotFoundException.class,
-      HelpChatSessionNotFoundException.class
+      HelpChatSessionNotFoundException.class,
+      HelpFeatureNotFoundException.class
   })
   ProblemDetail helpResourceNotFound(RuntimeException exception, HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), LlmErrorCode.NOT_FOUND, request);
     p.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
+    return p;
+  }
+
+  /**
+   * Ruta de pantalla inválida o guías inexistentes en el lote: 422.
+   *
+   * @param exception ruta o lote inválido
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 422
+   */
+  @ExceptionHandler(HelpInvalidRouteException.class)
+  ProblemDetail helpInvalidRoute(HelpInvalidRouteException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(
+        HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), LlmErrorCode.LLM_HELP_ROUTE_INVALID, request);
+    p.setProperty(PROP_ERROR, "invalid_route");
     return p;
   }
 

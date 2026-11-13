@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Arma las respuestas del chat con plantillas fijas y el texto del manual, sin IA.
@@ -19,6 +20,9 @@ final class HelpAnswerComposer {
 
   /** Cantidad de grupos de un manual con un solo grupo. */
   private static final int SINGLE_GROUP = 1;
+
+  /** Sangría de los ítems de una lista dentro de una respuesta. */
+  private static final String CHILD_INDENT = "\n   - ";
 
   /** Máximo de líneas en un índice (las demás se buscan preguntando). */
   private static final int MAX_LIST_LINES = 10;
@@ -39,13 +43,13 @@ final class HelpAnswerComposer {
     Map<HelpBlockType, String> byType = new EnumMap<>(HelpBlockType.class);
     blocks.forEach(chunk -> byType.put(chunk.section().blockType(), chunk.content()));
     var ref = blocks.get(0).section();
-    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append(opener(seed, ref.featureTitle(), ref.featureNumber()));
+    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append(opener(seed, ref.featureTitle()));
 
     Set<HelpBlockType> shown = new LinkedHashSet<>();
-    if (requested == null || requested == HelpBlockType.PROCEDIMIENTO) {
-      if (requested == null) {
-        shown.add(HelpBlockType.LOGICA);
-      }
+    // Sin palabra clave: la ruta en una línea y los pasos.
+    // El propósito solo sale con «qué es».
+    boolean steps = requested == null || requested == HelpBlockType.PROCEDIMIENTO;
+    if (steps) {
       shown.add(HelpBlockType.UBICACION);
       shown.add(HelpBlockType.PROCEDIMIENTO);
     } else {
@@ -53,7 +57,8 @@ final class HelpAnswerComposer {
     }
     boolean any = false;
     for (HelpBlockType type : shown) {
-      String text = type == HelpBlockType.LOGICA ? purpose(byType.get(type)) : byType.get(type);
+      String text = steps && type == HelpBlockType.UBICACION
+          ? routeLine(byType.get(type)) : readable(type, byType.get(type));
       if (text != null && !text.isBlank()) {
         out.append("\n\n").append(type.label()).append(":\n").append(text);
         any = true;
@@ -66,8 +71,16 @@ final class HelpAnswerComposer {
         .toString();
   }
 
-  private static String opener(String seed, String title, String number) {
-    String name = "«" + title + "» (" + number + ")";
+  // La ruta de navegación en una sola línea: «Menú lateral › «Monitoreo» › …».
+  private static String routeLine(String content) {
+    if (content == null) {
+      return null;
+    }
+    return String.join(" › ", HelpBlockItems.location(HelpBlockItems.parse(HelpBlockType.UBICACION, content)));
+  }
+
+  private static String opener(String seed, String title) {
+    String name = "«" + title + "»";
     return HelpPhrases.pick(seed,
         "Claro, te cuento sobre " + name + ".",
         "Dale, mirá cómo funciona " + name + ".",
@@ -77,8 +90,8 @@ final class HelpAnswerComposer {
   private static String closing(String seed, boolean full) {
     return full
         ? HelpPhrases.pick(seed,
-            "Si querés, preguntame por los errores comunes, qué esperar al terminar o cómo deshacerlo.",
-            "¿Te ayudo con algo más? Puedo contarte los errores comunes, el resultado esperado o cómo deshacerlo.")
+            "Si querés, preguntame qué es, los errores comunes, qué esperar al terminar o cómo deshacerlo.",
+            "¿Te ayudo con algo más? Puedo contarte qué es, los errores comunes, el resultado esperado o cómo deshacerlo.")
         : HelpPhrases.pick(seed,
             "¿Querés ver otro apartado? Preguntame por los pasos, dónde se encuentra o los errores comunes.",
             "¿Seguimos? Puedo mostrarte los pasos, dónde está o los errores comunes.");
@@ -104,10 +117,13 @@ final class HelpAnswerComposer {
   public static String disambiguation(List<HelpFeatureRef> options) {
     StringBuilder out = new StringBuilder(INITIAL_CAPACITY)
         .append("Encontré varias funcionalidades que podrían ser lo que buscás. ¿Cuál te interesa?");
+    boolean severalAreas = options.stream().map(HelpFeatureRef::groupNumber).distinct().count() > 1;
     int position = 1;
     for (HelpFeatureRef option : options) {
-      out.append('\n').append(position++).append(") ").append(option.featureTitle())
-          .append(" (").append(option.featureNumber()).append(", ").append(option.groupTitle()).append(')');
+      out.append('\n').append(position++).append(") ").append(option.featureTitle());
+      if (severalAreas) {
+        out.append(" (").append(option.groupTitle()).append(')');
+      }
     }
     return out.append("\n\nRespondeme con el número de la lista (por ejemplo «1» o «la segunda»)"
         + " o contame con más detalle qué querés hacer.").toString();
@@ -121,14 +137,14 @@ final class HelpAnswerComposer {
    */
   public static String groupIndex(List<HelpFeatureRef> features) {
     HelpFeatureRef first = features.get(0);
-    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append("En «").append(first.groupTitle()).append("» (")
-        .append(first.groupNumber()).append(") podés consultar:");
+    StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append("En «").append(first.groupTitle())
+        .append("» podés consultar:");
     features.stream().limit(MAX_LIST_LINES).forEach(f ->
-        out.append("\n- ").append(f.featureNumber()).append(' ').append(f.featureTitle()));
+        out.append("\n- ").append(f.featureTitle()));
     if (features.size() > MAX_LIST_LINES) {
       out.append("\n…y ").append(features.size() - MAX_LIST_LINES).append(" más.");
     }
-    return out.append("\n\nContame qué querés hacer o decime el número de la funcionalidad.").toString();
+    return out.append("\n\nContame qué querés hacer.").toString();
   }
 
   /**
@@ -145,7 +161,7 @@ final class HelpAnswerComposer {
     }
     StringBuilder out = new StringBuilder(INITIAL_CAPACITY).append("Estas son las áreas con ayuda disponible:");
     groups.entrySet().stream().limit(MAX_LIST_LINES).forEach(e ->
-        out.append("\n- ").append(e.getKey()).append(". ").append(e.getValue()));
+        out.append("\n- ").append(e.getValue()));
     if (groups.size() > MAX_LIST_LINES) {
       out.append("\n…y ").append(groups.size() - MAX_LIST_LINES).append(" áreas más.");
     }
@@ -153,13 +169,36 @@ final class HelpAnswerComposer {
         .toString();
   }
 
-  private static String purpose(String logic) {
-    if (logic == null) {
+  // Texto del apartado sin etiquetas repetidas del manual: la lógica se
+  // resume en su propósito y la ubicación en la ruta. El procedimiento ya
+  // viene numerado.
+  private static String readable(HelpBlockType type, String content) {
+    if (content == null) {
       return null;
     }
-    // Sin línea "Propósito…" se muestra la primera línea del apartado.
-    return logic.lines().filter(l -> l.startsWith("Propósito")).findFirst()
-        .or(() -> logic.lines().filter(l -> !l.isBlank()).findFirst())
-        .orElse(null);
+    if (type == HelpBlockType.PROCEDIMIENTO) {
+      return content;
+    }
+    if (type == HelpBlockType.LOGICA) {
+      return HelpBlockItems.purpose(type, content);
+    }
+    return HelpBlockItems.parse(type, content).stream()
+        .map(item -> itemText(type, item)).collect(Collectors.joining("\n"));
+  }
+
+  private static String itemText(HelpBlockType type, HelpItem item) {
+    StringBuilder out = new StringBuilder(headline(type, item));
+    item.children().forEach(child -> out.append(CHILD_INDENT).append(headline(type, child)));
+    return out.toString();
+  }
+
+  // La ubicación muestra solo la ruta. Una etiqueta del manual se conserva
+  // con su texto y un error se muestra como «mensaje»: explicación.
+  private static String headline(HelpBlockType type, HelpItem item) {
+    if (item.label() == null || type == HelpBlockType.UBICACION && !item.text().isBlank()) {
+      return item.text();
+    }
+    String label = HelpBlockItems.isKnownLabel(item.label()) ? item.label() : "«" + item.label() + "»";
+    return item.text().isBlank() ? label : label + ": " + item.text();
   }
 }

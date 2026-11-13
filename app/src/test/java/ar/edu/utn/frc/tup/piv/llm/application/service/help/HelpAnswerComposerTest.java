@@ -24,23 +24,55 @@ class HelpAnswerComposerTest {
       block(HelpBlockType.LOGICA, "Propósito y Concepto: Fija el rango.\nCondiciones Previas: Administrador."));
 
   @Test
-  void completeAnswerShowsPurposeLocationAndSteps() {
+  void withoutAKeywordTheAnswerIsTheRouteInOneLineAndTheStepsOnly() {
     String reply = HelpAnswerComposer.featureAnswer(blocks, null, "");
 
-    assertThat(reply).isEqualTo("Claro, te cuento sobre «Configurar umbrales» (12.2).\n\n"
-        + "Cómo funciona:\nPropósito y Concepto: Fija el rango.\n\n"
-        + "Dónde encontrarlo:\nRuta de Navegación Exacta: Menú lateral.\n\n"
+    assertThat(reply).isEqualTo("Claro, te cuento sobre «Configurar umbrales».\n\n"
+        + "Dónde encontrarlo:\nMenú lateral\n\n"
         + "Paso a paso:\n1. Tocá «Nuevo umbral».\n\n"
-        + "Si querés, preguntame por los errores comunes, qué esperar al terminar o cómo deshacerlo.");
+        + "Si querés, preguntame qué es, los errores comunes, qué esperar al terminar o cómo deshacerlo.");
+  }
+
+  @Test
+  void blocksWithLabelsAndListsAreShownWithoutRepeatingTheManualLabels() {
+    String reply = HelpAnswerComposer.featureAnswer(List.of(
+        block(HelpBlockType.ERRORES, "Resolución de Errores Frecuentes:\n«Código vencido»: pedí otro.\n"
+            + "Límites de Capacidad: 5 intentos.\nReglas y Límites Operativos: Motivos posibles:\n"
+            + "Falta el nodo previo.")), HelpBlockType.ERRORES, "");
+
+    assertThat(reply)
+        .contains("Resolución de Errores Frecuentes\n   - «Código vencido»: pedí otro.")
+        .contains("Límites de Capacidad: 5 intentos.")
+        .contains("Reglas y Límites Operativos: Motivos posibles:\n   - Falta el nodo previo.");
+  }
+
+  @Test
+  void stepsAreNotNumberedTwiceAndHaveNoBulletGlyphs() {
+    String reply = HelpAnswerComposer.featureAnswer(List.of(
+        block(HelpBlockType.PROCEDIMIENTO, "1. Entrá a Cursos.\n2. Abrí tu curso.")),
+        HelpBlockType.PROCEDIMIENTO, "");
+
+    assertThat(reply).contains("Paso a paso:\n1. Entrá a Cursos.\n2. Abrí tu curso.")
+        .doesNotContain("1. 1.").doesNotContain("●").doesNotContain("\u200B");
   }
 
   @Test
   void withoutAPurposeLineTheFirstLineOfTheLogicBlockIsShown() {
     String reply = HelpAnswerComposer.featureAnswer(List.of(
-        block(HelpBlockType.LOGICA, "Reglas generales del umbral.\nCondiciones Previas: Administrador.")), null, "");
+        block(HelpBlockType.LOGICA, "Reglas generales del umbral.\nCondiciones Previas: Administrador.")),
+        HelpBlockType.LOGICA, "");
 
     assertThat(reply).contains("Cómo funciona:\nReglas generales del umbral.")
         .doesNotContain("Condiciones Previas");
+  }
+
+  @Test
+  void aMultiSegmentRouteIsOneLine() {
+    String reply = HelpAnswerComposer.featureAnswer(List.of(
+        block(HelpBlockType.UBICACION, "Ruta de Navegación Exacta: Menú lateral › «Monitoreo» › pestaña «Alertas»"),
+        block(HelpBlockType.PROCEDIMIENTO, "1. Abrí.")), null, "");
+
+    assertThat(reply).contains("Dónde encontrarlo:\nMenú lateral › «Monitoreo» › pestaña «Alertas»\n\nPaso a paso:");
   }
 
   @Test
@@ -68,13 +100,28 @@ class HelpAnswerComposerTest {
   }
 
   @Test
-  void disambiguationListsTheOptionsWithTheirGroup() {
+  void disambiguationNamesTheAreaOnlyWhenOptionsComeFromDifferentAreas() {
+    String reply = HelpAnswerComposer.disambiguation(List.of(
+        new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"),
+        new HelpFeatureRef(13, "Cursos", "13.1", "Crear un curso")));
+
+    assertThat(reply).contains("1) Configurar umbrales (Monitoreo)").contains("2) Crear un curso (Cursos)")
+        .doesNotContain("12.2").doesNotContain("13.1");
+  }
+
+  @Test
+  void answersNeverShowTheSectionNumber() {
+    assertThat(HelpAnswerComposer.featureAnswer(blocks, null, "")).doesNotContain("12.2");
+  }
+
+  @Test
+  void disambiguationOmitsTheNumbersAndTheAreaWhenAllOptionsShareIt() {
     String reply = HelpAnswerComposer.disambiguation(List.of(
         new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"),
         new HelpFeatureRef(12, "Monitoreo", "12.4", "Enviar alerta manual")));
 
     assertThat(reply).contains("¿Cuál te interesa?")
-        .contains("1) Configurar umbrales (12.2, Monitoreo)").contains("2) Enviar alerta manual (12.4, Monitoreo)")
+        .contains("1) Configurar umbrales").contains("2) Enviar alerta manual").doesNotContain("Monitoreo")
         .contains("«1» o «la segunda»");
   }
 
@@ -84,8 +131,8 @@ class HelpAnswerComposerTest {
         new HelpFeatureRef(12, "Monitoreo", "12.1", "Consultar el Resumen"),
         new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"));
 
-    assertThat(HelpAnswerComposer.groupsIndex(one)).contains("En «Monitoreo» (12) podés consultar:")
-        .contains("- 12.1 Consultar el Resumen").doesNotContain("áreas con ayuda disponible");
+    assertThat(HelpAnswerComposer.groupsIndex(one)).contains("En «Monitoreo» podés consultar:")
+        .contains("- Consultar el Resumen").doesNotContain("áreas con ayuda disponible");
   }
 
   @Test
@@ -95,9 +142,9 @@ class HelpAnswerComposerTest {
         new HelpFeatureRef(12, "Monitoreo", "12.1", "Consultar el Resumen"),
         new HelpFeatureRef(12, "Monitoreo", "12.2", "Configurar umbrales"));
 
-    assertThat(HelpAnswerComposer.groupsIndex(features)).contains("- 12. Monitoreo").contains("- 13. Cursos");
-    assertThat(HelpAnswerComposer.groupIndex(features.subList(1, 3))).contains("En «Monitoreo» (12) podés consultar:")
-        .contains("- 12.1 Consultar el Resumen").contains("- 12.2 Configurar umbrales");
+    assertThat(HelpAnswerComposer.groupsIndex(features)).contains("- Monitoreo").contains("- Cursos");
+    assertThat(HelpAnswerComposer.groupIndex(features.subList(1, 3))).contains("En «Monitoreo» podés consultar:")
+        .contains("- Consultar el Resumen").contains("- Configurar umbrales");
   }
 
   @Test
@@ -107,6 +154,6 @@ class HelpAnswerComposerTest {
 
     String reply = HelpAnswerComposer.groupsIndex(features);
 
-    assertThat(reply).contains("- 1. Area 1").contains("áreas más.").doesNotContain("- 40. Area 40");
+    assertThat(reply).contains("- Area 1\n").contains("áreas más.").doesNotContain("- Area 40");
   }
 }

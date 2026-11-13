@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
@@ -51,6 +53,14 @@ class ApiExceptionHandlerHelpTest {
   }
 
   @Test
+  void invalidRouteIs422WithItsOwnCode() {
+    ProblemDetail problem = handler.helpInvalidRoute(new HelpInvalidRouteException("ruta inválida"), request);
+
+    assertThat(problem.getStatus()).isEqualTo(422);
+    assertThat(problem.getProperties()).containsEntry("code", "LLM_HELP_ROUTE_INVALID");
+  }
+
+  @Test
   void missingManualAndForeignSessionAreTheSame404() {
     ProblemDetail manual = handler.helpResourceNotFound(new HelpManualNotFoundException(UUID.randomUUID()), request);
     ProblemDetail session = handler.helpResourceNotFound(new HelpChatSessionNotFoundException("no existe"), request);
@@ -64,5 +74,14 @@ class ApiExceptionHandlerHelpTest {
     ProblemDetail problem = handler.helpAudienceForbidden(new HelpAudienceForbiddenException("sin permiso"), request);
 
     assertThat(problem.getStatus()).isEqualTo(403);
+  }
+
+  @Test
+  void aMissingGuideIsA404ProblemDetailWithoutInternals() {
+    ProblemDetail problem = handler.helpResourceNotFound(new HelpFeatureNotFoundException("12.99"), request);
+
+    assertThat(problem.getStatus()).isEqualTo(404);
+    assertThat(problem.getDetail()).isEqualTo("Guía de ayuda no encontrada: 12.99");
+    assertThat(problem.getProperties()).containsEntry("code", "NOT_FOUND");
   }
 }
