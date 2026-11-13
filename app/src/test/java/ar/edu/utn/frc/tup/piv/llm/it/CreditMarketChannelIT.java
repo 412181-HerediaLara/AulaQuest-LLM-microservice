@@ -118,8 +118,8 @@ class CreditMarketChannelIT {
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
     // V225 (asistente por niveles), V234 (retenciones EXPOSED), V235 (CODE_AGENT),
-    // V236 (guard action), V244 (disposiciones de Mercado), V245-V250 (migraciones de función).
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(24);
+    // V236 (guard action), V244 (disposiciones de Mercado), V245-V250 (migraciones de función) y V251 (políticas por curso).
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(25);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
