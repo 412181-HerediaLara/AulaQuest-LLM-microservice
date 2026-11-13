@@ -177,6 +177,21 @@ class HelpFeatureRouteServiceTest {
   }
 
   @Test
+  void aLegacyManualWithRepeatedTitlesStillAcceptsRoutesForOtherGuides() {
+    when(chunks.listFeatures(AUD, null, null)).thenReturn(List.of(
+        new HelpFeatureRef(12, "M", "12.3", "Mismo título"), new HelpFeatureRef(12, "M", "12.4", "mismo titulo"),
+        new HelpFeatureRef(12, "M", "12.5", "Otra guía")));
+
+    service.save(AUD, List.of(new HelpFeatureRouteService.Entry("12.5", "/admin/otra")), USER, 3);
+
+    verify(routes).upsertAll(AUD, List.of(new HelpFeatureRoutePort.Stored(
+        "otra guia", "Otra guía", "12.5", "/admin/otra")), USER);
+    assertThatThrownBy(() -> service.save(AUD, List.of(
+        new HelpFeatureRouteService.Entry("12.3", "/a")), USER, 3))
+        .isInstanceOf(HelpInvalidRouteException.class).hasMessageContaining("Título repetido");
+  }
+
+  @Test
   void deleteResolvesTheTitleOfTheNumber() {
     service.delete(AUD, "12.4", 3);
 

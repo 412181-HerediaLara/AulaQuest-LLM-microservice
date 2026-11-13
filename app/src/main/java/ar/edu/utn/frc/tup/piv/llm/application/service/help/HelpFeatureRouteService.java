@@ -191,9 +191,12 @@ public class HelpFeatureRouteService {
     requireVersion(audience, version);
     Map<String, HelpFeatureRef> byNumber = new LinkedHashMap<>();
     Set<String> titles = new HashSet<>();
+    // Un manual cargado antes de exigir títulos únicos puede repetirlos:
+    // solo se rechazan las filas del lote que caen en un título repetido.
+    Set<String> repeatedTitles = new HashSet<>();
     chunks.listFeatures(audience, null, null).forEach(ref -> {
       if (!titles.add(HelpTitleKey.of(ref.featureTitle()))) {
-        throw new HelpInvalidRouteException("Título repetido en el manual: " + ref.featureTitle());
+        repeatedTitles.add(HelpTitleKey.of(ref.featureTitle()));
       }
       byNumber.put(ref.featureNumber(), ref);
     });
@@ -211,6 +214,10 @@ public class HelpFeatureRouteService {
       }
       HelpFeatureRef ref = byNumber.get(entry.featureNumber());
       String key = HelpTitleKey.of(ref.featureTitle());
+      if (repeatedTitles.contains(key)) {
+        throw new HelpInvalidRouteException("Título repetido en el manual: " + ref.featureTitle()
+            + ". Volvé a subir el manual con títulos únicos para cargar su ruta.");
+      }
       if (entry.route() == null || entry.route().isBlank()) {
         deletes.add(key);
       } else {
