@@ -8,6 +8,11 @@ import java.util.UUID;
 /** Política de cada curso para la key del alumno y los modelos del sistema que
  * fija por proveedor. Toda lectura y escritura lleva la organización. */
 public interface CourseStudentKeyPolicyPort {
+  /** Función de la ayuda de código, la que ya usaba BYOK. */
+  String CODE_AGENT = "code_agent";
+  /** Función del tutor socrático. */
+  String TUTOR = "tutor";
+
   /** @param organizationId organización del curso
    * @param courseId curso (cohorte)
    * @return la política con sus modelos, si el curso la configuró */
@@ -30,15 +35,16 @@ public interface CourseStudentKeyPolicyPort {
    * @return los modelos, ordenados por proveedor y modelo */
   List<AvailableModel> availableModels(UUID organizationId, UUID courseId, List<String> admittedProviders);
 
-  /** Modelos de chat del sistema que el ADMIN habilitó para BYOK y que el curso puede fijar,
-   * una entrada por (modelo, función).
+  /** Modelos de chat del sistema que el ADMIN habilitó para BYOK y que el
+   * curso puede fijar, una entrada por (modelo, función).
    * @param organizationId organización del curso
    * @param courseId curso (cohorte)
    * @param admittedProviders proveedores admitidos para el alumno
    * @return los modelos, ordenados por proveedor, modelo y función */
   List<FunctionModel> availableByFunction(UUID organizationId, UUID courseId, List<String> admittedProviders);
 
-  // Política de un curso. models() son solo los de code_agent; pins() trae todos los fijados.
+  // Política de un curso. models() son solo los de code_agent; pins() trae
+  // todos los fijados.
   record Policy(UUID organizationId, UUID courseId, String practiceMode, String assessmentMode,
       List<PinnedModel> models, UUID updatedBy, Instant updatedAt, List<FunctionPin> pins) {
     /** Copia defensiva de los modelos. */
@@ -47,26 +53,14 @@ public interface CourseStudentKeyPolicyPort {
       pins = List.copyOf(pins);
     }
 
-    /** Política que solo fija modelos de {@code code_agent}.
-     * @param organizationIdParam organización del curso
-     * @param courseIdParam curso (cohorte)
-     * @param practiceModeParam modo de práctica
-     * @param assessmentModeParam modo de evaluación
-     * @param modelsParam modelos de code_agent
-     * @param updatedByParam quien la cambió
-     * @param updatedAtParam cuándo */
-    public Policy(UUID organizationIdParam, UUID courseIdParam, String practiceModeParam,
+    // Policy that only pins code_agent models.
+    Policy(UUID organizationIdParam, UUID courseIdParam, String practiceModeParam,
         String assessmentModeParam, List<PinnedModel> modelsParam, UUID updatedByParam, Instant updatedAtParam) {
       this(organizationIdParam, courseIdParam, practiceModeParam, assessmentModeParam, modelsParam, updatedByParam,
           updatedAtParam, modelsParam.stream().map(model -> new FunctionPin(model.provider(), CODE_AGENT,
               model.deploymentId(), model.modelId())).toList());
     }
   }
-
-  /** Función de la ayuda de código, la que ya usaba BYOK. */
-  String CODE_AGENT = "code_agent";
-  /** Función del tutor socrático. */
-  String TUTOR = "tutor";
 
   /** @param provider nombre público del proveedor
    * @param function {@code tutor} o {@code code_agent}

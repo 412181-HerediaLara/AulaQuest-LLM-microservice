@@ -83,7 +83,8 @@ public record ModelInvocationResult(
         profileHash, profileSnapshotId, systemPrompt, userPrompt, invocationId, completionParam, credentialScope);
   }
 
-  /** @param scopeParam alcance de la key usada: {@code SYSTEM}, {@code COURSE} o {@code STUDENT}
+  /** @param scopeParam alcance de la key usada: {@code SYSTEM}, {@code COURSE}
+   *     o {@code STUDENT}
    * @return el mismo resultado con ese alcance */
   public ModelInvocationResult withCredentialScope(String scopeParam) {
     return new ModelInvocationResult(text, provider, model, inputTokens, outputTokens, deploymentId,

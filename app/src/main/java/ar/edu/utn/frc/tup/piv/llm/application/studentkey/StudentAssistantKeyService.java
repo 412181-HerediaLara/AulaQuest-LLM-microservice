@@ -178,12 +178,12 @@ public class StudentAssistantKeyService {
     }
   }
 
-  /** Define cuál key es la principal y cuál el respaldo, sin recargar las keys.
+  /** Define cuál key es la principal y cuál el respaldo.
    * @param student alumno dueño
    * @param providers proveedores de las keys guardadas, del principal al respaldo
    * @return las keys del alumno en el orden nuevo
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 422 si la lista no coincide
-   *     exactamente con las keys guardadas */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     422 si la lista no coincide con las keys guardadas */
   public Overview reorder(UUID student, List<String> providers) {
     UUID organization = organizations.requireOrganizationId();
     List<String> wanted = normalized(providers);
@@ -212,7 +212,10 @@ public class StudentAssistantKeyService {
     return keys.list(organization, student).stream().filter(key -> admitted.contains(key.provider())).toList();
   }
 
-  /** El largo y el prefijo se validan antes de llamar al proveedor; el mensaje no repite la key. */
+  /** El largo y el prefijo se validan antes de llamar al proveedor; el mensaje
+   * no repite la key.
+   * @param provider proveedor cuyas reglas de formato se aplican
+   * @param apiKey key a validar */
   private static void requireFormat(StudentKeyProvider provider, String apiKey) {
     List<Map<String, Object>> errors = new ArrayList<>();
     if (!apiKey.startsWith(provider.keyPrefix())) {
@@ -228,7 +231,12 @@ public class StudentAssistantKeyService {
     }
   }
 
-  /** Cuenta la acción en la hora en curso o falla con 429 y el tiempo que falta para la próxima hora. */
+  /** Cuenta la acción en la hora en curso o falla con 429 y el tiempo que
+   * falta para la próxima hora.
+   * @param organization organización del alumno
+   * @param student alumno que realiza la acción
+   * @param action acción que se cuenta
+   * @param limit máximo de acciones por hora */
   private void consume(UUID organization, UUID student, String action, int limit) {
     Instant now = clock.instant();
     Instant window = now.truncatedTo(ChronoUnit.HOURS);

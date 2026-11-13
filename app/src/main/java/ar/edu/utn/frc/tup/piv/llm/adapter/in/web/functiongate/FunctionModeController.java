@@ -28,16 +28,32 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("${app.api.private-path}/admin/function-modes")
 public class FunctionModeController {
+  /** Functions whose mode can be configured. */
   private static final List<ModelFunction> FUNCTIONS = List.of(ModelFunction.TUTOR,
       ModelFunction.CODE_AGENT, ModelFunction.MODERATOR);
+
+  /** Stored organization modes. */
   private final FunctionModePort modes;
+  /** Resolver of the organization of the request. */
   private final OrganizationScopeContext organizations;
 
-  public FunctionModeController(FunctionModePort modes, OrganizationScopeContext organizations) {
-    this.modes = modes;
-    this.organizations = organizations;
+  /**
+   * Creates the controller.
+   *
+   * @param modePort stored organization modes
+   * @param organizationScope resolver of the organization of the request
+   */
+  public FunctionModeController(FunctionModePort modePort,
+      OrganizationScopeContext organizationScope) {
+    this.modes = modePort;
+    this.organizations = organizationScope;
   }
 
+  /**
+   * Lists the mode of every configurable function in the caller organization.
+   *
+   * @return the modes, defaulting to the organization policy
+   */
   @RequirePermission(value = "llm.catalog.read", legacyRoles = {ADMIN_ROLE})
   @GetMapping
   public Listing list() {
@@ -48,22 +64,34 @@ public class FunctionModeController {
             FunctionMode.ORGANIZATION, null, null))).toList());
   }
 
+  /**
+   * Replaces the mode of a function in the caller organization.
+   *
+   * @param function function key
+   * @param body new mode
+   * @return the stored mode
+   */
   @RequirePermission(value = "llm.catalog.write", legacyRoles = {ADMIN_ROLE})
   @PutMapping("/{function}")
   public View put(@PathVariable String function, @RequestBody Input body) {
     ModelFunction parsed = FUNCTIONS.stream().filter(f -> key(f).equals(function)).findFirst()
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-    FunctionMode mode;
-    try {
-      mode = FunctionMode.valueOf(body.mode());
-    } catch (IllegalArgumentException | NullPointerException exception) {
-      throw invalidMode();
-    }
-    if (parsed == ModelFunction.MODERATOR && mode == FunctionMode.TEACHER_KEY_ONLY) {
+    FunctionMode mode = parseMode(body.mode());
+    if (mode == null
+        || parsed == ModelFunction.MODERATOR && mode == FunctionMode.TEACHER_KEY_ONLY) {
       throw invalidMode();
     }
     UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
     return view(modes.save(organizations.requireOrganizationId(), parsed, mode, actor));
+  }
+
+  private static FunctionMode parseMode(String raw) {
+    for (FunctionMode candidate : FunctionMode.values()) {
+      if (candidate.name().equals(raw)) {
+        return candidate;
+      }
+    }
+    return null;
   }
 
   private static RuntimeException invalidMode() {
@@ -73,9 +101,36 @@ public class FunctionModeController {
   private static View view(FunctionModePort.Entry entry) {
     return new View(key(entry.function()), entry.mode(), entry.updatedAt(), entry.updatedBy());
   }
-  private static String key(ModelFunction function) { return function.name().toLowerCase(Locale.ROOT); }
-  public record Input(String mode) { }
-  public record Listing(List<View> functions) { }
+
+  private static String key(ModelFunction function) {
+    return function.name().toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * Request body.
+   *
+   * @param mode requested mode name
+   */
+  public record Input(String mode) {
+  }
+
+  /**
+   * Response with every configurable function.
+   *
+   * @param functions mode of each function
+   */
+  public record Listing(List<View> functions) {
+  }
+
+  /**
+   * Mode of one function.
+   *
+   * @param function function key
+   * @param mode organization policy
+   * @param updatedAt moment of the last change
+   * @param updatedBy user that last changed it
+   */
   public record View(String function, FunctionMode mode, @JsonProperty("updated_at") Instant updatedAt,
-      @JsonProperty("updated_by") UUID updatedBy) { }
+      @JsonProperty("updated_by") UUID updatedBy) {
+  }
 }

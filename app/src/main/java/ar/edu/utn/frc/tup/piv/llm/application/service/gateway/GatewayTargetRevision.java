@@ -57,9 +57,9 @@ public final class GatewayTargetRevision {
   }
 
   /** @param credentialId key de una llamada
-   * @return alcance que se informa al cliente ({@code SYSTEM}, {@code COURSE} o {@code STUDENT}), o
-   *     {@code null} si no se conoce */
-  public String scopeLabel(java.util.UUID credentialId) {
+   * @return alcance que se informa al cliente ({@code SYSTEM}, {@code COURSE}
+   *     o {@code STUDENT}), o     {@code null} si no se conoce */
+  public String scopeLabel(UUID credentialId) {
     if (credentials == null || credentialId == null) {
       return null;
     }
@@ -128,7 +128,7 @@ public final class GatewayTargetRevision {
 
   // La key de un alumno solo sale en el asistente, para ese alumno, con el tutor
   // o el agente de código y mientras siga siendo su key en esta organización.
-  private <T> boolean admitsStudentKey(GatewayExecutor.Spec<T> spec, java.util.UUID owner) {
+  private <T> boolean admitsStudentKey(GatewayExecutor.Spec<T> spec, UUID owner) {
     AiCallAttribution attribution = spec.attribution();
     boolean allowed = attribution != null && attribution.domain() == AiCallDomain.ASSISTANT
         && owner.equals(attribution.userId()) && inPracticeOfPinnedAttempt()
@@ -140,18 +140,20 @@ public final class GatewayTargetRevision {
         .map(organization -> studentKeys.ownsCredential(organization, owner, spec.credentialId())).orElse(false);
   }
 
-  // Fail-closed: sin el intento del turno abierto por quien llama, la key del alumno no sale.
+  // Fail-closed: sin el intento del turno abierto por quien llama, la key del
+  // alumno no sale.
   private static boolean inPracticeOfPinnedAttempt() {
     StudentTurn turn = StudentTurn.ACTIVE.get();
     return turn != null && PRACTICE.equals(turn.attemptMode()) && turn.callAttemptId() != null
         && turn.callAttemptId().equals(turn.pinnedAttemptId());
   }
 
-  /** Intento del turno en el que sale una llamada con la key del alumno. Lo abre quien llama
-   * alrededor de la invocación; la compuerta lo lee y, sin él, rechaza la key.
-   * @param attemptMode modo del intento ({@code PRACTICE} o {@code ASSESSMENT})
-   * @param callAttemptId intento que hace la llamada
-   * @param pinnedAttemptId intento del turno que fijó la credencial */
+  // Intento del turno en el que sale una llamada con la key del alumno. Lo
+  // abre quien llama alrededor de la invocación; la compuerta lo lee y, sin
+  // él, rechaza la key.
+  // - attemptMode: modo del intento ({@code PRACTICE} o {@code ASSESSMENT})
+  // - callAttemptId: intento que hace la llamada
+  // - pinnedAttemptId: intento del turno que fijó la credencial
   public record StudentTurn(String attemptMode, UUID callAttemptId, UUID pinnedAttemptId) {
     /** Turno vigente en este hilo. */
     private static final ThreadLocal<StudentTurn> ACTIVE = new ThreadLocal<>();

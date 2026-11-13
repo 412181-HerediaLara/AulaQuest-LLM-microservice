@@ -19,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantTokenCapException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.ClassifierUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
@@ -55,10 +56,11 @@ class AssistantStepControllerTest {
     var fragment = new CodeFragments.Fragment("java", 1, "sha256:aa", "sha256:bb");
     result = new AssistantStepService.Result("step_" + "a".repeat(32), "Usá entrySet().", List.of(fragment),
         List.of(new ToolCall("call_1", "apply_patch", "{\"path\":\"a\"}")), "asks_how_to", "tool_calls",
-        new AssistantStepService.Usage(812, 96, 4210L, "anthropic", "claude"));
+        new AssistantStepService.Usage(812, 96, 4210L, "anthropic", "claude"), List.of());
     when(service.step(any(), any())).thenReturn(result);
     when(service.admit(any(), any())).thenReturn(new AssistantStepService.Admission(null, null, null,
-        UUID.randomUUID(), null, null, null, false, new java.util.concurrent.atomic.AtomicBoolean()));
+        UUID.randomUUID(), null, null, null, false, new java.util.concurrent.atomic.AtomicBoolean(),
+        new TutorIntentClassifier.Classification(null, null, 0L, null)));
     when(service.stream(any(AssistantStepService.Admission.class), any(AssistantStepService.Events.class)))
         .thenAnswer(call -> {
           AssistantStepService.Events events = call.getArgument(1);

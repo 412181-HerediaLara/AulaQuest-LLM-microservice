@@ -157,7 +157,9 @@ class StudentKeyPersistenceIT extends AbstractIntegrationIT {
     ownCourse(course);
     UUID deployment = UUID.randomUUID();
     policies.save(new Policy(TestOrganization.ID, course, "STUDENT_ONLY", "SYSTEM_ONLY",
-        List.of(new PinnedModel("gemini", deployment, "gemini-2.5-flash")), student, NOW));
+        List.of(new PinnedModel("gemini", deployment, "gemini-2.5-flash")), student, NOW,
+        List.of(new CourseStudentKeyPolicyPort.FunctionPin("gemini", CourseStudentKeyPolicyPort.CODE_AGENT,
+            deployment, "gemini-2.5-flash"))));
 
     assertThat(policies.find(TestOrganization.ID, course)).hasValueSatisfying(policy -> {
       assertThat(policy.practiceMode()).isEqualTo("STUDENT_ONLY");
@@ -175,9 +177,10 @@ class StudentKeyPersistenceIT extends AbstractIntegrationIT {
   @Test
   void theCredentialOfATurnIsFixedByTheFirstWriter() {
     var first = new TurnCredential(TestOrganization.ID, "turn-1", student, course, "STUDENT", UUID.randomUUID(),
-        "openai", "gpt-4.1-mini", null, NOW);
+        "openai", "gpt-4.1-mini", null, NOW,
+        null, null, null, null, null);
     var second = new TurnCredential(TestOrganization.ID, "turn-1", student, course, "SYSTEM", null, null, null,
-        UUID.randomUUID(), NOW);
+        UUID.randomUUID(), NOW, null, null, null, null, null);
 
     assertThat(turns.find(TestOrganization.ID, student, "turn-1")).isEmpty();
     assertThat(turns.insertIfAbsent(first)).isTrue();

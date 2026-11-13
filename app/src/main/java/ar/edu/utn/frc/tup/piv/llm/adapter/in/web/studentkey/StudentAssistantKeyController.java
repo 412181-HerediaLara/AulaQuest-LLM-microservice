@@ -74,10 +74,11 @@ public class StudentAssistantKeyController {
     return KeyOverview.from(service.overview(me()));
   }
 
-  /** Qué key usaría cada uno de mis cursos, por nivel. Los cursos de otra organización o donde no soy
-   * alumno activo se omiten sin error.
+  /** Qué key usaría cada uno de mis cursos, por nivel. Los cursos de otra
+   * organización o donde no soy alumno activo se omiten sin error.
    * @param courseIds ids de cohorte separados por coma, hasta 30
-   * @return proveedores a ofrecer y, por curso, los tres niveles; 422 si hay más de 30 o un id inválido */
+   * @return proveedores a ofrecer y, por curso, los tres niveles; 422 si hay
+   *     más de 30 o un id inválido */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PERMISSION, legacyRoles = {STUDENT_ROLE})
   @GetMapping("/courses")
   public CourseViewResponse courses(@RequestParam(name = "course_ids", required = false) String courseIds) {
@@ -90,9 +91,12 @@ public class StudentAssistantKeyController {
     return CourseViewResponse.from(courseView.view(actor.delegatedUserId(), ids, actor));
   }
 
-  /** Define cuál key es la principal y cuál el respaldo, sin recargar las keys.
-   * @param request proveedores de las keys guardadas, del principal al respaldo
-   * @return las keys en el orden nuevo; 422 si la lista no coincide con las guardadas */
+  /** Define cuál key es la principal y cuál el respaldo, sin recargar las
+   * keys.
+   * @param request proveedores de las keys guardadas, del principal al
+   *     respaldo
+   * @return las keys en el orden nuevo; 422 si la lista no coincide con las
+   *     guardadas */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PERMISSION, legacyRoles = {STUDENT_ROLE})
   @PutMapping("/order")
   public KeyOverview order(@RequestBody OrderKeysRequest request) {

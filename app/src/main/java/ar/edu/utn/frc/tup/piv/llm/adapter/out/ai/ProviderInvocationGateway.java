@@ -68,7 +68,8 @@ public class ProviderInvocationGateway {
   private static final String DEFAULT_STUDENT_HOSTS = "api.openai.com,generativelanguage.googleapis.com";
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
-  /** Hosts de la propiedad, separados por coma; Spring los deja en el campo sin invocar ningún método. */
+  /** Hosts de la propiedad, separados por coma; Spring los deja en el campo
+   * sin invocar ningún método. */
   @Value("${llm.student-keys.allowed-hosts:" + DEFAULT_STUDENT_HOSTS + "}")
   private String configuredStudentHosts = DEFAULT_STUDENT_HOSTS;
   /** Hosts fijados a mano (pruebas); si es null rigen los de la propiedad. */
@@ -129,7 +130,8 @@ public class ProviderInvocationGateway {
     this.organizations = organizationsParam;
   }
 
-  /** @param hostsParam hosts de salida de la key del alumno, separados por coma; vacío no admite ninguno */
+  /** @param hostsParam hosts de salida de la key del alumno, separados por
+   *     coma; vacío no admite ninguno */
   void setStudentHosts(String hostsParam) {
     this.studentHosts = hostsOf(hostsParam);
   }
@@ -387,8 +389,9 @@ public class ProviderInvocationGateway {
         ? failure : redacted(failure, material);
   }
 
-  // La key de un alumno solo sale a la URL fija del catálogo y a un host de la lista: se valida al
-  // invocar, no solo al guardar, porque la credencial pudo cambiar en la base después.
+  // La key de un alumno solo sale a la URL fija del catálogo y a un host de la
+  // lista: se valida al invocar, no solo al guardar, porque la credencial pudo
+  // cambiar en la base después.
   private void requireStudentEndpoint(ProviderCredentialPort.Credential credential) {
     if (!STUDENT.equals(credential.scopeName())) {
       return;
@@ -402,7 +405,8 @@ public class ProviderInvocationGateway {
     }
   }
 
-  // Host del endpoint fijo del catálogo para ese protocolo, o null si la credencial no es la del catálogo.
+  // Host del endpoint fijo del catálogo para ese protocolo, o null si la
+  // credencial no es la del catálogo.
   private static String fixedHost(String protocol, Map<String, String> configuration) {
     if (OPENAI_PROTOCOL.equals(protocol)) {
       boolean fixed = configuration != null && configuration.size() == 1

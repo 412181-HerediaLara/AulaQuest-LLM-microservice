@@ -71,8 +71,8 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private static final String ONLY_AI =
       " and (course_ai_enabled is null or course_ai_enabled)";
 
-  /** Dinero de plataforma: las keys de alumnos (STUDENT) y docentes (USER) no cuentan; el alcance
-   * nulo se conserva como plataforma. */
+  /** Dinero de plataforma: las keys de alumnos (STUDENT) y docentes (USER) no
+   * cuentan; el alcance nulo se conserva como plataforma. */
   private static final String PLATFORM_SPEND =
       " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))";
 
@@ -371,12 +371,22 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " on a.user_id = u.user_id and a.course_cohort_id = u.course_cohort_id)";
   }
 
-  /** Platform money: leaves out STUDENT and USER keys. */
+  /**
+   * Platform money: leaves out STUDENT and USER keys.
+   *
+   * @param filter consumption filter
+   * @return SQL fragment with the platform spend scope
+   */
   private String scope(ConsumptionFilter filter) {
     return activity(filter) + PLATFORM_SPEND;
   }
 
-  /** Physical activity per model: keeps every call whatever the key scope. */
+  /**
+   * Physical activity per model: keeps every call whatever the key scope.
+   *
+   * @param filter consumption filter
+   * @return SQL fragment with the activity scope
+   */
   private String activity(ConsumptionFilter filter) {
     return (filter.includeNonAi() ? IN_RANGE : IN_RANGE + ONLY_AI) + REPORT_FILTER;
   }

@@ -52,7 +52,8 @@ class FunctionGateInvocationIT extends AbstractIntegrationIT {
     @GetMapping("/probe/{function}")
     String call(@org.springframework.web.bind.annotation.PathVariable ModelFunction function) {
       var conversation = new AssistantConversation(List.of(ChatMessage.user("hello")), List.of());
-      service.invokeAssistantWithStudentKey(function, conversation, Duration.ofSeconds(1), null,
+      service.invokeAssistantWithStudentKey(function, conversation,
+          new ModelInvocationService.StepLimits(Duration.ofSeconds(1), null),
           CallerIdentity.ofUser(TEACHER, "request", null),
           new ModelInvocationService.StudentCall(UUID.randomUUID(), UUID.randomUUID()));
       return "unreachable";
@@ -110,7 +111,7 @@ class FunctionGateInvocationIT extends AbstractIntegrationIT {
     var conversation = new AssistantConversation(List.of(ChatMessage.user("hello")), List.of());
     var student = new ModelInvocationService.StudentCall(UUID.randomUUID(), UUID.randomUUID());
     assertThatThrownBy(() -> models.invokeAssistantWithStudentKey(ModelFunction.CODE_AGENT, conversation,
-        Duration.ofSeconds(1), null, CallerIdentity.ofUser(TEACHER, "request", null), student))
+        new ModelInvocationService.StepLimits(Duration.ofSeconds(1), null), CallerIdentity.ofUser(TEACHER, "request", null), student))
         .isInstanceOf(FunctionGateException.class)
         .extracting("errorCode").isEqualTo("LLM_FUNCTION_DISABLED");
   }
@@ -122,12 +123,12 @@ class FunctionGateInvocationIT extends AbstractIntegrationIT {
     var actor = CallerIdentity.ofUser(TEACHER, "request", null);
     modes.save(TestOrganization.ID, ModelFunction.MODERATOR, FunctionMode.OFF, TEACHER);
     assertThatThrownBy(() -> models.invokeAssistantWithStudentKey(ModelFunction.TUTOR, conversation,
-        Duration.ofSeconds(1), null, actor, student))
+        new ModelInvocationService.StepLimits(Duration.ofSeconds(1), null), actor, student))
         .isInstanceOf(FunctionGateException.class)
         .extracting("errorCode").isEqualTo("LLM_FUNCTION_MODERATOR_UNAVAILABLE");
     modes.save(TestOrganization.ID, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY, TEACHER);
     assertThatThrownBy(() -> models.invokeAssistantWithStudentKey(ModelFunction.TUTOR, conversation,
-        Duration.ofSeconds(1), null, actor, student))
+        new ModelInvocationService.StepLimits(Duration.ofSeconds(1), null), actor, student))
         .isInstanceOf(FunctionGateException.class)
         .extracting("errorCode").isEqualTo("LLM_FUNCTION_TEACHER_KEY_ONLY");
   }

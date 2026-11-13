@@ -19,7 +19,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** El ADMIN marca los modelos del sistema que los cursos pueden fijar para la key del alumno. */
+/** El ADMIN marca los modelos del sistema que los cursos pueden fijar para la
+ * key del alumno. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin/byok-models")
 public class ByokModelAdminController {

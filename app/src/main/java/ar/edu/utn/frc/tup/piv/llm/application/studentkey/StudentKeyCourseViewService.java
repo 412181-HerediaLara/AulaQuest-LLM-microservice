@@ -24,9 +24,10 @@ import java.util.TreeSet;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** La vista del alumno: para cada uno de sus cursos y cada nivel, qué key usaría hoy un turno nuevo
- * o por qué no usa ninguna. La elección sale de la misma resolución sin efectos que usa la cadena
- * real; acá solo se arma la respuesta. */
+/** La vista del alumno: para cada uno de sus cursos y cada nivel, qué key
+ * usaría hoy un turno nuevo o por qué no usa ninguna. La elección sale de la
+ * misma resolución sin efectos que usa la cadena real; acá solo se arma la
+ * respuesta. */
 @Service
 public class StudentKeyCourseViewService {
   /** Tope de cursos por pedido. */
@@ -53,14 +54,9 @@ public class StudentKeyCourseViewService {
   /** Proveedores admitidos. */
   private final StudentKeyCatalog catalog;
 
-  /** @param organizationsParam organización del pedido
-   * @param ownersParam organización dueña de cada curso
-   * @param membershipsParam membresía de Courses
-   * @param policiesParam política de los cursos
-   * @param routingParam cadena real de keys
-   * @param policyServiceParam estado efectivo de cada función
-   * @param catalogParam proveedores admitidos */
-  public StudentKeyCourseViewService(OrganizationScopeContext organizationsParam,
+  // Dependencies injected by Spring; package-private because only the
+  // container builds it.
+  StudentKeyCourseViewService(OrganizationScopeContext organizationsParam,
       CourseOrganizationQueryPort ownersParam, CourseMembershipPort membershipsParam,
       CourseStudentKeyPolicyPort policiesParam, StudentKeyRouting routingParam,
       CourseStudentKeyPolicyService policyServiceParam, StudentKeyCatalog catalogParam) {
@@ -73,8 +69,9 @@ public class StudentKeyCourseViewService {
     this.catalog = catalogParam;
   }
 
-  /** @param offeredProviders proveedores que admite al menos uno de los cursos devueltos
-   * @param courses cursos de la organización donde el alumno está inscripto */
+  // - offeredProviders: proveedores que admite al menos uno de los cursos
+  //   devueltos
+  // - courses: cursos de la organización donde el alumno está inscripto
   public record View(List<String> offeredProviders, List<CourseView> courses) { }
 
   /** @param courseId curso
@@ -93,9 +90,11 @@ public class StudentKeyCourseViewService {
       String unavailableReason) { }
 
   /** @param student alumno que consulta
-   * @param courseIds cursos que el front dice que son suyos, hasta {@link #MAX_COURSES}
+   * @param courseIds cursos que el front dice que son suyos, hasta {@link
+   *     #MAX_COURSES}
    * @param caller identidad del pedido, para la trazabilidad hacia Courses
-   * @return la vista de los cursos de la organización donde es alumno activo; el resto se omite */
+   * @return la vista de los cursos de la organización donde es alumno activo;
+   *     el resto se omite */
   public View view(UUID student, List<UUID> courseIds, CallerIdentity caller) {
     List<UUID> wanted = List.copyOf(new LinkedHashSet<>(courseIds));
     if (wanted.size() > MAX_COURSES) {
@@ -137,7 +136,8 @@ public class StudentKeyCourseViewService {
         level.modelFunction(), student, null, course, StudentKeyRouting.PRACTICE, mode, null));
     boolean byStudent = resolution.source() == NextTurnSource.STUDENT_PRIMARY
         || resolution.source() == NextTurnSource.STUDENT_BACKUP;
-    // Sin modelo del sistema solo importa si el turno cae al sistema: una key del alumno responde igual.
+    // Sin modelo del sistema solo importa si el turno cae al sistema: una key
+    // del alumno responde igual.
     String reason = NO_MODEL_ASSIGNED.equals(gate) && byStudent ? null : gate;
     if (reason != null) {
       return new LevelView(level.name(), NextTurnSource.NONE, null, resolution.skipped(), reason);

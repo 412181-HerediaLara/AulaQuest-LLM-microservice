@@ -160,26 +160,20 @@ public class AssistantStepService {
       List<ToolDefinition> tools, String expectedSolution, AttemptContext context,
       String responseLanguage) { }
 
-  /** Context of the attempt.
-   * @param attemptId attempt
-   * @param studentId student
-   * @param courseId course cohort, may be {@code null}
-   * @param attemptMode PRACTICE or ASSESSMENT
-   * @param programmingLanguage language of the challenge
-   * @param turnId turn of the assistant the step belongs to, may be {@code null}
-   * @param studentKeyMode mode the practice froze: SYSTEM_ONLY, STUDENT_THEN_SYSTEM or STUDENT_ONLY
-   * @param tokenCap token cap of the level in this attempt, {@code null} for none */
+  // Context of the attempt.
+  // - attemptId: attempt
+  // - studentId: student
+  // - courseId: course cohort, may be {@code null}
+  // - attemptMode: PRACTICE or ASSESSMENT
+  // - programmingLanguage: language of the challenge
+  // - turnId: turn of the assistant the step belongs to, may be {@code null}
+  // - studentKeyMode: mode the practice froze: SYSTEM_ONLY,
+  //   STUDENT_THEN_SYSTEM or STUDENT_ONLY
+  // - tokenCap: token cap of the level in this attempt, {@code null} for none
   public record AttemptContext(UUID attemptId, UUID studentId, UUID courseId, String attemptMode,
       String programmingLanguage, String turnId, String studentKeyMode, Long tokenCap) {
-    /** Context without a token cap.
-     * @param attemptIdParam attempt
-     * @param studentIdParam student
-     * @param courseIdParam course cohort, may be {@code null}
-     * @param attemptModeParam PRACTICE or ASSESSMENT
-     * @param programmingLanguageParam language of the challenge
-     * @param turnIdParam turn of the assistant, may be {@code null}
-     * @param studentKeyModeParam mode the practice froze */
-    public AttemptContext(UUID attemptIdParam, UUID studentIdParam, UUID courseIdParam, String attemptModeParam,
+    // Context without a token cap.
+    AttemptContext(UUID attemptIdParam, UUID studentIdParam, UUID courseIdParam, String attemptModeParam,
         String programmingLanguageParam, String turnIdParam, String studentKeyModeParam) {
       this(attemptIdParam, studentIdParam, courseIdParam, attemptModeParam, programmingLanguageParam, turnIdParam,
           studentKeyModeParam, null);
@@ -204,13 +198,14 @@ public class AssistantStepService {
   public record Usage(int promptTokens, int completionTokens, long latencyMs, String provider,
       String model, Integer cachedTokens, String credentialScope, int classifierPromptTokens,
       int classifierCompletionTokens) {
-    /** Compatibility constructor. */
-    public Usage(int promptTokens, int completionTokens, long latencyMs, String provider,
-        String model, Integer cachedTokens, String credentialScope) {
-      this(promptTokens, completionTokens, latencyMs, provider, model, cachedTokens, credentialScope, 0, 0);
+    // Compatibility constructor without the classifier tokens.
+    Usage(int promptTokensParam, int completionTokensParam, long latencyMsParam, String providerParam,
+        String modelParam, Integer cachedTokensParam, String credentialScopeParam) {
+      this(promptTokensParam, completionTokensParam, latencyMsParam, providerParam, modelParam,
+          cachedTokensParam, credentialScopeParam, 0, 0);
     }
-    /** Usage without the scope of the key.
-     * @param promptTokensParam input tokens
+    // Usage without the scope of the key.
+    /** @param promptTokensParam input tokens
      * @param completionTokensParam output tokens
      * @param latencyMsParam elapsed time
      * @param providerParam provider key
@@ -237,24 +232,21 @@ public class AssistantStepService {
   // The answer of a step: public step id, text for the student (after the
   // output filter), fingerprints of the code blocks handed over, tools the
   // caller may run, intent label, finish reason (stop, length, tool_calls,
-  // content_filter or cancelled), usage and the keys of the student skipped at the start of the turn.
+  // content_filter or cancelled), usage and the keys of the student skipped at
+  // the start of the turn.
   public record Result(String stepId, String content, List<CodeFragments.Fragment> codeFragments,
       List<ToolCall> toolCalls, String intentLabel, String finishReason, Usage usage,
       List<SkippedKey> skippedKeys) {
     /** Keeps the list of skipped keys defensive; an old stored answer has none. */
     public Result {
-      skippedKeys = skippedKeys == null ? List.of() : List.copyOf(skippedKeys);
+      if (skippedKeys == null) {
+        skippedKeys = List.of();
+      }
+      skippedKeys = List.copyOf(skippedKeys);
     }
 
-    /** Answer of a step that skipped no key.
-     * @param stepIdParam public step id
-     * @param contentParam text for the student
-     * @param codeFragmentsParam fingerprints of the code blocks
-     * @param toolCallsParam tools the caller may run
-     * @param intentLabelParam intent label
-     * @param finishReasonParam why the step ended
-     * @param usageParam usage */
-    public Result(String stepIdParam, String contentParam, List<CodeFragments.Fragment> codeFragmentsParam,
+    // Answer of a step that skipped no key.
+    Result(String stepIdParam, String contentParam, List<CodeFragments.Fragment> codeFragmentsParam,
         List<ToolCall> toolCallsParam, String intentLabelParam, String finishReasonParam, Usage usageParam) {
       this(stepIdParam, contentParam, codeFragmentsParam, toolCallsParam, intentLabelParam, finishReasonParam,
           usageParam, List.of());
@@ -282,23 +274,6 @@ public class AssistantStepService {
   public record Admission(Command command, CallerIdentity actor, String fingerprint, UUID stepUuid,
       UUID organization, LocalDate day, Result ready, boolean replayed, AtomicBoolean abandoned,
       TutorIntentClassifier.Classification classification) {
-    /** Admission that did not classify.
-     * @param commandParam request
-     * @param actorParam caller
-     * @param fingerprintParam hash of the request
-     * @param stepUuidParam internal step id
-     * @param organizationParam organization of the caller
-     * @param dayParam quota day, may be {@code null}
-     * @param readyParam answer known without the model, may be {@code null}
-     * @param replayedParam whether that answer is a replay
-     * @param abandonedParam whether the client went away */
-    public Admission(Command commandParam, CallerIdentity actorParam, String fingerprintParam, UUID stepUuidParam,
-        UUID organizationParam, LocalDate dayParam, Result readyParam, boolean replayedParam,
-        AtomicBoolean abandonedParam) {
-      this(commandParam, actorParam, fingerprintParam, stepUuidParam, organizationParam, dayParam, readyParam,
-          replayedParam, abandonedParam, UNCLASSIFIED);
-    }
-
     /** @return the public id of the step */
     public String stepId() {
       return publicId(stepUuid);
@@ -307,14 +282,8 @@ public class AssistantStepService {
 
   private static Admission admission(Command command, CallerIdentity actor, String fingerprint,
       UUID organization, LocalDate day, Result ready, boolean replayed) {
-    return admission(command, actor, fingerprint, organization, day, ready, replayed, UNCLASSIFIED);
-  }
-
-  private static Admission admission(Command command, CallerIdentity actor, String fingerprint,
-      UUID organization, LocalDate day, Result ready, boolean replayed,
-      TutorIntentClassifier.Classification classification) {
     return new Admission(command, actor, fingerprint, UUID.randomUUID(), organization, day, ready, replayed,
-        new AtomicBoolean(), classification);
+        new AtomicBoolean(), UNCLASSIFIED);
   }
 
   /** Runs one step.
@@ -370,7 +339,8 @@ public class AssistantStepService {
         recordCutStep(command, fingerprint, classification);
         throw new ClassifierUnavailableException();
       }
-      return admission(command, actor, fingerprint, organization, day, null, false, classification);
+      return new Admission(command, actor, fingerprint, UUID.randomUUID(), organization, day, null, false,
+          new AtomicBoolean(), classification);
     } catch (RuntimeException failure) {
       if (day != null) {
         ledger.giveBack(command, day);
@@ -389,8 +359,8 @@ public class AssistantStepService {
     }
   }
 
-  // A turn that begins when the attempt already used the cap of the level is refused;
-  // the steps that continue a turn are never cut.
+  // A turn that begins when the attempt already used the cap of the level is
+  // refused; the steps that continue a turn are never cut.
   private void requireTokensLeft(Command command) {
     Long cap = command.context().tokenCap();
     if (cap == null) {
@@ -415,7 +385,8 @@ public class AssistantStepService {
     return AiCallScope.with(attribution, () -> intent.classify(text, budget));
   }
 
-  // The socratic level does not answer without its classifier; the other levels go on unclassified.
+  // The socratic level does not answer without its classifier; the other
+  // levels go on unclassified.
   private static boolean classifierCuts(Command command, TutorIntentClassifier.Classification classification) {
     return command.assistance() == Assistance.SOCRATIC_TUTOR && switch (classification.outcome()) {
       case BUDGET, UNAVAILABLE, TIMEOUT -> true;
@@ -423,8 +394,9 @@ public class AssistantStepService {
     };
   }
 
-  // The step cut by the classifier is kept as FAILED with the tokens the classifier spent,
-  // so they count in the cap of the attempt and the level; a retry with the same key reuses the row.
+  // The step cut by the classifier is kept as FAILED with the tokens the
+  // classifier spent, so they count in the cap of the attempt and the level; a
+  // retry with the same key reuses the row.
   private void recordCutStep(Command command, String fingerprint,
       TutorIntentClassifier.Classification classification) {
     UUID stepId = UUID.randomUUID();

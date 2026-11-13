@@ -4,14 +4,14 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import java.util.Locale;
 
-/** @param request pedido neutral de la invocación ya resuelta
- * @param deployment despliegue seleccionado
- * @param operation contexto TUTOR, si corresponde
- * @param maxOutputTokens tope pedido, o {@code null}
- * @param outputCapOverride tope explícito, o {@code null}
- * @param responseSchema esquema JSON que debe respetar la salida, o {@code null}
- * @param credentialId credencial con la que se llama en vez de la del despliegue (la key del
- *     alumno), o {@code null} */
+// - request: pedido neutral de la invocación ya resuelta
+// - deployment: despliegue seleccionado
+// - operation: contexto TUTOR, si corresponde
+// - maxOutputTokens: tope pedido, o {@code null}
+// - outputCapOverride: tope explícito, o {@code null}
+// - responseSchema: esquema JSON que debe respetar la salida, o {@code null}
+// - credentialId: credencial con la que se llama en vez de la del despliegue
+//   (la key del     alumno), o {@code null}
 public record ResolvedModelInvocation(
     ModelInvocationRequest request,
     ModelDeploymentSummary deployment,

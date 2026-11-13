@@ -29,6 +29,8 @@ import org.springframework.transaction.annotation.Transactional;
  * escribe la key en claro. */
 @Repository
 public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
+  /** Columna del alumno. */
+  private static final String STUDENT_ID = "student_id";
   /** Columnas de la key, con la máscara de su credencial. */
   private static final String SELECT =
       "select k.id,k.organization_id,k.student_id,k.provider,k.credential_id,k.status,k.last_failure_reason,"
@@ -120,8 +122,8 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
     for (var owner : owners) {
       jdbc.update("update llm.student_assistant_key set priority=1 where organization_id=? and student_id=?"
           + " and priority=2 and not exists (select 1 from llm.student_assistant_key where organization_id=?"
-          + " and student_id=? and priority=1)", owner.get("organization_id"), owner.get("student_id"),
-          owner.get("organization_id"), owner.get("student_id"));
+          + " and student_id=? and priority=1)", owner.get("organization_id"), owner.get(STUDENT_ID),
+          owner.get("organization_id"), owner.get(STUDENT_ID));
     }
     for (UUID credential : credentials) {
       jdbc.update("delete from llm.credential_economic_availability where credential_id=?", credential);
@@ -201,7 +203,7 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
     args.addAll(studentIds);
     return jdbc.query("select student_id,provider,status from llm.student_assistant_key where organization_id=?"
         + " and student_id in (" + placeholders(studentIds.size()) + ")",
-        (rs, row) -> new KeyStatus(rs.getObject("student_id", UUID.class), rs.getString("provider"),
+        (rs, row) -> new KeyStatus(rs.getObject(STUDENT_ID, UUID.class), rs.getString("provider"),
             rs.getString("status")), args.toArray());
   }
 
@@ -266,9 +268,10 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
     }
   }
 
-  /** Suspende al llegar al máximo de fallas seguidas, sin pisar el momento de una suspendida. El SQL
-   * pide el máximo, el momento y el máximo.
-   * @param otherwise lo que queda en {@code status} si no se llegó al máximo */
+  /** Suspende al llegar al máximo de fallas seguidas, sin pisar el momento de
+   * una suspendida. El SQL pide el máximo, el momento y el máximo.
+   * @param otherwise lo que queda en {@code status} si no se llegó al máximo
+   * @return fragmento SQL de la asignación */
   private static String suspendWhenReached(String otherwise) {
     return "suspended_at=case when status<>'SUSPENDED' and consecutive_failures+1>=? then cast(? as timestamptz) else suspended_at end,"
         + "status=case when status='SUSPENDED' or consecutive_failures+1>=? then 'SUSPENDED' else " + otherwise
@@ -281,7 +284,7 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
 
   private static RowMapper<StoredKey> mapper() {
     return (rs, row) -> new StoredKey(rs.getObject("id", UUID.class), rs.getObject("organization_id", UUID.class),
-        rs.getObject("student_id", UUID.class), rs.getString("provider"), rs.getObject("credential_id", UUID.class),
+        rs.getObject(STUDENT_ID, UUID.class), rs.getString("provider"), rs.getObject("credential_id", UUID.class),
         rs.getString("status"), rs.getString("last_failure_reason"), instant(rs, "last_failure_at"),
         rs.getString("consent_version"), instant(rs, "consent_accepted_at"), instant(rs, "created_at"),
         instant(rs, "rotated_at"), instant(rs, "last_used_at"), rs.getString("secret_mask"),

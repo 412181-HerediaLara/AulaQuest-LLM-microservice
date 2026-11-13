@@ -10,17 +10,28 @@ import org.springframework.stereotype.Service;
 /** Resolves modes and the moderator dependency before dispatch. */
 @Service
 public class FunctionGateService implements FunctionGate {
+  /** Stored organization modes. */
   private final FunctionModePort modes;
+  /** Model assignment per function. */
   private final FunctionModelAssignmentPort assignments;
+  /** Binder of the organization scope. */
   private final OrganizationScopeContext organizations;
 
-  public FunctionGateService(FunctionModePort modes, FunctionModelAssignmentPort assignments,
-      OrganizationScopeContext organizations) {
-    this.modes = modes;
-    this.assignments = assignments;
-    this.organizations = organizations;
+  /**
+   * Creates the gate.
+   *
+   * @param modePort stored organization modes
+   * @param assignmentPort model assignment per function
+   * @param organizationScope binder of the organization scope
+   */
+  public FunctionGateService(FunctionModePort modePort, FunctionModelAssignmentPort assignmentPort,
+      OrganizationScopeContext organizationScope) {
+    this.modes = modePort;
+    this.assignments = assignmentPort;
+    this.organizations = organizationScope;
   }
 
+  /** {@inheritDoc} */
   @Override
   public Decision inspect(Request request) {
     if (!configurable(request.function())) {

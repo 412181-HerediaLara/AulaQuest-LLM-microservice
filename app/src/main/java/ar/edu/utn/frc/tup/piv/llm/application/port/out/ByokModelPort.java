@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** Modelos del sistema que el ADMIN habilita para la key propia del alumno, por función. */
+/** Modelos del sistema que el ADMIN habilita para la key del alumno. */
 public interface ByokModelPort {
   /** @param organizationId organización del ADMIN
    * @param admittedProviders proveedores del catálogo

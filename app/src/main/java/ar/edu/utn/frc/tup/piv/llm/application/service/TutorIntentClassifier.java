@@ -277,19 +277,30 @@ public class TutorIntentClassifier {
   /** Outcome exposed to the assistant without changing tutor behavior. */
   public enum ClassifierOutcome { CLASSIFIED, DISABLED, BUDGET, UNAVAILABLE, TIMEOUT, UNREADABLE }
 
-  /** Resultado de clasificar un mensaje.
-   * @param intent intención detectada, o {@code null} si no se pudo clasificar
-   * @param model modelo que clasificó, si respondió
-   * @param latencyMs tiempo que consumió el clasificador
-   * @param failure por qué no se clasificó, o {@code null} si no hubo falla
-   * @param promptVersion versión del prompt o de decisión que clasificó */
+  // Resultado de clasificar un mensaje.
+  // - intent: intención detectada, o {@code null} si no se pudo clasificar
+  // - model: modelo que clasificó, si respondió
+  // - latencyMs: tiempo que consumió el clasificador
+  // - failure: por qué no se clasificó, o {@code null} si no hubo falla
+  // - promptVersion: versión del prompt o de decisión que clasificó
+  // - promptTokens: tokens de entrada que consumió el clasificador
+  // - completionTokens: tokens de salida que consumió el clasificador
   public record Classification(
       TutorIntent intent, String model, long latencyMs, Failure failure, String promptVersion,
       int promptTokens, int completionTokens) {
 
-    /** Compatibility constructor. */
-    public Classification(TutorIntent intent, String model, long latencyMs, Failure failure, String promptVersion) {
-      this(intent, model, latencyMs, failure, promptVersion, 0, 0);
+    /** El clasificador no corrió. */
+    static final Classification NONE = new Classification(null, null, 0L, null, null);
+
+    /** Compatibility constructor.
+     * @param intentParam intención detectada, o {@code null}
+     * @param modelParam modelo que clasificó, si respondió
+     * @param latencyMsParam tiempo que consumió el clasificador
+     * @param failureParam por qué no se clasificó, o {@code null}
+     * @param promptVersionParam versión del prompt o de decisión que clasificó */
+    public Classification(TutorIntent intentParam, String modelParam, long latencyMsParam,
+        Failure failureParam, String promptVersionParam) {
+      this(intentParam, modelParam, latencyMsParam, failureParam, promptVersionParam, 0, 0);
     }
 
     /** @return typed outcome of the classifier call */
@@ -304,9 +315,6 @@ public class TutorIntentClassifier {
         case UNAVAILABLE, ERROR -> ClassifierOutcome.UNAVAILABLE;
       };
     }
-
-    /** El clasificador no corrió. */
-    static final Classification NONE = new Classification(null, null, 0L, null, null);
 
     /** Constructor de compatibilidad sin versión de prompt.
      * @param intentParam intención detectada, o {@code null} si no se pudo clasificar

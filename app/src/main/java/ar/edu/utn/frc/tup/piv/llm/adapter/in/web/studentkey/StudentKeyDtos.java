@@ -34,6 +34,10 @@ public final class StudentKeyDtos {
   private static final int MAX_FIELD_NAME = 64;
   /** Nombre en el cable del modo de práctica. */
   static final String PRACTICE_MODE = "practice_mode";
+  /** Nombre JSON del despliegue. */
+  static final String DEPLOYMENT_ID = "deployment_id";
+  /** Nombre JSON del curso. */
+  static final String COURSE_ID = "course_id";
 
   private StudentKeyDtos() { }
 
@@ -119,11 +123,11 @@ public final class StudentKeyDtos {
   public static final class OrderKeysRequest extends StrictBody {
     /** Proveedores de las keys guardadas. */
     @JsonProperty("providers")
-    private List<String> providers;
+    private List<String> providerOrder;
 
     /** @return los proveedores en orden, o {@code null} si no vinieron */
     List<String> providers() {
-      return providers;
+      return providerOrder;
     }
   }
 
@@ -171,7 +175,7 @@ public final class StudentKeyDtos {
    * @param displayName nombre para mostrar, solo en los disponibles
    * @param valid solo en los fijados: si el modelo sigue habilitado para esa función */
   @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record ModelItem(String provider, String function, @JsonProperty("deployment_id") UUID deploymentId,
+  public record ModelItem(String provider, String function, @JsonProperty(DEPLOYMENT_ID) UUID deploymentId,
       @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName,
       Boolean valid) {
     static ModelItem from(PinnedView view) {
@@ -185,11 +189,12 @@ public final class StudentKeyDtos {
     }
   }
 
-  /** @param provider nombre público
-   * @param function {@code tutor} o {@code code_agent}; ausente equivale a {@code code_agent}
-   * @param deploymentId despliegue elegido */
+  // - provider: nombre público
+  // - function: {@code tutor} o {@code code_agent}; ausente equivale a {@code
+  //   code_agent}
+  // - deploymentId: despliegue elegido
   public record ModelRequest(String provider, String function,
-      @JsonProperty("deployment_id") UUID deploymentId) {
+      @JsonProperty(DEPLOYMENT_ID) UUID deploymentId) {
     ModelChoice toChoice() {
       return new ModelChoice(provider, function, deploymentId);
     }
@@ -199,7 +204,7 @@ public final class StudentKeyDtos {
    * @param deploymentId despliegue del sistema
    * @param tutorEnabled habilitado para el tutor
    * @param codeAgentEnabled habilitado para Ask y Agent */
-  public record ByokMarkRequest(@JsonProperty("deployment_id") UUID deploymentId,
+  public record ByokMarkRequest(@JsonProperty(DEPLOYMENT_ID) UUID deploymentId,
       @JsonProperty("tutor_enabled") boolean tutorEnabled,
       @JsonProperty("code_agent_enabled") boolean codeAgentEnabled) {
     Mark toMark() {
@@ -216,7 +221,7 @@ public final class StudentKeyDtos {
    * @param displayName nombre para mostrar
    * @param tutorEnabled habilitado para el tutor
    * @param codeAgentEnabled habilitado para Ask y Agent */
-  public record ByokModelItem(@JsonProperty("deployment_id") UUID deploymentId, String provider,
+  public record ByokModelItem(@JsonProperty(DEPLOYMENT_ID) UUID deploymentId, String provider,
       @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName,
       @JsonProperty("tutor_enabled") boolean tutorEnabled,
       @JsonProperty("code_agent_enabled") boolean codeAgentEnabled) {
@@ -241,7 +246,7 @@ public final class StudentKeyDtos {
       @JsonProperty("assessment_mode") String assessmentMode, List<ModelRequest> models) { }
 
   // Política del curso, con los modelos fijados y los disponibles.
-  public record PolicyResponse(@JsonProperty("course_id") UUID courseId, boolean configured,
+  public record PolicyResponse(@JsonProperty(COURSE_ID) UUID courseId, boolean configured,
       @JsonProperty(PRACTICE_MODE) String practiceMode, @JsonProperty("assessment_mode") String assessmentMode,
       List<ModelItem> models, @JsonProperty("available_models") List<ModelItem> availableModels,
       @JsonProperty("admitted_providers") List<String> admittedProviders,
@@ -272,7 +277,7 @@ public final class StudentKeyDtos {
    * @param provider proveedor consultado
    * @param primaryCount alumnos del padrón que lo tienen como key principal
    * @param backupCount alumnos del padrón que lo tienen como respaldo */
-  public record ProviderImpactResponse(@JsonProperty("course_id") UUID courseId, String provider,
+  public record ProviderImpactResponse(@JsonProperty(COURSE_ID) UUID courseId, String provider,
       @JsonProperty("primary_count") int primaryCount, @JsonProperty("backup_count") int backupCount) { }
 
   /** @param studentId alumno
@@ -290,7 +295,7 @@ public final class StudentKeyDtos {
    * @param total alumnos consultados
    * @param withoutKey alumnos sin key
    * @param failing alumnos con keys fallidas */
-  public record KeyReportResponse(@JsonProperty("course_id") UUID courseId,
+  public record KeyReportResponse(@JsonProperty(COURSE_ID) UUID courseId,
       @JsonProperty(PRACTICE_MODE) String practiceMode, List<StudentStatusItem> students, int total,
       @JsonProperty("without_key") int withoutKey, int failing) {
     static KeyReportResponse from(UUID courseId, KeyReport report) {
@@ -302,7 +307,7 @@ public final class StudentKeyDtos {
 
   /** @param courseId curso
    * @param practiceMode modo de práctica */
-  public record ModeResponse(@JsonProperty("course_id") UUID courseId,
+  public record ModeResponse(@JsonProperty(COURSE_ID) UUID courseId,
       @JsonProperty(PRACTICE_MODE) String practiceMode) { }
 
   /** @param offeredProviders proveedores que admite al menos uno de los cursos
@@ -318,7 +323,7 @@ public final class StudentKeyDtos {
    * @param practiceMode modo de práctica
    * @param admittedProviders proveedores que el curso admite
    * @param levels los tres niveles */
-  public record CourseItem(@JsonProperty("course_id") UUID courseId, @JsonProperty(PRACTICE_MODE) String practiceMode,
+  public record CourseItem(@JsonProperty(COURSE_ID) UUID courseId, @JsonProperty(PRACTICE_MODE) String practiceMode,
       @JsonProperty("admitted_providers") List<String> admittedProviders, List<CourseLevelItem> levels) {
     static CourseItem from(CourseView course) {
       return new CourseItem(course.courseId(), course.practiceMode(), course.admittedProviders(),

@@ -6,18 +6,25 @@ import java.util.UUID;
  * Todo es opcional para no romper a quien todavia no lo informa.
  * @param domain dominio; nulo equivale a {@link AiCallDomain#UNATTRIBUTED}
  * @param courseCohortId curso-cohorte, o {@code null} si no hay curso
- * @param userId usuario que origino la llamada, o {@code null} */
+ * @param userId usuario que origino la llamada, o {@code null}
+ * @param routingReason motivo del enrutamiento, o {@code null} si no se informa */
 public record AiCallAttribution(
     AiCallDomain domain, UUID courseCohortId, UUID userId, String routingReason) {
-
-  /** Compatible constructor without a routing reason. */
-  public AiCallAttribution(AiCallDomain domain, UUID courseCohortId, UUID userId) {
-    this(domain, courseCohortId, userId, null);
-  }
 
   /** Llamada sin atribucion. */
   public static final AiCallAttribution NONE =
       new AiCallAttribution(null, null, null);
+
+  /**
+   * Compatible constructor without a routing reason.
+   *
+   * @param domainParam dominio de la llamada
+   * @param courseCohortIdParam curso-cohorte, o {@code null}
+   * @param userIdParam usuario que origino la llamada, o {@code null}
+   */
+  public AiCallAttribution(AiCallDomain domainParam, UUID courseCohortIdParam, UUID userIdParam) {
+    this(domainParam, courseCohortIdParam, userIdParam, null);
+  }
 
   /** @param domainParam dominio de la llamada
    * @param courseText curso-cohorte como texto, quiza sin formato UUID

@@ -14,8 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 /** Marcas BYOK por modelo del sistema, por organización. */
 @Repository
 public class ByokModelRepository implements ByokModelPort {
-  /** Despliegues activos de chat de las keys de la organización. Un {@code openai-compatible}
-   * solo cuenta si apunta a OpenAI, como en la política del curso. */
+  /** Despliegues activos de chat de las keys de la organización. Un {@code
+   * openai-compatible} solo cuenta si apunta a OpenAI, como en la política
+   * del curso. */
   private static final String DEPLOYMENTS_SQL =
       "select case when c.provider_key='gemini' then 'gemini' else 'openai' end provider,"
           + "d.id deployment_id,d.model_id,coalesce(b.tutor_enabled,false) tutor_enabled,"

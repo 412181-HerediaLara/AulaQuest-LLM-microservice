@@ -134,15 +134,17 @@ interface AssistantStepDtos {
       @JsonProperty("description") String description,
       @JsonProperty("parameters") JsonNode parameters) { }
 
-  /** Attempt context.
-   * @param attemptId attempt
-   * @param studentId student
-   * @param courseId course cohort
-   * @param attemptMode PRACTICE or ASSESSMENT
-   * @param language programming language of the challenge
-   * @param turnId turn of the assistant the step belongs to (up to 128 characters)
-   * @param studentKeyMode mode the practice froze; unknown or absent counts as SYSTEM_ONLY
-   * @param tokenCap token cap of the level in this attempt; absent or null means no cap */
+  // Attempt context.
+  // - attemptId: attempt
+  // - studentId: student
+  // - courseId: course cohort
+  // - attemptMode: PRACTICE or ASSESSMENT
+  // - language: programming language of the challenge
+  // - turnId: turn of the assistant the step belongs to (up to 128 characters)
+  // - studentKeyMode: mode the practice froze; unknown or absent counts as
+  //   SYSTEM_ONLY
+  // - tokenCap: token cap of the level in this attempt; absent or null means
+  //   no cap
   record Context(
       @JsonProperty("attempt_id") UUID attemptId,
       @JsonProperty("student_id") UUID studentId,
@@ -182,9 +184,10 @@ interface AssistantStepDtos {
     }
   }
 
-  /** A key of the student the turn skipped. Never carries the key or its mask.
-   * @param provider public provider name
-   * @param reason closed reason: provider_not_admitted, no_model_for_function, suspended, failing or quota_cooldown */
+  // A key of the student the turn skipped. Never carries the key or its mask.
+  // - provider: public provider name
+  // - reason: closed reason: provider_not_admitted, no_model_for_function,
+  //   suspended, failing or quota_cooldown
   record SkippedKeyBody(
       @JsonProperty("provider") String provider,
       @JsonProperty("reason") String reason) {
@@ -209,12 +212,14 @@ interface AssistantStepDtos {
     }
   }
 
-  /** Usage of a step.
-   * @param promptTokens input tokens
-   * @param completionTokens output tokens
-   * @param latencyMs elapsed time
-   * @param provider provider key
-   * @param model model id */
+  // Usage of a step.
+  // - promptTokens: input tokens
+  // - completionTokens: output tokens
+  // - latencyMs: elapsed time
+  // - provider: provider key
+  // - model: model id
+  // - classifierPromptTokens: input tokens of the intent classifier
+  // - classifierCompletionTokens: output tokens of the intent classifier
   record UsageBody(
       @JsonProperty("prompt_tokens") int promptTokens,
       @JsonProperty("completion_tokens") int completionTokens,

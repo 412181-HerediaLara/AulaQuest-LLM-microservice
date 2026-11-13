@@ -11,6 +11,12 @@ import org.springframework.stereotype.Repository;
 /** Credencial elegida para cada turno del asistente. */
 @Repository
 public class AssistantTurnCredentialRepository implements AssistantTurnCredentialPort {
+  /** Columnas de la credencial fijada de un turno. */
+  private static final String SELECT =
+      "select turn_id,course_cohort_id,credential_scope,credential_id,provider,model_id,deployment_id,created_at,"
+          + "secret_version,key_role,next_turn_source,skipped_keys::text as skipped_keys"
+          + " from llm.assistant_turn_credential where organization_id=? and student_id=?";
+
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
@@ -26,11 +32,6 @@ public class AssistantTurnCredentialRepository implements AssistantTurnCredentia
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { }, identity);
   }
 
-  /** Columnas de la credencial fijada de un turno. */
-  private static final String SELECT =
-      "select turn_id,course_cohort_id,credential_scope,credential_id,provider,model_id,deployment_id,created_at,"
-          + "secret_version,key_role,next_turn_source,skipped_keys::text as skipped_keys"
-          + " from llm.assistant_turn_credential where organization_id=? and student_id=?";
 
   /** {@inheritDoc} */
   @Override

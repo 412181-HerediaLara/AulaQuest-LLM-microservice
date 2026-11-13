@@ -20,18 +20,24 @@ public record AiCallEntry(
     Measure measure,
     Trace trace) {
 
-  /** Identidad de la llamada.
-   * @param function funcion de IA invocada
-   * @param provider proveedor usado
-   * @param model modelo usado
-   * @param credentialId key usada (HU 10113, tarea 10139), o {@code null}
-   * @param organizationId organizacion del contexto, o {@code null} */
+  // Identidad de la llamada.
+  // - function: funcion de IA invocada
+  // - provider: proveedor usado
+  // - model: modelo usado
+  // - credentialId: key usada (HU 10113, tarea 10139), o {@code null}
+  // - organizationId: organizacion del contexto, o {@code null}
+  // - credentialScope: alcance de la key usada, o {@code null}
   public record Call(ModelFunction function, String provider, String model, java.util.UUID credentialId,
       java.util.UUID organizationId, String credentialScope) {
-    /** Compatible constructor without a scope snapshot. */
-    public Call(ModelFunction function, String provider, String model, java.util.UUID credentialId,
-        java.util.UUID organizationId) {
-      this(function, provider, model, credentialId, organizationId, null);
+    /** Compatible constructor without a scope snapshot.
+     * @param functionParam funcion de IA invocada
+     * @param providerParam proveedor usado
+     * @param modelParam modelo usado
+     * @param credentialIdParam key usada, o {@code null}
+     * @param organizationIdParam organizacion del contexto, o {@code null} */
+    public Call(ModelFunction functionParam, String providerParam, String modelParam,
+        java.util.UUID credentialIdParam, java.util.UUID organizationIdParam) {
+      this(functionParam, providerParam, modelParam, credentialIdParam, organizationIdParam, null);
     }
     /** Sin organizacion en el contexto.
      * @param functionParam funcion de IA invocada

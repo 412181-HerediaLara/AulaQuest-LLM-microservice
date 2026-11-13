@@ -48,9 +48,6 @@ public class CourseStudentKeyPolicyService {
   public static final String MISSING = "MISSING";
   /** Código del error de un modelo que el ADMIN no habilitó para la función. */
   public static final String BYOK_MODEL_NOT_ENABLED = "BYOK_MODEL_NOT_ENABLED";
-  /** Funciones en las que se fija un modelo. */
-  private static final Set<String> FUNCTIONS = Set.of(CourseStudentKeyPolicyPort.TUTOR,
-      CourseStudentKeyPolicyPort.CODE_AGENT);
   /** Campo de los modelos en los errores de validación. */
   private static final String MODELS_FIELD = "models";
 
@@ -60,6 +57,8 @@ public class CourseStudentKeyPolicyService {
   private final StudentAssistantKeyPort keys;
   /** Proveedores admitidos. */
   private final StudentKeyCatalog catalog;
+  /** Validación de los modelos pedidos. */
+  private final PolicyChoiceValidator choices;
   /** Organización del pedido. */
   private final OrganizationScopeContext organizations;
   /** Reloj del servicio. */
@@ -69,14 +68,9 @@ public class CourseStudentKeyPolicyService {
   /** Estado efectivo de cada función. */
   private final FunctionGate gate;
 
-  /** @param policiesParam política y modelos por curso
-   * @param keysParam keys de los alumnos
-   * @param catalogParam proveedores admitidos
-   * @param organizationsParam organización del pedido
-   * @param clockParam reloj
-   * @param rosterParam padrón del curso
-   * @param gateParam compuerta de funciones */
-  public CourseStudentKeyPolicyService(CourseStudentKeyPolicyPort policiesParam, StudentAssistantKeyPort keysParam,
+  // Dependencies injected by Spring; package-private because only the
+  // container builds it.
+  CourseStudentKeyPolicyService(CourseStudentKeyPolicyPort policiesParam, StudentAssistantKeyPort keysParam,
       StudentKeyCatalog catalogParam, OrganizationScopeContext organizationsParam, Clock clockParam,
       CourseRosterPort rosterParam, FunctionGate gateParam) {
     this.roster = rosterParam;
@@ -84,6 +78,7 @@ public class CourseStudentKeyPolicyService {
     this.policies = policiesParam;
     this.keys = keysParam;
     this.catalog = catalogParam;
+    this.choices = new PolicyChoiceValidator(catalogParam);
     this.organizations = organizationsParam;
     this.clock = clockParam;
   }
@@ -127,10 +122,9 @@ public class CourseStudentKeyPolicyService {
     policies.delete(organizations.requireOrganizationId(), course);
   }
 
-  /** Estado de las keys de los alumnos del padrón del curso. Un id que no es alumno del curso se
-   * omite aunque se pida.
+  /** Estado de las keys de los alumnos del padrón del curso.
    * @param course curso (cohorte)
-   * @param studentIds filtro opcional, hasta {@link #MAX_STUDENTS}; vacío = todo el padrón
+   * @param studentIds filtro opcional, hasta {@link #MAX_STUDENTS}; vacío = todo
    * @param caller quien consulta, para la trazabilidad hacia Courses
    * @return estado de cada alumno y los totales */
   public KeyReport report(UUID course, List<UUID> studentIds, CallerIdentity caller) {
@@ -154,7 +148,8 @@ public class CourseStudentKeyPolicyService {
         count(students, MISSING), count(students, FAILING));
   }
 
-  /** Cuántos alumnos del padrón usan un proveedor, para avisar antes de quitarlo de la política.
+  /** Cuántos alumnos del padrón usan un proveedor, para avisar antes de
+   * quitarlo de la política.
    * @param course curso (cohorte)
    * @param provider nombre público del proveedor
    * @param caller quien consulta
@@ -176,19 +171,23 @@ public class CourseStudentKeyPolicyService {
   private List<LevelState> effective(UUID organization, UUID course) {
     List<LevelState> levels = new ArrayList<>();
     for (Assistance level : Assistance.values()) {
-      var function = level.modelFunction();
-      var domain = level == Assistance.SOCRATIC_TUTOR ? AiCallDomain.TUTOR : AiCallDomain.ASSISTANT;
-      FunctionGate.Reason reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
-          FunctionGate.Source.STUDENT)).reason();
-      if (reason == FunctionGate.Reason.ALLOWED) {
-        reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
-            FunctionGate.Source.SYSTEM)).reason();
-      }
-      boolean available = reason == FunctionGate.Reason.ALLOWED;
-      levels.add(new LevelState(level.name(), function.name().toLowerCase(java.util.Locale.ROOT), available,
-          available ? null : reason.name()));
+      levels.add(levelState(level, organization, course));
     }
     return levels;
+  }
+
+  private LevelState levelState(Assistance level, UUID organization, UUID course) {
+    var function = level.modelFunction();
+    var domain = level == Assistance.SOCRATIC_TUTOR ? AiCallDomain.TUTOR : AiCallDomain.ASSISTANT;
+    FunctionGate.Reason reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
+        FunctionGate.Source.STUDENT)).reason();
+    if (reason == FunctionGate.Reason.ALLOWED) {
+      reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
+          FunctionGate.Source.SYSTEM)).reason();
+    }
+    boolean available = reason == FunctionGate.Reason.ALLOWED;
+    return new LevelState(level.name(), function.name().toLowerCase(java.util.Locale.ROOT), available,
+        available ? null : reason.name());
   }
 
   private PolicyView viewOf(UUID organization, UUID course) {
@@ -236,18 +235,7 @@ public class CourseStudentKeyPolicyService {
     if (!SYSTEM_ONLY.equals(change.practiceMode()) && change.models().isEmpty()) {
       throw invalid("Hay que fijar al menos un modelo del sistema.", MODELS_FIELD);
     }
-    Set<String> pairs = new HashSet<>();
-    for (ModelChoice choice : change.models()) {
-      if (catalog.find(choice.provider()).isEmpty()) {
-        throw invalid("El proveedor no está admitido.", MODELS_FIELD);
-      }
-      if (!FUNCTIONS.contains(choice.functionOrDefault())) {
-        throw invalid("La función no es válida.", MODELS_FIELD);
-      }
-      if (!pairs.add(choice.provider() + "|" + choice.functionOrDefault())) {
-        throw invalid("Hay un solo modelo por proveedor y función.", MODELS_FIELD);
-      }
-    }
+    choices.require(change.models());
     for (ModelChoice choice : change.models()) {
       FunctionPin pinned = pin(choice, available);
       boolean marked = enabled.stream().anyMatch(model -> model.deploymentId().equals(pinned.deploymentId())
@@ -263,9 +251,10 @@ public class CourseStudentKeyPolicyService {
     return CatalogCodes.unprocessable(detail, field, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
   }
 
-  /** @param provider nombre público del proveedor
-   * @param function {@code tutor} o {@code code_agent}; {@code null} equivale a {@code code_agent}
-   * @param deploymentId despliegue del sistema que se fija */
+  // - provider: nombre público del proveedor
+  // - function: {@code tutor} o {@code code_agent}; {@code null} equivale a
+  //   {@code code_agent}
+  // - deploymentId: despliegue del sistema que se fija
   public record ModelChoice(String provider, String function, UUID deploymentId) {
     /** @return la función pedida, o {@code code_agent} si no vino */
     String functionOrDefault() {
@@ -278,13 +267,14 @@ public class CourseStudentKeyPolicyService {
    * @param models modelos a fijar, en orden */
   public record Change(String practiceMode, String assessmentMode, List<ModelChoice> models) { }
 
-  /** @param courseId curso
-   * @param configured si el curso tiene política propia
-   * @param policy la política, o {@code null} si no está configurada
-   * @param available modelos que el curso puede fijar
-   * @param admittedProviders proveedores admitidos
-   * @param enabled modelos habilitados por el ADMIN, una entrada por (modelo, función)
-   * @param effective estado efectivo de los tres niveles */
+  // - courseId: curso
+  // - configured: si el curso tiene política propia
+  // - policy: la política, o {@code null} si no está configurada
+  // - available: modelos que el curso puede fijar
+  // - admittedProviders: proveedores admitidos
+  // - enabled: modelos habilitados por el ADMIN, una entrada por (modelo,
+  //   función)
+  // - effective: estado efectivo de los tres niveles
   public record PolicyView(UUID courseId, boolean configured, Policy policy, List<AvailableModel> available,
       List<String> admittedProviders, List<FunctionModel> enabled, List<LevelState> effective) {
     /** @return modelos fijados de todas las funciones, con si siguen habilitados */
@@ -314,8 +304,9 @@ public class CourseStudentKeyPolicyService {
    * @param reason por qué no responde, o {@code null} */
   public record LevelState(String assistance, String function, boolean available, String reason) { }
 
-  /** @param pin modelo fijado
-   * @param valid si sigue habilitado por el ADMIN para esa función y disponible para el curso */
+  // - pin: modelo fijado
+  // - valid: si sigue habilitado por el ADMIN para esa función y disponible
+  //   para el curso
   public record PinnedView(FunctionPin pin, boolean valid) { }
 
   /** @param studentId alumno

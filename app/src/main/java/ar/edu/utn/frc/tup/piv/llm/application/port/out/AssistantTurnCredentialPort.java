@@ -8,8 +8,7 @@ import java.util.UUID;
  * lee lo que quedó fijado y no vuelve a elegir. El turno se identifica por
  * organización, alumno, intento y turno. */
 public interface AssistantTurnCredentialPort {
-  /** Serializa la decisión de un turno: toma un lock de la transacción en curso sobre la
-   * identidad del turno y lo suelta al terminar la transacción. Debe llamarse dentro de una.
+  /** Serializa la decisión de un turno con un lock de la transacción.
    * @param organizationId organización
    * @param studentId alumno del turno
    * @param attemptId intento
@@ -31,13 +30,15 @@ public interface AssistantTurnCredentialPort {
     return find(organizationId, studentId, null, turnId);
   }
 
-  /** Anota qué se usará en el turno siguiente cuando este turno falló con la key del alumno. Se
-   * llama dentro de la transacción que registra la falla y bajo el lock del turno.
-   * @param organizationId organización
+  // Anota qué se usará en el turno siguiente cuando este turno falló con la
+  // key del alumno. Se llama dentro de la transacción que registra la falla y
+  // bajo el lock del turno. nextTurnSource es STUDENT_PRIMARY, STUDENT_BACKUP,
+  // SYSTEM o NONE.
+  /** @param organizationId organización
    * @param studentId alumno del turno
    * @param attemptId intento del turno
    * @param turnId id del turno que falló
-   * @param nextTurnSource {@code STUDENT_PRIMARY}, {@code STUDENT_BACKUP}, {@code SYSTEM} o {@code NONE}
+   * @param nextTurnSource fuente que usará el turno siguiente
    * @return si el turno existe */
   boolean recordNextTurnSource(UUID organizationId, UUID studentId, UUID attemptId, String turnId,
       String nextTurnSource);
@@ -54,16 +55,11 @@ public interface AssistantTurnCredentialPort {
    * @return {@code true} si quedó fijada; {@code false} si ya había una (esa gana) */
   boolean insertIfAbsent(TurnCredential turn);
 
-  // Credencial elegida para un turno: STUDENT o SYSTEM, con su modelo y despliegue reales.
-  // secretVersion es la versión del secreto con la que empezó el turno (solo STUDENT).
+  // Credencial elegida para un turno: STUDENT o SYSTEM, con su modelo y
+  // despliegue reales. secretVersion es la versión del secreto con la que
+  // empezó el turno (solo STUDENT).
   record TurnCredential(UUID organizationId, String turnId, UUID studentId, UUID courseId, String credentialScope,
       UUID credentialId, String provider, String modelId, UUID deploymentId, Instant createdAt, UUID attemptId,
       Integer secretVersion, String keyRole, String nextTurnSource, String skippedKeys) {
-    /** Fila sin intento, versión de secreto, rol ni anotaciones de la cadena. */
-    public TurnCredential(UUID organizationId, String turnId, UUID studentId, UUID courseId, String credentialScope,
-        UUID credentialId, String provider, String modelId, UUID deploymentId, Instant createdAt) {
-      this(organizationId, turnId, studentId, courseId, credentialScope, credentialId, provider, modelId,
-          deploymentId, createdAt, null, null, null, null, null);
-    }
   }
 }

@@ -86,7 +86,8 @@ public class ModelInvocationService {
   private PersonalTutorAttempt personalTutor = PersonalTutorAttempt.NONE;
   /** Key personal que un docente activó para otras funciones del curso. */
   private PersonalKeyAttempt personalFunction = PersonalKeyAttempt.NONE;
-  /** Revisiones de key, para informar con qué alcance salió una llamada del asistente. */
+  /** Revisiones de key, para informar con qué alcance salió una llamada del
+   * asistente. */
   private ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision revisions;
 
   /** @param configsParam configuración de qué modelo atiende cada función
@@ -130,8 +131,15 @@ public class ModelInvocationService {
     return invokeInternal(function, systemPrompt, userPrompt, timeout, InvocationExtras.NONE, null);
   }
 
+  /**
+   * Injects the function gate when one is configured.
+   *
+   * @param gate admission gate for configurable functions
+   */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
-  void setFunctionGate(FunctionGate gate) { this.functionGate = gate; }
+  void setFunctionGate(FunctionGate gate) {
+    this.functionGate = gate;
+  }
 
   /** @param personalKeysParam activaciones de la key personal por curso */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -403,26 +411,29 @@ public class ModelInvocationService {
         new InvocationExtras(null, outputCapOverride, null, true, conversation), actor);
   }
 
-  /** Un paso del asistente con la key de un alumno y el modelo que fijó el curso:
-   * un solo intento, sin cadena ni respaldo del sistema, fuera de los créditos.
-   * @param function TUTOR or CODE_AGENT
+  // Un paso del asistente con la key de un alumno y el modelo que fijó el
+  // curso: un solo intento, sin cadena ni respaldo del sistema, fuera de los
+  // créditos.
+  /** @param function TUTOR or CODE_AGENT
    * @param conversation messages with roles and tools
-   * @param timeout deadline of the step
-   * @param outputCapOverride output token cap, or {@code null}
+   * @param limits deadline and output cap of the step
    * @param actor caller
-   * @param student key del alumno y despliegue del sistema que fija el modelo
+   * @param student key del alumno y despliegue que fija el modelo
    * @return the answer with its tool calls */
   public ModelInvocationResult invokeAssistantWithStudentKey(ModelFunction function,
-      AssistantConversation conversation, Duration timeout, Integer outputCapOverride, CallerIdentity actor,
-      StudentCall student) {
+      AssistantConversation conversation, StepLimits limits, CallerIdentity actor, StudentCall student) {
     Objects.requireNonNull(function, "function");
     if (!function.tutorProfile()) {
       throw new IllegalArgumentException("El asistente solo corre con funciones de perfil TUTOR");
     }
     return GatewayPhysicalScope.operation(() -> invokeStudentScoped(new TutorRequest(function,
-        ConversationInvocations.systemText(conversation), conversation.lastUserText(), timeout, null,
-        outputCapOverride, conversation), student, actor));
+        ConversationInvocations.systemText(conversation), conversation.lastUserText(), limits.timeout(), null,
+        limits.outputCapOverride(), conversation), student, actor));
   }
+
+  // Plazo y tope de salida de un paso del asistente. outputCapOverride es
+  // null cuando rige el tope del modelo.
+  public record StepLimits(Duration timeout, Integer outputCapOverride) { }
 
   /** @param credentialId credencial con la que sale la llamada
    * @param deploymentId despliegue cuyo modelo fija la llamada */
@@ -436,10 +447,11 @@ public class ModelInvocationService {
   public record SystemPick(java.util.UUID credentialId, java.util.UUID deploymentId, String provider,
       String modelId) { }
 
-  /** Elige el primer candidato elegible de la cadena de la función, para fijarlo en un turno.
-   * No llama a ningún modelo.
+  /** Elige el primer candidato elegible de la cadena de la función, para
+   * fijarlo en un turno. No llama a ningún modelo.
    * @param function TUTOR or CODE_AGENT
-   * @return el candidato, o vacío si no hay cadena habilitada con un candidato elegible */
+   * @return el candidato, o vacío si no hay cadena habilitada con un
+   *     candidato elegible */
   public Optional<SystemPick> pickSystem(ModelFunction function) {
     if (!function.tutorProfile() || tutorRouting.isEmpty()) {
       return Optional.empty();
@@ -457,25 +469,24 @@ public class ModelInvocationService {
             candidate.deployment().provider(), candidate.deployment().modelId()));
   }
 
-  /** Un paso del asistente con la credencial, el despliegue y el modelo que el sistema fijó para
-   * el turno: un solo intento, sin cambiar de candidato dentro del turno.
-   * @param function TUTOR or CODE_AGENT
+  // Un paso del asistente con la credencial, el despliegue y el modelo que el
+  // sistema fijó para el turno: un solo intento, sin cambiar de candidato
+  // dentro del turno.
+  /** @param function TUTOR or CODE_AGENT
    * @param conversation messages with roles and tools
-   * @param timeout deadline of the step
-   * @param outputCapOverride output token cap, or {@code null}
+   * @param limits deadline and output cap of the step
    * @param actor caller
    * @param pinned credencial y despliegue fijados
    * @return the answer with its tool calls */
   public ModelInvocationResult invokeAssistantPinned(ModelFunction function,
-      AssistantConversation conversation, Duration timeout, Integer outputCapOverride, CallerIdentity actor,
-      StudentCall pinned) {
+      AssistantConversation conversation, StepLimits limits, CallerIdentity actor, StudentCall pinned) {
     Objects.requireNonNull(function, "function");
     if (!function.tutorProfile()) {
       throw new IllegalArgumentException("El asistente solo corre con funciones de perfil TUTOR");
     }
     return GatewayPhysicalScope.operation(() -> invokeFixedCandidate(new TutorRequest(function,
-        ConversationInvocations.systemText(conversation), conversation.lastUserText(), timeout, null,
-        outputCapOverride, conversation), pinned, actor, false));
+        ConversationInvocations.systemText(conversation), conversation.lastUserText(), limits.timeout(), null,
+        limits.outputCapOverride(), conversation), pinned, actor, false));
   }
 
   private ModelInvocationResult invokeStudentScoped(TutorRequest request, StudentCall student,
@@ -483,7 +494,8 @@ public class ModelInvocationService {
     return invokeFixedCandidate(request, student, actor, true);
   }
 
-  // Un solo candidato fijo: la key del alumno (student) o la credencial del sistema que el turno fijó.
+  // Un solo candidato fijo: la key del alumno (student) o la credencial del
+  // sistema que el turno fijó.
   private ModelInvocationResult invokeFixedCandidate(TutorRequest request, StudentCall fixed,
       CallerIdentity actor, boolean student) {
     ModelFunction function = request.function();
@@ -975,7 +987,8 @@ public class ModelInvocationService {
     return scoped(executor.runTutor(spec, operation, observation::set), spec.credentialId(), student);
   }
 
-  // El asistente informa con qué alcance de key salió la llamada (SYSTEM, COURSE o STUDENT).
+  // El asistente informa con qué alcance de key salió la llamada (SYSTEM,
+  // COURSE o STUDENT).
   private ModelInvocationResult scoped(ModelInvocationResult result, java.util.UUID credentialId,
       boolean student) {
     if (AiCallScope.current().domain() != AiCallDomain.ASSISTANT || result == null) {

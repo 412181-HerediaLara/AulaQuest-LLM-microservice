@@ -57,7 +57,8 @@ final class AssistantRequests {
     }
   }
 
-  // A practice that froze a student-key mode never falls to the system silently: it needs its turn.
+  // A practice that froze a student-key mode never falls to the system
+  // silently: it needs its turn.
   private static boolean needsTurnId(AssistantStepService.AttemptContext context) {
     boolean mode = StudentKeyRouting.STUDENT_THEN_SYSTEM.equals(context.studentKeyMode())
         || StudentKeyRouting.STUDENT_ONLY.equals(context.studentKeyMode());

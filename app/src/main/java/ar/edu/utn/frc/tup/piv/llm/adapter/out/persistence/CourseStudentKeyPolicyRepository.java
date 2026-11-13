@@ -15,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Política de cada curso para la key del alumno y sus modelos fijados. */
 @Repository
 public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyPort {
+  /** Columna del modelo. */
+  private static final String MODEL_ID = "model_id";
   /** Despliegues activos de chat de keys globales de la organización o del curso. Un
    * {@code openai-compatible} solo cuenta si apunta a OpenAI: otro servicio con
    * ese protocolo no puede recibir la key de OpenAI del alumno. */
@@ -59,7 +61,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
         "select provider,function,deployment_id,model_id from llm.course_student_key_model"
             + " where organization_id=? and course_cohort_id=? order by position",
         (rs, row) -> new FunctionPin(rs.getString("provider"), rs.getString("function"),
-            rs.getObject("deployment_id", UUID.class), rs.getString("model_id")), organizationId, courseId);
+            rs.getObject("deployment_id", UUID.class), rs.getString(MODEL_ID)), organizationId, courseId);
     List<PinnedModel> models = pins.stream().filter(pin -> CODE_AGENT.equals(pin.function()))
         .map(pin -> new PinnedModel(pin.provider(), pin.deploymentId(), pin.modelId())).toList();
     return jdbc.query(
@@ -104,7 +106,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
   public List<AvailableModel> availableModels(UUID organizationId, UUID courseId, List<String> admittedProviders) {
     return jdbc.query(AVAILABLE_SQL,
         (rs, row) -> new AvailableModel(rs.getString("provider"), rs.getObject("deployment_id", UUID.class),
-            rs.getString("model_id"), rs.getString("model_id")),
+            rs.getString(MODEL_ID), rs.getString(MODEL_ID)),
         organizationId, courseId, organizationId).stream()
         .filter(model -> admittedProviders.contains(model.provider())).toList();
   }
@@ -118,7 +120,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
       String provider = rs.getString("provider");
       if (admittedProviders.contains(provider)) {
         UUID deployment = rs.getObject("deployment_id", UUID.class);
-        String model = rs.getString("model_id");
+        String model = rs.getString(MODEL_ID);
         if (rs.getBoolean("tutor_enabled")) {
           models.add(new FunctionModel(provider, TUTOR, deployment, model, model));
         }

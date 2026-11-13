@@ -13,7 +13,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** El ADMIN marca qué modelos del sistema pueden fijar los cursos para la key del alumno. */
+/** El ADMIN marca qué modelos del sistema pueden fijar los cursos para la key
+ * del alumno. */
 @Service
 public class ByokModelService {
   /** Campo de las marcas en los errores de validación. */

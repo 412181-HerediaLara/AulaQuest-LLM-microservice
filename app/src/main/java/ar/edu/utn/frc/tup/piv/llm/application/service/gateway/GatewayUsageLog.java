@@ -322,12 +322,18 @@ public class GatewayUsageLog {
    * @param function función invocada
    * @param provider proveedor usado
    * @param model modelo usado
-   * @param credentialId key usada, o {@code null} si no se conoce */
+   * @param credentialId key usada, o {@code null} si no se conoce
+   * @param credentialScope alcance de la key usada, o {@code null} si no se conoce */
   public record CallIdentity(ModelFunction function, String provider, String model, UUID credentialId,
       String credentialScope) {
-    /** Compatible constructor without a scope snapshot. */
-    public CallIdentity(ModelFunction function, String provider, String model, UUID credentialId) {
-      this(function, provider, model, credentialId, null);
+    /** Compatible constructor without a scope snapshot.
+     * @param functionParam función invocada
+     * @param providerParam proveedor usado
+     * @param modelParam modelo usado
+     * @param credentialIdParam key usada, o {@code null} si no se conoce */
+    public CallIdentity(ModelFunction functionParam, String providerParam, String modelParam,
+        UUID credentialIdParam) {
+      this(functionParam, providerParam, modelParam, credentialIdParam, null);
     }
     /** Sin key conocida.
      * @param functionParam función invocada

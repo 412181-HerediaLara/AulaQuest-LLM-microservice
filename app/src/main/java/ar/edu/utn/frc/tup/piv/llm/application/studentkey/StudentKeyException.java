@@ -20,10 +20,11 @@ public final class StudentKeyException extends CodedException {
 
   /** Razón estable que se publica en la respuesta. */
   private final String failureReason;
-  /** Qué se usará en el turno siguiente; {@code null} fuera de un turno del asistente. */
+  /** Qué se usará en el turno siguiente; {@code null} fuera de un turno del
+   * asistente. */
   private NextTurnSource nextSource;
   /** Keys que se saltearon al decidir el turno. */
-  private transient List<SkippedKey> skippedKeys = List.of();
+  private transient List<SkippedKey> skippedList = List.of();
 
   private StudentKeyException(String reasonParam, String detail, int status) {
     super(CODE, detail, Map.of());
@@ -40,8 +41,10 @@ public final class StudentKeyException extends CodedException {
 
   /** @param failure razón de la falla
    * @param source qué se usará en el turno siguiente
-   * @param skipped keys que se saltearon al decidir el turno, sin la key ni su máscara
-   * @return 424 del asistente: razón, fuente del turno siguiente y keys salteadas */
+   * @param skipped keys que se saltearon al decidir el turno, sin la key ni
+   *     su máscara
+   * @return 424 del asistente: razón, fuente del turno siguiente y keys
+   *     salteadas */
   public static StudentKeyException inTurn(StudentKeyFailure failure, NextTurnSource source,
       List<SkippedKey> skipped) {
     StudentKeyException exception = failure == StudentKeyFailure.STUDENT_KEY_REQUIRED
@@ -50,7 +53,7 @@ public final class StudentKeyException extends CodedException {
             FAILED_DEPENDENCY)
         : rejected(failure);
     exception.nextSource = source;
-    exception.skippedKeys = skipped == null ? List.of() : List.copyOf(skipped);
+    exception.skippedList = skipped == null ? List.of() : List.copyOf(skipped);
     return exception;
   }
 
@@ -61,7 +64,7 @@ public final class StudentKeyException extends CodedException {
 
   /** @return keys que se saltearon al decidir el turno */
   public List<SkippedKey> skippedKeys() {
-    return skippedKeys;
+    return skippedList;
   }
 
   /** @return 422: el consentimiento falta, es falso o es de una versión vieja */

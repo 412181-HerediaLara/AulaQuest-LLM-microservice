@@ -41,10 +41,17 @@ public interface AssistantRegistryPort {
   // unknown), elapsed time, provider key and model id.
   record Usage(Integer promptTokens, Integer completionTokens, Integer cachedTokens, long latencyMs,
       String provider, String model, Integer classifierPromptTokens, Integer classifierCompletionTokens) {
-    /** Compatibility constructor. */
-    public Usage(Integer promptTokens, Integer completionTokens, Integer cachedTokens, long latencyMs,
-        String provider, String model) {
-      this(promptTokens, completionTokens, cachedTokens, latencyMs, provider, model, 0, 0);
+    // Compatibility constructor without the classifier tokens.
+    /** @param promptTokensParam input tokens, or {@code null} when unknown
+     * @param completionTokensParam output tokens, or {@code null} if unknown
+     * @param cachedTokensParam prompt-cache tokens, or {@code null} if unknown
+     * @param latencyMsParam elapsed time
+     * @param providerParam provider key
+     * @param modelParam model id */
+    public Usage(Integer promptTokensParam, Integer completionTokensParam, Integer cachedTokensParam,
+        long latencyMsParam, String providerParam, String modelParam) {
+      this(promptTokensParam, completionTokensParam, cachedTokensParam, latencyMsParam, providerParam, modelParam,
+          0, 0);
     }
   }
 

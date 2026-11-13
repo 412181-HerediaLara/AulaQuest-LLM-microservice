@@ -3,11 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 import java.util.Map;
 import java.util.List;
 
-/** Proveedor que un alumno puede usar con su propia key.
- * @param id nombre público del proveedor ({@code openai}, {@code gemini})
- * @param label nombre para mostrar
- * @param providerKey protocolo instalado que lo atiende
- * @param configuration configuración fija del servidor; el alumno nunca la elige */
+// Proveedor que un alumno puede usar con su propia key.
+// - id: nombre público del proveedor ({@code openai}, {@code gemini})
+// - label: nombre para mostrar
+// - providerKey: protocolo instalado que lo atiende
+// - configuration: configuración fija del servidor; el alumno nunca la elige
+// - keyPrefix: prefijo que debe tener la key
+// - minKeyLength: largo mínimo de la key
+// - maxKeyLength: largo máximo de la key
+// - allowedHosts: hosts a los que puede apuntar el proveedor
 public record StudentKeyProvider(String id, String label, String providerKey, Map<String, String> configuration,
     String keyPrefix, int minKeyLength, int maxKeyLength, List<String> allowedHosts) {
   /** Campo del secreto que guarda la API key en todos los protocolos admitidos. */

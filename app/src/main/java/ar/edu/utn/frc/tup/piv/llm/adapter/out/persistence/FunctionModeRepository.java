@@ -12,17 +12,31 @@ import org.springframework.stereotype.Repository;
 /** Organization-scoped function mode storage. */
 @Repository
 public class FunctionModeRepository implements FunctionModePort {
-  private final JdbcTemplate jdbc;
-  public FunctionModeRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+  /** Result column holding the update instant. */
+  private static final int UPDATED_AT_COLUMN = 3;
 
+  /** JDBC access. */
+  private final JdbcTemplate jdbc;
+
+  /**
+   * Creates the repository.
+   *
+   * @param jdbcTemplate JDBC access
+   */
+  public FunctionModeRepository(JdbcTemplate jdbcTemplate) {
+    this.jdbc = jdbcTemplate;
+  }
+
+  /** {@inheritDoc} */
   @Override
   public Optional<Entry> find(UUID organization, ModelFunction function) {
     return jdbc.query("select mode, updated_by, updated_at from llm.function_mode "
         + "where organization_id=? and function=?", (rs, row) -> new Entry(function,
             FunctionMode.valueOf(rs.getString(1)), rs.getObject(2, UUID.class),
-            rs.getTimestamp(3).toInstant()), organization, key(function)).stream().findFirst();
+            rs.getTimestamp(UPDATED_AT_COLUMN).toInstant()), organization, key(function)).stream().findFirst();
   }
 
+  /** {@inheritDoc} */
   @Override
   public Entry save(UUID organization, ModelFunction function, FunctionMode mode, UUID actor) {
     return jdbc.queryForObject("insert into llm.function_mode "
@@ -33,5 +47,7 @@ public class FunctionModeRepository implements FunctionModePort {
         organization, key(function), mode.name(), actor);
   }
 
-  private String key(ModelFunction function) { return function.name().toLowerCase(Locale.ROOT); }
+  private String key(ModelFunction function) {
+    return function.name().toLowerCase(Locale.ROOT);
+  }
 }

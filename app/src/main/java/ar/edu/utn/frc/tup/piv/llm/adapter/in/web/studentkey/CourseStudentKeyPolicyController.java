@@ -112,7 +112,8 @@ public class CourseStudentKeyPolicyController {
 
   /** @param courseId curso
    * @param provider proveedor que el docente piensa quitar de la política
-   * @return cuántos alumnos del padrón lo tienen como principal y como respaldo, sin quiénes */
+   * @return cuántos alumnos del padrón lo tienen como principal y como
+   *     respaldo, sin quiénes */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = MANAGE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @GetMapping("/student-key-policy/provider-impact")

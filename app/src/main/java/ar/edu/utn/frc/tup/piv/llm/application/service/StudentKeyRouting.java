@@ -34,12 +34,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Qué credencial usa cada turno del asistente: una key del alumno (principal o respaldo) o la del
- * sistema. La cadena se evalúa una sola vez, al empezar el turno, y la elección vale para todos
- * sus pasos. La key del alumno solo entra en práctica, con el modo que la práctica congeló y
- * mientras el curso la admita; una key cuyo proveedor el curso no admite, o sin un modelo fijado
- * y habilitado para la función del nivel, se saltea. Lo que una falla deja para el turno
- * siguiente se calcula con la misma regla que ese turno va a usar y se guarda con la falla. */
+/** Credencial que usa cada turno del asistente: key del alumno o del sistema.
+ * La cadena se evalúa una sola vez, al empezar el turno, y vale para todos sus
+ * pasos; lo que deja una falla para el turno siguiente se guarda con ella. */
 @Component
 public class StudentKeyRouting {
   /** Único modo de intento que admite la key del alumno. */
@@ -92,14 +89,9 @@ public class StudentKeyRouting {
   /** Espera antes de reintentar una key que falló por cuota. */
   private final Duration quotaCooldown;
 
-  /** @param keysParam keys de los alumnos
-   * @param policiesParam política de los cursos
-   * @param turnsParam credencial fijada por turno
-   * @param modelsParam modelos, para fijar el candidato real del sistema
-   * @param gateParam compuerta de función
-   * @param clockParam reloj
-   * @param cooldownParam espera de una key sin cuota */
-  public StudentKeyRouting(StudentAssistantKeyPort keysParam, CourseStudentKeyPolicyPort policiesParam,
+  // Dependencies injected by Spring; package-private because only the
+  // container and the tests of this package build it.
+  StudentKeyRouting(StudentAssistantKeyPort keysParam, CourseStudentKeyPolicyPort policiesParam,
       AssistantTurnCredentialPort turnsParam, ModelInvocationService modelsParam, FunctionGate gateParam,
       Clock clockParam, @Value("${llm.student-keys.quota-cooldown:PT1H}") Duration cooldownParam) {
     this.keys = keysParam;
@@ -119,34 +111,42 @@ public class StudentKeyRouting {
     STUDENT
   }
 
-  /** @param organizationId organización de la llamada
-   * @param domain dominio de la llamada
-   * @param assistance nivel del asistente
-   * @param function función del modelo
-   * @param studentId alumno
-   * @param attemptId intento del turno
-   * @param courseCohortId curso
-   * @param attemptMode modo del intento tal como llegó
-   * @param studentKeyMode modo que la práctica congeló
-   * @param turnId turno del asistente */
+  // - organizationId: organización de la llamada
+  // - domain: dominio de la llamada
+  // - assistance: nivel del asistente
+  // - function: función del modelo
+  // - studentId: alumno
+  // - attemptId: intento del turno
+  // - courseCohortId: curso
+  // - attemptMode: modo del intento tal como llegó
+  // - studentKeyMode: modo que la práctica congeló
+  // - turnId: turno del asistente
   public record ChoiceRequest(UUID organizationId, AiCallDomain domain, Assistance assistance,
       ModelFunction function, UUID studentId, UUID attemptId, UUID courseCohortId, String attemptMode, String studentKeyMode,
       String turnId) { }
 
-  /** @param scope dueño de la credencial
-   * @param credentialId key del alumno, o la credencial real del sistema que fijó el turno
-   * @param provider proveedor de la key del alumno o del candidato del sistema
-   * @param modelId modelo fijado por el curso para la función, o el del turno si sale el sistema
-   * @param deploymentId despliegue que fija el modelo; con el sistema, el que fijó el turno
-   * @param role {@code PRIMARY} o {@code BACKUP} con la key del alumno; {@code null} con el sistema
-   * @param skipped keys que se saltearon al decidir el turno
-   * @param chainEvaluated si el curso ofrecía la key del alumno y la cadena se evaluó para este turno
-   * @param origin pedido que originó el turno, {@code null} fuera de la cadena */
+  // - scope: dueño de la credencial
+  // - credentialId: key del alumno, o la credencial real del sistema que fijó
+  //   el turno
+  // - provider: proveedor de la key del alumno o del candidato del sistema
+  // - modelId: modelo fijado por el curso para la función, o el del turno si
+  //   sale el sistema
+  // - deploymentId: despliegue que fija el modelo; con el sistema, el que fijó
+  //   el turno
+  // - role: {@code PRIMARY} o {@code BACKUP} con la key del alumno; {@code
+  //   null} con el sistema
+  // - skipped: keys que se saltearon al decidir el turno
+  // - chainEvaluated: si el curso ofrecía la key del alumno y la cadena se
+  //   evaluó para este turno
+  // - origin: pedido que originó el turno, {@code null} fuera de la cadena
   public record CredentialChoice(Scope scope, UUID credentialId, String provider, String modelId,
       UUID deploymentId, String role, List<SkippedKey> skipped, boolean chainEvaluated, ChoiceRequest origin) {
     /** Copia defensiva de las keys salteadas. */
     public CredentialChoice {
-      skipped = skipped == null ? List.of() : List.copyOf(skipped);
+      if (skipped == null) {
+        skipped = List.of();
+      }
+      skipped = List.copyOf(skipped);
     }
 
     /** @return la elección de siempre: key del sistema sin fijar nada */
@@ -164,7 +164,8 @@ public class StudentKeyRouting {
       return scope == Scope.SYSTEM && deploymentId != null;
     }
 
-    /** @return {@code STUDENT}, {@code STUDENT_BACKUP}, {@code STUDENT_FALLBACK} u {@code ORG} */
+    /** @return {@code STUDENT}, {@code STUDENT_BACKUP}, {@code
+     *     STUDENT_FALLBACK} u {@code ORG} */
     public String routingReason() {
       if (student()) {
         return ROLE_BACKUP.equals(role) ? "STUDENT_BACKUP" : "STUDENT";
@@ -173,17 +174,19 @@ public class StudentKeyRouting {
     }
   }
 
-  /** @param source fuente del turno
-   * @param provider proveedor de la key que se usaría, {@code null} con el sistema o sin fuente
-   * @param skipped keys salteadas
-   * @param unavailableReason por qué no hay fuente cuando {@code source} es {@code NONE} */
+  // - source: fuente del turno
+  // - provider: proveedor de la key que se usaría, {@code null} con el sistema
+  //   o sin fuente
+  // - skipped: keys salteadas
+  // - unavailableReason: por qué no hay fuente cuando {@code source} es {@code
+  //   NONE}
   public record Resolution(NextTurnSource source, String provider, List<SkippedKey> skipped,
       StudentKeyFailure unavailableReason) { }
 
   /** @param request datos del paso
    * @return la credencial del turno
-   * @throws StudentKeyException 424 si el modo exige la key del alumno y ninguna sirve, o si la key
-   *     cambió desde que empezó el turno */
+   * @throws StudentKeyException 424 si el modo exige la key del alumno y
+   *     ninguna sirve, o si la key cambió desde que empezó el turno */
   @Transactional
   public CredentialChoice choose(ChoiceRequest request) {
     if (!eligible(request)) {
@@ -193,7 +196,8 @@ public class StudentKeyRouting {
       gate.require(new FunctionGate.Request(request.function(), request.organizationId(),
           request.courseCohortId(), request.domain(), FunctionGate.Source.STUDENT));
     }
-    // La decisión se serializa por turno: dos pasos concurrentes terminan con la misma elección.
+    // La decisión se serializa por turno: dos pasos concurrentes terminan con
+    // la misma elección.
     turns.lockTurn(request.organizationId(), request.studentId(), request.attemptId(), request.turnId());
     var fixed = find(request);
     if (fixed.isEmpty()) {
@@ -203,10 +207,11 @@ public class StudentKeyRouting {
     return fixed.map(row -> fromRow(request, row)).orElse(CredentialChoice.system());
   }
 
-  /** Qué usaría hoy un turno nuevo de este alumno, sin escribir nada ni tocar el estado de ninguna
-   * key. Lo usan las vistas por curso.
+  /** Qué usaría hoy un turno nuevo de este alumno, sin escribir nada ni tocar
+   * el estado de ninguna key. Lo usan las vistas por curso.
    * @param request datos del turno hipotético
-   * @return la fuente del turno, las keys que se saltearían y el proveedor de la key elegida */
+   * @return la fuente del turno, las keys que se saltearían y el proveedor de
+   *     la key elegida */
   @Transactional(readOnly = true)
   public Resolution resolve(ChoiceRequest request) {
     Optional<Policy> policy = policyOf(request);
@@ -222,8 +227,9 @@ public class StudentKeyRouting {
         fallback ? null : missingReason(evaluation));
   }
 
-  /** La key sirvió: queda activa y con su último uso, salvo que otro paso del mismo turno ya la
-   * haya dado por fallida: esa falla manda y es la que el turno siguiente respeta.
+  /** La key sirvió: queda activa y con su último uso, salvo que otro paso del
+   * mismo turno ya la haya dado por fallida: esa falla manda y es la que el
+   * turno siguiente respeta.
    * @param choice credencial usada */
   @Transactional
   public void succeeded(CredentialChoice choice) {
@@ -238,8 +244,9 @@ public class StudentKeyRouting {
     keys.touchLastUsed(choice.credentialId(), clock.instant());
   }
 
-  /** La key falló en el turno: se anota, se calcula y se guarda qué usará el turno siguiente, y el
-   * paso responde con la razón. Todo en la misma transacción y bajo el lock del turno.
+  /** La key falló en el turno: se anota, se calcula y se guarda qué usará el
+   * turno siguiente, y el paso responde con la razón. Todo en la misma
+   * transacción y bajo el lock del turno.
    * @param choice credencial usada
    * @param failure lo que falló
    * @return el error 424 del paso */
@@ -250,7 +257,8 @@ public class StudentKeyRouting {
     turns.lockTurn(origin.organizationId(), origin.studentId(), origin.attemptId(), origin.turnId());
     Optional<TurnCredential> recorded = failureOf(origin);
     if (recorded.isPresent()) {
-      // Otro paso del mismo turno ya falló: la key no se vuelve a contar y la fuente es la misma.
+      // Otro paso del mismo turno ya falló: la key no se vuelve a contar y la
+      // fuente es la misma.
       return StudentKeyException.inTurn(reason, NextTurnSource.valueOf(recorded.get().nextTurnSource()),
           choice.skipped());
     }
@@ -296,10 +304,12 @@ public class StudentKeyRouting {
         && request.organizationId() != null && request.studentId() != null;
   }
 
-  // Lo decidido en el primer paso del turno y la versión del secreto de la key con la que empezó.
+  // Lo decidido en el primer paso del turno y la versión del secreto de la key
+  // con la que empezó.
   private record Decision(CredentialChoice choice, Integer secretVersion) { }
 
-  // Key que el turno anterior dio por fallida y que el siguiente evita mientras no se haya recuperado.
+  // Key que el turno anterior dio por fallida y que el siguiente evita
+  // mientras no se haya recuperado.
   private record Avoid(UUID credentialId, Integer secretVersion) { }
 
   // Una key que no entró en la cadena y por qué.
@@ -309,7 +319,8 @@ public class StudentKeyRouting {
     }
   }
 
-  // Resultado de recorrer la cadena: la key elegida con su modelo, o ninguna, y lo que se salteó.
+  // Resultado de recorrer la cadena: la key elegida con su modelo, o ninguna,
+  // y lo que se salteó.
   private record Evaluation(StoredKey key, FunctionPin pin, List<Skip> skips) {
     boolean picked() {
       return key != null;
@@ -320,7 +331,8 @@ public class StudentKeyRouting {
     }
   }
 
-  // Primer paso del turno: la política vigente, el estado de las keys y el turno anterior deciden.
+  // Primer paso del turno: la política vigente, el estado de las keys y el
+  // turno anterior deciden.
   private Decision decide(ChoiceRequest request) {
     Optional<Policy> policy = policyOf(request);
     if (policy.isEmpty() || SYSTEM_ONLY.equals(policy.get().practiceMode())) {
@@ -347,7 +359,8 @@ public class StudentKeyRouting {
         : policies.find(request.organizationId(), request.courseCohortId());
   }
 
-  // La función cuyo modelo fija el docente: el tutor socrático usa tutor; Ask y Agent, code_agent.
+  // La función cuyo modelo fija el docente: el tutor socrático usa tutor; Ask
+  // y Agent, code_agent.
   private static String functionOf(ChoiceRequest request) {
     return request.assistance() == Assistance.SOCRATIC_TUTOR
         ? CourseStudentKeyPolicyPort.TUTOR : CourseStudentKeyPolicyPort.CODE_AGENT;
@@ -361,9 +374,10 @@ public class StudentKeyRouting {
     return ROLE_PRIMARY.equals(roleOf(key)) ? NextTurnSource.STUDENT_PRIMARY : NextTurnSource.STUDENT_BACKUP;
   }
 
-  // Recorre las keys en el orden del alumno y devuelve la primera que entra. La key que el turno
-  // anterior dio por fallida se deja para el final: solo se reintenta si el modo exige la key del
-  // alumno y no hay otra, porque cortar el asistente por una falla pasajera no tiene salida.
+  // Recorre las keys en el orden del alumno y devuelve la primera que entra.
+  // La key que el turno anterior dio por fallida se deja para el final: solo
+  // se reintenta si el modo exige la key del alumno y no hay otra, porque
+  // cortar el asistente por una falla pasajera no tiene salida.
   private Evaluation evaluate(ChoiceRequest request, Policy policy, boolean fallback, Avoid avoid) {
     List<StoredKey> stored = keys.list(request.organizationId(), request.studentId());
     String function = functionOf(request);
@@ -380,9 +394,9 @@ public class StudentKeyRouting {
           .findFirst();
       String reason = skipReason(key, admitted, pin, enabled, retryBefore);
       if (reason != null) {
-        skips.add(new Skip(key, reason));
+        skips.add(skipOf(key, reason));
       } else if (isAvoided(key, avoid)) {
-        avoided = avoided == null ? new Evaluation(key, pin.get(), List.of()) : avoided;
+        avoided = avoided == null ? deferred(key, pin.get()) : avoided;
       } else {
         return new Evaluation(key, pin.get(), skips);
       }
@@ -393,13 +407,21 @@ public class StudentKeyRouting {
     return new Evaluation(null, null, skips);
   }
 
+  private static Skip skipOf(StoredKey key, String reason) {
+    return new Skip(key, reason);
+  }
+
+  private static Evaluation deferred(StoredKey key, FunctionPin pin) {
+    return new Evaluation(key, pin, List.of());
+  }
+
   private static boolean isAvoided(StoredKey key, Avoid avoid) {
     return avoid != null && key.credentialId().equals(avoid.credentialId()) && key.consecutiveFailures() > 0
         && (avoid.secretVersion() == null || avoid.secretVersion() == key.secretVersion());
   }
 
-  // Los tres filtros del curso (proveedor admitido, modelo fijado, modelo habilitado) y después el
-  // estado de la key. Devuelve null si la key entra.
+  // Los tres filtros del curso (proveedor admitido, modelo fijado, modelo
+  // habilitado) y después el estado de la key. Devuelve null si la key entra.
   private static String skipReason(StoredKey key, Set<String> admitted, Optional<FunctionPin> pin,
       Set<UUID> enabled, Instant retryBefore) {
     if (!admitted.contains(key.provider())) {
@@ -432,7 +454,8 @@ public class StudentKeyRouting {
         .map(row -> new Avoid(row.credentialId(), row.secretVersion())).orElse(null);
   }
 
-  // Lo que el turno siguiente usaría, con la misma regla con la que ese turno va a elegir.
+  // Lo que el turno siguiente usaría, con la misma regla con la que ese turno
+  // va a elegir.
   private NextTurnSource nextSource(ChoiceRequest origin, Avoid avoid) {
     Optional<Policy> policy = policyOf(origin);
     if (policy.isEmpty() || SYSTEM_ONLY.equals(policy.get().practiceMode())) {
@@ -446,14 +469,16 @@ public class StudentKeyRouting {
     return fallback ? NextTurnSource.SYSTEM : NextTurnSource.NONE;
   }
 
-  // Si la key se recuperó o la política cambió desde el turno anterior, gana el estado real y se anota.
+  // Si la key se recuperó o la política cambió desde el turno anterior, gana
+  // el estado real y se anota.
   private void annotateChange(ChoiceRequest request, NextTurnSource actual) {
     turns.findPrevious(request.organizationId(), request.studentId(), request.attemptId(), request.turnId())
         .map(TurnCredential::nextTurnSource).filter(expected -> !expected.equals(actual.name()))
         .ifPresent(expected -> LOG.info("Next-turn source changed [expected={}, actual={}]", expected, actual));
   }
 
-  // STUDENT_ONLY sin key que sirva: la razón de la primera que se saltó por su estado, o que falta.
+  // STUDENT_ONLY sin key que sirva: la razón de la primera que se saltó por su
+  // estado, o que falta.
   private static StudentKeyFailure missingReason(Evaluation evaluation) {
     for (Skip skip : evaluation.skips()) {
       if (SUSPENDED.equals(skip.reason())) {
@@ -474,8 +499,9 @@ public class StudentKeyRouting {
     }
   }
 
-  // El sistema atiende el turno: se fijan su credencial, su despliegue y su modelo reales.
-  // skipped es null si la cadena de keys no se evaluó (el curso no ofrece la key del alumno).
+  // El sistema atiende el turno: se fijan su credencial, su despliegue y su
+  // modelo reales. skipped es null si la cadena de keys no se evaluó (el curso
+  // no ofrece la key del alumno).
   private Decision system(ChoiceRequest request, List<SkippedKey> skipped) {
     boolean evaluated = skipped != null;
     CredentialChoice pinned = request.function() == null
@@ -495,8 +521,9 @@ public class StudentKeyRouting {
         choice.role(), null, skipped);
   }
 
-  // Pasos siguientes: lo fijado manda, aunque la política o la cadena hayan cambiado. Con la key del
-  // alumno, que siga siendo la misma y con el mismo secreto; si no, el turno falla y no pasa al sistema.
+  // Pasos siguientes: lo fijado manda, aunque la política o la cadena hayan
+  // cambiado. Con la key del alumno, que siga siendo la misma y con el mismo
+  // secreto; si no, el turno falla y no pasa al sistema.
   private CredentialChoice fromRow(ChoiceRequest request, TurnCredential row) {
     List<SkippedKey> skipped = readSkipped(row.skippedKeys());
     if (!Scope.STUDENT.name().equals(row.credentialScope())) {
