@@ -13,6 +13,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** The 422 of a step request tells "too many messages" apart from "too large"
  * and from "does not end in a turn"; 200 messages fit the default caps. */
@@ -27,7 +29,11 @@ class AssistantRequestsTest {
   }
 
   private static AssistantStepService.Command command(List<ChatMessage> messages) {
-    return new AssistantStepService.Command(UUID.randomUUID(), Assistance.SOCRATIC_TUTOR, messages, List.of(),
+    return command(Assistance.SOCRATIC_TUTOR, messages);
+  }
+
+  private static AssistantStepService.Command command(Assistance assistance, List<ChatMessage> messages) {
+    return new AssistantStepService.Command(UUID.randomUUID(), assistance, messages, List.of(),
         null, new AssistantStepService.AttemptContext(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
             "PRACTICE", "java"), "es");
   }
@@ -77,8 +83,9 @@ class AssistantRequestsTest {
         });
   }
 
-  @Test
-  void twoHundredMessagesPassWithTheDefaultCapsOfEveryLevel() {
+  @ParameterizedTest
+  @EnumSource(value = Assistance.class, names = {"ASSISTED", "AGENT", "SOCRATIC_TUTOR"})
+  void messageCountLimitIsEnforcedForEachAssistanceLevel(Assistance assistance) {
     var messages = new ArrayList<ChatMessage>();
     for (int index = 0; index < 199; index++) {
       messages.add(index % 2 == 0 ? ChatMessage.user("q") : ChatMessage.assistant("a"));
@@ -87,6 +94,19 @@ class AssistantRequestsTest {
     var settings = new AssistantSettings();
     settings.setMaxMessages(200);
     settings.setMaxRequestChars(200_000);
-    assertThatCode(() -> AssistantRequests.validate(command(messages), settings)).doesNotThrowAnyException();
+    settings.setAssistedMaxMessages(200);
+    settings.setAssistedMaxRequestChars(200_000);
+    settings.setAgentMaxMessages(200);
+    settings.setAgentMaxRequestChars(200_000);
+    assertThatCode(() -> AssistantRequests.validate(command(assistance, messages), settings))
+        .doesNotThrowAnyException();
+
+    messages.add(ChatMessage.user("extra"));
+    assertThatThrownBy(() -> AssistantRequests.validate(command(assistance, messages), settings))
+        .isInstanceOfSatisfying(CodedException.class, failure -> {
+          assertThat(onlyError(failure)).containsEntry("field", "messages")
+              .containsEntry("code", CatalogCodes.VALIDATION_TOO_LONG)
+              .containsEntry("params", Map.of("max", 200, "count", 201));
+        });
   }
 }
