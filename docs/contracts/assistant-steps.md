@@ -44,6 +44,7 @@ Respuesta 200:
   "tool_calls": [{"id": "call_1", "name": "apply_patch", "arguments": "{...}"}],
   "intent_label": "asks_how_to",
   "finish_reason": "stop | length | tool_calls | content_filter | cancelled",
+  "guard_action": "NONE | TRIMMED | SOLUTION_HIDDEN",
   "usage": {"prompt_tokens": 812, "completion_tokens": 96, "latency_ms": 4210, "provider": "anthropic", "model": "..."}
 }
 ```
@@ -65,10 +66,22 @@ Idempotencia y reintentos:
   tools) pasa por el tope `max-context-chars` del nivel y por `SecretRedactor`, que solo quita
   literales (valores entre comillas y formas conocidas de token), no expresiones como `input("...")`.
 
+### `guard_action`
+
+Qué hizo el filtro de salida con la respuesta del paso (aditivo; se guarda también en `llm.assistant_step.guard_action`,
+V236, nullable para los pasos anteriores). Sirve para armar el perfil de uso de IA del alumno; el filtro no cambia.
+
+- `NONE`: la respuesta llegó sin cambios. También en un paso rechazado por el clasificador o por el filtro de
+  entrada (no hubo llamada al modelo).
+- `TRIMMED`: se enmascaró código (bloques largos o líneas con forma de código).
+- `SOLUTION_HIDDEN`: la respuesta revelaba `expected_solution` y se reemplazó por el aviso fijo.
+
+Precedencia si ocurren varias: `SOLUTION_HIDDEN` > `TRIMMED` > `NONE`. En SSE viene en el evento `end`.
+
 ## SSE
 
 Con `Accept: text/event-stream` el mismo pedido devuelve eventos `step` (`{step_id}`, para poder cancelar),
-`text_delta` (`text`), `tool_call` (`tool_call`, `allowed`), `usage` y `end` (`finish_reason`, `code_fragments`).
+`text_delta` (`text`), `tool_call` (`tool_call`, `allowed`), `usage` y `end` (`finish_reason`, `code_fragments`, `intent_label` si lo hay, `guard_action`).
 
 - La validación, la clave de idempotencia y la cuota se resuelven **antes** de abrir el stream: 422, 409 y 429
   (con `Retry-After`) son respuestas HTTP normales, sin eventos.
@@ -115,18 +128,20 @@ Cada paso lee los topes de su `assistance`. `ASSISTED` y `AGENT` tienen los suyo
 
 | Tope | `ASSISTED` | `AGENT` | `SOCRATIC_TUTOR` (compartido) |
 |---|---|---|---|
-| `max-output-tokens` (tope de salida de la cadena TUTOR) | 2048 | 4096 | 1024 |
+| `max-output-tokens` (tope de salida de la cadena TUTOR) | 4096 | 4096 | 4096 |
 | `step-timeout-ms` | 60000 | 90000 | 60000 |
 | `max-context-chars` (por pieza del historial) | 60000 | 120000 | 40000 |
 | `max-request-chars` (todo el pedido) | 300000 | 600000 | 200000 |
-| `max-messages` | 60 | 120 | 60 |
+| `max-messages` | 200 | 200 | 200 |
 | `max-tool-calls` (solo `AGENT` corre tools) | 8 | 12 | 8 |
 
 Precedencia: la variable del nivel (`LLM_ASSISTANT_AGENT_MAX_OUTPUT_TOKENS`), si no la compartida
 (`LLM_ASSISTANT_MAX_OUTPUT_TOKENS`), si no el valor de la tabla. Un despliegue que ya fijaba la compartida
 conserva su valor en los dos niveles; uno sin variables toma los nuevos valores. Las cuotas diarias
 (`daily-steps.*`) ya eran por nivel y no cambian. El wire JSON no cambia: un pedido que pasa el tope de su nivel
-responde el mismo 422 con `max`/`max_chars` del nivel.
+responde 422: si pasa `max-messages`, `VALIDATION_TOO_LONG` sobre `messages` con `max` y `count`; si pasa
+`max-request-chars`, `VALIDATION_INVALID_VALUE` sobre `messages` con `max_chars` y `chars`; un `messages` vacío o que no
+termina en un turno responde `VALIDATION_INVALID_VALUE` con `max`.
 
 ## Caché de prompt del proveedor
 

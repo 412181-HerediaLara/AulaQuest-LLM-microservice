@@ -130,7 +130,8 @@ interface AssistantStepDtos {
       @JsonProperty("language") String language) { }
 
   // Response body: step id, text for the student, fingerprints of the code
-  // blocks, tools to run, label of the request, why the step ended, usage.
+  // blocks, tools to run, label of the request, why the step ended, usage and
+  // what the output filter did (NONE, TRIMMED or SOLUTION_HIDDEN).
   record StepResponse(
       @JsonProperty("step_id") String stepId,
       @JsonProperty("content") String content,
@@ -138,7 +139,8 @@ interface AssistantStepDtos {
       @JsonProperty("tool_calls") List<Call> toolCalls,
       @JsonProperty("intent_label") String intentLabel,
       @JsonProperty("finish_reason") String finishReason,
-      @JsonProperty("usage") UsageBody usage) {
+      @JsonProperty("usage") UsageBody usage,
+      @JsonProperty("guard_action") String guardAction) {
 
     static StepResponse from(AssistantStepService.Result result) {
       var usage = result.usage();
@@ -146,7 +148,8 @@ interface AssistantStepDtos {
           result.codeFragments().stream().map(Fragment::of).toList(),
           result.toolCalls().stream().map(Call::of).toList(), result.intentLabel(), result.finishReason(),
           new UsageBody(usage.promptTokens(), usage.completionTokens(), usage.latencyMs(), usage.provider(),
-              usage.model()));
+              usage.model()),
+          result.guardAction().name());
     }
   }
 

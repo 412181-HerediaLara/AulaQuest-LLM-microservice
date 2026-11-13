@@ -41,7 +41,12 @@ public interface CreditEconomyQueryPort {
 
 
   record Student(UUID cohort, UUID student, String policy, Balance balance, Acquired acquired,
-      Restrictions restrictions, Reduction reduction) { }
+      Restrictions restrictions, Reduction reduction, List<SourceBalance> breakdown, List<Purchase> purchases) { }
+
+  record SourceBalance(String funding, String acquisition, String backing, String reason, Instant restrictedAt,
+      String assigned, String consumed, String reserved, String usable, String frozen) { }
+
+  record Purchase(String order, String delivered, String withdrawn, String remaining, boolean eligible, String disposition) { }
 
   /** @param assigned absolute assignment
    * @param consumed canonical consumption
@@ -59,8 +64,9 @@ public interface CreditEconomyQueryPort {
 
   /** @param frozen assigned pending capacity restricted by backing
    * @param purchasedFrozen acquired pending restricted rights
-   * @param reason public restriction code, nullable */
-  record Restrictions(String frozen, String purchasedFrozen, String reason) { }
+   * @param reason public restriction code, nullable
+   * @param frozenUnreserved restricted rights outside reservations */
+  record Restrictions(String frozen, String purchasedFrozen, String reason, String frozenUnreserved) { }
 
   /** @param minimumAbsolute absolute financial floor
    * @param maximum current materializable discretionary reduction */

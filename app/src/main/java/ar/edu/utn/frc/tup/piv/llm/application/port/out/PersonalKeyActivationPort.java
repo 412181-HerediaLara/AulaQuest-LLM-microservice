@@ -150,7 +150,7 @@ public interface PersonalKeyActivationPort {
   /** Lo que el docente fija al activar. Sin tope propio rige la regla histórica.
    * @param studentCapUsd tope por alumno en USD, o {@code null}
    * @param studentCapPeriod MONTH, WEEK o COURSE; {@code null} si no hay tope
-   * @param termsVersion términos que aceptó, o {@code null} antes de V239
+   * @param termsVersion términos que aceptó, o {@code null} antes de V247
    * @param termsAcceptedAt cuándo los aceptó */
   record Settings(BigDecimal studentCapUsd, String studentCapPeriod, String termsVersion, Instant termsAcceptedAt) {
     /** Sin términos ni tope. */

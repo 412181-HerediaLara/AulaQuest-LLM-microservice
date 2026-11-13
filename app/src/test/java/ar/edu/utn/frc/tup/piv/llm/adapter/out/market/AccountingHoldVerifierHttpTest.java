@@ -162,6 +162,23 @@ class AccountingHoldVerifierHttpTest {
     assertThat(verifier.verify(claim(hold.toString())).status()).isEqualTo(Status.UNVERIFIABLE);
   }
 
+  @Test
+  void rejectsCoercionsDuplicateFieldsTrailingJsonAndOverflow() {
+    var claim = claim(hold.toString());
+    String valid = hold("COMMITTED", "DIRECT_PURCHASE");
+    for (String quantity : List.of("\"5000\"", "5000.0", "9223372036854775808", "0")) {
+      body = valid.replace("\"credits_quantity\":" + CREDITS, "\"credits_quantity\":" + quantity);
+      assertThat(verifier.verify(claim).status()).isEqualTo(Status.UNVERIFIABLE);
+    }
+    body = valid.replace("\"status\":", "\"status\":\"COMMITTED\",\"status\":");
+    assertThat(verifier.verify(claim).status()).isEqualTo(Status.UNVERIFIABLE);
+    body = valid + "{}";
+    assertThat(verifier.verify(claim).status()).isEqualTo(Status.UNVERIFIABLE);
+    body = valid;
+    status = 201;
+    assertThat(verifier.verify(claim).status()).isEqualTo(Status.UNVERIFIABLE);
+  }
+
   @ParameterizedTest
   @ValueSource(ints = {400, 401, 403, 404, 500, 502, 503})
   void anyHttpFailureIsUnverifiable(int failure) {

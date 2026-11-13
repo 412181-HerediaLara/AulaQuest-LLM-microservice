@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -152,6 +153,54 @@ class AssistantStepServiceTest {
     assertThat(sent.getValue().messages().toString()).doesNotContain("total += v;");
   }
 
+  private AssistantRegistryPort.StepEnd recordedEnd() {
+    ArgumentCaptor<AssistantRegistryPort.StepEnd> end = ArgumentCaptor.forClass(AssistantRegistryPort.StepEnd.class);
+    verify(registry).stepEnded(any(), end.capture());
+    return end.getValue();
+  }
+
+  @Test
+  void aNormalAnswerHasNoGuardAction() {
+    modelSays(answer(CODE));
+    var result = service.step(command(Assistance.ASSISTED, "¿Cómo sumo?", List.of(), null), actor);
+
+    assertThat(result.guardAction()).isEqualTo(GuardAction.NONE);
+    assertThat(recordedEnd().guardAction()).isEqualTo(GuardAction.NONE);
+  }
+
+  @Test
+  void aLongCodeBlockIsTrimmedAndRecordedAsSuch() {
+    modelSays(answer("Así:\n```java\n" + "int a = 1;\n".repeat(15) + "```\nListo."));
+    var result = service.step(command(Assistance.ASSISTED, "¿Cómo sumo?", List.of(), null), actor);
+
+    assertThat(result.content()).doesNotContain("int a = 1;");
+    assertThat(result.guardAction()).isEqualTo(GuardAction.TRIMMED);
+    assertThat(recordedEnd().guardAction()).isEqualTo(GuardAction.TRIMMED);
+  }
+
+  @Test
+  void aLeakedSolutionIsHiddenAndRecordedAsSuch() {
+    modelSays(answer("Así:\n```java\n" + SOLUTION + "\n```"));
+    var result = service.step(command(Assistance.ASSISTED, "dame la solución", List.of(), SOLUTION), actor);
+
+    assertThat(result.guardAction()).isEqualTo(GuardAction.SOLUTION_HIDDEN);
+    assertThat(recordedEnd().guardAction()).isEqualTo(GuardAction.SOLUTION_HIDDEN);
+  }
+
+  @Test
+  void aStepRefusedByTheClassifierHasNoGuardAction() {
+    var intent = mock(TutorIntentClassifier.class);
+    when(intent.isEnabled()).thenReturn(true);
+    when(intent.classify(anyString(), any(Duration.class)))
+        .thenReturn(new TutorIntentClassifier.Classification(TutorIntent.OFF_TOPIC, "m", 1L, null));
+
+    var result = service(intent).step(command(Assistance.ASSISTED, "contame un chiste", List.of(), null), actor);
+
+    assertThat(result.guardAction()).isEqualTo(GuardAction.NONE);
+    assertThat(recordedEnd().guardAction()).isEqualTo(GuardAction.NONE);
+    verify(models, never()).invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class));
+  }
+
   @Test
   void agentKeepsOnlyDeclaredToolsUpToTheCapAndReportsToolCalls() {
     var declared = List.of(new ToolDefinition("apply_patch", "edit", null), new ToolDefinition("run", "run", null));
@@ -232,6 +281,21 @@ class AssistantStepServiceTest {
     var again = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
 
     assertThat(again).isEqualTo(first);
+  }
+
+  @Test
+  void aStoredAnswerFromBeforeGuardActionReplaysAsNone() {
+    modelSays(answer("Así:\n```java\n" + "int a = 1;\n".repeat(15) + "```\nListo."));
+    var first = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+    assertThat(first.guardAction()).isEqualTo(GuardAction.TRIMMED);
+    var stored = (com.fasterxml.jackson.databind.node.ObjectNode) new ObjectMapper().valueToTree(first);
+    stored.remove("guardAction");
+    when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.of(stored));
+
+    var again = service.step(command(Assistance.ASSISTED, "hola", List.of(), null), actor);
+
+    assertThat(again.guardAction()).isEqualTo(GuardAction.NONE);
+    assertThat(again.content()).isEqualTo(first.content());
   }
 
   @Test

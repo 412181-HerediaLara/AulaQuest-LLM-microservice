@@ -31,8 +31,8 @@ Prácticos recibe 503 (`ai-upstream-error`) mientras tanto. Asignar el modelo an
 
 ## Riesgos residuales
 1. Sin baja global de la asignación (como el Tutor).
-2. La propuesta original de las ramas `feature/modos-por-funcion-*` usaba V226-V233 y dejaba pendiente la política para `CODE_AGENT`. Al integrar primero V234 y V235 de `develop`, las migraciones de modos quedaron renumeradas a V236-V243 (V238 se difirió); la API de política rechaza ahora `TEACHER_KEY_ONLY` para `CODE_AGENT` con 422.
-3. El inventario resultante conserva las migraciones V234 y V235 de `develop` y las de modos en V236-V243, con V238 fuera del despliegue.
+2. La propuesta original de las ramas `feature/modos-por-funcion-*` usaba V226-V233 y dejaba pendiente la política para `CODE_AGENT`. Al integrar primero V234 y V235 de `develop`, las migraciones de modos quedaron entonces renumeradas a V236-V243 (M3 se difirió); ahora están en V245–V250 tras integrar V236 y V244 de `develop`; la API de política rechaza ahora `TEACHER_KEY_ONLY` para `CODE_AGENT` con 422.
+3. El inventario de esa integración conservó V234 y V235 de `develop`; el inventario vigente agrega V236 y V244 de `develop` y conserva las migraciones de modos en V245–V250, con M3 fuera del despliegue.
 4. `llm.gateway.tutor.{max-candidates,max-attempts,fallback-reserve-ms}` aplican a ambos perfiles.
 5. El breaker propio aísla al Tutor del agente de código; cada uno descubre una caída por su cuenta.
 6. Verificación E2E real (desktop -> Prácticos -> LLM) pendiente de una persona.

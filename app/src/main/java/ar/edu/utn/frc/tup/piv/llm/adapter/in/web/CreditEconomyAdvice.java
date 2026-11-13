@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.market.MarketCreditChannelAdvice;
+import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.UsersUnavailableException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSourceRejectedException;
@@ -27,7 +30,7 @@ import org.slf4j.MDC;
  * internal defect is not mistaken for a client error. */
 @Order(Ordered.HIGHEST_PRECEDENCE)
 @RestControllerAdvice(assignableTypes = {CreditFundingController.class, CreditEconomyController.class,
-    MarketPoolController.class})
+    MarketPoolController.class, ManagedCreditController.class, MarketWithdrawalController.class})
 public class CreditEconomyAdvice {
   /** Type and request id only; clients never see the message. */
   private final Logger logger;
@@ -66,6 +69,21 @@ public class CreditEconomyAdvice {
     logger.warn("Credit command raced on a durable identity request_id={} type={}", requestId(),
         failure.getClass().getSimpleName());
     return stateConflict(request);
+  }
+
+  /** @param request causal request
+   * @return same key with changed economic terms */
+  @ExceptionHandler(IdempotencyConflictException.class)
+  public ProblemDetail idempotency(HttpServletRequest request) {
+    return stateConflict(request);
+  }
+
+  /** @param failure financial order rejection
+   * @param request causal request
+   * @return the same stable contract as the technical channel */
+  @ExceptionHandler(MarketChannelException.class)
+  public ProblemDetail market(MarketChannelException failure, HttpServletRequest request) {
+    return MarketCreditChannelAdvice.rejection(failure.code(), request);
   }
 
   /** @param request causal HTTP request
