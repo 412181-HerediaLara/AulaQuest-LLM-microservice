@@ -31,7 +31,7 @@ class ProblemDetailsFactoryByokTest {
   }
 
   @Test
-  void turnFailureCarriesSourceAndSkippedKeysWithoutRemovingLegacySupport() {
+  void turnFailureCarriesSourceAndSkippedKeysAndNoFallbackFlag() {
     var skipped = List.of(new SkippedKey("gemini", "provider_not_admitted"));
     var failure = StudentKeyException.inTurn(StudentKeyFailure.STUDENT_KEY_CHANGED, NextTurnSource.STUDENT_BACKUP, skipped);
     var problem = ProblemDetailsFactory.coded(failure, null);
@@ -39,8 +39,6 @@ class ProblemDetailsFactoryByokTest {
     assertThat(problem.getProperties()).containsEntry("reason", "STUDENT_KEY_CHANGED")
         .containsEntry("next_turn_source", NextTurnSource.STUDENT_BACKUP).containsEntry("skipped_keys", skipped)
         .doesNotContainKey("fallback_next_turn");
-    var legacy = ProblemDetailsFactory.coded(StudentKeyException.inTurn(StudentKeyFailure.STUDENT_KEY_FAILED, true), null);
-    assertThat(legacy.getProperties()).containsEntry("fallback_next_turn", true);
   }
 
   @Test

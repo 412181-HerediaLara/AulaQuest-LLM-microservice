@@ -2,11 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.assistant;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
@@ -154,7 +156,8 @@ interface AssistantStepDtos {
       @JsonProperty("usage") UsageBody usage,
       @JsonProperty("provider") String provider,
       @JsonProperty("model") String model,
-      @JsonProperty("credential_scope") String credentialScope) {
+      @JsonProperty("credential_scope") String credentialScope,
+      @JsonProperty("skipped_keys") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<SkippedKeyBody> skippedKeys) {
 
     static StepResponse from(AssistantStepService.Result result) {
       var usage = result.usage();
@@ -163,7 +166,19 @@ interface AssistantStepDtos {
           result.toolCalls().stream().map(Call::of).toList(), result.intentLabel(), result.finishReason(),
           new UsageBody(usage.promptTokens(), usage.completionTokens(), usage.latencyMs(), usage.provider(),
               usage.model(), usage.classifierPromptTokens(), usage.classifierCompletionTokens()),
-          usage.provider(), usage.model(), usage.credentialScope());
+          usage.provider(), usage.model(), usage.credentialScope(),
+          result.skippedKeys().stream().map(SkippedKeyBody::of).toList());
+    }
+  }
+
+  /** A key of the student the turn skipped. Never carries the key or its mask.
+   * @param provider public provider name
+   * @param reason closed reason: provider_not_admitted, no_model_for_function, suspended, failing or quota_cooldown */
+  record SkippedKeyBody(
+      @JsonProperty("provider") String provider,
+      @JsonProperty("reason") String reason) {
+    static SkippedKeyBody of(SkippedKey key) {
+      return new SkippedKeyBody(key.provider(), key.reason());
     }
   }
 

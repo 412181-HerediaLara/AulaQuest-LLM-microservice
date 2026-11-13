@@ -20,10 +20,10 @@ public final class StudentKeyException extends CodedException {
 
   /** Razón estable que se publica en la respuesta. */
   private final String failureReason;
-  /** Si el próximo turno puede seguir con la key del sistema; {@code null} si no aplica. */
-  private Boolean nextTurnFallback;
+  /** Qué se usará en el turno siguiente; {@code null} fuera de un turno del asistente. */
   private NextTurnSource nextSource;
-  private transient List<SkippedKey> skippedKeys;
+  /** Keys que se saltearon al decidir el turno. */
+  private transient List<SkippedKey> skippedKeys = List.of();
 
   private StudentKeyException(String reasonParam, String detail, int status) {
     super(CODE, detail, Map.of());
@@ -39,43 +39,35 @@ public final class StudentKeyException extends CodedException {
   }
 
   /** @param failure razón de la falla
-   * @param fallbackNextTurn si el modo permite pasar a la key del sistema en el próximo turno
-   * @return 424 del asistente: razón y si el próximo turno cae al sistema */
-  public static StudentKeyException inTurn(StudentKeyFailure failure, boolean fallbackNextTurn) {
+   * @param source qué se usará en el turno siguiente
+   * @param skipped keys que se saltearon al decidir el turno, sin la key ni su máscara
+   * @return 424 del asistente: razón, fuente del turno siguiente y keys salteadas */
+  public static StudentKeyException inTurn(StudentKeyFailure failure, NextTurnSource source,
+      List<SkippedKey> skipped) {
     StudentKeyException exception = failure == StudentKeyFailure.STUDENT_KEY_REQUIRED
         ? new StudentKeyException(failure.name(),
             "Este curso pide tu key propia y no hay una que sirva. Cargala o reemplazala e intentá de nuevo.",
             FAILED_DEPENDENCY)
         : rejected(failure);
-    exception.nextTurnFallback = fallbackNextTurn;
-    return exception;
-  }
-
-  /** Creates a turn failure with the source for the next turn. */
-  public static StudentKeyException inTurn(StudentKeyFailure failure, NextTurnSource source,
-      List<SkippedKey> skipped) {
-    StudentKeyException exception = inTurn(failure, false);
-    exception.nextTurnFallback = null;
     exception.nextSource = source;
-    exception.skippedKeys = List.copyOf(skipped);
+    exception.skippedKeys = skipped == null ? List.of() : List.copyOf(skipped);
     return exception;
   }
 
-  /** @return next turn source, when known */
-  public NextTurnSource nextTurnSource() { return nextSource; }
+  /** @return qué se usará en el turno siguiente, si la falla ocurrió en un turno */
+  public NextTurnSource nextTurnSource() {
+    return nextSource;
+  }
 
-  /** @return skipped credentials, when known */
-  public List<SkippedKey> skippedKeys() { return skippedKeys; }
+  /** @return keys que se saltearon al decidir el turno */
+  public List<SkippedKey> skippedKeys() {
+    return skippedKeys;
+  }
 
   /** @return 422: el consentimiento falta, es falso o es de una versión vieja */
   public static StudentKeyException consentRequired() {
     return new StudentKeyException(CONSENT_REQUIRED,
         "Tenés que aceptar la versión vigente del consentimiento para guardar tu key.", UNPROCESSABLE);
-  }
-
-  /** @return si el próximo turno cae a la key del sistema, o {@code null} si no aplica */
-  public Boolean fallbackNextTurn() {
-    return nextTurnFallback;
   }
 
   /** @return razón estable de la respuesta */

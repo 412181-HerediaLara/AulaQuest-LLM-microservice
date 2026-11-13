@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
@@ -187,9 +188,29 @@ public class AssistantStepService {
   // The answer of a step: public step id, text for the student (after the
   // output filter), fingerprints of the code blocks handed over, tools the
   // caller may run, intent label, finish reason (stop, length, tool_calls,
-  // content_filter or cancelled) and usage.
+  // content_filter or cancelled), usage and the keys of the student skipped at the start of the turn.
   public record Result(String stepId, String content, List<CodeFragments.Fragment> codeFragments,
-      List<ToolCall> toolCalls, String intentLabel, String finishReason, Usage usage) { }
+      List<ToolCall> toolCalls, String intentLabel, String finishReason, Usage usage,
+      List<SkippedKey> skippedKeys) {
+    /** Keeps the list of skipped keys defensive; an old stored answer has none. */
+    public Result {
+      skippedKeys = skippedKeys == null ? List.of() : List.copyOf(skippedKeys);
+    }
+
+    /** Answer of a step that skipped no key.
+     * @param stepIdParam public step id
+     * @param contentParam text for the student
+     * @param codeFragmentsParam fingerprints of the code blocks
+     * @param toolCallsParam tools the caller may run
+     * @param intentLabelParam intent label
+     * @param finishReasonParam why the step ended
+     * @param usageParam usage */
+    public Result(String stepIdParam, String contentParam, List<CodeFragments.Fragment> codeFragmentsParam,
+        List<ToolCall> toolCallsParam, String intentLabelParam, String finishReasonParam, Usage usageParam) {
+      this(stepIdParam, contentParam, codeFragmentsParam, toolCallsParam, intentLabelParam, finishReasonParam,
+          usageParam, List.of());
+    }
+  }
 
   /** Receives a streamed step. All it gets already passed the filter. */
   public interface Events {

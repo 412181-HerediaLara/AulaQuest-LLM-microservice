@@ -60,6 +60,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   private final UUID systemCredential = UUID.randomUUID();
   private final UUID systemDeployment = UUID.randomUUID();
   private final UUID pinnedDeployment = UUID.randomUUID();
+  private final UUID tutorDeployment = UUID.randomUUID();
   private final UUID studentCredential = UUID.randomUUID();
   private ListAppender<ILoggingEvent> logs;
 
@@ -97,7 +98,10 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
-    jdbc.update("delete from llm.model_deployments where id in (?, ?)", systemDeployment, pinnedDeployment);
+    jdbc.update("delete from llm.byok_enabled_model where deployment_id in (?, ?)", pinnedDeployment,
+        tutorDeployment);
+    jdbc.update("delete from llm.model_deployments where id in (?, ?, ?)", systemDeployment, pinnedDeployment,
+        tutorDeployment);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", systemCredential, studentCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);
   }
@@ -113,6 +117,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
         secret.value(), secret.nonce(), TEACHER);
     deployment(systemDeployment, "sys-model");
     deployment(pinnedDeployment, "pinned-model");
+    deployment(tutorDeployment, "tutor-model");
     for (String function : List.of("tutor", "code_agent")) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?)", course, function, systemDeployment);
@@ -147,9 +152,19 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_student_key_policy(organization_id,course_cohort_id,practice_mode,"
         + "assessment_mode,updated_by,updated_at) values (?,?,?,'SYSTEM_ONLY',?,now())",
         TestOrganization.ID, course, mode, TEACHER);
-    jdbc.update("insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,model_id,"
-        + "deployment_id,position) values (?,?,'openai','pinned-model',?,0)", TestOrganization.ID, course,
-        pinnedDeployment);
+    // The course pins one model per provider and function; the admin enabled each for BYOK.
+    jdbc.update("insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,function,"
+        + "model_id,deployment_id,position) values (?,?,'openai','code_agent','pinned-model',?,0)",
+        TestOrganization.ID, course, pinnedDeployment);
+    jdbc.update("insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,function,"
+        + "model_id,deployment_id,position) values (?,?,'openai','tutor','tutor-model',?,0)",
+        TestOrganization.ID, course, tutorDeployment);
+    jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
+        + "updated_by,updated_at) values (?,?,false,true,?,now()) on conflict do nothing",
+        TestOrganization.ID, pinnedDeployment, TEACHER);
+    jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
+        + "updated_by,updated_at) values (?,?,true,false,?,now()) on conflict do nothing",
+        TestOrganization.ID, tutorDeployment, TEACHER);
   }
 
   private void chat(String secret, int status, String content) throws Exception {
@@ -277,12 +292,18 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theSocraticTutorAlwaysUsesTheSystemKey() throws Exception {
-    JsonNode answer = step(body("SOCRATIC_TUTOR", "PRACTICE", "turn-1", "STUDENT_ONLY"), 200);
+  void theSocraticTutorUsesTheStudentKeyWithTheModelPinnedForTheTutorAndAskAndAgentTheOneForTheCodeAgent()
+      throws Exception {
+    JsonNode socratic = step(body("SOCRATIC_TUTOR", "PRACTICE", "turn-1", "STUDENT_ONLY"), 200);
+    JsonNode ask = step(body("ASSISTED", "PRACTICE", "turn-2", "STUDENT_ONLY"), 200);
+    JsonNode agent = step(body("AGENT", "PRACTICE", "turn-3", "STUDENT_ONLY"), 200);
 
-    assertThat(answer.get("credential_scope").asText()).isEqualTo("SYSTEM");
-    assertThat(calls(STUDENT_SECRET)).isEmpty();
-    assertThat(turnRows()).isZero();
+    assertThat(socratic.get("credential_scope").asText()).isEqualTo("STUDENT");
+    assertThat(socratic.get("model").asText()).isEqualTo("tutor-model");
+    assertThat(ask.get("model").asText()).isEqualTo("pinned-model");
+    assertThat(agent.get("model").asText()).isEqualTo("pinned-model");
+    assertThat(calls(SYSTEM_SECRET)).isEmpty();
+    assertThat(turnRows()).isEqualTo(3);
   }
 
   @ParameterizedTest
@@ -419,7 +440,8 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
 
     assertThat(failure.get("code").asText()).isEqualTo("LLM_STUDENT_KEY");
     assertThat(failure.get("reason").asText()).isEqualTo("STUDENT_KEY_INVALID");
-    assertThat(failure.get("fallback_next_turn").asBoolean()).isTrue();
+    assertThat(failure.get("next_turn_source").asText()).isEqualTo("SYSTEM");
+    assertThat(failure.has("fallback_next_turn")).isFalse();
     assertThat(failure.toString()).doesNotContain("Incorrect API key");
     assertThat(calls(SYSTEM_SECRET)).isEmpty();
     assertThat(keyRow().get("status")).isEqualTo("FAILING");
@@ -427,7 +449,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     assertThat(practice("turn-2").get("credential_scope").asText()).isEqualTo("SYSTEM");
     JsonNode strict = step(body("ASSISTED", "PRACTICE", "turn-3", "STUDENT_ONLY"), 424);
     assertThat(strict.get("reason").asText()).isEqualTo("STUDENT_KEY_INVALID");
-    assertThat(strict.get("fallback_next_turn").asBoolean()).isFalse();
+    assertThat(strict.get("next_turn_source").asText()).isEqualTo("NONE");
   }
 
   @Test
@@ -437,7 +459,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"), 424);
 
     assertThat(failure.get("reason").asText()).isEqualTo("STUDENT_KEY_QUOTA");
-    assertThat(failure.get("fallback_next_turn").asBoolean()).isFalse();
+    assertThat(failure.get("next_turn_source").asText()).isEqualTo("NONE");
     assertThat(keyRow().get("status")).isEqualTo("FAILING");
     assertThat(keyRow().get("last_failure_reason")).isEqualTo("STUDENT_KEY_QUOTA");
   }
@@ -449,6 +471,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"), 424);
 
     assertThat(failure.get("reason").asText()).isEqualTo("STUDENT_KEY_FAILED");
+    assertThat(failure.get("next_turn_source").asText()).isEqualTo("SYSTEM");
     assertThat(keyRow().get("status")).isEqualTo("ACTIVE");
     assertThat(keyRow().get("last_failure_reason")).isEqualTo("STUDENT_KEY_FAILED");
   }
@@ -460,7 +483,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_ONLY"), 424);
 
     assertThat(failure.get("reason").asText()).isEqualTo("STUDENT_KEY_REQUIRED");
-    assertThat(failure.get("fallback_next_turn").asBoolean()).isFalse();
+    assertThat(failure.get("next_turn_source").asText()).isEqualTo("NONE");
     assertThat(PROVIDER.getAllServeEvents()).isEmpty();
   }
 
@@ -472,7 +495,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     JsonNode failure = step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"), 424);
 
     assertThat(failure.get("reason").asText()).isEqualTo("STUDENT_KEY_CHANGED");
-    assertThat(failure.get("fallback_next_turn").asBoolean()).isTrue();
+    assertThat(failure.get("next_turn_source").asText()).isEqualTo("SYSTEM");
     assertThat(calls(SYSTEM_SECRET)).isEmpty();
   }
 
@@ -527,6 +550,54 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
 
     assertThat(other.get("credential_scope").asText()).isEqualTo("SYSTEM");
     assertThat(turnRows()).isEqualTo(2);
+  }
+
+  // Tests: the routing reason of every call (AC-14)
+
+  private List<String> routingReasons() {
+    return jdbc.queryForList("select routing_reason from llm.ai_call_log where user_id = ? order by occurred_at",
+        String.class, student);
+  }
+
+  @Test
+  void aStudentCallIsLoggedAsStudentWhetherItSucceedsOrFails() throws Exception {
+    practice("turn-1");
+    assertThat(routingReasons()).contains("STUDENT").doesNotContain("STUDENT_FALLBACK");
+
+    providerFails(401);
+    step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"), 424);
+
+    assertThat(routingReasons().stream().filter("STUDENT"::equals).count()).isEqualTo(2);
+  }
+
+  @Test
+  void aTurnThatLeavesForThePlatformBecauseTheKeyIsMissingIsLoggedAsAFallback() throws Exception {
+    jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
+
+    practice("turn-1");
+
+    assertThat(routingReasons()).contains("STUDENT_FALLBACK").doesNotContain("STUDENT");
+  }
+
+  @Test
+  void aTurnThatLeavesForThePlatformBecauseTheKeyFailedIsLoggedAsAFallback() throws Exception {
+    providerFails(401);
+    step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"), 424);
+    jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
+
+    practice("turn-2");
+
+    assertThat(routingReasons()).contains("STUDENT_FALLBACK").doesNotContain("STUDENT");
+  }
+
+  @Test
+  void callsOfTheAssistantWithoutAStudentKeyAreLoggedAsOrganization() throws Exception {
+    policy("SYSTEM_ONLY");
+
+    practice("turn-1");
+    step(body("ASSISTED", "ASSESSMENT", "turn-2", "SYSTEM_ONLY"), 200);
+
+    assertThat(routingReasons()).isNotEmpty().containsOnly("ORG");
   }
 
   // Tests: the daily quota with a student key
@@ -597,14 +668,14 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theErrorEventOfAStreamCarriesTheReasonTheFallbackAndTheStatus() throws Exception {
+  void theErrorEventOfAStreamCarriesTheReasonTheNextSourceAndTheStatus() throws Exception {
     providerFails(401);
 
     String events = stream(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"));
 
     assertThat(events).contains("event:error").contains("\"status\":424").contains("\"code\":\"LLM_STUDENT_KEY\"")
-        .contains("\"reason\":\"STUDENT_KEY_INVALID\"").contains("\"fallback_next_turn\":true")
-        .doesNotContain("Incorrect API key");
+        .contains("\"reason\":\"STUDENT_KEY_INVALID\"").contains("\"next_turn_source\":\"SYSTEM\"")
+        .doesNotContain("fallback_next_turn").doesNotContain("Incorrect API key");
   }
 
   @Test

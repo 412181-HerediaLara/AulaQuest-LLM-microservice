@@ -75,6 +75,9 @@ final class AssistantStepEvents {
     putIfKnown(counts, "model", usage.model());
     putIfKnown(counts, "cached_tokens", usage.cachedTokens());
     putIfKnown(counts, "credential_scope", usage.credentialScope());
+    if (!result.skippedKeys().isEmpty()) {
+      counts.put("skipped_keys", result.skippedKeys().stream().map(AssistantStepDtos.SkippedKeyBody::of).toList());
+    }
     send("usage", counts);
     send("end", Map.of(AssistantStepController.STEP_ID, id, "finish_reason", result.finishReason(),
         "code_fragments", result.codeFragments().stream().map(AssistantStepDtos.Fragment::of).toList()));

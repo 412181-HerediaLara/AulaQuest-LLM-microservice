@@ -3,25 +3,31 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.Mockito.inOrder;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantTurnCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantTurnCredentialPort.TurnCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.PinnedModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionModel;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionPin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.UsableKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.CredentialChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.Scope;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
@@ -33,59 +39,170 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** La regla de qué credencial usa un turno, sin base de datos: las siete condiciones, el turno fijo y las fallas. */
+/** La cadena de keys de un turno, sin base de datos: principal, respaldo y plataforma, las keys que
+ * se saltean, el turno fijo y qué dice cada falla que usará el turno siguiente. */
 class StudentKeyRoutingTest {
   private static final Instant NOW = Instant.parse("2026-11-10T12:00:00Z");
   private static final UUID ORGANIZATION = UUID.randomUUID();
   private static final UUID STUDENT = UUID.randomUUID();
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID ATTEMPT = UUID.randomUUID();
-  private static final UUID CREDENTIAL = UUID.randomUUID();
-  private static final UUID DEPLOYMENT = UUID.randomUUID();
+  private static final UUID SYSTEM_CREDENTIAL = UUID.randomUUID();
+  private static final UUID SYSTEM_DEPLOYMENT = UUID.randomUUID();
   private static final String THEN = "STUDENT_THEN_SYSTEM";
   private static final String ONLY = "STUDENT_ONLY";
+  private static final String TUTOR = CourseStudentKeyPolicyPort.TUTOR;
+  private static final String CODE_AGENT = CourseStudentKeyPolicyPort.CODE_AGENT;
+  private static final String MASK = "sk-...MASKSECRET";
 
   private final StudentAssistantKeyPort keys = mock(StudentAssistantKeyPort.class);
   private final CourseStudentKeyPolicyPort policies = mock(CourseStudentKeyPolicyPort.class);
-  private final AssistantTurnCredentialPort turns = mock(AssistantTurnCredentialPort.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
-  private final StudentKeyRouting routing = new StudentKeyRouting(keys, policies, turns, models,
-      Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofMinutes(30));
+  private final FunctionGate gate = mock(FunctionGate.class);
+  private final FakeTurns turns = new FakeTurns();
+  private final List<Key> store = new ArrayList<>();
+  private final Map<String, UUID> deployments = new HashMap<>();
+  private final List<FunctionModel> enabled = new ArrayList<>();
+  private StudentKeyRouting routing;
+
+  @BeforeEach
+  void wire() {
+    routing = new StudentKeyRouting(keys, policies, turns, models, gate, Clock.fixed(NOW, ZoneOffset.UTC),
+        Duration.ofMinutes(30));
+    when(keys.list(ORGANIZATION, STUDENT)).thenAnswer(call -> store.stream()
+        .sorted(Comparator.comparingInt((Key key) -> key.priority)).map(Key::stored).toList());
+    when(keys.find(eq(ORGANIZATION), eq(STUDENT), anyString())).thenAnswer(call -> store.stream()
+        .filter(key -> key.provider.equals(call.getArgument(2))).findFirst().map(Key::stored));
+    when(keys.enabledDeployments(eq(ORGANIZATION), anyString(), any())).thenAnswer(call -> {
+      java.util.Collection<UUID> asked = call.getArgument(2);
+      return enabled.stream().filter(model -> model.function().equals(call.getArgument(1)))
+          .map(FunctionModel::deploymentId).filter(asked::contains).collect(java.util.stream.Collectors.toSet());
+    });
+    when(models.pickSystem(any())).thenReturn(Optional.of(new ModelInvocationService.SystemPick(SYSTEM_CREDENTIAL,
+        SYSTEM_DEPLOYMENT, "openai", "sys-model")));
+    doAnswer(call -> {
+      Key key = byCredential(call.getArgument(0));
+      key.failures++;
+      key.reason = call.getArgument(1);
+      key.failureAt = call.getArgument(2);
+      return null;
+    }).when(keys).recordFailure(any(), anyString(), any());
+    doAnswer(call -> {
+      Key key = byCredential(call.getArgument(0));
+      key.failures++;
+      key.status = StudentAssistantKeyPort.FAILING;
+      key.reason = call.getArgument(1);
+      key.failureAt = call.getArgument(2);
+      return null;
+    }).when(keys).markFailing(any(), anyString(), any());
+    doAnswer(call -> {
+      Key key = byCredential(call.getArgument(0));
+      key.failures = 0;
+      key.status = StudentAssistantKeyPort.ACTIVE;
+      key.reason = null;
+      key.failureAt = null;
+      return null;
+    }).when(keys).markActive(any());
+  }
+
+  // Fixtures
+
+  private static final class Key {
+    final UUID credential = UUID.randomUUID();
+    final String provider;
+    int priority;
+    String status = StudentAssistantKeyPort.ACTIVE;
+    String reason;
+    Instant failureAt;
+    int failures;
+    int version = 1;
+
+    Key(String providerParam, int priorityParam) {
+      this.provider = providerParam;
+      this.priority = priorityParam;
+    }
+
+    StoredKey stored() {
+      return new StoredKey(UUID.randomUUID(), ORGANIZATION, STUDENT, provider, credential, status, reason, failureAt,
+          "byok-v1", NOW, NOW, null, null, MASK, priority, failures, version, null);
+    }
+  }
+
+  private Key byCredential(UUID credential) {
+    return store.stream().filter(key -> key.credential.equals(credential)).findFirst().orElseThrow();
+  }
+
+  private Key key(String provider, int priority) {
+    Key key = new Key(provider, priority);
+    store.add(key);
+    return key;
+  }
+
+  private UUID deployment(String provider, String function) {
+    return deployments.computeIfAbsent(provider + "/" + function, ignored -> UUID.randomUUID());
+  }
+
+  private FunctionPin pin(String provider, String function) {
+    return new FunctionPin(provider, function, deployment(provider, function), provider + "-" + function + "-model");
+  }
+
+  // Pins the course; every pin is also enabled by the admin unless the test removes it.
+  private void policy(String mode, FunctionPin... pins) {
+    when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.of(new Policy(ORGANIZATION, COURSE, mode,
+        "SYSTEM_ONLY", List.of(), UUID.randomUUID(), NOW, List.of(pins))));
+    enabled.clear();
+    for (FunctionPin pin : pins) {
+      enabled.add(new FunctionModel(pin.provider(), pin.function(), pin.deploymentId(), pin.modelId(), pin.modelId()));
+    }
+  }
 
   private static ChoiceRequest request(Assistance assistance, String attemptMode, String mode, String turn) {
     return new ChoiceRequest(ORGANIZATION, AiCallDomain.ASSISTANT, assistance, assistance.modelFunction(), STUDENT,
         ATTEMPT, COURSE, attemptMode, mode, turn);
   }
 
-  private static ChoiceRequest practice(String mode) {
-    return request(Assistance.ASSISTED, "PRACTICE", mode, "turn-1");
+  private static ChoiceRequest practice(String mode, String turn) {
+    return request(Assistance.ASSISTED, "PRACTICE", mode, turn);
   }
 
-  private void policy(String mode, PinnedModel... models) {
-    when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.of(
-        new Policy(ORGANIZATION, COURSE, mode, "SYSTEM_ONLY", List.of(models), UUID.randomUUID(), NOW)));
+  // What the next turn really uses, as the source the error of the previous one promised.
+  private NextTurnSource usedBy(ChoiceRequest request) {
+    try {
+      CredentialChoice choice = routing.choose(request);
+      if (choice.student()) {
+        return StudentKeyRouting.ROLE_PRIMARY.equals(choice.role())
+            ? NextTurnSource.STUDENT_PRIMARY : NextTurnSource.STUDENT_BACKUP;
+      }
+      return NextTurnSource.SYSTEM;
+    } catch (StudentKeyException none) {
+      assertThat(none.nextTurnSource()).isEqualTo(NextTurnSource.NONE);
+      return NextTurnSource.NONE;
+    }
   }
 
-  private void usable(String provider, UUID credential) {
-    when(keys.findUsable(any(), any(), anyCollection(), any())).thenAnswer(call -> {
-      boolean asked = ((java.util.Collection<?>) call.getArgument(2)).contains(provider);
-      return asked ? Optional.of(new UsableKey(UUID.randomUUID(), credential, provider, "openai-compatible"))
-          : Optional.empty();
-    });
+  private static ProviderException provider(ProviderFailureCategory category, int status) {
+    return new ProviderException("PROVIDER_HTTP_" + status, "x", null, new ProviderFailure(category, status, false));
   }
 
-  private static PinnedModel pinned(String provider, String model) {
-    return new PinnedModel(provider, DEPLOYMENT, model);
+  private static ProviderException denied() {
+    return provider(ProviderFailureCategory.ACCESS_DENIED, 401);
   }
+
+  // Tests: when the student key does not apply
 
   @ParameterizedTest
   @NullAndEmptySource
@@ -94,258 +211,730 @@ class StudentKeyRoutingTest {
     CredentialChoice choice = routing.choose(request(Assistance.AGENT, attemptMode, THEN, "turn-1"));
 
     assertThat(choice.scope()).isEqualTo(Scope.SYSTEM);
-    verifyNoInteractions(keys, policies, turns);
+    assertThat(choice.routingReason()).isEqualTo("ORG");
+    verifyNoInteractions(keys, policies, gate);
+    assertThat(turns.rows).isEmpty();
   }
 
   @Test
-  void theSocraticTutorAMissingTurnAndANonStudentModeNeverReadNorWriteAnything() {
-    assertThat(routing.choose(request(Assistance.SOCRATIC_TUTOR, "PRACTICE", THEN, "t")).student()).isFalse();
+  void aMissingTurnANonStudentModeAndAnotherDomainNeverReadNorWriteAnything() {
     assertThat(routing.choose(request(Assistance.ASSISTED, "PRACTICE", THEN, null)).student()).isFalse();
     assertThat(routing.choose(request(Assistance.ASSISTED, "PRACTICE", THEN, " ")).student()).isFalse();
     assertThat(routing.choose(request(Assistance.ASSISTED, "PRACTICE", "SYSTEM_ONLY", "t")).student()).isFalse();
+    assertThat(routing.choose(request(Assistance.SOCRATIC_TUTOR, "PRACTICE", "SYSTEM_ONLY", "t")).student())
+        .isFalse();
     assertThat(routing.choose(request(Assistance.ASSISTED, "PRACTICE", null, "t")).student()).isFalse();
     assertThat(routing.choose(new ChoiceRequest(ORGANIZATION, AiCallDomain.TUTOR, Assistance.ASSISTED,
         ModelFunction.CODE_AGENT, STUDENT, ATTEMPT, COURSE, "PRACTICE", THEN, "t")).student()).isFalse();
-    verifyNoInteractions(keys, policies, turns);
+    verifyNoInteractions(keys, policies, gate);
+    assertThat(turns.rows).isEmpty();
   }
 
   @Test
-  void aFirstStepWithAPolicyAndAKeyPinsTheStudentCredentialAndTheModelOfTheCourse() {
-    policy(THEN, pinned("gemini", "gemini-pro"), pinned("openai", "gpt-x"));
-    usable("openai", CREDENTIAL);
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.empty()).thenAnswer(call -> Optional.of(
-        studentRow("openai", "gpt-x", 1)));
-    storedKey("openai", CREDENTIAL, 1);
+  void aPolicyThatDoesNotOfferTheKeyKeepsThePlainSystemPathWithoutAFallbackMark() {
+    policy("SYSTEM_ONLY", pin("openai", CODE_AGENT));
+    key("openai", 1);
 
-    CredentialChoice choice = routing.choose(practice(THEN));
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
 
-    assertThat(choice).isEqualTo(new CredentialChoice(Scope.STUDENT, CREDENTIAL, "openai", "gpt-x", DEPLOYMENT, true));
-    verify(turns).insertIfAbsent(any());
-    verify(keys).findUsable(ORGANIZATION, STUDENT, List.of("gemini"), NOW.minus(Duration.ofMinutes(30)));
+    assertThat(choice.pinnedSystem()).isTrue();
+    assertThat(choice.routingReason()).isEqualTo("ORG");
+    assertThat(turns.rows.get("turn-1").skippedKeys()).isNull();
+    verify(keys, never()).list(any(), any());
   }
 
-  @Test
-  void theLowestPositionWithAUsableKeyWins() {
-    policy(THEN, pinned("gemini", "gemini-pro"), pinned("openai", "gpt-x"));
-    when(keys.findUsable(any(), any(), anyCollection(), any())).thenAnswer(call -> Optional.of(
-        new UsableKey(UUID.randomUUID(), CREDENTIAL, ((List<?>) call.getArgument(2)).getFirst().toString(), "x")));
-    when(turns.find(any(), any(), any(), any())).thenReturn(Optional.empty()).thenReturn(Optional.of(
-        studentRow("gemini", "gemini-pro", 1)));
-    storedKey("gemini", CREDENTIAL, 1);
-
-    assertThat(routing.choose(practice(THEN)).provider()).isEqualTo("gemini");
-  }
+  // Tests: the chain of the turn (AC-69, AC-70)
 
   @Test
-  void aTurnAlreadyFixedIsUsedAsIsEvenIfThePolicyDisappeared() {
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.of(
-        studentRow("openai", "gpt-x", 1)));
-    storedKey("openai", CREDENTIAL, 1);
+  void aUsablePrimaryKeyIsUsedWithTheModelThePolicyPinnedForTheFunction() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("openai", TUTOR), pin("gemini", CODE_AGENT));
+    Key primary = key("openai", 1);
+    key("gemini", 2);
 
-    CredentialChoice choice = routing.choose(practice(ONLY));
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
 
     assertThat(choice.student()).isTrue();
-    assertThat(choice.fallbackNextTurn()).isFalse();
-    verifyNoInteractions(policies);
-    verify(turns, never()).insertIfAbsent(any());
+    assertThat(choice.credentialId()).isEqualTo(primary.credential);
+    assertThat(choice.provider()).isEqualTo("openai");
+    assertThat(choice.modelId()).isEqualTo("openai-code_agent-model");
+    assertThat(choice.deploymentId()).isEqualTo(deployment("openai", CODE_AGENT));
+    assertThat(choice.role()).isEqualTo("PRIMARY");
+    assertThat(choice.routingReason()).isEqualTo("STUDENT");
+    assertThat(choice.skipped()).isEmpty();
+    TurnCredential row = turns.rows.get("turn-1");
+    assertThat(row.keyRole()).isEqualTo("PRIMARY");
+    assertThat(row.secretVersion()).isEqualTo(1);
+    assertThat(row.skippedKeys()).isEqualTo("[]");
   }
 
   @Test
-  void aFixedSystemTurnStaysOnTheSystemEvenIfAKeyAppeared() {
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.of(
-        systemRow(null)));
+  void theOrderOfTheStudentDecidesNotThePositionOfTheModelsOfTheCourse() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    key("openai", 2);
+    Key first = key("gemini", 1);
 
-    assertThat(routing.choose(practice(THEN)).student()).isFalse();
-    verifyNoInteractions(policies);
-    verify(keys, never()).findUsable(any(), any(), anyCollection(), any());
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(choice.credentialId()).isEqualTo(first.credential);
+    assertThat(choice.provider()).isEqualTo("gemini");
   }
 
   @Test
-  void aFixedStudentTurnWhoseKeyIsGoneAsksForTheKeyAndNeverSwitches() {
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.of(
-        studentRow("openai", "gpt-x", 1)));
-    when(keys.find(ORGANIZATION, STUDENT, "openai")).thenReturn(Optional.empty());
+  void theSocraticTutorUsesTheModelPinnedForTutorAndAskAndAgentTheOneForCodeAgent() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("openai", TUTOR));
+    key("openai", 1);
 
-    assertThatThrownBy(() -> routing.choose(practice(THEN))).isInstanceOfSatisfying(StudentKeyException.class,
-        failure -> {
-          assertThat(failure.reason()).isEqualTo("STUDENT_KEY_CHANGED");
-          assertThat(failure.fallbackNextTurn()).isTrue();
-        });
+    CredentialChoice socratic = routing.choose(request(Assistance.SOCRATIC_TUTOR, "PRACTICE", THEN, "t-1"));
+    CredentialChoice ask = routing.choose(request(Assistance.ASSISTED, "PRACTICE", THEN, "t-2"));
+    CredentialChoice agent = routing.choose(request(Assistance.AGENT, "PRACTICE", ONLY, "t-3"));
+
+    assertThat(socratic.deploymentId()).isEqualTo(deployment("openai", TUTOR));
+    assertThat(socratic.modelId()).isEqualTo("openai-tutor-model");
+    assertThat(ask.deploymentId()).isEqualTo(deployment("openai", CODE_AGENT));
+    assertThat(agent.deploymentId()).isEqualTo(deployment("openai", CODE_AGENT));
+    assertThat(agent.modelId()).isEqualTo("openai-code_agent-model");
   }
 
   @Test
-  void aKeyRotatedBetweenTwoStepsOfTheTurnFailsWithChangedAndNeverSwitchesToTheSystem() {
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.of(studentRow("openai", "gpt-x", 1)));
-    storedKey("openai", CREDENTIAL, 2);
+  void aBackupKeyUsesTheModelPinnedForItsOwnProviderAndFunctionAndIsLabelledAsBackup() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    key("openai", 1).status = StudentAssistantKeyPort.SUSPENDED;
+    Key backup = key("gemini", 2);
 
-    assertThatThrownBy(() -> routing.choose(practice(THEN))).isInstanceOfSatisfying(StudentKeyException.class,
-        failure -> assertThat(failure.reason()).isEqualTo("STUDENT_KEY_CHANGED"));
-    verify(models, never()).pickSystem(any());
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(choice.credentialId()).isEqualTo(backup.credential);
+    assertThat(choice.modelId()).isEqualTo("gemini-code_agent-model");
+    assertThat(choice.role()).isEqualTo("BACKUP");
+    assertThat(choice.routingReason()).isEqualTo("STUDENT_BACKUP");
+    assertThat(choice.skipped()).containsExactly(new SkippedKey("openai", "suspended"));
   }
 
   @Test
-  void aKeyReplacedByAnotherCredentialBetweenStepsAlsoFailsWithChanged() {
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.of(studentRow("openai", "gpt-x", 1)));
-    storedKey("openai", UUID.randomUUID(), 1);
+  void aPrimaryKeyOfAProviderTheCourseDoesNotAdmitIsSkippedAndTheBackupServesFromTheFirstTurn() {
+    policy(THEN, pin("gemini", CODE_AGENT));
+    key("openai", 1);
+    Key backup = key("gemini", 2);
 
-    assertThatThrownBy(() -> routing.choose(practice(ONLY))).isInstanceOfSatisfying(StudentKeyException.class,
-        failure -> assertThat(failure.reason()).isEqualTo("STUDENT_KEY_CHANGED"));
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(choice.credentialId()).isEqualTo(backup.credential);
+    assertThat(choice.skipped()).containsExactly(new SkippedKey("openai", "provider_not_admitted"));
+    assertThat(turns.rows.get("turn-1").skippedKeys()).contains("provider_not_admitted").contains("openai")
+        .doesNotContain(MASK).doesNotContain("sk-");
   }
 
   @Test
-  void theDecisionIsSerializedByTheIdentityOfTheTurnBeforeReadingIt() {
-    policy(THEN, pinned("openai", "gpt-x"));
-    usable("openai", CREDENTIAL);
-    storedKey("openai", CREDENTIAL, 3);
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.empty())
-        .thenReturn(Optional.of(studentRow("openai", "gpt-x", 3)));
+  void aProviderAdmittedForCodeAgentButNotForTutorIsSkippedOnlyForTheSocraticLevel() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
 
-    routing.choose(practice(ONLY));
+    CredentialChoice socratic = routing.choose(request(Assistance.SOCRATIC_TUTOR, "PRACTICE", THEN, "t-1"));
+    CredentialChoice agent = routing.choose(request(Assistance.AGENT, "PRACTICE", THEN, "t-2"));
 
-    var order = inOrder(turns);
-    order.verify(turns).lockTurn(ORGANIZATION, STUDENT, ATTEMPT, "turn-1");
-    order.verify(turns).find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1");
-    var saved = ArgumentCaptor.forClass(TurnCredential.class);
-    order.verify(turns).insertIfAbsent(saved.capture());
-    assertThat(saved.getValue().attemptId()).isEqualTo(ATTEMPT);
-    assertThat(saved.getValue().secretVersion()).isEqualTo(3);
+    assertThat(socratic.student()).isFalse();
+    assertThat(socratic.routingReason()).isEqualTo("STUDENT_FALLBACK");
+    assertThat(socratic.skipped()).containsExactly(new SkippedKey("openai", "no_model_for_function"));
+    assertThat(agent.student()).isTrue();
   }
 
   @Test
-  void theSameTurnIdInAnotherAttemptDoesNotRecoverTheRowOfTheFirst() {
-    UUID other = UUID.randomUUID();
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.of(studentRow("openai", "gpt-x", 1)));
-    when(turns.find(ORGANIZATION, STUDENT, other, "turn-1")).thenReturn(Optional.empty());
-    storedKey("openai", CREDENTIAL, 1);
-    policy(THEN);
-    when(models.pickSystem(any())).thenReturn(Optional.empty());
+  void aModelTheAdminDidNotEnableForTheFunctionIsNeverCalledAndTheKeyIsSkipped() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    enabled.clear();
+    key("openai", 1);
 
-    var choice = routing.choose(new ChoiceRequest(ORGANIZATION, AiCallDomain.ASSISTANT, Assistance.ASSISTED,
-        ModelFunction.TUTOR, STUDENT, other, COURSE, "PRACTICE", THEN, "turn-1"));
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
 
     assertThat(choice.student()).isFalse();
-    verify(turns, org.mockito.Mockito.times(2)).find(ORGANIZATION, STUDENT, other, "turn-1");
+    assertThat(choice.skipped()).containsExactly(new SkippedKey("openai", "no_model_for_function"));
   }
 
   @Test
-  void aSystemTurnPinsTheRealCredentialDeploymentAndModelOfTheChosenCandidate() {
-    policy("SYSTEM_ONLY");
-    when(models.pickSystem(any())).thenReturn(Optional.of(
-        new ModelInvocationService.SystemPick(CREDENTIAL, DEPLOYMENT, "openai", "gpt-sys")));
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.empty())
-        .thenReturn(Optional.of(systemRow(new CredentialChoice(Scope.SYSTEM, CREDENTIAL, "openai", "gpt-sys",
-            DEPLOYMENT, false))));
+  void aModelEnabledForTheOtherFunctionOnlyDoesNotCountEither() {
+    FunctionPin pinned = pin("openai", CODE_AGENT);
+    policy(THEN, pinned);
+    enabled.clear();
+    enabled.add(new FunctionModel("openai", TUTOR, pinned.deploymentId(), pinned.modelId(), pinned.modelId()));
+    key("openai", 1);
 
-    CredentialChoice choice = routing.choose(practice(THEN));
+    assertThat(routing.choose(practice(THEN, "turn-1")).skipped())
+        .containsExactly(new SkippedKey("openai", "no_model_for_function"));
+  }
 
-    var saved = ArgumentCaptor.forClass(TurnCredential.class);
-    verify(turns).insertIfAbsent(saved.capture());
-    assertThat(saved.getValue()).extracting(TurnCredential::credentialScope, TurnCredential::credentialId,
-        TurnCredential::provider, TurnCredential::modelId, TurnCredential::deploymentId, TurnCredential::secretVersion)
-        .containsExactly("SYSTEM", CREDENTIAL, "openai", "gpt-sys", DEPLOYMENT, null);
+  @Test
+  void withNoKeyAdmittedTheMixedModeFallsToThePlatformAndMarksTheTurnAsAFallback() {
+    policy(THEN, pin("gemini", CODE_AGENT));
+    key("openai", 1);
+
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(choice.student()).isFalse();
     assertThat(choice.pinnedSystem()).isTrue();
-    assertThat(choice.deploymentId()).isEqualTo(DEPLOYMENT);
+    assertThat(choice.credentialId()).isEqualTo(SYSTEM_CREDENTIAL);
+    assertThat(choice.routingReason()).isEqualTo("STUDENT_FALLBACK");
+    assertThat(choice.skipped()).containsExactly(new SkippedKey("openai", "provider_not_admitted"));
+    TurnCredential row = turns.rows.get("turn-1");
+    assertThat(row.credentialScope()).isEqualTo("SYSTEM");
+    assertThat(row.credentialId()).isEqualTo(SYSTEM_CREDENTIAL);
+    assertThat(row.deploymentId()).isEqualTo(SYSTEM_DEPLOYMENT);
+    assertThat(row.modelId()).isEqualTo("sys-model");
   }
 
   @Test
-  void laterStepsOfASystemTurnKeepTheFixedCandidateEvenIfTheChainChanged() {
-    when(turns.find(ORGANIZATION, STUDENT, ATTEMPT, "turn-1")).thenReturn(Optional.of(systemRow(
-        new CredentialChoice(Scope.SYSTEM, CREDENTIAL, "openai", "gpt-sys", DEPLOYMENT, false))));
-    when(models.pickSystem(any())).thenReturn(Optional.of(
-        new ModelInvocationService.SystemPick(UUID.randomUUID(), UUID.randomUUID(), "gemini", "other")));
+  void withoutAnyKeyTheMixedModeFallsToThePlatformToo() {
+    policy(THEN, pin("openai", CODE_AGENT));
 
-    CredentialChoice choice = routing.choose(practice(THEN));
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
 
-    assertThat(choice).isEqualTo(new CredentialChoice(Scope.SYSTEM, CREDENTIAL, "openai", "gpt-sys", DEPLOYMENT, false));
-    verify(models, never()).pickSystem(any());
+    assertThat(choice.pinnedSystem()).isTrue();
+    assertThat(choice.routingReason()).isEqualTo("STUDENT_FALLBACK");
+    assertThat(choice.skipped()).isEmpty();
   }
 
   @Test
-  void withoutAUsableKeyTheMixedModeFallsToTheSystemAndFixesTheTurnThere() {
-    policy(THEN, pinned("openai", "gpt-x"));
-    when(keys.findUsable(any(), any(), anyCollection(), any())).thenReturn(Optional.empty());
-    when(turns.find(any(), any(), any(), any())).thenReturn(Optional.empty()).thenReturn(Optional.of(
-        systemRow(null)));
+  void withNoKeyAdmittedTheStrictModeIs424WithNoNextSourceAndNothingIsPinned() {
+    policy(ONLY, pin("gemini", CODE_AGENT));
+    key("openai", 1);
 
-    assertThat(routing.choose(practice(THEN)).student()).isFalse();
-    verify(turns).insertIfAbsent(any());
-  }
-
-  @Test
-  void theStrictModeAsksForTheKeyWhenThereIsNoneOfAnyPinnedProvider() {
-    policy(ONLY, pinned("openai", "gpt-x"));
-    when(keys.findUsable(any(), any(), anyCollection(), any())).thenReturn(Optional.empty());
-    when(keys.list(ORGANIZATION, STUDENT)).thenReturn(List.of());
-
-    assertThatThrownBy(() -> routing.choose(practice(ONLY))).isInstanceOfSatisfying(StudentKeyException.class,
-        failure -> {
+    assertThatThrownBy(() -> routing.choose(practice(ONLY, "turn-1"))).isInstanceOfSatisfying(
+        StudentKeyException.class, failure -> {
           assertThat(failure.reason()).isEqualTo("STUDENT_KEY_REQUIRED");
-          assertThat(failure.fallbackNextTurn()).isFalse();
+          assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.NONE);
+          assertThat(failure.skippedKeys()).containsExactly(new SkippedKey("openai", "provider_not_admitted"));
         });
-    verify(turns, never()).insertIfAbsent(any());
+    assertThat(turns.rows).isEmpty();
   }
 
   @Test
   void theStrictModeReportsWhyTheStoredKeyDoesNotServe() {
-    policy(ONLY, pinned("openai", "gpt-x"));
-    when(keys.findUsable(any(), any(), anyCollection(), any())).thenReturn(Optional.empty());
-    when(keys.list(ORGANIZATION, STUDENT)).thenReturn(List.of(stored("gemini", null),
-        stored("openai", "STUDENT_KEY_QUOTA")));
+    policy(ONLY, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    Key quota = key("openai", 1);
+    quota.status = StudentAssistantKeyPort.FAILING;
+    quota.reason = "STUDENT_KEY_QUOTA";
+    quota.failureAt = NOW.minusSeconds(60);
+    key("gemini", 2).status = StudentAssistantKeyPort.SUSPENDED;
 
-    assertThatThrownBy(() -> routing.choose(practice(ONLY))).isInstanceOfSatisfying(StudentKeyException.class,
-        failure -> assertThat(failure.reason()).isEqualTo("STUDENT_KEY_QUOTA"));
+    assertThatThrownBy(() -> routing.choose(practice(ONLY, "turn-1"))).isInstanceOfSatisfying(
+        StudentKeyException.class, failure -> {
+          assertThat(failure.reason()).isEqualTo("STUDENT_KEY_QUOTA");
+          assertThat(failure.skippedKeys()).containsExactly(new SkippedKey("openai", "quota_cooldown"),
+              new SkippedKey("gemini", "suspended"));
+        });
   }
 
   @Test
-  void aProviderRejectionIsMarkedFailingAndAnOutageOnlyRecorded() {
-    var choice = new CredentialChoice(Scope.STUDENT, CREDENTIAL, "openai", "gpt-x", DEPLOYMENT, true);
+  void aSuspendedOnlyKeyOfTheStrictModeIsReportedAsSuspended() {
+    policy(ONLY, pin("openai", CODE_AGENT));
+    key("openai", 1).status = StudentAssistantKeyPort.SUSPENDED;
 
-    var denied = routing.failed(choice, provider(ProviderFailureCategory.ACCESS_DENIED, 401));
-    var limited = routing.failed(choice, provider(ProviderFailureCategory.CAPACITY_LIMITED, 429));
-    var outage = routing.failed(choice, new IllegalStateException("timeout"));
+    assertThatThrownBy(() -> routing.choose(practice(ONLY, "turn-1"))).isInstanceOfSatisfying(
+        StudentKeyException.class, failure -> assertThat(failure.reason()).isEqualTo("STUDENT_KEY_SUSPENDED"));
+  }
+
+  @Test
+  void aKeyThatFailedByInvalidCredentialIsSkippedAsFailingAndOneWithoutQuotaReturnsAfterTheWait() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    Key invalid = key("openai", 1);
+    invalid.status = StudentAssistantKeyPort.FAILING;
+    invalid.reason = "STUDENT_KEY_INVALID";
+    invalid.failureAt = NOW.minus(Duration.ofDays(2));
+    Key quota = key("gemini", 2);
+    quota.status = StudentAssistantKeyPort.FAILING;
+    quota.reason = "STUDENT_KEY_QUOTA";
+    quota.failureAt = NOW.minus(Duration.ofHours(1));
+
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(choice.credentialId()).isEqualTo(quota.credential);
+    assertThat(choice.skipped()).containsExactly(new SkippedKey("openai", "failing"));
+  }
+
+  // Tests: the failure tells the truth about the next turn (AC-6, AC-69)
+
+  @Test
+  void aFailedPrimaryWithAUsableBackupMovesTheNextTurnToTheBackupAndNeverTheSameTurn() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    Key primary = key("openai", 1);
+    Key backup = key("gemini", 2);
+    CredentialChoice first = routing.choose(practice(THEN, "turn-1"));
+
+    StudentKeyException failure = routing.failed(first, denied());
+
+    assertThat(failure.reason()).isEqualTo("STUDENT_KEY_INVALID");
+    assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
+    assertThat(turns.rows.get("turn-1").nextTurnSource()).isEqualTo("STUDENT_BACKUP");
+    assertThat(primary.status).isEqualTo(StudentAssistantKeyPort.FAILING);
+    // Later steps of the same turn keep the primary key: the backup never serves inside the turn.
+    CredentialChoice sameTurn = routing.choose(practice(THEN, "turn-1"));
+    assertThat(sameTurn.credentialId()).isEqualTo(primary.credential);
+    CredentialChoice next = routing.choose(practice(THEN, "turn-2"));
+    assertThat(next.credentialId()).isEqualTo(backup.credential);
+    assertThat(next.modelId()).isEqualTo("gemini-code_agent-model");
+    assertThat(next.routingReason()).isEqualTo("STUDENT_BACKUP");
+  }
+
+  @Test
+  void bothKeysFailedWithTheMixedModeGoToThePlatform() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    key("openai", 1);
+    key("gemini", 2);
+    routing.failed(routing.choose(practice(THEN, "turn-1")), denied());
+    CredentialChoice backup = routing.choose(practice(THEN, "turn-2"));
+
+    StudentKeyException failure = routing.failed(backup, denied());
+
+    assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
+    CredentialChoice next = routing.choose(practice(THEN, "turn-3"));
+    assertThat(next.pinnedSystem()).isTrue();
+    assertThat(next.routingReason()).isEqualTo("STUDENT_FALLBACK");
+  }
+
+  @Test
+  void bothKeysFailedWithTheStrictModeCutTheAssistantAndSayNoneBeforeAndAfter() {
+    policy(ONLY, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    key("openai", 1);
+    key("gemini", 2);
+    routing.failed(routing.choose(practice(ONLY, "turn-1")), denied());
+    CredentialChoice backup = routing.choose(practice(ONLY, "turn-2"));
+
+    StudentKeyException failure = routing.failed(backup, denied());
+
+    assertThat(failure.reason()).isEqualTo("STUDENT_KEY_INVALID");
+    assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.NONE);
+    assertThat(usedBy(practice(ONLY, "turn-3"))).isEqualTo(NextTurnSource.NONE);
+  }
+
+  @Test
+  void aQuotaFailureOfTheOnlyKeyMovesTheNextTurnToThePlatformOrCutsItByMode() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+    StudentKeyException mixed = routing.failed(routing.choose(practice(THEN, "turn-1")),
+        provider(ProviderFailureCategory.CAPACITY_LIMITED, 429));
+    assertThat(mixed.reason()).isEqualTo("STUDENT_KEY_QUOTA");
+    assertThat(mixed.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
+    assertThat(usedBy(practice(THEN, "turn-2"))).isEqualTo(NextTurnSource.SYSTEM);
+
+    store.clear();
+    turns.rows.clear();
+    key("openai", 1);
+    StudentKeyException strict = routing.failed(routing.choose(practice(ONLY, "turn-1")),
+        provider(ProviderFailureCategory.CAPACITY_LIMITED, 429));
+    assertThat(strict.nextTurnSource()).isEqualTo(NextTurnSource.NONE);
+    assertThat(usedBy(practice(ONLY, "turn-2"))).isEqualTo(NextTurnSource.NONE);
+  }
+
+  @Test
+  void aGenericFailureKeepsTheKeyActiveCountsItAndTheNextTurnFollowsTheSourceItReturned() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    Key primary = key("openai", 1);
+    Key backup = key("gemini", 2);
+
+    StudentKeyException failure = routing.failed(routing.choose(practice(THEN, "turn-1")),
+        new IllegalStateException("timeout"));
+
+    assertThat(failure.reason()).isEqualTo("STUDENT_KEY_FAILED");
+    assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
+    assertThat(primary.status).isEqualTo(StudentAssistantKeyPort.ACTIVE);
+    assertThat(primary.failures).isEqualTo(1);
+    verify(keys, never()).markFailing(any(), anyString(), any());
+    assertThat(routing.choose(practice(THEN, "turn-2")).credentialId()).isEqualTo(backup.credential);
+  }
+
+  @Test
+  void aGenericFailureOfTheOnlyKeyGoesToThePlatformInTheMixedModeAndRetriesTheKeyInTheStrictOne() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+    StudentKeyException mixed = routing.failed(routing.choose(practice(THEN, "turn-1")),
+        new IllegalStateException("timeout"));
+    assertThat(mixed.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
+    assertThat(usedBy(practice(THEN, "turn-2"))).isEqualTo(NextTurnSource.SYSTEM);
+
+    store.clear();
+    turns.rows.clear();
+    key("openai", 1);
+    StudentKeyException strict = routing.failed(routing.choose(practice(ONLY, "turn-1")),
+        new IllegalStateException("timeout"));
+    // The key is still active: cutting the assistant for an outage would have no way out.
+    assertThat(strict.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_PRIMARY);
+    assertThat(usedBy(practice(ONLY, "turn-2"))).isEqualTo(NextTurnSource.STUDENT_PRIMARY);
+  }
+
+  @Test
+  void aKeyThatRecoveredBetweenTurnsWinsOverTheSourceTheFailureHadPromised() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    Key primary = key("openai", 1);
+    key("gemini", 2);
+    StudentKeyException failure = routing.failed(routing.choose(practice(THEN, "turn-1")),
+        new IllegalStateException("timeout"));
+    assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
+
+    // A successful connection test or a rotation resets the key.
+    primary.failures = 0;
+    primary.reason = null;
+
+    assertThat(usedBy(practice(THEN, "turn-2"))).isEqualTo(NextTurnSource.STUDENT_PRIMARY);
+  }
+
+  @Test
+  void aRotatedKeyIsNotAvoidedEvenIfItsFailureCounterIsNotZero() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key only = key("openai", 1);
+    routing.failed(routing.choose(practice(THEN, "turn-1")), new IllegalStateException("timeout"));
+
+    only.version = 2;
+
+    assertThat(usedBy(practice(THEN, "turn-2"))).isEqualTo(NextTurnSource.STUDENT_PRIMARY);
+  }
+
+  @Test
+  void aPolicyThatChangedBetweenTurnsWinsOverTheSourceTheFailureHadPromised() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    key("openai", 1);
+    key("gemini", 2);
+    StudentKeyException failure = routing.failed(routing.choose(practice(THEN, "turn-1")), denied());
+    assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
+
+    policy("SYSTEM_ONLY", pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+
+    assertThat(usedBy(practice(THEN, "turn-2"))).isEqualTo(NextTurnSource.SYSTEM);
+  }
+
+  @Test
+  void aPolicyThatDroppedTheBackupProviderChangesWhatTheNextTurnUses() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    key("openai", 1);
+    key("gemini", 2);
+    routing.failed(routing.choose(practice(THEN, "turn-1")), denied());
+
+    policy(THEN, pin("openai", CODE_AGENT));
+
+    assertThat(usedBy(practice(THEN, "turn-2"))).isEqualTo(NextTurnSource.SYSTEM);
+  }
+
+  // Tests: two steps of the same turn finishing in either order (AC-6)
+
+  @Test
+  void aSuccessThatFinishesAfterAFailureOfTheSameTurnDoesNotUndoTheFailure() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    Key primary = key("openai", 1);
+    Key backup = key("gemini", 2);
+    CredentialChoice stepA = routing.choose(practice(THEN, "turn-1"));
+    CredentialChoice stepB = routing.choose(practice(THEN, "turn-1"));
+
+    StudentKeyException failure = routing.failed(stepA, denied());
+    routing.succeeded(stepB);
+
+    assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
+    assertThat(primary.status).isEqualTo(StudentAssistantKeyPort.FAILING);
+    assertThat(turns.rows.get("turn-1").nextTurnSource()).isEqualTo("STUDENT_BACKUP");
+    assertThat(routing.choose(practice(THEN, "turn-2")).credentialId()).isEqualTo(backup.credential);
+    verify(keys, never()).markActive(primary.credential);
+  }
+
+  @Test
+  void aFailureThatFinishesAfterASuccessOfTheSameTurnStillRecordsItsSource() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("gemini", CODE_AGENT));
+    Key primary = key("openai", 1);
+    Key backup = key("gemini", 2);
+    CredentialChoice stepA = routing.choose(practice(THEN, "turn-1"));
+    CredentialChoice stepB = routing.choose(practice(THEN, "turn-1"));
+
+    routing.succeeded(stepB);
+    StudentKeyException failure = routing.failed(stepA, denied());
+
+    assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
+    assertThat(primary.status).isEqualTo(StudentAssistantKeyPort.FAILING);
+    assertThat(routing.choose(practice(THEN, "turn-2")).credentialId()).isEqualTo(backup.credential);
+  }
+
+  @Test
+  void twoFailuresOfTheSameTurnCountOnceAndReturnTheSameSource() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
+    CredentialChoice stepA = routing.choose(practice(THEN, "turn-1"));
+    CredentialChoice stepB = routing.choose(practice(THEN, "turn-1"));
+
+    StudentKeyException first = routing.failed(stepA, new IllegalStateException("timeout"));
+    StudentKeyException second = routing.failed(stepB, new IllegalStateException("timeout"));
+
+    assertThat(first.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
+    assertThat(second.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
+    assertThat(primary.failures).isEqualTo(1);
+  }
+
+  @Test
+  void theDecisionAndEveryOutcomeAreSerializedByTheIdentityOfTheTurn() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+    routing.succeeded(choice);
+    routing.failed(choice, denied());
+
+    assertThat(turns.locks).containsExactly("turn-1", "turn-1", "turn-1");
+  }
+
+  // Tests: the turn is fixed (AC-4, AC-5, AC-8)
+
+  @Test
+  void aTurnAlreadyFixedIsUsedAsIsEvenIfThePolicyDisappeared() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
+    routing.choose(practice(THEN, "turn-1"));
+    when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.empty());
+
+    CredentialChoice choice = routing.choose(practice(ONLY, "turn-1"));
+
+    assertThat(choice.student()).isTrue();
+    assertThat(choice.credentialId()).isEqualTo(primary.credential);
+    assertThat(turns.rows).hasSize(1);
+  }
+
+  @Test
+  void aFixedSystemTurnStaysOnTheSystemEvenIfAKeyAppeared() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    CredentialChoice first = routing.choose(practice(THEN, "turn-1"));
+    key("openai", 1);
+
+    CredentialChoice later = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(first.pinnedSystem()).isTrue();
+    assertThat(later.student()).isFalse();
+    assertThat(later.credentialId()).isEqualTo(SYSTEM_CREDENTIAL);
+    assertThat(later.routingReason()).isEqualTo("STUDENT_FALLBACK");
+  }
+
+  @Test
+  void laterStepsOfASystemTurnKeepTheFixedCandidateEvenIfTheChainChanged() {
+    policy("SYSTEM_ONLY", pin("openai", CODE_AGENT));
+    routing.choose(practice(THEN, "turn-1"));
+    when(models.pickSystem(any())).thenReturn(Optional.of(
+        new ModelInvocationService.SystemPick(UUID.randomUUID(), UUID.randomUUID(), "gemini", "other")));
+
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(choice.credentialId()).isEqualTo(SYSTEM_CREDENTIAL);
+    assertThat(choice.deploymentId()).isEqualTo(SYSTEM_DEPLOYMENT);
+    assertThat(choice.modelId()).isEqualTo("sys-model");
+    assertThat(choice.routingReason()).isEqualTo("ORG");
+    verify(models).pickSystem(any());
+  }
+
+  @Test
+  void theSkippedKeysOfTheDecisionTravelWithEveryStepOfTheTurn() {
+    policy(THEN, pin("gemini", CODE_AGENT));
+    key("openai", 1);
+    key("gemini", 2);
+    routing.choose(practice(THEN, "turn-1"));
+
+    CredentialChoice later = routing.choose(practice(THEN, "turn-1"));
+
+    assertThat(later.skipped()).containsExactly(new SkippedKey("openai", "provider_not_admitted"));
+    assertThat(later.role()).isEqualTo("BACKUP");
+  }
+
+  @Test
+  void aFixedTurnWhoseKeyIsGoneIsChangedAndNeverSwitches() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
+    routing.choose(practice(THEN, "turn-1"));
+    store.remove(primary);
+
+    assertThatThrownBy(() -> routing.choose(practice(THEN, "turn-1"))).isInstanceOfSatisfying(
+        StudentKeyException.class, failure -> {
+          assertThat(failure.reason()).isEqualTo("STUDENT_KEY_CHANGED");
+          assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
+        });
+    verify(models, never()).pickSystem(any());
+  }
+
+  @Test
+  void aKeyRotatedBetweenTwoStepsOfTheTurnFailsWithChangedAndTheNextSourceIsTheRealOne() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
+    routing.choose(practice(THEN, "turn-1"));
+    primary.version = 2;
+
+    assertThatThrownBy(() -> routing.choose(practice(THEN, "turn-1"))).isInstanceOfSatisfying(
+        StudentKeyException.class, failure -> {
+          assertThat(failure.reason()).isEqualTo("STUDENT_KEY_CHANGED");
+          assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_PRIMARY);
+        });
+  }
+
+  @Test
+  void aKeyReplacedByAnotherCredentialBetweenStepsAlsoFailsWithChanged() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
+    routing.choose(practice(ONLY, "turn-1"));
+    store.remove(primary);
+    key("openai", 1);
+
+    assertThatThrownBy(() -> routing.choose(practice(ONLY, "turn-1"))).isInstanceOfSatisfying(
+        StudentKeyException.class, failure -> assertThat(failure.reason()).isEqualTo("STUDENT_KEY_CHANGED"));
+  }
+
+  @Test
+  void theSameTurnIdInAnotherAttemptDoesNotRecoverTheRowOfTheFirst() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+    routing.choose(practice(THEN, "turn-1"));
+    UUID other = UUID.randomUUID();
+
+    CredentialChoice choice = routing.choose(new ChoiceRequest(ORGANIZATION, AiCallDomain.ASSISTANT,
+        Assistance.ASSISTED, ModelFunction.CODE_AGENT, STUDENT, other, COURSE, "PRACTICE", THEN, "turn-1"));
+
+    assertThat(choice.student()).isTrue();
+    assertThat(turns.rows).hasSize(2);
+  }
+
+  // Tests: the gate and the query without effects
+
+  @Test
+  void aRejectionOfTheGateStopsTheTurnBeforeAnyKeyIsReadOrWritten() {
+    doThrow(FunctionGateException.disabled("code_agent")).when(gate).require(any());
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+
+    assertThatThrownBy(() -> routing.choose(practice(THEN, "turn-1"))).isInstanceOf(FunctionGateException.class);
+
+    verifyNoInteractions(keys);
+    assertThat(turns.rows).isEmpty();
+    assertThat(turns.locks).isEmpty();
+  }
+
+  @Test
+  void resolvingTheChainWritesNothingAndTouchesNoKey() {
+    policy(ONLY, pin("gemini", CODE_AGENT));
+    key("openai", 1);
+    key("gemini", 2);
+
+    StudentKeyRouting.Resolution resolution = routing.resolve(practice(ONLY, null));
+
+    assertThat(resolution.source()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
+    assertThat(resolution.provider()).isEqualTo("gemini");
+    assertThat(resolution.skipped()).containsExactly(new SkippedKey("openai", "provider_not_admitted"));
+    assertThat(turns.rows).isEmpty();
+    assertThat(turns.locks).isEmpty();
+    verify(keys, never()).markActive(any());
+    verify(keys, never()).markFailing(any(), any(), any());
+    verify(keys, never()).recordFailure(any(), any(), any());
+    verify(keys, never()).touchLastUsed(any(), any());
+  }
+
+  @Test
+  void resolvingReportsThePlatformTheCutAndThePlainSystemPath() {
+    policy(THEN, pin("gemini", CODE_AGENT));
+    key("openai", 1);
+    assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(NextTurnSource.SYSTEM);
+
+    policy(ONLY, pin("gemini", CODE_AGENT));
+    StudentKeyRouting.Resolution cut = routing.resolve(practice(ONLY, null));
+    assertThat(cut.source()).isEqualTo(NextTurnSource.NONE);
+    assertThat(cut.unavailableReason()).isNotNull();
+
+    policy("SYSTEM_ONLY", pin("gemini", CODE_AGENT));
+    assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(NextTurnSource.SYSTEM);
+    when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.empty());
+    assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(NextTurnSource.SYSTEM);
+  }
+
+  // Tests: outcomes of the key
+
+  @Test
+  void aProviderRejectionIsMarkedFailingAndAnOutageOnlyRecorded() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
+
+    StudentKeyException denied = routing.failed(routing.choose(practice(THEN, "turn-1")), denied());
+    primary.status = StudentAssistantKeyPort.ACTIVE;
+    primary.failures = 0;
+    StudentKeyException limited = routing.failed(routing.choose(practice(THEN, "turn-2")),
+        provider(ProviderFailureCategory.CAPACITY_LIMITED, 429));
+    primary.status = StudentAssistantKeyPort.ACTIVE;
+    primary.failures = 0;
+    StudentKeyException outage = routing.failed(routing.choose(practice(THEN, "turn-3")),
+        new IllegalStateException("timeout"));
 
     assertThat(denied.reason()).isEqualTo("STUDENT_KEY_INVALID");
     assertThat(limited.reason()).isEqualTo("STUDENT_KEY_QUOTA");
     assertThat(outage.reason()).isEqualTo("STUDENT_KEY_FAILED");
-    assertThat(denied.fallbackNextTurn()).isTrue();
-    verify(keys).markFailing(CREDENTIAL, "STUDENT_KEY_INVALID", NOW);
-    verify(keys).markFailing(CREDENTIAL, "STUDENT_KEY_QUOTA", NOW);
-    verify(keys).recordFailure(CREDENTIAL, "STUDENT_KEY_FAILED", NOW);
-    verify(keys, never()).markFailing(CREDENTIAL, "STUDENT_KEY_FAILED", NOW);
+    verify(keys).markFailing(primary.credential, "STUDENT_KEY_INVALID", NOW);
+    verify(keys).markFailing(primary.credential, "STUDENT_KEY_QUOTA", NOW);
+    verify(keys).recordFailure(primary.credential, "STUDENT_KEY_FAILED", NOW);
+    verify(keys, never()).markFailing(primary.credential, "STUDENT_KEY_FAILED", NOW);
   }
 
   @Test
   void aSuccessKeepsTheKeyActiveAndStampsItsUse() {
-    routing.succeeded(new CredentialChoice(Scope.STUDENT, CREDENTIAL, "openai", "gpt-x", DEPLOYMENT, false));
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
 
-    verify(keys).markActive(CREDENTIAL);
-    verify(keys).touchLastUsed(CREDENTIAL, NOW);
+    routing.succeeded(routing.choose(practice(THEN, "turn-1")));
+
+    verify(keys).markActive(primary.credential);
+    verify(keys).touchLastUsed(primary.credential, NOW);
   }
 
-  private static TurnCredential studentRow(String provider, String model, int version) {
-    return new TurnCredential(ORGANIZATION, "turn-1", STUDENT, COURSE, "STUDENT", CREDENTIAL, provider, model,
-        DEPLOYMENT, NOW, ATTEMPT, version, null, null, null);
+  @Test
+  void theStrictNoneOfTheCutIsPersistedNowhereButTheErrorOfALaterTurnStillSaysNone() {
+    policy(ONLY, pin("openai", CODE_AGENT));
+    key("openai", 1).status = StudentAssistantKeyPort.SUSPENDED;
+
+    assertThat(usedBy(practice(ONLY, "turn-1"))).isEqualTo(NextTurnSource.NONE);
+    assertThat(usedBy(practice(ONLY, "turn-2"))).isEqualTo(NextTurnSource.NONE);
+    assertThat(turns.rows).isEmpty();
   }
 
-  private static TurnCredential systemRow(CredentialChoice choice) {
-    return new TurnCredential(ORGANIZATION, "turn-1", STUDENT, COURSE, "SYSTEM",
-        choice == null ? null : choice.credentialId(), choice == null ? null : choice.provider(),
-        choice == null ? null : choice.modelId(), choice == null ? null : choice.deploymentId(), NOW, ATTEMPT,
-        null, null, null, null);
-  }
+  // The turn rows of the unit tests live in memory, with the same rules as the table.
+  private static final class FakeTurns implements AssistantTurnCredentialPort {
+    final Map<String, TurnCredential> rows = new LinkedHashMap<>();
+    final List<String> locks = new ArrayList<>();
 
-  private void storedKey(String provider, UUID credential, int version) {
-    when(keys.find(ORGANIZATION, STUDENT, provider)).thenReturn(Optional.of(new StoredKey(UUID.randomUUID(),
-        ORGANIZATION, STUDENT, provider, credential, "ACTIVE", null, null, "byok-v1", NOW, NOW, null, null,
-        "mask", 1, 0, version, null)));
-  }
+    private static String id(UUID attempt, String turn) {
+      return ATTEMPT.equals(attempt) ? turn : turn + "@" + attempt;
+    }
 
-  private static ProviderException provider(ProviderFailureCategory category, int status) {
-    return new ProviderException("PROVIDER_HTTP_" + status, "x", null, new ProviderFailure(category, status, false));
-  }
+    @Override
+    public void lockTurn(UUID organizationId, UUID studentId, UUID attemptId, String turnId) {
+      locks.add(turnId);
+    }
 
-  private static StoredKey stored(String provider, String reason) {
-    return new StoredKey(UUID.randomUUID(), ORGANIZATION, STUDENT, provider, UUID.randomUUID(), "FAILING", reason,
-        NOW, "byok-v1", NOW, NOW, null, null, "mask");
+    @Override
+    public Optional<TurnCredential> find(UUID organizationId, UUID studentId, UUID attemptId, String turnId) {
+      return rows.values().stream().filter(row -> attemptId.equals(row.attemptId()) && turnId.equals(row.turnId()))
+          .findFirst();
+    }
+
+    @Override
+    public Optional<TurnCredential> findPrevious(UUID organizationId, UUID studentId, UUID attemptId,
+        String currentTurnId) {
+      List<TurnCredential> found = rows.values().stream()
+          .filter(row -> attemptId.equals(row.attemptId()) && !currentTurnId.equals(row.turnId())).toList();
+      return found.isEmpty() ? Optional.empty() : Optional.of(found.getLast());
+    }
+
+    @Override
+    public boolean recordNextTurnSource(UUID organizationId, UUID studentId, UUID attemptId, String turnId,
+        String nextTurnSource) {
+      TurnCredential row = find(organizationId, studentId, attemptId, turnId).orElse(null);
+      if (row == null) {
+        return false;
+      }
+      rows.put(id(attemptId, turnId), new TurnCredential(row.organizationId(), row.turnId(), row.studentId(), row.courseId(),
+          row.credentialScope(), row.credentialId(), row.provider(), row.modelId(), row.deploymentId(),
+          row.createdAt(), row.attemptId(), row.secretVersion(), row.keyRole(), nextTurnSource, row.skippedKeys()));
+      return true;
+    }
+
+    @Override
+    public boolean insertIfAbsent(TurnCredential turn) {
+      if (find(turn.organizationId(), turn.studentId(), turn.attemptId(), turn.turnId()).isPresent()) {
+        return false;
+      }
+      rows.put(id(turn.attemptId(), turn.turnId()), turn);
+      return true;
+    }
   }
 }

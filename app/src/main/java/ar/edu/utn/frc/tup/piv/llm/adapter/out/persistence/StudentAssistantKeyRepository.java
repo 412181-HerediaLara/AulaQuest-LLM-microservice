@@ -13,8 +13,10 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -215,6 +217,23 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
         + " count(*) filter (where priority>1) as backup_count from llm.student_assistant_key"
         + " where organization_id=? and provider=? and student_id in (" + placeholders(studentIds.size()) + ")",
         (rs, row) -> new ProviderImpact(rs.getInt("primary_count"), rs.getInt("backup_count")), args.toArray());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> enabledDeployments(UUID organizationId, String function, Collection<UUID> deploymentIds) {
+    if (deploymentIds.isEmpty()) {
+      return Set.of();
+    }
+    List<Object> args = new ArrayList<>(List.of(organizationId));
+    args.addAll(deploymentIds);
+    String flag = "tutor".equals(function) ? "b.tutor_enabled" : "b.code_agent_enabled";
+    return new HashSet<>(jdbc.queryForList("select b.deployment_id from llm.byok_enabled_model b"
+        + " join llm.model_deployments d on d.id=b.deployment_id"
+        + " join llm.provider_credentials c on c.id=d.credential_id"
+        + " where b.organization_id=? and b.deployment_id in (" + placeholders(deploymentIds.size()) + ")"
+        + " and " + flag + " and d.state='ENABLED' and d.candidate_archived_at is null and c.state='ACTIVE'",
+        UUID.class, args.toArray()));
   }
 
   /** {@inheritDoc} */

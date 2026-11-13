@@ -82,6 +82,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
+    jdbc.update("delete from llm.byok_enabled_model where deployment_id = ?", pinnedDeployment);
     jdbc.update("delete from llm.model_deployments where id in (?, ?)", systemDeployment, pinnedDeployment);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", systemCredential, studentCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);
@@ -135,6 +136,8 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,model_id,"
         + "deployment_id,position) values (?,?,'openai','pinned-model',?,0)", TestOrganization.ID, course,
         pinnedDeployment);
+    jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
+        + "updated_by,updated_at) values (?,?,false,true,?,now())", TestOrganization.ID, pinnedDeployment, TEACHER);
   }
 
   private void chat(String secret, int status, String content) throws Exception {

@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /** Keys propias de los alumnos para el asistente. En la base queda la
@@ -103,6 +104,15 @@ public interface StudentAssistantKeyPort {
    * @param provider nombre público del proveedor
    * @return conteo de principales y respaldos */
   ProviderImpact providerImpact(UUID organizationId, Collection<UUID> studentIds, String provider);
+
+  /** De los despliegues pedidos, los que el ADMIN tiene habilitados para BYOK en esa función y que
+   * siguen activos. Es la verificación de cada turno: un modelo desmarcado después de fijarlo deja
+   * de usarse aunque el curso lo siga fijando.
+   * @param organizationId organización del curso
+   * @param function {@code tutor} o {@code code_agent}
+   * @param deploymentIds despliegues fijados por el curso para esa función
+   * @return los que siguen habilitados */
+  Set<UUID> enabledDeployments(UUID organizationId, String function, Collection<UUID> deploymentIds);
 
   /** Cuenta una acción del alumno en la ventana si todavía no llegó al límite.
    * @param organizationId organización del alumno

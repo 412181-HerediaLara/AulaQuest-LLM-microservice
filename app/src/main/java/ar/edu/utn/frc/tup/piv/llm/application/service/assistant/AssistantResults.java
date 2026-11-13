@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Command;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Result;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService.Usage;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistanceGuard;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -39,7 +40,15 @@ final class AssistantResults {
     Usage usage = new Usage(u.promptTokens(), u.completionTokens(), u.latencyMs(), u.provider(), u.model(),
         u.cachedTokens(), u.credentialScope(), classification.promptTokens(), classification.completionTokens());
     return new Result(result.stepId(), result.content(), result.codeFragments(), result.toolCalls(),
-        result.intentLabel(), result.finishReason(), usage);
+        result.intentLabel(), result.finishReason(), usage, result.skippedKeys());
+  }
+
+  /** @param result an answer
+   * @param skipped keys of the student skipped when the turn chose its credential
+   * @return the same answer reporting them */
+  static Result withSkipped(Result result, List<SkippedKey> skipped) {
+    return new Result(result.stepId(), result.content(), result.codeFragments(), result.toolCalls(),
+        result.intentLabel(), result.finishReason(), result.usage(), skipped);
   }
 
   /** What reached the student.
@@ -96,7 +105,7 @@ final class AssistantResults {
    * @return the same answer with that id */
   static Result withId(Result result, String stepId) {
     return new Result(stepId, result.content(), result.codeFragments(), result.toolCalls(),
-        result.intentLabel(), result.finishReason(), result.usage());
+        result.intentLabel(), result.finishReason(), result.usage(), result.skippedKeys());
   }
 
   /** @param command request

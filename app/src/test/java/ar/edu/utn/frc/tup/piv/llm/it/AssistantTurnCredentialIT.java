@@ -73,6 +73,8 @@ class AssistantTurnCredentialIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,model_id,"
         + "deployment_id,position) values (?,?,'openai','pinned-model',?,0)", TestOrganization.ID, course,
         deployment);
+    jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
+        + "updated_by,updated_at) values (?,?,false,true,?,now())", TestOrganization.ID, deployment, TEACHER);
   }
 
   @AfterEach
@@ -80,6 +82,7 @@ class AssistantTurnCredentialIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
+    jdbc.update("delete from llm.byok_enabled_model where deployment_id = ?", deployment);
     jdbc.update("delete from llm.model_deployments where id = ?", deployment);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", systemCredential, studentCredential);
   }

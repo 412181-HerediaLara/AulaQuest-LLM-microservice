@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AssistancePromptCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
@@ -46,9 +47,8 @@ final class AssistantStepRunner {
   private static final TutorIntentClassifier.Classification UNCLASSIFIED =
       new TutorIntentClassifier.Classification(null, null, 0L, null);
 
-  /** The choice of a step that does not use the student own key. */
-  private static final StudentKeyRouting.CredentialChoice NO_STUDENT_KEY =
-      new StudentKeyRouting.CredentialChoice(StudentKeyRouting.Scope.SYSTEM, null, null, null, null, false);
+  /** Routing reason of the calls that use no key of the student. */
+  private static final String ROUTING_ORG = "ORG";
 
   /** models. */
   private final ModelInvocationService models;
@@ -119,8 +119,9 @@ final class AssistantStepRunner {
     long started = System.nanoTime();
     String lastUser = AssistantRequests.lastUserText(command.messages());
     // One classification per user turn: a tool result continues the turn.
+    // The classifier runs on the platform key; the model call below replaces the reason with its own.
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, command.context().courseId(),
-        command.context().studentId());
+        command.context().studentId(), ROUTING_ORG);
     var classification = AssistantRequests.startsNewTurn(command.messages())
         ? AiCallScope.with(attribution,
             () -> classify(lastUser, settings.caps(command.assistance()).stepTimeout())) : UNCLASSIFIED;
@@ -138,14 +139,16 @@ final class AssistantStepRunner {
         ? conversation : conversation.withStreaming(session.streaming());
     AssistantInFlight inFlight = gates.inFlight();
     try {
-      ModelInvocationResult model = AiCallScope.with(attribution, () -> invoke(admission, attribution, sent));
+      Called called = AiCallScope.with(attribution, () -> call(admission, attribution, sent));
+      ModelInvocationResult model = called.model();
       if (session != null) {
         session.finish();
       }
       boolean cancelled = inFlight.isCancelled(stepUuid);
       Result result = cancelled ? AssistantResults.partial(stepId, label, session, model, started)
           : AssistantResults.answered(stepId, label, model, delivered(command, model, session), started);
-      result = AssistantResults.withClassifier(result, classification);
+      result = AssistantResults.withSkipped(AssistantResults.withClassifier(result, classification),
+          called.choice().skipped());
       settle(session, cancelled);
       ledger.end(stepUuid, cancelled ? CANCELLED : COMPLETED, result, prompt.version(), started);
       return result;
@@ -185,12 +188,22 @@ final class AssistantStepRunner {
     }
   }
 
+  // What the model said and the credential the turn chose for it.
+  private record Called(ModelInvocationResult model, StudentKeyRouting.CredentialChoice choice) { }
+
+  // The key of the turn is chosen once, then every call of the step carries the reason it went there.
+  private Called call(Admission admission, AiCallAttribution base, AssistantConversation conversation) {
+    ModelFunction function = admission.command().assistance().modelFunction();
+    StudentKeyRouting.CredentialChoice choice = choose(admission, function);
+    var routed = new AiCallAttribution(base.domain(), base.courseCohortId(), base.userId(), choice.routingReason());
+    return new Called(AiCallScope.with(routed, () -> invoke(admission, routed, conversation, choice)), choice);
+  }
+
   private ModelInvocationResult invoke(Admission admission, AiCallAttribution attribution,
-      AssistantConversation conversation) {
+      AssistantConversation conversation, StudentKeyRouting.CredentialChoice choice) {
     Command command = admission.command();
     ModelFunction function = command.assistance().modelFunction();
     AssistantSettings.StepCaps caps = settings.caps(command.assistance());
-    StudentKeyRouting.CredentialChoice choice = choose(admission, function);
     if (choice.student()) {
       return invokeWithStudentKey(admission, conversation, choice);
     }
@@ -209,13 +222,13 @@ final class AssistantStepRunner {
     return individual.invoke(request, caps.stepTimeout(), List.of(function), call);
   }
 
-  // The key of the turn: the student own key only in a practice that froze it
-  // and whose course still allows it. Without it, the system key as always.
+  // The key of the turn: the primary or backup key of the student in a practice that froze the mode and
+  // whose course still admits them, else the system key.
   private StudentKeyRouting.CredentialChoice choose(Admission admission, ModelFunction function) {
     Command command = admission.command();
     var context = command.context();
     if (gates.studentKeys() == null) {
-      return NO_STUDENT_KEY;
+      return StudentKeyRouting.CredentialChoice.system();
     }
     return gates.studentKeys().choose(new StudentKeyRouting.ChoiceRequest(admission.organization(),
         AiCallDomain.ASSISTANT, command.assistance(), function, context.studentId(), context.attemptId(),
@@ -224,7 +237,7 @@ final class AssistantStepRunner {
   }
 
   // The student key pays for its own call: no platform credits, no fallback to
-  // the system key inside the turn. A failure goes back with its reason.
+  // the system or the backup key inside the turn. A failure goes back with its reason and next source.
   private ModelInvocationResult invokeWithStudentKey(Admission admission, AssistantConversation conversation,
       StudentKeyRouting.CredentialChoice choice) {
     Command command = admission.command();
@@ -236,7 +249,8 @@ final class AssistantStepRunner {
           caps.maxOutputTokens(), admission.actor(),
           new ModelInvocationService.StudentCall(choice.credentialId(), choice.deploymentId()));
     } catch (RuntimeException failure) {
-      if (gates.inFlight().isCancelled(admission.stepUuid())) {
+      // A rejection of the gate or a cancel is not a failure of the key: it stays untouched.
+      if (gates.inFlight().isCancelled(admission.stepUuid()) || failure instanceof FunctionGateException) {
         throw failure;
       }
       throw gates.studentKeys().failed(choice, failure);

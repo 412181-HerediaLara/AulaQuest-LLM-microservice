@@ -31,6 +31,24 @@ public interface AssistantTurnCredentialPort {
     return find(organizationId, studentId, null, turnId);
   }
 
+  /** Anota qué se usará en el turno siguiente cuando este turno falló con la key del alumno. Se
+   * llama dentro de la transacción que registra la falla y bajo el lock del turno.
+   * @param organizationId organización
+   * @param studentId alumno del turno
+   * @param attemptId intento del turno
+   * @param turnId id del turno que falló
+   * @param nextTurnSource {@code STUDENT_PRIMARY}, {@code STUDENT_BACKUP}, {@code SYSTEM} o {@code NONE}
+   * @return si el turno existe */
+  boolean recordNextTurnSource(UUID organizationId, UUID studentId, UUID attemptId, String turnId,
+      String nextTurnSource);
+
+  /** @param organizationId organización
+   * @param studentId alumno del turno
+   * @param attemptId intento
+   * @param currentTurnId turno que empieza, que no cuenta
+   * @return el turno fijado más reciente del intento, distinto del actual */
+  Optional<TurnCredential> findPrevious(UUID organizationId, UUID studentId, UUID attemptId, String currentTurnId);
+
   /** Fija la credencial del turno si todavía no hay una.
    * @param turn credencial elegida
    * @return {@code true} si quedó fijada; {@code false} si ya había una (esa gana) */

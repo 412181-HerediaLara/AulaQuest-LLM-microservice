@@ -110,12 +110,7 @@ public final class ProblemDetailsFactory {
       problem.setProperty("reason", studentKey.reason());
       if (studentKey.nextTurnSource() != null) {
         problem.setProperty("next_turn_source", studentKey.nextTurnSource());
-      }
-      if (studentKey.skippedKeys() != null) {
         problem.setProperty("skipped_keys", studentKey.skippedKeys());
-      }
-      if (studentKey.fallbackNextTurn() != null) {
-        problem.setProperty("fallback_next_turn", studentKey.fallbackNextTurn());
       }
     }
     if (exception instanceof AssistantTokenCapException cap) {
