@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.78.2
+  version: 4.79.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.79.0 (aditivo)
+
+    Las políticas por función aceptan excepciones completas por curso bajo `/function-policies/{function}/courses`; el GET organizacional suma `course_exceptions`.
 
     ## Cambios de la 4.78.2 (aditivo)
 
@@ -2481,6 +2485,59 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
       responses: {'200': {description: Cambios, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyHistoryList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses:
+    get:
+      summary: Lista las excepciones activas por curso (ADMIN)
+      operationId: listCourseFunctionPolicies
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
+      responses: {'200': {description: Excepciones activas, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicyList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /function-policies/{function}/courses/{courseId}:
+    get:
+      summary: Lee la excepción activa de un curso (ADMIN)
+      operationId: getCourseFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}]
+      responses: {'200': {description: Excepción, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+    put:
+      summary: Crea o cambia una excepción completa por curso (ADMIN)
+      operationId: putCourseFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}, {name: If-Match, in: header, required: false, schema: {type: integer, minimum: 0}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyChange'}}}}
+      responses: {'200': {description: Excepción resultante, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '409': {description: '`CONFLICT` por versión obsoleta', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Validación de política, respaldo sin modelo, modo no admitido o dependientes sin confirmar', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+    delete:
+      summary: Quita la excepción por curso (ADMIN)
+      operationId: removeCourseFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, version]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 500}
+                effective_at: {type: string, format: date-time}
+                version: {type: integer, minimum: 1}
+                acknowledge_dependents: {type: boolean}
+      responses: {'200': {description: Excepción removida o con baja programada, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '409': {description: '`CONFLICT` por versión obsoleta', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED` u otra validación', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses/{courseId}/impact:
+    get:
+      summary: Impacto de cambiar el modo en un curso (ADMIN)
+      operationId: getCourseFunctionPolicyImpact
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}, {name: mode, in: query, required: true, schema: {$ref: '#/components/schemas/FunctionPolicyMode'}}]
+      responses: {'200': {description: Impacto en el curso, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyImpact'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/courses/{courseId}/history:
+    get:
+      summary: Historial de la excepción de un curso (ADMIN)
+      operationId: listCourseFunctionPolicyHistory
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}, {$ref: '#/components/parameters/FunctionPolicyCourseId'}]
+      responses: {'200': {description: Historial append-only, content: {application/json: {schema: {$ref: '#/components/schemas/CourseFunctionPolicyHistoryList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {description: '`LLM_COURSE_COHORT_NOT_FOUND`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /model-assignments/{function}:
     get:
       summary: Get the deployment assigned to an internal LLM function
@@ -6644,6 +6701,12 @@ components:
       required: true
       description: Función de IA; acepta mayúsculas o minúsculas. La moderación social no tiene política.
       schema: {type: string, enum: [tutor, agent, moderator, evaluator, open_answer_grader, generator, authoring, practical_grader, embedding, code_agent, TUTOR, AGENT, MODERATOR, EVALUATOR, OPEN_ANSWER_GRADER, GENERATOR, AUTHORING, PRACTICAL_GRADER, EMBEDDING, CODE_AGENT]}
+    FunctionPolicyCourseId:
+      name: courseId
+      in: path
+      required: true
+      description: Cohorte del curso; debe pertenecer a la organización del request.
+      schema: {type: string, format: uuid}
     AcceptLanguage:
       name: Accept-Language
       in: header
@@ -6894,7 +6957,7 @@ components:
       enum: [MONTH, WEEK, COURSE]
     FunctionPolicy:
       type: object
-      required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, is_default]
+      required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, is_default, course_exceptions]
       properties:
         function: {type: string}
         mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: Nulo solo en AGENT, que hereda del TUTOR}
@@ -6910,11 +6973,40 @@ components:
         updated_by: {type: string, format: uuid, nullable: true}
         updated_at: {type: string, format: date-time, nullable: true}
         is_default: {type: boolean, description: La función no tiene fila y rige el default}
+        course_exceptions: {type: integer, minimum: 0, description: Cantidad de excepciones activas para esta función y organización}
     FunctionPolicyList:
       type: object
       required: [items]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/FunctionPolicy'}}
+    CourseFunctionPolicy:
+      allOf:
+        - {$ref: '#/components/schemas/FunctionPolicy'}
+        - type: object
+          required: [course_id, pending_removal, active]
+          properties:
+            course_id: {type: string, format: uuid}
+            course_name: {type: string, nullable: true}
+            pending_removal: {type: boolean}
+            active: {type: boolean}
+    CourseFunctionPolicyList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/CourseFunctionPolicy'}}
+    CourseFunctionPolicyHistoryList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/FunctionPolicyHistoryEntry'}
+              - type: object
+                required: [course_cohort_id]
+                properties:
+                  course_cohort_id: {type: string, format: uuid}
     FunctionPolicyChange:
       type: object
       required: [fallback_to_organization, reason]
