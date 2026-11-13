@@ -18,6 +18,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.ApiExceptionHandler;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantTokenCapException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.ClassifierUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayIdentityFilter;
@@ -243,5 +246,59 @@ class AssistantStepControllerTest {
     // A step of another organization is reported like an unknown one.
     mvc.perform(cancel("step_other", SCOPES)).andExpect(status().isNotFound());
     mvc.perform(cancel("step_known", "MS,llm.tutor.interact")).andExpect(status().isUnauthorized());
+  }
+
+  private String bodyWithCap(String cap) {
+    return body("ASSISTED").replace("\"language\":\"java\"", "\"language\":\"java\",\"token_cap\":" + cap);
+  }
+
+  @Test
+  void forwardsTheTokenCapOfTheAttemptAndAnAbsentOneMeansNone() throws Exception {
+    mvc.perform(call(SCOPES, bodyWithCap("5000"))).andExpect(status().isOk());
+    mvc.perform(call(SCOPES, bodyWithCap("null"))).andExpect(status().isOk());
+    mvc.perform(call(SCOPES, body("ASSISTED"))).andExpect(status().isOk());
+    verify(service).step(argThat(command -> Long.valueOf(5000).equals(command.context().tokenCap())), any());
+    verify(service, org.mockito.Mockito.times(2)).step(argThat(command -> command.context().tokenCap() == null),
+        any());
+  }
+
+  @Test
+  void aTokenCapBelowOneIsAValidationError() throws Exception {
+    mvc.perform(call(SCOPES, bodyWithCap("0"))).andExpect(status().isUnprocessableEntity());
+  }
+
+  @Test
+  void theTokenCapIsAnOrdinary409WithItsNumbersAlsoForTheStream() throws Exception {
+    when(service.step(any(), any())).thenThrow(new AssistantTokenCapException(120, 100, "ASSISTED"));
+    when(service.admit(any(), any())).thenThrow(new AssistantTokenCapException(120, 100, "ASSISTED"));
+
+    mvc.perform(call(SCOPES, bodyWithCap("100")))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_ASSISTANT_TOKEN_CAP_REACHED"))
+        .andExpect(jsonPath("$.reason").value("CHALLENGE_TOKEN_CAP_REACHED"))
+        .andExpect(jsonPath("$.used_tokens").value(120))
+        .andExpect(jsonPath("$.cap_tokens").value(100))
+        .andExpect(jsonPath("$.assistance").value("ASSISTED"));
+    mvc.perform(call(SCOPES, bodyWithCap("100")).accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isConflict())
+        .andExpect(request().asyncNotStarted())
+        .andExpect(jsonPath("$.code").value("LLM_ASSISTANT_TOKEN_CAP_REACHED"));
+  }
+
+  @Test
+  void theGateAndTheClassifierAreOrdinary409sAlsoForTheStream() throws Exception {
+    when(service.admit(any(), any())).thenThrow(FunctionGateException.disabled("tutor"))
+        .thenThrow(FunctionGateException.teacherKeyOnly("tutor")).thenThrow(new ClassifierUnavailableException());
+
+    mvc.perform(call(SCOPES, body("SOCRATIC_TUTOR")).accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isConflict()).andExpect(request().asyncNotStarted())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_DISABLED"));
+    mvc.perform(call(SCOPES, body("SOCRATIC_TUTOR")).accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isConflict()).andExpect(request().asyncNotStarted())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_TEACHER_KEY_ONLY"));
+    mvc.perform(call(SCOPES, body("SOCRATIC_TUTOR")).accept(MediaType.TEXT_EVENT_STREAM))
+        .andExpect(status().isConflict()).andExpect(request().asyncNotStarted())
+        .andExpect(jsonPath("$.code").value("LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE"))
+        .andExpect(jsonPath("$.assistance").value("SOCRATIC_TUTOR"));
   }
 }

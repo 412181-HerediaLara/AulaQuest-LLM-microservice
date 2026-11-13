@@ -23,7 +23,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AssistantConversation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.TutorIntent;
-import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -40,14 +39,6 @@ final class AssistantStepRunner {
   private static final String COMPLETED = "COMPLETED";
   /** Registry status of a cancelled step. */
   private static final String CANCELLED = "CANCELLED";
-  /** Time the intent classifier may take. */
-  private static final Duration CLASSIFIER_BUDGET = Duration.ofSeconds(3);
-  /** Characters of the message the classifier looks at. */
-  private static final int CLASSIFIER_CHARS = 2000;
-  /** What a step without classifier reports. */
-  private static final TutorIntentClassifier.Classification UNCLASSIFIED =
-      new TutorIntentClassifier.Classification(null, null, 0L, null);
-
   /** Routing reason of the calls that use no key of the student. */
   private static final String ROUTING_ORG = "ORG";
 
@@ -119,13 +110,11 @@ final class AssistantStepRunner {
     String stepId = admission.stepId();
     long started = System.nanoTime();
     String lastUser = AssistantRequests.lastUserText(command.messages());
-    // One classification per user turn: a tool result continues the turn.
-    // The classifier runs on the platform key; the model call below replaces the reason with its own.
+    // Classified once at admission (a tool result continues the turn); the model call below
+    // replaces the routing reason with its own.
     var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, command.context().courseId(),
         command.context().studentId(), ROUTING_ORG);
-    var classification = AssistantRequests.startsNewTurn(command.messages())
-        ? AiCallScope.with(attribution,
-            () -> classify(lastUser, settings.caps(command.assistance()).stepTimeout())) : UNCLASSIFIED;
+    var classification = admission.classification();
     String label = IntentLabels.of(classification, lastUser);
     if (blocks(classification, command.assistance())) {
       Result blocked = AssistantResults.withClassifier(AssistantResults.refused(stepId,
@@ -264,17 +253,6 @@ final class AssistantStepRunner {
 
   private ToolCallPolicy policy(Command command) {
     return new ToolCallPolicy(command.assistance(), command.tools(), settings.caps(command.assistance()).maxToolCalls());
-  }
-
-  private TutorIntentClassifier.Classification classify(String lastUser, Duration stepTimeout) {
-    TutorIntentClassifier classifier = gates.classifier() == null
-        ? TutorIntentClassifier.disabled() : gates.classifier();
-    if (!classifier.isEnabled() || lastUser.isBlank()) {
-      return UNCLASSIFIED;
-    }
-    String text = lastUser.length() > CLASSIFIER_CHARS ? lastUser.substring(0, CLASSIFIER_CHARS) : lastUser;
-    Duration budget = stepTimeout.compareTo(CLASSIFIER_BUDGET) < 0 ? stepTimeout : CLASSIFIER_BUDGET;
-    return classifier.classify(text, budget);
   }
 
   // The label is always returned; asking for the solution only stops the

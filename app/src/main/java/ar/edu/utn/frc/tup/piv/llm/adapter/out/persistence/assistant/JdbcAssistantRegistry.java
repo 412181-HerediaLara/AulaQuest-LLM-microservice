@@ -63,6 +63,18 @@ public class JdbcAssistantRegistry implements AssistantRegistryPort {
         organization(), learnerId, assistance.name(), day);
   }
 
+  /** Adds up the tokens of the steps of the attempt and level, classifier included. */
+  @Override
+  public long usedTokens(UUID attemptId, Assistance assistance) {
+    Long total = jdbc.queryForObject("SELECT COALESCE(SUM(COALESCE(s.prompt_tokens, 0)"
+        + " + COALESCE(s.completion_tokens, 0) + COALESCE(s.classifier_prompt_tokens, 0)"
+        + " + COALESCE(s.classifier_completion_tokens, 0)), 0) FROM llm.assistant_step s"
+        + " JOIN llm.assistant_turn t ON t.id = s.turn_id AND t.organization_id = s.organization_id"
+        + " WHERE t.organization_id = ? AND t.attempt_id = ? AND t.assistance = ?",
+        Long.class, organization(), attemptId, assistance.name());
+    return total == null ? 0L : total;
+  }
+
   /** Finds the open turn of the attempt or starts a new one. */
   @Override
   @Transactional

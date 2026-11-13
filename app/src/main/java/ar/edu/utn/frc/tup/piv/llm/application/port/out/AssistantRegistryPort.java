@@ -62,6 +62,13 @@ public interface AssistantRegistryPort {
    * @param day usage day */
   void release(UUID learnerId, Assistance assistance, LocalDate day);
 
+  /** Tokens an attempt spent at a level: the model and the classifier of every
+   * step, in any state.
+   * @param attemptId attempt
+   * @param assistance level
+   * @return the sum, 0 when there is no step */
+  long usedTokens(UUID attemptId, Assistance assistance);
+
   /** @param owner owner of the turn
    * @param startsNewTurn whether it begins a turn or continues the latest one
    * @return the turn the step belongs to */

@@ -336,15 +336,14 @@ class AssistantStreamingTest {
   }
 
   @Test
-  void aCancelWhileTheClassifierRunsStopsTheStepBeforeTheProvider() {
+  void aCancelRightAfterTheAdmissionStopsTheStepBeforeTheProvider() {
+    // The classifier now runs at admission, before the step id exists: the first window to cancel is
+    // the one that opens when the step starts, with the classification already done.
     var started = new java.util.concurrent.atomic.AtomicReference<String>();
     var classifier = org.mockito.Mockito.mock(ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier.class);
     when(classifier.isEnabled()).thenReturn(true);
-    when(classifier.classify(anyString(), any())).thenAnswer(call -> {
-      assertThat(service.cancel(started.get())).isTrue();
-      return new ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier.Classification(
-          null, null, 0L, null);
-    });
+    when(classifier.classify(anyString(), any())).thenReturn(
+        new ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier.Classification(null, null, 0L, null));
     var controls = new ArrayList<ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl>();
     when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class))).thenAnswer(call -> {
       AssistantConversation conversation = call.getArgument(1);
@@ -359,11 +358,13 @@ class AssistantStreamingTest {
       public void started(String id) {
         super.started(id);
         started.set(id);
+        assertThat(service.cancel(id)).isTrue();
       }
     };
 
     var result = service.stream(command(Assistance.ASSISTED, List.of(), null), actor, out);
 
+    assertThat(started.get()).isNotNull();
     assertThat(controls).hasSize(1);
     assertThat(controls.get(0).isCancelled()).isTrue();
     assertThat(result.finishReason()).isEqualTo("cancelled");

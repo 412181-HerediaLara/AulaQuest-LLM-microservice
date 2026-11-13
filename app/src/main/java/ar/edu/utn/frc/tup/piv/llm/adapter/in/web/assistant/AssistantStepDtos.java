@@ -50,11 +50,20 @@ interface AssistantStepDtos {
         declared.add(new ToolDefinition(tool.name(), tool.description(),
             tool.parameters() == null ? null : tool.parameters().toString()));
       }
-      var context = attemptContext == null ? new Context(null, null, null, null, null, null, null) : attemptContext;
+      var context = attemptContext == null ? new Context(null, null, null, null, null, null, null, null) : attemptContext;
       return new AssistantStepService.Command(key, level, converted, declared, expectedSolution,
           new AssistantStepService.AttemptContext(context.attemptId(), context.studentId(), context.courseId(),
-              context.attemptMode(), context.language(), context.turnId(), keyMode(context.studentKeyMode())),
+              context.attemptMode(), context.language(), context.turnId(), keyMode(context.studentKeyMode()), tokenCap(context.tokenCap())),
           language);
+    }
+
+    // Absent means no cap; a cap below 1 is not a cap.
+    private static Long tokenCap(Long requested) {
+      if (requested != null && requested < 1) {
+        throw CatalogCodes.unprocessable("token_cap debe ser >= 1", "attempt_context.token_cap",
+            CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+      }
+      return requested;
     }
 
     // Unknown or absent values fail closed to the system key.
@@ -132,7 +141,8 @@ interface AssistantStepDtos {
    * @param attemptMode PRACTICE or ASSESSMENT
    * @param language programming language of the challenge
    * @param turnId turn of the assistant the step belongs to (up to 128 characters)
-   * @param studentKeyMode mode the practice froze; unknown or absent counts as SYSTEM_ONLY */
+   * @param studentKeyMode mode the practice froze; unknown or absent counts as SYSTEM_ONLY
+   * @param tokenCap token cap of the level in this attempt; absent or null means no cap */
   record Context(
       @JsonProperty("attempt_id") UUID attemptId,
       @JsonProperty("student_id") UUID studentId,
@@ -140,7 +150,8 @@ interface AssistantStepDtos {
       @JsonProperty("attempt_mode") String attemptMode,
       @JsonProperty("language") String language,
       @JsonProperty("turn_id") String turnId,
-      @JsonProperty("student_key_mode") String studentKeyMode) { }
+      @JsonProperty("student_key_mode") String studentKeyMode,
+      @JsonProperty("token_cap") Long tokenCap) { }
 
   // Response body: step id, text for the student, fingerprints of the code
   // blocks, tools to run, label of the request, why the step ended, usage and,
