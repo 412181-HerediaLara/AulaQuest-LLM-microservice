@@ -139,16 +139,6 @@ final class CreditLotPositions {
         + " from llm.credit_lots l join llm.credit_funding_sources s on s.id=l.source_id where l.id=?", Boolean.class, lot));
   }
 
-  boolean dispatchable(UUID lot, BigDecimal amount) {
-    return Boolean.TRUE.equals(jdbc.queryForObject("""
-        select s.backing='ACTIVE' and s.approval='APPROVED' and
-          (case when p.student_id is null then s.signed_consumable_usd
-            else p.allocated_usd-p.consumed_usd-p.consumption_coverage_usd end)>=?
-        from llm.credit_lot_positions p join llm.credit_source_positions s on s.source_id=p.source_id
-        where p.id=? and p.cap_id is null
-        """, Boolean.class, amount, lot));
-  }
-
   BigDecimal available(List<CreditLotAllocator.Lot> lots) {
     return lots.stream().filter(CreditLotAllocator.Lot::active).map(CreditLotAllocator.Lot::freeUsd)
         .reduce(BigDecimal.ZERO, BigDecimal::add);

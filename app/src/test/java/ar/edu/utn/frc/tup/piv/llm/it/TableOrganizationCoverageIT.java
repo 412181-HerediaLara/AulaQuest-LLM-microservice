@@ -37,7 +37,7 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
 
   private static final Map<String, String> WITHOUT_ORGANIZATION = Map.ofEntries(
       // D. Heredan del padre (requireViaParent)
-      entry("credit_market_order_dispositions", "Hereda de credit_market_orders por orden y cohorte en V237"),
+      entry("credit_market_order_dispositions", "Hereda de credit_market_orders por orden y cohorte en V244"),
       entry("credit_lots", VIA_CREDIT_COHORT),
       entry("credit_postings", VIA_CREDIT_COHORT),
       entry("course_evaluator_change_notices", VIA_COURSE_ORGANIZATION),

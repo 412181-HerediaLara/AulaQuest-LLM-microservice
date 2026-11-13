@@ -32,6 +32,7 @@ public final class JdbcManagedCredits implements ManagedCreditPort {
     return journal.execute(context, "credits.managed.activate", Map.of("checkpoint", activation.checkpoint(),
         "frontend", activation.frontend(), "reason", activation.reason(), "version", Long.toString(activation.version())),
         command -> {
+          // Same cohort advisory lock as inference reservations in EconomicSql.
           journal.lockCohort(context, activation.version(), false);
           var scope = context.checkpoint().scope();
           UUID course = scope.courseCohortId();

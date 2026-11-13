@@ -103,6 +103,16 @@ public final class JdbcMarketChannel implements MarketChannelPort {
   }
 
   @Override
+  public Optional<String> directOrderOwner(Scope scope, String reference) {
+    var owners = jdbc.queryForList("""
+        select caller_service from llm.credit_market_orders
+        where organization_id=? and course_cohort_id=? and order_reference=? and acquisition='DIRECT_PURCHASE'
+        limit 2
+        """, String.class, scope.organizationId(), scope.courseCohortId(), reference);
+    return owners.size() == 1 ? Optional.of(owners.getFirst()) : Optional.empty();
+  }
+
+  @Override
   public Closure requestClosure(CloseRequest request) {
     return transactions.execute(status -> {
       UUID course = request.scope().courseCohortId();

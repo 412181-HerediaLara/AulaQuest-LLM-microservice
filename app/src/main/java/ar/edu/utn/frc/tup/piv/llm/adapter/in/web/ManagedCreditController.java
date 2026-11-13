@@ -15,7 +15,9 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,8 +36,8 @@ public class ManagedCreditController {
   private static final int MAX_TEXT = 200;
   /** Effective administrative budget permission. */
   private static final String ADMIN = "llm.budget-admin.write";
-  /** Known historical Tutor cohort excluded from this rollout. */
-  private static final UUID ASO = UUID.fromString("0e6c55e2-be78-46f5-aaa8-11f86668f59f");
+  /** Cohorts excluded from this rollout. */
+  private final Set<UUID> excludedCohorts;
   /** Gateway and Courses authorization. */
   private final CreditEconomyAuthorization authorization;
   /** Checkpoint operations. */
@@ -51,14 +53,17 @@ public class ManagedCreditController {
    * @param provenanceParam checkpoint writer
    * @param managedParam transition writer
    * @param settingsParam configured inference protection
-   * @param gatewayParam runtime financial protection */
+   * @param gatewayParam runtime financial protection
+   * @param excludedCohortsParam cohorts excluded from rollout */
   public ManagedCreditController(CreditEconomyAuthorization authorizationParam, CreditProvenancePort provenanceParam,
-      ManagedCreditPort managedParam, IndividualBudgetSettings settingsParam, GatewayEconomicSettings gatewayParam) {
+      ManagedCreditPort managedParam, IndividualBudgetSettings settingsParam, GatewayEconomicSettings gatewayParam,
+      @Value("${llm.credits.managed-activation.excluded-cohorts}") Set<UUID> excludedCohortsParam) {
     authorization = authorizationParam;
     provenance = provenanceParam;
     managed = managedParam;
     settings = settingsParam;
     gateway = gatewayParam;
+    excludedCohorts = Set.copyOf(excludedCohortsParam);
   }
 
   /** @param course verified cohort
@@ -100,7 +105,7 @@ public class ManagedCreditController {
   }
 
   private boolean configured(UUID course) {
-    return !ASO.equals(course) && settings.enforces(course) && gateway.enabled(ModelFunction.TUTOR) && gateway.protection();
+    return !excludedCohorts.contains(course) && settings.enforces(course) && gateway.enabled(ModelFunction.TUTOR) && gateway.protection();
   }
 
   private static CreditProvenancePort.Checkpoint checkpoint(CreditEconomyAuthorization.Access access, String reference) {

@@ -2603,6 +2603,7 @@
         "additionalProperties": false,
         "properties": {
           "gross": {
+            "description": "Total histórico de Créditos adquiridos por compra, incluidos los retirados posteriormente. El remanente vigente se consulta en purchases y el saldo gastable en balance.usable.",
             "type": "string"
           },
           "prior_consumption": {

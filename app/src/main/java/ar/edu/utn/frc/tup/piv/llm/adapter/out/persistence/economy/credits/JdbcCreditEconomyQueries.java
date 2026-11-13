@@ -157,20 +157,23 @@ public final class JdbcCreditEconomyQueries implements CreditEconomyQueryPort {
   private List<Purchase> purchases(Scope scope, UUID student) {
     return jdbc.query("""
         select o.id,o.order_reference,o.amount_usd,d.kind,coalesce(sum(greatest(
-          p.allocated_usd-p.consumed_usd-p.consumption_coverage_usd-p.reserved_usd-p.reservation_coverage_usd,0)),0) remaining
+          p.allocated_usd-p.consumed_usd-p.consumption_coverage_usd-p.reserved_usd-p.reservation_coverage_usd,0)),0) remaining,
+          d.kind is null and o.amount_usd=eligible.amount eligible
         from llm.credit_market_orders o
         left join llm.credit_market_order_dispositions d on d.order_id=o.id
         left join llm.credit_lot_positions p on p.order_id=o.id and p.student_id=o.student_id
+        left join lateral (
+          select sum(lots.allocated_usd) amount from (
+        """ + CreditMarketDispositions.WITHDRAWABLE_LOTS + """
+          and p.course_cohort_id=o.course_cohort_id and p.order_id=o.id) lots
+        ) eligible on true
         where o.course_cohort_id=? and o.organization_id=? and o.student_id=? and o.state='DELIVERED'
-        group by o.id,d.kind order by o.order_reference limit 100
+        group by o.id,d.kind,eligible.amount order by o.order_reference limit 100
         """, (rs, row) -> {
           BigDecimal amount = rs.getBigDecimal("amount_usd");
           String disposition = rs.getString(KIND);
-          boolean eligible = disposition == null && CreditMarketDispositions.withdrawable(jdbc, scope.courseCohortId(),
-              rs.getObject("id", UUID.class)).stream().map(CreditMarketDispositions.Fragment::amount)
-              .reduce(BigDecimal.ZERO, BigDecimal::add).compareTo(amount) == 0;
           return new Purchase(rs.getString("order_reference"), credits(amount), credits(disposition == null ? BigDecimal.ZERO : amount),
-              credits(rs.getBigDecimal("remaining")), eligible, disposition);
+              credits(rs.getBigDecimal("remaining")), rs.getBoolean("eligible"), disposition);
         }, scope.courseCohortId(), scope.organizationId(), student);
   }
 

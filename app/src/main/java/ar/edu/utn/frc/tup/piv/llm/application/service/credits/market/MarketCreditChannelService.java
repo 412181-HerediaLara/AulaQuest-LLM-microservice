@@ -28,6 +28,8 @@ import org.springframework.stereotype.Service;
 public class MarketCreditChannelService {
   /** Only direct purchase belongs to B8 v1. */
   private static final String DIRECT_PURCHASE = "DIRECT_PURCHASE";
+  /** Command namespace for paid closure. */
+  private static final String CLOSE_UNDELIVERED = "CLOSE_UNDELIVERED";
   /** Durable delivered state. */
   private static final String DELIVERED = "DELIVERED";
   /** B7 financial core. */
@@ -125,7 +127,7 @@ public class MarketCreditChannelService {
    * @param cause closure reason
    * @return durable disposition */
   public MarketCapacityPort.Disposition closeUndelivered(Caller caller, UUID cohort, String reference, String hold, String cause) {
-    var order = dispositionOrder(caller, cohort, reference, hold);
+    var order = dispositionOrder(caller, cohort, reference, hold, CLOSE_UNDELIVERED);
     return market.closeUndelivered(order, cause);
   }
 
@@ -134,7 +136,7 @@ public class MarketCreditChannelService {
    * @param reference stable Mercado order
    * @return existing terminal proof */
   public MarketCapacityPort.Disposition disposition(Caller caller, UUID cohort, String reference) {
-    return market.disposition(dispositionOrder(caller, cohort, reference, null))
+    return market.disposition(dispositionOrder(caller, cohort, reference, null, CLOSE_UNDELIVERED))
         .orElseThrow(() -> new MarketChannelException(Code.ORDER_NOT_FOUND));
   }
 
@@ -145,17 +147,20 @@ public class MarketCreditChannelService {
    * @return terminal withdrawal proof */
   public MarketCapacityPort.Disposition withdraw(FundingRequestPort.Context context, String orderRef, String hold, String cause) {
     var checkpoint = context.checkpoint();
-    var caller = new Caller("market-service", checkpoint.scope().organizationId(), checkpoint.requestId(), checkpoint.traceparent());
-    var order = dispositionOrder(caller, checkpoint.scope().courseCohortId(), orderRef, hold);
+    String reference = MarketChannelCommands.reference(orderRef);
+    String owner = channel.directOrderOwner(checkpoint.scope(), reference)
+        .orElseThrow(() -> new MarketChannelException(Code.ORDER_NOT_FOUND));
+    var caller = new Caller(owner, checkpoint.scope().organizationId(), checkpoint.requestId(), checkpoint.traceparent());
+    var order = dispositionOrder(caller, checkpoint.scope().courseCohortId(), reference, hold, "WITHDRAW_DELIVERED");
     return market.withdrawDelivered(order, context, cause);
   }
 
-  private MarketCapacityPort.Order dispositionOrder(Caller caller, UUID cohort, String reference, String hold) {
+  private MarketCapacityPort.Order dispositionOrder(Caller caller, UUID cohort, String reference, String hold, String action) {
     var current = channel.order(caller.organization(), caller.service(), MarketChannelCommands.reference(reference))
         .filter(view -> cohort == null || cohort.equals(view.cohort()))
         .orElseThrow(() -> new MarketChannelException(Code.ORDER_NOT_FOUND));
     var scope = managed(caller, current.cohort());
-    return new MarketCapacityPort.Order(scope, caller.identity(), key("CLOSE_UNDELIVERED", reference), current.pool(),
+    return new MarketCapacityPort.Order(scope, caller.identity(), key(action, reference), current.pool(),
         reference, current.student(), DIRECT_PURCHASE, current.amountUsd(), MarketEvidence.hold(hold));
   }
 

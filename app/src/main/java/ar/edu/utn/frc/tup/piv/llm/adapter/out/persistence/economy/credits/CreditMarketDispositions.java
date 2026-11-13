@@ -13,6 +13,24 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Durable disposition reads and writes in the market ledger transaction. */
 final class CreditMarketDispositions {
+  /** Shared eligibility for the withdrawal command and the student view. */
+  static final String WITHDRAWABLE_LOTS = """
+        select p.id,p.allocated_usd from llm.credit_lot_positions p join llm.credit_funding_sources s on s.id=p.source_id
+        where p.student_id is not null and p.acquisition='DIRECT_PURCHASE'
+          and exists (select 1 from llm.credit_economy_cohorts c where c.course_cohort_id=p.course_cohort_id
+            and c.mode='MANAGED' and c.attribution_ready)
+          and p.allocated_usd>0 and s.approval='APPROVED' and s.backing='FROZEN'
+          and p.consumed_usd=0 and p.consumption_coverage_usd=0 and p.reserved_usd=0 and p.reservation_coverage_usd=0
+          and not exists (
+            select 1 from llm.credit_lots old join llm.credit_postings history on history.lot_id=old.id
+            where old.course_cohort_id=p.course_cohort_id and old.order_id=p.order_id and history.delta_usd>0
+              and history.dimension in ('CONSUMPTION','CONSUMPTION_COVERAGE')
+          ) and not exists (
+            select 1 from llm.credit_lot_positions obligations where obligations.order_id=p.order_id
+              and obligations.course_cohort_id=p.course_cohort_id
+              and (obligations.reserved_usd<>0 or obligations.reservation_coverage_usd<>0)
+          )
+        """;
   /** Canonical financial database. */
   private final JdbcTemplate jdbc;
 
@@ -39,23 +57,8 @@ final class CreditMarketDispositions {
   }
 
   static List<Fragment> withdrawable(JdbcTemplate jdbc, UUID course, UUID order) {
-    return jdbc.query("""
-        select p.id,p.allocated_usd from llm.credit_lot_positions p join llm.credit_funding_sources s on s.id=p.source_id
-        where p.course_cohort_id=? and p.order_id=? and p.student_id is not null and p.acquisition='DIRECT_PURCHASE'
-          and exists (select 1 from llm.credit_economy_cohorts c where c.course_cohort_id=p.course_cohort_id
-            and c.mode='MANAGED' and c.attribution_ready)
-          and p.allocated_usd>0 and s.approval='APPROVED' and s.backing='FROZEN'
-          and p.consumed_usd=0 and p.consumption_coverage_usd=0 and p.reserved_usd=0 and p.reservation_coverage_usd=0
-          and not exists (
-            select 1 from llm.credit_lots old join llm.credit_postings history on history.lot_id=old.id
-            where old.course_cohort_id=p.course_cohort_id and old.order_id=p.order_id and history.delta_usd>0
-              and history.dimension in ('CONSUMPTION','CONSUMPTION_COVERAGE')
-          ) and not exists (
-            select 1 from llm.credit_lot_positions obligations where obligations.order_id=p.order_id
-              and obligations.course_cohort_id=p.course_cohort_id
-              and (obligations.reserved_usd<>0 or obligations.reservation_coverage_usd<>0)
-          )
-        """, (rs, row) -> new Fragment(rs.getObject("id", UUID.class), rs.getBigDecimal("allocated_usd")), course, order);
+    return jdbc.query(WITHDRAWABLE_LOTS + " and p.course_cohort_id=? and p.order_id=?",
+        (rs, row) -> new Fragment(rs.getObject("id", UUID.class), rs.getBigDecimal("allocated_usd")), course, order);
   }
 
   void withdraw(Order order, UUID financialOrder, UUID command) {

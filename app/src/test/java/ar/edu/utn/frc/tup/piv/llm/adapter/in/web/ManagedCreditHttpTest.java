@@ -59,7 +59,7 @@ class ManagedCreditHttpTest {
     when(gateway.protection()).thenReturn(true);
     when(settings.enforces(course)).thenReturn(true);
     mvc = MockMvcBuilders.standaloneSetup(new ManagedCreditController(guard, mock(CreditProvenancePort.class), managed,
-        settings, gateway)).setControllerAdvice(new CreditEconomyAdvice(), new ApiExceptionHandler()).build();
+        settings, gateway, Set.of())).setControllerAdvice(new CreditEconomyAdvice(), new ApiExceptionHandler()).build();
   }
 
   @AfterEach
