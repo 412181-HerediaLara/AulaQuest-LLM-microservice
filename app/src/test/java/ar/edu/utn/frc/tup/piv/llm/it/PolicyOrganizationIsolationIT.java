@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -30,6 +31,12 @@ class PolicyOrganizationIsolationIT extends AbstractIntegrationIT {
 
   private final UUID orgA = UUID.randomUUID();
   private final UUID orgB = UUID.randomUUID();
+
+  /** La base se comparte entre clases: un caso `c-900` que quede acá lo cuenta el seed del corpus. */
+  @AfterEach
+  void removeCorpusCases() {
+    jdbc.update("delete from llm.moderation_corpus_cases where organization_id in (?, ?)", orgA, orgB);
+  }
 
   private UUID corpusCaseOf(UUID org) {
     UUID id = UUID.randomUUID();
