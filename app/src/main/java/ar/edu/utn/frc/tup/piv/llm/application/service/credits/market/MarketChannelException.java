@@ -50,6 +50,12 @@ public class MarketChannelException extends RuntimeException {
     ORDER_STATE_CONFLICT(false),
     /** Order already delivered: no ordinary cancellation. */
     ALREADY_DELIVERED(false),
+    /** A paid order was closed or its rights were withdrawn. */
+    ORDER_CLOSED(false),
+    /** A closure cannot undo a successful delivery. */
+    ORDER_ALREADY_DELIVERED(false),
+    /** The full delivered package is not eligible for withdrawal. */
+    ORDER_NOT_WITHDRAWABLE(false),
     /** Backing frozen or under review: waits for G03 reconciliation. */
     DELIVERY_BLOCKED(true),
     /** Coins retained, not debited: not deliverable or cancellable yet. */

@@ -56,7 +56,8 @@ public final class MarketChannelDtos {
         delivered ? DELIVERED : "NOT_DELIVERED", "REJECTED".equals(view.state()) ? "INSUFFICIENT_CAPACITY" : null,
         view.version(), delivered ? new Delivery(MarketChannelCommands.credits(position.deliveredUsd()),
             MarketChannelCommands.credits(position.appliedUsd()), MarketChannelCommands.credits(position.reservedUsd()),
-            MarketChannelCommands.credits(position.remainingUsd()), position.restricted()) : null);
+            MarketChannelCommands.credits(position.remainingUsd()), position.restricted(),
+            MarketChannelCommands.credits(position.withdrawnUsd())) : null);
   }
 
   /** @param organization declared tenant, equal to the signed one
@@ -111,5 +112,6 @@ public final class MarketChannelDtos {
   // in_use = held by in-flight AI operations, remaining = protected.
   public record Delivery(@JsonProperty("credits_delivered") long delivered, @JsonProperty("credits_applied") long applied,
       @JsonProperty("credits_in_use") long inUse, @JsonProperty("credits_remaining") long remaining,
-      @JsonProperty("backing_restricted") boolean restricted) { }
+      @JsonProperty("backing_restricted") boolean restricted,
+      @JsonProperty("credits_withdrawn") long withdrawn) { }
 }

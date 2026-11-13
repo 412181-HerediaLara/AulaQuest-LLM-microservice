@@ -22,11 +22,12 @@ final class CreditMarketCommands {
   }
 
   boolean register(Order order, String action, UUID financialOrder) {
+    return register(order, action, financialOrder, "");
+  }
+
+  boolean register(Order order, String action, UUID financialOrder, String cause) {
     String operation = "market.order." + action.toLowerCase(java.util.Locale.ROOT);
-    String fingerprint = ProviderCostQuotes.configurationFingerprint(Map.of(
-        "course", order.scope().courseCohortId().toString(), "cap", order.cap().toString(), "order", order.reference(),
-        "student", order.student().toString(), "amount", order.amountUsd().toPlainString(),
-        "acquisition", order.acquisition(), "evidence", order.evidence()));
+    String fingerprint = fingerprint(order, cause);
     var previous = jdbc.query("select id,fingerprint from llm.credit_commands where organization_id=? and caller_service=?"
         + " and actor_user_id is null and operation=? and idempotency_key=?",
         (rs, row) -> Map.entry(rs.getObject("id", UUID.class), rs.getString("fingerprint")), order.scope().organizationId(),
@@ -46,5 +47,25 @@ final class CreditMarketCommands {
     }
     jdbc.queryForObject("select set_config('llm.credit_market_command',?,true)", String.class, id.toString());
     return !previous.isEmpty();
+  }
+
+  boolean deliveredWith(Order order, UUID financialOrder) {
+    return Boolean.TRUE.equals(jdbc.queryForObject("""
+        select exists(select 1 from llm.credit_commands where organization_id=? and course_cohort_id=?
+          and caller_service=? and operation='market.order.deliver' and fingerprint=?
+          and result->>'order'=?)
+        """, Boolean.class, order.scope().organizationId(), order.scope().courseCohortId(),
+        order.actor().serviceId(), fingerprint(order, ""), financialOrder.toString()));
+  }
+
+  private static String fingerprint(Order order, String cause) {
+    var terms = new java.util.HashMap<>(Map.of(
+        "course", order.scope().courseCohortId().toString(), "cap", order.cap().toString(), "order", order.reference(),
+        "student", order.student().toString(), "amount", order.amountUsd().toPlainString(),
+        "acquisition", order.acquisition(), "evidence", order.evidence()));
+    if (!cause.isEmpty()) {
+      terms.put("cause", cause);
+    }
+    return ProviderCostQuotes.configurationFingerprint(terms);
   }
 }

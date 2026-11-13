@@ -1,7 +1,6 @@
 # B8 — Recuperar respaldo, entrega y cierre (G03)
 
-Estado: procedimiento interno, candidato HTTP **NO APROBADO / DESHABILITADO**.
-No habilita flags ni permisos. No autoriza comandos SQL manuales ni devolución de monedas.
+Procedimiento para un entorno habilitado con autorización institucional. Consultar el [piloto de disposición B8](piloto-b8-finalidad.md) para el orden de integración, flags y pruebas.
 
 Una reserva retiene capacidad; no promete entrega mientras su respaldo esté restringido.
 `CLOSING` persiste si quedan reservas o capacidad congelada. El paso del tiempo no cancela nada.
@@ -10,8 +9,7 @@ Una reserva retiene capacidad; no promete entrega mientras su respaldo esté res
 ## Diagnóstico y actores
 
 El operador económico G03 autorizado diagnostica organización/cohorte, cupo, fuentes y órdenes
-con los read models B7 (`CreditEconomyQueryPort`, `MarketCapacityPort.inspect`) y la consulta
-B8 por `order_ref`, cuando el transporte esté ratificado. Registrar `X-Request-Id`, `traceparent`,
+con las lecturas B7 (`CreditEconomyQueryPort`, `MarketCapacityPort.inspect`) y la consulta B8 por orden. Registrar `X-Request-Id`, `traceparent`,
 referencia de evidencia, versiones y responsable. Nunca registrar credenciales ni prompts.
 Consultar `restricted_credits`, `reserved_credits`, `allocated_credits`, estado de cupo,
 estado de orden y `delivery.backing_restricted`. `commitments_pending=false` no basta para cerrar:
@@ -78,8 +76,7 @@ con Mercado ni certifica un actor administrativo provisionado.
    no acredita permisos provisionados en Identity. No se agrega ninguna ruta ni se enciende aquí.
 6. Recuperado el respaldo, Mercado reconsulta orden y evidencia monetaria. Si COMMITTED está
    verificado y coincide en todos los términos, reintenta entrega con el mismo order_ref/hold.
-   Si RELEASED está verificado, cancela la reserva. Repetir cierre hasta CLOSED después de
-   resolver órdenes y capacidad restringida. Verificar journal/reconciliación y una sola entrega.
+   Si RELEASED está verificado, cancela la reserva. Si el pago está COMMITTED y se decide compensar una orden sin entrega, obtener primero la prueba `CLOSED_UNDELIVERED`. Repetir cierre del cupo hasta CLOSED después de resolver órdenes y capacidad restringida. Verificar journal/reconciliación y una sola entrega.
 
 ## Cuadro de decisión
 
@@ -94,7 +91,7 @@ con Mercado ni certifica un actor administrativo provisionado.
 | Timeout / 503 / incertidumbre | Consultar estado durable | Mercado consulta por orden antes de acción incompatible | Conservar compromiso; replay idéntico seguro |
 | Respaldo recuperado | Verificar fuentes/posiciones | Resolver según COMMITTED o RELEASED | Reintentar entrega/cancelación y después cierre |
 | Respaldo irrecuperable, sin compensación acordada | Escalar decisión económica | Accounting/Mercado deben ratificar compensación real | Bloqueado: puede quedar CLOSING/RESERVED indefinidamente |
-| Derecho ya entregado y luego congelado | Recuperar/sustituir respaldo | No cobrar de nuevo ni cancelar compra ordinaria | Remanente protegido intacto, uso restringido hasta recuperación |
+| Derecho ya entregado y luego congelado | Recuperar respaldo o evaluar retiro institucional | Si se autoriza el retiro, persistir `WITHDRAWN_AFTER_DELIVERY` antes de pedir refund total | Remanente restringido hasta recuperación o retiro irreversible |
 
 Liberar un hold HELD no revierte COMMITTED. No se promete que COINS_REVERSAL cubra compras
 directas: la respuesta de Mercado no lo verificó. No hay TTL LLM, timeout de limpieza ni

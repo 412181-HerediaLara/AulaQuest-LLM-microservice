@@ -145,7 +145,12 @@ llm:
   # identity and scopes published in tpi-system-compose (market-service needs both llm.credit-*
   # scopes); an empty value still denies every call with 403.
   credits:
+    http-enabled: ${LLM_CREDITS_HTTP_ENABLED:false}
+    managed-activation-enabled: ${LLM_CREDITS_MANAGED_ACTIVATION_ENABLED:false}
+    managed-activation:
+      excluded-cohorts: ${LLM_CREDITS_MANAGED_ACTIVATION_EXCLUDED_COHORTS:0e6c55e2-be78-46f5-aaa8-11f86668f59f}
     market:
+      finality-enabled: ${LLM_CREDITS_MARKET_FINALITY_ENABLED:false}
       enabled: ${LLM_CREDITS_MARKET_ENABLED:false}
       allowed-services: ${LLM_CREDITS_MARKET_ALLOWED_SERVICES:market-service}
       purchase-authority: ${LLM_CREDITS_MARKET_PURCHASE_AUTHORITY:llm.credit-purchase.manage}

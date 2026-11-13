@@ -153,7 +153,7 @@ class MarketCreditChannelServiceTest {
 
   private OrderView view(String state) {
     return new OrderView(UUID.randomUUID(), cohort, pool, student, new BigDecimal("0.05"), state, 1,
-        new Position(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false));
+        new Position(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, false, BigDecimal.ZERO));
   }
 
   private MarketCapacityPort.CapSnapshot snapshot(String state) {

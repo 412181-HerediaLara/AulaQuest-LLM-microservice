@@ -48,7 +48,14 @@ public class MarketCreditChannelAdvice {
   @ExceptionHandler(MarketChannelException.class)
   public ProblemDetail rejected(MarketChannelException failure, HttpServletRequest request) {
     logger.info("Credit market rejection request_id={} code={}", MDC.get(TraceContext.REQUEST_ID_MDC_KEY), failure.code());
-    return problem(status(failure.code()), failure.code(), request);
+    return rejection(failure.code(), request);
+  }
+
+  /** @param code stable financial rejection
+   * @param request causal request
+   * @return shared problem response for the human and technical market commands */
+  public static ProblemDetail rejection(Code code, HttpServletRequest request) {
+    return problem(status(code), code, request);
   }
 
   /** @param request causal request
