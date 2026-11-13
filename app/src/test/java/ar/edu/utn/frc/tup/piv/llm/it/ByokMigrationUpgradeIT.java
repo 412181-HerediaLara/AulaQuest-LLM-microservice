@@ -1,0 +1,233 @@
+package ar.edu.utn.frc.tup.piv.llm.it;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/** Upgrades a real PostgreSQL database from the develop schema (V235) through V240 to V247 and
+ * checks that the new migrations apply on top of it and keep the constraints V241 introduced. */
+class ByokMigrationUpgradeIT {
+
+  private static final String DEVELOP_HEAD = "235";
+  private static final String STUDENT_SCOPE_AND_TABLES = "241";
+  private static final UUID ORGANIZATION = UUID.fromString("a0000000-0000-4000-8000-000000000001");
+  private static final UUID OTHER_ORGANIZATION = UUID.fromString("b0000000-0000-4000-8000-000000000002");
+
+  private static PostgreSQLContainer<?> postgres;
+  private static JdbcTemplate jdbc;
+
+  @BeforeAll
+  static void startDatabase() {
+    postgres = new PostgreSQLContainer<>(
+        DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"));
+    postgres.start();
+    jdbc = new JdbcTemplate(new DriverManagerDataSource(
+        postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
+  }
+
+  @AfterAll
+  static void stopDatabase() {
+    if (postgres != null) {
+      postgres.stop();
+    }
+  }
+
+  @BeforeEach
+  void freshDatabase() {
+    jdbc.execute("drop schema if exists llm cascade");
+    jdbc.execute("drop schema if exists legacy_v1 cascade");
+  }
+
+  @Test
+  void v240AndV241RunInSeparateTransactionsOnTopOfTheDevelopSchema() {
+    flyway(DEVELOP_HEAD).migrate();
+    assertThat(appliedVersions()).endsWith("235");
+
+    flyway(STUDENT_SCOPE_AND_TABLES).migrate();
+
+    assertThat(appliedVersions()).endsWith("235,240,241");
+    List<String> transactions = jdbc.queryForList(
+        "select xmin::text from llm.flyway_schema_history where version in ('240', '241') order by version",
+        String.class);
+    assertThat(transactions).hasSize(2).doesNotHaveDuplicates();
+  }
+
+  @Test
+  void theNewMigrationsApplyOnTheDevelopSchemaAndValidate() {
+    flyway(DEVELOP_HEAD).migrate();
+
+    Flyway head = flyway(null);
+    head.migrate();
+
+    assertThat(head.info().pending()).isEmpty();
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("247");
+    assertThat(appliedVersions()).endsWith("235,240,241,242,243,244,245,246,247");
+    head.validate();
+    assertThat(tables()).contains("function_mode", "byok_enabled_model", "student_key_action_count");
+  }
+
+  @Test
+  void aStudentCredentialRequiresAnOrganization() {
+    flyway(null).migrate();
+
+    assertThatThrownBy(() -> credential("STUDENT", UUID.randomUUID(), null, "Asistente OpenAI"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> credential("STUDENT", null, ORGANIZATION, "Asistente OpenAI"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(credential("STUDENT", UUID.randomUUID(), ORGANIZATION, "Asistente OpenAI")).isNotNull();
+  }
+
+  @Test
+  void twoStudentsKeepTheSameCredentialName() {
+    flyway(null).migrate();
+
+    UUID first = credential("STUDENT", UUID.randomUUID(), ORGANIZATION, "Asistente OpenAI");
+    UUID second = credential("STUDENT", UUID.randomUUID(), ORGANIZATION, "asistente openai");
+
+    assertThat(first).isNotEqualTo(second);
+  }
+
+  @Test
+  void theUniqueNameIndexStillExcludesUserAndStudentButHoldsTheOtherScopes() {
+    flyway(null).migrate();
+
+    assertThat(indexDefinition("provider_credentials_name_per_organization_uq"))
+        .contains("NULLS NOT DISTINCT", "lower")
+        .contains("USER").contains("STUDENT");
+    credential("USER", UUID.randomUUID(), null, "Mi key");
+    credential("USER", UUID.randomUUID(), null, "Mi key");
+
+    credential("GLOBAL", null, ORGANIZATION, "Plataforma");
+    assertThatThrownBy(() -> credential("GLOBAL", null, ORGANIZATION, "plataforma"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(credential("GLOBAL", null, OTHER_ORGANIZATION, "Plataforma")).isNotNull();
+  }
+
+  @Test
+  void rowsWrittenAtV241SurviveTheUpgradeAndGetTheHardeningDefaults() {
+    flyway(STUDENT_SCOPE_AND_TABLES).migrate();
+    UUID student = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    UUID openai = credential("STUDENT", student, ORGANIZATION, "Asistente OpenAI");
+    UUID gemini = credential("STUDENT", student, ORGANIZATION, "Asistente Gemini");
+    insertKey(student, "openai", openai, "2026-01-01T00:00:00Z");
+    insertKey(student, "gemini", gemini, "2026-02-01T00:00:00Z");
+    jdbc.update("insert into llm.course_student_key_policy values (?, ?, 'STUDENT_THEN_SYSTEM',"
+        + " 'SYSTEM_ONLY', ?, now())", ORGANIZATION, course, UUID.randomUUID());
+    jdbc.update("insert into llm.course_student_key_model values (?, ?, 'openai', 'gpt-x', ?, 1)",
+        ORGANIZATION, course, UUID.randomUUID());
+    jdbc.update("insert into llm.assistant_turn_credential (organization_id, turn_id, student_id,"
+        + " credential_scope, created_at) values (?, 'turn-1', ?, 'PLATFORM', now())",
+        ORGANIZATION, student);
+
+    flyway(null).migrate();
+
+    assertThat(jdbc.queryForList(
+        "select provider || ':' || priority || ':' || consecutive_failures || ':' || secret_version"
+            + " from llm.student_assistant_key order by priority", String.class))
+        .containsExactly("openai:1:0:1", "gemini:2:0:1");
+    assertThat(jdbc.queryForObject("select function from llm.course_student_key_model", String.class))
+        .isEqualTo("code_agent");
+    assertThat(jdbc.queryForMap("select attempt_id, secret_version, key_role from llm.assistant_turn_credential"))
+        .containsEntry("attempt_id", null).containsEntry("secret_version", null);
+  }
+
+  @Test
+  void theHardenedKeyTablesKeepTheirConstraints() {
+    flyway(null).migrate();
+    UUID student = UUID.randomUUID();
+    UUID credential = credential("STUDENT", student, ORGANIZATION, "Asistente OpenAI");
+    insertKey(student, "openai", credential, "2026-01-01T00:00:00Z");
+
+    assertThatThrownBy(() -> jdbc.update("update llm.student_assistant_key set status = 'BROKEN'"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    jdbc.update("update llm.student_assistant_key set status = 'SUSPENDED', suspended_at = now()");
+    assertThatThrownBy(() -> jdbc.update("update llm.student_assistant_key set consecutive_failures = -1"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    UUID backup = credential("STUDENT", student, ORGANIZATION, "Asistente Gemini");
+    assertThatThrownBy(() -> insertKey(student, "gemini", backup, "2026-02-01T00:00:00Z"))
+        .as("same priority for the same student").isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update("insert into llm.function_mode values (?, 'chat', 'OFF', ?, now())",
+        ORGANIZATION, UUID.randomUUID())).isInstanceOf(DataIntegrityViolationException.class);
+    assertThatThrownBy(() -> jdbc.update("insert into llm.student_key_action_count values"
+        + " (?, ?, 'SAVE', now(), -1)", ORGANIZATION, student))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  void theTurnCredentialAllowsTheSameTurnInDifferentAttemptsButNotTwice() {
+    flyway(null).migrate();
+    UUID student = UUID.randomUUID();
+    UUID attempt = UUID.randomUUID();
+
+    insertTurn(student, attempt, "turn-1");
+    insertTurn(student, UUID.randomUUID(), "turn-1");
+    assertThatThrownBy(() -> insertTurn(student, attempt, "turn-1"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThatCode(() -> insertTurn(student, null, "turn-2")).doesNotThrowAnyException();
+    assertThatThrownBy(() -> insertTurn(student, null, "turn-2"))
+        .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  private void insertTurn(UUID student, UUID attempt, String turn) {
+    jdbc.update("insert into llm.assistant_turn_credential (organization_id, turn_id, student_id,"
+        + " attempt_id, credential_scope, created_at) values (?, ?, ?, ?, 'PLATFORM', now())",
+        ORGANIZATION, turn, student, attempt);
+  }
+
+  private void insertKey(UUID student, String provider, UUID credential, String createdAt) {
+    jdbc.update("insert into llm.student_assistant_key (id, organization_id, student_id, provider,"
+        + " credential_id, status, consent_version, consent_accepted_at, created_at)"
+        + " values (?, ?, ?, ?, ?, 'ACTIVE', 'v1', now(), cast(? as timestamptz))",
+        UUID.randomUUID(), ORGANIZATION, student, provider, credential, createdAt);
+  }
+
+  private UUID credential(String scope, UUID owner, UUID organization, String name) {
+    return jdbc.queryForObject(
+        "insert into llm.provider_credentials (provider_key, display_name, encrypted_secrets, secret_nonce,"
+            + " secret_mask, created_by_user_id, scope, owner_user_id, organization_id)"
+            + " values ('fake', ?, ?, ?, 'x', ?, cast(? as llm.provider_credential_scope), ?, ?) returning id",
+        UUID.class, name, new byte[] {0}, new byte[] {0}, UUID.randomUUID(), scope, owner, organization);
+  }
+
+  private String indexDefinition(String name) {
+    return jdbc.queryForObject(
+        "select indexdef from pg_indexes where schemaname = 'llm' and indexname = ?", String.class, name);
+  }
+
+  private List<String> tables() {
+    return jdbc.queryForList(
+        "select table_name from information_schema.tables where table_schema = 'llm'", String.class);
+  }
+
+  private String appliedVersions() {
+    return String.join(",", jdbc.queryForList(
+        "select version from llm.flyway_schema_history where success and version is not null"
+            + " and version::int >= 235 order by installed_rank", String.class));
+  }
+
+  private static Flyway flyway(String target) {
+    var configuration = Flyway.configure()
+        .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+        .schemas("llm").defaultSchema("llm").createSchemas(true)
+        .placeholders(Map.of("existing_data_organization_id", ORGANIZATION.toString()));
+    if (target != null) {
+      configuration.target(target);
+    }
+    return configuration.load();
+  }
+}
