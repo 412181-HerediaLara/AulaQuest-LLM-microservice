@@ -199,9 +199,9 @@ class HelpAdminManualChatTest {
     embedder = lexical;
     var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L, 5000);
     when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
-    var ingestion = new HelpManualIngestionService(manuals, chunks,
+    var ingestion = new HelpManualIngestionService(manuals, new HelpManualContentStore(chunks, featureRoutePort),
         new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder,
-        featureRoutePort, tm, Runnable::run);
+        tm, Runnable::run);
     ingestion.submit(HelpManualPdfFixture.pdf("MANUAL DE AYUDA PARA ADMINISTRADORES\n" + HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
         new HelpManualTarget(HelpAudience.ADMIN, HelpScope.PLATFORM, null), USER);
 

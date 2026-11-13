@@ -80,8 +80,9 @@ class HelpManualIngestionServiceTest {
     embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, 5000);
     when(manualRepository.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
     ingestionService = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
-        featureRoutePort, transactionManager, Runnable::run);
+        manualRepository, new HelpManualContentStore(chunkRepository, featureRoutePort),
+        new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
+        transactionManager, Runnable::run);
   }
 
   private HelpManualTarget student() {
@@ -136,8 +137,9 @@ class HelpManualIngestionServiceTest {
   void theResponseDoesNotWaitForTheIndexing() {
     java.util.concurrent.atomic.AtomicReference<Runnable> queued = new java.util.concurrent.atomic.AtomicReference<>();
     HelpManualIngestionService async = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
-        featureRoutePort, mock(PlatformTransactionManager.class), queued::set);
+        manualRepository, new HelpManualContentStore(chunkRepository, featureRoutePort),
+        new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
+        mock(PlatformTransactionManager.class), queued::set);
 
     HelpManual accepted = async.submit(PDF, "manual.pdf", student(), userId);
 
@@ -151,8 +153,9 @@ class HelpManualIngestionServiceTest {
   void theAcceptedManualAndTheQueuedTaskDoNotRetainThePdf() {
     java.util.concurrent.atomic.AtomicReference<Runnable> queued = new java.util.concurrent.atomic.AtomicReference<>();
     HelpManualIngestionService async = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
-        featureRoutePort, mock(PlatformTransactionManager.class), queued::set);
+        manualRepository, new HelpManualContentStore(chunkRepository, featureRoutePort),
+        new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
+        mock(PlatformTransactionManager.class), queued::set);
 
     HelpManual accepted = async.submit(PDF, "manual.pdf", student(), userId);
 
@@ -303,8 +306,9 @@ class HelpManualIngestionServiceTest {
   @Test
   void aRejectedTaskLeavesTheManualFailedInsteadOfIndexingForever() {
     HelpManualIngestionService rejecting = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
-        featureRoutePort, mock(PlatformTransactionManager.class), task -> {
+        manualRepository, new HelpManualContentStore(chunkRepository, featureRoutePort),
+        new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
+        mock(PlatformTransactionManager.class), task -> {
           throw new java.util.concurrent.RejectedExecutionException("apagando");
         });
 
@@ -359,8 +363,9 @@ class HelpManualIngestionServiceTest {
   void embeddingsAreRequestedInBatchesAndEachOneRecordsProgress() {
     embedder = new HelpManualEmbedder(embeddingService, manualRepository, 2, 15000L, 5000);
     ingestionService = new HelpManualIngestionService(
-        manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
-        featureRoutePort, mock(PlatformTransactionManager.class), Runnable::run);
+        manualRepository, new HelpManualContentStore(chunkRepository, featureRoutePort),
+        new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
+        mock(PlatformTransactionManager.class), Runnable::run);
     when(manualParser.parse(pages)).thenReturn(List.of(
         new HelpParsedFeature(12, "Monitoreo", "12.1", "Uno", 1, Map.of(
             HelpBlockType.LOGICA, "a", HelpBlockType.UBICACION, "b", HelpBlockType.PROCEDIMIENTO, "c",
@@ -417,8 +422,9 @@ class HelpManualIngestionServiceTest {
     java.util.concurrent.ExecutorService other = java.util.concurrent.Executors.newSingleThreadExecutor();
     try {
       HelpManualIngestionService async = new HelpManualIngestionService(
-          manualRepository, chunkRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
-          featureRoutePort, mock(PlatformTransactionManager.class), other);
+          manualRepository, new HelpManualContentStore(chunkRepository, featureRoutePort),
+          new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)), embedder,
+          mock(PlatformTransactionManager.class), other);
       async.submit(PDF, "m.pdf", student(), userId);
       other.shutdown();
       assertThat(other.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
@@ -478,6 +484,19 @@ class HelpManualIngestionServiceTest {
     assertThat(entries.get(0).featureTitle()).isEqualTo("Consultar el resumen");
     assertThat(entries.get(0).featureNumber()).isEqualTo("12.1");
     assertThat(entries.get(0).route()).isEqualTo("/admin/resumen");
+  }
+
+  @Test
+  void unaRutaYaGuardadaNoSePisaConLaDelPDF() {
+    when(featureRoutePort.findByTitleKey(HelpAudience.STUDENT, "consultar el resumen"))
+        .thenReturn(java.util.Optional.of("/admin/otra"));
+    when(manualParser.parse(pages)).thenReturn(List.of(
+        new HelpParsedFeature(12, "Monitoreo", "12.1", "Consultar el resumen", 1,
+            Map.of(HelpBlockType.PROCEDIMIENTO, "1. Hacé clic."), "/admin/resumen")));
+
+    ingestionService.submit(PDF, "manual.pdf", student(), userId);
+
+    verify(featureRoutePort, never()).upsertAll(any(), anyList(), any());
   }
 
   @Test

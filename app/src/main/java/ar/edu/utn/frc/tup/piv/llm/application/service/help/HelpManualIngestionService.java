@@ -1,7 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceTitle;
@@ -13,7 +11,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,8 +44,8 @@ public class HelpManualIngestionService {
   /** Repositorio manuales. */
   private final HelpManualRepositoryPort manualRepository;
 
-  /** Repositorio fragmentos. */
-  private final HelpManualChunkRepositoryPort chunkRepository;
+  /** Guarda fragmentos y rutas al activar. */
+  private final HelpManualContentStore contentStore;
 
   /** Error cuando el PDF no sigue la estructura esperada. */
   private static final String STRUCTURE_ERROR = "El manual no sigue la estructura esperada: cada funcionalidad"
@@ -82,9 +79,6 @@ public class HelpManualIngestionService {
   /** Vectorizador de los bloques. */
   private final HelpManualEmbedder embedder;
 
-  /** Puerto de rutas de pantalla. */
-  private final HelpFeatureRoutePort routes;
-
   /** Plantilla transacción. */
   private final TransactionTemplate transactionTemplate;
 
@@ -92,28 +86,25 @@ public class HelpManualIngestionService {
   private final Executor indexingExecutor;
 
 
-  /** Constructor.
+  /**
    * @param manualRepositoryParam repositorio de manuales
-   * @param chunkRepositoryParam repositorio de fragmentos
+   * @param contentStoreParam fragmentos y rutas del manual
    * @param readerParam lector del PDF
    * @param embedderParam vectorizador
-   * @param routesParam repositorio de rutas
    * @param transactionManagerParam gestor de transacciones
    * @param indexingExecutorParam ejecutor de indexación
    */
   public HelpManualIngestionService(
       HelpManualRepositoryPort manualRepositoryParam,
-      HelpManualChunkRepositoryPort chunkRepositoryParam,
+      HelpManualContentStore contentStoreParam,
       HelpManualReader readerParam,
       HelpManualEmbedder embedderParam,
-      HelpFeatureRoutePort routesParam,
       PlatformTransactionManager transactionManagerParam,
       @Qualifier("helpIndexingExecutor") Executor indexingExecutorParam) {
     this.manualRepository = manualRepositoryParam;
-    this.chunkRepository = chunkRepositoryParam;
+    this.contentStore = contentStoreParam;
     this.reader = readerParam;
     this.embedder = embedderParam;
-    this.routes = routesParam;
     this.transactionTemplate = new TransactionTemplate(transactionManagerParam);
     this.indexingExecutor = indexingExecutorParam;
   }
@@ -265,26 +256,12 @@ public class HelpManualIngestionService {
         if (manualRepository.activateIfIndexing(manual.id(), now) == 0) {
           throw new HelpManualConflictException(DISCARDED_MESSAGE);
         }
-        chunkRepository.saveAll(chunks);
+        contentStore.saveChunks(chunks);
         manualRepository.updateCounts(manual.id(), pageCount, chunks.size());
-        upsertRoutes(manual.audience(), parsedFeatures, uploadedBy);
+        contentStore.upsertRoutes(manual.audience(), parsedFeatures, uploadedBy);
       });
     } catch (DuplicateKeyException e) {
       throw new HelpManualConflictException(CONFLICT_MESSAGE, e);
-    }
-  }
-
-  private void upsertRoutes(HelpAudience audience, List<HelpParsedFeature> features, UUID userId) {
-    List<HelpFeatureRoutePort.Stored> entries = new ArrayList<>();
-    for (HelpParsedFeature feature : features) {
-      if (feature.route() != null && !feature.route().isBlank()) {
-        String key = HelpTitleKey.of(feature.featureTitle());
-        entries.add(new HelpFeatureRoutePort.Stored(
-            key, feature.featureTitle(), feature.featureNumber(), feature.route()));
-      }
-    }
-    if (!entries.isEmpty()) {
-      routes.upsertAll(audience, entries, userId);
     }
   }
 

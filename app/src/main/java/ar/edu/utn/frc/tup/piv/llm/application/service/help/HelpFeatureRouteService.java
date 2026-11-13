@@ -115,9 +115,7 @@ public class HelpFeatureRouteService {
     return new Listing(audience, manual.version(), items, orphans);
   }
 
-  /**
-   * Upsert por lote, todo o nada. Las guías que no vienen en el lote no se tocan.
-   *
+  /** Upsert por lote, todo o nada; lo que no viene en el lote no se toca.
    * @param audience audiencia
    * @param entries filas a guardar
    * @param version versión del manual que vio el cliente
