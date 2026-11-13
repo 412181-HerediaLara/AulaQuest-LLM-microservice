@@ -238,7 +238,7 @@ public class AssistantStepService {
   public record Result(String stepId, String content, List<CodeFragments.Fragment> codeFragments,
       List<ToolCall> toolCalls, String intentLabel, String finishReason, Usage usage, GuardAction guardAction,
       List<SkippedKey> skippedKeys) {
-    /** Keeps the list of skipped keys defensive and the filter action never null; an old stored answer has none. */
+    /** Defends the skipped keys list and the filter action against null. */
     public Result {
       if (skippedKeys == null) {
         skippedKeys = List.of();
@@ -247,14 +247,6 @@ public class AssistantStepService {
       if (guardAction == null) {
         guardAction = GuardAction.NONE;
       }
-    }
-
-    // Answer of a step that skipped no key.
-    Result(String stepIdParam, String contentParam, List<CodeFragments.Fragment> codeFragmentsParam,
-        List<ToolCall> toolCallsParam, String intentLabelParam, String finishReasonParam, Usage usageParam,
-        GuardAction guardActionParam) {
-      this(stepIdParam, contentParam, codeFragmentsParam, toolCallsParam, intentLabelParam, finishReasonParam,
-          usageParam, guardActionParam, List.of());
     }
   }
 
