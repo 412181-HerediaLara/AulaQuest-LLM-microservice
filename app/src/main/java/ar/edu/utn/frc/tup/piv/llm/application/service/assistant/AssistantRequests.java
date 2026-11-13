@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ContentBlock;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +16,8 @@ import java.util.Map;
 final class AssistantRequests {
   /** Initial capacity of the canonical text of a request. */
   private static final int CANONICAL_CAPACITY = 1024;
+  /** Maximum length of the id of a turn. */
+  private static final int MAX_TURN_ID = 128;
   /** Field of the messages in validation errors. */
   private static final String MESSAGES = "messages";
 
@@ -51,6 +54,23 @@ final class AssistantRequests {
       throw CatalogCodes.unprocessable("attempt_context.attempt_id y student_id son obligatorios",
           "attempt_context", CatalogCodes.VALIDATION_REQUIRED, Map.of());
     }
+    if (needsTurnId(context)) {
+      throw CatalogCodes.unprocessable("attempt_context.turn_id es obligatorio con la key del alumno",
+          "attempt_context.turn_id", CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    if (context.turnId() != null && context.turnId().length() > MAX_TURN_ID) {
+      throw CatalogCodes.unprocessable("attempt_context.turn_id supera el largo máximo", "attempt_context.turn_id",
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("max", MAX_TURN_ID));
+    }
+  }
+
+  // A practice that froze a student-key mode never falls to the system
+  // silently: it needs its turn.
+  private static boolean needsTurnId(AssistantStepService.AttemptContext context) {
+    boolean mode = StudentKeyRouting.STUDENT_THEN_SYSTEM.equals(context.studentKeyMode())
+        || StudentKeyRouting.STUDENT_ONLY.equals(context.studentKeyMode());
+    return StudentKeyRouting.PRACTICE.equals(context.attemptMode()) && mode
+        && (context.turnId() == null || context.turnId().isBlank());
   }
 
   // The last message that is not a client note is a non-blank user message or a

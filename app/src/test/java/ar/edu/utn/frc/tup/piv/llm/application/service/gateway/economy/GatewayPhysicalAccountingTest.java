@@ -55,6 +55,50 @@ class GatewayPhysicalAccountingTest {
   }
 
   @Test
+  void aUserKeyStillQuotesAndAuthorizesBecauseOnlyTheStudentKeyIsOutsideThePlatformMoney() {
+    var quotes = mock(ProviderCostQuotes.class);
+    var ledger = mock(ProviderCostLedgerPort.class);
+    var claim = new ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID());
+    var financial = new ProviderCostSession(ledger, claim, Instant.now().plusSeconds(2));
+    var accounting = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), true, null, quotes);
+    when(quotes.quote(any(), any(), any())).thenReturn(new ProviderCostQuotes.Quote(BigDecimal.ONE, false));
+    when(ledger.authorize(any(), any(), any())).thenReturn(true);
+    var own = new EconomicLedgerPort.Target("openai-compatible", "model", UUID.randomUUID(),
+        new EconomicLedgerPort.CredentialAttribution(UUID.randomUUID(), "USER"));
+    ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+        accounting.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+          session.prepare(own);
+          session.finish(PhysicalEvidence.Outcome.VALID);
+          return "user";
+        })));
+    verify(quotes).quote(any(), any(), any());
+    verify(ledger).authorize(any(), any(), any());
+  }
+
+  @Test
+  void aStudentKeyKeepsOnePhysicalFactAndNeverEntersThePlatformCreditQuote() {
+    for (String scope : new String[] {"STUDENT"}) {
+      var quotes = mock(ProviderCostQuotes.class);
+      var ledger = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.class);
+      var claim = new ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Claim(
+          UUID.randomUUID(), UUID.randomUUID());
+      var financial = new ProviderCostSession(ledger, claim, Instant.now().plusSeconds(2));
+      var personal = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), true, null, quotes);
+      var own = new EconomicLedgerPort.Target("openai-compatible", "model", UUID.randomUUID(),
+          new EconomicLedgerPort.CredentialAttribution(UUID.randomUUID(), scope));
+      ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+          personal.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+            session.prepare(own);
+            session.finish(PhysicalEvidence.Outcome.VALID);
+            return scope;
+          })));
+      verify(quotes, never()).quote(any(), any(), any());
+      verify(ledger, never()).authorize(any(), any(), any());
+    }
+    verify(physical).prepare(any());
+  }
+
+  @Test
   void disabledModeNeverReadsPriceOrTouchesPhysicalPersistenceEvenWithoutTrace() {
     MDC.clear();
     var disabled = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), false);

@@ -39,6 +39,32 @@ class OpenAiCompatibleRequestFactoryTest {
   }
 
   @Test
+  void aStudentCallAsksOpenAiNotToStoreTheExchangeInBothModes() throws Exception {
+    var factory = new OpenAiCompatibleRequestFactory(json);
+    var student = invocation().withoutProviderStorage();
+
+    var plain = json.readTree(body(factory.create("https://api.openai.com/v1", "synthetic-test-key", student)));
+    var streamed = json.readTree(body(factory.create("https://api.openai.com/v1", "synthetic-test-key", student,
+        null, true)));
+
+    assertThat(plain.get("store").isBoolean()).isTrue();
+    assertThat(plain.get("store").asBoolean()).isFalse();
+    assertThat(streamed.get("store").asBoolean()).isFalse();
+  }
+
+  @Test
+  void anyOtherCallKeepsTheBodyWithoutAStoreField() throws Exception {
+    var factory = new OpenAiCompatibleRequestFactory(json);
+
+    var plain = json.readTree(body(factory.create("https://api.openai.com/v1", "synthetic-test-key", invocation())));
+    var streamed = json.readTree(body(factory.create("https://api.openai.com/v1", "synthetic-test-key", invocation(),
+        null, true)));
+
+    assertThat(plain.has("store")).isFalse();
+    assertThat(streamed.has("store")).isFalse();
+  }
+
+  @Test
   void openRouterIsAskedForTheFastestRouteAndOtherHostsAreNot() throws Exception {
     var factory = new OpenAiCompatibleRequestFactory(json);
 

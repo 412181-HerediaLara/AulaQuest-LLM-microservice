@@ -135,6 +135,21 @@ public enum LlmErrorCode {
 
   /** El proveedor rechaza credencial, modelo o pedido. */
   LLM_PROVIDER_REJECTED(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** La key propia del alumno para el asistente no sirve. */
+  LLM_STUDENT_KEY(HttpStatus.FAILED_DEPENDENCY),
+  /** BYOK policy or limit. */
+  LLM_ASSISTANT_TOKEN_CAP_REACHED(HttpStatus.CONFLICT),
+  /** Classifier unavailable for the Socratic assistant. */
+  LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE(HttpStatus.CONFLICT),
+  /** BYOK policy or limit. */
+  LLM_FUNCTION_DISABLED(HttpStatus.CONFLICT),
+  /** BYOK policy or limit. */
+  LLM_FUNCTION_TEACHER_KEY_ONLY(HttpStatus.CONFLICT),
+  /** BYOK policy or limit. */
+  LLM_FUNCTION_MODERATOR_UNAVAILABLE(HttpStatus.CONFLICT),
+  /** BYOK policy or limit. */
+  LLM_STUDENT_KEY_RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
+
   /** Ese modelo ya existe. */
   LLM_MODEL_DEPLOYMENT_DUPLICATE(HttpStatus.UNPROCESSABLE_ENTITY),
   /** Nombre o URL repetidos en el mismo alcance. */

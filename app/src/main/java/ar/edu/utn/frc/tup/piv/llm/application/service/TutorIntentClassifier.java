@@ -99,7 +99,7 @@ public class TutorIntentClassifier {
   public TutorIntentClassifier(
       ModelInvocationService modelsParam,
       @Value("${llm.tutor.intent-classifier.enabled:true}") boolean enabledParam,
-      @Value("${llm.tutor.intent-classifier.timeout-ms:1000}") long timeoutMs,
+      @Value("${llm.tutor.intent-classifier.timeout-ms:1500}") long timeoutMs,
       @Value("${llm.tutor.intent-classifier.jev-min-confidence:0.0}") double jevMinConfidenceParam) {
     this(modelsParam, enabledParam, timeoutMs, PROMPT_FILE, jevMinConfidenceParam);
   }
@@ -163,10 +163,19 @@ public class TutorIntentClassifier {
    * @param budget tiempo que queda para responderle al alumno
    * @return la intención detectada, o el motivo por el que no se clasificó */
   public Classification classify(String message, Duration budget) {
+    return classify(message, budget, timeout);
+  }
+
+  /** @param message mensaje del alumno
+   * @param budget tiempo que queda para responderle al alumno
+   * @param ownTimeout tiempo máximo propio de quien llama
+   * @return la intención detectada, o el motivo por el que no se clasificó */
+  public Classification classify(String message, Duration budget, Duration ownTimeout) {
     if (!enabled) {
       return Classification.NONE;
     }
-    Duration limit = budget != null && budget.compareTo(timeout) < 0 ? budget : timeout;
+    Duration cap = ownTimeout == null ? timeout : ownTimeout;
+    Duration limit = budget != null && budget.compareTo(cap) < 0 ? budget : cap;
     long start = System.nanoTime();
     try {
       var question = createQuestion(message);
@@ -175,12 +184,13 @@ public class TutorIntentClassifier {
               FUNCTION, prompt, UntrustedText.studentMessage(message), limit, question);
       var parsed = parse(result);
       if (parsed == null || parsed.intent() == null || belowConfidence(parsed, result.model())) {
-        return failed(Failure.UNREADABLE, start);
+        return unreadable(result, start);
       }
       String effectiveVersion =
           DecisionModels.isDecision(result.model()) ? JEV_PROMPT_VERSION : version;
       return new Classification(
-          parsed.intent(), result.model(), elapsed(start), null, effectiveVersion);
+          parsed.intent(), result.model(), elapsed(start), null, effectiveVersion,
+          tokens(result.inputTokens()), tokens(result.outputTokens()));
     } catch (ModelTimeoutException exception) {
       return failed(Failure.TIMEOUT, start);
     } catch (InvalidModelResponseException exception) {
@@ -203,6 +213,16 @@ public class TutorIntentClassifier {
     return DecisionModels.isDecision(model)
         && parsed.confidence() != null
         && parsed.confidence() < jevMinConfidence;
+  }
+
+  private static int tokens(Integer value) {
+    return value == null ? 0 : Math.max(0, value);
+  }
+
+  private static Classification unreadable(ModelInvocationResult result, long startNanos) {
+    return new Classification(null, result == null ? null : result.model(), elapsed(startNanos),
+        Failure.UNREADABLE, null, result == null ? 0 : tokens(result.inputTokens()),
+        result == null ? 0 : tokens(result.outputTokens()));
   }
 
   private static Classification failed(Failure failure, long startNanos) {
@@ -263,17 +283,47 @@ public class TutorIntentClassifier {
     }
   }
 
-  /** Resultado de clasificar un mensaje.
-   * @param intent intención detectada, o {@code null} si no se pudo clasificar
-   * @param model modelo que clasificó, si respondió
-   * @param latencyMs tiempo que consumió el clasificador
-   * @param failure por qué no se clasificó, o {@code null} si no hubo falla
-   * @param promptVersion versión del prompt o de decisión que clasificó */
+  /** Outcome exposed to the assistant without changing tutor behavior. */
+  public enum ClassifierOutcome { CLASSIFIED, DISABLED, BUDGET, UNAVAILABLE, TIMEOUT, UNREADABLE }
+
+  // Resultado de clasificar un mensaje.
+  // - intent: intención detectada, o {@code null} si no se pudo clasificar
+  // - model: modelo que clasificó, si respondió
+  // - latencyMs: tiempo que consumió el clasificador
+  // - failure: por qué no se clasificó, o {@code null} si no hubo falla
+  // - promptVersion: versión del prompt o de decisión que clasificó
+  // - promptTokens: tokens de entrada que consumió el clasificador
+  // - completionTokens: tokens de salida que consumió el clasificador
   public record Classification(
-      TutorIntent intent, String model, long latencyMs, Failure failure, String promptVersion) {
+      TutorIntent intent, String model, long latencyMs, Failure failure, String promptVersion,
+      int promptTokens, int completionTokens) {
 
     /** El clasificador no corrió. */
     static final Classification NONE = new Classification(null, null, 0L, null, null);
+
+    /** Compatibility constructor.
+     * @param intentParam intención detectada, o {@code null}
+     * @param modelParam modelo que clasificó, si respondió
+     * @param latencyMsParam tiempo que consumió el clasificador
+     * @param failureParam por qué no se clasificó, o {@code null}
+     * @param promptVersionParam versión del prompt o de decisión que clasificó */
+    public Classification(TutorIntent intentParam, String modelParam, long latencyMsParam,
+        Failure failureParam, String promptVersionParam) {
+      this(intentParam, modelParam, latencyMsParam, failureParam, promptVersionParam, 0, 0);
+    }
+
+    /** @return typed outcome of the classifier call */
+    public ClassifierOutcome outcome() {
+      if (failure == null) {
+        return intent == null ? ClassifierOutcome.DISABLED : ClassifierOutcome.CLASSIFIED;
+      }
+      return switch (failure) {
+        case BUDGET -> ClassifierOutcome.BUDGET;
+        case TIMEOUT -> ClassifierOutcome.TIMEOUT;
+        case UNREADABLE -> ClassifierOutcome.UNREADABLE;
+        case UNAVAILABLE, ERROR -> ClassifierOutcome.UNAVAILABLE;
+      };
+    }
 
     /** Constructor de compatibilidad sin versión de prompt.
      * @param intentParam intención detectada, o {@code null} si no se pudo clasificar

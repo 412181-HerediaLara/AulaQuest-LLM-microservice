@@ -2,11 +2,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.assistant;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantStepService;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.ArrayList;
@@ -48,10 +50,26 @@ interface AssistantStepDtos {
         declared.add(new ToolDefinition(tool.name(), tool.description(),
             tool.parameters() == null ? null : tool.parameters().toString()));
       }
-      var context = attemptContext == null ? new Context(null, null, null, null, null) : attemptContext;
+      var context = attemptContext == null ? new Context(null, null, null, null, null, null, null, null) : attemptContext;
       return new AssistantStepService.Command(key, level, converted, declared, expectedSolution,
           new AssistantStepService.AttemptContext(context.attemptId(), context.studentId(), context.courseId(),
-              context.attemptMode(), context.language()), language);
+              context.attemptMode(), context.language(), context.turnId(), keyMode(context.studentKeyMode()), tokenCap(context.tokenCap())),
+          language);
+    }
+
+    // Absent means no cap; a cap below 1 is not a cap.
+    private static Long tokenCap(Long requested) {
+      if (requested != null && requested < 1) {
+        throw CatalogCodes.unprocessable("token_cap debe ser >= 1", "attempt_context.token_cap",
+            CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+      }
+      return requested;
+    }
+
+    // Unknown or absent values fail closed to the system key.
+    private static String keyMode(String requested) {
+      return "STUDENT_THEN_SYSTEM".equals(requested) || "STUDENT_ONLY".equals(requested)
+          ? requested : "SYSTEM_ONLY";
     }
 
     @Override
@@ -116,22 +134,32 @@ interface AssistantStepDtos {
       @JsonProperty("description") String description,
       @JsonProperty("parameters") JsonNode parameters) { }
 
-  /** Attempt context.
-   * @param attemptId attempt
-   * @param studentId student
-   * @param courseId course cohort
-   * @param attemptMode PRACTICE or EXAM
-   * @param language programming language of the challenge */
+  // Attempt context.
+  // - attemptId: attempt
+  // - studentId: student
+  // - courseId: course cohort
+  // - attemptMode: PRACTICE or ASSESSMENT
+  // - language: programming language of the challenge
+  // - turnId: turn of the assistant the step belongs to (up to 128 characters)
+  // - studentKeyMode: mode the practice froze; unknown or absent counts as
+  //   SYSTEM_ONLY
+  // - tokenCap: token cap of the level in this attempt; absent or null means
+  //   no cap
   record Context(
       @JsonProperty("attempt_id") UUID attemptId,
       @JsonProperty("student_id") UUID studentId,
       @JsonProperty("course_id") UUID courseId,
       @JsonProperty("attempt_mode") String attemptMode,
-      @JsonProperty("language") String language) { }
+      @JsonProperty("language") String language,
+      @JsonProperty("turn_id") String turnId,
+      @JsonProperty("student_key_mode") String studentKeyMode,
+      @JsonProperty("token_cap") Long tokenCap) { }
 
   // Response body: step id, text for the student, fingerprints of the code
-  // blocks, tools to run, label of the request, why the step ended, usage and
-  // what the output filter did (NONE, TRIMMED or SOLUTION_HIDDEN).
+  // blocks, tools to run, label of the request, why the step ended, usage,
+  // when a model answered, its provider, model and the scope of the key
+  // (SYSTEM, COURSE or STUDENT), and what the output filter did (NONE,
+  // TRIMMED or SOLUTION_HIDDEN).
   record StepResponse(
       @JsonProperty("step_id") String stepId,
       @JsonProperty("content") String content,
@@ -140,7 +168,11 @@ interface AssistantStepDtos {
       @JsonProperty("intent_label") String intentLabel,
       @JsonProperty("finish_reason") String finishReason,
       @JsonProperty("usage") UsageBody usage,
-      @JsonProperty("guard_action") String guardAction) {
+      @JsonProperty("provider") String provider,
+      @JsonProperty("model") String model,
+      @JsonProperty("credential_scope") String credentialScope,
+      @JsonProperty("guard_action") String guardAction,
+      @JsonProperty("skipped_keys") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<SkippedKeyBody> skippedKeys) {
 
     static StepResponse from(AssistantStepService.Result result) {
       var usage = result.usage();
@@ -148,8 +180,21 @@ interface AssistantStepDtos {
           result.codeFragments().stream().map(Fragment::of).toList(),
           result.toolCalls().stream().map(Call::of).toList(), result.intentLabel(), result.finishReason(),
           new UsageBody(usage.promptTokens(), usage.completionTokens(), usage.latencyMs(), usage.provider(),
-              usage.model()),
-          result.guardAction().name());
+              usage.model(), usage.classifierPromptTokens(), usage.classifierCompletionTokens()),
+          usage.provider(), usage.model(), usage.credentialScope(), result.guardAction().name(),
+          result.skippedKeys().stream().map(SkippedKeyBody::of).toList());
+    }
+  }
+
+  // A key of the student the turn skipped. Never carries the key or its mask.
+  // - provider: public provider name
+  // - reason: closed reason: provider_not_admitted, no_model_for_function,
+  //   suspended, failing or quota_cooldown
+  record SkippedKeyBody(
+      @JsonProperty("provider") String provider,
+      @JsonProperty("reason") String reason) {
+    static SkippedKeyBody of(SkippedKey key) {
+      return new SkippedKeyBody(key.provider(), key.reason());
     }
   }
 
@@ -169,16 +214,20 @@ interface AssistantStepDtos {
     }
   }
 
-  /** Usage of a step.
-   * @param promptTokens input tokens
-   * @param completionTokens output tokens
-   * @param latencyMs elapsed time
-   * @param provider provider key
-   * @param model model id */
+  // Usage of a step.
+  // - promptTokens: input tokens
+  // - completionTokens: output tokens
+  // - latencyMs: elapsed time
+  // - provider: provider key
+  // - model: model id
+  // - classifierPromptTokens: input tokens of the intent classifier
+  // - classifierCompletionTokens: output tokens of the intent classifier
   record UsageBody(
       @JsonProperty("prompt_tokens") int promptTokens,
       @JsonProperty("completion_tokens") int completionTokens,
       @JsonProperty("latency_ms") long latencyMs,
       @JsonProperty("provider") String provider,
-      @JsonProperty("model") String model) { }
+      @JsonProperty("model") String model,
+      @JsonProperty("classifier_prompt_tokens") int classifierPromptTokens,
+      @JsonProperty("classifier_completion_tokens") int classifierCompletionTokens) { }
 }

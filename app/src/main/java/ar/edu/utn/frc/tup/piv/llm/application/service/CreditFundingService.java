@@ -48,7 +48,8 @@ public class CreditFundingService {
    * @param amount exact internal financing requested
    * @return pending source */
   public UUID request(FundingRequestPort.Context context, UUID credential, BigDecimal amount) {
-    credentials.get(credential).filter(value -> context.actor().equals(value.ownerUserId()))
+    credentials.get(credential).filter(value -> context.actor().equals(value.ownerUserId())
+        && "USER".equals(value.scopeName()))
         .orElseThrow(() -> new java.util.NoSuchElementException("Unknown personal credential"));
     return requests.requestOwned(context, credential, amount);
   }

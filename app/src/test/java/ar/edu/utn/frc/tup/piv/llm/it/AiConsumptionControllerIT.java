@@ -32,7 +32,7 @@ class AiConsumptionControllerIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     row("tutor", "m1", COURSE, true, "OK", 100, 50, "1.00000000", 100);
     row("tutor", "m1", COURSE, true, "OK", 100, 50, "1.00000000", 200);
     row("tutor", "m2", COURSE, true, "OK", 10, 10, "0.50000000", 300);

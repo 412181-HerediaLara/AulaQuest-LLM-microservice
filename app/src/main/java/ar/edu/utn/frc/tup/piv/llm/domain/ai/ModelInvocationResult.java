@@ -10,7 +10,7 @@ import java.util.UUID;
 public record ModelInvocationResult(
     String text, String provider, String model, Integer inputTokens, Integer outputTokens,
     UUID deploymentId, String profileHash, UUID profileSnapshotId,
-    String systemPrompt, String userPrompt, UUID invocationId, Completion completion) {
+    String systemPrompt, String userPrompt, UUID invocationId, Completion completion, String credentialScope) {
 
   /** Sin datos de cierre, motivo y razonamiento quedan desconocidos. */
   public ModelInvocationResult {
@@ -26,21 +26,21 @@ public record ModelInvocationResult(
    * @param modelParam modelo usado */
   public ModelInvocationResult(String textParam, String providerParam, String modelParam) {
     this(textParam, providerParam, modelParam, null, null, null, null, null, null, null,
-        UUID.randomUUID(), null);
+        UUID.randomUUID(), null, null);
   }
 
   /** Construye un resultado con identidad de deployment y conteos de tokens. */
   public ModelInvocationResult(String textParam, String providerParam, String modelParam,
       Integer inputTokensParam, Integer outputTokensParam) {
     this(textParam, providerParam, modelParam, inputTokensParam, outputTokensParam, null, null,
-        null, null, null, UUID.randomUUID(), null);
+        null, null, null, UUID.randomUUID(), null, null);
   }
 
   /** Construction preserving resolved structured profile identity. */
   public ModelInvocationResult(String textParam, String providerParam, String modelParam,
       Integer inputTokensParam, Integer outputTokensParam, UUID deploymentIdParam) {
     this(textParam, providerParam, modelParam, inputTokensParam, outputTokensParam,
-        deploymentIdParam, null, null, null, null, UUID.randomUUID(), null);
+        deploymentIdParam, null, null, null, null, UUID.randomUUID(), null, null);
   }
 
   /** Adds immutable EVALUATOR request context to a gateway response.
@@ -51,14 +51,22 @@ public record ModelInvocationResult(
     return new ModelInvocationResult(result.text(), result.provider(), result.model(),
         result.inputTokens(), result.outputTokens(), context.deploymentId(), context.profileHash(),
         context.profileSnapshotId(), context.systemPrompt(), context.userPrompt(), result.invocationId(),
-        result.completion());
+        result.completion(), result.credentialScope());
   }
 
   /** @param completionParam cómo terminó la generación
    * @return el mismo resultado con ese cierre */
   public ModelInvocationResult withCompletion(Completion completionParam) {
     return new ModelInvocationResult(text, provider, model, inputTokens, outputTokens, deploymentId,
-        profileHash, profileSnapshotId, systemPrompt, userPrompt, invocationId, completionParam);
+        profileHash, profileSnapshotId, systemPrompt, userPrompt, invocationId, completionParam, credentialScope);
+  }
+
+  /** @param scopeParam alcance de la key usada: {@code SYSTEM}, {@code COURSE}
+   *     o {@code STUDENT}
+   * @return el mismo resultado con ese alcance */
+  public ModelInvocationResult withCredentialScope(String scopeParam) {
+    return new ModelInvocationResult(text, provider, model, inputTokens, outputTokens, deploymentId,
+        profileHash, profileSnapshotId, systemPrompt, userPrompt, invocationId, completion, scopeParam);
   }
 
   /** @return si el proveedor informó que la salida se cortó por el tope */

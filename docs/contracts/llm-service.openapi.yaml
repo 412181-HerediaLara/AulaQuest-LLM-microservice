@@ -8,7 +8,25 @@ info:
 
     ## Cambios de la 4.79.0
 
-    Centro de ayuda. Aditivo: `GET /help/features` y `GET /help/features/{featureNumber}` (índice y detalle de guías del manual activo, con `route` o `null`); gestión de rutas de pantalla con `GET /help/routes` (paginado opcional `page`/`size` y `orphans_page`/`orphans_size`), `PUT /help/routes/{audience}`, `DELETE /help/routes/{audience}/{featureNumber}` y `DELETE /help/routes/{audience}?title=`; código de error `LLM_HELP_ROUTE_INVALID` (422). Cambio de comportamiento: `POST /help/manuals` responde 400 si la portada no declara una única audiencia («MANUAL DE AYUDA PARA ESTUDIANTES / DOCENTES / GESTORES / ADMINISTRADORES») que coincida con la elegida, o si el PDF no se puede leer; antes esos PDFs podían aceptarse con 202. Migración V245.
+    Centro de ayuda. Aditivo: `GET /help/features` y `GET /help/features/{featureNumber}` (índice y detalle de guías del manual activo, con `route` o `null`); gestión de rutas de pantalla con `GET /help/routes` (paginado opcional `page`/`size` y `orphans_page`/`orphans_size`), `PUT /help/routes/{audience}`, `DELETE /help/routes/{audience}/{featureNumber}` y `DELETE /help/routes/{audience}?title=`; código de error `LLM_HELP_ROUTE_INVALID` (422). Cambio de comportamiento: `POST /help/manuals` responde 400 si la portada no declara una única audiencia («MANUAL DE AYUDA PARA ESTUDIANTES / DOCENTES / GESTORES / ADMINISTRADORES») que coincida con la elegida, o si el PDF no se puede leer; antes esos PDFs podían aceptarse con 202. Migración V256.
+
+    ## Cambios de la 4.78.1
+
+    - **Asistente:** el esquema del 409 usa `anyOf` para permitir las variantes de problema superpuestas.
+
+    ## Cambios de la 4.78.0 (aditivo, salvo lo marcado)
+
+    BYOK unificado del asistente. Todo lo marcado CAMBIA toca solo la superficie de la rama de la key del alumno, que nunca se desplegó; lo vigente de antes no cambia.
+
+    - **Asistente `POST /assistant/steps`.** `attempt_context.attempt_mode` vuelve a ser `string` abierto (CAMBIA: sin `enum`); valores conocidos `PRACTICE` y `ASSESSMENT`, y solo el valor exacto `PRACTICE` puede usar la key del alumno. Suma `attempt_context.token_cap` (opcional, entero >= 1; ausente o null = sin tope) y, en `usage`, `classifier_prompt_tokens` y `classifier_completion_tokens`; en la respuesta, `skipped_keys` (ausente si no hubo). Con la key del alumno (práctica y modo `STUDENT_THEN_SYSTEM` o `STUDENT_ONLY`) el tutor socrático también puede usarla. 409 suma tres familias, que se distinguen por `code`: `LLM_ASSISTANT_TOKEN_CAP_REACHED` (tope por desafío y nivel), `LLM_FUNCTION_DISABLED` / `LLM_FUNCTION_TEACHER_KEY_ONLY` / `LLM_FUNCTION_MODERATOR_UNAVAILABLE` (compuerta de función) y `LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE` (solo en `SOCRATIC_TUTOR`, cuando el clasificador no puede correr por presupuesto, caída o timeout; una respuesta ilegible o de baja confianza no corta). Se resuelven en la admisión: con SSE llegan como respuesta HTTP normal, sin eventos. 422 suma `attempt_context.turn_id` obligatorio con la key del alumno. El 424 `LLM_STUDENT_KEY` CAMBIA: el booleano que decía si el turno siguiente podía usar la key del sistema pasa a ser `next_turn_source` (`STUDENT_PRIMARY`, `STUDENT_BACKUP`, `SYSTEM` o `NONE`), más `skipped_keys`; suma los motivos `STUDENT_KEY_CHANGED` y `STUDENT_KEY_SUSPENDED`.
+    - **Key del alumno.** `PUT /me/assistant-key/order` (principal y respaldo), `GET /me/assistant-key/courses` (qué key se usará en cada curso y nivel). Cada key suma `priority` (1 principal, 2 respaldo) y el estado `SUSPENDED`. `PUT /me/assistant-key/{provider}` y `POST .../connection-test` suman 422 por formato o largo de la key (`STUDENT_KEY_FORMAT`, `STUDENT_KEY_LENGTH`) y 429 `LLM_STUDENT_KEY_RATE_LIMITED` con `Retry-After`. `StudentAssistantKeyInput` y `StudentAssistantKeyTestInput` declaran `additionalProperties: false`.
+    - **Política del curso.** `GET /courses/{courseId}/student-key-policy/provider-impact`. `StudentKeyPolicyModel` suma `function` (`tutor` o `code_agent`) y `valid`; el pedido acepta `function` por modelo (ausente = `code_agent`); la política suma `effective` (estado por nivel). `GET /courses/{courseId}/student-keys` (CAMBIA): el listado sale del padrón del curso en Courses y `student_ids` pasa a ser un filtro; una key `SUSPENDED` cuenta como `FAILING`; suma 503 si Courses no responde.
+    - **ADMIN.** `GET /admin/function-modes` y `PUT /admin/function-modes/{function}` (modo `ORGANIZATION`, `TEACHER_KEY_ONLY` u `OFF` de `tutor`, `code_agent` y `moderator`); `GET` y `PUT /admin/byok-models` (marcas BYOK por modelo y función).
+    - **Sin política, todo igual que hoy.** No hay flag: la key del alumno solo se usa si el curso tiene una política de práctica distinta de `SYSTEM_ONLY` y el alumno cargó una key; sin política (y sin fila de modo de función) el comportamiento es el de siempre. Gemini sigue sin estar admitido por defecto (`llm.student-keys.admitted-providers=openai`).
+    - **Filtro de salida (traído de develop).** `StepResponse` y el evento SSE `end` suman `guard_action` (`NONE`, `TRIMMED` o `SOLUTION_HIDDEN`) e `intent_label`; conviven con `credential_scope` y `skipped_keys`.
+
+    - **Compuerta de función en todo llamado TUTOR o CODE_AGENT (aditivo).** El 409 `LLM_FUNCTION_DISABLED`, `LLM_FUNCTION_TEACHER_KEY_ONLY` o `LLM_FUNCTION_MODERATOR_UNAVAILABLE` no es solo del asistente: la compuerta corre para toda llamada de función `tutor` o `code_agent`, así que el tutor del curso, el chat RAG, el agente de chat 1 a 1 y las menciones también pueden responderlo cuando el ADMIN puso esa función en `OFF` o `TEACHER_KEY_ONLY` (sin fila de modo rige `ORGANIZATION` y no cambia nada). Es una respuesta nueva para esos endpoints; los clientes deben tratar cualquier 409 con ese `code` como un corte de la función, no como un conflicto de idempotencia.
+    - **Continuación del asistente (CAMBIA, comportamiento).** Un paso cuyo último mensaje es un resultado de herramienta solo continúa el turno si existe un turno abierto (dentro de 30 minutos) cuyo último paso terminó con `finish_reason = tool_calls`; si no, se trata como un turno nuevo y corren el tope `token_cap` y el clasificador. El timeout del clasificador del asistente es propio (`llm.assistant.intent-classifier.timeout-ms`, 2500 ms) y el del tutor de curso no cambia (`llm.tutor.intent-classifier.timeout-ms`, 1500 ms).
 
     ## Cambios de la 4.77.0 (aditivo)
 
@@ -2511,13 +2529,25 @@ paths:
                 description: >
                   Eventos `step` ({step_id}), `text_delta` ({step_id, text}), `tool_call` ({step_id, tool_call:
                   {id, name, arguments}, allowed}), `usage` ({step_id, prompt_tokens, completion_tokens,
-                  latency_ms, provider?, model?, cached_tokens?}), `end` ({step_id, finish_reason,
+                  latency_ms, provider?, model?, cached_tokens?, credential_scope?}), `end` ({step_id, finish_reason,
                   code_fragments, intent_label?, guard_action}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
-                  title, status, detail, code, retry_after?, error}). Cada `data:` es un objeto JSON.
+                  title, status, detail, code, retry_after?, reason?, next_turn_source?, skipped_keys?, error}). `usage` suma `classifier_prompt_tokens`, `classifier_completion_tokens` y `skipped_keys`. Tope, compuerta y clasificador nunca llegan como evento: se resuelven antes de abrir el stream. Cada `data:` es un objeto JSON.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
-        '409': { description: 'La Idempotency-Key sigue en curso o ya corresponde a un paso completado o cancelado (LLM_REQUEST_IN_PROGRESS)', content: { application/problem+json: { schema: { type: object } } } }
-        '422': { $ref: '#/components/responses/Problem' }
+        '409':
+          description: |-
+            La Idempotency-Key sigue en curso o ya corresponde a un paso completado o cancelado (`LLM_REQUEST_IN_PROGRESS`, sin cambios) y tres familias que se distinguen por `code`. Se resuelven en la admisión, antes de la cuota diaria y antes de abrir el stream: con SSE llegan como respuesta HTTP normal, sin eventos. Ninguna marca la key del alumno como fallida ni tiene respaldo.
+            `LLM_ASSISTANT_TOKEN_CAP_REACHED`: el intento ya consumió el tope del nivel (`attempt_context.token_cap`); solo se evalúa cuando el paso empieza un turno. `LLM_FUNCTION_DISABLED`, `LLM_FUNCTION_TEACHER_KEY_ONLY` y `LLM_FUNCTION_MODERATOR_UNAVAILABLE`: la compuerta de función. `LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE`: solo en `SOCRATIC_TUTOR`; el clasificador de intención no pudo correr por presupuesto, caída o timeout y el paso se corta antes de llamar al modelo (una respuesta ilegible o de baja confianza no corta; en `ASSISTED` y `AGENT` el paso sigue sin clasificar). El clasificador y el paso comparten un solo contador por nivel.
+          content:
+            application/problem+json:
+              schema:
+                anyOf:
+                  - { type: object }
+                  - { $ref: '#/components/schemas/TokenCapProblem' }
+                  - { $ref: '#/components/schemas/FunctionGateProblem' }
+                  - { $ref: '#/components/schemas/ClassifierUnavailableProblem' }
+        '422': { description: 'Cuerpo inválido. Con la key del alumno (attempt_mode PRACTICE y student_key_mode STUDENT_THEN_SYSTEM o STUDENT_ONLY) y sin turn_id: campo attempt_context.turn_id, sin caer en silencio a la key del sistema. token_cap menor que 1: campo attempt_context.token_cap', content: { application/problem+json: { schema: { type: object } } } }
+        '424': { description: 'La key propia del alumno no sirvió para este turno (LLM_STUDENT_KEY); reason, next_turn_source y skipped_keys son miembros de primer nivel', content: { application/problem+json: { schema: { $ref: '#/components/schemas/StudentKeyProblem' } } } }
         '429': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Problem' }
   /assistant/steps/{step_id}:
@@ -2533,6 +2563,142 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /me/assistant-key:
+    get:
+      summary: 'My own API keys for the IDE assistant (BYOK): admitted providers, current consent version and my keys, masked'
+      description: Solo alumnos. La key nunca se devuelve, solo `masked_key` y el estado.
+      operationId: getMyAssistantKeys
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Admitted providers and my masked keys, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOverview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /me/assistant-key/{provider}:
+    put:
+      summary: 'Store or rotate my key for one provider. The key is tried with the provider first; if it is rejected nothing is stored'
+      description: |
+        `provider` es `openai` o `gemini` (otro valor, 404). Falta el consentimiento, es falso o es de una versión
+        vieja: 422 con `reason=STUDENT_KEY_CONSENT_REQUIRED`. Un campo desconocido (por ejemplo `base_url`): 400.
+        El proveedor rechaza la key: 424 `LLM_STUDENT_KEY` con `reason` `STUDENT_KEY_INVALID`, `STUDENT_KEY_QUOTA` o
+        `STUDENT_KEY_FAILED`; el detalle es un texto fijo.
+        Orden de validación: cuerpo estricto → consentimiento → formato y largo de la key (422, sin llamar al proveedor)
+        → límite de altas por hora (429) → prueba contra el proveedor (424) → guardado. La primera key cargada queda
+        como principal (`priority` 1) y la segunda como respaldo (`priority` 2). Rotar sube la versión del secreto, pone
+        las fallas seguidas en 0 y saca la key de `SUSPENDED`. Borrar la principal deja el respaldo como principal.
+      operationId: putMyAssistantKey
+      security: [{gatewayUser: []}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyInput'}}}}
+      responses: {'200': {description: The stored key, masked, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKey'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'VALIDATION_ERROR con errors[].field = api_key y errors[].code STUDENT_KEY_FORMAT (prefijo) o STUDENT_KEY_LENGTH (20 a 256, sin espacios), o STUDENT_KEY_CONSENT_REQUIRED. Sin llamar al proveedor', content: {application/problem+json: {schema: {type: object}}}}, '424': {description: 'El proveedor no aceptó la key: LLM_STUDENT_KEY con reason STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA o STUDENT_KEY_FAILED (sin next_turn_source: no es un turno)', content: {application/problem+json: {schema: {type: object}}}}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}}
+    delete:
+      summary: Delete my key for one provider (secret, credential and row)
+      operationId: deleteMyAssistantKey
+      security: [{gatewayUser: []}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      responses: {'204': {description: Key deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /me/assistant-key/{provider}/connection-test:
+    post:
+      summary: 'Test a key with the provider. With api_key it tries that key without storing it; without a body it tests my stored key'
+      description: Probar la key guardada con éxito la deja `ACTIVE` y sin falla; si falla queda `FAILING` con su razón. Sin cuerpo o `{}` prueba la key guardada; un `Content-Type` que no sea JSON responde 415.
+      operationId: testMyAssistantKey
+      security: [{gatewayUser: []}]
+      parameters: [{name: provider, in: path, required: true, schema: {type: string, enum: [openai, gemini]}}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestInput'}}}}
+      responses: {'200': {description: The provider accepted the key, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyTestResult'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: 'Formato o largo de la api_key enviada, igual que en el PUT', content: {application/problem+json: {schema: {type: object}}}}, '424': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/StudentKeyRateLimited'}}
+  /me/assistant-key/order:
+    put:
+      summary: Set which of my keys is the primary and which the backup
+      description: 'La lista nombra exactamente mis keys guardadas, sin repetir, del principal al respaldo. No recarga las keys. Cuerpo estricto: un campo desconocido responde 400. Una lista que no coincide con las keys guardadas: 422, campo `providers`.'
+      operationId: putMyAssistantKeyOrder
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOrderInput'}}}}
+      responses: {'200': {description: My keys in the new order, content: {application/json: {schema: {$ref: '#/components/schemas/StudentAssistantKeyOverview'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /me/assistant-key/courses:
+    get:
+      summary: Which key each of my courses will use, per assistant level
+      description: 'Los ids de cohorte que no son de la organización del pedido, o donde no soy alumno activo, se omiten de la respuesta sin error. `course_ids` es obligatorio (422 si falta), de hasta 30 ids UUID separados por coma (más, o un id que no es UUID: 422, campo `course_ids`). 503 si Courses no responde.'
+      operationId: getMyAssistantKeyCourses
+      security: [{gatewayUser: []}]
+      parameters: [{name: course_ids, in: query, required: true, schema: {type: string}, description: Ids de cohorte separados por coma, hasta 30}]
+      responses: {'200': {description: Offered providers and, per course, the three levels, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyCourseView'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/student-key-policy:
+    get:
+      summary: 'Student-key policy of a course: practice mode, pinned system models and the models the course can pin'
+      description: Sin política, `configured` es falso y el modo es `SYSTEM_ONLY`; todo se comporta como hoy. La evaluación siempre usa la key del sistema. `effective` trae siempre los tres niveles con su estado efectivo.
+      operationId: getCourseStudentKeyPolicy
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The policy, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+    put:
+      summary: Replace the student-key policy of a course
+      description: |
+        422 si el modo no es `SYSTEM_ONLY` y no hay modelos, si un proveedor se repite o no está admitido, si el
+        despliegue no está entre `available_models` (o no es del proveedor indicado) o si `assessment_mode` es otro
+        que `SYSTEM_ONLY`. Un modelo que el ADMIN no habilitó para esa función responde 422 con campo `models` y
+        `errors[].code` `BYOK_MODEL_NOT_ENABLED`. Cada modelo fijado lleva `function` (`tutor` o `code_agent`; ausente
+        equivale a `code_agent`) y no se repite el par (proveedor, función). Un docente de solo lectura no puede cambiarla.
+      operationId: putCourseStudentKeyPolicy
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicyInput'}}}}
+      responses: {'200': {description: The stored policy, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}, '422': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Remove the policy; the course goes back to the system key only
+      operationId: deleteCourseStudentKeyPolicy
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'204': {description: Policy removed}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/student-keys:
+    get:
+      summary: 'Which students of a course already stored a key (never the key): CONFIGURED, FAILING or MISSING'
+      description: 'El listado sale del padrón del curso en Courses (rol alumno). `student_ids` es un filtro opcional de hasta 500 ids separados por coma (más, 422): un id que no es alumno del curso se omite; sin él devuelve todo el padrón. CONFIGURED: al menos una key activa de un proveedor fijado por el curso (sin modelos fijados, cualquier proveedor admitido); FAILING: tiene keys y todas fallan (una key SUSPENDED cuenta como fallida); MISSING: ninguna. 503 si Courses no responde.'
+      operationId: getCourseStudentKeys
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: student_ids, in: query, required: false, schema: {type: string}}]
+      responses: {'200': {description: Status of each student, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyReport'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}, '422': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/student-key-policy/provider-impact:
+    get:
+      summary: How many students of the course use a provider, before removing it from the policy
+      description: 'Cuenta alumnos del padrón del curso que tienen una key de ese proveedor como principal y como respaldo. No devuelve quiénes. 503 si Courses no responde.'
+      operationId: getCourseStudentKeyProviderImpact
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: provider, in: query, required: true, schema: {type: string}}]
+      responses: {'200': {description: Counts, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyProviderImpact'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /admin/function-modes:
+    get:
+      summary: Mode of each configurable function of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.read`). Siempre trae `tutor`, `code_agent` y `moderator`; una función nunca configurada rige `ORGANIZATION` (con `updated_at` y `updated_by` en null).'
+      operationId: listFunctionModes
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: The modes, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionModeList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/function-modes/{function}:
+    put:
+      summary: Change the mode of one function
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). `ORGANIZATION` rige como hoy; `TEACHER_KEY_ONLY` corta el asistente con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`; `OFF` lo corta con 409 `LLM_FUNCTION_DISABLED`. Una función desconocida responde 404; un modo inválido, o `moderator` con `TEACHER_KEY_ONLY` (el moderador no tiene key docente), 422 con campo `mode`.'
+      operationId: putFunctionMode
+      security: [{gatewayUser: []}]
+      parameters: [{name: function, in: path, required: true, schema: {type: string, enum: [tutor, code_agent, moderator]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionModeInput'}}}}
+      responses: {'200': {description: The mode stored, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionMode'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /admin/byok-models:
+    get:
+      summary: System models of the BYOK catalog providers and their BYOK marks
+      description: 'Solo ADMIN (permiso `llm.catalog.read`).'
+      operationId: listByokModels
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Models with both marks, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace the BYOK marks of the organization
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Los modelos que no vienen quedan sin marca. Quitar la marca de un modelo que un curso tiene fijado se permite: ese curso lo ve como no válido (`valid: false`) y la key de ese proveedor se saltea. Un despliegue inexistente, de otra organización o de un proveedor fuera del catálogo: 422, campo `models`.'
+      operationId: putByokModels
+      security: [{gatewayUser: []}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelsInput'}}}}
+      responses: {'200': {description: The full list, as the GET, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModelList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+  /assistant/student-key-mode:
+    get:
+      summary: Student-key practice mode of a course (practical-challenge-service only)
+      description: Servicio a servicio (rol `MS`, scope `llm.assistant.step`). Sin política responde `SYSTEM_ONLY`; una cohorte de otra organización, el 404 uniforme.
+      operationId: getAssistantStudentKeyMode
+      security: [{gatewayService: []}]
+      parameters: [{name: course_id, in: query, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The mode, content: {application/json: {schema: {$ref: '#/components/schemas/StudentKeyMode'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /attempts/{attemptId}/evaluation:
     get:
       summary: Nota explicada del intento, para su alumno (US #4423)
@@ -6811,6 +6977,10 @@ components:
                 detail: El curso no tiene un modelo de evaluación asignado. Asigná un modelo antes de calibrar.
                 code: CALIBRATED_PROVIDER_UNAVAILABLE
                 request_id: req-1
+    StudentKeyRateLimited:
+      description: 'Demasiadas altas o pruebas de key del alumno en la ventana de una hora (por organización, alumno y acción). `Retry-After` en segundos.'
+      headers: {Retry-After: {schema: {type: integer, minimum: 1}}}
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/StudentKeyRateLimitProblem'}}}
     CourseOwnershipUnavailable:
       description: >-
         Cursos no pudo verificar la organización de una cohorte que llm-service
@@ -6908,6 +7078,219 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    StudentAssistantKeyProvider:
+      type: object
+      properties: {provider: {type: string, enum: [openai, gemini]}, label: {type: string}}
+    StudentAssistantKey:
+      type: object
+      description: Una key del alumno. Nunca lleva la key, solo su máscara.
+      properties:
+        provider: {type: string, enum: [openai, gemini]}
+        masked_key: {type: string}
+        status: {type: string, enum: [ACTIVE, FAILING, SUSPENDED], description: 'SUSPENDED: demasiadas fallas seguidas (llm.student-keys.suspend-after-failures); rotar la key o una prueba de conexión exitosa la saca de ahí.'}
+        priority: {type: integer, enum: [1, 2], description: '1 = principal, 2 = respaldo.'}
+        last_failure_reason: {type: string, nullable: true, enum: [STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA, STUDENT_KEY_FAILED]}
+        last_failure_at: {type: string, format: date-time, nullable: true}
+        consent_version: {type: string}
+        created_at: {type: string, format: date-time}
+        rotated_at: {type: string, format: date-time, nullable: true}
+        last_used_at: {type: string, format: date-time, nullable: true}
+    StudentAssistantKeyOverview:
+      type: object
+      description: '`keys` viene ordenado por `priority`. `admitted_providers` es el catálogo admitido por el servidor; qué proveedores conviene ofrecer en cada curso sale de `GET /me/assistant-key/courses`.'
+      properties:
+        admitted_providers: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKeyProvider'}}
+        consent_version: {type: string}
+        keys: {type: array, items: {$ref: '#/components/schemas/StudentAssistantKey'}}
+    StudentAssistantKeyInput:
+      type: object
+      additionalProperties: false
+      description: Cuerpo estricto; un campo desconocido responde 400.
+      required: [api_key, consent_version, consent_accepted]
+      properties: {api_key: {type: string, writeOnly: true}, consent_version: {type: string}, consent_accepted: {type: boolean}}
+    StudentAssistantKeyTestInput:
+      type: object
+      additionalProperties: false
+      description: Cuerpo estricto; un campo desconocido responde 400. Con `api_key` prueba esa key sin guardarla; sin cuerpo prueba la guardada.
+      properties: {api_key: {type: string, writeOnly: true}}
+    StudentAssistantKeyOrderInput:
+      type: object
+      additionalProperties: false
+      required: [providers]
+      properties:
+        providers: {type: array, minItems: 1, maxItems: 2, items: {type: string}, description: Los proveedores de mis keys guardadas, del principal al respaldo. Tiene que nombrar exactamente las keys guardadas, sin repetir.}
+    StudentKeyProviderImpact:
+      type: object
+      required: [course_id, provider, primary_count, backup_count]
+      properties:
+        course_id: {type: string, format: uuid}
+        provider: {type: string}
+        primary_count: {type: integer, minimum: 0, description: Alumnos del padrón del curso que lo tienen como key principal}
+        backup_count: {type: integer, minimum: 0, description: Ídem como respaldo}
+    SkippedKey:
+      type: object
+      required: [provider, reason]
+      description: Una key del alumno que se saltó al decidir el turno. Nunca lleva la key ni su máscara.
+      properties:
+        provider: {type: string}
+        reason: {type: string, enum: [provider_not_admitted, no_model_for_function, suspended, failing, quota_cooldown]}
+    NextTurnSource:
+      type: string
+      enum: [STUDENT_PRIMARY, STUDENT_BACKUP, SYSTEM, 'NONE']
+      description: Qué se va a usar en el turno siguiente. NONE = el asistente queda cortado hasta que el alumno arregle su key.
+    EffectiveReason:
+      type: string
+      nullable: true
+      enum: [FUNCTION_DISABLED, FUNCTION_TEACHER_KEY_ONLY, MODERATOR_UNAVAILABLE, NO_MODEL_ASSIGNED]
+      description: Por qué la función del nivel no responde, o null si responde. NO_MODEL_ASSIGNED = la función no tiene modelo del sistema asignado.
+    StudentKeyCourseView:
+      type: object
+      required: [offered_providers, courses]
+      properties:
+        offered_providers: {type: array, items: {type: string}, description: Proveedores del catálogo que admite al menos uno de los cursos devueltos. Son los que el front ofrece para cargar.}
+        courses:
+          type: array
+          items:
+            type: object
+            required: [course_id, practice_mode, admitted_providers, levels]
+            properties:
+              course_id: {type: string, format: uuid}
+              practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+              admitted_providers: {type: array, items: {type: string}}
+              levels:
+                type: array
+                description: Una entrada por nivel, siempre las tres.
+                items:
+                  type: object
+                  required: [assistance, source, provider, skipped_keys, unavailable_reason]
+                  properties:
+                    assistance: {type: string, enum: [SOCRATIC_TUTOR, ASSISTED, AGENT]}
+                    source: {$ref: '#/components/schemas/NextTurnSource'}
+                    provider: {type: string, nullable: true, description: Proveedor de la key que se usaría; null si source es SYSTEM o NONE.}
+                    skipped_keys: {type: array, items: {$ref: '#/components/schemas/SkippedKey'}}
+                    unavailable_reason: {$ref: '#/components/schemas/EffectiveReason'}
+    StudentKeyRateLimitProblem:
+      type: object
+      description: ProblemDetail 429 con `Retry-After`.
+      required: [code, action, retry_after]
+      properties:
+        code: {type: string, enum: [LLM_STUDENT_KEY_RATE_LIMITED]}
+        action: {type: string, enum: [CONNECTION_TEST, SAVE]}
+        retry_after: {type: integer, minimum: 1}
+    FunctionModeValue:
+      type: string
+      enum: [ORGANIZATION, TEACHER_KEY_ONLY, 'OFF']
+    FunctionModeInput:
+      type: object
+      required: [mode]
+      properties:
+        mode: {$ref: '#/components/schemas/FunctionModeValue'}
+    FunctionMode:
+      type: object
+      required: [function, mode]
+      properties:
+        function: {type: string, enum: [tutor, code_agent, moderator]}
+        mode: {$ref: '#/components/schemas/FunctionModeValue'}
+        updated_at: {type: string, format: date-time, nullable: true, description: null si nunca se configuró (rige ORGANIZATION).}
+        updated_by: {type: string, format: uuid, nullable: true}
+    FunctionModeList:
+      type: object
+      required: [functions]
+      properties:
+        functions: {type: array, items: {$ref: '#/components/schemas/FunctionMode'}}
+    ByokModel:
+      type: object
+      required: [deployment_id, provider, model_id, display_name, tutor_enabled, code_agent_enabled]
+      properties:
+        deployment_id: {type: string, format: uuid}
+        provider: {type: string, description: 'Proveedor del catálogo BYOK (openai, gemini).'}
+        model_id: {type: string}
+        display_name: {type: string}
+        tutor_enabled: {type: boolean}
+        code_agent_enabled: {type: boolean}
+    ByokModelList:
+      type: object
+      required: [models]
+      properties:
+        models: {type: array, items: {$ref: '#/components/schemas/ByokModel'}}
+    ByokModelsInput:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          items:
+            type: object
+            required: [deployment_id, tutor_enabled, code_agent_enabled]
+            properties:
+              deployment_id: {type: string, format: uuid}
+              tutor_enabled: {type: boolean}
+              code_agent_enabled: {type: boolean}
+    StudentAssistantKeyTestResult:
+      type: object
+      properties: {ok: {type: boolean}, latency_ms: {type: integer, format: int64}}
+    StudentKeyPolicyModel:
+      type: object
+      description: 'Una entrada por (modelo, función). En `available_models` trae `display_name` (uno por modelo y función que el ADMIN habilitó); en `models` trae `valid`.'
+      properties:
+        provider: {type: string, enum: [openai, gemini]}
+        function: {type: string, enum: [tutor, code_agent]}
+        deployment_id: {type: string, format: uuid}
+        model_id: {type: string}
+        display_name: {type: string, description: Solo en available_models.}
+        valid: {type: boolean, description: 'Solo en `models`. false si el modelo fijado ya no está habilitado por el ADMIN para esa función.'}
+    StudentKeyPolicyModelInput:
+      type: object
+      required: [provider, deployment_id]
+      properties:
+        provider: {type: string, enum: [openai, gemini]}
+        function: {type: string, enum: [tutor, code_agent], default: code_agent, description: Ausente equivale a code_agent.}
+        deployment_id: {type: string, format: uuid}
+    StudentKeyPolicyInput:
+      type: object
+      required: [practice_mode]
+      properties:
+        practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+        assessment_mode: {type: string, enum: [SYSTEM_ONLY]}
+        models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModelInput'}}
+    StudentKeyPolicy:
+      type: object
+      properties:
+        course_id: {type: string, format: uuid}
+        configured: {type: boolean}
+        practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+        assessment_mode: {type: string, enum: [SYSTEM_ONLY]}
+        models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModel'}}
+        available_models: {type: array, items: {$ref: '#/components/schemas/StudentKeyPolicyModel'}}
+        admitted_providers: {type: array, items: {type: string}}
+        updated_at: {type: string, format: date-time, nullable: true}
+        updated_by: {type: string, format: uuid, nullable: true}
+        effective:
+          type: array
+          description: Estado efectivo por nivel, siempre los tres.
+          items:
+            type: object
+            required: [assistance, function, available, reason]
+            properties:
+              assistance: {type: string, enum: [SOCRATIC_TUTOR, ASSISTED, AGENT]}
+              function: {type: string, enum: [tutor, code_agent]}
+              available: {type: boolean}
+              reason: {$ref: '#/components/schemas/EffectiveReason'}
+    StudentKeyStatusItem:
+      type: object
+      properties: {student_id: {type: string, format: uuid}, status: {type: string, enum: [CONFIGURED, FAILING, MISSING]}, providers: {type: array, items: {type: string}}}
+    StudentKeyReport:
+      type: object
+      properties:
+        course_id: {type: string, format: uuid}
+        practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}
+        students: {type: array, items: {$ref: '#/components/schemas/StudentKeyStatusItem'}}
+        total: {type: integer}
+        without_key: {type: integer}
+        failing: {type: integer}
+    StudentKeyMode:
+      type: object
+      properties: {course_id: {type: string, format: uuid}, practice_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY]}}
     CourseMutationForbiddenProblem:
       type: object
       description: 'Problem Details de la 403 de mutación sobre un curso. `params.reason` solo aparece cuando Cursos respondió la membresía y esta no habilita la mutación.'
@@ -8005,6 +8388,12 @@ components:
         - LLM_AUTHORING_NOT_READY
         - LLM_AUTHORING_EXPIRED
         - LLM_AUTHORING_FAILED
+        - LLM_ASSISTANT_TOKEN_CAP_REACHED
+        - LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE
+        - LLM_FUNCTION_DISABLED
+        - LLM_FUNCTION_TEACHER_KEY_ONLY
+        - LLM_FUNCTION_MODERATOR_UNAVAILABLE
+        - LLM_STUDENT_KEY_RATE_LIMITED
         - LLM_QUOTA_EXCEEDED
         - LLM_AI_BUDGET_EXHAUSTED
         - AI_DISABLED
@@ -8019,6 +8408,7 @@ components:
         - LLM_CONSUMPTION_PROVIDER_UNKNOWN
         - LLM_CONSUMPTION_VIEW_DISABLED
         - LLM_PROVIDER_REJECTED
+        - LLM_STUDENT_KEY
         - LLM_MODEL_DEPLOYMENT_DUPLICATE
         - LLM_CREDENTIAL_DUPLICATED
         - LLM_CREDENTIAL_IN_USE
@@ -9153,8 +9543,11 @@ components:
         attempt_id: {type: string, format: uuid}
         student_id: {type: string, format: uuid}
         course_id: {type: string, format: uuid}
-        attempt_mode: {type: string}
+        attempt_mode: {type: string, description: 'String abierto (sin enum). Valores conocidos: PRACTICE y ASSESSMENT. Solo el valor exacto PRACTICE puede usar la key propia del alumno; cualquier otro (incluido vacío o nulo) usa la del sistema.'}
         language: {type: string}
+        turn_id: {type: string, maxLength: 128, description: 'Opcional. Turno del asistente: la credencial elegida en su primer paso rige todo el turno. Sin turn_id se usa la key del sistema.'}
+        student_key_mode: {type: string, enum: [SYSTEM_ONLY, STUDENT_THEN_SYSTEM, STUDENT_ONLY], description: 'Opcional. Modo que Prácticos congeló al abrir el intento; ausente o desconocido equivale a SYSTEM_ONLY.'}
+        token_cap: {type: integer, format: int64, minimum: 1, nullable: true, description: 'Opcional. Tope de tokens del nivel de este paso en este intento, congelado por Prácticos. Ausente o null = sin tope; menor que 1 es 422. Se compara contra lo consumido por (attempt_id, assistance), modelo más clasificador, solo cuando el paso empieza un turno.'}
     AssistantCodeFragment:
       type: object
       properties:
@@ -9170,6 +9563,8 @@ components:
         latency_ms: {type: integer, format: int64}
         provider: {type: string}
         model: {type: string}
+        classifier_prompt_tokens: {type: integer, minimum: 0, description: Tokens de entrada del clasificador de intención de este paso. 0 si no corrió.}
+        classifier_completion_tokens: {type: integer, minimum: 0, description: Tokens de salida del clasificador de intención de este paso. 0 si no corrió.}
     AssistantStepResponse:
       type: object
       properties:
@@ -9180,10 +9575,52 @@ components:
         intent_label: {type: string}
         finish_reason: {type: string, enum: [stop, length, tool_calls, content_filter, cancelled]}
         usage: {$ref: '#/components/schemas/AssistantUsage'}
+        provider: {type: string, description: 'Opcional. Proveedor que respondió; ausente si el paso no llamó a un modelo.'}
+        model: {type: string, description: 'Opcional. Modelo que respondió.'}
+        credential_scope: {type: string, enum: [SYSTEM, COURSE, STUDENT], description: 'Opcional. De quién fue la key de la llamada: SYSTEM (global), COURSE (del curso) o STUDENT (la del alumno).'}
+        skipped_keys: {type: array, items: {$ref: '#/components/schemas/SkippedKey'}, description: 'Keys del alumno que se saltearon al decidir este turno. Ausente si no hubo. Con SSE viaja en el evento usage.'}
         guard_action:
           type: string
           enum: [NONE, TRIMMED, SOLUTION_HIDDEN]
           description: Qué hizo el filtro de salida con la respuesta. SOLUTION_HIDDEN > TRIMMED > NONE; NONE si el paso no llamó al modelo. En SSE viene en el evento `end`.
+    StudentKeyProblem:
+      type: object
+      description: 'ProblemDetail 424 de POST /assistant/steps, `code` LLM_STUDENT_KEY: la key propia del alumno no sirvió para este turno. Nunca lleva texto del proveedor ni es un 429. Con SSE los mismos miembros viajan en el evento error.'
+      required: [code, reason, next_turn_source]
+      properties:
+        status: {type: integer, enum: [424]}
+        code: {type: string, enum: [LLM_STUDENT_KEY]}
+        reason:
+          type: string
+          enum: [STUDENT_KEY_REQUIRED, STUDENT_KEY_INVALID, STUDENT_KEY_QUOTA, STUDENT_KEY_FAILED, STUDENT_KEY_CHANGED, STUDENT_KEY_SUSPENDED]
+          description: 'STUDENT_KEY_CHANGED: la key se rotó o se borró entre dos pasos del mismo turno. STUDENT_KEY_SUSPENDED: el curso exige key propia y la única usable está suspendida.'
+        next_turn_source: {$ref: '#/components/schemas/NextTurnSource'}
+        skipped_keys: {type: array, items: {$ref: '#/components/schemas/SkippedKey'}}
+    TokenCapProblem:
+      type: object
+      description: 'ProblemDetail 409. El intento ya consumió el tope del nivel. Vale para cualquier key y no tiene respaldo.'
+      required: [code, reason, used_tokens, cap_tokens, assistance]
+      properties:
+        code: {type: string, enum: [LLM_ASSISTANT_TOKEN_CAP_REACHED]}
+        reason: {type: string, enum: [CHALLENGE_TOKEN_CAP_REACHED]}
+        used_tokens: {type: integer, minimum: 0, description: Modelo más clasificador, de todos los pasos del intento en ese nivel.}
+        cap_tokens: {type: integer, minimum: 1}
+        assistance: {type: string, enum: [SOCRATIC_TUTOR, ASSISTED, AGENT]}
+    FunctionGateProblem:
+      type: object
+      description: 'ProblemDetail 409. La función no puede responder en esta organización. Nunca marca la key del alumno como fallida. Se evalúa en cada paso, también en turnos ya fijados, antes de elegir la key.'
+      required: [code, function]
+      properties:
+        code: {type: string, enum: [LLM_FUNCTION_DISABLED, LLM_FUNCTION_TEACHER_KEY_ONLY, LLM_FUNCTION_MODERATOR_UNAVAILABLE]}
+        function: {type: string, enum: [tutor, code_agent]}
+    ClassifierUnavailableProblem:
+      type: object
+      description: 'ProblemDetail 409. Solo en SOCRATIC_TUTOR: el clasificador de intención no puede correr (presupuesto agotado, caído o timeout) y el paso se corta antes de llamar al modelo. Una respuesta ilegible o de baja confianza NO corta: sigue como otra intención con el filtro de salida. En ASSISTED y AGENT el paso sigue sin clasificar. No marca la key del alumno como fallida y no tiene respaldo. El clasificador y el paso comparten un solo contador por nivel (used_tokens del tope).'
+      required: [code, reason, assistance]
+      properties:
+        code: {type: string, enum: [LLM_ASSISTANT_CLASSIFIER_UNAVAILABLE]}
+        reason: {type: string, enum: [ASSISTANT_CLASSIFIER_UNAVAILABLE]}
+        assistance: {type: string, enum: [SOCRATIC_TUTOR]}
     TutorInteractionInput:
       type: object
       required: [attempt_id, challenge_id, course_cohort_id, learner_id, message, risk_level]

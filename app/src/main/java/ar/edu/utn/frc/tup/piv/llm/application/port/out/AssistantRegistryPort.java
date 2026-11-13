@@ -43,7 +43,20 @@ public interface AssistantRegistryPort {
   // Usage of a step: input, output and prompt-cache tokens (each null when
   // unknown), elapsed time, provider key and model id.
   record Usage(Integer promptTokens, Integer completionTokens, Integer cachedTokens, long latencyMs,
-      String provider, String model) { }
+      String provider, String model, Integer classifierPromptTokens, Integer classifierCompletionTokens) {
+    // Compatibility constructor without the classifier tokens.
+    /** @param promptTokensParam input tokens, or {@code null} when unknown
+     * @param completionTokensParam output tokens, or {@code null} if unknown
+     * @param cachedTokensParam prompt-cache tokens, or {@code null} if unknown
+     * @param latencyMsParam elapsed time
+     * @param providerParam provider key
+     * @param modelParam model id */
+    public Usage(Integer promptTokensParam, Integer completionTokensParam, Integer cachedTokensParam,
+        long latencyMsParam, String providerParam, String modelParam) {
+      this(promptTokensParam, completionTokensParam, cachedTokensParam, latencyMsParam, providerParam, modelParam,
+          0, 0);
+    }
+  }
 
   /** Adds one step to the daily counter if the cap allows it, atomically.
    * @param learnerId student
@@ -58,6 +71,21 @@ public interface AssistantRegistryPort {
    * @param assistance level
    * @param day usage day */
   void release(UUID learnerId, Assistance assistance, LocalDate day);
+
+  /** Tokens an attempt spent at a level: the model and the classifier of every
+   * step, in any state.
+   * @param attemptId attempt
+   * @param assistance level
+   * @return the sum, 0 when there is no step */
+  long usedTokens(UUID attemptId, Assistance assistance);
+
+  /** Whether a request that arrives with a tool result really continues a
+   * turn: the latest recent turn of the owner must exist and its last step
+   * must have ended asking for tool calls. The client's own message roles do
+   * not prove it.
+   * @param owner owner of the turn
+   * @return {@code true} when there is an open turn waiting for tool results */
+  boolean continuesOpenTurn(TurnOwner owner);
 
   /** @param owner owner of the turn
    * @param startsNewTurn whether it begins a turn or continues the latest one

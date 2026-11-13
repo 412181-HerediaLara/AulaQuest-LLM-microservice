@@ -158,6 +158,11 @@ CourseRubricPackController.nextVersion	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PRO
 CourseRubricPackController.publish	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.retire	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.update	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseStudentKeyPolicyController.delete	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseStudentKeyPolicyController.get	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseStudentKeyPolicyController.providerImpact	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseStudentKeyPolicyController.put	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
+CourseStudentKeyPolicyController.studentKeys	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseRubricAssistController.lock	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricAssistController.preflight	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricAssistController.proposal	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -221,6 +226,10 @@ InstitutionalCalibrationController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTO
 InstitutionalCalibrationController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 InstitutionalCalibrationController.profile	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 InstitutionalCalibrationMetricsController.metrics	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+FunctionModeController.list	llm.catalog.read	ADMIN
+FunctionModeController.put	llm.catalog.write	ADMIN
+ByokModelAdminController.list	llm.catalog.read	ADMIN
+ByokModelAdminController.replace	llm.catalog.write	ADMIN
 ModelAssignmentController.candidates	llm.catalog.read	ADMIN
 ModelAssignmentController.deleteAgent	llm.catalog.write	ADMIN
 ModelAssignmentController.get	llm.catalog.read	ADMIN
@@ -338,6 +347,13 @@ ShadowRunController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PR
 SkillIncidentReprocessingController.reprocess	llm.moderation.write	ADMIN
 StudentCreditController.history	llm.my-budget.read	STUDENT
 StudentCreditController.summary	llm.my-budget.read	STUDENT
+StudentAssistantKeyController.courses	llm.assistant-key.manage	STUDENT
+StudentAssistantKeyController.order	llm.assistant-key.manage	STUDENT
+StudentAssistantKeyController.overview	llm.assistant-key.manage	STUDENT
+StudentAssistantKeyController.remove	llm.assistant-key.manage	STUDENT
+StudentAssistantKeyController.save	llm.assistant-key.manage	STUDENT
+StudentAssistantKeyController.test	llm.assistant-key.manage	STUDENT
+StudentKeyModeController.mode	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 SyntheticGoldenSetController.get	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 SyntheticGoldenSetController.propose	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 TeacherEvaluationController.detail	llm.evaluation.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

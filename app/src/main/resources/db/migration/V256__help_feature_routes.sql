@@ -1,4 +1,4 @@
--- V245: ruta de la pantalla que describe cada guía del Centro de ayuda.
+-- V256: ruta de la pantalla que describe cada guía del Centro de ayuda.
 -- Sin FK a help_manuals: un manual nuevo reemplaza al anterior y borra sus fragmentos.
 CREATE TABLE llm.help_feature_routes (
   id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
