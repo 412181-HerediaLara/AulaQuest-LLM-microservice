@@ -2502,7 +2502,7 @@ paths:
                   Eventos `step` ({step_id}), `text_delta` ({step_id, text}), `tool_call` ({step_id, tool_call:
                   {id, name, arguments}, allowed}), `usage` ({step_id, prompt_tokens, completion_tokens,
                   latency_ms, provider?, model?, cached_tokens?}), `end` ({step_id, finish_reason,
-                  code_fragments}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
+                  code_fragments, intent_label?, guard_action}) y, ante un fallo después de abierto el stream, `error` ({step_id?, type,
                   title, status, detail, code, retry_after?, error}). Cada `data:` es un objeto JSON.
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -9167,6 +9167,10 @@ components:
         intent_label: {type: string}
         finish_reason: {type: string, enum: [stop, length, tool_calls, content_filter, cancelled]}
         usage: {$ref: '#/components/schemas/AssistantUsage'}
+        guard_action:
+          type: string
+          enum: [NONE, TRIMMED, SOLUTION_HIDDEN]
+          description: Qué hizo el filtro de salida con la respuesta. SOLUTION_HIDDEN > TRIMMED > NONE; NONE si el paso no llamó al modelo. En SSE viene en el evento `end`.
     TutorInteractionInput:
       type: object
       required: [attempt_id, challenge_id, course_cohort_id, learner_id, message, risk_level]
