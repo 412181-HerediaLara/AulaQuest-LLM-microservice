@@ -31,13 +31,20 @@ final class AssistantRequests {
     }
     AssistantSettings.StepCaps caps = settings.caps(command.assistance());
     List<ChatMessage> messages = command.messages();
-    if (messages.isEmpty() || messages.size() > caps.maxMessages() || !endsWithTurn(messages)) {
+    if (messages.size() > caps.maxMessages()) {
+      throw CatalogCodes.unprocessable("messages supera el máximo de " + caps.maxMessages() + " mensajes",
+          MESSAGES, CatalogCodes.VALIDATION_TOO_LONG,
+          Map.of("max", caps.maxMessages(), "count", messages.size()));
+    }
+    if (messages.isEmpty() || !endsWithTurn(messages)) {
       throw CatalogCodes.unprocessable("messages debe terminar en un mensaje del usuario o un resultado de tool",
           MESSAGES, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("max", caps.maxMessages()));
     }
-    if (chars(command) > caps.maxRequestChars()) {
+    int requestChars = chars(command);
+    if (requestChars > caps.maxRequestChars()) {
       throw CatalogCodes.unprocessable("El pedido supera el tamaño máximo", MESSAGES,
-          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("max_chars", caps.maxRequestChars()));
+          CatalogCodes.VALIDATION_INVALID_VALUE,
+          Map.of("max_chars", caps.maxRequestChars(), "chars", requestChars));
     }
     var context = command.context();
     if (context == null || context.attemptId() == null || context.studentId() == null) {

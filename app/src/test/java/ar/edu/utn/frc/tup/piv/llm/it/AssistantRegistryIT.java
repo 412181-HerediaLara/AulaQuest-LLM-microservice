@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.time.LocalDate;
 import java.util.List;
@@ -75,7 +76,8 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
     registry.stepEnded(step, new AssistantRegistryPort.StepEnd("COMPLETED", "asks_debug", "tool_calls",
         CodeFragments.hash("answer"), 6, 1,
         new AssistantRegistryPort.Usage(11, 7, 9, 250L, "anthropic", "claude"), "agent-v1",
-        List.of(new AssistantRegistryPort.ToolCallRow("call_1", "apply_patch", CodeFragments.hash("{}"), 2))));
+        List.of(new AssistantRegistryPort.ToolCallRow("call_1", "apply_patch", CodeFragments.hash("{}"), 2)),
+        GuardAction.TRIMMED));
 
     var row = jdbc.queryForMap("select * from llm.assistant_step where id = ?", step);
     assertThat(row.get("status")).isEqualTo("COMPLETED");
@@ -83,6 +85,7 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
     assertThat(row.get("response_hash")).isEqualTo(CodeFragments.hash("answer"));
     assertThat(row.get("prompt_tokens")).isEqualTo(11);
     assertThat(row.get("cached_tokens")).isEqualTo(9);
+    assertThat(row.get("guard_action")).isEqualTo("TRIMMED");
     assertThat(row.get("organization_id")).isEqualTo(TestOrganization.ID);
     assertThat(jdbc.queryForObject("select count(*) from llm.assistant_tool_call where step_id = ?"
         + " and tool_name = 'apply_patch' and organization_id = ?", Integer.class, step, TestOrganization.ID))
@@ -92,7 +95,27 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
   private static AssistantRegistryPort.StepEnd ended(String status) {
     return new AssistantRegistryPort.StepEnd(status, "other", "FAILED".equals(status) ? "error" : "stop",
         CodeFragments.hash(""), 0, 0, new AssistantRegistryPort.Usage(0, 0, null, 1L, null, null), null,
-        List.of());
+        List.of(), GuardAction.NONE);
+  }
+
+  @Test
+  void aRetriedStepDoesNotKeepTheGuardActionOfTheFailedTry() {
+    var owner = owner(UUID.randomUUID(), UUID.randomUUID(), Assistance.ASSISTED);
+    UUID key = UUID.randomUUID();
+    String hash = CodeFragments.hash("guard").substring(CodeFragments.PREFIX.length());
+    UUID failed = UUID.randomUUID();
+    registry.startStep(owner, true, new AssistantRegistryPort.StepStart(failed, key, hash, 10));
+    registry.stepEnded(failed, new AssistantRegistryPort.StepEnd("FAILED", "other", "error",
+        CodeFragments.hash(""), 0, 0, new AssistantRegistryPort.Usage(0, 0, null, 1L, null, null), null,
+        List.of(), GuardAction.SOLUTION_HIDDEN));
+    assertThat(jdbc.queryForObject("select guard_action from llm.assistant_step where id = ?", String.class,
+        failed)).isEqualTo("SOLUTION_HIDDEN");
+
+    UUID retried = UUID.randomUUID();
+    registry.startStep(owner, true, new AssistantRegistryPort.StepStart(retried, key, hash, 12));
+
+    assertThat(jdbc.queryForObject("select guard_action from llm.assistant_step where id = ?", String.class,
+        retried)).isNull();
   }
 
   @Test
