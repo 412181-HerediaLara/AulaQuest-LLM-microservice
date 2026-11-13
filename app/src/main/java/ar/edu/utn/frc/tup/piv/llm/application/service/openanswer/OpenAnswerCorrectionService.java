@@ -243,7 +243,7 @@ public class OpenAnswerCorrectionService {
         ? refiner.refine(
             new AiCorrectionRefiner.AiQuestion(courseCohortId, valid.questionStatement(),
                 valid.gradingInstructions(), reference.fragments(), valid.studentAnswer(), suspect,
-                valid.criteria(), valid.teacherContext()),
+                valid.criteria(), valid.teacherContext(), valid.penalties()),
             verdict)
         : AiCorrectionRefiner.AiRefinement.notApplied();
     if (withAi.outcome() == AiOutcome.APPLIED) {
@@ -329,13 +329,14 @@ public class OpenAnswerCorrectionService {
 
   // El fingerprint ve teacher_context como el validador: recortada, y en
   // blanco o con la IA apagada no cuenta (contrato 4.71.0). Sin ella, el
-  // JSON queda igual que antes por el NON_EMPTY del componente.
+  // JSON queda igual que antes por el NON_EMPTY del componente. Lo mismo
+  // con penalties (4.78.0): ausentes o vacías, el JSON no cambia.
   private static OpenAnswerCorrectionCommand canonical(OpenAnswerCorrectionCommand command,
       ValidCorrection valid) {
     return new OpenAnswerCorrectionCommand(command.courseCohortId(), command.questionStatement(),
         command.studentAnswer(), command.referenceAnswer(), command.origin(), command.tolerance(),
         command.gradingInstructions(), command.rubricRef(), command.criteria(), command.aiCorrection(),
-        valid.teacherContext());
+        valid.teacherContext(), command.penalties());
   }
 
   private String fingerprint(OpenAnswerCorrectionCommand command) {
