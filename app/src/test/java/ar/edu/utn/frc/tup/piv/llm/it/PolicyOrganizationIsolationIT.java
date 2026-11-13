@@ -31,12 +31,6 @@ class PolicyOrganizationIsolationIT extends AbstractIntegrationIT {
   private final UUID orgA = UUID.randomUUID();
   private final UUID orgB = UUID.randomUUID();
 
-  @org.junit.jupiter.api.AfterEach
-  void cleanUp() {
-    jdbc.update("delete from llm.moderation_corpus_cases where organization_id in (?, ?)", orgA, orgB);
-    jdbc.update("delete from llm.deferred_evaluation_policies where organization_id in (?, ?)", orgA, orgB);
-  }
-
   private UUID corpusCaseOf(UUID org) {
     UUID id = UUID.randomUUID();
     jdbc.update("insert into llm.moderation_corpus_cases (id, organization_id, case_ref, dataset, candidate,"
