@@ -11,7 +11,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyS
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PinnedView;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PolicyView;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.StudentKeyStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService.Overview;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCourseViewService.CourseView;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCourseViewService.LevelView;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCourseViewService.View;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyProvider;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -300,4 +304,48 @@ public final class StudentKeyDtos {
    * @param practiceMode modo de práctica */
   public record ModeResponse(@JsonProperty("course_id") UUID courseId,
       @JsonProperty(PRACTICE_MODE) String practiceMode) { }
+
+  /** @param offeredProviders proveedores que admite al menos uno de los cursos
+   * @param courses cursos del alumno en la organización */
+  public record CourseViewResponse(@JsonProperty("offered_providers") List<String> offeredProviders,
+      List<CourseItem> courses) {
+    static CourseViewResponse from(View view) {
+      return new CourseViewResponse(view.offeredProviders(), view.courses().stream().map(CourseItem::from).toList());
+    }
+  }
+
+  /** @param courseId curso
+   * @param practiceMode modo de práctica
+   * @param admittedProviders proveedores que el curso admite
+   * @param levels los tres niveles */
+  public record CourseItem(@JsonProperty("course_id") UUID courseId, @JsonProperty(PRACTICE_MODE) String practiceMode,
+      @JsonProperty("admitted_providers") List<String> admittedProviders, List<CourseLevelItem> levels) {
+    static CourseItem from(CourseView course) {
+      return new CourseItem(course.courseId(), course.practiceMode(), course.admittedProviders(),
+          course.levels().stream().map(CourseLevelItem::from).toList());
+    }
+  }
+
+  /** @param assistance nivel
+   * @param source fuente del próximo turno
+   * @param provider proveedor de la key que se usaría, o null
+   * @param skippedKeys keys saltadas y por qué
+   * @param unavailableReason por qué la función no responde, o null */
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record CourseLevelItem(String assistance, String source, String provider,
+      @JsonProperty("skipped_keys") List<SkippedKeyItem> skippedKeys,
+      @JsonProperty("unavailable_reason") String unavailableReason) {
+    static CourseLevelItem from(LevelView level) {
+      return new CourseLevelItem(level.assistance(), level.source().name(), level.provider(),
+          level.skippedKeys().stream().map(SkippedKeyItem::from).toList(), level.unavailableReason());
+    }
+  }
+
+  /** @param provider proveedor de la key saltada
+   * @param reason motivo */
+  public record SkippedKeyItem(String provider, String reason) {
+    static SkippedKeyItem from(SkippedKey skipped) {
+      return new SkippedKeyItem(skipped.provider(), skipped.reason());
+    }
+  }
 }

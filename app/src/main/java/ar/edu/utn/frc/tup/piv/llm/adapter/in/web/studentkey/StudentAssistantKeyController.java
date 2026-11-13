@@ -3,14 +3,20 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.CourseViewResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.KeyItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.KeyOverview;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.OrderKeysRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.SaveKeyRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.TestKeyRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.TestResult;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService.SaveCommand;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCourseViewService;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,6 +26,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -35,9 +42,25 @@ public class StudentAssistantKeyController {
   /** Casos de uso de la key del alumno. */
   private final StudentAssistantKeyService service;
 
-  /** @param serviceParam casos de uso de la key del alumno */
-  public StudentAssistantKeyController(StudentAssistantKeyService serviceParam) {
+  /** Vista por curso. */
+  private final StudentKeyCourseViewService courseView;
+
+  /** @param serviceParam casos de uso de la key del alumno
+   * @param courseViewParam vista de la key que usa cada curso */
+  public StudentAssistantKeyController(StudentAssistantKeyService serviceParam,
+      StudentKeyCourseViewService courseViewParam) {
     this.service = serviceParam;
+    this.courseView = courseViewParam;
+  }
+
+  private static List<UUID> parseCourses(String courseIds) {
+    try {
+      return Arrays.stream(courseIds == null ? new String[0] : courseIds.split(",")).map(String::trim)
+          .filter(value -> !value.isEmpty()).map(UUID::fromString).toList();
+    } catch (IllegalArgumentException invalid) {
+      throw CatalogCodes.unprocessable("course_ids debe ser una lista de ids separados por coma.", "course_ids",
+          CatalogCodes.VALIDATION_INVALID_FORMAT, Map.of(), invalid);
+    }
   }
 
   private static UUID me() {
@@ -49,6 +72,22 @@ public class StudentAssistantKeyController {
   @GetMapping
   public KeyOverview overview() {
     return KeyOverview.from(service.overview(me()));
+  }
+
+  /** Qué key usaría cada uno de mis cursos, por nivel. Los cursos de otra organización o donde no soy
+   * alumno activo se omiten sin error.
+   * @param courseIds ids de cohorte separados por coma, hasta 30
+   * @return proveedores a ofrecer y, por curso, los tres niveles; 422 si hay más de 30 o un id inválido */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = PERMISSION, legacyRoles = {STUDENT_ROLE})
+  @GetMapping("/courses")
+  public CourseViewResponse courses(@RequestParam(name = "course_ids", required = false) String courseIds) {
+    var actor = GatewayUserSupport.requireHumanAccount();
+    List<UUID> ids = parseCourses(courseIds);
+    if (ids.isEmpty()) {
+      throw CatalogCodes.unprocessable("course_ids es obligatorio.", "course_ids",
+          CatalogCodes.VALIDATION_REQUIRED, Map.of());
+    }
+    return CourseViewResponse.from(courseView.view(actor.delegatedUserId(), ids, actor));
   }
 
   /** Define cuál key es la principal y cuál el respaldo, sin recargar las keys.
