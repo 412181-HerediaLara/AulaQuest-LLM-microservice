@@ -4,7 +4,7 @@
 -- RETRY_EXHAUSTED (corrección manual) sin reintentos consumidos.
 --
 -- Aditiva: las filas existentes conservan sus valores y ai_hold_until queda NULL (sin retención de política).
--- V240 hizo lo mismo con inference_operations (prácticos).
+-- V248 hizo lo mismo con inference_operations (prácticos).
 --
 -- Rollback manual (solo si ninguna fila usa los valores nuevos):
 --   DROP INDEX llm.deferred_evaluations_ai_hold_idx;

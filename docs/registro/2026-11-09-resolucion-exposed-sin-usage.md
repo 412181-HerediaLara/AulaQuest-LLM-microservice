@@ -34,7 +34,7 @@ consumo confirmado. Al registrar el timeout aparecía además `DataAccessResourc
 - Migración **V234** `gateway_exposure_resolutions` (aditiva, sin backfill). `develop` ya aplicó
   V225 y Flyway no corre fuera de orden, así que tiene que ser posterior. En ese momento, V226–V231
   y V233 estaban reservadas por las ramas `feature/modos-por-funcion-*`, y V232 quedaba libre por si
-  era de esa misma serie; tras integrar V234/V235, esa secuencia se renumeró a V236–V243 y V238 se
+  era de esa misma serie; tras integrar V234/V235, esa secuencia se renumeró a V236–V243 y la migración M3 se
   difirió. La tabla no tiene `organization_id` (hereda de `gateway_economic_accounts`), así que el
   trigger de V223 no la alcanza.
 - OpenAPI 4.72.0 (aditivo): una ruta nueva. Ninguna ruta existente cambia.

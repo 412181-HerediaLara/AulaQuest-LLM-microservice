@@ -112,7 +112,7 @@ class CourselessCallOrganizationIT extends AbstractIntegrationIT {
   @EnumSource(Writer.class)
   @DisplayName("Una key sin organización (personal, desde V218) tampoco inventa una")
   void aKeyWithoutOrganizationDoesNotInventOne(Writer writer) {
-    // Desde V238 solo puede existir sin organización una key que no está activa (p. ej. deshabilitada).
+    // Desde una migración posterior solo puede existir sin organización una key que no está activa (p. ej. deshabilitada).
     write(writer, PLATFORM, key("USER", null, null, "DISABLED"), null);
 
     assertThat(storedOrganization()).isNull();

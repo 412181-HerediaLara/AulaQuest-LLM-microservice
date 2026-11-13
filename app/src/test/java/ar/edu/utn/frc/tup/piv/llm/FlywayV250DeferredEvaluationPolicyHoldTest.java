@@ -14,10 +14,10 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** M5 (V243, parte de deferred_evaluations) sobre una base V240 con evaluaciones diferidas de cada estado: se
+/** M5 (V250, parte de deferred_evaluations) sobre una base V248 con evaluaciones diferidas de cada estado: se
  * conservan todas con sus valores, ai_hold_until queda vacío y solo cabe mientras la fila espera o corre, y las
  * tres causas de retención se aceptan. */
-class FlywayV243DeferredEvaluationPolicyHoldTest {
+class FlywayV250DeferredEvaluationPolicyHoldTest {
   private static final UUID DEFAULT_ORG = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final String TABLE = "llm.deferred_evaluations";
 
@@ -26,13 +26,13 @@ class FlywayV243DeferredEvaluationPolicyHoldTest {
     try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(
         DockerImageName.parse("pgvector/pgvector:pg16").asCompatibleSubstituteFor("postgres"))) {
       postgres.start();
-      flyway(postgres, "240").migrate();
+      flyway(postgres, "248").migrate();
       JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(
           postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword()));
       insert(jdbc, "DEFERRED", "EVALUATOR_UNAVAILABLE");
       insert(jdbc, "RETRY_EXHAUSTED", "EVALUATOR_UNAVAILABLE");
       insert(jdbc, "COMPLETED", null);
-      assertRejected("causa nueva antes de V243", () -> insert(jdbc, "DEFERRED", "FUNCTION_OFF"));
+      assertRejected("causa nueva antes de V250", () -> insert(jdbc, "DEFERRED", "FUNCTION_OFF"));
 
       flyway(postgres, null).migrate();
 
