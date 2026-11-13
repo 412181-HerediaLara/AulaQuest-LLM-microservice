@@ -128,18 +128,20 @@ Cada paso lee los topes de su `assistance`. `ASSISTED` y `AGENT` tienen los suyo
 
 | Tope | `ASSISTED` | `AGENT` | `SOCRATIC_TUTOR` (compartido) |
 |---|---|---|---|
-| `max-output-tokens` (tope de salida de la cadena TUTOR) | 2048 | 4096 | 1024 |
+| `max-output-tokens` (tope de salida de la cadena TUTOR) | 4096 | 4096 | 4096 |
 | `step-timeout-ms` | 60000 | 90000 | 60000 |
 | `max-context-chars` (por pieza del historial) | 60000 | 120000 | 40000 |
 | `max-request-chars` (todo el pedido) | 300000 | 600000 | 200000 |
-| `max-messages` | 60 | 120 | 60 |
+| `max-messages` | 200 | 200 | 200 |
 | `max-tool-calls` (solo `AGENT` corre tools) | 8 | 12 | 8 |
 
 Precedencia: la variable del nivel (`LLM_ASSISTANT_AGENT_MAX_OUTPUT_TOKENS`), si no la compartida
 (`LLM_ASSISTANT_MAX_OUTPUT_TOKENS`), si no el valor de la tabla. Un despliegue que ya fijaba la compartida
 conserva su valor en los dos niveles; uno sin variables toma los nuevos valores. Las cuotas diarias
 (`daily-steps.*`) ya eran por nivel y no cambian. El wire JSON no cambia: un pedido que pasa el tope de su nivel
-responde el mismo 422 con `max`/`max_chars` del nivel.
+responde 422: si pasa `max-messages`, `VALIDATION_TOO_LONG` sobre `messages` con `max` y `count`; si pasa
+`max-request-chars`, `VALIDATION_INVALID_VALUE` sobre `messages` con `max_chars` y `chars`; un `messages` vacío o que no
+termina en un turno responde `VALIDATION_INVALID_VALUE` con `max`.
 
 ## Caché de prompt del proveedor
 
