@@ -11,6 +11,9 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyImpactPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
+import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyAdminService.Change;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup;
@@ -35,13 +38,18 @@ class FunctionPolicyAdminServiceNoticeTest {
   private final FunctionPolicyPort policies = mock(FunctionPolicyPort.class);
   private final TeacherNoticePort notices = mock(TeacherNoticePort.class);
   private final AiHoldWakeup wakeup = mock(AiHoldWakeup.class);
+  private final FunctionModelAssignmentPort configs = mock(FunctionModelAssignmentPort.class);
+  private final ModelCandidateChainPort chains = mock(ModelCandidateChainPort.class);
   private final FunctionPolicyAdminService service = new FunctionPolicyAdminService(policies,
-      mock(FunctionPolicyHistoryPort.class), mock(FunctionPolicyImpactPort.class), Clock.fixed(NOW, ZoneOffset.UTC));
+      mock(FunctionPolicyHistoryPort.class), mock(FunctionPolicyImpactPort.class), Clock.fixed(NOW, ZoneOffset.UTC),
+      configs, chains, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
 
   FunctionPolicyAdminServiceNoticeTest() {
     service.setNotices(notices);
     service.setWakeup(wakeup);
     when(policies.find(any(), any())).thenReturn(Optional.empty());
+    when(configs.findConfiguration(ModelFunction.GENERATOR))
+        .thenReturn(Optional.of(new FunctionModelConfiguration(UUID.randomUUID(), true)));
     when(policies.save(any())).thenAnswer(call -> call.getArgument(0));
     when(policies.schedulePending(any(), any(), any(), anyInt())).thenAnswer(call -> {
       FunctionAvailabilityPolicy base = FunctionAvailabilityPolicy.defaultFor(ORG, call.getArgument(1));

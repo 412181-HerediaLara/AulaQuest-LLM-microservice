@@ -47,7 +47,8 @@ class FunctionPolicyAdminServiceTest {
   private final MemoryConfigs configs = new MemoryConfigs();
   private final MemoryChains chains = new MemoryChains();
   private final FunctionPolicyAdminService service = new FunctionPolicyAdminService(policies, history, impacts,
-      Clock.fixed(NOW, ZoneOffset.UTC), configs, chains, null);
+      Clock.fixed(NOW, ZoneOffset.UTC), configs, chains,
+      new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
 
   FunctionPolicyAdminServiceTest() {
     chains.map.put(ModelFunction.TUTOR,

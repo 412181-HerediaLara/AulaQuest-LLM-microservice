@@ -64,25 +64,12 @@ public class FunctionPolicyAdminService {
   private TeacherNoticePort notices;
   /** Despierta lo retenido al volver a ORGANIZATION, o {@code null}. */
   private AiHoldWakeup wakeup;
-  /** Asignaciones de modelo de la organización, o {@code null}. */
+  /** Asignaciones de modelo de la organización. */
   private final FunctionModelAssignmentPort configs;
-  /** Cadenas de candidatos de la organización, o {@code null}. */
+  /** Cadenas de candidatos de la organización. */
   private final ModelCandidateChainPort chains;
-  /** Ámbito de organización de la llamada, o {@code null}. */
+  /** Ámbito de organización de la llamada. */
   private final OrganizationScopeContext organizations;
-
-  /**
-   * Constructor liviano para pruebas sin consulta de modelos.
-   *
-   * @param policiesParam políticas guardadas
-   * @param historyParam historial
-   * @param impactsParam conteos de cursos y activaciones
-   * @param clockParam reloj
-   */
-  public FunctionPolicyAdminService(FunctionPolicyPort policiesParam, FunctionPolicyHistoryPort historyParam,
-      FunctionPolicyImpactPort impactsParam, Clock clockParam) {
-    this(policiesParam, historyParam, impactsParam, clockParam, null, null, null);
-  }
 
   /**
    * Constructor principal con verificación de modelos de la organización.
@@ -100,13 +87,13 @@ public class FunctionPolicyAdminService {
       FunctionPolicyImpactPort impactsParam, Clock clockParam,
       FunctionModelAssignmentPort configsParam, ModelCandidateChainPort chainsParam,
       OrganizationScopeContext organizationsParam) {
-    this.policies = policiesParam;
-    this.historyLog = historyParam;
-    this.impacts = impactsParam;
-    this.clock = clockParam;
-    this.configs = configsParam;
-    this.chains = chainsParam;
-    this.organizations = organizationsParam;
+    this.policies = java.util.Objects.requireNonNull(policiesParam, "policiesParam");
+    this.historyLog = java.util.Objects.requireNonNull(historyParam, "historyParam");
+    this.impacts = java.util.Objects.requireNonNull(impactsParam, "impactsParam");
+    this.clock = java.util.Objects.requireNonNull(clockParam, "clockParam");
+    this.configs = java.util.Objects.requireNonNull(configsParam, "configsParam");
+    this.chains = java.util.Objects.requireNonNull(chainsParam, "chainsParam");
+    this.organizations = java.util.Objects.requireNonNull(organizationsParam, "organizationsParam");
   }
 
   /** @param noticesParam avisos in-app del cambio de modo */
@@ -430,18 +417,9 @@ public class FunctionPolicyAdminService {
   }
 
   private boolean organizationServes(UUID organizationId, ModelFunction function) {
-    if (configs == null && chains == null) {
-      return true;
-    }
-    AutoCloseable binding = organizations != null && organizationId != null
-        ? organizations.bindOrganization(organizationId)
-        : null;
-    try {
+    try (var ignored = organizations.bindOrganization(organizationId)) {
       FunctionAvailabilityResolver.Query query;
       if (function.tutorProfile()) {
-        if (chains == null) {
-          return true;
-        }
         query = FunctionAvailabilityResolver.chainQuery(function, null, () -> {
           try {
             return chains.loadRuntime(function);
@@ -450,20 +428,9 @@ public class FunctionPolicyAdminService {
           }
         });
       } else {
-        if (configs == null) {
-          return true;
-        }
         query = FunctionAvailabilityResolver.query(function, null, () -> configs.findConfiguration(function));
       }
       return !FunctionAvailabilityResolver.none().organization(query).unavailable();
-    } finally {
-      if (binding != null) {
-        try {
-          binding.close();
-        } catch (Exception ignored) {
-          // ignore
-        }
-      }
     }
   }
 
