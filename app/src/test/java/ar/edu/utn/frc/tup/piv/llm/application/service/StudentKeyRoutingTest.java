@@ -81,8 +81,9 @@ class StudentKeyRoutingTest {
 
   @BeforeEach
   void wire() {
-    routing = new StudentKeyRouting(keys, policies, turns, models, gate, Clock.fixed(NOW, ZoneOffset.UTC),
-        Duration.ofMinutes(30));
+    Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    routing = new StudentKeyRouting(keys, new StudentKeyChain(keys, policies, turns, clock, Duration.ofMinutes(30)),
+        turns, models, gate, clock);
     when(keys.list(ORGANIZATION, STUDENT)).thenAnswer(call -> store.stream()
         .sorted(Comparator.comparingInt((Key key) -> key.priority)).map(Key::stored).toList());
     when(keys.find(eq(ORGANIZATION), eq(STUDENT), anyString())).thenAnswer(call -> store.stream()

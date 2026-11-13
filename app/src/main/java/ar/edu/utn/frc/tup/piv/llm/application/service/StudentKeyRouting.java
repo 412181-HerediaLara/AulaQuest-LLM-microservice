@@ -3,11 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantTurnCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantTurnCredentialPort.TurnCredential;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionPin;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyChain.Avoid;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyChain.Evaluation;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
@@ -16,21 +15,13 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -49,35 +40,14 @@ public class StudentKeyRouting {
   public static final String ROLE_PRIMARY = "PRIMARY";
   /** Rol de la key de respaldo. */
   public static final String ROLE_BACKUP = "BACKUP";
-  /** Motivo de salto: el curso no tiene ninguna fila de ese proveedor. */
-  public static final String PROVIDER_NOT_ADMITTED = "provider_not_admitted";
-  /** Motivo de salto: sin modelo fijado y habilitado para la función del nivel. */
-  public static final String NO_MODEL_FOR_FUNCTION = "no_model_for_function";
-  /** Motivo de salto: la key está suspendida. */
-  public static final String SUSPENDED = "suspended";
-  /** Motivo de salto: la key falló y no se vuelve a probar sola. */
-  public static final String FAILING = "failing";
-  /** Motivo de salto: la key no tiene cuota y la espera no venció. */
-  public static final String QUOTA_COOLDOWN = "quota_cooldown";
-  /** Modo sin key del alumno. */
-  private static final String SYSTEM_ONLY = "SYSTEM_ONLY";
-  /** Razón con la que una key sin cuota queda en espera. */
-  private static final String QUOTA_REASON = StudentKeyFailure.STUDENT_KEY_QUOTA.name();
   /** Profundidad máxima de la cadena de causas que se recorre. */
   private static final int MAX_CAUSES = 16;
-  /** Espera que rige si la configuración no trae otra. */
-  private static final Duration DEFAULT_COOLDOWN = Duration.ofHours(1);
   /** Log. */
   private static final Logger LOG = LoggerFactory.getLogger(StudentKeyRouting.class);
-  /** Serializa las keys salteadas de la fila del turno. */
-  private static final ObjectMapper JSON = new ObjectMapper();
-  /** Forma de las keys salteadas guardadas. */
-  private static final TypeReference<List<SkippedKey>> SKIPPED_TYPE = new TypeReference<>() { };
-
   /** Keys de los alumnos. */
   private final StudentAssistantKeyPort keys;
-  /** Política de los cursos. */
-  private final CourseStudentKeyPolicyPort policies;
+  /** Cadena de keys del alumno. */
+  private final StudentKeyChain chain;
   /** Credencial fijada por turno. */
   private final AssistantTurnCredentialPort turns;
   /** Modelos: elige el candidato real del sistema cuando el turno sale por él. */
@@ -86,21 +56,18 @@ public class StudentKeyRouting {
   private final FunctionGate gate;
   /** Reloj. */
   private final Clock clock;
-  /** Espera antes de reintentar una key que falló por cuota. */
-  private final Duration quotaCooldown;
 
   // Dependencies injected by Spring; package-private because only the
   // container and the tests of this package build it.
-  StudentKeyRouting(StudentAssistantKeyPort keysParam, CourseStudentKeyPolicyPort policiesParam,
+  StudentKeyRouting(StudentAssistantKeyPort keysParam, StudentKeyChain chainParam,
       AssistantTurnCredentialPort turnsParam, ModelInvocationService modelsParam, FunctionGate gateParam,
-      Clock clockParam, @Value("${llm.student-keys.quota-cooldown:PT1H}") Duration cooldownParam) {
+      Clock clockParam) {
     this.keys = keysParam;
-    this.policies = policiesParam;
+    this.chain = chainParam;
     this.turns = turnsParam;
     this.models = modelsParam;
     this.gate = gateParam;
     this.clock = clockParam;
-    this.quotaCooldown = cooldownParam == null ? DEFAULT_COOLDOWN : cooldownParam;
   }
 
   /** Dueño de la credencial de una llamada. */
@@ -214,17 +181,18 @@ public class StudentKeyRouting {
    *     la key elegida */
   @Transactional(readOnly = true)
   public Resolution resolve(ChoiceRequest request) {
-    Optional<Policy> policy = policyOf(request);
-    if (policy.isEmpty() || SYSTEM_ONLY.equals(policy.get().practiceMode())) {
+    boolean fallback = StudentKeyChain.fallback(request);
+    Optional<Evaluation> found = chain.evaluate(request, chain.previousAvoid(request));
+    if (found.isEmpty()) {
       return new Resolution(NextTurnSource.SYSTEM, null, List.of(), null);
     }
-    boolean fallback = STUDENT_THEN_SYSTEM.equals(request.studentKeyMode());
-    Evaluation evaluation = evaluate(request, policy.get(), fallback, previousAvoid(request));
+    Evaluation evaluation = found.get();
     if (evaluation.picked()) {
-      return new Resolution(sourceOf(evaluation.key()), evaluation.pin().provider(), evaluation.skipped(), null);
+      return new Resolution(StudentKeyChain.sourceOf(evaluation.key()), evaluation.pin().provider(),
+          evaluation.skipped(), null);
     }
     return new Resolution(fallback ? NextTurnSource.SYSTEM : NextTurnSource.NONE, null, evaluation.skipped(),
-        fallback ? null : missingReason(evaluation));
+        fallback ? null : evaluation.missingReason());
   }
 
   /** La key sirvió: queda activa y con su último uso, salvo que otro paso del
@@ -269,7 +237,7 @@ public class StudentKeyRouting {
       keys.markFailing(choice.credentialId(), reason.name(), now);
     }
     Integer version = find(origin).map(TurnCredential::secretVersion).orElse(null);
-    NextTurnSource next = nextSource(origin, new Avoid(choice.credentialId(), version));
+    NextTurnSource next = chain.nextSource(origin, new Avoid(choice.credentialId(), version));
     turns.recordNextTurnSource(origin.organizationId(), origin.studentId(), origin.attemptId(), origin.turnId(),
         next.name());
     return StudentKeyException.inTurn(reason, next, choice.skipped());
@@ -308,165 +276,27 @@ public class StudentKeyRouting {
   // con la que empezó.
   private record Decision(CredentialChoice choice, Integer secretVersion) { }
 
-  // Key que el turno anterior dio por fallida y que el siguiente evita
-  // mientras no se haya recuperado.
-  private record Avoid(UUID credentialId, Integer secretVersion) { }
-
-  // Una key que no entró en la cadena y por qué.
-  private record Skip(StoredKey key, String reason) {
-    SkippedKey publicForm() {
-      return new SkippedKey(key.provider(), reason);
-    }
-  }
-
-  // Resultado de recorrer la cadena: la key elegida con su modelo, o ninguna,
-  // y lo que se salteó.
-  private record Evaluation(StoredKey key, FunctionPin pin, List<Skip> skips) {
-    boolean picked() {
-      return key != null;
-    }
-
-    List<SkippedKey> skipped() {
-      return skips.stream().map(Skip::publicForm).toList();
-    }
-  }
-
   // Primer paso del turno: la política vigente, el estado de las keys y el
   // turno anterior deciden.
   private Decision decide(ChoiceRequest request) {
-    Optional<Policy> policy = policyOf(request);
-    if (policy.isEmpty() || SYSTEM_ONLY.equals(policy.get().practiceMode())) {
+    Optional<Evaluation> found = chain.evaluate(request, chain.previousAvoid(request));
+    if (found.isEmpty()) {
       return system(request, null);
     }
-    boolean fallback = STUDENT_THEN_SYSTEM.equals(request.studentKeyMode());
-    Evaluation evaluation = evaluate(request, policy.get(), fallback, previousAvoid(request));
+    Evaluation evaluation = found.get();
+    boolean fallback = StudentKeyChain.fallback(request);
     if (evaluation.picked()) {
       StoredKey key = evaluation.key();
-      annotateChange(request, sourceOf(key));
+      annotateChange(request, StudentKeyChain.sourceOf(key));
       return new Decision(new CredentialChoice(Scope.STUDENT, key.credentialId(), evaluation.pin().provider(),
-          evaluation.pin().modelId(), evaluation.pin().deploymentId(), roleOf(key), evaluation.skipped(), true,
-          request), key.secretVersion());
+          evaluation.pin().modelId(), evaluation.pin().deploymentId(), StudentKeyChain.roleOf(key),
+          evaluation.skipped(), true, request), key.secretVersion());
     }
     annotateChange(request, fallback ? NextTurnSource.SYSTEM : NextTurnSource.NONE);
     if (fallback) {
       return system(request, evaluation.skipped());
     }
-    throw StudentKeyException.inTurn(missingReason(evaluation), NextTurnSource.NONE, evaluation.skipped());
-  }
-
-  private Optional<Policy> policyOf(ChoiceRequest request) {
-    return request.courseCohortId() == null ? Optional.empty()
-        : policies.find(request.organizationId(), request.courseCohortId());
-  }
-
-  // La función cuyo modelo fija el docente: el tutor socrático usa tutor; Ask
-  // y Agent, code_agent.
-  private static String functionOf(ChoiceRequest request) {
-    return request.assistance() == Assistance.SOCRATIC_TUTOR
-        ? CourseStudentKeyPolicyPort.TUTOR : CourseStudentKeyPolicyPort.CODE_AGENT;
-  }
-
-  private static String roleOf(StoredKey key) {
-    return key.priority() <= 1 ? ROLE_PRIMARY : ROLE_BACKUP;
-  }
-
-  private static NextTurnSource sourceOf(StoredKey key) {
-    return ROLE_PRIMARY.equals(roleOf(key)) ? NextTurnSource.STUDENT_PRIMARY : NextTurnSource.STUDENT_BACKUP;
-  }
-
-  // Recorre las keys en el orden del alumno y devuelve la primera que entra.
-  // La key que el turno anterior dio por fallida se deja para el final: solo
-  // se reintenta si el modo exige la key del alumno y no hay otra, porque
-  // cortar el asistente por una falla pasajera no tiene salida.
-  private Evaluation evaluate(ChoiceRequest request, Policy policy, boolean fallback, Avoid avoid) {
-    List<StoredKey> stored = keys.list(request.organizationId(), request.studentId());
-    String function = functionOf(request);
-    Set<String> admitted = policy.pins().stream().map(FunctionPin::provider).collect(Collectors.toSet());
-    Set<UUID> enabled = stored.isEmpty() ? Set.of() : keys.enabledDeployments(request.organizationId(), function,
-        policy.pins().stream().filter(candidate -> candidate.function().equals(function))
-            .map(FunctionPin::deploymentId).toList());
-    Instant retryBefore = clock.instant().minus(quotaCooldown);
-    List<Skip> skips = new ArrayList<>();
-    Evaluation avoided = null;
-    for (StoredKey key : stored) {
-      Optional<FunctionPin> pin = policy.pins().stream()
-          .filter(candidate -> candidate.provider().equals(key.provider()) && candidate.function().equals(function))
-          .findFirst();
-      String reason = skipReason(key, admitted, pin, enabled, retryBefore);
-      if (reason != null) {
-        skips.add(skipOf(key, reason));
-      } else if (isAvoided(key, avoid)) {
-        avoided = avoided == null ? deferred(key, pin.get()) : avoided;
-      } else {
-        return new Evaluation(key, pin.get(), skips);
-      }
-    }
-    if (avoided != null && !fallback) {
-      return new Evaluation(avoided.key(), avoided.pin(), skips);
-    }
-    return new Evaluation(null, null, skips);
-  }
-
-  private static Skip skipOf(StoredKey key, String reason) {
-    return new Skip(key, reason);
-  }
-
-  private static Evaluation deferred(StoredKey key, FunctionPin pin) {
-    return new Evaluation(key, pin, List.of());
-  }
-
-  private static boolean isAvoided(StoredKey key, Avoid avoid) {
-    return avoid != null && key.credentialId().equals(avoid.credentialId()) && key.consecutiveFailures() > 0
-        && (avoid.secretVersion() == null || avoid.secretVersion() == key.secretVersion());
-  }
-
-  // Los tres filtros del curso (proveedor admitido, modelo fijado, modelo
-  // habilitado) y después el estado de la key. Devuelve null si la key entra.
-  private static String skipReason(StoredKey key, Set<String> admitted, Optional<FunctionPin> pin,
-      Set<UUID> enabled, Instant retryBefore) {
-    if (!admitted.contains(key.provider())) {
-      return PROVIDER_NOT_ADMITTED;
-    }
-    if (pin.isEmpty() || !enabled.contains(pin.get().deploymentId())) {
-      return NO_MODEL_FOR_FUNCTION;
-    }
-    if (StudentAssistantKeyPort.SUSPENDED.equals(key.status())) {
-      return SUSPENDED;
-    }
-    if (StudentAssistantKeyPort.ACTIVE.equals(key.status())) {
-      return null;
-    }
-    if (!QUOTA_REASON.equals(key.lastFailureReason())) {
-      return FAILING;
-    }
-    boolean waited = key.lastFailureAt() != null && !key.lastFailureAt().isAfter(retryBefore);
-    return waited ? null : QUOTA_COOLDOWN;
-  }
-
-  // El turno anterior del intento, si terminó en falla de su key.
-  private Avoid previousAvoid(ChoiceRequest request) {
-    if (request.attemptId() == null || request.turnId() == null) {
-      return null;
-    }
-    return turns.findPrevious(request.organizationId(), request.studentId(), request.attemptId(), request.turnId())
-        .filter(row -> row.nextTurnSource() != null && Scope.STUDENT.name().equals(row.credentialScope())
-            && row.credentialId() != null)
-        .map(row -> new Avoid(row.credentialId(), row.secretVersion())).orElse(null);
-  }
-
-  // Lo que el turno siguiente usaría, con la misma regla con la que ese turno
-  // va a elegir.
-  private NextTurnSource nextSource(ChoiceRequest origin, Avoid avoid) {
-    Optional<Policy> policy = policyOf(origin);
-    if (policy.isEmpty() || SYSTEM_ONLY.equals(policy.get().practiceMode())) {
-      return NextTurnSource.SYSTEM;
-    }
-    boolean fallback = STUDENT_THEN_SYSTEM.equals(origin.studentKeyMode());
-    Evaluation evaluation = evaluate(origin, policy.get(), fallback, avoid);
-    if (evaluation.picked()) {
-      return sourceOf(evaluation.key());
-    }
-    return fallback ? NextTurnSource.SYSTEM : NextTurnSource.NONE;
+    throw StudentKeyException.inTurn(evaluation.missingReason(), NextTurnSource.NONE, evaluation.skipped());
   }
 
   // Si la key se recuperó o la política cambió desde el turno anterior, gana
@@ -475,28 +305,6 @@ public class StudentKeyRouting {
     turns.findPrevious(request.organizationId(), request.studentId(), request.attemptId(), request.turnId())
         .map(TurnCredential::nextTurnSource).filter(expected -> !expected.equals(actual.name()))
         .ifPresent(expected -> LOG.info("Next-turn source changed [expected={}, actual={}]", expected, actual));
-  }
-
-  // STUDENT_ONLY sin key que sirva: la razón de la primera que se saltó por su
-  // estado, o que falta.
-  private static StudentKeyFailure missingReason(Evaluation evaluation) {
-    for (Skip skip : evaluation.skips()) {
-      if (SUSPENDED.equals(skip.reason())) {
-        return StudentKeyFailure.STUDENT_KEY_SUSPENDED;
-      }
-      if (FAILING.equals(skip.reason()) || QUOTA_COOLDOWN.equals(skip.reason())) {
-        return failureOf(skip.key().lastFailureReason());
-      }
-    }
-    return StudentKeyFailure.STUDENT_KEY_REQUIRED;
-  }
-
-  private static StudentKeyFailure failureOf(String reason) {
-    try {
-      return reason == null ? StudentKeyFailure.STUDENT_KEY_INVALID : StudentKeyFailure.valueOf(reason);
-    } catch (IllegalArgumentException unknown) {
-      return StudentKeyFailure.STUDENT_KEY_INVALID;
-    }
   }
 
   // El sistema atiende el turno: se fijan su credencial, su despliegue y su
@@ -514,7 +322,7 @@ public class StudentKeyRouting {
 
   private TurnCredential row(ChoiceRequest request, Decision decision) {
     CredentialChoice choice = decision.choice();
-    String skipped = choice.chainEvaluated() ? writeSkipped(choice.skipped()) : null;
+    String skipped = choice.chainEvaluated() ? SkippedKeysCodec.write(choice.skipped()) : null;
     return new TurnCredential(request.organizationId(), request.turnId(), request.studentId(),
         request.courseCohortId(), choice.scope().name(), choice.credentialId(), choice.provider(),
         choice.modelId(), choice.deploymentId(), clock.instant(), request.attemptId(), decision.secretVersion(),
@@ -525,13 +333,13 @@ public class StudentKeyRouting {
   // cambiado. Con la key del alumno, que siga siendo la misma y con el mismo
   // secreto; si no, el turno falla y no pasa al sistema.
   private CredentialChoice fromRow(ChoiceRequest request, TurnCredential row) {
-    List<SkippedKey> skipped = readSkipped(row.skippedKeys());
+    List<SkippedKey> skipped = SkippedKeysCodec.read(row.skippedKeys());
     if (!Scope.STUDENT.name().equals(row.credentialScope())) {
       return new CredentialChoice(Scope.SYSTEM, row.credentialId(), row.provider(), row.modelId(),
           row.deploymentId(), null, skipped, row.skippedKeys() != null, request);
     }
     if (!sameSecret(request, row)) {
-      throw StudentKeyException.inTurn(StudentKeyFailure.STUDENT_KEY_CHANGED, nextSource(request, null), skipped);
+      throw StudentKeyException.inTurn(StudentKeyFailure.STUDENT_KEY_CHANGED, chain.nextSource(request, null), skipped);
     }
     return new CredentialChoice(Scope.STUDENT, row.credentialId(), row.provider(), row.modelId(),
         row.deploymentId(), row.keyRole() == null ? ROLE_PRIMARY : row.keyRole(), skipped, true, request);
@@ -545,24 +353,5 @@ public class StudentKeyRouting {
         .filter(key -> row.credentialId().equals(key.credentialId()))
         .filter(key -> row.secretVersion() == null || row.secretVersion() == key.secretVersion())
         .isPresent();
-  }
-
-  private static String writeSkipped(List<SkippedKey> skipped) {
-    try {
-      return JSON.writeValueAsString(skipped);
-    } catch (JsonProcessingException failure) {
-      throw new IllegalStateException("No se pudieron serializar las keys salteadas", failure);
-    }
-  }
-
-  private static List<SkippedKey> readSkipped(String json) {
-    if (json == null || json.isBlank()) {
-      return List.of();
-    }
-    try {
-      return JSON.readValue(json, SKIPPED_TYPE);
-    } catch (JsonProcessingException failure) {
-      return List.of();
-    }
   }
 }

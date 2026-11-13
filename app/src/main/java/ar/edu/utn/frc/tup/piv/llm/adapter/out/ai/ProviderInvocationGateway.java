@@ -10,7 +10,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
-import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCredentialMaterial;
@@ -29,18 +28,14 @@ import io.micrometer.core.instrument.Timer;
 import java.time.Duration;
 import java.net.ConnectException;
 import java.net.SocketException;
-import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.Collections;
 import java.util.IdentityHashMap;
-import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -56,24 +51,10 @@ public class ProviderInvocationGateway {
   private static final String PROVIDER_TAG = "provider";
   /** Código de fallo para operaciones no soportadas por un proveedor. */
   private static final String UNSUPPORTED_OPERATION = "UNSUPPORTED_OPERATION";
-  /** Alcance de la key de un alumno. */
-  private static final String STUDENT = "STUDENT";
-  /** Protocolo de OpenAI, que la key del alumno usa con la URL fija del catálogo. */
-  private static final String OPENAI_PROTOCOL = "openai-compatible";
-  /** Protocolo de Gemini, cuyo adaptador fija su propio host. */
-  private static final String GEMINI_PROTOCOL = "gemini";
-  /** Host único de Gemini. */
-  private static final String GEMINI_HOST = "generativelanguage.googleapis.com";
-  /** Hosts de salida por defecto de la key de un alumno. */
-  private static final String DEFAULT_STUDENT_HOSTS = "api.openai.com,generativelanguage.googleapis.com";
   /** Catálogo de adaptadores de proveedor instalados. */
   private final ProviderRegistry registry;
-  /** Hosts de la propiedad, separados por coma; Spring los deja en el campo
-   * sin invocar ningún método. */
-  @Value("${llm.student-keys.allowed-hosts:" + DEFAULT_STUDENT_HOSTS + "}")
-  private String configuredStudentHosts = DEFAULT_STUDENT_HOSTS;
-  /** Hosts fijados a mano (pruebas); si es null rigen los de la propiedad. */
-  private Set<String> studentHosts;
+  /** Destinos permitidos para la key de un alumno. */
+  private final StudentEndpointPolicy studentEndpoints;
 
   /** Único camino para leer en claro los secretos de una credencial. */
   private final ProviderSecretStorePort secretStore;
@@ -118,22 +99,33 @@ public class ProviderInvocationGateway {
    * @param availabilityParam disponibilidad
    * @param metersParam métricas
    * @param organizationsParam organización de la llamada */
-  @Autowired
   public ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
-      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam, MeterRegistry metersParam,
-      OrganizationScopeContext organizationsParam) {
+      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam,
+      MeterRegistry metersParam, OrganizationScopeContext organizationsParam) {
+    this(registryParam, secretStoreParam, observationsParam, availabilityParam, metersParam, organizationsParam,
+        new StudentEndpointPolicy(StudentEndpointPolicy.DEFAULT_HOSTS));
+  }
+
+  // Constructor de Spring; package-private porque solo lo usan el contenedor
+  // y las pruebas de este paquete.
+  @Autowired
+  ProviderInvocationGateway(ProviderRegistry registryParam, ProviderSecretStorePort secretStoreParam,
+      DeploymentVerificationPort observationsParam, CredentialEconomicAvailability availabilityParam,
+      MeterRegistry metersParam, OrganizationScopeContext organizationsParam,
+      StudentEndpointPolicy endpointsParam) {
     this.registry = registryParam;
     this.secretStore = secretStoreParam;
     this.deploymentObservations = observationsParam;
     this.availability = availabilityParam;
     this.meters = metersParam;
     this.organizations = organizationsParam;
+    this.studentEndpoints = endpointsParam;
   }
 
   /** @param hostsParam hosts de salida de la key del alumno, separados por
    *     coma; vacío no admite ninguno */
   void setStudentHosts(String hostsParam) {
-    this.studentHosts = hostsOf(hostsParam);
+    studentEndpoints.restrictTo(hostsParam);
   }
 
   /** Atajo con el almacén local (secretos cifrados con la clave maestra).
@@ -207,7 +199,7 @@ public class ProviderInvocationGateway {
   private ProviderReply invokeResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
       ProviderInvocation invocation, ResponseFormat format) {
     preparing();
-    requireStudentEndpoint(credential);
+    studentEndpoints.require(credential);
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     var sent = storageRule(credential, invocation);
@@ -239,7 +231,7 @@ public class ProviderInvocationGateway {
   private ProviderReply streamResolved(UUID deploymentId, ProviderCredentialPort.Credential credential,
       StreamInvocation invocation, Consumer<String> onDelta) {
     preparing();
-    requireStudentEndpoint(credential);
+    studentEndpoints.require(credential);
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -269,7 +261,7 @@ public class ProviderInvocationGateway {
       ProviderInvocation invocation, ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderStreamListener listener,
       ar.edu.utn.frc.tup.piv.llm.provider.spi.StreamControl control) {
     preparing();
-    requireStudentEndpoint(credential);
+    studentEndpoints.require(credential);
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     var sent = storageRule(credential, invocation);
@@ -323,7 +315,7 @@ public class ProviderInvocationGateway {
   public ProviderEmbeddings embed(UUID deploymentId,
       ProviderCredentialPort.Credential credential, ProviderEmbeddingRequest request) {
     preparing();
-    requireStudentEndpoint(credential);
+    studentEndpoints.require(credential);
     var adapter = registry.required(credential.providerKey());
     var material = material(credential);
     try {
@@ -387,40 +379,6 @@ public class ProviderInvocationGateway {
   private static RuntimeException safeFailure(RuntimeException failure, ProviderCredentialMaterial material) {
     return failure instanceof EconomicFailure
         ? failure : redacted(failure, material);
-  }
-
-  // La key de un alumno solo sale a la URL fija del catálogo y a un host de la
-  // lista: se valida al invocar, no solo al guardar, porque la credencial pudo
-  // cambiar en la base después.
-  private void requireStudentEndpoint(ProviderCredentialPort.Credential credential) {
-    if (!STUDENT.equals(credential.scopeName())) {
-      return;
-    }
-    String host = fixedHost(credential.providerKey(), credential.configuration());
-    Set<String> allowed = studentHosts != null ? studentHosts : hostsOf(configuredStudentHosts);
-    if (host == null || !allowed.contains(host)) {
-      throw new ProviderException("STUDENT_ENDPOINT_NOT_ALLOWED",
-          "El destino de la key del alumno no está permitido", null,
-          ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION));
-    }
-  }
-
-  // Host del endpoint fijo del catálogo para ese protocolo, o null si la
-  // credencial no es la del catálogo.
-  private static String fixedHost(String protocol, Map<String, String> configuration) {
-    if (OPENAI_PROTOCOL.equals(protocol)) {
-      boolean fixed = configuration != null && configuration.size() == 1
-          && StudentKeyCatalog.OPENAI_BASE_URL.equals(configuration.get("baseUrl"));
-      return fixed ? URI.create(StudentKeyCatalog.OPENAI_BASE_URL).getHost().toLowerCase(Locale.ROOT) : null;
-    }
-    return GEMINI_PROTOCOL.equals(protocol) && (configuration == null || configuration.isEmpty())
-        ? GEMINI_HOST : null;
-  }
-
-  private static Set<String> hostsOf(String hosts) {
-    return hosts == null ? Set.of() : java.util.Arrays.stream(hosts.split(","))
-        .map(host -> host.trim().toLowerCase(Locale.ROOT)).filter(host -> !host.isEmpty())
-        .collect(java.util.stream.Collectors.toUnmodifiableSet());
   }
 
   // La key de un alumno pide siempre que el proveedor no guarde el intercambio.
