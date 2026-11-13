@@ -286,12 +286,14 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
   // Con el modelo del evaluador responden el evaluador del tutor y el
   // corrector de abiertas (texto libre o por criterios, que va primero porque
   // su prompt también empieza con la marca del corrector).
+  // Con penalizaciones en el prompt, las dos respuestas del corrector suman
+  // una entrada por cada una (registro 2026-11-12).
   private String evaluatorModelReply(String prompt) {
     if (prompt.startsWith(FakeOpenAnswerCriteriaReply.MARKER)) {
-      return FakeOpenAnswerCriteriaReply.create(prompt);
+      return FakeOpenAnswerPenaltiesReply.withPenalties(FakeOpenAnswerCriteriaReply.create(prompt), prompt);
     }
     return prompt.startsWith(OPEN_ANSWER_RUBRIC_MARKER)
-        ? OPEN_ANSWER_RUBRIC_REPLY
+        ? FakeOpenAnswerPenaltiesReply.withPenalties(OPEN_ANSWER_RUBRIC_REPLY, prompt)
         : evaluatorReplies.create(prompt);
   }
 
