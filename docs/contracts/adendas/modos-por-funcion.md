@@ -137,6 +137,72 @@ Respuesta (propuesto): `items`, con:
 | spent_usd | number | sí (propuesto) | Gasto de respaldo en el período |
 | cap_usd | number | no (propuesto) | Tope configurado |
 
+### 1.8 Excepciones por curso
+
+La política de la organización es la regla por defecto. Una excepción activa reemplaza la política completa de esa función en un curso: modo, respaldo, tope y período, y horas de espera. No hay herencia campo por campo. El ADMIN crea, cambia y quita excepciones con `llm.catalog.read` / `llm.catalog.write` (o el rol ADMIN heredado); el docente no las administra desde el curso en esta fase.
+
+AGENT no tiene modo propio: hereda el TUTOR efectivo del curso (la excepción si existe, si no la política de la organización). TUTOR y AGENT dependen del MODERATOR efectivo del mismo curso.
+
+Quitar una excepción es un cambio de modo a la política de la organización. Requiere motivo y sigue las reglas de vigencia y aviso de un PUT. Si el resultado es TEACHER_KEY_ONLY u OFF viniendo de ORGANIZATION, exige fecha efectiva y aviso. La baja es lógica: la excepción queda inactiva, sin borrar su fila. Un cambio de la política de la organización no afecta a los cursos que tengan una excepción activa para esa función, sea inmediato o programado; esos cursos quedan fuera del impacto y de los avisos.
+
+Todos los endpoints respetan el alcance de `organizations.organizationFilter()`. El curso se busca en `llm.course_organizations`; si no tiene fila, pertenece a la organización por defecto, igual que en V218 y `EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL`. Un curso inexistente o de otra organización responde 404.
+
+#### 1.8.1 GET /function-policies/{function}/courses
+
+Lista las excepciones activas de la función.
+
+Respuesta: `items`.
+
+| Campo | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| course_id | string (uuid) | sí | Curso de la excepción |
+| course_name | string | no (propuesto) | Nombre si tpi-llm lo tiene; si no, lo resuelve el front |
+| function | string | sí | Función |
+| mode | string | sí | Modo de la excepción |
+| fallback_to_organization | boolean | sí | Si la key de la organización sirve de respaldo |
+| fallback_cap_usd | number | no | Tope del respaldo |
+| fallback_cap_period | string | no | MONTH, WEEK o COURSE |
+| ai_hold_hours | integer | sí | Horas de retención |
+| pending_mode | string | no | Modo programado |
+| pending_effective_at | string (date-time) | no | Vigencia programada |
+| version | integer | sí | Versión de la excepción |
+| updated_by | string | no | Último que cambió la excepción |
+| updated_at | string (date-time) | sí | Última modificación |
+
+#### 1.8.2 GET /function-policies/{function}/courses/{courseId}
+
+Devuelve la excepción del curso. Respuesta: los campos de una política de 1.1, más `course_id` y `course_name` (este último propuesto y opcional). 404 si el curso no tiene excepción activa.
+
+#### 1.8.3 PUT /function-policies/{function}/courses/{courseId}
+
+Crea o cambia la excepción completa. Cuerpo: los mismos campos y reglas de 1.2, incluida `reason`, `effective_at` opcional y `version` para concurrencia. Respuesta: política resultante con los mismos campos de 1.8.2.
+
+Errores: conflicto de versión (409; código propuesto, a precisar en la implementación); `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL` (422), evaluado por el resolver con el modelo del curso si lo tiene; `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED` (422), si TEACHER_KEY_ONLY no está admitido por una función sin `PersonalKeyUse`; curso inexistente o de otra organización (404).
+
+#### 1.8.4 GET /function-policies/{function}/courses/{courseId}/impact?mode=
+
+Calcula el impacto de un modo en ese curso. Parámetro `mode` obligatorio: ORGANIZATION, TEACHER_KEY_ONLY u OFF. Respuesta: campos de impacto de 1.3, limitados al curso, incluidos activaciones con key afectadas y si el curso se queda sin TUTOR o AGENT por el MODERATOR (campos propuestos). Curso inexistente o ajeno: 404.
+
+#### 1.8.5 DELETE /function-policies/{function}/courses/{courseId}
+
+Quita la excepción y vuelve a la política de la organización. El cambio puede ser programado; hasta su fecha efectiva la excepción sigue activa. Cuerpo:
+
+| Campo | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| reason | string | sí | Motivo, registrado en el historial |
+| effective_at | string (date-time) | no | Fecha efectiva; rigen las reglas de PUT |
+| version | integer | sí | Versión esperada para control de concurrencia |
+
+Respuesta: política de 1.8.2 con la excepción resultante inactiva. Errores: conflicto de versión (409; código propuesto, a precisar en la implementación); curso inexistente o de otra organización (404).
+
+#### 1.8.6 GET /function-policies/{function}/courses/{courseId}/history
+
+Devuelve el historial append-only de la excepción, con el `course_cohort_id` del curso. Esta forma de ruta es propuesta por el implementador, porque el plan deja abierto si extender el historial actual con `?course=`. Respuesta: `items` con los campos de 1.5 y `action` `REMOVED` cuando se quita la excepción (campos y forma de respuesta propuestos). Curso inexistente o ajeno: 404.
+
+#### 1.8.7 Campo agregado a GET /function-policies
+
+Cada función suma `course_exceptions` (integer, sí), cantidad de excepciones activas para esa función y organización.
+
 ## 2. Endpoints docente
 
 ### 2.1 GET /courses/{id}/ai-functions

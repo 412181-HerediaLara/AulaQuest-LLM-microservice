@@ -118,6 +118,12 @@ ADR-029 queda vigente salvo en los puntos siguientes. Cada enmienda dice qué ca
 - Créditos comprados en Mercado.
 - Avisos fuera de in-app (correo, Telegram y similares).
 
+## Enmienda del 2026-11-13 (excepciones por curso)
+
+El alcance incorpora excepciones por curso porque el ADMIN necesita poder elegir en qué cursos rige una política de función distinta de la regla general de su organización. La regla de la organización sigue siendo el default; cada excepción reemplaza la política completa para esa función y ese curso, sin herencia campo por campo. AGENT hereda el modo efectivo de TUTOR en el curso, y TUTOR y AGENT dependen del MODERATOR efectivo de ese mismo curso.
+
+Solo el ADMIN crea, cambia y quita excepciones en esta fase. Quitar una excepción es un cambio de modo hacia la política de la organización, con motivo, vigencia y aviso según las reglas existentes; se conserva la fila inactiva. La política organizacional no modifica ni incluye en impacto o avisos a los cursos con excepción activa. La API, las validaciones, el aislamiento del curso por organización, el conteo `course_exceptions` y el historial propuesto quedan detallados en la [adenda de contrato](../../../contracts/adendas/modos-por-funcion.md#18-excepciones-por-curso). La forma propuesta para consultar historial es `/function-policies/{function}/courses/{courseId}/history`.
+
 ## Consecuencias
 
 - Cada organización configura sus funciones sin despliegue. Los cambios a TEACHER_KEY_ONLY u OFF tienen vigencia con aviso previo.
