@@ -9,7 +9,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSearchResult;
 import com.pgvector.PGvector;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -191,5 +193,24 @@ public class JdbcHelpManualChunkRepository implements HelpManualChunkRepositoryP
     return jdbc.query(sql, (rs, rowNum) -> new HelpFeatureRef(
         rs.getInt("group_number"), rs.getString("group_title"),
         rs.getString("feature_number"), rs.getString("feature_title")), params);
+  }
+
+  /** Texto del apartado de lógica de cada funcionalidad del manual activo.
+   * @param audiencia audiencia
+   * @param organizationId organización
+   * @return texto por clave de funcionalidad, en orden
+   */
+  @Override
+  public Map<String, String> listFeaturePurposes(HelpAudience audiencia, UUID organizationId) {
+    String sql = """
+        SELECT c.feature_number, c.content
+        FROM llm.help_manual_chunks c
+        JOIN llm.help_manuals m ON m.id = c.manual_id
+        """ + ACTIVE_SCOPE + PREFERRED_MANUAL + " AND c.block_type = 'LOGICA' ORDER BY c.chunk_index";
+    Map<String, String> purposes = new LinkedHashMap<>();
+    jdbc.query(sql, rs -> {
+      purposes.putIfAbsent(rs.getString("feature_number"), rs.getString("content"));
+    }, audiencia.name(), organizationId, audiencia.name(), organizationId);
+    return purposes;
   }
 }

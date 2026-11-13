@@ -1,0 +1,17 @@
+{
+  "items": [
+    { "feature_number": "12.1",  "route": "/admin" },
+    { "feature_number": "12.2",  "route": "/admin/alerts" },
+    { "feature_number": "12.3",  "route": "/admin/alerts" },
+    { "feature_number": "12.5",  "route": "/admin/ingestion" },
+    { "feature_number": "12.6",  "route": "/admin/reports/academic-summary" },
+    { "feature_number": "12.7",  "route": "/admin/reports/teacher" },
+    { "feature_number": "12.8",  "route": "/admin/reports/teacher" },
+    { "feature_number": "12.9",  "route": "/admin/reports/kpis" },
+    { "feature_number": "12.10", "route": "/admin/reports/builder" },
+    { "feature_number": "12.11", "route": "/admin/reports/builder" },
+    { "feature_number": "12.12", "route": "/admin/audit" },
+    { "feature_number": "12.15", "route": "/admin/parameters" },
+    { "feature_number": "12.16", "route": "/admin/settings" }
+  ]
+}

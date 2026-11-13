@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class HelpManualParserTest {
@@ -163,6 +164,7 @@ class HelpManualParserTest {
         12.2 Primera
         3. Procedimiento Paso a Paso
         Hacé clic.
+        """), new HelpExtractedPage(7, """
         12.2 Repetida
         3. Procedimiento Paso a Paso
         Hacé otro clic.
@@ -170,7 +172,114 @@ class HelpManualParserTest {
 
     assertThatThrownBy(() -> parser.parse(pages))
         .isInstanceOf(HelpPdfExtractionException.class)
-        .hasMessageContaining("12.2");
+        .hasMessageContaining("12.2")
+        .hasMessageContaining("«Primera» (página 1)")
+        .hasMessageContaining("«Repetida» (página 7)")
+        .hasMessageContaining("índice");
+  }
+
+  @Test
+  void duplicatedFeatureMessageStaysWithinTheFailureReasonLimit() {
+    String longTitle = "T".repeat(300);
+    var pages = List.of(new HelpExtractedPage(1, """
+        12.2 %s
+        3. Procedimiento Paso a Paso
+        Hacé clic.
+        12.2 %s
+        3. Procedimiento Paso a Paso
+        Hacé otro clic.
+        """.formatted(longTitle, longTitle)));
+
+    assertThatThrownBy(() -> parser.parse(pages))
+        .isInstanceOf(HelpPdfExtractionException.class)
+        .satisfies(error -> org.assertj.core.api.Assertions.assertThat(error.getMessage().length())
+            .isLessThan(500));
+  }
+
+  private static final String TOC = """
+      13. Tu cuenta y la gestión de usuarios....................................... 5
+      13.1 Activar tu acceso desde la invitación..................................5
+      1. Lógica del Sistema y Reglas de Negocio...................................5
+      5. Errores Comunes, Límites y Reversibilidad.................................6
+      13.2 Quitar un email de la lista blanca y reenviar el enlace de invitación....6
+      1. Lógica del Sistema y Reglas de Negocio...................................6
+      5. Errores Comunes, Límites y Reversibilidad.................................7
+      """;
+
+  private static final String BODY = """
+      13. Tu cuenta y la gestión de usuarios, invitaciones y
+      solicitudes de acceso
+      13.1 Activar tu acceso desde la invitación de tu institución: datos, foto y
+      términos
+      1. Lógica del Sistema y Reglas de Negocio
+      Propósito y Concepto: Completás tus datos.
+      13.2 Quitar un email de la lista blanca y reenviar el enlace de invitación
+      1. Lógica del Sistema y Reglas de Negocio
+      Propósito y Concepto: Seguir las invitaciones.
+      """;
+
+  @Test
+  void tableOfContentsIsIgnoredEvenWhenTheGroupTitleIsSplit() {
+    List<HelpParsedFeature> features = parser.parse(List.of(
+        new HelpExtractedPage(1, TOC), new HelpExtractedPage(2, BODY)));
+
+    assertThat(features).extracting(HelpParsedFeature::featureNumber).containsExactly("13.1", "13.2");
+    assertThat(features.get(0).groupTitle())
+        .isEqualTo("Tu cuenta y la gestión de usuarios, invitaciones y solicitudes de acceso");
+    assertThat(features.get(0).pageNumber()).isEqualTo(2);
+  }
+
+  @Test
+  void splitFeatureTitleIsJoinedButAParagraphIsNot() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, BODY)));
+
+    assertThat(features.get(0).featureTitle())
+        .isEqualTo("Activar tu acceso desde la invitación de tu institución: datos, foto y términos");
+    assertThat(features.get(1).featureTitle())
+        .isEqualTo("Quitar un email de la lista blanca y reenviar el enlace de invitación");
+  }
+
+  @Test
+  void textBeforeTheFirstHeadingEndingInPeriodIsNotPartOfTheTitle() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        5. Soporte
+        5.1 Pedir ayuda
+        Esta guía explica cómo pedir ayuda.
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: Pedir ayuda.
+        """)));
+
+    assertThat(features.get(0).featureTitle()).isEqualTo("Pedir ayuda");
+  }
+
+  @Test
+  void aFeatureRepeatedInTheBodyIsStillRejectedWhenThereIsATableOfContents() {
+    var pages = List.of(new HelpExtractedPage(1, TOC), new HelpExtractedPage(2, BODY),
+        new HelpExtractedPage(3, """
+            13.1 Activar otra vez
+            1. Lógica del Sistema y Reglas de Negocio
+            Propósito y Concepto: Repetida.
+            """));
+
+    assertThatThrownBy(() -> parser.parse(pages))
+        .isInstanceOf(HelpPdfExtractionException.class)
+        .hasMessageContaining("13.1")
+        .hasMessageContaining("(página 3)");
+  }
+
+  @Test
+  void bulletsAndZeroWidthSpacesAreRemovedAndStepsAreNotNumberedTwice() {
+    String zero = "\u200B";
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, String.join("\n",
+        "3. Desafíos", "3.1 Encontrar un desafío", "1. Lógica del Sistema y Reglas de Negocio",
+        "●" + zero + " Propósito y Concepto: Un desafío es una actividad.",
+        "○" + zero + " Te falta completar un nodo previo.", "3. Procedimiento Paso a Paso",
+        "1." + zero + " Entrá a Cursos.", "2." + zero + " Abrí tu curso."))));
+
+    Map<HelpBlockType, String> blocks = features.get(0).blocks();
+    assertThat(blocks.get(HelpBlockType.LOGICA))
+        .isEqualTo("Propósito y Concepto: Un desafío es una actividad.\nTe falta completar un nodo previo.");
+    assertThat(blocks.get(HelpBlockType.PROCEDIMIENTO)).isEqualTo("1. Entrá a Cursos.\n2. Abrí tu curso.");
   }
 
   @Test
@@ -232,5 +341,105 @@ class HelpManualParserTest {
 
     assertThat(features).extracting(HelpParsedFeature::featureNumber).containsExactly("12.1");
     assertThat(features.get(0).blocks().get(HelpBlockType.UBICACION)).contains("13. Cursos");
+  }
+
+  @Test
+  void rutaDePantallaSeAsociaALaFuncionalidadAbierta() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: /admin/resumen
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: El «Resumen» es la pantalla de inicio.
+        """)));
+
+    assertThat(features).hasSize(1);
+    assertThat(features.get(0).route()).isEqualTo("/admin/resumen");
+  }
+
+  @Test
+  void rutaDePantallaAceptaMayusculasYEspacios() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        RUTA:   /admin/alerts
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """)));
+
+    assertThat(features).hasSize(1);
+    assertThat(features.get(0).route()).isEqualTo("/admin/alerts");
+  }
+
+  @Test
+  void funcionSinRutaQuedaConRutaNula() {
+    List<HelpParsedFeature> features = parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """)));
+
+    assertThat(features).hasSize(1);
+    assertThat(features.get(0).route()).isNull();
+  }
+
+  @Test
+  void rutaInvalidaEsRechazada() {
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: http://example.com/evil
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+  }
+
+  @Test
+  void rutaConEsquemaHostOParentSegmentEsRechazada() {
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: //host/path
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: javascript:alert(1)
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta: /a/../b
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+  }
+
+  @Test
+  void rutaVocalizadaEsRechazada() {
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1, """
+        12.1 Consultar el Resumen general
+        ruta:
+        1. Lógica del Sistema y Reglas de Negocio
+        Propósito y Concepto: X.
+        """))))
+        .isInstanceOf(HelpPdfExtractionException.class);
+  }
+  @Test
+  void contentEndingInSpacedNumbersIsNotAnIndexEntry() {
+    var features = parser.parse(List.of(new HelpExtractedPage(1,
+        "12.1 Acceder\n3. Procedimiento Paso a Paso\nIngresá el código  1234")));
+    assertThat(features.get(0).blocks().get(HelpBlockType.PROCEDIMIENTO)).contains("1234");
+  }
+
+  @Test
+  void normalizedTitlesMustBeUniqueAcrossNumbers() {
+    assertThatThrownBy(() -> parser.parse(List.of(new HelpExtractedPage(1,
+        "12.1 Configuración\n1. Lógica\nTexto.\n12.2 Configuracion\n1. Lógica\nOtro texto."))))
+        .isInstanceOf(HelpPdfExtractionException.class).hasMessageContaining("Título repetido");
   }
 }
