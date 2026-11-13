@@ -55,6 +55,29 @@ class GatewayPhysicalAccountingTest {
   }
 
   @Test
+  void aStudentOrTeacherKeyKeepsOnePhysicalFactAndNeverEntersThePlatformCreditQuote() {
+    for (String scope : new String[] {"STUDENT", "USER"}) {
+      var quotes = mock(ProviderCostQuotes.class);
+      var ledger = mock(ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.class);
+      var claim = new ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort.Claim(
+          UUID.randomUUID(), UUID.randomUUID());
+      var financial = new ProviderCostSession(ledger, claim, Instant.now().plusSeconds(2));
+      var personal = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), true, null, quotes);
+      var own = new EconomicLedgerPort.Target("openai-compatible", "model", UUID.randomUUID(),
+          new EconomicLedgerPort.CredentialAttribution(UUID.randomUUID(), scope));
+      ProviderCostScope.with(financial, () -> GatewayPhysicalScope.operation(() ->
+          personal.execute(ModelFunction.TUTOR, AiCallAttribution.NONE, Duration.ofSeconds(5), session -> {
+            session.prepare(own);
+            session.finish(PhysicalEvidence.Outcome.VALID);
+            return scope;
+          })));
+      verify(quotes, never()).quote(any(), any(), any());
+      verify(ledger, never()).authorize(any(), any(), any());
+    }
+    verify(physical, times(2)).prepare(any());
+  }
+
+  @Test
   void disabledModeNeverReadsPriceOrTouchesPhysicalPersistenceEvenWithoutTrace() {
     MDC.clear();
     var disabled = new GatewayPhysicalAccounting(physical, prices, new EconomicTelemetry(meters), false);

@@ -40,7 +40,8 @@ quedan idénticos.
    alumno usa el `model_id` de ese despliegue (con su perfil y topes) y la credencial del alumno. Con varios
    proveedores gana el de menor posición que tenga una key usable.
 7. **Sin almacenamiento en el proveedor.** Toda llamada con una credencial `STUDENT` lleva la marca
-   `forbidProviderStorage`; los adaptadores de OpenAI y Gemini agregan `"store": false` al cuerpo. Con cualquier otra
+   `forbidProviderStorage`; el adaptador de OpenAI agrega `"store": false` al cuerpo; el de Gemini no manda nada, porque
+   `generateContent` no tiene ese campo y responde 400. Con cualquier otra
    credencial el cuerpo no cambia.
 8. **Fuera de los créditos de la plataforma.** La llamada no pasa por `IndividualBudgetInvocation`, corre como
    llamada personal (`PersonalKeyCall`: sin topes ni cobro de la plataforma) y `ai_call_log` registra

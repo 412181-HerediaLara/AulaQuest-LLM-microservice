@@ -238,6 +238,11 @@ public final class GatewayPhysicalAccounting {
       }
     }
 
+    private static boolean personalKey(EconomicLedgerPort.Target target) {
+      return target.credential() != null
+          && ("STUDENT".equals(target.credential().scope()) || "USER".equals(target.credential().scope()));
+    }
+
     private boolean authorize(EconomicLedgerPort.Attempt attempt, Instant deadline, ProviderCostQuotes.DispatchBounds bounds) {
       var request = new PhysicalAttemptPort.Request(operation, attempt, deadline, organization);
       if (providerCost == null) {
@@ -246,6 +251,11 @@ public final class GatewayPhysicalAccounting {
       try {
         if (costQuotes == null || logical != null) {
           throw new EconomicFailure(EconomicFailure.Reason.MISSING_CONFIGURATION);
+        }
+        if (personalKey(attempt.target())) {
+          // La key de un alumno o de un docente la paga su dueño: no hay cotización ni
+          // reserva de créditos de la plataforma, solo el hecho físico del intento.
+          return durable(() -> providerCost.observeNonBillable(physical, request));
         }
         if (costQuotes.nonBillableLocal(attempt.target())) {
           // Hecho físico canónico, pero no una retención financiera con tarifa
