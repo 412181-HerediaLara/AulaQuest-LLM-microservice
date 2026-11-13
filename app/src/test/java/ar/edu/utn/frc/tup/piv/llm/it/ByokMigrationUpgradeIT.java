@@ -18,12 +18,12 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
-/** Upgrades a real PostgreSQL database from the develop schema (V235) through V240 to V247 and
- * checks that the new migrations apply on top of it and keep the constraints V241 introduced. */
+/** Upgrades a real PostgreSQL database from the develop schema (V244) through V248 to V255 and
+ * checks that the new migrations apply on top of it and keep the constraints V249 introduced. */
 class ByokMigrationUpgradeIT {
 
-  private static final String DEVELOP_HEAD = "235";
-  private static final String STUDENT_SCOPE_AND_TABLES = "241";
+  private static final String DEVELOP_HEAD = "244";
+  private static final String STUDENT_SCOPE_AND_TABLES = "249";
   private static final UUID ORGANIZATION = UUID.fromString("a0000000-0000-4000-8000-000000000001");
   private static final UUID OTHER_ORGANIZATION = UUID.fromString("b0000000-0000-4000-8000-000000000002");
 
@@ -53,15 +53,15 @@ class ByokMigrationUpgradeIT {
   }
 
   @Test
-  void v240AndV241RunInSeparateTransactionsOnTopOfTheDevelopSchema() {
+  void v248AndV249RunInSeparateTransactionsOnTopOfTheDevelopSchema() {
     flyway(DEVELOP_HEAD).migrate();
-    assertThat(appliedVersions()).endsWith("235");
+    assertThat(appliedVersions()).endsWith("244");
 
     flyway(STUDENT_SCOPE_AND_TABLES).migrate();
 
-    assertThat(appliedVersions()).endsWith("235,240,241");
+    assertThat(appliedVersions()).endsWith("244,248,249");
     List<String> transactions = jdbc.queryForList(
-        "select xmin::text from llm.flyway_schema_history where version in ('240', '241') order by version",
+        "select xmin::text from llm.flyway_schema_history where version in ('248', '249') order by version",
         String.class);
     assertThat(transactions).hasSize(2).doesNotHaveDuplicates();
   }
@@ -74,8 +74,8 @@ class ByokMigrationUpgradeIT {
     head.migrate();
 
     assertThat(head.info().pending()).isEmpty();
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("247");
-    assertThat(appliedVersions()).endsWith("235,240,241,242,243,244,245,246,247");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("255");
+    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255");
     head.validate();
     assertThat(tables()).contains("function_mode", "byok_enabled_model", "student_key_action_count");
   }
@@ -118,7 +118,7 @@ class ByokMigrationUpgradeIT {
   }
 
   @Test
-  void rowsWrittenAtV241SurviveTheUpgradeAndGetTheHardeningDefaults() {
+  void rowsWrittenAtV249SurviveTheUpgradeAndGetTheHardeningDefaults() {
     flyway(STUDENT_SCOPE_AND_TABLES).migrate();
     UUID student = UUID.randomUUID();
     UUID course = UUID.randomUUID();
@@ -217,7 +217,7 @@ class ByokMigrationUpgradeIT {
   private String appliedVersions() {
     return String.join(",", jdbc.queryForList(
         "select version from llm.flyway_schema_history where success and version is not null"
-            + " and version::int >= 235 order by installed_rank", String.class));
+            + " and version::int >= 244 order by installed_rank", String.class));
   }
 
   private static Flyway flyway(String target) {

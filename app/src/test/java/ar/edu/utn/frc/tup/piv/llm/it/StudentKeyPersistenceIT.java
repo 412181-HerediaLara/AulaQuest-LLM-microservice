@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 
-/** El esquema de la key del alumno (V240, V241, V245) y los puertos que usa el asistente: qué filas acepta
+/** El esquema de la key del alumno (V248, V249, V253) y los puertos que usa el asistente: qué filas acepta
  * la base y qué key, política y credencial de turno devuelven los repositorios. Sin transacción de
  * test: cada rechazo de la base tiene que verse de verdad. */
 class StudentKeyPersistenceIT extends AbstractIntegrationIT {
