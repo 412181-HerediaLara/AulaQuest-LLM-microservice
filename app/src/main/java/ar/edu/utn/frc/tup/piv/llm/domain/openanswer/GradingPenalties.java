@@ -25,9 +25,6 @@ public record GradingPenalties(List<GradingPenalty> items) {
   /** Lo más que pueden sumar los pesos: el total de la pregunta. */
   private static final BigDecimal TOTAL_WEIGHT = BigDecimal.valueOf(100);
 
-  /** Tope de decimales del peso, como en los criterios. */
-  private static final int MAX_WEIGHT_DECIMALS = 100;
-
   /** Sufijo de la versión de prompt cuando hay penalizaciones. */
   public static final String PROMPT_VERSION_SUFFIX = "-p1";
 
@@ -109,20 +106,24 @@ public record GradingPenalties(List<GradingPenalty> items) {
     }
     BigDecimal rubricScore = BigDecimal.valueOf(rubric.score());
     BigDecimal net = rubricScore.subtract(deducted).max(BigDecimal.ZERO);
-    return new RubricEvaluation(correct(rubric, net, deducted, threshold), net.doubleValue(),
+    return new RubricEvaluation(correct(rubric, net, deducted.signum() > 0, threshold), net.doubleValue(),
         rubric.justification(), rubric.model(), rubric.promptVersion() + PROMPT_VERSION_SUFFIX,
         rubric.criteria(), rubric.score(), scores);
   }
 
   // Con criterios la decisión sale del neto, como sin penalizaciones. Con la
-  // rúbrica de texto la decide el modelo; una penalización solo puede
-  // apagarla: queda correcta si no se descontó nada o el neto llega al umbral.
-  private static boolean correct(RubricEvaluation rubric, BigDecimal net, BigDecimal deducted,
+  // rúbrica de texto la decide el modelo y el umbral no la rige; una
+  // penalización solo puede apagarla si la hizo cruzar el umbral: la rúbrica
+  // lo alcanzaba y el neto ya no. Debajo del umbral, el veredicto del modelo
+  // queda (como sin penalizaciones).
+  private static boolean correct(RubricEvaluation rubric, BigDecimal net, boolean deducted,
       BigDecimal threshold) {
     if (!rubric.criteria().isEmpty()) {
       return GradingCriteria.meets(net, threshold);
     }
-    return rubric.correct() && (deducted.signum() == 0 || GradingCriteria.meets(net, threshold));
+    boolean crossed = deducted && GradingCriteria.meets(BigDecimal.valueOf(rubric.score()), threshold)
+        && !GradingCriteria.meets(net, threshold);
+    return rubric.correct() && !crossed;
   }
 
   private Set<String> keys() {
@@ -171,8 +172,8 @@ public record GradingPenalties(List<GradingPenalty> items) {
   }
 
   private static BigDecimal checkWeight(BigDecimal weight, String path, List<String> problems) {
-    if (weight != null && weight.scale() > MAX_WEIGHT_DECIMALS) {
-      problems.add(path + ".weight supera los " + MAX_WEIGHT_DECIMALS + " decimales");
+    if (weight != null && weight.scale() > GradingCriteria.MAX_WEIGHT_DECIMALS) {
+      problems.add(path + ".weight supera los " + GradingCriteria.MAX_WEIGHT_DECIMALS + " decimales");
       return BigDecimal.ZERO;
     }
     if (weight == null || weight.signum() <= 0 || weight.compareTo(TOTAL_WEIGHT) > 0) {

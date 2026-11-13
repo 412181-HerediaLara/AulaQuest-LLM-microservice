@@ -138,6 +138,21 @@ class GradingPenaltiesTest {
     assertThat(penalties.applyTo(text(false, 1), Map.of("a", breach(0)), THRESHOLD).correct()).isFalse();
   }
 
+  // Rúbrica de texto debajo del umbral: el umbral no rige el veredicto del
+  // modelo, así que un descuento mínimo no lo da vuelta. El umbral se mira
+  // redondeado a un decimal, como con criterios: 0.55 ya lo alcanza.
+  @Test
+  void withATextRubricBelowTheThresholdAPenaltyKeepsTheModelVerdict() {
+    var penalties = new GradingPenalties(List.of(penalty("a", "1")));
+
+    assertThat(penalties.applyTo(text(true, 0.5), Map.of("a", breach(0.1)), THRESHOLD).correct()).isTrue();
+    assertThat(penalties.applyTo(text(true, 0.5), Map.of("a", breach(0)), THRESHOLD).correct()).isTrue();
+    assertThat(penalties.applyTo(text(false, 0.5), Map.of("a", breach(0.1)), THRESHOLD).correct()).isFalse();
+    assertThat(penalties.applyTo(text(true, 0.55), Map.of("a", breach(0.1)), THRESHOLD).correct()).isFalse();
+    assertThat(penalties.applyTo(text(true, 0.6), Map.of("a", breach(1)), THRESHOLD).correct()).isTrue();
+    assertThat(penalties.applyTo(text(true, 0.6), Map.of("a", breach(1)), THRESHOLD).score()).isEqualTo(0.59);
+  }
+
   // Con criterios correct sale del neto, con la misma regla del umbral.
   @Test
   void withCriteriaCorrectIsDecidedOnTheNet() {

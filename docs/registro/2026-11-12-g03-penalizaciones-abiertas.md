@@ -13,7 +13,8 @@ D2. Descuento parcial: el modelo devuelve `breach` de 0 (cumple) a 1 (no cumple 
 D3. Funcionan con o sin criterios: rúbrica de texto propia, predefinida (`rubric_ref`), la por defecto, o `criteria`.
     Los criterios con peso siguen siendo opcionales.
 D4. `correct` se decide sobre el **neto**.
-D5. Sin IA no se aplican. Como `criteria`, se validan aunque `ai_correction` sea false.
+D5. Sin IA no se aplican. Como `criteria`, se validan aunque `ai_correction` sea false y entran a la huella de
+idempotencia igual (a diferencia de `teacher_context`, que con la IA apagada se ignora y no se valida).
 Neto: `score = max(0, rubric_score − Σ deduction)`, en `BigDecimal`; nunca negativo.
 
 ## Reglas
@@ -29,9 +30,10 @@ rúbrica y la salida suma `penalties: [{key, breach, justification}]`, una por r
 salida inválida: `UNAVAILABLE`). Versiones: `open-answer-rubric-v1-p1` (texto) y `open-answer-rubric-v2-p1`
 (criterios). Sin penalizaciones, prompt, `prompt_version`, huella de idempotencia y respuesta quedan como antes.
 
-`correct`: con criterios, `meets(neto, umbral)` como siempre. Con la rúbrica de texto lo decide el modelo y una
-penalización solo puede apagarlo: queda `true` si no se descontó nada o si el neto llega al umbral
-(`llm.open-answer.ai.criteria.correct-threshold`, 0.6).
+`correct`: con criterios, `meets(neto, umbral)` como siempre. Con la rúbrica de texto lo decide el modelo y el umbral
+(`llm.open-answer.ai.criteria.correct-threshold`, 0.6) no lo rige; una penalización solo puede apagarlo si lo hizo
+cruzar: el puntaje de la rúbrica alcanzaba el umbral y el neto ya no (ambos redondeados a un decimal, como con
+criterios). Debajo del umbral el veredicto del modelo queda: un descuento mínimo no lo da vuelta (revisión de la PR).
 
 ## Respuesta
 Con `ai_outcome` APPLIED y penalizaciones: `score` es el neto, `rubric_score` el de la rúbrica y `penalty_scores`
