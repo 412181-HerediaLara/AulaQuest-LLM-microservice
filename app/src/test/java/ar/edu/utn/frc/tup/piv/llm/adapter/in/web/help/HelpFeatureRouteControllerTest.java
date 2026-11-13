@@ -50,14 +50,41 @@ class HelpFeatureRouteControllerTest {
 
   @Test
   void listReturnsOkWithItemsAndOrphans() {
-    when(service.list(HelpAudience.ADMIN)).thenReturn(listing());
+    when(service.list(HelpAudience.ADMIN, null, null)).thenReturn(listing());
 
-    var response = controller.list("admin");
+    var response = controller.list("admin", new HelpRoutePageParameters(null, null, null, null));
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().manualVersion()).isEqualTo(3);
     assertThat(response.getBody().items().get(1).route()).isNull();
     assertThat(response.getBody().orphans().get(0).featureTitle()).isEqualTo("Vieja");
+    assertThat(response.getBody().itemsPage()).isNull();
+    assertThat(response.getBody().orphansPage()).isNull();
+  }
+
+  @Test
+  void pageParametersReachTheServiceAndTheResponseCarriesThePageData() {
+    var base = listing();
+    when(service.list(HelpAudience.ADMIN, new HelpFeatureRouteService.Paging(1, 10),
+        new HelpFeatureRouteService.Paging(0, 50)))
+        .thenReturn(new HelpFeatureRouteService.Listing(base.audience(), 3, base.items(), base.orphans(),
+            new HelpFeatureRouteService.PageInfo(1, 10, 12, 2), new HelpFeatureRouteService.PageInfo(0, 50, 1, 1)));
+
+    var body = controller.list("ADMIN", new HelpRoutePageParameters(1, 10, 0, null)).getBody();
+
+    assertThat(body.itemsPage()).isEqualTo(new HelpFeatureRouteResponse.Page(1, 10, 12, 2));
+    assertThat(body.orphansPage()).isEqualTo(new HelpFeatureRouteResponse.Page(0, 50, 1, 1));
+  }
+
+  @Test
+  void aNegativePageOrOutOfRangeSizeIs400BeforeTheService() {
+    assertThatThrownBy(() -> controller.list("ADMIN", new HelpRoutePageParameters(-1, 10, null, null)))
+        .isInstanceOf(HelpInvalidParameterException.class);
+    assertThatThrownBy(() -> controller.list("ADMIN", new HelpRoutePageParameters(0, 0, null, null)))
+        .isInstanceOf(HelpInvalidParameterException.class);
+    assertThatThrownBy(() -> controller.list("ADMIN", new HelpRoutePageParameters(null, null, 0, 201)))
+        .isInstanceOf(HelpInvalidParameterException.class);
+    verify(service, never()).list(HelpAudience.ADMIN, null, null);
   }
 
   @Test
@@ -82,7 +109,8 @@ class HelpFeatureRouteControllerTest {
 
   @Test
   void unknownAudienceOrMalformedNumberIs400BeforeTheService() {
-    assertThatThrownBy(() -> controller.list("NOPE")).isInstanceOf(HelpInvalidParameterException.class);
+    assertThatThrownBy(() -> controller.list("NOPE", new HelpRoutePageParameters(null, null, null, null)))
+        .isInstanceOf(HelpInvalidParameterException.class);
     assertThatThrownBy(() -> controller.save("NOPE", new HelpFeatureRouteRequest(List.of()), 3))
         .isInstanceOf(HelpInvalidParameterException.class);
     assertThatThrownBy(() -> controller.delete("NOPE", "12.3", 3)).isInstanceOf(HelpInvalidParameterException.class);

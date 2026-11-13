@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -39,13 +40,17 @@ public class HelpFeatureRouteController {
 
   /**
    * @param audience audiencia
+   * @param paging páginas pedidas, opcionales
    * @return guías del manual activo con su ruta y huérfanas
    */
   @RequirePermission(value = "llm.help-manual.read", legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
   @GetMapping
-  public ResponseEntity<HelpFeatureRouteResponse> list(@RequestParam("audience") String audience) {
+  public ResponseEntity<HelpFeatureRouteResponse> list(
+      @RequestParam("audience") String audience, @ModelAttribute HelpRoutePageParameters paging) {
     GatewayUserSupport.requireHumanAccount();
-    return ResponseEntity.ok(HelpFeatureRouteResponse.fromDomain(service.list(parseAudience(audience))));
+    HelpAudience parsed = parseAudience(audience);
+    return ResponseEntity.ok(HelpFeatureRouteResponse.fromDomain(
+        service.list(parsed, paging.items(), paging.orphans())));
   }
 
   /**

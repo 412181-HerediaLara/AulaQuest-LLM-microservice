@@ -83,12 +83,44 @@ public class HelpFeatureRouteService {
   }
 
   /**
+   * Pedido de página, con número desde cero.
+   *
+   * @param page número de página
+   * @param size filas por página
+   */
+  public record Paging(int page, int size) {
+  }
+
+  /**
+   * @param number página devuelta, desde cero
+   * @param size filas por página
+   * @param totalItems filas totales
+   * @param totalPages páginas totales
+   */
+  public record PageInfo(int number, int size, int totalItems, int totalPages) {
+  }
+
+  /**
    * @param audience audiencia
    * @param manualVersion versión del manual activo
    * @param items guías del manual activo
    * @param orphans rutas cuyo título ya no está en el manual
+   * @param itemsPage datos de la página de guías, o null si no se paginó
+   * @param orphansPage datos de la página de huérfanas, o null si no se paginó
    */
-  public record Listing(HelpAudience audience, int manualVersion, List<Item> items, List<Orphan> orphans) {
+  public record Listing(HelpAudience audience, int manualVersion, List<Item> items, List<Orphan> orphans,
+      PageInfo itemsPage, PageInfo orphansPage) {
+
+    /** Listado completo, sin paginar.
+     * @param audienceParam audiencia
+     * @param versionParam versión del manual activo
+     * @param itemsParam guías del manual activo
+     * @param orphansParam rutas cuyo título ya no está en el manual
+     */
+    public Listing(HelpAudience audienceParam, int versionParam, List<Item> itemsParam,
+        List<Orphan> orphansParam) {
+      this(audienceParam, versionParam, itemsParam, orphansParam, null, null);
+    }
   }
 
   /**
@@ -97,6 +129,19 @@ public class HelpFeatureRouteService {
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Listing list(HelpAudience audience) {
+    return list(audience, null, null);
+  }
+
+  /**
+   * Listado paginado en el servidor; una página null no pagina esa tabla.
+   *
+   * @param audience audiencia
+   * @param itemsPaging página de guías, o null
+   * @param orphansPaging página de huérfanas, o null
+   * @return guías y huérfanas con los datos de cada página pedida
+   */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Listing list(HelpAudience audience, Paging itemsPaging, Paging orphansPaging) {
     HelpManual manual = activeManual(audience);
     List<HelpFeatureRef> features = chunks.listFeatures(audience, null, null);
     Map<String, HelpFeatureRoutePort.Stored> stored = new LinkedHashMap<>();
@@ -112,7 +157,26 @@ public class HelpFeatureRouteService {
           LOG.debug("Ruta huérfana: audiencia={} titulo={}", audience, entry.featureTitle());
           return new Orphan(entry.featureTitle(), entry.route());
         }).toList();
-    return new Listing(audience, manual.version(), items, orphans);
+    return new Listing(audience, manual.version(), slice(items, itemsPaging), slice(orphans, orphansPaging),
+        info(items.size(), itemsPaging), info(orphans.size(), orphansPaging));
+  }
+
+  private static <T> List<T> slice(List<T> rows, Paging paging) {
+    if (paging == null) {
+      return rows;
+    }
+    long from = (long) paging.page() * paging.size();
+    if (from >= rows.size()) {
+      return List.of();
+    }
+    return rows.subList((int) from, (int) Math.min(rows.size(), from + paging.size()));
+  }
+
+  private static PageInfo info(int total, Paging paging) {
+    if (paging == null) {
+      return null;
+    }
+    return new PageInfo(paging.page(), paging.size(), total, (total + paging.size() - 1) / paging.size());
   }
 
   /** Upsert por lote, todo o nada; lo que no viene en el lote no se toca.

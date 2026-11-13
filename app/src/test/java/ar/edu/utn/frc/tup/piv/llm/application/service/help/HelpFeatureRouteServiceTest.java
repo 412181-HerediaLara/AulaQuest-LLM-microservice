@@ -80,6 +80,33 @@ class HelpFeatureRouteServiceTest {
   }
 
   @Test
+  void eachTableIsPagedOnTheServerWithItsOwnPageData() {
+    when(routes.findAll(AUD)).thenReturn(List.of(
+        new HelpFeatureRoutePort.Stored("a vieja", "A vieja", "9.1", "/a"),
+        new HelpFeatureRoutePort.Stored("b vieja", "B vieja", "9.2", "/b"),
+        new HelpFeatureRoutePort.Stored("c vieja", "C vieja", "9.3", "/c")));
+
+    var first = service.list(AUD, new HelpFeatureRouteService.Paging(0, 1), new HelpFeatureRouteService.Paging(1, 2));
+
+    assertThat(first.items()).extracting(HelpFeatureRouteService.Item::featureNumber).containsExactly("12.3");
+    assertThat(first.itemsPage()).isEqualTo(new HelpFeatureRouteService.PageInfo(0, 1, 2, 2));
+    assertThat(first.orphans()).extracting(HelpFeatureRouteService.Orphan::route).containsExactly("/c");
+    assertThat(first.orphansPage()).isEqualTo(new HelpFeatureRouteService.PageInfo(1, 2, 3, 2));
+  }
+
+  @Test
+  void aPagePastTheEndIsEmptyAndNoPagingReturnsEverythingWithoutPageData() {
+    var past = service.list(AUD, new HelpFeatureRouteService.Paging(5, 10), null);
+    var all = service.list(AUD);
+
+    assertThat(past.items()).isEmpty();
+    assertThat(past.itemsPage()).isEqualTo(new HelpFeatureRouteService.PageInfo(5, 10, 2, 1));
+    assertThat(past.orphansPage()).isNull();
+    assertThat(all.items()).hasSize(2);
+    assertThat(all.itemsPage()).isNull();
+  }
+
+  @Test
   void withoutAnActiveManualEveryOperationIsNotFound() {
     when(manuals.findActiveSummary(AUD, null)).thenReturn(Optional.empty());
 

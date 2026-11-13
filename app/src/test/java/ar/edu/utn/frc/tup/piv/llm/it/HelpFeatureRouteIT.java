@@ -131,6 +131,31 @@ class HelpFeatureRouteIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theListingIsPagedByTheServerAndRejectsBadPageParameters() throws Exception {
+    manual(1, "Revisar las alertas");
+    jdbc.update("insert into llm.help_feature_routes (audience, title_key, feature_title, feature_number, route,"
+        + " updated_by) values ('STUDENT', 'vieja', 'Vieja', '9.9', '/vieja', ?)", TEACHER);
+
+    mvc.perform(platform(get(ROUTES)).param("audience", "STUDENT").param("page", "0").param("size", "1"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items_page.total_items").value(1))
+        .andExpect(jsonPath("$.items_page.total_pages").value(1))
+        .andExpect(jsonPath("$.orphans_page").doesNotExist());
+    mvc.perform(platform(get(ROUTES)).param("audience", "STUDENT").param("orphans_page", "5"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.orphans.length()").value(0))
+        .andExpect(jsonPath("$.orphans_page.total_items").value(1))
+        .andExpect(jsonPath("$.orphans_page.size").value(50));
+    mvc.perform(platform(get(ROUTES)).param("audience", "STUDENT").param("size", "0"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(platform(get(ROUTES)).param("audience", "STUDENT").param("page", "-1"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(platform(get(ROUTES)).param("audience", "STUDENT").param("size", "abc"))
+        .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void anEmptyRouteAndDeleteRemoveIt() throws Exception {
     manual(1, "Revisar las alertas");
     mvc.perform(putRoutes("STUDENT", ALERTS)).andExpect(status().isOk());

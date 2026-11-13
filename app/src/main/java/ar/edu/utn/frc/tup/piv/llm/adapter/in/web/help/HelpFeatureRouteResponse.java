@@ -10,7 +10,22 @@ public record HelpFeatureRouteResponse(
     String audience,
     @JsonProperty("manual_version") int manualVersion,
     List<Item> items,
-    List<Orphan> orphans) {
+    List<Orphan> orphans,
+    @JsonProperty("items_page") @JsonInclude(JsonInclude.Include.NON_NULL) Page itemsPage,
+    @JsonProperty("orphans_page") @JsonInclude(JsonInclude.Include.NON_NULL) Page orphansPage) {
+
+  /**
+   * @param number página, desde cero
+   * @param size filas por página
+   * @param totalItems filas totales
+   * @param totalPages páginas totales
+   */
+  public record Page(
+      int number,
+      int size,
+      @JsonProperty("total_items") int totalItems,
+      @JsonProperty("total_pages") int totalPages) {
+  }
 
   /**
    * @param featureNumber número de la guía
@@ -38,6 +53,12 @@ public record HelpFeatureRouteResponse(
     return new HelpFeatureRouteResponse(
         listing.audience().name(), listing.manualVersion(),
         listing.items().stream().map(i -> new Item(i.featureNumber(), i.featureTitle(), i.route())).toList(),
-        listing.orphans().stream().map(o -> new Orphan(o.featureTitle(), o.route())).toList());
+        listing.orphans().stream().map(o -> new Orphan(o.featureTitle(), o.route())).toList(),
+        page(listing.itemsPage()), page(listing.orphansPage()));
+  }
+
+  private static Page page(HelpFeatureRouteService.PageInfo info) {
+    return info == null ? null
+        : new Page(info.number(), info.size(), info.totalItems(), info.totalPages());
   }
 }
