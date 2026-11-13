@@ -85,6 +85,8 @@ public record GradingPenalties(List<GradingPenalty> items) {
   // una entrada por penalización, sin faltantes ni extras (si no,
   // IllegalArgumentException), descuenta peso/100 x breach del total de la
   // pregunta y nunca deja el neto debajo de 0.
+  // correct se decide sobre el neto con el umbral, con criterios o con la
+  // rúbrica de texto: el veredicto del modelo no sobrevive al descuento.
   /** @param rubric evaluación de la rúbrica, antes de penalizar
    * @param breaches incumplimiento y justificación de cada una, por clave
    * @param threshold umbral del total redondeado para sugerir correcta
@@ -106,24 +108,9 @@ public record GradingPenalties(List<GradingPenalty> items) {
     }
     BigDecimal rubricScore = BigDecimal.valueOf(rubric.score());
     BigDecimal net = rubricScore.subtract(deducted).max(BigDecimal.ZERO);
-    return new RubricEvaluation(correct(rubric, net, deducted.signum() > 0, threshold), net.doubleValue(),
+    return new RubricEvaluation(GradingCriteria.meets(net, threshold), net.doubleValue(),
         rubric.justification(), rubric.model(), rubric.promptVersion() + PROMPT_VERSION_SUFFIX,
         rubric.criteria(), rubric.score(), scores);
-  }
-
-  // Con criterios la decisión sale del neto, como sin penalizaciones. Con la
-  // rúbrica de texto la decide el modelo y el umbral no la rige; una
-  // penalización solo puede apagarla si la hizo cruzar el umbral: la rúbrica
-  // lo alcanzaba y el neto ya no. Debajo del umbral, el veredicto del modelo
-  // queda (como sin penalizaciones).
-  private static boolean correct(RubricEvaluation rubric, BigDecimal net, boolean deducted,
-      BigDecimal threshold) {
-    if (!rubric.criteria().isEmpty()) {
-      return GradingCriteria.meets(net, threshold);
-    }
-    boolean crossed = deducted && GradingCriteria.meets(BigDecimal.valueOf(rubric.score()), threshold)
-        && !GradingCriteria.meets(net, threshold);
-    return rubric.correct() && !crossed;
   }
 
   private Set<String> keys() {

@@ -30,10 +30,12 @@ rúbrica y la salida suma `penalties: [{key, breach, justification}]`, una por r
 salida inválida: `UNAVAILABLE`). Versiones: `open-answer-rubric-v1-p1` (texto) y `open-answer-rubric-v2-p1`
 (criterios). Sin penalizaciones, prompt, `prompt_version`, huella de idempotencia y respuesta quedan como antes.
 
-`correct`: con criterios, `meets(neto, umbral)` como siempre. Con la rúbrica de texto lo decide el modelo y el umbral
-(`llm.open-answer.ai.criteria.correct-threshold`, 0.6) no lo rige; una penalización solo puede apagarlo si lo hizo
-cruzar: el puntaje de la rúbrica alcanzaba el umbral y el neto ya no (ambos redondeados a un decimal, como con
-criterios). Debajo del umbral el veredicto del modelo queda: un descuento mínimo no lo da vuelta (revisión de la PR).
+`correct`: con penalizaciones, `meets(neto, umbral)` siempre, con criterios o con la rúbrica de texto (propia,
+predefinida o la por defecto), con el umbral `llm.open-answer.ai.criteria.correct-threshold` (0.6) y el neto
+redondeado a un decimal. Con la rúbrica de texto el veredicto del modelo no sobrevive al descuento: si dijo
+`correct=true` con 0,5 y una penalización baja el neto a 0,2, la sugerencia sale incorrecta. `review_reason`
+(`RUBRIC_MET`/`RUBRIC_NOT_MET`) sale de ese `correct`. Sin penalizaciones nada cambia: v1 sigue con el veredicto del
+modelo y v2 con el total contra el umbral.
 
 ## Respuesta
 Con `ai_outcome` APPLIED y penalizaciones: `score` es el neto, `rubric_score` el de la rúbrica y `penalty_scores`
