@@ -42,7 +42,8 @@ class FunctionPolicyAdminServiceNoticeTest {
   private final ModelCandidateChainPort chains = mock(ModelCandidateChainPort.class);
   private final FunctionPolicyAdminService service = new FunctionPolicyAdminService(policies,
       mock(FunctionPolicyHistoryPort.class), mock(FunctionPolicyImpactPort.class), Clock.fixed(NOW, ZoneOffset.UTC),
-      configs, chains, new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext());
+      new FunctionPolicyAvailabilityPorts(configs, chains,
+          new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext()));
 
   FunctionPolicyAdminServiceNoticeTest() {
     service.setNotices(notices);

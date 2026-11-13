@@ -470,7 +470,7 @@ public enum LlmErrorCode {
   LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La organización no tiene un modelo habilitado para activar el respaldo. */
   LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL(HttpStatus.UNPROCESSABLE_ENTITY),
-  /** La función no admite el modo pedido (p. ej. key del docente en funciones sin soporte). */
+  /** La función no admite el modo pedido. */
   LLM_FUNCTION_POLICY_MODE_UNSUPPORTED(HttpStatus.UNPROCESSABLE_ENTITY),
   /** El tipo del modelo (chat o embeddings) no sirve para la función. */
   LLM_DEPLOYMENT_KIND_MISMATCH(HttpStatus.UNPROCESSABLE_ENTITY),

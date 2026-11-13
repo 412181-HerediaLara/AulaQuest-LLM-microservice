@@ -78,29 +78,24 @@ public class FunctionPolicyAdminService {
   /** Ámbito de organización de la llamada. */
   private final OrganizationScopeContext organizations;
 
-  /**
-   * Constructor principal con verificación de modelos de la organización.
-   *
+  /** Constructor con persistencia y reloj por organización.
    * @param policiesParam políticas guardadas
    * @param historyParam historial
    * @param impactsParam conteos de cursos y activaciones
    * @param clockParam reloj
-   * @param configsParam asignaciones de modelo
-   * @param chainsParam cadenas de candidatos
-   * @param organizationsParam contexto de organización
-   */
+   * @param availabilityPortsParam puertos de disponibilidad */
   @Autowired
   public FunctionPolicyAdminService(FunctionPolicyPort policiesParam, FunctionPolicyHistoryPort historyParam,
-      FunctionPolicyImpactPort impactsParam, Clock clockParam,
-      FunctionModelAssignmentPort configsParam, ModelCandidateChainPort chainsParam,
-      OrganizationScopeContext organizationsParam) {
+      FunctionPolicyImpactPort impactsParam, Clock clockParam, FunctionPolicyAvailabilityPorts availabilityPortsParam) {
     this.policies = java.util.Objects.requireNonNull(policiesParam, "policiesParam");
     this.historyLog = java.util.Objects.requireNonNull(historyParam, "historyParam");
     this.impacts = java.util.Objects.requireNonNull(impactsParam, "impactsParam");
     this.clock = java.util.Objects.requireNonNull(clockParam, "clockParam");
-    this.configs = java.util.Objects.requireNonNull(configsParam, "configsParam");
-    this.chains = java.util.Objects.requireNonNull(chainsParam, "chainsParam");
-    this.organizations = java.util.Objects.requireNonNull(organizationsParam, "organizationsParam");
+    FunctionPolicyAvailabilityPorts requiredPorts = java.util.Objects.requireNonNull(availabilityPortsParam,
+        "availabilityPortsParam");
+    this.configs = java.util.Objects.requireNonNull(requiredPorts.configs(), "configs");
+    this.chains = java.util.Objects.requireNonNull(requiredPorts.chains(), "chains");
+    this.organizations = java.util.Objects.requireNonNull(requiredPorts.organizations(), "organizations");
   }
 
   /** @param noticesParam avisos in-app del cambio de modo */
@@ -134,10 +129,10 @@ public class FunctionPolicyAdminService {
 
   /** @param function función consultada
    * @param mode modo simulado
-   * @param coursesAffected cursos cuya función cambia de comportamiento
-   * @param coursesWithoutTutor cursos sin tutor ni agente (solo MODERATOR)
-   * @param dependents funciones que dependen de esta (solo MODERATOR)
-   * @param teacherKeysAffected activaciones de docentes que dejan de usarse */
+   * @param coursesAffected cursos cuya función cambia
+   * @param coursesWithoutTutor cursos sin tutor ni agente
+   * @param dependents funciones que dependen de esta
+   * @param teacherKeysAffected activaciones de docentes afectadas */
   public record Impact(ModelFunction function, FunctionMode mode, int coursesAffected,
       Integer coursesWithoutTutor, List<Dependent> dependents, int teacherKeysAffected) { }
 
@@ -424,12 +419,11 @@ public class FunctionPolicyAdminService {
   }
 
   private void requireServableFallback(UUID organizationId, ModelFunction function, Change change) {
-    if (change.mode() == FunctionMode.TEACHER_KEY_ONLY && change.fallbackToOrganization()) {
-      if (!organizationServes(organizationId, function)) {
-        throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL,
-            "La organización no tiene un modelo habilitado para esta función: asigná uno antes de activar el respaldo.",
-            Map.of(FUNCTION, function.name()));
-      }
+    if (change.mode() == FunctionMode.TEACHER_KEY_ONLY && change.fallbackToOrganization()
+        && !organizationServes(organizationId, function)) {
+      throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL,
+          "La organización no tiene un modelo habilitado para esta función: asigná uno antes de activar el respaldo.",
+          Map.of(FUNCTION, function.name()));
     }
   }
 

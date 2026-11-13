@@ -342,6 +342,6 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
   void codeAgentIsListedInPolicyList() throws Exception {
     send(orgA, get(BASE))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.items[?(@.function == 'code_agent')]").exists());
+        .andExpect(jsonPath("$.items[?(@.function == 'CODE_AGENT')]").exists());
   }
 }

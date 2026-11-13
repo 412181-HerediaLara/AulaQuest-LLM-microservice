@@ -271,9 +271,9 @@ public final class CatalogCodes {
   public static final String LLM_FUNCTION_POLICY_INVALID = "LLM_FUNCTION_POLICY_INVALID";
   /** Faltó confirmar las funciones que dependen de esta. */
   public static final String LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED = "LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED";
-  /** El modo de la función no admite activar el respaldo sin un modelo asignado y habilitado. */
+  /** No se puede activar el respaldo sin modelo asignado y habilitado. */
   public static final String LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL = "LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL";
-  /** La función no admite el modo pedido (p. ej. key del docente en funciones sin soporte). */
+  /** La función no admite el modo pedido. */
   public static final String LLM_FUNCTION_POLICY_MODE_UNSUPPORTED = "LLM_FUNCTION_POLICY_MODE_UNSUPPORTED";
   /** Una función del curso intenta usar la key personal de un docente. */
   public static final String LLM_PERSONAL_KEY_NOT_ALLOWED = "LLM_PERSONAL_KEY_NOT_ALLOWED";
