@@ -38,7 +38,7 @@ class AiSummaryControllerIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     Instant thisMonth = today.atStartOfDay(ZoneOffset.UTC).toInstant().plusSeconds(60);
     Instant lastMonth =
         YearMonth.from(today).minusMonths(1).atDay(15).atStartOfDay(ZoneOffset.UTC).toInstant();

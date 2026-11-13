@@ -122,6 +122,35 @@ public abstract class AbstractIntegrationIT {
     }
   }
 
+  /**
+   * Borra filas de {@code llm.ai_call_log}, incluidos los intentos económicos durables que el
+   * Gateway escribe con REQUIRES_NEW (V147 los hace indelebles, y una llamada con key del alumno
+   * deja uno). La base se comparte entre clases, así que un {@code delete} común falla en cuanto
+   * otro IT dejó uno. Se omiten los triggers solo para esta sesión y se quitan antes las filas que
+   * apuntan a los intentos; el trigger de producción queda intacto.
+   * @param condition condición SQL sobre ai_call_log, o {@code null} para vaciarla
+   * @param args parámetros de la condición
+   */
+  protected void purgeCallLog(String condition, Object... args) {
+    String where = condition == null ? "true" : condition;
+    String attempts = "(select id from llm.ai_call_log where " + where + ")";
+    jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+      var single = new org.springframework.jdbc.core.JdbcTemplate(
+          new org.springframework.jdbc.datasource.SingleConnectionDataSource(connection, true));
+      single.execute("set session_replication_role = replica");
+      try {
+        single.update("delete from llm.gateway_economic_events where attempt_id in " + attempts, args);
+        single.update("delete from llm.gateway_economic_attempt_balances where attempt_id in " + attempts, args);
+        single.update("update llm.gateway_economic_operations set winning_attempt_id = null"
+            + " where winning_attempt_id in " + attempts, args);
+        single.update("delete from llm.ai_call_log where " + where, args);
+      } finally {
+        single.execute("set session_replication_role = default");
+      }
+      return null;
+    });
+  }
+
   @org.junit.jupiter.api.AfterEach
   void restoreAutoCourseOwnership() {
     tablesWithoutAutoOwnership.forEach(

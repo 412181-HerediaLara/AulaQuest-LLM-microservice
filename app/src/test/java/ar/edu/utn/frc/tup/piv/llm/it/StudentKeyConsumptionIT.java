@@ -40,7 +40,7 @@ class StudentKeyConsumptionIT extends AbstractIntegrationIT {
   @BeforeEach
   void seed() {
     ownCourse(course);
-    jdbc.update("delete from llm.ai_call_log where provider = ?", PROVIDER);
+    purgeCallLog("provider = ?", PROVIDER);
     call("GLOBAL", "1.00");
     call("USER", "2.00");
     call("STUDENT", "4.00");
@@ -91,7 +91,7 @@ class StudentKeyConsumptionIT extends AbstractIntegrationIT {
   @Test
   void theSystemCapsDoNotCountStudentKeyCalls() {
     // A call before the period stays out of the exact total.
-    jdbc.update("delete from llm.ai_call_log where provider <> ?", PROVIDER);
+    purgeCallLog("provider <> ?", PROVIDER);
     jdbc.update("insert into llm.ai_call_log (occurred_at, organization_id, function_key, provider, model, domain,"
         + " input_tokens, output_tokens, cost_usd, latency_ms, outcome, attempts) values (?, ?, 'TUTOR', ?, 'm1',"
         + " 'tutor', 1, 1, 100.00, 1, 'OK', 1)", Timestamp.from(DAY.minusSeconds(3600)), TestOrganization.ID, PROVIDER);

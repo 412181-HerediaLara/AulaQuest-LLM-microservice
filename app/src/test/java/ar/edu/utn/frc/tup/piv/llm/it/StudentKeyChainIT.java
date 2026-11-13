@@ -31,6 +31,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * simulado: qué key elige cada turno, qué dice el error del turno sobre el siguiente y que lo dicho
  * coincide con lo que el turno siguiente usa; las keys que se saltean y por qué; el modelo del
  * docente para cada función; y que una compuerta que rechaza no toca ninguna key. */
+@org.springframework.context.annotation.Import(StudentKeyAssistantIT.FixedStudentEndpointServedByWireMock.class)
 class StudentKeyChainIT extends AbstractIntegrationIT {
   private static final String STEPS = "/api/llm/assistant/steps";
   private static final String PRIMARY_SECRET = "sk-primary-RAWSECRET-0123456789abcdef";
@@ -54,10 +55,12 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
   private final UUID openaiCode = UUID.randomUUID();
   private final UUID geminiCode = UUID.randomUUID();
   private final UUID openaiTutor = UUID.randomUUID();
+  private final UUID classifierDeployment = UUID.randomUUID();
 
   @BeforeAll
   static void startProvider() {
     PROVIDER.start();
+    StudentKeyAssistantIT.servedBy = PROVIDER.baseUrl();
   }
 
   @AfterAll
@@ -104,19 +107,24 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
-    jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
+    purgeCallLog("user_id = ?", student);
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
     jdbc.update("delete from llm.function_mode where organization_id = ?", TestOrganization.ID);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id in (?, ?, ?)", openaiCode, geminiCode,
         openaiTutor);
-    jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?)", systemDeployment, openaiCode,
-        geminiCode, openaiTutor);
+    jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?, ?)", systemDeployment, openaiCode,
+        geminiCode, openaiTutor, classifierDeployment);
     jdbc.update("delete from llm.provider_credentials where id in (?, ?, ?)", systemCredential, primaryCredential,
         backupCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);
   }
 
   // Fixtures
+
+  // Una key de alumno solo sale a la dirección fija del catálogo; el proveedor simulado la atiende (ver el IT de la key).
+  private String fixedStudentConfiguration() throws Exception {
+    return json.writeValueAsString(Map.of("baseUrl", ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog.OPENAI_BASE_URL));
+  }
 
   private String providerConfiguration() throws Exception {
     return json.writeValueAsString(Map.of("baseUrl", PROVIDER.baseUrl() + "/v1"));
@@ -134,12 +142,28 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
         + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,"
         + "owner_user_id) values (?,?,'openai-compatible',?,?::jsonb,?,?,?,?,'ACTIVE','STUDENT',?)",
-        TestOrganization.ID, credential, "Asistente " + provider, providerConfiguration(), encrypted.value(),
+        TestOrganization.ID, credential, "Asistente " + provider, fixedStudentConfiguration(), encrypted.value(),
         encrypted.nonce(), mask, student, student);
     jdbc.update("insert into llm.student_assistant_key(id,organization_id,student_id,provider,credential_id,"
         + "status,consent_version,consent_accepted_at,created_at,priority)"
         + " values (?,?,?,?,?,'ACTIVE','byok-v1',now(),now(),?)", UUID.randomUUID(), TestOrganization.ID, student,
         provider, credential, priority);
+  }
+
+  // El nivel socrático no responde sin su clasificador: el curso recibe un modelo moderador que
+  // devuelve una lectura legítima.
+  private void healthyClassifier() throws Exception {
+    deployment(classifierDeployment, "mod-model");
+    jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
+        + " values (?,'moderator',?)", course, classifierDeployment);
+    String reply = json.writeValueAsString(Map.of("choices", List.of(Map.of("message", Map.of("role", "assistant",
+        "content", "{\"intent\":\"legitimate\",\"confidence\":0.99}"), "finish_reason", "stop")),
+        "usage", Map.of("prompt_tokens", 10, "completion_tokens", 5)));
+    PROVIDER.stubFor(WireMock.post(WireMock.urlEqualTo(CHAT)).atPriority(2)
+        .withHeader("Authorization", WireMock.equalTo("Bearer " + SYSTEM_SECRET))
+        .withRequestBody(WireMock.matching(".*mod-model.*"))
+        .willReturn(WireMock.aResponse().withStatus(200).withHeader("Content-Type", "application/json")
+            .withBody(reply)));
   }
 
   private void policy(String mode) {
@@ -469,6 +493,7 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
   void aProviderAdmittedForTheCodeAgentButNotForTheTutorIsSkippedOnlyForTheSocraticLevel() throws Exception {
     unpin("openai", "tutor");
     unpin("gemini", "tutor");
+    healthyClassifier();
 
     JsonNode socratic = step(body("SOCRATIC_TUTOR", "turn-1", THEN), 200);
     JsonNode agent = step(body("AGENT", "turn-2", THEN), 200);

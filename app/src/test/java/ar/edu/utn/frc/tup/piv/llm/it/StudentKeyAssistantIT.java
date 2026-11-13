@@ -208,7 +208,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
-    jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
+    purgeCallLog("user_id = ?", student);
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id in (?, ?)", pinnedDeployment,
         tutorDeployment);
@@ -718,7 +718,7 @@ class StudentKeyAssistantIT extends AbstractIntegrationIT {
   void aTurnThatLeavesForThePlatformBecauseTheKeyFailedIsLoggedAsAFallback() throws Exception {
     providerFails(401);
     step(body("ASSISTED", "PRACTICE", "turn-1", "STUDENT_THEN_SYSTEM"), 424);
-    jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
+    purgeCallLog("user_id = ?", student);
 
     practice("turn-2");
 

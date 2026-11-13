@@ -30,6 +30,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * proveedor simulado con WireMock: qué credencial elige cada turno, que se fija para todo el turno,
  * qué pasa cuando la key falla y que la key no sale nunca en una respuesta ni en un log. */
 @org.springframework.test.context.TestPropertySource(properties = "llm.tutor.intent-classifier.enabled=true")
+@org.springframework.context.annotation.Import(StudentKeyAssistantIT.FixedStudentEndpointServedByWireMock.class)
 class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
   @org.springframework.beans.factory.annotation.Autowired
   private ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort registry;
@@ -52,6 +53,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
   @BeforeAll
   static void startProvider() {
     PROVIDER.start();
+    StudentKeyAssistantIT.servedBy = PROVIDER.baseUrl();
   }
 
   @AfterAll
@@ -80,7 +82,7 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
-    jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
+    purgeCallLog("user_id = ?", student);
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id = ?", pinnedDeployment);
     jdbc.update("delete from llm.model_deployments where id in (?, ?)", systemDeployment, pinnedDeployment);
@@ -116,12 +118,17 @@ class AssistantClassifierAttributionIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
         + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,"
         + "owner_user_id) values (?,?,'openai-compatible','Asistente OpenAI',?::jsonb,?,?,'sk-s...cdef',?,'ACTIVE',"
-        + "'STUDENT',?)", TestOrganization.ID, studentCredential, providerConfiguration(), secret.value(),
+        + "'STUDENT',?)", TestOrganization.ID, studentCredential, fixedStudentConfiguration(), secret.value(),
         secret.nonce(), student, student);
     jdbc.update("insert into llm.student_assistant_key(id,organization_id,student_id,provider,credential_id,"
         + "status,last_failure_reason,last_failure_at,consent_version,consent_accepted_at,created_at)"
         + " values (?,?,?,'openai',?,?,?,?,'byok-v1',now(),now())", UUID.randomUUID(), TestOrganization.ID, student,
         studentCredential, status, reason, reason == null ? null : java.sql.Timestamp.from(Instant.now()));
+  }
+
+  // Una key de alumno solo sale a la dirección fija del catálogo; el proveedor simulado la atiende (ver el IT de la key).
+  private String fixedStudentConfiguration() throws Exception {
+    return json.writeValueAsString(Map.of("baseUrl", ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog.OPENAI_BASE_URL));
   }
 
   private String providerConfiguration() throws Exception {

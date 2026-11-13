@@ -81,7 +81,7 @@ class AssistantTokenCapIT extends AbstractIntegrationIT {
           + " where learner_id = ?)", learner);
       jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", learner);
       jdbc.update("delete from llm.assistant_turn where learner_id = ?", learner);
-      jdbc.update("delete from llm.ai_call_log where user_id = ?", learner);
+      purgeCallLog("user_id = ?", learner);
     }
     jdbc.update("delete from llm.course_student_key_model where course_cohort_id = ?", course);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);

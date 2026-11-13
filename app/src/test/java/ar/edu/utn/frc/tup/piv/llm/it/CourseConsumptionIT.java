@@ -55,7 +55,7 @@ class CourseConsumptionIT extends AbstractIntegrationIT {
       boolean own = COURSE.equals(call.getArgument(0)) && TEACHER.equals(call.getArgument(1));
       return new Membership(own ? "TEACHER" : "STUDENT", "ACTIVE", true, own);
     });
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     row(COURSE, "GLOBAL", "tutor", true, "0.1000", 100, 20);
     row(COURSE, "USER", "rag", true, "0.2000", 200, 30);
     row(COURSE, "COURSE", "tutor", null, null, 50, null);

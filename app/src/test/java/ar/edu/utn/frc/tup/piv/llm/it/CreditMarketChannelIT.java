@@ -104,8 +104,8 @@ class CreditMarketChannelIT {
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
-    // V225 (asistente por niveles) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V240 y V241 (key propia del alumno), que no tocan el Mercado de Créditos.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(18);
+    // V225 (asistente por niveles) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V240 y V241 (key propia del alumno) y V242 a V247 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), que no tocan el Mercado de Créditos.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(24);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 

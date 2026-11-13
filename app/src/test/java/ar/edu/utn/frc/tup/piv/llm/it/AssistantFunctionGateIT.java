@@ -79,7 +79,7 @@ class AssistantFunctionGateIT extends AbstractIntegrationIT {
         + " where learner_id = ?)", student);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
     jdbc.update("delete from llm.assistant_turn where learner_id = ?", student);
-    jdbc.update("delete from llm.ai_call_log where user_id = ?", student);
+    purgeCallLog("user_id = ?", student);
     jdbc.update("delete from llm.course_student_key_model where course_cohort_id = ?", course);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);

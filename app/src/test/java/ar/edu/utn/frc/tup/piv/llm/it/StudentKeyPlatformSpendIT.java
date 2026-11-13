@@ -45,7 +45,7 @@ class StudentKeyPlatformSpendIT extends AbstractIntegrationIT {
   @BeforeEach
   void seed() {
     ownCourse(course);
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     call("GLOBAL", "1.00");
     call("COURSE", "2.00");
     call("STUDENT", "4.00");

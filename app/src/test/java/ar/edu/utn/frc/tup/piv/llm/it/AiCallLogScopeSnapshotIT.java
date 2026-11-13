@@ -32,7 +32,7 @@ class AiCallLogScopeSnapshotIT extends AbstractIntegrationIT {
   @BeforeEach
   void clean() {
     ownCourse(course);
-    jdbc.update("delete from llm.ai_call_log where provider = ?", PROVIDER);
+    purgeCallLog("provider = ?", PROVIDER);
   }
 
   private AiCallEntry entry(UUID credentialId, String scope, String routingReason) {
@@ -53,12 +53,18 @@ class AiCallLogScopeSnapshotIT extends AbstractIntegrationIT {
   @Test
   void studentCallKeepsItsScopeWhenTheKeyIsGoneAndStaysOutOfThePlatformCaps() {
     UUID deletedKey = UUID.randomUUID();
+    // Otros ITs de la misma base dejan llamadas de la plataforma: se compara contra lo previo.
+    double before = platformUsage();
     callLog.save(entry(deletedKey, "STUDENT", "STUDENT"));
 
     assertThat(only()).containsEntry("scope", "STUDENT").containsEntry("routing_reason", "STUDENT");
-    assertThat(callLog.successfulUsageSince(Instant.now().minusSeconds(3600)).stream()
+    assertThat(platformUsage()).isEqualTo(before);
+  }
+
+  private double platformUsage() {
+    return callLog.successfulUsageSince(Instant.now().minusSeconds(3600)).stream()
         .filter(day -> TestOrganization.ID.equals(day.organizationId()))
-        .mapToDouble(day -> day.costUsd().doubleValue()).sum()).isZero();
+        .mapToDouble(day -> day.costUsd().doubleValue()).sum();
   }
 
   @Test
