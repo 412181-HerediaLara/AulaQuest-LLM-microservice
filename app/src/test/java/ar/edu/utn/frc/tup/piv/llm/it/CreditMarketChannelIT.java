@@ -811,11 +811,14 @@ class CreditMarketChannelIT {
   }
 
   @Test
-  void explicitActivationReconcilesTheTrackingCheckpointAndReplays() {
+  void explicitActivationReconcilesTheTrackingCheckpointAndReplays() throws Exception {
     jdbc.update("update llm.credit_economy_cohorts set mode='TRACKING',transition_reference=null where course_cohort_id=?", course);
     var adapter = new JdbcManagedCredits(jdbc, manager(jdbc), new ObjectMapper());
     var activation = new ManagedCreditPort.Activation(context(), "approved-test-cut", "frontend-smoke", "rollout", 1);
-    assertThat(adapter.activate(activation)).isEqualTo(adapter.activate(activation));
+    var independent = database();
+    var second = new JdbcManagedCredits(independent, manager(independent), new ObjectMapper());
+    var outcomes = race(() -> adapter.activate(activation).toString(), () -> second.activate(activation).toString());
+    assertThat(outcomes).containsOnly(adapter.activate(activation).toString());
     assertThat(jdbc.queryForObject("select mode from llm.credit_economy_cohorts where course_cohort_id=?", String.class, course))
         .isEqualTo("MANAGED");
     assertThat(jdbc.queryForObject("select attribution_ready from llm.credit_economy_cohorts where course_cohort_id=?",
@@ -833,6 +836,22 @@ class CreditMarketChannelIT {
         "compatible-writers", "test rollout", 1))).isInstanceOf(IllegalStateException.class);
     assertThat(adapter.readiness(context().checkpoint().scope()).mode()).isEqualTo("TRACKING");
     reconciles();
+  }
+
+  @Test
+  void managedActivationRequiresApprovedFinancialBacking() {
+    UUID unfunded = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", unfunded, organization);
+    jdbc.queryForObject("select llm.credit_import_cohort(?,?,?,'checkpoint-test',?)", Object.class, unfunded, organization,
+        "approved-test-cut", TRACE);
+    var scope = new CreditProvenancePort.Scope(organization, unfunded);
+    var context = new FundingRequestPort.Context(new CreditProvenancePort.Checkpoint(scope, "approved-evidence", "request", TRACE),
+        actor, UUID.randomUUID());
+    var adapter = new JdbcManagedCredits(jdbc, manager(jdbc), new ObjectMapper());
+    assertThat(adapter.readiness(scope).backed()).isFalse();
+    assertThatThrownBy(() -> adapter.activate(new ManagedCreditPort.Activation(context, "approved-test-cut",
+        "compatible-writers", "test rollout", 1))).isInstanceOf(IllegalStateException.class);
+    assertThat(adapter.readiness(scope).mode()).isEqualTo("TRACKING");
   }
 
   @Test
@@ -878,6 +897,14 @@ class CreditMarketChannelIT {
     backing().substitute(new FundingBackingPort.Substitution(context(), source, new BigDecimal("0.40"), 3, 2));
     assertThat(query.student(context().checkpoint().scope(), student).balance().usable()).isEqualTo("60000.000");
     assertThat(market.order(caller, course, order).position().withdrawnUsd()).isEqualByComparingTo("0.40");
+    var ledger = new JdbcEconomicLedgerAdapter(jdbc, manager(jdbc));
+    var account = new EconomicAccount(EconomicAccount.Kind.STUDENT, course, student);
+    ledger.open(new EconomicLedgerPort.AccountOpening(account, Instant.EPOCH, BigDecimal.ZERO, "withdrawal-fixture"));
+    var aboveRemaining = new LogicalOperation(new LogicalOperation.Key("test-service", "tutor", UUID.randomUUID(), "a".repeat(64)),
+        account, new LogicalOperation.Terms(ModelFunction.TUTOR, "test-fixed", new BigDecimal("0.6001")),
+        new LogicalOperation.Trace("withdrawal-fixture", TRACE), new AiCallAttribution(AiCallDomain.TUTOR, course, student));
+    assertThatThrownBy(() -> ledger.reserve(aboveRemaining, Duration.ofMinutes(1)))
+        .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure.class);
     reconciles();
   }
 
