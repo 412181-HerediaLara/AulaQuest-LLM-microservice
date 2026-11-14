@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
@@ -163,6 +164,13 @@ public class HelpChatService {
           ? new Outcome(resolved.continuation(), null)
           : featureOutcome(resolved.blocks(), question.withIntent(resolved.intent()), message);
     }
+    if (session.pendingContinuation() == null && session.pendingOptions() == null
+        && HelpConversationCues.wantsMore(message)) {
+      return new Outcome("No hay más para mostrar. Preguntame qué puedo hacer para ver los temas disponibles.", null);
+    }
+    if (HelpQuestionAnalyzer.allAreas(message)) {
+      return explorationOutcome(null, audience, org);
+    }
     Optional<String> courtesy = pendingResolver.courtesy(message);
     if (courtesy.isPresent()) {
       // Un saludo no borra lo pendiente: tras «gracias» sigue valiendo «seguir».
@@ -276,6 +284,9 @@ public class HelpChatService {
 
   private Outcome featureOutcome(List<HelpManualChunk> blocks, HelpQuestion question, String message) {
     String number = blocks.get(0).section().featureNumber();
-    return new Outcome(HelpAnswerComposer.featureAnswer(blocks, question.block(), message), number);
+    boolean hasSteps = (question.block() == null || question.block() == HelpBlockType.PROCEDIMIENTO)
+        && blocks.stream().anyMatch(block -> block.section().blockType() == HelpBlockType.PROCEDIMIENTO
+            && block.content() != null && !block.content().isBlank());
+    return new Outcome(HelpAnswerComposer.featureAnswer(blocks, question.block(), message), number, null, null, hasSteps);
   }
 }

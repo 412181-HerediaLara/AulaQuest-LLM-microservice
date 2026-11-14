@@ -22,6 +22,14 @@ final class HelpQuestionAnalyzer {
       "\\b(que puedo hacer|que funciones|que funcionalidades|que temas|que opciones|que ofrece"
           + "|que hay disponible|indice|por donde empiezo)");
 
+  /** Solicitudes explícitas del índice general. */
+  private static final Pattern ALL_AREAS = Pattern.compile(
+      "\\b(cuales son (todas )?las areas|que areas hay|mostrame (todas )?las areas|que temas hay)\\b");
+
+  static boolean allAreas(String message) {
+    return ALL_AREAS.matcher(normalize(message)).find();
+  }
+
   /** Palabras clave por apartado, en orden de prioridad. */
   private static final Map<HelpBlockType, Pattern> KEYWORDS = new LinkedHashMap<>();
 
@@ -79,7 +87,7 @@ final class HelpQuestionAnalyzer {
   public static HelpQuestion analyze(String message) {
     String normalized = normalize(message);
     String featureNumber = featureKey(message);
-    boolean exploration = EXPLORATION.matcher(normalized).find();
+    boolean exploration = EXPLORATION.matcher(normalized).find() || allAreas(message);
     HelpBlockType block = null;
     for (Map.Entry<HelpBlockType, Pattern> entry : KEYWORDS.entrySet()) {
       if (entry.getValue().matcher(normalized).find()) {

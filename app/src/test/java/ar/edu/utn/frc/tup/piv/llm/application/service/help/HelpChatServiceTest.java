@@ -432,11 +432,9 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(null, "¿Cómo creo un umbral?", caller);
 
-    assertThat(result.reply().length()).isLessThanOrEqualTo(700);
-    assertThat(result.reply()).contains("«seguir»");
-    org.mockito.ArgumentCaptor<String> rest = org.mockito.ArgumentCaptor.forClass(String.class);
-    verify(sessionRepository).updatePending(any(), isNull(), rest.capture());
-    assertThat(rest.getValue()).contains("40. Hacé el paso número 40");
+    assertThat(result.reply()).contains("1. Hacé el paso número 1", "40. Hacé el paso número 40")
+        .doesNotContain("«seguir»");
+    verify(sessionRepository).updatePending(any(), isNull(), isNull());
   }
 
   @Test
@@ -457,7 +455,8 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "seguir", caller);
 
-    assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+    assertThat(result.reply()).contains("No hay más para mostrar", "qué puedo hacer");
+    verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
   @Test
