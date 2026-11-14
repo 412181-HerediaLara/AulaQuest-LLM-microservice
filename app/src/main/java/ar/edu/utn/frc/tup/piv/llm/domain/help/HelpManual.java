@@ -29,23 +29,7 @@ public record HelpManual(
   /** Versión mínima válida. */
   private static final int MIN_VERSION = 1;
 
-  /** Compatibility constructor.
-   * @param idParam existing id value
-   * @param scopeParam existing scope value
-   * @param organizationIdParam existing organizationId value
-   * @param audienceParam existing audience value
-   * @param versionParam existing version value
-   * @param statusParam existing status value
-   * @param fileNameParam existing fileName value
-   * @param fileSizeBytesParam existing fileSizeBytes value
-   * @param pageCountParam existing pageCount value
-   * @param chunkCountParam existing chunkCount value
-   * @param pdfBytesParam existing pdfBytes value
-   * @param failureReasonParam existing failureReason value
-   * @param uploadedByParam existing uploadedBy value
-   * @param createdAtParam existing createdAt value
-   * @param activatedAtParam existing activatedAt value
-   */
+  /** Constructor de compatibilidad: manual PDF, sin reporte de publicación. */
   public HelpManual(UUID idParam, HelpScope scopeParam, UUID organizationIdParam, HelpAudience audienceParam,
       int versionParam, HelpManualStatus statusParam, String fileNameParam, long fileSizeBytesParam, int pageCountParam,
       int chunkCountParam, byte[] pdfBytesParam, String failureReasonParam, UUID uploadedByParam, Instant createdAtParam,

@@ -41,7 +41,7 @@ public class HelpChatGuideBuilder {
   private static final String ROUTE_LABEL = HelpText.normalize("Ruta de Navegación Exacta");
 
   /** Sugerencias por apartado, en orden. Cada mensaje se resuelve como repregunta. */
-  private static final Map<HelpBlockType, HelpChatGuide.Suggestion> SUGGESTIONS = suggestions();
+  private static final Map<HelpBlockType, HelpChatGuide.Suggestion> SUGGESTION_BY_TYPE = suggestions();
 
   /** Detalles de pasos (imágenes y negritas). */
   private final HelpStepImagePort stepImages;
@@ -137,7 +137,7 @@ public class HelpChatGuideBuilder {
   }
 
   private static List<HelpChatGuide.Suggestion> suggestions(Map<HelpBlockType, String> byType) {
-    return SUGGESTIONS.entrySet().stream()
+    return SUGGESTION_BY_TYPE.entrySet().stream()
         .filter(entry -> !Objects.toString(byType.get(entry.getKey()), "").isBlank())
         .map(Map.Entry::getValue).toList();
   }

@@ -123,7 +123,7 @@ public class HelpManualController {
     return ResponseEntity.ok(response);
   }
 
-  /** Devuelve el archivo original para verlo o bajarlo: el PDF, o el manual.md de un manual Markdown.
+  /** Devuelve el archivo original: el PDF, o el manual.md si es Markdown.
    * @param id identificador
    * @return bytes del archivo con Content-Disposition inline
    */

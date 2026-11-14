@@ -25,22 +25,7 @@ public record HelpManualResponse(
     @JsonProperty("source_format") String sourceFormat,
     @JsonInclude(JsonInclude.Include.NON_NULL) HelpPublishReportResponse report) {
 
-  /** Compatibility constructor.
-   * @param idParam existing id value
-   * @param scopeParam existing scope value
-   * @param organizationIdParam existing organizationId value
-   * @param audienceParam existing audience value
-   * @param versionParam existing version value
-   * @param statusParam existing status value
-   * @param fileNameParam existing fileName value
-   * @param fileSizeBytesParam existing fileSizeBytes value
-   * @param pageCountParam existing pageCount value
-   * @param chunkCountParam existing chunkCount value
-   * @param failureReasonParam existing failureReason value
-   * @param uploadedByParam existing uploadedBy value
-   * @param createdAtParam existing createdAt value
-   * @param activatedAtParam existing activatedAt value
-   */
+  /** Constructor de compatibilidad: sin formato de origen ni reporte. */
   public HelpManualResponse(UUID idParam, String scopeParam, UUID organizationIdParam, String audienceParam, int versionParam,
       String statusParam, String fileNameParam, long fileSizeBytesParam, int pageCountParam, int chunkCountParam,
       String failureReasonParam, UUID uploadedByParam, Instant createdAtParam, Instant activatedAtParam) {

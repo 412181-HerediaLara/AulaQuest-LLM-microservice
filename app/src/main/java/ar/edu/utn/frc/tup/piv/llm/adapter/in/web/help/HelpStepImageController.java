@@ -57,7 +57,7 @@ public class HelpStepImageController {
    * @param httpRequest petición HTTP
    * @return 200 con los bytes, o 304 si el validador coincide
    */
-  // Sin @RequirePermission: misma autorización que el chat, la resuelve HelpAudienceResolver.
+  // Sin @RequirePermission: como el chat, autoriza HelpAudienceResolver.
   @GetMapping("/{imageId}/content")
   public ResponseEntity<byte[]> content(
       @PathVariable UUID imageId,

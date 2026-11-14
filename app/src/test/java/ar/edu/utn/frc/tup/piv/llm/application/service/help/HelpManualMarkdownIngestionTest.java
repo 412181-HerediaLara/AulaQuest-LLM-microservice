@@ -76,9 +76,12 @@ class HelpManualMarkdownIngestionTest {
         mock(HelpPdfExtractor.class), mock(HelpManualParser.class), limits);
     HelpManualEmbedder embedder = new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, 5000);
     return new HelpManualIngestionService(
-        manualRepository, new HelpManualContentStore(chunkRepository, mock(HelpFeatureRoutePort.class)),
-        pdfReader, embedder, transactionManager, executor,
-        new HelpManualPackageReader(limits), new HelpMarkdownManualReader(), stepImagePort);
+        manualRepository, pdfReader, embedder,
+        new HelpManualActivator(manualRepository,
+            new HelpManualContentStore(chunkRepository, mock(HelpFeatureRoutePort.class)), transactionManager),
+        executor,
+        new HelpMarkdownIngestion(
+            new HelpManualPackageReader(limits), new HelpMarkdownManualReader(), stepImagePort));
   }
 
   private HelpManualTarget student() {

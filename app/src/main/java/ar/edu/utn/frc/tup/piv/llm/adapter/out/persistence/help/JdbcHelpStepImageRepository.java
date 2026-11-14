@@ -32,7 +32,7 @@ public class JdbcHelpStepImageRepository implements HelpStepImagePort {
   /** Tipo de la lista de zonas. */
   private static final TypeReference<List<HelpHighlightZone>> ZONES = new TypeReference<>() { };
 
-  /** Alta de contenido de imagen; una imagen repetida en el manual no se vuelve a guardar. */
+  /** Alta de contenido de imagen; una imagen repetida no se vuelve a guardar. */
   private static final String INSERT_IMAGE = """
       INSERT INTO llm.help_manual_images (id, manual_id, sha256, content_type, byte_size, width, height, image_bytes)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -60,7 +60,7 @@ public class JdbcHelpStepImageRepository implements HelpStepImagePort {
       ORDER BY CASE d.block_type WHEN 'UBICACION' THEN 0 ELSE 1 END, d.step_index
       """;
 
-  /** Contenido solo si la imagen es del manual activo que le corresponde a quien pide. */
+  /** Contenido solo si la imagen es del manual activo de quien pide. */
   private static final String SELECT_CONTENT = """
       SELECT i.id, i.content_type, i.sha256, i.image_bytes
       FROM llm.help_manual_images i
@@ -92,7 +92,7 @@ public class JdbcHelpStepImageRepository implements HelpStepImagePort {
   }
 
   /**
-   * Guarda el contenido y los detalles; las imágenes iguales del manual se guardan una vez.
+   * Guarda el contenido y los detalles; las imágenes iguales se guardan una vez.
    * @param manualId manual dueño
    * @param images contenido de las imágenes
    * @param details detalles de paso
@@ -101,41 +101,56 @@ public class JdbcHelpStepImageRepository implements HelpStepImagePort {
   public void saveAll(UUID manualId, List<HelpImageContent> images, List<HelpStepDetail> details) {
     List<HelpImageContent> safeImages = images == null ? List.of() : images;
     List<HelpStepDetail> safeDetails = details == null ? List.of() : details;
-    Map<UUID, HelpStepImage> dimensions = new HashMap<>();
+    Map<UUID, HelpStepImage> dimensions = dimensionsOf(safeDetails);
+    // Imágenes con el mismo hash comparten fila: gana el id de la primera.
+    Map<String, HelpImageContent> bySha = new LinkedHashMap<>();
+    Map<UUID, UUID> canonical = new HashMap<>();
+    for (HelpImageContent image : safeImages) {
+      if (dimensions.containsKey(image.imageId())) {
+        HelpImageContent kept = bySha.computeIfAbsent(image.sha256(), key -> image);
+        canonical.put(image.imageId(), kept.imageId());
+      }
+    }
+    for (HelpImageContent image : bySha.values()) {
+      UUID stored = saveImage(manualId, image, dimensions.get(image.imageId()));
+      replaceCanonical(canonical, image.imageId(), stored);
+    }
     for (HelpStepDetail detail : safeDetails) {
+      saveDetail(manualId, detail, canonical);
+    }
+  }
+
+  private static Map<UUID, HelpStepImage> dimensionsOf(List<HelpStepDetail> details) {
+    Map<UUID, HelpStepImage> dimensions = new HashMap<>();
+    for (HelpStepDetail detail : details) {
       if (detail.image() != null) {
         dimensions.putIfAbsent(detail.image().imageId(), detail.image());
       }
     }
-    // Imágenes con el mismo hash comparten fila: el id pedido se reemplaza por el de la primera.
-    Map<String, HelpImageContent> bySha = new LinkedHashMap<>();
-    Map<UUID, UUID> canonical = new HashMap<>();
-    for (HelpImageContent image : safeImages) {
-      if (!dimensions.containsKey(image.imageId())) {
-        continue;
-      }
-      HelpImageContent kept = bySha.computeIfAbsent(image.sha256(), key -> image);
-      canonical.put(image.imageId(), kept.imageId());
-    }
-    for (HelpImageContent image : bySha.values()) {
-      HelpStepImage size = dimensions.get(image.imageId());
-      jdbc.update(INSERT_IMAGE, image.imageId(), manualId, image.sha256(), image.contentType(),
-          image.bytes().length, size.width(), size.height(), image.bytes());
-      // Si el hash ya estaba guardado (llamada anterior), el id existente gana.
-      UUID stored = jdbc.queryForObject(SELECT_IMAGE_ID, UUID.class, manualId, image.sha256());
-      for (Map.Entry<UUID, UUID> alias : canonical.entrySet()) {
-        if (alias.getValue().equals(image.imageId())) {
-          alias.setValue(stored);
-        }
+    return dimensions;
+  }
+
+  private UUID saveImage(UUID manualId, HelpImageContent image, HelpStepImage size) {
+    jdbc.update(INSERT_IMAGE, image.imageId(), manualId, image.sha256(), image.contentType(),
+        image.bytes().length, size.width(), size.height(), image.bytes());
+    // Si el hash ya estaba guardado (llamada anterior), el id existente gana.
+    return jdbc.queryForObject(SELECT_IMAGE_ID, UUID.class, manualId, image.sha256());
+  }
+
+  private static void replaceCanonical(Map<UUID, UUID> canonical, UUID from, UUID stored) {
+    for (Map.Entry<UUID, UUID> alias : canonical.entrySet()) {
+      if (alias.getValue().equals(from)) {
+        alias.setValue(stored);
       }
     }
-    for (HelpStepDetail detail : safeDetails) {
-      HelpStepImage image = detail.image();
-      UUID imageId = image == null ? null : canonical.getOrDefault(image.imageId(), image.imageId());
-      jdbc.update(INSERT_DETAIL, manualId, detail.featureNumber(), detail.blockType().name(),
-          detail.stepIndex(), detail.richText(), imageId, image == null ? null : image.altText(),
-          writeZones(image == null ? null : image.zones()));
-    }
+  }
+
+  private void saveDetail(UUID manualId, HelpStepDetail detail, Map<UUID, UUID> canonical) {
+    HelpStepImage image = detail.image();
+    UUID imageId = image == null ? null : canonical.getOrDefault(image.imageId(), image.imageId());
+    jdbc.update(INSERT_DETAIL, manualId, detail.featureNumber(), detail.blockType().name(),
+        detail.stepIndex(), detail.richText(), imageId, image == null ? null : image.altText(),
+        writeZones(image == null ? null : image.zones()));
   }
 
   /**

@@ -151,10 +151,13 @@ public class HelpFeatureQueryService {
       HelpItem step = steps.get(index);
       int position = index;
       details.stream().filter(detail -> detail.blockType() == type && detail.stepIndex() == position).findFirst()
-          .ifPresent(detail -> replacements.put(step, new HelpItem(
-              step.label(), step.text(), step.children(), detail.richText(), detail.image())));
+          .ifPresent(detail -> replacements.put(step, withDetail(step, detail)));
     }
     return replacements.isEmpty() ? items : replace(items, replacements);
+  }
+
+  private static HelpItem withDetail(HelpItem step, HelpStepDetail detail) {
+    return new HelpItem(step.label(), step.text(), step.children(), detail.richText(), detail.image());
   }
 
   private static List<HelpItem> replace(List<HelpItem> items, Map<HelpItem, HelpItem> replacements) {
