@@ -4,7 +4,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 // Bloque de una funcionalidad de un manual, con su embedding (null antes de
-// indexar). pageNumber es 1-based; chunkIndex es secuencial en el manual.
+// indexar). pageNumber es 1-based en PDF y 0 en Markdown (sin páginas);
+// chunkIndex es secuencial en el manual.
 public record HelpManualChunk(
     UUID id,
     UUID manualId,

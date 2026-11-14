@@ -74,7 +74,7 @@ public class HelpManualController {
 
     GatewayUserSupport.requireHumanAccount();
     if (file == null || file.isEmpty()) {
-      throw new HelpPdfValidationException("Debe proporcionar un archivo PDF");
+      throw new HelpPdfValidationException("Debe proporcionar un archivo PDF o ZIP");
     }
 
     HelpAudience audience = parseAudience(audienceParam);
