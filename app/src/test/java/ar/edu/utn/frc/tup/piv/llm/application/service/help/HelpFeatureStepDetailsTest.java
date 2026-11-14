@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
 import java.time.Instant;
@@ -43,7 +44,7 @@ class HelpFeatureStepDetailsTest {
     when(manuals.findActiveSummary(HelpAudience.STUDENT, ORG)).thenReturn(Optional.of(new HelpManual(
         HelpChatGuideBuilderTest.MANUAL_ID, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 3,
         HelpManualStatus.ACTIVE, "m.zip", 1, 0, 1, new byte[0], null, UUID.randomUUID(), Instant.now(),
-        Instant.now())));
+        Instant.now(), HelpSourceFormat.PDF, null)));
     chunks = mock(HelpManualChunkRepositoryPort.class);
     images = mock(HelpStepImagePort.class);
     HelpFeatureRoutePort routes = mock(HelpFeatureRoutePort.class);

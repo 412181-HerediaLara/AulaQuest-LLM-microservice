@@ -7,6 +7,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpHighlightZone;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpImageContent;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepDetail;
@@ -69,7 +70,7 @@ class JdbcHelpStepImageRepositoryTest {
   private HelpManual manual(HelpScope scope, UUID organization, HelpAudience audience, HelpManualStatus status) {
     return manuals.save(new HelpManual(UUID.randomUUID(), scope, organization, audience, 1, status,
         "manual.zip", 10, 0, 0, new byte[] {1}, null, UUID.randomUUID(), Instant.now(),
-        status == HelpManualStatus.ACTIVE ? Instant.now() : null));
+        status == HelpManualStatus.ACTIVE ? Instant.now() : null, HelpSourceFormat.PDF, null));
   }
 
   private static HelpImageContent content(UUID id, String sha) {

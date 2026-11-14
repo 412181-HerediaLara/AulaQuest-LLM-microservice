@@ -52,7 +52,7 @@ class HelpMarkdownResponsesTest {
   @Test
   void pdfManualAddsOnlySourceFormat() {
     HelpManualResponse manual = new HelpManualResponse(UUID.randomUUID(), "PLATFORM", null, "STUDENT", 1,
-        "ACTIVE", "file.pdf", 1, 1, 1, null, UUID.randomUUID(), null, null);
+        "ACTIVE", "file.pdf", 1, 1, 1, null, UUID.randomUUID(), null, null, "PDF", null);
     JsonNode node = mapper.valueToTree(manual);
     assertEquals("PDF", node.get("source_format").asText());
     assertFalse(node.has("report"));

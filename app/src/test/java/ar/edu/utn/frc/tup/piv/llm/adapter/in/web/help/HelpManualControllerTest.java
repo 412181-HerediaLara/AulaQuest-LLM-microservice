@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualTarget;
 import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -78,7 +79,7 @@ class HelpManualControllerTest {
 
     HelpManual manual = new HelpManual(
         UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.INDEXING, "manual.pdf", 100, 0, 0, file.getBytes(), null, userId, Instant.now(), null);
+        HelpManualStatus.INDEXING, "manual.pdf", 100, 0, 0, file.getBytes(), null, userId, Instant.now(), null, HelpSourceFormat.PDF, null);
     when(ingestionService.submit(any(), eq("manual.pdf"), eq(new HelpManualTarget(HelpAudience.STUDENT, HelpScope.PLATFORM, null)), eq(userId)))
         .thenReturn(manual);
 
@@ -103,7 +104,7 @@ class HelpManualControllerTest {
   void listManualsFiltersByAudienceAndStatus() {
     HelpManual manual = new HelpManual(
         UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.PROFESSOR, 1,
-        HelpManualStatus.ACTIVE, "docentes.pdf", 100, 2, 5, new byte[0], null, userId, Instant.now(), Instant.now());
+        HelpManualStatus.ACTIVE, "docentes.pdf", 100, 2, 5, new byte[0], null, userId, Instant.now(), Instant.now(), HelpSourceFormat.PDF, null);
     when(adminService.list(HelpAudience.PROFESSOR, HelpManualStatus.ACTIVE, null))
         .thenReturn(List.of(manual));
 
@@ -120,7 +121,7 @@ class HelpManualControllerTest {
     byte[] pdf = "%PDF-1.4 x".getBytes();
     HelpManual manual = new HelpManual(
         manualId, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.ACTIVE, "alumnos.pdf", 10, 1, 1, pdf, null, userId, Instant.now(), Instant.now());
+        HelpManualStatus.ACTIVE, "alumnos.pdf", 10, 1, 1, pdf, null, userId, Instant.now(), Instant.now(), HelpSourceFormat.PDF, null);
     when(adminService.getForPreview(manualId)).thenReturn(manual);
 
     ResponseEntity<byte[]> response = controller.previewManual(manualId);

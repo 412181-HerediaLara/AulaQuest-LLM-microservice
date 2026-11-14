@@ -25,15 +25,6 @@ public record HelpManualResponse(
     @JsonProperty("source_format") String sourceFormat,
     @JsonInclude(JsonInclude.Include.NON_NULL) HelpPublishReportResponse report) {
 
-  /** Constructor de compatibilidad: sin formato de origen ni reporte. */
-  public HelpManualResponse(UUID idParam, String scopeParam, UUID organizationIdParam, String audienceParam, int versionParam,
-      String statusParam, String fileNameParam, long fileSizeBytesParam, int pageCountParam, int chunkCountParam,
-      String failureReasonParam, UUID uploadedByParam, Instant createdAtParam, Instant activatedAtParam) {
-    this(idParam, scopeParam, organizationIdParam, audienceParam, versionParam, statusParam, fileNameParam,
-        fileSizeBytesParam, pageCountParam, chunkCountParam, failureReasonParam, uploadedByParam,
-        createdAtParam, activatedAtParam, "PDF", null);
-  }
-
   /**
    * Mapea una entidad de manual a su respuesta.
    *

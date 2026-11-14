@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -44,7 +45,7 @@ class JdbcHelpRepositoriesTest {
     UUID userId = UUID.randomUUID();
     HelpManual manual = new HelpManual(
         id, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.INDEXING, "manual.pdf", 500, 2, 4, new byte[] {1, 2}, null, userId, Instant.now(), null);
+        HelpManualStatus.INDEXING, "manual.pdf", 500, 2, 4, new byte[] {1, 2}, null, userId, Instant.now(), null, HelpSourceFormat.PDF, null);
 
     // save
     repo.save(manual);

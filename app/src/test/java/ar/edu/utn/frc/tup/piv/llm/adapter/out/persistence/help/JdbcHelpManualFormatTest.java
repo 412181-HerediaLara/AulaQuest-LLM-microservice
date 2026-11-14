@@ -114,7 +114,7 @@ class JdbcHelpManualFormatTest {
   void pdfManualIsReadAsPdfWithoutReport() {
     HelpManual pdf = manuals.save(new HelpManual(UUID.randomUUID(), HelpScope.PLATFORM, null,
         HelpAudience.ADMIN, 1, HelpManualStatus.ACTIVE, "manual.pdf", 5, 3, 4, new byte[] {1, 2}, null,
-        UUID.randomUUID(), Instant.now(), Instant.now()));
+        UUID.randomUUID(), Instant.now(), Instant.now(), HelpSourceFormat.PDF, null));
 
     HelpManual read = manuals.findById(pdf.id()).orElseThrow();
     assertThat(read.sourceFormat()).isEqualTo(HelpSourceFormat.PDF);

@@ -295,7 +295,7 @@ public class HelpManualIngestionService {
     HelpManual manual = new HelpManual(
         UUID.randomUUID(), target.scope(), target.organizationId(), target.audience(), version,
         HelpManualStatus.INDEXING, shortName(fileName), pdfBytes.length,
-        0, 0, pdfBytes, null, uploadedBy, Instant.now(), null);
+        0, 0, pdfBytes, null, uploadedBy, Instant.now(), null, HelpSourceFormat.PDF, null);
     return saveRegistered(manual, target);
   }
 
