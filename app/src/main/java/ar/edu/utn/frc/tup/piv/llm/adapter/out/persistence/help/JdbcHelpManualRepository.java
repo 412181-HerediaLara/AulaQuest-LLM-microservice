@@ -4,9 +4,15 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepository
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.PropertyNamingStrategies;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -30,7 +36,21 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
   private static final String LIST_COLUMNS =
       "SELECT id, scope, organization_id, audience, version, status, file_name, file_size_bytes, "
           + "page_count, chunk_count, ''::bytea AS pdf_bytes, failure_reason, uploaded_by, "
-          + "created_at, activated_at";
+          + "created_at, activated_at, source_format, publish_report";
+
+  /** Alta con formato de origen y reporte de publicación. */
+  private static final String INSERT_WITH_FORMAT = """
+      INSERT INTO llm.help_manuals (
+        id, scope, organization_id, audience, version, status,
+        file_name, file_size_bytes, page_count, chunk_count,
+        pdf_bytes, failure_reason, uploaded_by, created_at, activated_at,
+        source_format, publish_report
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb)
+      """;
+
+  /** Serializador del reporte de publicación, con claves snake_case. */
+  private static final ObjectMapper JSON = new ObjectMapper()
+      .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
 
   /** Mapeador de filas de llm.help_manuals. */
   private final RowMapper<HelpManual> rowMapper = (rs, rowNum) -> {
@@ -51,10 +71,13 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
     Instant createdAt = createdAtTs != null ? createdAtTs.toInstant() : null;
     Timestamp activatedAtTs = rs.getTimestamp("activated_at");
     Instant activatedAt = activatedAtTs != null ? activatedAtTs.toInstant() : null;
+    String format = rs.getString("source_format");
+    HelpSourceFormat sourceFormat = format == null ? HelpSourceFormat.PDF : HelpSourceFormat.valueOf(format);
 
     return new HelpManual(
         id, scope, orgId, audience, version, status, fileName, fileSizeBytes,
-        pageCount, chunkCount, pdfBytes, failureReason, uploadedBy, createdAt, activatedAt);
+        pageCount, chunkCount, pdfBytes, failureReason, uploadedBy, createdAt, activatedAt,
+        sourceFormat, readReport(rs.getString("publish_report")));
   };
 
   /** @param jdbcParam plantilla JDBC */
@@ -68,6 +91,10 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
    */
   @Override
   public HelpManual save(HelpManual manual) {
+    Timestamp created = manual.createdAt() != null
+        ? Timestamp.from(manual.createdAt()) : Timestamp.from(Instant.now());
+    Timestamp activated = manual.activatedAt() != null ? Timestamp.from(manual.activatedAt()) : null;
+    boolean defaults = manual.sourceFormat() == HelpSourceFormat.PDF && manual.report() == null;
     String sql = """
         INSERT INTO llm.help_manuals (
           id, scope, organization_id, audience, version, status,
@@ -75,15 +102,24 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
           pdf_bytes, failure_reason, uploaded_by, created_at, activated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """;
+    if (defaults) {
+      jdbc.update(
+          sql,
+          manual.id(), manual.scope().name(), manual.organizationId(),
+          manual.audience().name(), manual.version(), manual.status().name(),
+          manual.fileName(), manual.fileSizeBytes(), manual.pageCount(),
+          manual.chunkCount(), manual.pdfBytes(), manual.failureReason(),
+          manual.uploadedBy(), created, activated);
+      return manual;
+    }
     jdbc.update(
-        sql,
+        INSERT_WITH_FORMAT,
         manual.id(), manual.scope().name(), manual.organizationId(),
         manual.audience().name(), manual.version(), manual.status().name(),
         manual.fileName(), manual.fileSizeBytes(), manual.pageCount(),
         manual.chunkCount(), manual.pdfBytes(), manual.failureReason(),
-        manual.uploadedBy(),
-        manual.createdAt() != null ? Timestamp.from(manual.createdAt()) : Timestamp.from(Instant.now()),
-        manual.activatedAt() != null ? Timestamp.from(manual.activatedAt()) : null);
+        manual.uploadedBy(), created, activated,
+        manual.sourceFormat().name(), writeReport(manual.report()));
     return manual;
   }
 
@@ -293,5 +329,27 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
         + "AND NOT EXISTS (SELECT 1 FROM llm.help_manuals r WHERE r.status = 'INDEXING' AND r.progress_at >= ?)";
     Timestamp limit = Timestamp.from(cutoff);
     return jdbc.update(sql, reason, limit, limit);
+  }
+
+  private static String writeReport(HelpPublishReport report) {
+    if (report == null) {
+      return null;
+    }
+    try {
+      return JSON.writeValueAsString(report);
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("No se pudo serializar el reporte de publicación", e);
+    }
+  }
+
+  private static HelpPublishReport readReport(String json) throws SQLException {
+    if (json == null) {
+      return null;
+    }
+    try {
+      return JSON.readValue(json, HelpPublishReport.class);
+    } catch (JsonProcessingException e) {
+      throw new SQLException("Reporte de publicación ilegible", e);
+    }
   }
 }
