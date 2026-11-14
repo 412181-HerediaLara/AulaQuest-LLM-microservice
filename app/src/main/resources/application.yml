@@ -439,10 +439,11 @@ llm:
     score-corrected-event:
       enabled: ${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:false}
     # US #4996: el servicio de cursos consulta cuántos intentos del curso siguen sin nota antes de
-    # cerrarlo. Sin trusted-service configurado el endpoint rechaza toda llamada (401): se completa
-    # cuando se cierre el acuerdo con ese equipo. El scope lo habilita el API Gateway.
+    # cerrarlo. Por defecto confía en course-service (igual que required-resources); si se deja
+    # vacío el endpoint rechaza toda llamada (401) y el archivo de cohortes falla. El scope lo
+    # habilita el API Gateway.
     pending:
-      trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:}
+      trusted-service: ${LLM_EVALUATION_PENDING_TRUSTED_SERVICE:course-service}
       required-scope: ${LLM_EVALUATION_PENDING_REQUIRED_SCOPE:llm.evaluation.pending.read}
     # US #369: reintento automático de intentos diferidos (base del backoff = retry-after-minutes).
     deferred-retry:
