@@ -43,6 +43,8 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("course_evaluator_change_notices", VIA_COURSE_ORGANIZATION),
       entry("help_manual_chunks", "Hereda de help_manuals"),
       entry("help_chat_messages", "Hereda de help_chat_sessions"),
+      entry("help_manual_images", "Hereda de help_manuals"),
+      entry("help_manual_step_details", "Hereda de help_manuals"),
       entry("llm_usage_records", VIA_DEPLOYMENT),
       entry("pending_evaluations", "Hereda de challenge_calibration_assignments"),
       entry("credential_economic_availability", VIA_CREDENTIAL),
