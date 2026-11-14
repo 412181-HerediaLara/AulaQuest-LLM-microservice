@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.openanswer;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AnswerOrigin;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CoverageTolerance;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalties;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalty;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.InvalidCorrectionRequestException;
 import java.util.ArrayList;
 import java.util.List;
@@ -57,6 +59,13 @@ final class CorrectionCommandValidator {
     if (command.criteria() != null) {
       violations.addAll(GradingCriteria.problems(command.criteria(), command.gradingInstructions()));
     }
+    // Registro 2026-11-12: penalizaciones opcionales; vacía equivale a no mandarlas.
+    // Como los criterios, se validan aunque la IA esté apagada.
+    List<GradingPenalty> penalties = command.penalties() == null || command.penalties().isEmpty()
+        ? null : command.penalties();
+    if (penalties != null) {
+      violations.addAll(GradingPenalties.problems(penalties, command.criteria(), command.gradingInstructions()));
+    }
     // Solo sirve al camino con IA: con la IA apagada se ignora, sin validarla.
     String teacherContext = command.aiRequested() ? teacherContext(command.teacherContext(), violations) : null;
     Optional<AnswerOrigin> origin = origin(command.origin(), violations);
@@ -72,7 +81,8 @@ final class CorrectionCommandValidator {
         tolerance,
         blankToNull(command.gradingInstructions()),
         command.criteria() == null ? null : new GradingCriteria(command.criteria()),
-        teacherContext);
+        teacherContext,
+        penalties == null ? null : new GradingPenalties(penalties));
   }
 
   // Recortada; en blanco equivale a no mandarla. El motivo nunca repite el texto.
@@ -160,6 +170,7 @@ final class CorrectionCommandValidator {
   //   general), o null para la predefinida.
   // - criteria: criterios con peso, o null si la rúbrica es un solo texto.
   // - teacherContext: aclaración del docente, recortada, o null.
+  // - penalties: penalizaciones, o null si la pregunta no las tiene.
   record ValidCorrection(
       String questionStatement,
       String studentAnswer,
@@ -168,5 +179,6 @@ final class CorrectionCommandValidator {
       CoverageTolerance tolerance,
       String gradingInstructions,
       GradingCriteria criteria,
-      String teacherContext) { }
+      String teacherContext,
+      GradingPenalties penalties) { }
 }

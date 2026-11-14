@@ -17,6 +17,9 @@ final class JudgePromptText {
   /** Etiqueta de cada criterio. */
   static final String CRITERION_TAG = "criterio";
 
+  /** Etiqueta de cada penalización (registro 2026-11-12). */
+  static final String PENALTY_TAG = "penalizacion";
+
   /** Regla que se suma a la capa base solo con aclaración del docente
    * (re-análisis, 2026-11-09): sin ella, el prompt queda igual. */
   static final String TEACHER_CONTEXT_RULE = " Si aparece <" + UntrustedText.TEACHER_CONTEXT_TAG
@@ -27,19 +30,21 @@ final class JudgePromptText {
   /** Largo máximo de cada texto enviado al modelo. */
   private static final int MAX_TEXT_CHARS = 4000;
 
-  /** Neutraliza las etiquetas de referencia y de criterio; las demás las
-   * cubre {@link UntrustedText}. */
+  /** Neutraliza las etiquetas de referencia, criterio y penalización;
+   * las demás las cubre {@link UntrustedText}. */
   private static final Pattern OWN_TAGS = Pattern.compile(
-      "<(\\s*/?\\s*(?:" + REFERENCE_TAG + "|" + CRITERION_TAG + ")\\b)", Pattern.CASE_INSENSITIVE);
+      "<(\\s*/?\\s*(?:" + REFERENCE_TAG + "|" + CRITERION_TAG + "|" + PENALTY_TAG + ")\\b)", Pattern.CASE_INSENSITIVE);
 
   private JudgePromptText() { }
 
-  // Mensaje del prompt v1: enunciado, rúbrica, aclaración del docente (o
-  // null: sin ella el mensaje es el de antes), material y respuesta.
-  static String textUserPrompt(String statement, String rubric, String teacherContext, List<String> references,
-      String studentAnswer) {
+  // Mensaje del prompt v1: enunciado, rúbrica, penalizaciones (o vacío),
+  // aclaración del docente (o null: sin ella ni penalizaciones el mensaje es
+  // el de antes), material y respuesta.
+  static String textUserPrompt(String statement, String rubric, String penaltiesPart, String teacherContext,
+      List<String> references, String studentAnswer) {
     return new StringBuilder(statementPart(statement))
         .append(tagged(UntrustedText.RUBRIC_TAG, rubric)).append('\n')
+        .append(penaltiesPart)
         .append(teacherContextPart(teacherContext))
         .append(referencesAndAnswer(references, studentAnswer)).toString();
   }
