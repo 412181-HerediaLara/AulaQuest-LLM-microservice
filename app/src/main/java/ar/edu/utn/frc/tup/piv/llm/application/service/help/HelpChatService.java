@@ -201,7 +201,7 @@ public class HelpChatService {
 
   // Parte la respuesta si supera el tope y deja el resto para «seguir».
   private HelpChatOutcome paged(HelpChatOutcome outcome) {
-    if (outcome.index()) {
+    if (outcome.whole()) {
       return outcome;
     }
     HelpPager.Page page = HelpPager.split(outcome.reply(), settings.maxAnswerChars());

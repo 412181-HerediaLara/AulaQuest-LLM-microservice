@@ -3,6 +3,8 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.help;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpStepImageQueryService;
@@ -58,6 +60,7 @@ class HelpStepImageControllerTest {
     when(organizationScope.assertedOrganization(request)).thenReturn(Optional.of(organizationId));
     when(audienceResolver.resolveAudience()).thenReturn(HelpAudience.STUDENT);
     when(service.content(imageId, HelpAudience.STUDENT, organizationId)).thenReturn(content);
+    when(service.sha256(imageId, HelpAudience.STUDENT, organizationId)).thenReturn("abc123");
 
     var token = UsernamePasswordAuthenticationToken.authenticated(userId.toString(), null, java.util.List.of());
     token.setDetails(new ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails(
@@ -89,6 +92,16 @@ class HelpStepImageControllerTest {
     assertThat(response.getBody()).isNull();
     assertThat(response.getHeaders().getETag()).isEqualTo("\"abc123\"");
     assertThat(response.getHeaders().getCacheControl()).contains("private");
+    verify(service, never()).content(imageId, HelpAudience.STUDENT, organizationId);
+  }
+
+  @Test
+  void aValidatorForAnImageThatIsNotTheirsIsNotFound() {
+    when(service.sha256(imageId, HelpAudience.STUDENT, organizationId))
+        .thenThrow(new HelpStepImageNotFoundException(imageId));
+
+    assertThatThrownBy(() -> controller.content(imageId, "\"abc123\"", request))
+        .isInstanceOf(HelpStepImageNotFoundException.class);
   }
 
   @Test

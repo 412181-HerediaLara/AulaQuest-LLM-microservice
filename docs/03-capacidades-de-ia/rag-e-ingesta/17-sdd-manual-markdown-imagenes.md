@@ -34,7 +34,7 @@ ACTIVE | FAILED     el manual anterior de la audiencia se borra y sus imágenes 
 chat (`guide`), `GET /help/features/{n}` y `GET /help/step-images/{id}/content`
 ```
 
-El tipo de archivo se decide por la firma de bytes (`%PDF` o `PK\x03\x04`), no por el nombre ni por
+El tipo de archivo se decide por la firma de bytes (`%PDF`, o `PK\x03\x04` / `PK\x05\x06` para un ZIP), no por el nombre ni por
 el `Content-Type`. `POST /help/manuals` sigue recibiendo **dos partes** (`file`, `audience`): un
 multipart con una parte por imagen dependería del tope de partes de cada versión de Tomcat.
 

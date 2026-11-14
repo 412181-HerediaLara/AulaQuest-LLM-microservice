@@ -35,4 +35,19 @@ class HelpStepImageQueryServiceTest {
     assertThatThrownBy(() -> service.content(imageId, HelpAudience.PROFESSOR, organizationId))
         .isInstanceOf(HelpStepImageNotFoundException.class);
   }
+
+  @Test
+  void returnsTheHashWhenThePortFindsIt() {
+    when(port.findSha256(imageId, HelpAudience.STUDENT, organizationId)).thenReturn(Optional.of("abc"));
+
+    assertThat(service.sha256(imageId, HelpAudience.STUDENT, organizationId)).isEqualTo("abc");
+  }
+
+  @Test
+  void throwsNotFoundWhenThePortFindsNoHash() {
+    when(port.findSha256(imageId, HelpAudience.PROFESSOR, organizationId)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.sha256(imageId, HelpAudience.PROFESSOR, organizationId))
+        .isInstanceOf(HelpStepImageNotFoundException.class);
+  }
 }

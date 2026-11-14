@@ -94,24 +94,6 @@ public class JdbcHelpManualRepository implements HelpManualRepositoryPort {
     Timestamp created = manual.createdAt() != null
         ? Timestamp.from(manual.createdAt()) : Timestamp.from(Instant.now());
     Timestamp activated = manual.activatedAt() != null ? Timestamp.from(manual.activatedAt()) : null;
-    boolean defaults = manual.sourceFormat() == HelpSourceFormat.PDF && manual.report() == null;
-    String sql = """
-        INSERT INTO llm.help_manuals (
-          id, scope, organization_id, audience, version, status,
-          file_name, file_size_bytes, page_count, chunk_count,
-          pdf_bytes, failure_reason, uploaded_by, created_at, activated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """;
-    if (defaults) {
-      jdbc.update(
-          sql,
-          manual.id(), manual.scope().name(), manual.organizationId(),
-          manual.audience().name(), manual.version(), manual.status().name(),
-          manual.fileName(), manual.fileSizeBytes(), manual.pageCount(),
-          manual.chunkCount(), manual.pdfBytes(), manual.failureReason(),
-          manual.uploadedBy(), created, activated);
-      return manual;
-    }
     jdbc.update(
         INSERT_WITH_FORMAT,
         manual.id(), manual.scope().name(), manual.organizationId(),

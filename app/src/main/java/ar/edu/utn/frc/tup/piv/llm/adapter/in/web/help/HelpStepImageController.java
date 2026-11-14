@@ -68,24 +68,28 @@ public class HelpStepImageController {
     HelpAudience audience = audienceResolver.resolveAudience();
     UUID organizationId = resolveOrganizationId(httpRequest);
 
-    HelpImageContent image = imageService.content(imageId, audience, organizationId);
-    String etag = "\"" + image.sha256() + "\"";
     CacheControl cache = CacheControl.maxAge(MAX_AGE_SECONDS, TimeUnit.SECONDS).cachePrivate();
-    if (matches(ifNoneMatch, etag)) {
-      return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(etag).cacheControl(cache).build();
+    // Con validador se consulta solo el hash: un 304 no lee los bytes.
+    if (ifNoneMatch != null) {
+      String current = quoted(imageService.sha256(imageId, audience, organizationId));
+      if (matches(ifNoneMatch, current)) {
+        return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(current).cacheControl(cache).build();
+      }
     }
+    HelpImageContent image = imageService.content(imageId, audience, organizationId);
     return ResponseEntity.ok()
         .contentType(MediaType.parseMediaType(image.contentType()))
-        .eTag(etag)
+        .eTag(quoted(image.sha256()))
         .cacheControl(cache)
         .header("X-Content-Type-Options", "nosniff")
         .body(image.bytes());
   }
 
+  private static String quoted(String sha256) {
+    return "\"" + sha256 + "\"";
+  }
+
   private static boolean matches(String header, String etag) {
-    if (header == null) {
-      return false;
-    }
     for (String candidate : header.split(",")) {
       String value = candidate.trim();
       if (value.startsWith("W/")) {

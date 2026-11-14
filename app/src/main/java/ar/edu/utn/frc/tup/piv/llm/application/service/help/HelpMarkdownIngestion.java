@@ -17,6 +17,9 @@ public class HelpMarkdownIngestion {
   /** Firma local de un ZIP: "PK" seguido de 3 y 4. */
   private static final byte[] ZIP_SIGNATURE = {'P', 'K', 3, 4};
 
+  /** Firma de un ZIP vacío: "PK" seguido de 5 y 6. */
+  private static final byte[] EMPTY_ZIP_SIGNATURE = {'P', 'K', 5, 6};
+
   /** Abre el paquete ZIP del manual. */
   private final HelpManualPackageReader packageReader;
 
@@ -42,11 +45,15 @@ public class HelpMarkdownIngestion {
 
   /**
    * @param bytes contenido recibido
-   * @return true si empieza con la firma local de un ZIP
+   * @return true si empieza con la firma de un ZIP, aunque esté vacío
    */
   public static boolean isZip(byte... bytes) {
-    return bytes != null && bytes.length >= ZIP_SIGNATURE.length
-        && Arrays.equals(bytes, 0, ZIP_SIGNATURE.length, ZIP_SIGNATURE, 0, ZIP_SIGNATURE.length);
+    return startsWith(bytes, ZIP_SIGNATURE) || startsWith(bytes, EMPTY_ZIP_SIGNATURE);
+  }
+
+  private static boolean startsWith(byte[] bytes, byte[] signature) {
+    return bytes != null && bytes.length >= signature.length
+        && Arrays.equals(bytes, 0, signature.length, signature, 0, signature.length);
   }
 
   /**

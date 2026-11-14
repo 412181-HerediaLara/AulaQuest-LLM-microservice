@@ -10,6 +10,7 @@ class HelpMarkdownIngestionTest {
   void aZipIsRecognizedByItsLocalFileSignature() {
     assertThat(HelpMarkdownIngestion.isZip(new byte[] {'P', 'K', 3, 4, 0})).isTrue();
     assertThat(HelpMarkdownIngestion.isZip(new byte[] {'P', 'K', 3, 4})).isTrue();
+    assertThat(HelpMarkdownIngestion.isZip(new byte[] {'P', 'K', 5, 6})).isTrue();
   }
 
   @Test

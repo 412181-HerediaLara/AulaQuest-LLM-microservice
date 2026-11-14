@@ -1,10 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 // Respuesta, funcionalidad a recordar (null conserva la anterior),
-// opciones ofrecidas, resto pendiente de una respuesta larga y si es
-// un índice, que no se corta.
+// opciones ofrecidas, resto pendiente de una respuesta larga y si sale
+// entera, sin cortarse (los índices y el Paso a paso).
 record HelpChatOutcome(
-    String reply, String featureNumber, String options, String continuation, boolean index, HelpChatGuide guide) {
+    String reply, String featureNumber, String options, String continuation, boolean whole, HelpChatGuide guide) {
 
   HelpChatOutcome(String replyParam, String featureParam) {
     this(replyParam, featureParam, null, null, false, null);
@@ -15,7 +15,7 @@ record HelpChatOutcome(
   }
 
   HelpChatOutcome(String replyParam, String featureParam, String optionsParam, String continuationParam,
-      boolean indexParam) {
-    this(replyParam, featureParam, optionsParam, continuationParam, indexParam, null);
+      boolean wholeParam) {
+    this(replyParam, featureParam, optionsParam, continuationParam, wholeParam, null);
   }
 }

@@ -53,7 +53,7 @@ class JdbcHelpRepositoriesTest {
         contains("INSERT INTO llm.help_manuals"),
         eq(id), eq("PLATFORM"), isNull(), eq("STUDENT"), eq(1), eq("INDEXING"),
         eq("manual.pdf"), eq(500L), eq(2), eq(4), any(byte[].class), isNull(), eq(userId),
-        any(Timestamp.class), isNull());
+        any(Timestamp.class), isNull(), eq("PDF"), isNull());
 
     // findById
     when(jdbc.queryForObject(contains("SELECT * FROM llm.help_manuals WHERE id = ?"), any(RowMapper.class), eq(id)))

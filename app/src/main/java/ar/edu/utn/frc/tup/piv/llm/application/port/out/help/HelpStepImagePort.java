@@ -31,4 +31,12 @@ public interface HelpStepImagePort {
    * @return contenido, o vacío si no existe o no le corresponde
    */
   Optional<HelpImageContent> findContent(UUID imageId, HelpAudience audience, UUID organizationId);
+  /**
+   * Busca solo el hash de una imagen del manual activo de quien pide.
+   * @param imageId identificador de la imagen
+   * @param audience audiencia de quien pide
+   * @param organizationId organización de quien pide, o null
+   * @return hash del contenido, o vacío si no existe o no le corresponde
+   */
+  Optional<String> findSha256(UUID imageId, HelpAudience audience, UUID organizationId);
 }

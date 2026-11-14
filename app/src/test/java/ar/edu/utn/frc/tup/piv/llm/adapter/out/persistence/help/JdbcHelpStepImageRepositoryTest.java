@@ -186,6 +186,9 @@ class JdbcHelpStepImageRepositoryTest {
     assertThat(images.findContent(id, HelpAudience.STUDENT, null)).isPresent();
     assertThat(images.findContent(id, HelpAudience.ADMIN, org)).isEmpty();
     assertThat(images.findContent(UUID.randomUUID(), HelpAudience.STUDENT, org)).isEmpty();
+    assertThat(images.findSha256(id, HelpAudience.STUDENT, org)).contains(sha('d'));
+    assertThat(images.findSha256(id, HelpAudience.ADMIN, org)).isEmpty();
+    assertThat(images.findSha256(UUID.randomUUID(), HelpAudience.STUDENT, org)).isEmpty();
   }
 
   @Test

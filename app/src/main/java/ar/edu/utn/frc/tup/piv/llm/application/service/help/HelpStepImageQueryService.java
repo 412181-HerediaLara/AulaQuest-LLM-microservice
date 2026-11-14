@@ -33,4 +33,17 @@ public class HelpStepImageQueryService {
     return images.findContent(imageId, audience, organizationId)
         .orElseThrow(() -> new HelpStepImageNotFoundException(imageId));
   }
+
+  /**
+   * Devuelve el hash de una imagen sin leer sus bytes, para validar la caché.
+   * @param imageId identificador de la imagen
+   * @param audience audiencia resuelta de quien pide
+   * @param organizationId organización de quien pide
+   * @return hash del contenido
+   * @throws HelpStepImageNotFoundException si no existe o no le corresponde
+   */
+  public String sha256(UUID imageId, HelpAudience audience, UUID organizationId) {
+    return images.findSha256(imageId, audience, organizationId)
+        .orElseThrow(() -> new HelpStepImageNotFoundException(imageId));
+  }
 }

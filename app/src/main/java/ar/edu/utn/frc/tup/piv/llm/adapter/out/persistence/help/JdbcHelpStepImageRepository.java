@@ -61,9 +61,8 @@ public class JdbcHelpStepImageRepository implements HelpStepImagePort {
       ORDER BY CASE d.block_type WHEN 'UBICACION' THEN 0 ELSE 1 END, d.step_index
       """;
 
-  /** Contenido solo si la imagen es del manual activo de quien pide. */
-  private static final String SELECT_CONTENT = """
-      SELECT i.id, i.content_type, i.sha256, i.image_bytes
+  /** Solo si la imagen es del manual activo de quien pide. */
+  private static final String OF_ACTIVE_MANUAL = """
       FROM llm.help_manual_images i
       WHERE i.id = ?
         AND i.manual_id = (
@@ -72,6 +71,13 @@ public class JdbcHelpStepImageRepository implements HelpStepImagePort {
             AND (p.organization_id = ? OR p.organization_id IS NULL)
           ORDER BY (p.organization_id IS NULL) LIMIT 1)
       """;
+
+  /** Contenido de una imagen del manual activo. */
+  private static final String SELECT_CONTENT =
+      "SELECT i.id, i.content_type, i.sha256, i.image_bytes " + OF_ACTIVE_MANUAL;
+
+  /** Hash de una imagen del manual activo, sin traer sus bytes. */
+  private static final String SELECT_SHA256 = "SELECT i.sha256 " + OF_ACTIVE_MANUAL;
 
   /** Plantilla JDBC. */
   private final JdbcTemplate jdbc;
@@ -180,6 +186,19 @@ public class JdbcHelpStepImageRepository implements HelpStepImagePort {
         rs.getObject("id", UUID.class), rs.getString("content_type"),
         rs.getString("sha256"), rs.getBytes("image_bytes")),
         imageId, audience.name(), organizationId).stream().findFirst();
+  }
+
+  /**
+   * Hash de una imagen del manual activo que le corresponde a quien pide.
+   * @param imageId imagen
+   * @param audience audiencia
+   * @param organizationId organización del llamador
+   * @return hash, o vacío si no corresponde
+   */
+  @Override
+  public Optional<String> findSha256(UUID imageId, HelpAudience audience, UUID organizationId) {
+    return jdbc.queryForList(SELECT_SHA256, String.class, imageId, audience.name(), organizationId)
+        .stream().findFirst();
   }
 
   private static String writeZones(List<HelpHighlightZone> zones) {

@@ -101,6 +101,15 @@ class HelpManualMarkdownIngestionTest {
   }
 
   @Test
+  void anEmptyZipIsRejectedAsAPackageWithoutManual() {
+    byte[] emptyZip = HelpMarkdownFixture.zip(Map.of());
+
+    assertThatThrownBy(() -> service.submit(emptyZip, "vacio.zip", student(), userId))
+        .isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("Falta manual.md");
+  }
+
+  @Test
   void canonicalPackageIsRegisteredWithItsReportAndImagesAndActivated() {
     byte[] zip = canonicalZip();
 
