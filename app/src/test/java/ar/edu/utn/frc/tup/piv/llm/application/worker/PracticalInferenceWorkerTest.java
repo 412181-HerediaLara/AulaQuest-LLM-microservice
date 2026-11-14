@@ -1,9 +1,13 @@
 package ar.edu.utn.frc.tup.piv.llm.application.worker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -21,6 +25,8 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
@@ -28,6 +34,7 @@ import org.slf4j.MDC;
 /** El worker avanza cada operación tomada y una falla no corta el ciclo. */
 class PracticalInferenceWorkerTest {
   private static final Instant NOW = Instant.parse("2026-10-22T12:00:00Z");
+  private static final Duration BACKOFF = Duration.ofSeconds(60);
   private final InferenceOperationRepository operations = mock(InferenceOperationRepository.class);
   private final ExecuteInference execute = mock(ExecuteInference.class);
   private final ReconcileInference reconcile = mock(ReconcileInference.class);
@@ -100,10 +107,156 @@ class PracticalInferenceWorkerTest {
   }
 
   @Test
-  void theSpringConstructorBuildsItsBatch() {
-    new PracticalInferenceWorker(operations, execute, reconcile, 3, Duration.ofSeconds(1),
-        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows()).dispatch();
+  void theSpringConstructorUsesTheConfiguredBatch() {
+    var serial = new PracticalInferenceWorker(operations, execute, reconcile,
+        new PracticalInferenceWorker.Batch(3, Duration.ofSeconds(1)),
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
+
+    serial.dispatch();
+    serial.stop();
 
     verify(operations).claimRunnable(3, Duration.ofSeconds(1));
+  }
+
+  @Test
+  void aBatchWithoutAnyRunIsRejected() {
+    assertThatThrownBy(() -> new PracticalInferenceWorker.Batch(5, BACKOFF, 0))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void withConcurrencyTheOperationsRunAtTheSameTimeAndOnlyFreeSlotsAreClaimed() throws Exception {
+    var parallel = parallel(2);
+    var first = key();
+    var second = key();
+    var bothRunning = new CountDownLatch(2);
+    var finish = new CountDownLatch(1);
+    when(operations.claimRunnable(2, BACKOFF)).thenReturn(List.of(first, second));
+    when(execute.execute(any())).thenAnswer(call -> {
+      bothRunning.countDown();
+      finish.await(5, TimeUnit.SECONDS);
+      return Optional.empty();
+    });
+
+    parallel.dispatch();
+
+    // Las dos corren a la vez: en serie, la segunda no empezaría hasta que termine la primera.
+    assertThat(bothRunning.await(5, TimeUnit.SECONDS)).isTrue();
+    parallel.dispatch();
+    verify(operations, times(1)).claimRunnable(anyInt(), any());
+    finish.countDown();
+    parallel.stop();
+  }
+
+  @Test
+  void aSlotIsFreeAgainOnceItsOperationEnds() {
+    var parallel = parallel(2);
+    var key = key();
+    when(operations.claimRunnable(2, BACKOFF)).thenReturn(List.of(key));
+    when(execute.execute(key)).thenReturn(Optional.empty());
+
+    parallel.dispatch();
+    verify(execute, timeout(5000)).execute(key);
+    await(() -> {
+      parallel.dispatch();
+      verify(operations, atLeast(2)).claimRunnable(2, BACKOFF);
+    });
+    parallel.stop();
+  }
+
+  @Test
+  void slotsReservedForOperationsThatWereNotClaimedAreReturned() throws Exception {
+    var parallel = parallel(2);
+    var busy = key();
+    var started = new CountDownLatch(1);
+    var finish = new CountDownLatch(1);
+    when(operations.claimRunnable(2, BACKOFF)).thenReturn(List.of(busy));
+    when(execute.execute(busy)).thenAnswer(call -> {
+      started.countDown();
+      finish.await(5, TimeUnit.SECONDS);
+      return Optional.empty();
+    });
+
+    parallel.dispatch();
+    assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+    parallel.dispatch();
+
+    // Una sigue corriendo: queda un solo lugar, el que se reservó de más.
+    verify(operations).claimRunnable(1, BACKOFF);
+    finish.countDown();
+    parallel.stop();
+  }
+
+  @Test
+  void aFailedClaimDoesNotLoseItsSlots() {
+    var parallel = parallel(2);
+    when(operations.claimRunnable(2, BACKOFF)).thenThrow(new IllegalStateException("db"))
+        .thenReturn(List.of());
+
+    assertThatThrownBy(parallel::dispatch).isInstanceOf(IllegalStateException.class);
+    parallel.dispatch();
+
+    verify(operations, times(2)).claimRunnable(2, BACKOFF);
+    parallel.stop();
+  }
+
+  @Test
+  void theStoredCorrelationAlsoTravelsToTheLaneThread() {
+    var parallel = parallel(2);
+    var key = key();
+    when(operations.claimRunnable(2, BACKOFF)).thenReturn(List.of(key));
+    when(operations.correlation(key)).thenReturn(Optional.of(
+        new InferenceCorrelation("request-stored", "00-trace-span-01")));
+    var seenRequestId = new AtomicReference<String>();
+    var seenThread = new AtomicReference<String>();
+    when(execute.execute(key)).thenAnswer(call -> {
+      seenRequestId.set(MDC.get(TraceContext.REQUEST_ID_MDC_KEY));
+      seenThread.set(Thread.currentThread().getName());
+      return Optional.empty();
+    });
+
+    parallel.dispatch();
+
+    verify(execute, timeout(5000)).execute(key);
+    await(() -> assertThat(seenRequestId).hasValue("request-stored"));
+    assertThat(seenThread.get()).startsWith("practical-inference-");
+    parallel.stop();
+  }
+
+  @Test
+  void afterStoppingNothingRunsAndTheOperationKeepsItsTurn() {
+    var parallel = parallel(1 + 1);
+    var key = key();
+    when(operations.claimRunnable(2, BACKOFF)).thenReturn(List.of(key));
+
+    parallel.stop();
+    parallel.dispatch();
+    parallel.dispatch();
+
+    // El lugar se devuelve: el segundo ciclo vuelve a pedir los dos.
+    verify(operations, times(2)).claimRunnable(2, BACKOFF);
+    verify(execute, never()).execute(any());
+  }
+
+  private PracticalInferenceWorker parallel(int concurrency) {
+    return new PracticalInferenceWorker(operations, execute, reconcile,
+        new PracticalInferenceWorker.Batch(5, BACKOFF, concurrency), Clock.fixed(NOW, ZoneOffset.UTC),
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
+  }
+
+  // Espera a que el hilo propio termine lo suyo, sin dormir un tiempo fijo.
+  private static void await(Runnable check) {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (true) {
+      try {
+        check.run();
+        return;
+      } catch (AssertionError pending) {
+        if (System.nanoTime() > deadline) {
+          throw pending;
+        }
+        Thread.onSpinWait();
+      }
+    }
   }
 }

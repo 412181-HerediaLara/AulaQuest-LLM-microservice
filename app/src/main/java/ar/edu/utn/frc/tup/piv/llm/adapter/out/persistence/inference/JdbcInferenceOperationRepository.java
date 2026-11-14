@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.inference;
 
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceStatusAnnouncer;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceCorrelation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
@@ -15,7 +16,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -27,6 +31,8 @@ import org.springframework.stereotype.Repository;
 @Repository
 @PracticalInferenceEnabled
 public class JdbcInferenceOperationRepository implements InferenceOperationRepository {
+  /** Logger; nunca recibe pedidos ni salidas. */
+  private static final Logger LOG = LoggerFactory.getLogger(JdbcInferenceOperationRepository.class);
   /** Tabla de operaciones. */
   private static final String TABLE = "llm.inference_operations";
   /** Condición por identidad. */
@@ -55,6 +61,8 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   private final InferenceOperationRows rows;
   /** Plazos de retención y de despacho. */
   private final InferenceRetention retention;
+  /** Aviso de estado terminal al llamador; null con los eventos apagados. */
+  private InferenceStatusAnnouncer announcer;
 
   /** @param jdbcParam acceso JDBC a la base propia del servicio
    * @param mapper lector JSON
@@ -64,6 +72,12 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     this.jdbc = jdbcParam;
     this.rows = new InferenceOperationRows(mapper);
     this.retention = retentionParam;
+  }
+
+  /** @param announcerParam aviso de estado terminal; solo existe con los eventos encendidos */
+  @Autowired(required = false)
+  void setAnnouncer(InferenceStatusAnnouncer announcerParam) {
+    this.announcer = announcerParam;
   }
 
   /** {@inheritDoc}. */
@@ -78,6 +92,21 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   public Optional<InferenceTimeline> timeline(InferenceKey key) {
     return jdbc.query("select created_at, dispatched_at, completed_at, output_purged_at from " + TABLE + BY_KEY,
         (rs, n) -> InferenceOperationRows.timeline(rs), keyArgs(key)).stream().findFirst();
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public void markProviderWait(InferenceKey key) {
+    jdbc.update(UPDATE + "provider_wait_started_at = coalesce(provider_wait_started_at, now())" + BY_KEY,
+        keyArgs(key));
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public Optional<java.time.Instant> providerWaitStartedAt(InferenceKey key) {
+    return jdbc.query("select provider_wait_started_at from " + TABLE + BY_KEY,
+        (rs, n) -> Optional.ofNullable(rs.getTimestamp(1)).map(java.sql.Timestamp::toInstant), keyArgs(key))
+        .stream().findFirst().flatMap(started -> started);
   }
 
   /** {@inheritDoc}. */
@@ -105,6 +134,25 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   /** {@inheritDoc}. */
   @Override
   public boolean replace(InferenceOperation current, InferenceOperation next) {
+    boolean replaced = transition(current, next);
+    if (replaced && announcer != null && next.status().terminal()) {
+      announce(current, next);
+    }
+    return replaced;
+  }
+
+  // El aviso va después de guardar y nunca deshace el estado: si no se pudo
+  // encolar, el resultado queda igual y el llamador lo lee con el GET.
+  private void announce(InferenceOperation current, InferenceOperation terminal) {
+    try {
+      announcer.announce(terminal, current.payload() == null ? null : current.payload().externalReference());
+    } catch (RuntimeException failure) {
+      LOG.warn("No se pudo encolar el aviso de la inferencia {} ({}): {}", terminal.key().inferenceId(),
+          terminal.status(), failure.getClass().getSimpleName());
+    }
+  }
+
+  private boolean transition(InferenceOperation current, InferenceOperation next) {
     var detail = next.detail();
     var run = detail.run();
     var usage = run == null ? null : run.usage();

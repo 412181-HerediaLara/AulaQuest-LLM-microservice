@@ -42,6 +42,22 @@ final class InferenceTestDoubles {
     Instant createdAt = Instant.now();
     /** Primer despacho, como en el repositorio persistente. */
     Instant dispatchedAt;
+    /** Primera espera al proveedor, como la columna provider_wait_started_at. */
+    Instant providerWaitStartedAt;
+    /** Reloj con el que se anota esa espera. */
+    java.util.function.Supplier<Instant> waitClock = Instant::now;
+
+    @Override
+    public void markProviderWait(InferenceKey key) {
+      if (providerWaitStartedAt == null) {
+        providerWaitStartedAt = waitClock.get();
+      }
+    }
+
+    @Override
+    public Optional<Instant> providerWaitStartedAt(InferenceKey key) {
+      return Optional.ofNullable(providerWaitStartedAt);
+    }
 
     @Override
     public Optional<InferenceOperation> find(InferenceKey key) {

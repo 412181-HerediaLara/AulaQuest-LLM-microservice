@@ -510,7 +510,28 @@ llm:
       # Cuánto se reintenta un error transitorio del proveedor (5xx, 408, cortes, 429): pasado el
       # plazo desde la aceptación, la operación falla con PROVIDER_ERROR. Menor que los 30 min de Practical.
       provider-retry-window: ${LLM_INFERENCE_PRACTICAL_PROVIDER_RETRY_WINDOW:PT25M}
+      # Desde cuándo corre provider-retry-window. false (por defecto): desde la aceptación, como
+      # siempre; una operación que hizo fila 24 min y recibe su primer 5xx falla casi enseguida. true:
+      # desde el primer fallo del proveedor de esa operación (columna provider_wait_started_at, V256).
+      provider-retry-window-from-first-failure: ${LLM_INFERENCE_PRACTICAL_RETRY_WINDOW_FROM_FIRST_FAILURE:false}
       batch-size: ${LLM_INFERENCE_PRACTICAL_BATCH_SIZE:10}
+      # Inferencias a la vez. 1 (por defecto) las corre en serie en el hilo de los workers, como
+      # siempre. Con 2 o más corren en hilos propios y dejan de frenar el outbox y los reintentos del
+      # evaluador; el tope real es el cupo por minuto de la cuenta del proveedor. Volver a 1 restituye
+      # el comportamiento anterior.
+      concurrency: ${LLM_INFERENCE_PRACTICAL_CONCURRENCY:1}
+      # Pausa de toda la fila cuando el proveedor responde 429: mientras dura, ninguna inferencia lo
+      # llama ni gasta su ventana de reintento. Se duplica con cada 429 seguido hasta max y vuelve a
+      # base con la primera respuesta. PT0S (por defecto) la apaga: cada operación insiste por su
+      # cuenta cada retry-backoff, como siempre. Es una sola para todos los cursos y vive en memoria.
+      # Aviso por llm.events cuando una inferencia llega a un estado terminal (INFERENCE_COMPLETED,
+      # INFERENCE_FAILED, INFERENCE_CANCELLED), para que Practical no tenga que consultar por HTTP. Solo
+      # avisa: la salida se sigue leyendo con el GET. Apagado (por defecto) no se encola nada.
+      events:
+        enabled: ${LLM_INFERENCE_PRACTICAL_EVENTS_ENABLED:false}
+      rate-limit-pause:
+        base: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_BASE:PT0S}
+        max: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_MAX:PT60S}
       retention:
         output: ${LLM_INFERENCE_PRACTICAL_RETENTION_OUTPUT:P30D}
         # Plazo máximo entre el estado terminal y la corrección definitiva: lo informa Practical.

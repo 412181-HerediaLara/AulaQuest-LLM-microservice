@@ -8,12 +8,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.inference.ExecuteInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferencePorts;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceService;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.ProviderRateLimitPause;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ProviderRetryWindow;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ReconcileInference;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.InferenceOperationRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.PracticalInferenceWorker;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import java.time.Duration;
@@ -75,20 +77,47 @@ public class PracticalInferenceConfiguration {
   }
 
   /** @param providerRetryWindow cuánto se espera al proveedor antes de fallar
+   * @param fromFirstFailure si cuenta desde el primer fallo y no la aceptación
    * @return la ventana de reintento, medida con el reloj del sistema */
   @Bean
   ProviderRetryWindow providerRetryWindow(
-      @Value("${llm.inference.practical.provider-retry-window:PT25M}") Duration providerRetryWindow) {
-    return new ProviderRetryWindow(providerRetryWindow, Clock.systemUTC());
+      @Value("${llm.inference.practical.provider-retry-window:PT25M}") Duration providerRetryWindow,
+      @Value("${llm.inference.practical.provider-retry-window-from-first-failure:false}")
+      boolean fromFirstFailure) {
+    return new ProviderRetryWindow(providerRetryWindow, Clock.systemUTC(), fromFirstFailure);
+  }
+
+  /** @param base primera pausa ante un 429 del proveedor; cero la apaga
+   * @param maximum pausa máxima, a la que se llega con 429 seguidos
+   * @return la pausa del despacho, medida con el reloj del sistema */
+  @Bean
+  ProviderRateLimitPause providerRateLimitPause(
+      @Value("${llm.inference.practical.rate-limit-pause.base:PT0S}") Duration base,
+      @Value("${llm.inference.practical.rate-limit-pause.max:PT60S}") Duration maximum) {
+    return new ProviderRateLimitPause(base, base.compareTo(maximum) > 0 ? base : maximum, Clock.systemUTC());
   }
 
   /** @param ports operaciones, modo del curso, presupuesto y modelo
    * @param mapper lector JSON
    * @param retryWindow cuánto se espera al proveedor antes de fallar
+   * @param pause pausa del despacho ante un límite de uso del proveedor
    * @return ejecución de operaciones aceptadas */
   @Bean
-  ExecuteInference executeInference(InferencePorts ports, ObjectMapper mapper, ProviderRetryWindow retryWindow) {
-    return new ExecuteInference(ports, mapper, retryWindow);
+  ExecuteInference executeInference(InferencePorts ports, ObjectMapper mapper, ProviderRetryWindow retryWindow,
+      ProviderRateLimitPause pause) {
+    return new ExecuteInference(ports, mapper, retryWindow, pause);
+  }
+
+  /** @param batchSize operaciones que el worker toma por ciclo
+   * @param backoff espera antes de volver a mirar una operación
+   * @param concurrency inferencias a la vez; 1 las corre en serie, como antes
+   * @return el lote del worker */
+  @Bean
+  PracticalInferenceWorker.Batch practicalInferenceBatch(
+      @Value("${llm.inference.practical.batch-size:10}") int batchSize,
+      @Value("${llm.inference.practical.retry-backoff:PT60S}") Duration backoff,
+      @Value("${llm.inference.practical.concurrency:1}") int concurrency) {
+    return new PracticalInferenceWorker.Batch(batchSize, backoff, concurrency);
   }
 
   /** @param operations operaciones guardadas

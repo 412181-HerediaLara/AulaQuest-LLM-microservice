@@ -273,6 +273,12 @@ class GatewayPracticalGraderModelTest {
         .when(executor).run(any());
     var waiting = catchThrowableOfType(InferenceProviderUnavailableException.class, () -> model.invoke(KEY, PAYLOAD));
     assertThat(waiting.summary()).isEqualTo("HTTP 502 (PROVIDER_FAILURE)").doesNotContain("secreto");
+    assertThat(waiting.rateLimited()).isFalse();
+
+    doThrow(new ProviderException("X", "secreto", null, ProviderFailure.http(429))).when(executor).run(any());
+    var limited = catchThrowableOfType(InferenceProviderUnavailableException.class, () -> model.invoke(KEY, PAYLOAD));
+    assertThat(limited.summary()).isEqualTo("HTTP 429 (CAPACITY_LIMITED)");
+    assertThat(limited.rateLimited()).isTrue();
 
     doThrow(new ProviderException("X", "secreto", null, ProviderFailure.http(422))).when(executor).run(any());
     var rejected = catchThrowableOfType(InferenceProviderRejectedException.class, () -> model.invoke(KEY, PAYLOAD));

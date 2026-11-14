@@ -20,6 +20,18 @@ public interface InferenceOperationRepository {
    * @return las fechas de la operación, si existe */
   Optional<InferenceTimeline> timeline(InferenceKey key);
 
+  /** Anota que la operación empezó a esperar al proveedor; no pisa la primera.
+   * @param key identidad */
+  default void markProviderWait(InferenceKey key) {
+    // Sin registro de la espera: la ventana solo se puede medir desde la aceptación.
+  }
+
+  /** @param key identidad
+   * @return cuándo empezó a esperar al proveedor, si alguna vez esperó */
+  default Optional<java.time.Instant> providerWaitStartedAt(InferenceKey key) {
+    return Optional.empty();
+  }
+
   /** @param key identidad
    * @return la correlación guardada, si la operación existe */
   Optional<InferenceCorrelation> correlation(InferenceKey key);
