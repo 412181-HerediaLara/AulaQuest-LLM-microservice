@@ -117,7 +117,7 @@ class CreditMarketChannelIT {
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
     // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), y V256 (rutas de pantalla del centro de ayuda), que no tocan el Mercado de Créditos.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(27);
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(28);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 

@@ -2,7 +2,7 @@
 
 Fecha: 2026-11-13. Épica «#345 · G03 Evaluador». Responsable: Lucas Quevedo Jaime.
 Rama: `feature/practical-inference-parallel-lane` (desde `origin/develop` 1825a93fc).
-Contratos: `llm-service.asyncapi.yaml` 9.23.0 → 9.24.0 (aditivo). Migración Flyway: V256 (aprobada por Lucas el 13/11).
+Contratos: `llm-service.asyncapi.yaml` 9.23.0 → 9.24.0 (aditivo). Migración Flyway: V257 (aprobada por Lucas el 13/11).
 
 ## Decisión anterior
 
@@ -51,11 +51,11 @@ Detalles que conviene tener presentes:
    siendo la fuente de verdad y el consumidor conserva una consulta lenta de respaldo.
 
 Vuelta atrás: `concurrency=1`, `rate-limit-pause.base=PT0S`, `provider-retry-window-from-first-failure=false` y
-`events.enabled=false`. La columna de V256 es nullable y el código anterior no la lee.
+`events.enabled=false`. La columna de V257 es nullable y el código anterior no la lee.
 
 ## Contratos y base de datos
 
-- **V256** (`inference_provider_wait_started_at`): `ALTER TABLE llm.inference_operations ADD COLUMN
+- **V257** (`inference_provider_wait_started_at`): `ALTER TABLE llm.inference_operations ADD COLUMN
   provider_wait_started_at TIMESTAMPTZ`. Sin default, sin índice, sin datos que migrar.
 - **`llm-service.asyncapi.yaml` 9.24.0**: mensaje `InferenceStatusChanged`, esquema `InferenceStatusEvent` y operación
   `publishInferenceStatus`. Aditivo. `ATTEMPT_CLOSED` y el OpenAPI no cambian.
@@ -74,5 +74,6 @@ reserva y liquidación de presupuesto habría que rehacerlas.
 | `git diff --check` | ok |
 | Unitarios focalizados (`PracticalInferenceWorkerTest`, `ProviderRateLimitPauseTest`, `ProviderRetryWindow*Test`, `InferenceUseCasesTest`, `GatewayPracticalGraderModel*Test`, `InferenceStatusEventsTest`) y contratos (`*AsyncApiContractTest`) | 319 tests, 0 fallas |
 | IT `PracticalInferenceIT` y `PracticalInferenceDisabledIT` (palancas apagadas, Postgres real) | 15/15 y 1/1 |
-| IT `PracticalInferenceCapacityIT` (nuevo: evento en el outbox, V256 y ventana desde el primer fallo) | 2/2 |
+| IT `PracticalInferenceCapacityIT` (nuevo: evento en el outbox, V257 y ventana desde el primer fallo) | 2/2 |
+| IT de upgrade tras mergear `develop` y renumerar a V257 (`GatewayEconomicUpgradeIT`, `ByokMigrationUpgradeIT`, `CreditMarketChannelIT`) | 16/16, 8/8 y 45/45 |
 | `./mvnw verify`, Checkstyle, PMD, JaCoCo | **No corridos** |
