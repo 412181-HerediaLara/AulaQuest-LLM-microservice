@@ -105,11 +105,13 @@ public class HelpManualPackageReader {
               "El ZIP tiene más de " + MAX_ENTRIES + " entradas");
         }
         Names.check(entry.getName());
+        // Se lee también un directorio: un ZIP podría esconder datos en él y,
+        // sin contarlos, getNextEntry los descomprimiría fuera del tope.
+        byte[] content = readEntry(in, maxBytes - total);
+        total += content.length;
         if (entry.isDirectory()) {
           continue;
         }
-        byte[] content = readEntry(in, maxBytes - total);
-        total += content.length;
         if (files.put(entry.getName(), content) != null) {
           throw new HelpPdfValidationException(
               "El ZIP repite la entrada «" + entry.getName() + "»");

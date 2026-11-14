@@ -75,6 +75,24 @@ class HelpManualPackageReaderTest {
   }
 
   @Test
+  void countsDataHiddenInADirectoryEntryAgainstTheLimit() throws IOException {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    try (ZipOutputStream zip = new ZipOutputStream(out)) {
+      zip.putNextEntry(new ZipEntry("img/"));
+      zip.write(new byte[2_000_000]);
+      zip.closeEntry();
+      zip.putNextEntry(new ZipEntry("manual.md"));
+      zip.write(MARKDOWN);
+      zip.closeEntry();
+    }
+    byte[] bomb = out.toByteArray();
+
+    assertThat(bomb.length).isLessThan((int) MAX);
+    assertThatThrownBy(() -> reader.read(bomb)).isInstanceOf(HelpPdfValidationException.class)
+        .hasMessageContaining("descomprimido");
+  }
+
+  @Test
   void rejectsMoreThanAThousandEntries() {
     Map<String, byte[]> entries = new LinkedHashMap<>();
     entries.put("manual.md", MARKDOWN);
