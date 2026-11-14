@@ -116,8 +116,9 @@ class HelpDomainTest {
     UUID manualId = UUID.randomUUID();
     UUID chunkId = UUID.randomUUID();
 
-    assertThatThrownBy(() -> new HelpManualChunk(chunkId, manualId, 0, 0, "content", SECTION, null))
+    assertThatThrownBy(() -> new HelpManualChunk(chunkId, manualId, -1, 0, "content", SECTION, null))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThat(new HelpManualChunk(chunkId, manualId, 0, 0, "content", SECTION, null).pageNumber()).isZero();
     assertThatThrownBy(() -> new HelpManualChunk(chunkId, manualId, 1, -1, "content", SECTION, null))
         .isInstanceOf(IllegalArgumentException.class);
 
