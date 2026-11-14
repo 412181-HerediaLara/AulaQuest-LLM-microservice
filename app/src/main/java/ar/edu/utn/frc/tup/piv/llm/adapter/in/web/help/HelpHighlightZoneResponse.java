@@ -12,9 +12,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpHighlightZone;
  */
 public record HelpHighlightZoneResponse(double x, double y, double width, double height) {
   /**
-   * Maps a domain value.
-   * @param zone domain value
-   * @return response
+   * Mapea la zona del dominio.
+   * @param zone zona del dominio
+   * @return respuesta
    */
   public static HelpHighlightZoneResponse fromDomain(HelpHighlightZone zone) {
     return new HelpHighlightZoneResponse(zone.x(), zone.y(), zone.width(), zone.height());

@@ -8,16 +8,16 @@ import java.util.UUID;
  * Payload de respuesta del chatbot de ayuda.
  *
  * @param sessionId identificador de la sesión activa
- * @param guide optional guide
+ * @param guide guía con imágenes; se omite si la respuesta no la lleva
  * @param reply texto de la respuesta generada
  */
 public record HelpChatResponse(
     @JsonProperty("session_id") UUID sessionId,
     String reply,
     @JsonInclude(JsonInclude.Include.NON_NULL) HelpChatGuideResponse guide) {
-  /** Compatibility constructor.
-   * @param sessionIdParam existing sessionId value
-   * @param replyParam existing reply value
+  /** Respuesta sin guía.
+   * @param sessionIdParam identificador de la sesión activa
+   * @param replyParam texto de la respuesta generada
    */
   public HelpChatResponse(UUID sessionIdParam, String replyParam) {
     this(sessionIdParam, replyParam, null);

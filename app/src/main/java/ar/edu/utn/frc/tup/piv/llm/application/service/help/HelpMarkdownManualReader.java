@@ -116,6 +116,9 @@ public class HelpMarkdownManualReader {
   /** Largo máximo del texto alternativo (columna de 300). */
   private static final int MAX_ALT = 300;
 
+  /** Máximo de entradas del reporte (tope del contrato OpenAPI). */
+  private static final int MAX_REPORT_ENTRIES = 300;
+
   /** Sangría de los sub-ítems de un paso. */
   private static final String SUB_ITEM = "   - ";
 
@@ -684,12 +687,13 @@ public class HelpMarkdownManualReader {
                   + "» no se usa en el manual y no se guardó", null)));
     }
 
+    // Los totales cuentan todo; el detalle se corta en el tope del contrato.
     Result result() {
       int warnings = (int) entries.stream()
           .filter(entry -> WARNING.equals(entry.severity())).count();
       HelpPublishReport report = new HelpPublishReport(features.size(),
           skipped(), pictures.contents().size(), warnings,
-          List.copyOf(entries));
+          entries.stream().limit(MAX_REPORT_ENTRIES).toList());
       return new Result(new HelpParsedManual(List.copyOf(features),
           List.copyOf(details), report), pictures.contents());
     }

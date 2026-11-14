@@ -21,6 +21,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Repositorio JDBC de imágenes y detalles de paso de los manuales de ayuda. */
 @Repository
@@ -93,11 +94,13 @@ public class JdbcHelpStepImageRepository implements HelpStepImagePort {
 
   /**
    * Guarda el contenido y los detalles; las imágenes iguales se guardan una vez.
+   * Todo o nada: un fallo a mitad no deja imágenes ni detalles sueltos.
    * @param manualId manual dueño
    * @param images contenido de las imágenes
    * @param details detalles de paso
    */
   @Override
+  @Transactional
   public void saveAll(UUID manualId, List<HelpImageContent> images, List<HelpStepDetail> details) {
     List<HelpImageContent> safeImages = images == null ? List.of() : images;
     List<HelpStepDetail> safeDetails = details == null ? List.of() : details;

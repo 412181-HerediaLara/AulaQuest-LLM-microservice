@@ -1,6 +1,6 @@
 # SDD — Manual de ayuda en Markdown con una captura por paso
 
-> **Estado:** IMPLEMENTADO en la rama del problema `prob-ayuda-manual-imagenes` (sin publicar). **Fecha:** 2026-11-13 · **Servicio:** `llm-service` (Tema 07)
+> **Estado:** IMPLEMENTADO en la rama `feature/help-manual-markdown`. **Fecha:** 2026-11-13 · **Servicio:** `llm-service` (Tema 07)
 > **Extiende:** [`12-sdd-rag-manuales-ayuda.md`](12-sdd-rag-manuales-ayuda.md) y
 > [`16-sdd-rutas-de-pantalla-centro-de-ayuda.md`](16-sdd-rutas-de-pantalla-centro-de-ayuda.md).
 > **Aprobado:** diseño y contrato (OK #2 y #3 del 2026-11-13). La migración `V258` (§4) y OpenAPI 4.81.0 (§6) son los vigentes en el repo; el preflight del 2026-11-13 dio `V258` libre.
@@ -132,7 +132,7 @@ la funcionalidad 15.20 devuelve 9 pasos (2 de ubicación + 7 de procedimiento) y
 ## 7. Compatibilidad
 
 - Con un manual PDF o una funcionalidad sin imágenes, las respuestas son las de antes (salvo `source_format: "PDF"` en el manual).
-- Los constructores previos de `HelpManual`, `HelpItem`, `HelpChatResult` y de los DTO se conservan.
+- Los constructores previos de `HelpItem`, `HelpChatResult` y de los DTO se conservan. `HelpManual` exige ahora `sourceFormat` y `report`.
 - Se trazan `traceparent` y `X-Request-Id` como en el resto de la Ayuda; la Ayuda sigue sin LLM.
 
 ## 8. Pruebas

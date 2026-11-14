@@ -171,7 +171,9 @@ public class HelpManualIngestionService {
       throw e;
     }
     HelpManual manual = withoutPdf(registered);
-    enqueue(manual, () -> indexMarkdown(manual, prepared.features()));
+    // Solo las guías van a la cola: las imágenes ya guardadas no quedan retenidas.
+    List<HelpParsedFeature> features = prepared.features();
+    enqueue(manual, () -> indexMarkdown(manual, features));
     return manual;
   }
 

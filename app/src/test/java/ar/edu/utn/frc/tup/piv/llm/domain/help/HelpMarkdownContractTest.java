@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 
 class HelpMarkdownContractTest {
   @Test
-  void legacyManualDefaultsToPdfAndPreservesFormatOnStatusChange() {
+  void pdfManualKeepsItsFormatOnStatusChange() {
     UUID user = UUID.randomUUID();
     HelpManual manual = new HelpManual(UUID.randomUUID(), HelpScope.PLATFORM, null,
         HelpAudience.STUDENT, 1, HelpManualStatus.INDEXING, "manual.pdf", 1, 1, 0,

@@ -10,25 +10,25 @@ import java.util.UUID;
 /** Puerto de salida de las imágenes y los detalles de paso del manual. */
 public interface HelpStepImagePort {
   /**
-   * Saves image content and step details.
-   * @param manualId owning manual
-   * @param images image content
-   * @param details step details
+   * Guarda el contenido de las imágenes y los detalles de paso.
+   * @param manualId manual dueño
+   * @param images contenido de las imágenes
+   * @param details detalles de paso
    */
   void saveAll(UUID manualId, List<HelpImageContent> images, List<HelpStepDetail> details);
   /**
-   * Finds details for a feature.
-   * @param manualId owning manual
-   * @param featureNumber feature identifier
-   * @return step details
+   * Busca los detalles de paso de una funcionalidad.
+   * @param manualId manual dueño
+   * @param featureNumber número de la funcionalidad
+   * @return detalles en orden de apartado y paso
    */
   List<HelpStepDetail> findByFeature(UUID manualId, String featureNumber);
   /**
-   * Finds authorized active content.
-   * @param imageId image identifier
-   * @param audience requested audience
-   * @param organizationId organization or null
-   * @return content when available
+   * Busca el contenido de una imagen del manual activo de quien pide.
+   * @param imageId identificador de la imagen
+   * @param audience audiencia de quien pide
+   * @param organizationId organización de quien pide, o null
+   * @return contenido, o vacío si no existe o no le corresponde
    */
   Optional<HelpImageContent> findContent(UUID imageId, HelpAudience audience, UUID organizationId);
 }

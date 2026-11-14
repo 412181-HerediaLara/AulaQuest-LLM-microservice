@@ -10,10 +10,10 @@ import java.util.Objects;
 public record HelpItem(String label, String text, List<HelpItem> children,
     String richText, HelpStepImage image) {
 
-  /** Compatibility constructor.
-   * @param labelParam existing label value
-   * @param textParam existing text value
-   * @param childrenParam existing children value
+  /** Línea sin negrita ni imagen.
+   * @param labelParam etiqueta de la línea, o null
+   * @param textParam texto de la línea
+   * @param childrenParam líneas de lista dependientes
    */
   public HelpItem(String labelParam, String textParam, List<HelpItem> childrenParam) {
     this(labelParam, textParam, childrenParam, null, null);

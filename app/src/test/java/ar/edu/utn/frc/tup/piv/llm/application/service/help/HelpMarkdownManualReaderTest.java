@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -417,6 +418,18 @@ class HelpMarkdownManualReaderTest {
         .contains(HelpAudience.PROFESSOR);
     assertThat(HelpMarkdownManualReader.coverAudience(null)).isEmpty();
     assertThat(HelpMarkdownManualReader.coverAudience("")).isEmpty();
+  }
+
+  @Test
+  void reportKeepsAtMost300EntriesButCountsEveryWarning() {
+    Map<String, byte[]> unused = IntStream.rangeClosed(1, 301).boxed()
+        .collect(Collectors.toMap(i -> "img/u" + i + ".webp", i -> HelpMarkdownFixture.webp(1, 1)));
+
+    HelpPublishReport report = read(minimal(), unused).parsed().report();
+
+    assertThat(report.entries()).hasSize(300);
+    assertThat(report.warningCount()).isEqualTo(301);
+    assertThat(report.publishedFeatures()).isEqualTo(1);
   }
 
   // ---- Utilidades ----
