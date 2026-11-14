@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceTitle;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
@@ -10,8 +11,11 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfTooLargeException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +27,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -86,8 +91,17 @@ public class HelpManualIngestionService {
   /** Ejecutor de la indexación en segundo plano. */
   private final Executor indexingExecutor;
 
+  /** Abre el paquete ZIP de un manual Markdown (null si no se configuró). */
+  private final HelpManualPackageReader packageReader;
 
-  /**
+  /** Lee el Markdown canónico (null si no se configuró). */
+  private final HelpMarkdownManualReader markdownReader;
+
+  /** Guarda imágenes y detalles de paso (null si no se configuró). */
+  private final HelpStepImagePort stepImagePort;
+
+
+  /** Constructor de compatibilidad: solo manuales PDF.
    * @param manualRepositoryParam repositorio de manuales
    * @param contentStoreParam fragmentos y rutas del manual
    * @param readerParam lector del PDF
@@ -101,17 +115,46 @@ public class HelpManualIngestionService {
       HelpManualReader readerParam,
       HelpManualEmbedder embedderParam,
       PlatformTransactionManager transactionManagerParam,
-      @Qualifier("helpIndexingExecutor") Executor indexingExecutorParam) {
+      Executor indexingExecutorParam) {
+    this(manualRepositoryParam, contentStoreParam, readerParam, embedderParam, transactionManagerParam,
+        indexingExecutorParam, null, null, null);
+  }
+
+  /**
+   * @param manualRepositoryParam repositorio de manuales
+   * @param contentStoreParam fragmentos y rutas del manual
+   * @param readerParam lector del PDF
+   * @param embedderParam vectorizador
+   * @param transactionManagerParam gestor de transacciones
+   * @param indexingExecutorParam ejecutor de indexación
+   * @param packageReaderParam lector del paquete ZIP
+   * @param markdownReaderParam lector del Markdown
+   * @param stepImagePortParam persistencia de imágenes y detalles de paso
+   */
+  @Autowired
+  public HelpManualIngestionService(
+      HelpManualRepositoryPort manualRepositoryParam,
+      HelpManualContentStore contentStoreParam,
+      HelpManualReader readerParam,
+      HelpManualEmbedder embedderParam,
+      PlatformTransactionManager transactionManagerParam,
+      @Qualifier("helpIndexingExecutor") Executor indexingExecutorParam,
+      HelpManualPackageReader packageReaderParam,
+      HelpMarkdownManualReader markdownReaderParam,
+      HelpStepImagePort stepImagePortParam) {
     this.manualRepository = manualRepositoryParam;
     this.contentStore = contentStoreParam;
     this.reader = readerParam;
     this.embedder = embedderParam;
     this.transactionTemplate = new TransactionTemplate(transactionManagerParam);
     this.indexingExecutor = indexingExecutorParam;
+    this.packageReader = packageReaderParam;
+    this.markdownReader = markdownReaderParam;
+    this.stepImagePort = stepImagePortParam;
   }
 
-  /** Recibe un PDF y lo indexa en segundo plano; el actual sigue activo.
-   * @param pdfBytes bytes del PDF
+  /** Recibe un PDF o un paquete Markdown (ZIP) y lo indexa en segundo plano; el actual sigue activo.
+   * @param pdfBytes bytes del PDF o del ZIP, según su firma
    * @param fileName nombre del archivo
    * @param target audiencia, alcance y organización
    * @param uploadedBy usuario que sube
@@ -122,6 +165,9 @@ public class HelpManualIngestionService {
       String fileName,
       HelpManualTarget target,
       UUID uploadedBy) {
+    if (isZip(pdfBytes) && packageReader != null) {
+      return submitMarkdown(pdfBytes, fileName, target, uploadedBy);
+    }
     validateSize(pdfBytes);
     if (manualRepository.existsIndexing(target.audience(), target.organizationId())) {
       throw new HelpManualConflictException(BUSY_MESSAGE);
@@ -138,6 +184,70 @@ public class HelpManualIngestionService {
       throw e;
     }
     return manual;
+  }
+
+  // Firma local de un ZIP: "PK" seguido de 3 y 4.
+  private static boolean isZip(byte... bytes) {
+    return bytes != null && bytes.length >= 4
+        && bytes[0] == 'P' && bytes[1] == 'K' && bytes[2] == 3 && bytes[3] == 4;
+  }
+
+  // Camino Markdown: se valida todo dentro del pedido; solo los embeddings quedan en segundo plano.
+  private HelpManual submitMarkdown(byte[] zip, String fileName, HelpManualTarget target, UUID uploadedBy) {
+    if (zip.length > reader.maxFileSizeBytes()) {
+      throw new HelpPdfTooLargeException(
+          "El archivo excede el tamaño máximo de " + (reader.maxFileSizeBytes() / BYTES_PER_MEGABYTE) + " MB");
+    }
+    if (manualRepository.existsIndexing(target.audience(), target.organizationId())) {
+      throw new HelpManualConflictException(BUSY_MESSAGE);
+    }
+    HelpManualPackage pkg = packageReader.read(zip);
+    HelpMarkdownManualReader.Result result = markdownReader.read(pkg, target.audience());
+    List<HelpParsedFeature> features = result.parsed().features();
+    HelpManual registered = registerMarkdown(
+        pkg.markdown().getBytes(StandardCharsets.UTF_8), zip.length, fileName, target, uploadedBy,
+        result.parsed().report());
+    try {
+      stepImagePort.saveAll(registered.id(), result.images(), result.parsed().stepDetails());
+    } catch (RuntimeException e) {
+      manualRepository.deleteById(registered.id());
+      throw e;
+    }
+    HelpManual manual = withoutPdf(registered);
+    Map<String, String> logContext = MDC.getCopyOfContextMap();
+    try {
+      indexingExecutor.execute(() -> runWithContext(logContext, () -> indexMarkdown(manual, features)));
+    } catch (RejectedExecutionException e) {
+      fail(manual.id(), "No se pudo encolar la indexación: el servicio está deteniéndose");
+      throw e;
+    }
+    return manual;
+  }
+
+  private HelpManual registerMarkdown(byte[] markdown, long zipSize, String fileName, HelpManualTarget target,
+      UUID uploadedBy, HelpPublishReport report) {
+    int version = manualRepository.nextVersion(target.audience(), target.organizationId());
+    HelpManual manual = new HelpManual(
+        UUID.randomUUID(), target.scope(), target.organizationId(), target.audience(), version,
+        HelpManualStatus.INDEXING, shortName(fileName), zipSize, 0, 0, markdown, null, uploadedBy,
+        Instant.now(), null, HelpSourceFormat.MARKDOWN, report);
+    return saveRegistered(manual, target);
+  }
+
+  // Indexa un manual Markdown: solo vectoriza; no hay páginas que leer.
+  private void indexMarkdown(HelpManual manual, List<HelpParsedFeature> features) {
+    UUID manualId = manual.id();
+    try {
+      manualRepository.touchProgress(manualId, Instant.now());
+      List<HelpManualChunk> embedded = embedder.embed(manualId, manual.uploadedBy(), toChunks(manualId, features));
+      activate(manual, 0, embedded, features, manual.uploadedBy());
+      LOG.info("Manual Markdown activado [id={}, aud={}, ver={}]", manualId, manual.audience(), manual.version());
+    } catch (HelpManualConflictException | HelpPdfExtractionException | HelpPdfValidationException e) {
+      fail(manualId, e.getMessage());
+    } catch (RuntimeException e) {
+      LOG.error("Fallo la indexación del manual {}", manualId, e);
+      fail(manualId, UNEXPECTED_FAILURE_MESSAGE + manualId);
+    }
   }
 
   // Conserva el contexto de log del pedido (traceparent, X-Request-Id).
@@ -194,7 +304,7 @@ public class HelpManualIngestionService {
         manual.id(), manual.scope(), manual.organizationId(), manual.audience(), manual.version(),
         manual.status(), manual.fileName(), manual.fileSizeBytes(), manual.pageCount(),
         manual.chunkCount(), new byte[0], manual.failureReason(), manual.uploadedBy(),
-        manual.createdAt(), manual.activatedAt());
+        manual.createdAt(), manual.activatedAt(), manual.sourceFormat(), manual.report());
   }
 
   // El título de portada no puede contradecir la audiencia elegida.
@@ -228,6 +338,11 @@ public class HelpManualIngestionService {
         UUID.randomUUID(), target.scope(), target.organizationId(), target.audience(), version,
         HelpManualStatus.INDEXING, shortName(fileName), pdfBytes.length,
         0, 0, pdfBytes, null, uploadedBy, Instant.now(), null);
+    return saveRegistered(manual, target);
+  }
+
+  // Guarda el manual en INDEXING; si otra carga ganó la versión, 409.
+  private HelpManual saveRegistered(HelpManual manual, HelpManualTarget target) {
     try {
       manualRepository.save(manual);
     } catch (DuplicateKeyException e) {

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
 import java.util.List;
@@ -36,6 +37,9 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("${app.api.private-path}/v1/help/manuals")
 public class HelpManualController {
 
+  /** Tipo de contenido del manual Markdown. */
+  private static final MediaType MARKDOWN_UTF8 = MediaType.parseMediaType("text/markdown; charset=utf-8");
+
   /** Servicio de carga e indexación de manuales. */
   private final HelpManualIngestionService ingestionService;
 
@@ -54,7 +58,7 @@ public class HelpManualController {
   }
 
   /** Recibe un manual y lo indexa en segundo plano.
-   * @param file archivo PDF
+   * @param file archivo PDF o paquete ZIP de manual Markdown
    * @param audienceParam audiencia
    * @param request petición HTTP
    * @return manual en INDEXING (202); consultar el listado hasta ACTIVE o FAILED
@@ -119,25 +123,33 @@ public class HelpManualController {
     return ResponseEntity.ok(response);
   }
 
-  /** Devuelve el PDF original para verlo en línea.
+  /** Devuelve el archivo original para verlo o bajarlo: el PDF, o el manual.md de un manual Markdown.
    * @param id identificador
-   * @return bytes del PDF con Content-Disposition inline
+   * @return bytes del archivo con Content-Disposition inline
    */
   @RequirePermission(
       value = "llm.help-manual.read",
       legacyRoles = {LegacyRoles.PLATFORM_SUPER_ADMIN_ROLE})
-  @GetMapping(value = "/{id}/file", produces = MediaType.APPLICATION_PDF_VALUE)
+  @GetMapping(value = "/{id}/file")
   public ResponseEntity<byte[]> previewManual(@PathVariable UUID id) {
     GatewayUserSupport.requireHumanAccount();
     HelpManual manual = adminService.getForPreview(id);
+    boolean markdown = manual.sourceFormat() == HelpSourceFormat.MARKDOWN;
     ContentDisposition disposition = ContentDisposition.inline()
-        .filename(manual.fileName(), java.nio.charset.StandardCharsets.UTF_8)
+        .filename(markdown ? markdownName(manual.fileName()) : manual.fileName(),
+            java.nio.charset.StandardCharsets.UTF_8)
         .build();
     return ResponseEntity.ok()
         .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
         .header("X-Content-Type-Options", "nosniff")
-        .contentType(MediaType.APPLICATION_PDF)
+        .contentType(markdown ? MARKDOWN_UTF8 : MediaType.APPLICATION_PDF)
         .body(manual.pdfBytes());
+  }
+
+  // El nombre subido (.zip) con la extensión cambiada a .md.
+  private static String markdownName(String fileName) {
+    int dot = fileName.lastIndexOf('.');
+    return (dot > 0 ? fileName.substring(0, dot) : fileName) + ".md";
   }
 
   /** Borra un manual fallido; el activo no se puede retirar (409).
