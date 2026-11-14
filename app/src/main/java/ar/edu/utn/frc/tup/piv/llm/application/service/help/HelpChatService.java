@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -68,18 +69,26 @@ public class HelpChatService {
   /** Ajustes del chat. */
   private final HelpChatSettings settings;
 
+  /** Armador de la guía con imágenes; null si no está disponible. */
+  private final HelpChatGuideBuilder guideBuilder;
+
   // Respuesta, funcionalidad a recordar (null conserva la anterior),
   // opciones ofrecidas, resto pendiente de una respuesta larga y si es
   // un índice, que no se corta.
   private record Outcome(
-      String reply, String featureNumber, String options, String continuation, boolean index) {
+      String reply, String featureNumber, String options, String continuation, boolean index, HelpChatGuide guide) {
 
     Outcome(String replyParam, String featureParam) {
-      this(replyParam, featureParam, null, null, false);
+      this(replyParam, featureParam, null, null, false, null);
     }
 
     Outcome(String replyParam, String featureParam, String optionsParam, String continuationParam) {
-      this(replyParam, featureParam, optionsParam, continuationParam, false);
+      this(replyParam, featureParam, optionsParam, continuationParam, false, null);
+    }
+
+    Outcome(String replyParam, String featureParam, String optionsParam, String continuationParam,
+        boolean indexParam) {
+      this(replyParam, featureParam, optionsParam, continuationParam, indexParam, null);
     }
   }
 
@@ -96,6 +105,26 @@ public class HelpChatService {
       HelpQuestionEmbedder embedderParam,
       HelpPendingResolver pendingResolverParam,
       HelpChatSettings settingsParam) {
+    this(sessionsParam, chunkRepositoryParam, embedderParam, pendingResolverParam, settingsParam, null);
+  }
+
+  /**
+   * @param sessionsParam ciclo de vida de las sesiones
+   * @param chunkRepositoryParam repositorio de fragmentos
+   * @param embedderParam embedding de la pregunta
+   * @param pendingResolverParam resuelve cortesía, «seguir» y opciones
+   * @param settingsParam ajustes del chat
+   * @param guideBuilderParam armador de la guía con imágenes
+   */
+  @Autowired
+  public HelpChatService(
+      HelpChatSessions sessionsParam,
+      HelpManualChunkRepositoryPort chunkRepositoryParam,
+      HelpQuestionEmbedder embedderParam,
+      HelpPendingResolver pendingResolverParam,
+      HelpChatSettings settingsParam,
+      HelpChatGuideBuilder guideBuilderParam) {
+    this.guideBuilder = guideBuilderParam;
     this.sessions = sessionsParam;
     this.chunkRepository = chunkRepositoryParam;
     this.embedder = embedderParam;
@@ -128,7 +157,7 @@ public class HelpChatService {
     Outcome outcome = paged(answer(clean, session));
     sessions.recordTurn(session.id(), now, new HelpChatTurn(
         clean, outcome.reply(), outcome.featureNumber(), outcome.options(), outcome.continuation()));
-    return new HelpChatResult(session.id(), outcome.reply());
+    return new HelpChatResult(session.id(), outcome.reply(), outcome.guide());
   }
 
   /** Cierra sesión.
@@ -162,7 +191,7 @@ public class HelpChatService {
       HelpPendingResolver.Resolved resolved = pending.get();
       return resolved.continuation() != null
           ? new Outcome(resolved.continuation(), null)
-          : featureOutcome(resolved.blocks(), question.withIntent(resolved.intent()), message);
+          : featureOutcome(resolved.blocks(), question.withIntent(resolved.intent()), message, audience);
     }
     if (session.pendingContinuation() == null && session.pendingOptions() == null
         && HelpConversationCues.wantsMore(message)) {
@@ -224,7 +253,7 @@ public class HelpChatService {
     }
     List<HelpManualChunk> typed = chunkRepository.findFeatureBlocks(audience, org, question.featureNumber());
     if (!typed.isEmpty()) {
-      return Optional.of(featureOutcome(typed, question, message));
+      return Optional.of(featureOutcome(typed, question, message, audience));
     }
     boolean onlyTheNumber = question.topicalWords() <= 1;
     boolean unknown = onlyTheNumber
@@ -256,7 +285,8 @@ public class HelpChatService {
           null);
     }
     List<HelpManualChunk> blocks = chunkRepository.findFeatureBlocks(audience, org, options.get(0).featureNumber());
-    return blocks.isEmpty() ? new Outcome(OUT_OF_SCOPE_MESSAGE, null) : featureOutcome(blocks, question, message);
+    return blocks.isEmpty() ? new Outcome(OUT_OF_SCOPE_MESSAGE, null)
+        : featureOutcome(blocks, question, message, audience);
   }
 
   // Una repregunta pide otro apartado de lo último y casi no nombra un tema.
@@ -269,7 +299,8 @@ public class HelpChatService {
   private Optional<Outcome> stay(String message, HelpQuestion question, HelpChatSession session) {
     List<HelpManualChunk> previous = chunkRepository.findFeatureBlocks(
         session.audience(), session.organizationId(), session.lastFeatureNumber());
-    return previous.isEmpty() ? Optional.empty() : Optional.of(featureOutcome(previous, question, message));
+    return previous.isEmpty() ? Optional.empty()
+        : Optional.of(featureOutcome(previous, question, message, session.audience()));
   }
 
   private Outcome explorationOutcome(HelpSearchResult best, HelpAudience audience, UUID org) {
@@ -282,11 +313,15 @@ public class HelpChatService {
         group == null ? HelpAnswerComposer.groupsIndex(features) : HelpAnswerComposer.groupIndex(features), null, null, null, true);
   }
 
-  private Outcome featureOutcome(List<HelpManualChunk> blocks, HelpQuestion question, String message) {
+  private Outcome featureOutcome(
+      List<HelpManualChunk> blocks, HelpQuestion question, String message, HelpAudience audience) {
     String number = blocks.get(0).section().featureNumber();
     boolean hasSteps = (question.block() == null || question.block() == HelpBlockType.PROCEDIMIENTO)
         && blocks.stream().anyMatch(block -> block.section().blockType() == HelpBlockType.PROCEDIMIENTO
             && block.content() != null && !block.content().isBlank());
-    return new Outcome(HelpAnswerComposer.featureAnswer(blocks, question.block(), message), number, null, null, hasSteps);
+    // La guía solo viaja con el Paso a paso entero: nunca en una continuación ni en un índice.
+    HelpChatGuide guide = hasSteps && guideBuilder != null ? guideBuilder.build(audience, blocks).orElse(null) : null;
+    return new Outcome(HelpAnswerComposer.featureAnswer(blocks, question.block(), message), number, null, null,
+        hasSteps, guide);
   }
 }
