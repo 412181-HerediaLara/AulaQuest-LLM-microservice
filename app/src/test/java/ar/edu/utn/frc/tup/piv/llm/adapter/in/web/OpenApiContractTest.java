@@ -73,12 +73,12 @@ class OpenApiContractTest {
 
   @Test
   @SuppressWarnings("unchecked")
-  void byokContractPublished478WithItsChangeEntry() throws IOException {
+  void helpCenterContractPublished479WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.78.1");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.78.1");
+    assertThat(info.get("version")).isEqualTo("4.79.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.79.0");
   }
 
   @Test

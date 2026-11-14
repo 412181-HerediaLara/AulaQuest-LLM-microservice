@@ -403,12 +403,16 @@ HelpManualController.listManuals	llm.help-manual.read	PLATFORM_SUPER_ADMIN
 HelpManualController.previewManual	llm.help-manual.read	PLATFORM_SUPER_ADMIN
 HelpManualController.uploadManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 HelpManualController.retireManual	llm.help-manual.write	PLATFORM_SUPER_ADMIN
+HelpFeatureRouteController.list	llm.help-manual.read	PLATFORM_SUPER_ADMIN
+HelpFeatureRouteController.save	llm.help-manual.write	PLATFORM_SUPER_ADMIN
+HelpFeatureRouteController.delete	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 AdminGoldenSetAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.requestProposal	llm.rubric-template.write	ADMIN
 AdminGoldenSetAuthoringController.proposal	llm.rubric-template.write	ADMIN
 CalibrationModelController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+HelpFeatureRouteController.deleteByTitle	llm.help-manual.write	PLATFORM_SUPER_ADMIN
 ManagedCreditController.activate	llm.budget-admin.write	ADMIN
 ManagedCreditController.checkpoint	llm.budget-admin.write	ADMIN
 MarketWithdrawalController.withdraw	llm.budget-admin.write	ADMIN

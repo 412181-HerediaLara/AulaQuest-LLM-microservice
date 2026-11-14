@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 
@@ -12,6 +13,12 @@ class PolicyOrganizationSchemaIT extends AbstractIntegrationIT {
 
   private final UUID orgA = UUID.randomUUID();
   private final UUID orgB = UUID.randomUUID();
+
+  /** La base se comparte entre clases: un caso `c-1` que quede acá lo cuenta el seed del corpus. */
+  @AfterEach
+  void removeCorpusCases() {
+    jdbc.update("delete from llm.moderation_corpus_cases where organization_id in (?, ?)", orgA, orgB);
+  }
 
   private void golden(UUID org, int version, Integer parent) {
     jdbc.update(

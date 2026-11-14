@@ -91,7 +91,9 @@ class PracticalChangeSetJobRunnerTest {
 
     new PracticalChangeSetJobRunner(store, producer, properties, ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), random).runNext();
 
-    verify(store).fail(eq(id), eq(3), eq("ATTEMPTS_EXHAUSTED"), any());
+    verify(store).fail(eq(id), eq(3), eq("ATTEMPTS_EXHAUSTED"),
+        eq("The request did not finish within the allowed attempts; last failure "
+            + "PROVIDER_TIMEOUT: timeout"));
     verify(store, never()).retryLater(any(), anyInt(), any(), any(), any());
   }
 

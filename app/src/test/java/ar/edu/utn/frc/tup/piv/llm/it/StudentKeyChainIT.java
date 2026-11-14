@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MvcResult;
@@ -46,6 +48,7 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
   private static final WireMockServer PROVIDER = new WireMockServer(
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
 
+  @Autowired GatewayBudget budget;
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
   private final UUID attempt = UUID.randomUUID();
@@ -71,6 +74,9 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void fixture() throws Exception {
+    // El gateway arranca su presupuesto con el consumo del día que dejaron las clases anteriores en
+    // el mismo JVM: sin esto, el paso del sistema puede responder 503 por un tope ajeno al test.
+    budget.restore(List.of());
     PROVIDER.resetAll();
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
         + " on conflict (course_id) do nothing", course, TestOrganization.ID);

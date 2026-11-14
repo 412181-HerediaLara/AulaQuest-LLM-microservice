@@ -56,6 +56,15 @@ public interface HelpManualRepositoryPort {
   Optional<HelpManual> findActive(HelpAudience audience, UUID organizationId);
 
   /**
+   * Manual activo sin su PDF: el de la organización o, si no, el global.
+   *
+   * @param audience audiencia
+   * @param organizationId organización del llamador
+   * @return manual activo sin sus bytes, si existe
+   */
+  Optional<HelpManual> findActiveSummary(HelpAudience audience, UUID organizationId);
+
+  /**
    * Pasa a ACTIVE un manual que sigue en INDEXING.
    *
    * @param id identificador del manual

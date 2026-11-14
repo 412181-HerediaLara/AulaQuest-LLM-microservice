@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.SnapshotFile;
+import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -132,16 +133,51 @@ class AuthoringChangeSetProducerTest {
   }
 
   @Test
-  void invalidJsonIsRejectedWithoutPublishing() {
+  void aFencedChangeSetIsAccepted() {
     when(budget.exhausted(cohort)).thenReturn(false);
     when(models.invoke(any(), anyString(), anyString(), any()))
         .thenReturn(new ModelInvocationResult("```json\n" + validJson() + "\n```", "fake", "m"));
 
+    assertThat(producer.produce(request, Duration.ofSeconds(5)).changeSet().requestId())
+        .isEqualTo(id);
+  }
+
+  @Test
+  void invalidJsonIsRetryableAndCarriesARawExcerpt() {
+    when(budget.exhausted(cohort)).thenReturn(false);
+    String raw = "I cannot do that. " + "x".repeat(1000) + " THE-END";
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenReturn(new ModelInvocationResult(raw, "fake", "m"));
+
     assertThatThrownBy(() -> producer.produce(request, Duration.ofSeconds(5)))
         .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {
           assertThat(failure.code()).isEqualTo("INVALID_CHANGE_SET");
-          assertThat(failure.retryable()).isFalse();
+          assertThat(failure.retryable()).isTrue();
+          assertThat(failure.detailSafe())
+              .contains("raw_length=" + raw.length(), "head=[I cannot do that.", "THE-END]");
         });
+  }
+
+  @Test
+  void aLengthCutIsReportedAsTruncatedAndRetryable() {
+    when(budget.exhausted(cohort)).thenReturn(false);
+    String cut = validJson().substring(0, validJson().length() - 10);
+    when(models.invoke(any(), anyString(), anyString(), any()))
+        .thenReturn(new ModelInvocationResult(cut, "fake", "m")
+            .withCompletion(new ModelInvocationResult.Completion(
+                ModelRun.FinishReason.LENGTH, null)));
+
+    assertThatThrownBy(() -> producer.produce(request, Duration.ofSeconds(5)))
+        .isInstanceOfSatisfying(AuthoringFailureException.class, failure -> {
+          assertThat(failure.code()).isEqualTo("OUTPUT_TRUNCATED");
+          assertThat(failure.retryable()).isTrue();
+        });
+  }
+
+  @Test
+  void theExcerptRedactsSecrets() {
+    assertThat(AuthoringChangeSetProducer.excerpt("api_key = \"sk-abcdefghijklmnopqrstuvwxyz\""))
+        .doesNotContain("sk-abcdefghijkl");
   }
 
   @Test
