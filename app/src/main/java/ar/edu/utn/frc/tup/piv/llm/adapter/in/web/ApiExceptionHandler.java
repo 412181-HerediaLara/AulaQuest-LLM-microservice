@@ -59,6 +59,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepImageNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
@@ -193,6 +194,7 @@ public final class ApiExceptionHandler {
    */
   @ExceptionHandler({
       HelpManualNotFoundException.class,
+      HelpStepImageNotFoundException.class,
       HelpChatSessionNotFoundException.class,
       HelpFeatureNotFoundException.class
   })

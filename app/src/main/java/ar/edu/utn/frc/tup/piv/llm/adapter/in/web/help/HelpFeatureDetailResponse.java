@@ -46,9 +46,21 @@ public record HelpFeatureDetailResponse(
   /**
    * @param label etiqueta de la línea, o null
    * @param text texto plano
+   * @param richText optional rich text
+   * @param image optional image
    * @param children líneas de lista dependientes
    */
-  public record Item(@JsonInclude(JsonInclude.Include.ALWAYS) String label, String text, List<Item> children) {
+  public record Item(@JsonInclude(JsonInclude.Include.ALWAYS) String label, String text, List<Item> children,
+      @JsonProperty("rich_text") @JsonInclude(JsonInclude.Include.NON_NULL) String richText,
+      @JsonInclude(JsonInclude.Include.NON_NULL) HelpStepImageResponse image) {
+    /** Compatibility constructor.
+     * @param labelParam existing label value
+     * @param textParam existing text value
+     * @param childrenParam existing children value
+     */
+    public Item(String labelParam, String textParam, List<Item> childrenParam) {
+      this(labelParam, textParam, childrenParam, null, null);
+    }
   }
 
   /**
@@ -75,6 +87,7 @@ public record HelpFeatureDetailResponse(
   }
 
   private static List<Item> items(List<HelpItem> items) {
-    return items.stream().map(item -> new Item(item.label(), item.text(), items(item.children()))).toList();
+    return items.stream().map(item -> new Item(item.label(), item.text(), items(item.children()), item.richText(),
+        HelpStepImageResponse.fromDomain(item.image()))).toList();
   }
 }

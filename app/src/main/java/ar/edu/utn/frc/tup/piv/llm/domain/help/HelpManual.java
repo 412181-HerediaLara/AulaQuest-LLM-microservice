@@ -22,10 +22,38 @@ public record HelpManual(
     String failureReason,
     UUID uploadedBy,
     Instant createdAt,
-    Instant activatedAt) {
+    Instant activatedAt,
+    HelpSourceFormat sourceFormat,
+    HelpPublishReport report) {
 
   /** Versión mínima válida. */
   private static final int MIN_VERSION = 1;
+
+  /** Compatibility constructor.
+   * @param idParam existing id value
+   * @param scopeParam existing scope value
+   * @param organizationIdParam existing organizationId value
+   * @param audienceParam existing audience value
+   * @param versionParam existing version value
+   * @param statusParam existing status value
+   * @param fileNameParam existing fileName value
+   * @param fileSizeBytesParam existing fileSizeBytes value
+   * @param pageCountParam existing pageCount value
+   * @param chunkCountParam existing chunkCount value
+   * @param pdfBytesParam existing pdfBytes value
+   * @param failureReasonParam existing failureReason value
+   * @param uploadedByParam existing uploadedBy value
+   * @param createdAtParam existing createdAt value
+   * @param activatedAtParam existing activatedAt value
+   */
+  public HelpManual(UUID idParam, HelpScope scopeParam, UUID organizationIdParam, HelpAudience audienceParam,
+      int versionParam, HelpManualStatus statusParam, String fileNameParam, long fileSizeBytesParam, int pageCountParam,
+      int chunkCountParam, byte[] pdfBytesParam, String failureReasonParam, UUID uploadedByParam, Instant createdAtParam,
+      Instant activatedAtParam) {
+    this(idParam, scopeParam, organizationIdParam, audienceParam, versionParam, statusParam, fileNameParam,
+        fileSizeBytesParam, pageCountParam, chunkCountParam, pdfBytesParam, failureReasonParam,
+        uploadedByParam, createdAtParam, activatedAtParam, HelpSourceFormat.PDF, null);
+  }
 
   /**
    * Valida invariantes defensivas del manual de ayuda.
@@ -74,6 +102,6 @@ public record HelpManual(
         reason,
         uploadedBy,
         createdAt,
-        activationTime);
+        activationTime, sourceFormat, report);
   }
 }
