@@ -215,6 +215,11 @@ public final class StudentKeyDtos {
   /** @param models marcas a dejar; los modelos que no vienen quedan sin marca */
   public record ByokModelsRequest(List<ByokMarkRequest> models) { }
 
+  /** Alta de un modelo de Codex en el catálogo BYOK.
+   * @param provider proveedor del catálogo; solo {@code chatgpt-codex}
+   * @param modelId identificador del modelo en el proveedor */
+  public record CatalogModelRequest(String provider, @JsonProperty("model_id") String modelId) { }
+
   /** @param deploymentId despliegue del sistema
    * @param provider proveedor del catálogo
    * @param modelId modelo
