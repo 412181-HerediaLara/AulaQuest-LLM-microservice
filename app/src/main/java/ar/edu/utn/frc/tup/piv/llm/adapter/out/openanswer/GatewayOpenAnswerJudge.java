@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalties;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PredefinedRubrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -109,6 +110,9 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   /** Aclaración del docente para esta corrección, o null (re-análisis, 2026-11-09). */
   private final String teacherContext;
 
+  /** Penalizaciones de la pregunta, o null (registro 2026-11-12). */
+  private final GradingPenalties penalties;
+
   /** Key personal que un docente activó para el corrector de abiertas del curso. */
   private PersonalOpenAnswerAttempt personalKeys = PersonalOpenAnswerAttempt.NONE;
 
@@ -150,10 +154,13 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     this.timeout = callsParam.timeout();
     this.criteriaThreshold = callsParam.criteriaThreshold();
     this.teacherContext = null;
+    this.penalties = null;
   }
 
-  // Copia con la aclaración del docente: mismo modelo, keys y plazos.
-  private GatewayOpenAnswerJudge(GatewayOpenAnswerJudge source, String teacherContextParam) {
+  // Copia con la aclaración del docente y las penalizaciones: mismo modelo,
+  // keys y plazos.
+  private GatewayOpenAnswerJudge(GatewayOpenAnswerJudge source, String teacherContextParam,
+      GradingPenalties penaltiesParam) {
     this.configs = source.configs;
     this.deployments = source.deployments;
     this.adapter = source.adapter;
@@ -163,6 +170,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     this.criteriaThreshold = source.criteriaThreshold;
     this.personalKeys = source.personalKeys;
     this.teacherContext = teacherContextParam;
+    this.penalties = penaltiesParam;
   }
 
   /** @param personalKeysParam activaciones de la key personal por curso */
@@ -174,7 +182,13 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   /** {@inheritDoc} */
   @Override
   public OpenAnswerJudgePort withTeacherContext(String teacherContextParam) {
-    return new GatewayOpenAnswerJudge(this, teacherContextParam);
+    return new GatewayOpenAnswerJudge(this, teacherContextParam, penalties);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public OpenAnswerJudgePort withPenalties(GradingPenalties penaltiesParam) {
+    return new GatewayOpenAnswerJudge(this, teacherContext, penaltiesParam);
   }
 
   /** {@inheritDoc} */
@@ -222,14 +236,20 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
       String studentAnswer) {
     String rubric = gradingInstructions == null || gradingInstructions.isBlank()
         ? DEFAULT_RUBRIC : gradingInstructions;
-    return new Ask(JudgePromptText.systemPrompt(SYSTEM_PROMPT, teacherContext),
-        JudgePromptText.textUserPrompt(statement, rubric, teacherContext, references, studentAnswer), this::parse);
+    return PenaltyJudgePrompt.wrap(new Ask(JudgePromptText.systemPrompt(SYSTEM_PROMPT, teacherContext),
+        JudgePromptText.textUserPrompt(statement, rubric, PenaltyJudgePrompt.userPart(penalties), teacherContext,
+            references, studentAnswer), this::parse), penaltyContext());
   }
 
   private Ask criteriaAsk(String statement, CriteriaRubric rubric, List<String> references,
       String studentAnswer) {
-    return CriteriaJudgePrompt.ask(mapper, criteriaThreshold, statement, rubric, teacherContext,
-        new CriteriaJudgePrompt.Material(references, studentAnswer));
+    return PenaltyJudgePrompt.wrap(CriteriaJudgePrompt.ask(mapper, criteriaThreshold, statement, rubric,
+        teacherContext, new CriteriaJudgePrompt.Material(references, studentAnswer,
+            PenaltyJudgePrompt.userPart(penalties))), penaltyContext());
+  }
+
+  private PenaltyJudgePrompt.Context penaltyContext() {
+    return new PenaltyJudgePrompt.Context(mapper, penalties, criteriaThreshold);
   }
 
   // Decisión del 2026-10-24: la key que un docente activó para el corrector se

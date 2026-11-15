@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -13,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -42,13 +44,13 @@ class HelpFeatureQueryServiceTest {
     manuals = mock(HelpManualRepositoryPort.class);
     chunks = mock(HelpManualChunkRepositoryPort.class);
     routes = mock(HelpFeatureRoutePort.class);
-    service = new HelpFeatureQueryService(manuals, chunks, routes);
+    service = new HelpFeatureQueryService(manuals, chunks, routes, mock(HelpStepImagePort.class));
   }
 
   private void activeManual() {
     when(manuals.findActiveSummary(HelpAudience.ADMIN, ORG)).thenReturn(Optional.of(new HelpManual(
         MANUAL_ID, HelpScope.PLATFORM, null, HelpAudience.ADMIN, 3, HelpManualStatus.ACTIVE, "m.pdf", 1, 1, 1,
-        new byte[0], null, UUID.randomUUID(), ACTIVATED, ACTIVATED)));
+        new byte[0], null, UUID.randomUUID(), ACTIVATED, ACTIVATED, HelpSourceFormat.PDF, null)));
   }
 
   private static HelpManualChunk chunk(int index, String feature, HelpBlockType type, String content) {

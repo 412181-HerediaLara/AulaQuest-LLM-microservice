@@ -1,10 +1,18 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.79.0
+  version: 4.81.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.81.0
+
+    Ayuda con imágenes por paso: `POST /help/manuals` acepta PDF o paquete Markdown; el manual suma `source_format` y `report`, la descarga admite Markdown, el chat suma `guide`, los ítems suman `image` y `rich_text`, y se agrega `GET /help/step-images/{imageId}/content`. Las respuestas con Paso a paso no se cortan. Migración V258.
+
+    ## Cambios de la 4.80.0 (aditivo)
+
+    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `penalties`, opcional (registro 2026-11-12): de 1 a 10 reglas del docente con `key`, `name`, `description` y `weight`; ausente, null o vacía equivale a no mandarlas. Funcionan con la rúbrica de texto (propia, predefinida o la por defecto) y con `criteria`. Cada `weight` va de más de 0 hasta 100 y es cuánto de la pregunta descuenta como máximo; los pesos suman como mucho 100 (no tienen que sumar 100). Las claves no se repiten entre penalizaciones ni con las de `criteria`, y sus nombres y descripciones cuentan en el mismo tope de 4000 caracteres que `criteria` y `grading_instructions`. Una inválida es 400 con su ruta (`penalties[0].weight`), y se validan aunque `ai_correction` sea false, como `criteria`; solo las usa el camino con IA. El modelo no ve los pesos: dice cuánto no se cumplió cada regla (`breach`, de 0 a 1) y LLM descuenta `weight/100 × breach` de la pregunta: `score = max(0, rubric_score − Σ deduction)`, y `correct` se decide sobre ese neto contra el umbral (redondeado a un decimal), con `criteria` o con la rúbrica de texto: con penalizaciones, el veredicto del modelo no lo decide, y `review_reason` (`RUBRIC_MET`/`RUBRIC_NOT_MET`) lo sigue. Con `ai_outcome` APPLIED y penalizaciones, la respuesta suma `rubric_score` (la rúbrica antes de descontar) y `penalty_scores`, y `prompt_version` es `open-answer-rubric-v1-p1` o `open-answer-rubric-v2-p1`. Sin penalizaciones el pedido, el prompt, el fingerprint y la respuesta quedan exactamente igual que antes.
 
     ## Cambios de la 4.79.0
 
@@ -2884,9 +2892,9 @@ paths:
   /v1/help/manuals:
     post:
       tags: [Help]
-      summary: Sube un manual de ayuda en PDF; se indexa en segundo plano y reemplaza al actual
+      summary: Sube un manual de ayuda en PDF o paquete Markdown; se indexa en segundo plano y reemplaza al actual
       description: |
-        Recibe un PDF para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN) y responde `202` con el
+        Recibe un PDF o paquete Markdown para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN) y responde `202` con el
         manual en `INDEXING`. La extracción, el parseo por funcionalidad y apartado, y los embeddings
         (AI Gateway, por lotes) siguen en segundo plano. Al terminar, el manual nuevo reemplaza al
         activo en una sola transacción y **no se conservan versiones anteriores**; hasta entonces el
@@ -2913,7 +2921,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: Archivo PDF del manual de ayuda
+                  description: PDF del manual o paquete ZIP Markdown (manual.md e imágenes en img/); el formato se decide por la firma de bytes
                 audience:
                   type: string
                   enum: [STUDENT, PROFESSOR, GESTOR, ADMIN]
@@ -2983,9 +2991,9 @@ paths:
   /v1/help/manuals/{id}/file:
     get:
       tags: [Help]
-      summary: Vista previa del PDF original de un manual de ayuda
+      summary: Vista previa del archivo original de un manual de ayuda
       description: |
-        Devuelve el PDF cargado con `Content-Disposition: inline` para verlo en el navegador.
+        Devuelve el PDF o Markdown original con `Content-Disposition: inline`.
         Requiere el permiso platform `llm.help-manual.read` (PLATFORM_SUPER_ADMIN).
       operationId: previewHelpManual
       security: [{gatewayUser: []}]
@@ -2996,13 +3004,51 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200':
-          description: PDF del manual
+          description: PDF o Markdown original del manual, según source_format
           content:
             application/pdf:
               schema: { type: string, format: binary }
+            text/markdown:
+              schema: { type: string }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/step-images/{imageId}/content:
+    get:
+      tags: [Help]
+      summary: Contenido de una imagen de paso del manual de ayuda activo
+      description: |
+        Misma autorización que el chat de ayuda: cualquiera de los permisos
+        `llm.help-{student,professor,gestor,admin}.read`. Entrega la imagen solo si pertenece al
+        manual activo de la audiencia de quien pide (el de su organización si existe; si no, el de
+        plataforma). En cualquier otro caso responde `404`.
+      operationId: getHelpStepImageContent
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-None-Match
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Bytes de la imagen
+          headers:
+            ETag: { schema: { type: string }, description: 'sha256 del contenido, entre comillas' }
+            Cache-Control: { schema: { type: string, example: 'private, max-age=86400' } }
+          content:
+            image/webp: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+        '304': { description: Sin cambios respecto de `If-None-Match` }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
   /v1/help/chat:
     post:
       tags: [Help]
@@ -3013,7 +3059,7 @@ paths:
         Acepta cualquiera de los permisos `llm.help-{student,professor,gestor,admin}.read`.
         La respuesta no la redacta un modelo: se arma con frases fijas (varias variantes, para que suene
         natural) y el texto del manual de la audiencia. Saludos, agradecimientos y despedidas tienen
-        respuesta propia. Una respuesta no supera unos 600 caracteres: si hay más, termina invitando a
+        respuesta propia. Una respuesta con Paso a paso sale completa; las demás no superan unos 600 caracteres: si hay más, termina invitando a
         escribir «seguir» y el siguiente mensaje continúa. Cuando el asistente ofrece opciones numeradas,
         se elige con «1», «la segunda», «la última» o nombrándola. Ni lo pendiente ni las opciones
         cambian el contrato: son parte del texto de `reply`.
@@ -7312,7 +7358,7 @@ components:
         timestamp: {type: string, format: date-time}
     HelpManualResponse:
       type: object
-      required: [id, scope, audience, version, status, file_name, file_size_bytes, page_count, chunk_count, uploaded_by, created_at]
+      required: [id, scope, audience, version, status, file_name, file_size_bytes, page_count, chunk_count, uploaded_by, created_at, source_format]
       properties:
         id: { type: string, format: uuid }
         scope: { type: string, enum: [PLATFORM, ORGANIZATION] }
@@ -7328,6 +7374,93 @@ components:
         uploaded_by: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         activated_at: { type: string, format: date-time, nullable: true }
+        source_format: { type: string, enum: [PDF, MARKDOWN] }
+        report: { $ref: "#/components/schemas/HelpPublishReport" }
+    HelpPublishReport:
+      type: object
+      required: [published_features, skipped_features, image_count, warning_count, entries]
+      properties:
+        published_features: { type: integer, minimum: 0 }
+        skipped_features: { type: integer, minimum: 0 }
+        image_count: { type: integer, minimum: 0 }
+        warning_count: { type: integer, minimum: 0 }
+        entries:
+          type: array
+          maxItems: 300
+          items:
+            type: object
+            required: [severity, code, message]
+            properties:
+              severity: { type: string, enum: [SKIPPED, WARNING] }
+              code:
+                type: string
+                enum:
+                  - FEATURE_NUMBER_INVALID
+                  - FEATURE_WITHOUT_BLOCKS
+                  - FEATURE_NUMBER_DUPLICATED
+                  - FEATURE_TITLE_DUPLICATED
+                  - IMAGE_MISSING
+                  - IMAGE_WITHOUT_ALT
+                  - IMAGE_INVALID_FORMAT
+                  - IMAGE_TOO_LARGE
+                  - IMAGE_ZONE_INVALID
+                  - IMAGE_EXTRA
+                  - IMAGE_OUTSIDE_STEP
+                  - IMAGE_UNUSED
+                  - ROUTE_INVALID
+              feature_number: { type: string }
+              feature_title: { type: string }
+              message: { type: string }
+              line: { type: integer, minimum: 1 }
+    HelpStepImage:
+      type: object
+      required: [id, alt, width, height, zones]
+      properties:
+        id: { type: string, format: uuid }
+        alt: { type: string }
+        width: { type: integer, minimum: 1, maximum: 2000 }
+        height: { type: integer, minimum: 1, maximum: 2000 }
+        zones:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            required: [x, y, width, height]
+            properties:
+              x: { type: number, minimum: 0, maximum: 100 }
+              y: { type: number, minimum: 0, maximum: 100 }
+              width: { type: number, exclusiveMinimum: 0, maximum: 100 }
+              height: { type: number, exclusiveMinimum: 0, maximum: 100 }
+    HelpChatGuide:
+      type: object
+      required: [feature_number, title, step_count, location, steps, suggestions]
+      properties:
+        feature_number: { type: string, example: '15.20' }
+        title: { type: string }
+        purpose: { type: string }
+        step_count: { type: integer, minimum: 0 }
+        location: { type: array, items: { type: string } }
+        route: { type: string }
+        note: { type: string }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [kind, number, text]
+            properties:
+              kind: { type: string, enum: [LOCATION, STEP] }
+              number: { type: integer, minimum: 1 }
+              text: { type: string, description: 'Texto del paso; única marca admitida: **negrita**' }
+              details: { type: array, items: { type: string } }
+              image: { $ref: '#/components/schemas/HelpStepImage' }
+        suggestions:
+          type: array
+          items:
+            type: object
+            required: [label, message]
+            properties:
+              label: { type: string }
+              message: { type: string }
     HelpChatRequest:
       type: object
       required: [message]
@@ -7340,6 +7473,7 @@ components:
       properties:
         session_id: { type: string, format: uuid }
         reply: { type: string }
+        guide: { $ref: "#/components/schemas/HelpChatGuide" }
     HelpManualInfo:
       type: object
       required: [audience, version, activated_at]
@@ -7380,6 +7514,8 @@ components:
         children:
           type: array
           items: { $ref: '#/components/schemas/HelpFeatureItem' }
+        image: { $ref: "#/components/schemas/HelpStepImage" }
+        rich_text: { type: string, description: "El mismo texto con **negrita**, solo cuando la tiene" }
     HelpFeatureRouteRequest:
       type: object
       required: [items]
@@ -7454,7 +7590,7 @@ components:
             properties:
               type: { type: string, enum: [LOGICA, UBICACION, PROCEDIMIENTO, RESULTADO, ERRORES] }
               label: { type: string }
-              page: { type: integer, minimum: 1 }
+              page: { type: integer, minimum: 0, description: "0 = manual Markdown, sin página" }
               items: { type: array, items: { $ref: '#/components/schemas/HelpFeatureItem' } }
         references:
           type: array
@@ -9879,6 +10015,11 @@ components:
         teacher_context:
           type: string
           description: "4.71.0. Aclaración del docente para esta corrección (re-análisis de Tema 04), de 1 a 1000 caracteres después de recortar; vacía o en blanco equivale a no mandarla y más larga es 400. Solo la usa el camino con IA (con ai_correction false se ignora). Para el modelo es texto no confiable, como la rúbrica: orienta, pero no cambia las reglas, el formato ni el rango del puntaje. No vuelve en la respuesta ni se escribe en logs. Entra en el fingerprint de idempotencia ya recortada; en blanco o con ai_correction false no entra."
+        penalties:
+          type: [array, 'null']
+          maxItems: 10
+          items: { $ref: '#/components/schemas/OpenAnswerGradingPenalty' }
+          description: "4.80.0. Penalizaciones de la pregunta (criterion.penalties del ítem), de la versión que vio el alumno; ausente, null o vacía equivale a no mandarlas. Los pesos suman como mucho 100; las claves no se repiten entre sí ni con las de criteria; sus nombres y descripciones cuentan en el tope conjunto de 4000 caracteres con criteria y grading_instructions. Funcionan con o sin criteria. Solo las usa el camino con IA, pero se validan siempre y, como criteria, entran a la huella de idempotencia aunque ai_correction sea false. Una inválida es 400 con una violación por ruta."
         ai_correction:
           type: boolean
           description: "4.48.0. Marca de la pregunta (ai_correction del ítem). false: solo corrección sin IA, sin consultar el modo del curso ni llamar a modelos o embeddings; la respuesta sale NO_AI con ai_outcome NOT_APPLIED. Ausente o true: decide el modo del curso, como antes."
@@ -9891,6 +10032,15 @@ components:
         name: { type: string, minLength: 1, maxLength: 100, description: Nombre visible. }
         description: { type: string, minLength: 1, maxLength: 1000, description: Qué evalúa el criterio. }
         weight: { type: number, exclusiveMinimum: 0, maximum: 100, description: Peso del criterio; acepta decimales. }
+    OpenAnswerGradingPenalty:
+      type: object
+      description: "4.80.0. Regla del docente que, si la respuesta no la cumple, descuenta hasta weight por ciento de la pregunta (no de lo obtenido). Es criterio del docente, nunca llega al alumno."
+      required: [key, name, description, weight]
+      properties:
+        key: { type: string, pattern: '^[\p{Ll}\p{Nd}_]{1,40}$', description: Identificador dentro de la pregunta, distinto de los de criteria; vuelve en penalty_scores. }
+        name: { type: string, minLength: 1, maxLength: 100, description: Nombre visible. }
+        description: { type: string, minLength: 1, maxLength: 1000, description: Qué regla controla. }
+        weight: { type: number, exclusiveMinimum: 0, maximum: 100, description: "Cuánto de la pregunta descuenta como máximo, en por ciento; acepta decimales." }
     OpenAnswerRubricRef:
       type: object
       description: Rúbrica predefinida de la que salió grading_instructions (id y version de GET /v1/open-answer-rubrics). Solo informativa, no se valida contra el catálogo; el texto viaja siempre en grading_instructions, y un rubric_ref sin grading_instructions es 400.
@@ -9962,7 +10112,7 @@ components:
         suspect_answer: { type: boolean, description: La respuesta parece traer instrucciones dirigidas a un modelo. No cambia correct ni review_reason. }
         corrector_version: { type: string, description: Versión de las reglas aplicadas. }
         ai_outcome: { type: string, enum: [APPLIED, NOT_APPLIED, UNAVAILABLE], description: "Qué pasó con la IA. APPLIED - corrigió con la rúbrica. NOT_APPLIED - no correspondía (curso sin IA, IA apagada o respuesta sospechosa). UNAVAILABLE - debía corregir y no pudo (proveedor, plazo, salida inválida, bolsa o cuota agotadas, o el modo del curso no se pudo confirmar), sin decir cuál; no se guarda bajo la clave de idempotencia y nunca se asienta sin el docente. Un valor desconocido se trata como UNAVAILABLE. Ausente en respuestas guardadas antes de la 4.15.0." }
-        score: { type: number, minimum: 0, maximum: 1, description: Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. }
+        score: { type: number, minimum: 0, maximum: 1, description: "Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. 4.80.0: con penalties en el pedido es el neto, max(0, rubric_score menos la suma de penalty_scores[].deduction)." }
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
         prompt_version: { type: string, description: Versión del prompt base de LLM que produjo el resultado. Solo con ai_outcome APPLIED. }
         model: { type: string, description: Modelo que produjo el resultado. Solo con ai_outcome APPLIED. }
@@ -9970,6 +10120,11 @@ components:
           type: array
           items: { $ref: '#/components/schemas/OpenAnswerCriterionScore' }
           description: "4.36.0. Desglose por criterio, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con criteria. score ya es el total ponderado: Tema 04 no recalcula nada con esta lista. Solo para el docente."
+        rubric_score: { type: number, minimum: 0, maximum: 1, description: "4.80.0. Puntaje de la rúbrica antes de descontar las penalizaciones. Solo con ai_outcome APPLIED y un pedido con penalties." }
+        penalty_scores:
+          type: array
+          items: { $ref: '#/components/schemas/OpenAnswerPenaltyScore' }
+          description: "4.80.0. Lo que descontó cada penalización, en el orden del pedido. Solo con ai_outcome APPLIED y un pedido con penalties. score ya es el neto: Tema 04 no recalcula nada con esta lista. Solo para el docente."
     OpenAnswerCriterionScore:
       type: object
       description: Puntaje que el modelo le dio a un criterio. No es una nota.
@@ -9979,6 +10134,17 @@ components:
         name: { type: string }
         weight: { type: number }
         score: { type: number, minimum: 0, maximum: 1 }
+        justification: { type: string, maxLength: 1000, description: Por qué. Solo para el docente; se muestra como texto. }
+    OpenAnswerPenaltyScore:
+      type: object
+      description: 4.80.0. Lo que descontó una penalización. No es una nota.
+      required: [key, name, weight, breach, deduction, justification]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        weight: { type: number }
+        breach: { type: number, minimum: 0, maximum: 1, description: "Cuánto no se cumplió la regla: 0 la cumple, 1 no la cumple en absoluto." }
+        deduction: { type: number, minimum: 0, maximum: 1, description: "Lo descontado, como fracción de la pregunta: weight/100 × breach." }
         justification: { type: string, maxLength: 1000, description: Por qué. Solo para el docente; se muestra como texto. }
     OpenAnswerProblem:
       type: object

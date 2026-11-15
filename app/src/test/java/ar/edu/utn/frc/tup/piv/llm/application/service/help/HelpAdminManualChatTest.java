@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -199,14 +200,15 @@ class HelpAdminManualChatTest {
     embedder = lexical;
     var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L, 5000);
     when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
-    var ingestion = new HelpManualIngestionService(manuals, new HelpManualContentStore(chunks, featureRoutePort),
+    var ingestion = new HelpManualIngestionService(manuals,
         new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder,
-        tm, Runnable::run);
+        new HelpManualActivator(manuals, new HelpManualContentStore(chunks, featureRoutePort), tm), Runnable::run,
+        mock(HelpMarkdownIngestion.class));
     ingestion.submit(HelpManualPdfFixture.pdf("MANUAL DE AYUDA PARA ADMINISTRADORES\n" + HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
         new HelpManualTarget(HelpAudience.ADMIN, HelpScope.PLATFORM, null), USER);
 
     chat = new HelpChatService(new HelpChatSessions(new InMemorySessions(), new InMemoryMessages(), 30), chunks, new HelpQuestionEmbedder(embeddings, 8000L),
-        new HelpPendingResolver(chunks), new HelpChatSettings(600, THRESHOLD, 10));
+        new HelpPendingResolver(chunks), new HelpChatSettings(600, THRESHOLD, 10), new HelpChatGuideBuilder(mock(HelpStepImagePort.class), mock(HelpFeatureRoutePort.class)));
     assertThat(chunks.chunks).hasSize(24 * 5);
   }
 
@@ -393,19 +395,10 @@ class HelpAdminManualChatTest {
   @Test
   void theCompleteAnswerShowsPurposeLocationAndNumberedSteps() {
     HelpChatResult first = ask(null, "recordatorios pedagógicos desde el panel docente");
-    StringBuilder whole = new StringBuilder(first.reply());
-    String page = first.reply();
-    int pages = 1;
-    while (page.contains("«seguir»") && pages < 8) {
-      page = ask(first.sessionId(), "seguir").reply();
-      whole.append('\n').append(page);
-      pages++;
-    }
-    String reply = whole.toString();
+    String reply = first.reply();
 
-    // Cada respuesta cabe en el tope; el resto llega con «seguir».
-    assertThat(first.reply().length()).isLessThanOrEqualTo(700);
-    assertThat(pages).isGreaterThan(1);
+    // FR-023: una respuesta con «Paso a paso» sale entera, sin cortes ni «seguir».
+    assertThat(reply).doesNotContain("«seguir»");
     assertThat(reply).contains("«Enviar recordatorios pedagógicos a los alumnos desde el Panel docente»")
                 .contains("Dónde encontrarlo:\nMenú lateral › «Monitoreo»")
         .contains("Paso a paso:\nRecordatorio a un alumno\n1. En la fila del alumno")

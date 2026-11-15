@@ -73,12 +73,43 @@ class OpenApiContractTest {
 
   @Test
   @SuppressWarnings("unchecked")
+  void byokContractPublished478WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("description").toString())
+        .contains("## Cambios de la 4.78.0")
+        .contains("## Cambios de la 4.78.1");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
   void helpCenterContractPublished479WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.79.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.79.0");
+  }
+
+  // Penalizaciones (registro 2026-11-12) publican la 4.80.0.
+  @Test
+  @SuppressWarnings("unchecked")
+  void penaltiesContractPublished480WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.80.0");
+  }
+
+  // Ayuda con imágenes por paso publica la 4.81.0, la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void stepImagesContractPublished481WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("version")).isEqualTo("4.81.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.81.0");
   }
 
   @Test

@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.IdentityHeaders;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfValidationException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -67,7 +68,7 @@ class HelpManualControllerBranchesTest {
 
   private HelpManual manual() {
     return new HelpManual(UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.INDEXING, "manual.pdf", 10, 0, 0, new byte[] {1}, null, userId, Instant.now(), null);
+        HelpManualStatus.INDEXING, "manual.pdf", 10, 0, 0, new byte[] {1}, null, userId, Instant.now(), null, HelpSourceFormat.PDF, null);
   }
 
   @Test

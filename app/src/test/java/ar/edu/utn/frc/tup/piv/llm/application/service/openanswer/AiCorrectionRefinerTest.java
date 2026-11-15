@@ -30,6 +30,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CriterionScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalties;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalty;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
@@ -113,7 +115,7 @@ class AiCorrectionRefinerTest {
   void everyAnswerGoesThroughTheRubricEvenWithoutMaterial() {
     when(judge.evaluate(any(), any(), anyList(), any(), any())).thenReturn(MET);
     var full = new CorrectionVerdict(true, true, ReviewReason.FULL_COVERAGE, 1.0, List.of(), List.of());
-    var withoutMaterial = new AiQuestion(COURSE, STATEMENT, null, List.of(), ANSWER, false, null, null);
+    var withoutMaterial = new AiQuestion(COURSE, STATEMENT, null, List.of(), ANSWER, false, null, null, null);
 
     assertThat(refiner.refine(question(false), full).outcome()).isEqualTo(AiOutcome.APPLIED);
     assertThat(refiner.refine(withoutMaterial, CorrectionVerdict.noSupport()).outcome())
@@ -360,11 +362,11 @@ class AiCorrectionRefinerTest {
       List.of(new GradingCriterion("concepto", "Concepto", "Explica el aislamiento", BigDecimal.valueOf(100))));
 
   private static AiQuestion criteriaQuestion() {
-    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, false, CRITERIA, null);
+    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, false, CRITERIA, null, null);
   }
 
   private static AiQuestion question(boolean suspect) {
-    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, suspect, null, null);
+    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, suspect, null, null, null);
   }
 
   @SuppressWarnings("unchecked")
@@ -435,6 +437,56 @@ class AiCorrectionRefinerTest {
 
   private static AiQuestion withContext(GradingCriteria criteria) {
     return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, false, criteria,
-        "Pedía dos ejemplos.");
+        "Pedía dos ejemplos.", null);
+  }
+
+  // Registro 2026-11-12: con penalizaciones evalúa el juez que las recibe,
+  // también encima del que recibió la aclaración del docente.
+  @Test
+  void withPenaltiesTheEvaluationUsesTheJudgeThatReceivesThem() {
+    OpenAnswerJudgePort withContext = mock(OpenAnswerJudgePort.class);
+    OpenAnswerJudgePort withBoth = mock(OpenAnswerJudgePort.class);
+    OpenAnswerJudgePort withPenalties = mock(OpenAnswerJudgePort.class);
+    when(judge.withTeacherContext("Pedía dos ejemplos.")).thenReturn(withContext);
+    when(withContext.withPenalties(penalties())).thenReturn(withBoth);
+    when(judge.withPenalties(penalties())).thenReturn(withPenalties);
+    when(withBoth.evaluateCriteria(any(), any(), anyList(), any(), any())).thenReturn(MET);
+    when(withPenalties.evaluate(any(), any(), anyList(), any(), any())).thenReturn(MET);
+
+    assertThat(refiner.refine(withPenalties("Pedía dos ejemplos.", CRITERIA), PARTIAL).outcome())
+        .isEqualTo(AiOutcome.APPLIED);
+    assertThat(refiner.refine(withPenalties(null, null), PARTIAL).outcome()).isEqualTo(AiOutcome.APPLIED);
+
+    verify(judge, never()).evaluate(any(), any(), anyList(), any(), any());
+    verify(withContext, never()).evaluateCriteria(any(), any(), anyList(), any(), any());
+  }
+
+  // Un modelo que no sabe evaluar penalizaciones no corrige sin ellas: es UNAVAILABLE.
+  @Test
+  void aJudgeThatCannotEvaluatePenaltiesIsUnavailable() {
+    OpenAnswerJudgePort plain = new OpenAnswerJudgePort() {
+      @Override
+      public RubricEvaluation evaluate(String statement, String gradingInstructions, List<String> references,
+          String studentAnswer, ar.edu.utn.frc.tup.piv.llm.application.port.out.OperationDeadline deadline) {
+        return MET;
+      }
+    };
+    var withPlainJudge = new AiCorrectionRefiner(modes, provider(plain),
+        new OpenAnswerAiProperties(true, Duration.ofSeconds(1), DEADLINE, JUDGE_MIN_TIME,
+            new OpenAnswerAiProperties.CourseBudget(false)),
+        budget, clock::get);
+
+    assertThat(withPlainJudge.refine(withPenalties(null, null), PARTIAL).outcome())
+        .isEqualTo(AiOutcome.UNAVAILABLE);
+  }
+
+  private static AiQuestion withPenalties(String teacherContext, GradingCriteria criteria) {
+    return new AiQuestion(COURSE, STATEMENT, RUBRIC, List.of(FRAGMENT), ANSWER, false, criteria, teacherContext,
+        penalties());
+  }
+
+  private static GradingPenalties penalties() {
+    return new GradingPenalties(List.of(
+        new GradingPenalty("ortografia", "Ortografía", "Sin faltas", new java.math.BigDecimal("30"))));
   }
 }

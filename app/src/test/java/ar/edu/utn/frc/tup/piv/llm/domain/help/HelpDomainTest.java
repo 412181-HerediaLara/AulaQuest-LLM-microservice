@@ -69,27 +69,27 @@ class HelpDomainTest {
     // Plataforma con organizationId debe fallar
     assertThatThrownBy(() -> new HelpManual(
         UUID.randomUUID(), HelpScope.PLATFORM, orgId, HelpAudience.STUDENT, 1,
-        HelpManualStatus.INDEXING, "manual.pdf", 100, 1, 0, new byte[] {1, 2}, null, userId, Instant.now(), null))
+        HelpManualStatus.INDEXING, "manual.pdf", 100, 1, 0, new byte[] {1, 2}, null, userId, Instant.now(), null, HelpSourceFormat.PDF, null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("organizationId");
 
     // Organización sin organizationId debe fallar
     assertThatThrownBy(() -> new HelpManual(
         UUID.randomUUID(), HelpScope.ORGANIZATION, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.INDEXING, "manual.pdf", 100, 1, 0, new byte[] {1, 2}, null, userId, Instant.now(), null))
+        HelpManualStatus.INDEXING, "manual.pdf", 100, 1, 0, new byte[] {1, 2}, null, userId, Instant.now(), null, HelpSourceFormat.PDF, null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("organizationId");
 
     // Version < 1 debe fallar
     assertThatThrownBy(() -> new HelpManual(
         UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.STUDENT, 0,
-        HelpManualStatus.INDEXING, "manual.pdf", 100, 1, 0, new byte[] {1, 2}, null, userId, Instant.now(), null))
+        HelpManualStatus.INDEXING, "manual.pdf", 100, 1, 0, new byte[] {1, 2}, null, userId, Instant.now(), null, HelpSourceFormat.PDF, null))
         .isInstanceOf(IllegalArgumentException.class);
 
     // fileSizeBytes < 0 debe fallar
     assertThatThrownBy(() -> new HelpManual(
         UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.INDEXING, "manual.pdf", -1, 1, 0, new byte[] {1, 2}, null, userId, Instant.now(), null))
+        HelpManualStatus.INDEXING, "manual.pdf", -1, 1, 0, new byte[] {1, 2}, null, userId, Instant.now(), null, HelpSourceFormat.PDF, null))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -100,7 +100,7 @@ class HelpDomainTest {
     Instant now = Instant.now();
     var manual = new HelpManual(
         id, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.INDEXING, "manual.pdf", 100, 5, 10, new byte[] {1}, null, userId, now, null);
+        HelpManualStatus.INDEXING, "manual.pdf", 100, 5, 10, new byte[] {1}, null, userId, now, null, HelpSourceFormat.PDF, null);
 
     Instant activatedAt = now.plusSeconds(5);
     var active = manual.withStatus(HelpManualStatus.ACTIVE, null, activatedAt);
@@ -116,8 +116,9 @@ class HelpDomainTest {
     UUID manualId = UUID.randomUUID();
     UUID chunkId = UUID.randomUUID();
 
-    assertThatThrownBy(() -> new HelpManualChunk(chunkId, manualId, 0, 0, "content", SECTION, null))
+    assertThatThrownBy(() -> new HelpManualChunk(chunkId, manualId, -1, 0, "content", SECTION, null))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThat(new HelpManualChunk(chunkId, manualId, 0, 0, "content", SECTION, null).pageNumber()).isZero();
     assertThatThrownBy(() -> new HelpManualChunk(chunkId, manualId, 1, -1, "content", SECTION, null))
         .isInstanceOf(IllegalArgumentException.class);
 

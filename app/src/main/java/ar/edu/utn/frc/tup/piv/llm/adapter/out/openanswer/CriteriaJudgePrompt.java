@@ -71,14 +71,14 @@ final class CriteriaJudgePrompt {
   static GatewayOpenAnswerJudge.Ask ask(ObjectMapper mapper, BigDecimal threshold, String statement,
       CriteriaRubric rubric, String teacherContext, Material material) {
     return new GatewayOpenAnswerJudge.Ask(JudgePromptText.systemPrompt(SYSTEM_PROMPT, teacherContext),
-        userPrompt(statement, rubric, teacherContext, material.references(), material.studentAnswer()),
+        userPrompt(statement, rubric, teacherContext, material),
         (text, modelId) -> parse(mapper, text, new ParseContext(rubric.criteria(), threshold, modelId)));
   }
 
   // Mensaje del usuario: enunciado, instrucción general, un bloque por
-  // criterio (nombre y qué evalúa, sin peso), material y respuesta.
-  static String userPrompt(String statement, CriteriaRubric rubric, String teacherContext,
-      List<String> references, String studentAnswer) {
+  // criterio (nombre y qué evalúa, sin peso), penalizaciones si las hay,
+  // material y respuesta.
+  static String userPrompt(String statement, CriteriaRubric rubric, String teacherContext, Material material) {
     StringBuilder prompt = new StringBuilder(JudgePromptText.statementPart(statement));
     String general = rubric.generalInstructions();
     if (general != null && !general.isBlank()) {
@@ -87,8 +87,9 @@ final class CriteriaJudgePrompt {
     for (GradingCriterion criterion : rubric.criteria().items()) {
       prompt.append(criterionTag(criterion)).append('\n');
     }
-    prompt.append(JudgePromptText.teacherContextPart(teacherContext));
-    return prompt.append(JudgePromptText.referencesAndAnswer(references, studentAnswer)).toString();
+    prompt.append(material.penaltiesPart()).append(JudgePromptText.teacherContextPart(teacherContext));
+    return prompt.append(JudgePromptText.referencesAndAnswer(material.references(), material.studentAnswer()))
+        .toString();
   }
 
   // La clave ya cumple [\p{Ll}\p{Nd}_]: no puede romper el atributo.
@@ -152,11 +153,12 @@ final class CriteriaJudgePrompt {
     return stripped.substring(0, stripped.offsetByCodePoints(0, max)).strip();
   }
 
-  // Material de referencia y respuesta del alumno, juntos para no pasar el
-  // tope de parámetros.
+  // Material de referencia, respuesta del alumno y bloque de penalizaciones,
+  // juntos para no pasar el tope de parámetros.
   /** @param references material de referencia
-   * @param studentAnswer respuesta del alumno; es dato */
-  record Material(List<String> references, String studentAnswer) { }
+   * @param studentAnswer respuesta del alumno; es dato
+   * @param penaltiesPart bloque de penalizaciones, o vacío sin ellas */
+  record Material(List<String> references, String studentAnswer, String penaltiesPart) { }
 
   // Lo que hace falta para leer la salida.
   /** @param criteria criterios pedidos

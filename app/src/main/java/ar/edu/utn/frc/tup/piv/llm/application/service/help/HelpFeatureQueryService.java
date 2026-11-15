@@ -3,13 +3,16 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepDetail;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpTitleKey;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,17 +45,22 @@ public class HelpFeatureQueryService {
   /** Puerto de rutas de pantalla. */
   private final HelpFeatureRoutePort routes;
 
+  /** Puerto de detalles de pasos (imágenes y negritas). */
+  private final HelpStepImagePort stepImages;
+
   /**
    * @param manualsParam puerto de manuales
    * @param chunksParam puerto de fragmentos
    * @param routesParam puerto de rutas de pantalla
+   * @param stepImagesParam puerto de detalles de pasos
    */
   public HelpFeatureQueryService(
       HelpManualRepositoryPort manualsParam, HelpManualChunkRepositoryPort chunksParam,
-      HelpFeatureRoutePort routesParam) {
+      HelpFeatureRoutePort routesParam, HelpStepImagePort stepImagesParam) {
     this.manuals = manualsParam;
     this.chunks = chunksParam;
     this.routes = routesParam;
+    this.stepImages = stepImagesParam;
   }
 
   /**
@@ -97,7 +105,9 @@ public class HelpFeatureQueryService {
     HelpManualChunk first = blocks.get(0);
     HelpManualChunk purposeSource = blocks.stream()
         .filter(chunk -> chunk.section().blockType() == HelpBlockType.LOGICA).findFirst().orElse(first);
-    List<HelpFeatureDetail.Block> detailBlocks = blocks.stream().map(this::block)
+    List<HelpStepDetail> details =
+        stepImages.findByFeature(first.manualId(), featureNumber);
+    List<HelpFeatureDetail.Block> detailBlocks = blocks.stream().map(chunk -> block(chunk, details))
         .filter(block -> !block.items().isEmpty()).toList();
     List<String> location = blocks.stream()
         .filter(chunk -> chunk.section().blockType() == HelpBlockType.UBICACION).findFirst()
@@ -112,11 +122,37 @@ public class HelpFeatureQueryService {
         references(audience, organizationId, featureNumber, blocks));
   }
 
-  private HelpFeatureDetail.Block block(HelpManualChunk chunk) {
+  private HelpFeatureDetail.Block block(HelpManualChunk chunk, List<HelpStepDetail> details) {
     HelpBlockType type = chunk.section().blockType();
-    List<HelpItem> items = HelpBlockItems.parse(type, chunk.content());
+    List<HelpItem> items = withStepDetails(type, HelpBlockItems.parse(type, chunk.content()), details);
     return new HelpFeatureDetail.Block(
         type, chunk.pageNumber(), type == HelpBlockType.LOGICA ? HelpBlockItems.withoutPurpose(items) : items);
+  }
+
+  // Cada paso suma su imagen y su texto con negrita; el orden lo da HelpStepOrder.
+  private static List<HelpItem> withStepDetails(
+      HelpBlockType type, List<HelpItem> items, List<HelpStepDetail> details) {
+    Map<HelpItem, HelpItem> replacements = new IdentityHashMap<>();
+    List<HelpItem> steps = HelpStepOrder.steps(type, items);
+    for (int index = 0; index < steps.size(); index++) {
+      HelpItem step = steps.get(index);
+      int position = index;
+      details.stream().filter(detail -> detail.blockType() == type && detail.stepIndex() == position).findFirst()
+          .ifPresent(detail -> replacements.put(step, withDetail(step, detail)));
+    }
+    return replacements.isEmpty() ? items : replace(items, replacements);
+  }
+
+  private static HelpItem withDetail(HelpItem step, HelpStepDetail detail) {
+    return new HelpItem(step.label(), step.text(), step.children(), detail.richText(), detail.image());
+  }
+
+  private static List<HelpItem> replace(List<HelpItem> items, Map<HelpItem, HelpItem> replacements) {
+    return items.stream().map(item -> {
+      HelpItem current = replacements.getOrDefault(item, item);
+      return item.children().isEmpty() ? current : new HelpItem(current.label(), current.text(),
+          replace(item.children(), replacements), current.richText(), current.image());
+    }).toList();
   }
 
   // Solo las guías que existen en el mismo manual: un enlace roto

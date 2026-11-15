@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
@@ -40,7 +41,7 @@ class HelpManualAdminServiceTest {
 
     HelpManual manual = new HelpManual(
         UUID.randomUUID(), HelpScope.ORGANIZATION, orgId, audience, 1, status,
-        "manual.pdf", 100, 1, 1, new byte[0], null, UUID.randomUUID(), Instant.now(), Instant.now());
+        "manual.pdf", 100, 1, 1, new byte[0], null, UUID.randomUUID(), Instant.now(), Instant.now(), HelpSourceFormat.PDF, null);
     when(repository.findAll(audience, status, orgId)).thenReturn(List.of(manual));
 
     List<HelpManual> result = adminService.list(audience, status, orgId);
@@ -52,7 +53,7 @@ class HelpManualAdminServiceTest {
   private HelpManual manualWith(UUID id, HelpManualStatus status) {
     return new HelpManual(
         id, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1, status,
-        "manual.pdf", 100, 1, 1, new byte[0], null, UUID.randomUUID(), Instant.now(), Instant.now());
+        "manual.pdf", 100, 1, 1, new byte[0], null, UUID.randomUUID(), Instant.now(), Instant.now(), HelpSourceFormat.PDF, null);
   }
 
   @Test
@@ -112,7 +113,7 @@ class HelpManualAdminServiceTest {
     UUID manualId = UUID.randomUUID();
     HelpManual manual = new HelpManual(
         manualId, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1, HelpManualStatus.ACTIVE,
-        "manual.pdf", 100, 1, 1, new byte[] {1}, null, UUID.randomUUID(), Instant.now(), Instant.now());
+        "manual.pdf", 100, 1, 1, new byte[] {1}, null, UUID.randomUUID(), Instant.now(), Instant.now(), HelpSourceFormat.PDF, null);
     when(repository.findById(manualId)).thenReturn(Optional.of(manual));
 
     assertThat(adminService.getForPreview(manualId)).isSameAs(manual);
