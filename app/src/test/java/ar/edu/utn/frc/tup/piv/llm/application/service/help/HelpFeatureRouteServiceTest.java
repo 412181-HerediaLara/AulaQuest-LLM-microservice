@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -44,7 +45,7 @@ class HelpFeatureRouteServiceTest {
     service = new HelpFeatureRouteService(routes, manuals, chunks);
     when(manuals.findActiveSummary(AUD, null)).thenReturn(Optional.of(new HelpManual(
         UUID.randomUUID(), HelpScope.PLATFORM, null, AUD, 3, HelpManualStatus.ACTIVE, "m.pdf", 1, 1, 1,
-        new byte[0], null, USER, Instant.now(), Instant.now())));
+        new byte[0], null, USER, Instant.now(), Instant.now(), HelpSourceFormat.PDF, null)));
     when(chunks.listFeatures(AUD, null, null)).thenReturn(List.of(
         new HelpFeatureRef(12, "Monitoreo", "12.3", "Revisar las alertas"),
         new HelpFeatureRef(12, "Monitoreo", "12.4", "Enviar una alerta")));

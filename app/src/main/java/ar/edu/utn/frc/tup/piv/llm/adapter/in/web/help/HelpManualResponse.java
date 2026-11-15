@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.help;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import java.time.Instant;
 import java.util.UUID;
@@ -20,7 +21,9 @@ public record HelpManualResponse(
     @JsonProperty("failure_reason") String failureReason,
     @JsonProperty("uploaded_by") UUID uploadedBy,
     @JsonProperty("created_at") Instant createdAt,
-    @JsonProperty("activated_at") Instant activatedAt) {
+    @JsonProperty("activated_at") Instant activatedAt,
+    @JsonProperty("source_format") String sourceFormat,
+    @JsonInclude(JsonInclude.Include.NON_NULL) HelpPublishReportResponse report) {
 
   /**
    * Mapea una entidad de manual a su respuesta.
@@ -34,6 +37,7 @@ public record HelpManualResponse(
         manual.audience().name(), manual.version(), manual.status().name(),
         manual.fileName(), manual.fileSizeBytes(), manual.pageCount(),
         manual.chunkCount(), manual.failureReason(), manual.uploadedBy(),
-        manual.createdAt(), manual.activatedAt());
+        manual.createdAt(), manual.activatedAt(), manual.sourceFormat().name(),
+        HelpPublishReportResponse.fromDomain(manual.report()));
   }
 }

@@ -393,19 +393,10 @@ class HelpAdminManualChatTest {
   @Test
   void theCompleteAnswerShowsPurposeLocationAndNumberedSteps() {
     HelpChatResult first = ask(null, "recordatorios pedagógicos desde el panel docente");
-    StringBuilder whole = new StringBuilder(first.reply());
-    String page = first.reply();
-    int pages = 1;
-    while (page.contains("«seguir»") && pages < 8) {
-      page = ask(first.sessionId(), "seguir").reply();
-      whole.append('\n').append(page);
-      pages++;
-    }
-    String reply = whole.toString();
+    String reply = first.reply();
 
-    // Cada respuesta cabe en el tope; el resto llega con «seguir».
-    assertThat(first.reply().length()).isLessThanOrEqualTo(700);
-    assertThat(pages).isGreaterThan(1);
+    // FR-023: una respuesta con «Paso a paso» sale entera, sin cortes ni «seguir».
+    assertThat(reply).doesNotContain("«seguir»");
     assertThat(reply).contains("«Enviar recordatorios pedagógicos a los alumnos desde el Panel docente»")
                 .contains("Dónde encontrarlo:\nMenú lateral › «Monitoreo»")
         .contains("Paso a paso:\nRecordatorio a un alumno\n1. En la fila del alumno")

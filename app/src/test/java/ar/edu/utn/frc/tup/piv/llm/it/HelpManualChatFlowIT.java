@@ -258,10 +258,12 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
             "«Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización»")))
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("«seguir»")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Paso a paso:")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
+            "5. Confirmá en «¿Aplicar el cambio a toda la plataforma?» con «Aplicar a toda la plataforma».")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("«seguir»"))))
         .andReturn();
     String session = sessionOf(first);
-    assertThat(first.getResponse().getContentAsString().length()).isLessThan(900);
 
     assertThat(fullReply("ADMIN", session, "¿Qué pasos tiene?"))
         .contains("1. Desplegá el grupo que querés cambiar:\n   - «Idioma y región»;");

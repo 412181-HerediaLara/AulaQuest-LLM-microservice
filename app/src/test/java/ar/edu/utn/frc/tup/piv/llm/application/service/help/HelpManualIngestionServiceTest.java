@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
@@ -208,7 +209,7 @@ class HelpManualIngestionServiceTest {
   void aPreviousFailedAttemptIsDeletedWhenTheNextUploadArrives() {
     UUID failedId = UUID.randomUUID();
     HelpManual failed = new HelpManual(failedId, HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.FAILED, "viejo.pdf", 10, 0, 0, new byte[0], "x", userId, Instant.now(), null);
+        HelpManualStatus.FAILED, "viejo.pdf", 10, 0, 0, new byte[0], "x", userId, Instant.now(), null, HelpSourceFormat.PDF, null);
     when(manualRepository.findAll(HelpAudience.STUDENT, HelpManualStatus.FAILED, null)).thenReturn(List.of(failed));
 
     ingestionService.submit(PDF, "m.pdf", student(), userId);
@@ -393,7 +394,7 @@ class HelpManualIngestionServiceTest {
   @Test
   void aFailedAttemptIsKeptWhenTheNewUploadCannotBeRegistered() {
     HelpManual failed = new HelpManual(UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.STUDENT, 1,
-        HelpManualStatus.FAILED, "viejo.pdf", 10, 0, 0, new byte[0], "x", userId, Instant.now(), null);
+        HelpManualStatus.FAILED, "viejo.pdf", 10, 0, 0, new byte[0], "x", userId, Instant.now(), null, HelpSourceFormat.PDF, null);
     when(manualRepository.findAll(HelpAudience.STUDENT, HelpManualStatus.FAILED, null)).thenReturn(List.of(failed));
     doThrow(new DuplicateKeyException("uk")).when(manualRepository).save(any(HelpManual.class));
 

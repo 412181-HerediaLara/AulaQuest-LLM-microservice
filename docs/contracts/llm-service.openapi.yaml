@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.80.0
+  version: 4.81.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.81.0
+
+    Ayuda con imágenes por paso: `POST /help/manuals` acepta PDF o paquete Markdown; el manual suma `source_format` y `report`, la descarga admite Markdown, el chat suma `guide`, los ítems suman `image` y `rich_text`, y se agrega `GET /help/step-images/{imageId}/content`. Las respuestas con Paso a paso no se cortan. Migración V258.
 
     ## Cambios de la 4.80.0 (aditivo)
 
@@ -2888,9 +2892,9 @@ paths:
   /v1/help/manuals:
     post:
       tags: [Help]
-      summary: Sube un manual de ayuda en PDF; se indexa en segundo plano y reemplaza al actual
+      summary: Sube un manual de ayuda en PDF o paquete Markdown; se indexa en segundo plano y reemplaza al actual
       description: |
-        Recibe un PDF para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN) y responde `202` con el
+        Recibe un PDF o paquete Markdown para una audiencia (STUDENT, PROFESSOR, GESTOR, ADMIN) y responde `202` con el
         manual en `INDEXING`. La extracción, el parseo por funcionalidad y apartado, y los embeddings
         (AI Gateway, por lotes) siguen en segundo plano. Al terminar, el manual nuevo reemplaza al
         activo en una sola transacción y **no se conservan versiones anteriores**; hasta entonces el
@@ -2917,7 +2921,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: Archivo PDF del manual de ayuda
+                  description: PDF del manual o paquete ZIP Markdown (manual.md e imágenes en img/); el formato se decide por la firma de bytes
                 audience:
                   type: string
                   enum: [STUDENT, PROFESSOR, GESTOR, ADMIN]
@@ -2987,9 +2991,9 @@ paths:
   /v1/help/manuals/{id}/file:
     get:
       tags: [Help]
-      summary: Vista previa del PDF original de un manual de ayuda
+      summary: Vista previa del archivo original de un manual de ayuda
       description: |
-        Devuelve el PDF cargado con `Content-Disposition: inline` para verlo en el navegador.
+        Devuelve el PDF o Markdown original con `Content-Disposition: inline`.
         Requiere el permiso platform `llm.help-manual.read` (PLATFORM_SUPER_ADMIN).
       operationId: previewHelpManual
       security: [{gatewayUser: []}]
@@ -3000,13 +3004,51 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200':
-          description: PDF del manual
+          description: PDF o Markdown original del manual, según source_format
           content:
             application/pdf:
               schema: { type: string, format: binary }
+            text/markdown:
+              schema: { type: string }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+  /v1/help/step-images/{imageId}/content:
+    get:
+      tags: [Help]
+      summary: Contenido de una imagen de paso del manual de ayuda activo
+      description: |
+        Misma autorización que el chat de ayuda: cualquiera de los permisos
+        `llm.help-{student,professor,gestor,admin}.read`. Entrega la imagen solo si pertenece al
+        manual activo de la audiencia de quien pide (el de su organización si existe; si no, el de
+        plataforma). En cualquier otro caso responde `404`.
+      operationId: getHelpStepImageContent
+      security: [{gatewayUser: []}]
+      parameters:
+        - name: imageId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: If-None-Match
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Bytes de la imagen
+          headers:
+            ETag: { schema: { type: string }, description: 'sha256 del contenido, entre comillas' }
+            Cache-Control: { schema: { type: string, example: 'private, max-age=86400' } }
+          content:
+            image/webp: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+        '304': { description: Sin cambios respecto de `If-None-Match` }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
   /v1/help/chat:
     post:
       tags: [Help]
@@ -3017,7 +3059,7 @@ paths:
         Acepta cualquiera de los permisos `llm.help-{student,professor,gestor,admin}.read`.
         La respuesta no la redacta un modelo: se arma con frases fijas (varias variantes, para que suene
         natural) y el texto del manual de la audiencia. Saludos, agradecimientos y despedidas tienen
-        respuesta propia. Una respuesta no supera unos 600 caracteres: si hay más, termina invitando a
+        respuesta propia. Una respuesta con Paso a paso sale completa; las demás no superan unos 600 caracteres: si hay más, termina invitando a
         escribir «seguir» y el siguiente mensaje continúa. Cuando el asistente ofrece opciones numeradas,
         se elige con «1», «la segunda», «la última» o nombrándola. Ni lo pendiente ni las opciones
         cambian el contrato: son parte del texto de `reply`.
@@ -7316,7 +7358,7 @@ components:
         timestamp: {type: string, format: date-time}
     HelpManualResponse:
       type: object
-      required: [id, scope, audience, version, status, file_name, file_size_bytes, page_count, chunk_count, uploaded_by, created_at]
+      required: [id, scope, audience, version, status, file_name, file_size_bytes, page_count, chunk_count, uploaded_by, created_at, source_format]
       properties:
         id: { type: string, format: uuid }
         scope: { type: string, enum: [PLATFORM, ORGANIZATION] }
@@ -7332,6 +7374,93 @@ components:
         uploaded_by: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         activated_at: { type: string, format: date-time, nullable: true }
+        source_format: { type: string, enum: [PDF, MARKDOWN] }
+        report: { $ref: "#/components/schemas/HelpPublishReport" }
+    HelpPublishReport:
+      type: object
+      required: [published_features, skipped_features, image_count, warning_count, entries]
+      properties:
+        published_features: { type: integer, minimum: 0 }
+        skipped_features: { type: integer, minimum: 0 }
+        image_count: { type: integer, minimum: 0 }
+        warning_count: { type: integer, minimum: 0 }
+        entries:
+          type: array
+          maxItems: 300
+          items:
+            type: object
+            required: [severity, code, message]
+            properties:
+              severity: { type: string, enum: [SKIPPED, WARNING] }
+              code:
+                type: string
+                enum:
+                  - FEATURE_NUMBER_INVALID
+                  - FEATURE_WITHOUT_BLOCKS
+                  - FEATURE_NUMBER_DUPLICATED
+                  - FEATURE_TITLE_DUPLICATED
+                  - IMAGE_MISSING
+                  - IMAGE_WITHOUT_ALT
+                  - IMAGE_INVALID_FORMAT
+                  - IMAGE_TOO_LARGE
+                  - IMAGE_ZONE_INVALID
+                  - IMAGE_EXTRA
+                  - IMAGE_OUTSIDE_STEP
+                  - IMAGE_UNUSED
+                  - ROUTE_INVALID
+              feature_number: { type: string }
+              feature_title: { type: string }
+              message: { type: string }
+              line: { type: integer, minimum: 1 }
+    HelpStepImage:
+      type: object
+      required: [id, alt, width, height, zones]
+      properties:
+        id: { type: string, format: uuid }
+        alt: { type: string }
+        width: { type: integer, minimum: 1, maximum: 2000 }
+        height: { type: integer, minimum: 1, maximum: 2000 }
+        zones:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            required: [x, y, width, height]
+            properties:
+              x: { type: number, minimum: 0, maximum: 100 }
+              y: { type: number, minimum: 0, maximum: 100 }
+              width: { type: number, exclusiveMinimum: 0, maximum: 100 }
+              height: { type: number, exclusiveMinimum: 0, maximum: 100 }
+    HelpChatGuide:
+      type: object
+      required: [feature_number, title, step_count, location, steps, suggestions]
+      properties:
+        feature_number: { type: string, example: '15.20' }
+        title: { type: string }
+        purpose: { type: string }
+        step_count: { type: integer, minimum: 0 }
+        location: { type: array, items: { type: string } }
+        route: { type: string }
+        note: { type: string }
+        steps:
+          type: array
+          items:
+            type: object
+            required: [kind, number, text]
+            properties:
+              kind: { type: string, enum: [LOCATION, STEP] }
+              number: { type: integer, minimum: 1 }
+              text: { type: string, description: 'Texto del paso; única marca admitida: **negrita**' }
+              details: { type: array, items: { type: string } }
+              image: { $ref: '#/components/schemas/HelpStepImage' }
+        suggestions:
+          type: array
+          items:
+            type: object
+            required: [label, message]
+            properties:
+              label: { type: string }
+              message: { type: string }
     HelpChatRequest:
       type: object
       required: [message]
@@ -7344,6 +7473,7 @@ components:
       properties:
         session_id: { type: string, format: uuid }
         reply: { type: string }
+        guide: { $ref: "#/components/schemas/HelpChatGuide" }
     HelpManualInfo:
       type: object
       required: [audience, version, activated_at]
@@ -7384,6 +7514,8 @@ components:
         children:
           type: array
           items: { $ref: '#/components/schemas/HelpFeatureItem' }
+        image: { $ref: "#/components/schemas/HelpStepImage" }
+        rich_text: { type: string, description: "El mismo texto con **negrita**, solo cuando la tiene" }
     HelpFeatureRouteRequest:
       type: object
       required: [items]
@@ -7458,7 +7590,7 @@ components:
             properties:
               type: { type: string, enum: [LOGICA, UBICACION, PROCEDIMIENTO, RESULTADO, ERRORES] }
               label: { type: string }
-              page: { type: integer, minimum: 1 }
+              page: { type: integer, minimum: 0, description: "0 = manual Markdown, sin página" }
               items: { type: array, items: { $ref: '#/components/schemas/HelpFeatureItem' } }
         references:
           type: array

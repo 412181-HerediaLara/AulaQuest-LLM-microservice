@@ -22,24 +22,12 @@ final class HelpQuestionAnalyzer {
       "\\b(que puedo hacer|que funciones|que funcionalidades|que temas|que opciones|que ofrece"
           + "|que hay disponible|indice|por donde empiezo)");
 
+  /** Solicitudes explícitas del índice general. */
+  private static final Pattern ALL_AREAS = Pattern.compile(
+      "\\b(cuales son (todas )?las areas|que areas hay|mostrame (todas )?las areas|que temas hay)\\b");
+
   /** Palabras clave por apartado, en orden de prioridad. */
   private static final Map<HelpBlockType, Pattern> KEYWORDS = new LinkedHashMap<>();
-
-  static {
-    // Prioridad: un fallo explícito primero; "como/pasos" gana a eliminar,
-    // borrar o límite, que señalan errores si no se pregunta cómo hacerlo.
-    KEYWORDS.put(HelpBlockType.ERRORES, Pattern.compile(
-        "\\b(error|falla|fallo|no puedo|no me deja|no funciona|problema|mensaje de)"));
-    KEYWORDS.put(HelpBlockType.RESULTADO, Pattern.compile(
-        "\\b(que pasa|que veo|resultado|despues de|que ocurre|que sucede)"));
-    KEYWORDS.put(HelpBlockType.UBICACION, Pattern.compile(
-        "\\b(donde|ruta|menu|ubic|encuentro|acced)"));
-    KEYWORDS.put(HelpBlockType.LOGICA, Pattern.compile(
-        "\\b(que es|para que sirve|requisito|necesito|quien puede|que rol|condicion|regla|concepto"
-            + "|como funciona)"));
-    KEYWORDS.put(HelpBlockType.PROCEDIMIENTO, Pattern.compile(
-        "\\b(como|pasos|paso a paso|procedimiento)"));
-  }
 
   /** Raíces de límites, borrado o reversibilidad (errores si no es "cómo"). */
   private static final Pattern WEAK_ERRORS = Pattern.compile(
@@ -66,8 +54,34 @@ final class HelpQuestionAnalyzer {
   /** Verbo con pronombre pegado ("guardarlo", "enviarla"): no nombra un tema. */
   private static final Pattern CLITIC_VERB = Pattern.compile("\\w+(ar|er|ir)(lo|la|los|las|le|les|se|me)");
 
+  static {
+    // Prioridad: un fallo explícito primero; "como/pasos" gana a eliminar,
+    // borrar o límite, que señalan errores si no se pregunta cómo hacerlo.
+    KEYWORDS.put(HelpBlockType.ERRORES, Pattern.compile(
+        "\\b(error|falla|fallo|no puedo|no me deja|no funciona|problema|mensaje de)"));
+    KEYWORDS.put(HelpBlockType.RESULTADO, Pattern.compile(
+        "\\b(que pasa|que veo|resultado|despues de|que ocurre|que sucede)"));
+    KEYWORDS.put(HelpBlockType.UBICACION, Pattern.compile(
+        "\\b(donde|ruta|menu|ubic|encuentro|acced)"));
+    KEYWORDS.put(HelpBlockType.LOGICA, Pattern.compile(
+        "\\b(que es|para que sirve|requisito|necesito|quien puede|que rol|condicion|regla|concepto"
+            + "|como funciona)"));
+    KEYWORDS.put(HelpBlockType.PROCEDIMIENTO, Pattern.compile(
+        "\\b(como|pasos|paso a paso|procedimiento)"));
+  }
+
   private HelpQuestionAnalyzer() {
     // Utilitaria sin estado.
+  }
+
+  /**
+   * Indica si se pide el índice general de áreas.
+   *
+   * @param message texto de la persona usuaria
+   * @return true si pide todas las áreas
+   */
+  static boolean allAreas(String message) {
+    return ALL_AREAS.matcher(normalize(message)).find();
   }
 
   /**
@@ -79,7 +93,7 @@ final class HelpQuestionAnalyzer {
   public static HelpQuestion analyze(String message) {
     String normalized = normalize(message);
     String featureNumber = featureKey(message);
-    boolean exploration = EXPLORATION.matcher(normalized).find();
+    boolean exploration = EXPLORATION.matcher(normalized).find() || allAreas(message);
     HelpBlockType block = null;
     for (Map.Entry<HelpBlockType, Pattern> entry : KEYWORDS.entrySet()) {
       if (entry.getValue().matcher(normalized).find()) {

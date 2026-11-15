@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
 import java.sql.ResultSet;
@@ -56,7 +57,7 @@ class JdbcHelpFeatureReadTest {
   void activeSummaryPrefersTheOrganizationManualAndNeverSelectsThePdf() {
     var repo = new JdbcHelpManualRepository(jdbc);
     HelpManual manual = new HelpManual(UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.ADMIN, 3,
-        HelpManualStatus.ACTIVE, "m.pdf", 1, 1, 1, new byte[0], null, UUID.randomUUID(), Instant.now(), Instant.now());
+        HelpManualStatus.ACTIVE, "m.pdf", 1, 1, 1, new byte[0], null, UUID.randomUUID(), Instant.now(), Instant.now(), HelpSourceFormat.PDF, null);
     ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
     when(jdbc.query(sql.capture(), any(RowMapper.class), eq("ADMIN"), eq(org))).thenReturn(List.of(manual));
 

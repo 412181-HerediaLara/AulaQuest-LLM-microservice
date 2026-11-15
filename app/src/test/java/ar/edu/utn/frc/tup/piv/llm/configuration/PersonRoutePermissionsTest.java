@@ -84,7 +84,8 @@ class PersonRoutePermissionsTest {
    * llm.help-{student,professor,gestor,admin}.read and HelpAudienceResolver denies with 403 otherwise. */
   private static final Set<String> SELF_AUTHORIZED_ROUTES = Set.of(
       "HelpChatController.chat", "HelpChatController.closeSession",
-      "HelpFeatureController.index", "HelpFeatureController.detail");
+      "HelpFeatureController.index", "HelpFeatureController.detail",
+      "HelpStepImageController.content");
 
   /** Route -> code and the roles develop admitted on it. */
   private static final Map<String, Expected> EXPECTED = new HashMap<>();
