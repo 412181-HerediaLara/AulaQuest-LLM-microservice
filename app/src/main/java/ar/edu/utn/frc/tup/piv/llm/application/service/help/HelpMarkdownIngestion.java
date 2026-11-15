@@ -3,12 +3,16 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpImageContent;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepDetail;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Camino Markdown de la ingesta: abre el ZIP, lo lee y guarda sus imágenes. */
 @Component
@@ -29,18 +33,24 @@ public class HelpMarkdownIngestion {
   /** Guarda imágenes y detalles de paso. */
   private final HelpStepImagePort stepImagePort;
 
+  /** Alta atómica del manual y sus imágenes. */
+  private final TransactionTemplate registration;
+
   /**
    * @param packageReaderParam lector del paquete ZIP
    * @param markdownReaderParam lector del Markdown
    * @param stepImagePortParam persistencia de imágenes y detalles de paso
+   * @param transactionManagerParam gestor de transacciones del alta
    */
   public HelpMarkdownIngestion(
       HelpManualPackageReader packageReaderParam,
       HelpMarkdownManualReader markdownReaderParam,
-      HelpStepImagePort stepImagePortParam) {
+      HelpStepImagePort stepImagePortParam,
+      PlatformTransactionManager transactionManagerParam) {
     this.packageReader = packageReaderParam;
     this.markdownReader = markdownReaderParam;
     this.stepImagePort = stepImagePortParam;
+    this.registration = new TransactionTemplate(transactionManagerParam);
   }
 
   /**
@@ -67,6 +77,20 @@ public class HelpMarkdownIngestion {
     HelpMarkdownManualReader.Result result = markdownReader.read(pkg, audience);
     return new Prepared(pkg.markdown(), result.parsed().features(), result.parsed().report(),
         result.images(), result.parsed().stepDetails());
+  }
+
+  /**
+   * Registra el manual y guarda sus imágenes en una sola transacción.
+   * @param register alta del manual
+   * @param prepared lo leído del paquete
+   * @return manual registrado
+   */
+  public HelpManual registerWithImages(Supplier<HelpManual> register, Prepared prepared) {
+    return registration.execute(status -> {
+      HelpManual saved = register.get();
+      storeImages(saved.id(), prepared);
+      return saved;
+    });
   }
 
   /**

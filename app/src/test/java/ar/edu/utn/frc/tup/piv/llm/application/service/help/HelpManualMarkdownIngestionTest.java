@@ -84,7 +84,8 @@ class HelpManualMarkdownIngestionTest {
             new HelpManualContentStore(chunkRepository, mock(HelpFeatureRoutePort.class)), transactionManager),
         executor,
         new HelpMarkdownIngestion(
-            new HelpManualPackageReader(limits), new HelpMarkdownManualReader(), stepImagePort));
+            new HelpManualPackageReader(limits), new HelpMarkdownManualReader(), stepImagePort,
+            transactionManager));
   }
 
   private HelpManualTarget student() {

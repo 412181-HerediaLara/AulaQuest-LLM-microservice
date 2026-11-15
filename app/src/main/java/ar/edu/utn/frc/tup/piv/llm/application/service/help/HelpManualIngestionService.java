@@ -141,11 +141,8 @@ public class HelpManualIngestionService {
     }
     HelpMarkdownIngestion.Prepared prepared = markdownIngestion.prepare(zip, target.audience());
     // Manual e imágenes van juntos: sin INDEXING huérfano.
-    HelpManual registered = activator.inTransaction(() -> {
-      HelpManual saved = registerMarkdown(prepared, zip.length, fileName, target, uploadedBy);
-      markdownIngestion.storeImages(saved.id(), prepared);
-      return saved;
-    });
+    HelpManual registered = markdownIngestion.registerWithImages(
+        () -> registerMarkdown(prepared, zip.length, fileName, target, uploadedBy), prepared);
     HelpManual manual = withoutPdf(registered);
     // Solo las guías van a la cola: las imágenes ya guardadas no quedan retenidas.
     List<HelpParsedFeature> features = prepared.features();
