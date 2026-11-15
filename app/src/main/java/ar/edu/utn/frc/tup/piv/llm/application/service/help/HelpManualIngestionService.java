@@ -22,11 +22,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
 
 /** Servicio de ingesta de manuales. */
 @Service
@@ -71,28 +69,8 @@ public class HelpManualIngestionService {
   /** Ejecutor de la indexación en segundo plano. */
   private final Executor indexingExecutor;
 
-  /** Camino Markdown de la ingesta (null si no se configuró). */
+  /** Camino Markdown de la ingesta. */
   private final HelpMarkdownIngestion markdownIngestion;
-
-  /**
-   * @param manualRepositoryParam repositorio de manuales
-   * @param contentStoreParam fragmentos y rutas del manual
-   * @param readerParam lector del PDF
-   * @param embedderParam vectorizador
-   * @param transactionManagerParam gestor de transacciones
-   * @param indexingExecutorParam ejecutor de indexación (solo manuales PDF)
-   */
-  public HelpManualIngestionService(
-      HelpManualRepositoryPort manualRepositoryParam,
-      HelpManualContentStore contentStoreParam,
-      HelpManualReader readerParam,
-      HelpManualEmbedder embedderParam,
-      PlatformTransactionManager transactionManagerParam,
-      Executor indexingExecutorParam) {
-    this(manualRepositoryParam, readerParam, embedderParam,
-        new HelpManualActivator(manualRepositoryParam, contentStoreParam, transactionManagerParam),
-        indexingExecutorParam, null);
-  }
 
   /**
    * @param manualRepositoryParam repositorio de manuales
@@ -100,9 +78,8 @@ public class HelpManualIngestionService {
    * @param embedderParam vectorizador
    * @param activatorParam activa el manual indexado y registra sus fallos
    * @param indexingExecutorParam ejecutor de indexación
-   * @param markdownIngestionParam camino Markdown (null: solo manuales PDF)
+   * @param markdownIngestionParam camino Markdown de la ingesta
    */
-  @Autowired
   public HelpManualIngestionService(
       HelpManualRepositoryPort manualRepositoryParam,
       HelpManualReader readerParam,
@@ -130,7 +107,7 @@ public class HelpManualIngestionService {
       String fileName,
       HelpManualTarget target,
       UUID uploadedBy) {
-    if (markdownIngestion != null && HelpMarkdownIngestion.isZip(pdfBytes)) {
+    if (HelpMarkdownIngestion.isZip(pdfBytes)) {
       return submitMarkdown(pdfBytes, fileName, target, uploadedBy);
     }
     validateSize(pdfBytes);

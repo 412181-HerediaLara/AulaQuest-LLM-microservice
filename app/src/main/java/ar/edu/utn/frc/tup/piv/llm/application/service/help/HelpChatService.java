@@ -7,7 +7,6 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -61,25 +60,8 @@ public class HelpChatService {
    * @param embedderParam embedding de la pregunta
    * @param pendingResolverParam resuelve cortesía, «seguir» y opciones
    * @param settingsParam ajustes del chat
+   * @param guideBuilderParam armador de la guía
    */
-  public HelpChatService(
-      HelpChatSessions sessionsParam,
-      HelpManualChunkRepositoryPort chunkRepositoryParam,
-      HelpQuestionEmbedder embedderParam,
-      HelpPendingResolver pendingResolverParam,
-      HelpChatSettings settingsParam) {
-    this(sessionsParam, chunkRepositoryParam, embedderParam, pendingResolverParam, settingsParam, null);
-  }
-
-  /**
-   * @param sessionsParam ciclo de vida de las sesiones
-   * @param chunkRepositoryParam repositorio de fragmentos
-   * @param embedderParam embedding de la pregunta
-   * @param pendingResolverParam resuelve cortesía, «seguir» y opciones
-   * @param settingsParam ajustes del chat
-   * @param guideBuilderParam armador de la guía (null: sin guía)
-   */
-  @Autowired
   public HelpChatService(
       HelpChatSessions sessionsParam,
       HelpManualChunkRepositoryPort chunkRepositoryParam,

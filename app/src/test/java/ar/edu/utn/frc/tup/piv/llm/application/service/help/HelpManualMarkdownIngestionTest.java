@@ -299,20 +299,6 @@ class HelpManualMarkdownIngestionTest {
     verifyNothingRegistered();
   }
 
-  @Test
-  void theLegacyConstructorDoesNotOpenZipFiles() {
-    PlatformTransactionManager legacyTransactions = mock(PlatformTransactionManager.class);
-    HelpManualIngestionService legacy = new HelpManualIngestionService(
-        manualRepository, new HelpManualContentStore(chunkRepository, mock(HelpFeatureRoutePort.class)),
-        new HelpManualReader(mock(HelpPdfExtractor.class), mock(HelpManualParser.class),
-            new HelpManualLimits(LIMIT)),
-        new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, 5000),
-        legacyTransactions, Runnable::run);
-
-    assertThatThrownBy(() -> legacy.submit(canonicalZip(), "m.zip", student(), userId))
-        .isInstanceOf(HelpPdfValidationException.class);
-    verifyNothingRegistered();
-  }
 
   private void verifyNothingRegistered() {
     verify(manualRepository, never()).save(any(HelpManual.class));
