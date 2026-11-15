@@ -18,10 +18,19 @@ final class MaterialSectionRecorder {
 
   /** Dónde se guarda; {@code null} en los constructores de prueba. */
   private final MaterialSectionPort sections;
+  /** Ventana de disponibilidad de la sección de cada material (SDD 18). */
+  private final SectionAvailabilityRecorder availability;
 
   /** @param sectionsParam dónde se guarda, o {@code null} para no guardar */
   MaterialSectionRecorder(MaterialSectionPort sectionsParam) {
     this.sections = sectionsParam;
+    this.availability = new SectionAvailabilityRecorder(sectionsParam);
+  }
+
+  /** @param payload nodo `payload` de un {@code COURSE_SECTION_AVAILABILITY_CHANGED}
+   * @return el motivo de rechazo, o {@code null} si el evento es válido */
+  String availabilityChanged(JsonNode payload) {
+    return availability.changed(payload);
   }
 
   /** Un evento sin el campo deja la sección desconocida; {@code null} es
@@ -31,6 +40,7 @@ final class MaterialSectionRecorder {
    * @param courseCohortId cohorte ya validada
    * @param materialId material ya validado */
   void record(JsonNode payload, String courseCohortId, String materialId) {
+    availability.published(payload, courseCohortId);
     if (sections == null || !payload.has(SECTION_FIELD)) {
       return;
     }

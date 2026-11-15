@@ -148,3 +148,37 @@ cohortes, 16 sin sección conocida y ninguno con unidad.
 ## Selección de material
 
 El alumno puede consultar `GET /api/llm/tutor/materials` y enviar `document_ids` en cada interacción. La selección se limita al material activo permitido por la cohorte y la sección, y no se persiste. Si se omite, se usa el alcance habitual.
+
+## Exclusión de material de secciones no disponibles
+
+Flag `llm.rag.section-availability.enabled` (variable `LLM_RAG_SECTION_AVAILABILITY_ENABLED`, apagado por defecto).
+Encendido, el tutor y el generador del docente dejan de usar documentos que están **solo** en secciones conocidas
+que Cursos deja fuera de su ventana.
+
+| Aspecto | Comportamiento |
+|---|---|
+| Tutor | Por alumno: ventana de fechas, grupo y completitud (`StudentMaterialScope.closedDocuments`). |
+| Generador | Solo ventanas de fecha: no hay un alumno concreto (`SectionAvailabilityGeneratorMaterial`). Un documento cerrado no se ofrece, no se acepta como pedido y no aporta fragmentos. |
+| Cuenta como cerrado | Documento activo cuyas secciones conocidas están todas no disponibles. |
+| No cuenta | Documento sin sección conocida, subido directamente a llm, o con al menos otra sección abierta. |
+| Cursos no responde | Fail-closed: toda sección conocida cuenta como cerrada. |
+| Selección vacía | Si todo queda cerrado, el conjunto es vacío y `TutorRagContextPort` no busca en ningún documento. |
+| Reapertura | Al volver a estar disponible la sección, el material se reabre sin reindexar. |
+
+Nota operativa: con el generador en `llm.generator.material.source=rag` y el flag encendido, `PublicMaterialService`
+debe existir como bean; si no, el arranque falla.
+
+### Corte por eventos de Cursos (SDD 18)
+
+Con el mismo flag, **todas** las lecturas del RAG dejan fuera además el material de una sección, o de su unidad,
+que está fuera de la ventana que Cursos informó por `courses.events`. Detalle en
+[`18-sdd-disponibilidad-rag-por-eventos.md`](18-sdd-disponibilidad-rag-por-eventos.md).
+
+| Aspecto | Comportamiento |
+|---|---|
+| Fuente | `COURSE_SECTION_AVAILABILITY_CHANGED` y `available_from`/`available_until` de `COURSE_MATERIAL_PUBLISHED`, guardados en `llm.rag_section_availability` (V259). La ventana se guarda siempre, con el flag encendido o apagado. |
+| Regla | Cerrado antes de `available_from` y desde `available_until`; un extremo nulo no limita. Vale igual para el alumno y para el generador del docente. |
+| Dónde corta | `SectionAvailabilityFilter`: búsqueda vectorial y léxica, documentos activos (tutor, bienvenida, agente, listado de materiales), alcances por sección, generador y páginas. |
+| Cursos no responde | No afecta: se compara contra `now()` en cada consulta, sin HTTP ni caché. |
+| Lo que sigue por HTTP | Grupo y prerrequisito (`StudentMaterialScope`, `PublicMaterialService`), que no viajan en el evento. |
+| No cubre | Ventanas de nodo de Roadmap, jerarquías de más de dos niveles y material sin sección conocida (queda abierto). |

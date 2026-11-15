@@ -103,6 +103,9 @@ services:
       LLM_TUTOR_TRUSTEDSERVICE: "${LLM_TUTOR_TRUSTEDSERVICE:-practical-challenge-service}"
       # HU 11990: alcance del tutor por unidad; apagado hasta que Cursos y Desafío práctico envíen los datos.
       LLM_RAG_UNITSCOPE_ENABLED: "${LLM_RAG_UNITSCOPE_ENABLED:-false}"
+      # SDD 18: deja fuera de la IA el material de secciones fuera de su ventana de disponibilidad. Apagado
+      # hasta que Cursos reenvíe las ventanas ya configuradas (SectionAvailabilityReplayController).
+      LLM_RAG_SECTION_AVAILABILITY_ENABLED: "${LLM_RAG_SECTION_AVAILABILITY_ENABLED:-false}"
       # US #4423/#4424: X-Service-Id que pueden leer y apelar notas (llm.evaluation.read|appeal.trusted-service).
       # Desafíos se registra como practical-challenge-service; el default del servicio es practice-service y con él
       # el Gateway no pasa: las dos rutas responden 401/403. Los scopes llm.evaluation.read y llm.evaluation.appeal

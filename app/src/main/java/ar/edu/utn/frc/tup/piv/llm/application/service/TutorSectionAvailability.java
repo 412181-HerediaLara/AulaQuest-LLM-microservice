@@ -2,10 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.StudentMaterialScope;
-import java.time.Clock;
-import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -27,10 +24,6 @@ public class TutorSectionAvailability {
   private final TutorUnitScope unitScope;
   /** Secciones disponibles para el alumno según Cursos, o {@code null}. */
   private final StudentMaterialScope studentScope;
-  /** Ventana de disponibilidad por evento, o {@code null} en pruebas. */
-  private final MaterialSectionPort windows;
-  /** Reloj para evaluar las ventanas por evento. */
-  private final Clock clock;
   /** Si se excluye el material de secciones fuera de su ventana. */
   private final boolean enabled;
 
@@ -38,33 +31,15 @@ public class TutorSectionAvailability {
    * @param unitScopeParam alcance opcional por unidad
    * @param studentScopeParam secciones disponibles para el alumno en Cursos
    * @param enabledParam si se excluye el material de secciones cerradas */
-  public TutorSectionAvailability(
-      RagActiveDocumentQueryPort documentsParam,
-      Optional<TutorUnitScope> unitScopeParam,
-      Optional<StudentMaterialScope> studentScopeParam,
-      boolean enabledParam) {
-    this(documentsParam, unitScopeParam, studentScopeParam, enabledParam, null, Clock.systemUTC());
-  }
-
-  /** @param documentsParam consulta de documentos activos
-   * @param unitScopeParam alcance opcional por unidad
-   * @param studentScopeParam secciones disponibles para el alumno en Cursos
-   * @param enabledParam si se excluye el material de secciones cerradas
-   * @param windowsParam ventanas de disponibilidad por evento, o {@code null}
-   * @param clockParam reloj de las ventanas */
   @Autowired
   public TutorSectionAvailability(
       RagActiveDocumentQueryPort documentsParam,
       Optional<TutorUnitScope> unitScopeParam,
       Optional<StudentMaterialScope> studentScopeParam,
-      @Value("${" + PROPERTY + ":false}") boolean enabledParam,
-      @Autowired(required = false) MaterialSectionPort windowsParam,
-      Clock clockParam) {
+      @Value("${" + PROPERTY + ":false}") boolean enabledParam) {
     this.documents = documentsParam;
     this.unitScope = unitScopeParam.orElse(null);
     this.studentScope = studentScopeParam.orElse(null);
-    this.windows = windowsParam;
-    this.clock = clockParam;
     this.enabled = enabledParam;
   }
 
@@ -76,16 +51,10 @@ public class TutorSectionAvailability {
    * @return permitidos; {@code null} no restringe (apagado) */
   public Set<UUID> withoutClosedSections(
       UUID course, UUID section, UUID learner, CallerIdentity actor, Set<UUID> selected) {
-    if (!enabled) {
+    if (!enabled || studentScope == null) {
       return selected;
     }
-    Set<UUID> closed = new HashSet<>();
-    if (studentScope != null) {
-      closed.addAll(studentScope.closedDocuments(course, learner, actor));
-    }
-    if (windows != null) {
-      closed.addAll(windows.closedDocumentsByWindow(course, clock.instant()));
-    }
+    Set<UUID> closed = studentScope.closedDocuments(course, learner, actor);
     if (closed.isEmpty()) {
       return selected;
     }

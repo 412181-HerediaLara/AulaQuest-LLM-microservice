@@ -5,6 +5,7 @@ import static org.mockito.Mockito.mock;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcGeneratorMaterialAdapter;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GeneratorMaterialPort;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SectionAvailabilityFilter;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.PublicMaterialService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.generator.SectionAvailabilityGeneratorMaterial;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ class GeneratorRagMaterialConfigurationTest {
   private final ApplicationContextRunner runner = new ApplicationContextRunner()
       .withUserConfiguration(GeneratorRagMaterialConfiguration.class)
       .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
+      .withBean(SectionAvailabilityFilter.class, SectionAvailabilityFilter::disabled)
       .withBean(PublicMaterialService.class, () -> mock(PublicMaterialService.class));
 
   @Test

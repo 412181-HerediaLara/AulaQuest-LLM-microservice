@@ -20,20 +20,24 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
 
   /** Documentos activos de una cohorte. */
   private static final String ACTIVE_DOCUMENTS_QUERY =
-      "select id, file_name, page_count from llm.rag_documents"
-          + " where course_cohort_id = ? and active = true order by file_name, id limit ?";
+      "select d.id, d.file_name, d.page_count from llm.rag_documents d"
+          + " where d.course_cohort_id = ? and d.active = true";
+  /** Orden y tope del listado de documentos activos. */
+  private static final String ACTIVE_DOCUMENTS_ORDER = " order by d.file_name, d.id limit ?";
   /** Documentos activos de una cohorte, por id, en orden estable. */
   private static final String ACTIVE_DOCUMENT_QUERY =
-      "select id, file_name, page_count from llm.rag_documents"
-          + " where course_cohort_id = ? and id = any(?) and active = true"
-          + " order by file_name, id";
+      "select d.id, d.file_name, d.page_count from llm.rag_documents d"
+          + " where d.course_cohort_id = ? and d.id = any(?) and d.active = true";
+  /** Orden estable de los documentos pedidos por id. */
+  private static final String ACTIVE_DOCUMENT_ORDER = " order by d.file_name, d.id";
   /** Fragmentos utilizables de un documento activo dentro de un rango de páginas. */
   private static final String FRAGMENTS_QUERY =
       "select c.id, c.document_id, d.file_name, c.page_number, c.chunk_index, c.content"
           + " from llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id"
           + " where d.course_cohort_id = ? and d.active = true and c.document_id = ?"
-          + " and c.page_number between ? and ? and c.instruction_suspect = false"
-          + " order by c.page_number, c.chunk_index";
+          + " and c.page_number between ? and ? and c.instruction_suspect = false";
+  /** Orden de lectura de los fragmentos de un documento. */
+  private static final String FRAGMENTS_ORDER = " order by c.page_number, c.chunk_index";
   /** Fragmentos que respaldan preguntas de conjuntos ya aprobados de la cohorte. */
   private static final String USED_FRAGMENTS_QUERY =
       "select distinct q.source_fragment_id from llm.generation_draft_questions q"
@@ -50,19 +54,37 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
   /** Acceso JDBC. */
   private final JdbcTemplate jdbc;
 
+  /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
+  private final SectionAvailabilityFilter availability;
+
   /**
-   * Crea el adaptador.
+   * Crea el adaptador sin corte por ventana de disponibilidad.
    *
    * @param jdbcParam acceso JDBC
    */
   public JdbcGeneratorMaterialAdapter(JdbcTemplate jdbcParam) {
+    this(jdbcParam, SectionAvailabilityFilter.disabled());
+  }
+
+  /**
+   * Crea el adaptador.
+   *
+   * @param jdbcParam acceso JDBC
+   * @param availabilityParam corte por ventana de disponibilidad
+   */
+  public JdbcGeneratorMaterialAdapter(
+      JdbcTemplate jdbcParam, SectionAvailabilityFilter availabilityParam) {
     this.jdbc = jdbcParam;
+    this.availability = availabilityParam;
   }
 
   @Override
   public List<MaterialDocument> activeDocuments(UUID courseCohortId) {
     return jdbc.query(
-        ACTIVE_DOCUMENTS_QUERY, (rs, n) -> document(rs), courseCohortId, MAX_LISTED_DOCUMENTS);
+        ACTIVE_DOCUMENTS_QUERY + availability.andOpen() + ACTIVE_DOCUMENTS_ORDER,
+        (rs, n) -> document(rs),
+        courseCohortId,
+        MAX_LISTED_DOCUMENTS);
   }
 
   @Override
@@ -72,7 +94,7 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
     }
     UUID[] ids = new HashSet<>(documentIds).toArray(UUID[]::new);
     return jdbc.query(
-        ACTIVE_DOCUMENT_QUERY,
+        ACTIVE_DOCUMENT_QUERY + availability.andOpen() + ACTIVE_DOCUMENT_ORDER,
         statement -> {
           statement.setObject(1, courseCohortId);
           statement.setArray(2, statement.getConnection().createArrayOf("uuid", ids));
@@ -84,7 +106,7 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
   public List<SourceFragment> fragments(
       UUID courseCohortId, UUID documentId, int pageFrom, int pageTo) {
     return jdbc.query(
-        FRAGMENTS_QUERY,
+        FRAGMENTS_QUERY + availability.andOpen() + FRAGMENTS_ORDER,
         (rs, n) ->
             new SourceFragment(
                 rs.getObject("id", UUID.class),

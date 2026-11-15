@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -24,9 +25,21 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio */
+  /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
+  private final SectionAvailabilityFilter availability;
+
+  /** Sin corte por ventana de disponibilidad.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio */
   public PgLexicalIndexAdapter(JdbcTemplate jdbcParam) {
+    this(jdbcParam, SectionAvailabilityFilter.disabled());
+  }
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param availabilityParam corte por ventana de disponibilidad */
+  @Autowired
+  public PgLexicalIndexAdapter(JdbcTemplate jdbcParam, SectionAvailabilityFilter availabilityParam) {
     this.jdbc = jdbcParam;
+    this.availability = availabilityParam;
   }
 
   /** No-op bajo la Opción B del ADR-025: {@code content_tsv} es una columna
@@ -121,7 +134,7 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
             + " llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and"
             + " d.active = true and d.course_cohort_id = ? where c.document_id in ("
             + inSql
-            + ") and c.content_tsv @@ " + tsQuery
+            + ") and c.content_tsv @@ " + tsQuery + availability.andOpen()
             + " order by " + orderBy + " limit ?";
 
     List<Object> params = new ArrayList<>();
