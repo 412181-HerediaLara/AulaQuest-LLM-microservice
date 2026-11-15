@@ -122,6 +122,10 @@ Con el reenvío de Cursos usando el timestamp **original** de la condición, ese
 
 ## 4. Fuera de alcance
 
+- **Alcance de la regla (confirmado por el autor):** la disponibilidad rige solo para el material teórico que llega
+  por Kafka (`COURSE_MATERIAL_PUBLISHED`, con sección de Cursos). Quedan fuera los manuales del Centro de Ayuda
+  (tablas `help_manual*`, otro adaptador, sin filtro) y lo subido directo por `POST /rag/documents`, que no tiene
+  sección y el filtro trata como abierto. No se verificó si esa subida directa sigue en uso.
 - Paso 5 del SDD 18 (retirar fechas por HTTP): sigue diferido hasta tener el flag encendido y la carga inicial.
 - D6 (divergencia de grupos `ALL`/`ANY`).
 - Ventanas de nodo de Roadmap.
