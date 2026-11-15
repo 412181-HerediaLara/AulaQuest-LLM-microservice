@@ -35,9 +35,12 @@ final class SystemCandidatePicker {
     if (!chain.enabled()) {
       return Optional.empty();
     }
-    return chain.candidates().stream().filter(routing.eligibility()::isEligible).findFirst().map(candidate ->
-        new SystemPick(candidate.credentialId() != null ? candidate.credentialId()
+    // Un despliegue sin credencial del sistema (catálogo de Codex) nunca
+    // es candidato del sistema: solo se invoca con la key del alumno.
+    return chain.candidates().stream().filter(routing.eligibility()::isEligible)
+        .map(candidate -> new SystemPick(candidate.credentialId() != null ? candidate.credentialId()
             : keys.credentialOf(candidate.deployment()), candidate.deployment().id(),
-            candidate.deployment().provider(), candidate.deployment().modelId()));
+            candidate.deployment().provider(), candidate.deployment().modelId()))
+        .filter(pick -> pick.credentialId() != null).findFirst();
   }
 }

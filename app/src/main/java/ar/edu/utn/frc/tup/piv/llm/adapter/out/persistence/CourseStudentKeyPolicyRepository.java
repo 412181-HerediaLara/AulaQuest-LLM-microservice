@@ -17,32 +17,40 @@ import org.springframework.transaction.annotation.Transactional;
 public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyPort {
   /** Columna del modelo. */
   private static final String MODEL_ID = "model_id";
-  /** Despliegues activos de chat de keys globales de la organización o del curso. Un
-   * {@code openai-compatible} solo cuenta si apunta a OpenAI: otro servicio con
-   * ese protocolo no puede recibir la key de OpenAI del alumno. */
+  /** Despliegues activos de chat de keys globales de la organización o
+   * del curso, y los del catálogo de Codex (sin credencial del sistema).
+   * Un {@code openai-compatible} solo cuenta si apunta a OpenAI: otro
+   * servicio con ese protocolo no puede recibir la key del alumno. */
   private static final String AVAILABLE_SQL =
-      "select case when c.provider_key='gemini' then 'gemini' else 'openai' end provider,"
+      "select case when d.provider_key='chatgpt-codex' then 'chatgpt-codex'"
+          + " when c.provider_key='gemini' then 'gemini' else 'openai' end provider,"
           + "d.id deployment_id,d.model_id from llm.model_deployments d"
-          + " join llm.provider_credentials c on c.id=d.credential_id"
-          + " where d.state='ENABLED' and c.state='ACTIVE' and d.candidate_archived_at is null"
+          + " left join llm.provider_credentials c on c.id=d.credential_id"
+          + " where d.state='ENABLED' and d.candidate_archived_at is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
-          + " and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
-          + " and c.organization_id=?))"
-          + " and (c.provider_key='gemini' or (c.provider_key='openai-compatible'"
+          + " and ((d.credential_id is not null and c.state='ACTIVE'"
+          + "   and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
+          + "   and c.organization_id=?)))"
+          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?))"
+          + " and (d.provider_key='chatgpt-codex' or c.provider_key='gemini' or (c.provider_key='openai-compatible'"
           + " and c.public_configuration->>'baseUrl' like 'https://api.openai.com%'))"
           + " order by 1,d.model_id";
 
   /** Lo mismo, pero solo los habilitados por el ADMIN para BYOK, con sus dos marcas. */
   private static final String AVAILABLE_BY_FUNCTION_SQL =
-      "select case when c.provider_key='gemini' then 'gemini' else 'openai' end provider,"
+      "select case when d.provider_key='chatgpt-codex' then 'chatgpt-codex'"
+          + " when c.provider_key='gemini' then 'gemini' else 'openai' end provider,"
           + "d.id deployment_id,d.model_id,b.tutor_enabled,b.code_agent_enabled from llm.model_deployments d"
-          + " join llm.provider_credentials c on c.id=d.credential_id"
+          + " left join llm.provider_credentials c on c.id=d.credential_id"
           + " join llm.byok_enabled_model b on b.deployment_id=d.id and b.organization_id=?"
-          + " where d.state='ENABLED' and c.state='ACTIVE' and d.candidate_archived_at is null"
+          + " where d.state='ENABLED' and d.candidate_archived_at is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
-          + " and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
-          + " and c.organization_id=?))"
-          + " and (c.provider_key='gemini' or (c.provider_key='openai-compatible'"
+          + " and (d.credential_id is null or c.state='ACTIVE')"
+          + " and ((d.credential_id is not null"
+          + "   and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
+          + "   and c.organization_id=?)))"
+          + "  or (d.provider_key='chatgpt-codex' and d.credential_id is null and d.organization_id=?))"
+          + " and (d.provider_key='chatgpt-codex' or c.provider_key='gemini' or (c.provider_key='openai-compatible'"
           + " and c.public_configuration->>'baseUrl' like 'https://api.openai.com%'))"
           + " order by 1,d.model_id,d.id";
 
@@ -59,7 +67,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
   public Optional<Policy> find(UUID organizationId, UUID courseId) {
     List<FunctionPin> pins = jdbc.query(
         "select provider,function,deployment_id,model_id from llm.course_student_key_model"
-            + " where organization_id=? and course_cohort_id=? order by position",
+            + " where organization_id=? and course_cohort_id=? order by function,provider,position",
         (rs, row) -> new FunctionPin(rs.getString("provider"), rs.getString("function"),
             rs.getObject("deployment_id", UUID.class), rs.getString(MODEL_ID)), organizationId, courseId);
     List<PinnedModel> models = pins.stream().filter(pin -> CODE_AGENT.equals(pin.function()))
@@ -84,13 +92,16 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
         policy.updatedBy(), Timestamp.from(policy.updatedAt()));
     jdbc.update("delete from llm.course_student_key_model where organization_id=? and course_cohort_id=?",
         policy.organizationId(), policy.courseId());
-    short position = 0;
+    java.util.Map<String, Short> positions = new java.util.HashMap<>();
     for (FunctionPin pin : policy.pins()) {
+      String group = pin.function() + "|" + pin.provider();
+      short position = positions.getOrDefault(group, (short) 0);
+      positions.put(group, (short) (position + 1));
       jdbc.update(
           "insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,function,model_id,"
               + "deployment_id,position) values(?,?,?,?,?,?,?)",
           policy.organizationId(), policy.courseId(), pin.provider(), pin.function(), pin.modelId(),
-          pin.deploymentId(), position++);
+          pin.deploymentId(), position);
     }
   }
 
@@ -107,7 +118,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
     return jdbc.query(AVAILABLE_SQL,
         (rs, row) -> new AvailableModel(rs.getString("provider"), rs.getObject("deployment_id", UUID.class),
             rs.getString(MODEL_ID), rs.getString(MODEL_ID)),
-        organizationId, courseId, organizationId).stream()
+        organizationId, courseId, organizationId, organizationId).stream()
         .filter(model -> admittedProviders.contains(model.provider())).toList();
   }
 
@@ -128,7 +139,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
           models.add(new FunctionModel(provider, CODE_AGENT, deployment, model, model));
         }
       }
-    }, organizationId, organizationId, courseId, organizationId);
+    }, organizationId, organizationId, courseId, organizationId, organizationId);
     return models;
   }
 

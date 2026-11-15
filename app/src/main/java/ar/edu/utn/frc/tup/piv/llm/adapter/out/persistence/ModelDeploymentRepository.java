@@ -137,9 +137,9 @@ public class ModelDeploymentRepository
   public Optional<ModelDeploymentSummary> byId(UUID deploymentId) {
     return jdbc
         .query(
-            "select d.id, c.provider_key, d.model_id, d.model_version, d.state::text "
-                + "from llm.model_deployments d "
-                + "join llm.provider_credentials c on c.id = d.credential_id "
+            "select d.id, coalesce(c.provider_key, d.provider_key) provider_key, d.model_id, d.model_version,"
+                + " d.state::text from llm.model_deployments d "
+                + "left join llm.provider_credentials c on c.id = d.credential_id "
                 + "where d.id = ?",
             (rs, rowNum) ->
                 summaryOf(rs),

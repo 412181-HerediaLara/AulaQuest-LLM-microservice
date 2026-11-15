@@ -232,10 +232,13 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
     String flag = "tutor".equals(function) ? "b.tutor_enabled" : "b.code_agent_enabled";
     return new HashSet<>(jdbc.queryForList("select b.deployment_id from llm.byok_enabled_model b"
         + " join llm.model_deployments d on d.id=b.deployment_id"
-        + " join llm.provider_credentials c on c.id=d.credential_id"
+        + " left join llm.provider_credentials c on c.id=d.credential_id"
         + " where b.organization_id=? and b.deployment_id in (" + placeholders(deploymentIds.size()) + ")"
-        + " and " + flag + " and d.state='ENABLED' and d.candidate_archived_at is null and c.state='ACTIVE'",
-        UUID.class, args.toArray()));
+        + " and " + flag + " and d.state='ENABLED' and d.candidate_archived_at is null"
+        + " and ((d.credential_id is null and d.provider_key='chatgpt-codex' and d.organization_id=?)"
+        + " or (c.id is not null and c.state='ACTIVE'))",
+        UUID.class, java.util.stream.Stream.concat(args.stream(), java.util.stream.Stream.of(organizationId))
+            .toArray()));
   }
 
   /** {@inheritDoc} */
