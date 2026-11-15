@@ -75,24 +75,27 @@ public class PublicMaterialService {
   }
 
   /** Documentos que el generador del docente no debe usar: los de secciones
-   * cuya ventana de fechas ya terminó. Una sección futura, oculta o de grupo
-   * sigue disponible. Si Cursos no responde no se excluye nada, a diferencia
+   * cuya ventana ya terminó o todavía no empezó (V259, decisión D2). Una
+   * sección oculta o de grupo sigue disponible. Si Cursos no responde no se
+   * excluye nada más que lo que cierren las ventanas por evento, a diferencia
    * del tutor. El resultado se cachea lo mismo que las secciones.
    * @param courseCohortId cohorte
-   * @return documentos activos de secciones con la ventana vencida */
+   * @return documentos activos de secciones con la ventana cerrada */
   public Set<UUID> closedDocumentsFor(UUID courseCohortId) {
     Instant now = clock.instant();
     Cached cached = sections(courseCohortId, now);
     if (cached.unavailable()) {
-      return Set.of();
+      return materials.closedDocumentsByWindow(courseCohortId, now);
     }
     CachedIds closed = closedCache.get(courseCohortId);
     if (closed != null && now.isBefore(closed.expiresAt())) {
       return closed.ids();
     }
-    Set<UUID> ids = Set.copyOf(materials.closedDocuments(courseCohortId, cached.notExpired()));
-    closedCache.put(courseCohortId, new CachedIds(ids, now.plus(ttl)));
-    return ids;
+    Set<UUID> ids = new HashSet<>(materials.closedDocuments(courseCohortId, cached.notExpired()));
+    ids.addAll(materials.closedDocumentsByWindow(courseCohortId, now));
+    Set<UUID> result = Set.copyOf(ids);
+    closedCache.put(courseCohortId, new CachedIds(result, now.plus(ttl)));
+    return result;
   }
 
   private Set<UUID> openSections(UUID courseCohortId) {

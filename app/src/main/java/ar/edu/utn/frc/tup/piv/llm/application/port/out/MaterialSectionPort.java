@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -50,6 +51,22 @@ public interface MaterialSectionPort {
    * @param availableSections secciones disponibles según Cursos
    * @return ids de los documentos que no deben usarse */
   Set<UUID> closedDocuments(UUID courseCohortId, Set<UUID> availableSections);
+
+  /** Guarda la ventana de disponibilidad que informó Cursos (V259, SDD 18); la
+   * última publicación manda. Un extremo nulo no limita ese lado.
+   * @param courseCohortId cohorte
+   * @param sectionId sección de Cursos
+   * @param availableFrom inicio de la ventana, o {@code null}
+   * @param availableUntil fin de la ventana, o {@code null} */
+  void putWindow(UUID courseCohortId, UUID sectionId, Instant availableFrom, Instant availableUntil);
+
+  /** Documentos activos que solo están en secciones con la ventana cerrada en
+   * {@code now}: antes de {@code available_from} o desde {@code available_until}.
+   * Una sección sin ventana registrada sigue abierta.
+   * @param courseCohortId cohorte
+   * @param now instante de la evaluación
+   * @return ids de los documentos que no deben usarse */
+  Set<UUID> closedDocumentsByWindow(UUID courseCohortId, Instant now);
 
   /** Sección asociada a un documento activo; puede ser nula para material general.
    * @param documentId identificador del documento

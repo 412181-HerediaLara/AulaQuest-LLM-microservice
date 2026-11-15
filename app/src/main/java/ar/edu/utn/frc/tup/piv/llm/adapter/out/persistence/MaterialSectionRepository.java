@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.MaterialSectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.MaterialPlacement;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -71,6 +72,40 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + " where s.course_cohort_id = d.course_cohort_id"
           + " and s.content_id = d.content_id"
           + " and s.course_section_id is not null and not (s.course_section_id = any(?)))))";
+
+  /** Alta o reemplazo de la ventana de disponibilidad de una sección (V259). */
+  private static final String UPSERT_WINDOW =
+      "insert into llm.rag_section_availability"
+          + " (course_cohort_id, section_id, available_from, available_until)"
+          + " values (?, ?, ?, ?) on conflict (course_cohort_id, section_id) do update set"
+          + " available_from = excluded.available_from,"
+          + " available_until = excluded.available_until, updated_at = now()";
+
+  /** Documentos cuyo material está solo en secciones con la ventana cerrada en
+   * el instante dado. Una sección sin fila en rag_section_availability sigue
+   * abierta. Parámetros, en orden: 1 y 4 cohorte; 2 y 3 el instante. */
+  private static final String WINDOW_CLOSED_DOCUMENTS =
+      "with closed as (select section_id from llm.rag_section_availability"
+          + " where course_cohort_id = ?"
+          + " and (available_from > ? or (available_until is not null and available_until <= ?)))"
+          + " select d.id from llm.rag_documents d where d.course_cohort_id = ?"
+          + " and d.active = true and ("
+          + "(exists (select 1 from llm.rag_material_documents l"
+          + " join llm.rag_material_sections s on s.course_cohort_id = l.course_cohort_id"
+          + " and s.content_id = l.content_id"
+          + " where l.document_id = d.id and l.active = true"
+          + " and s.course_section_id in (select section_id from closed))"
+          + " and not exists (select 1 from llm.rag_material_documents l"
+          + " left join llm.rag_material_sections s on s.course_cohort_id = l.course_cohort_id"
+          + " and s.content_id = l.content_id"
+          + " where l.document_id = d.id and l.active = true"
+          + " and (s.course_section_id is null"
+          + " or s.course_section_id not in (select section_id from closed))))"
+          + " or (not exists (select 1 from llm.rag_material_documents k"
+          + " where k.document_id = d.id)"
+          + " and exists (select 1 from llm.rag_material_sections s"
+          + " where s.course_cohort_id = d.course_cohort_id and s.content_id = d.content_id"
+          + " and s.course_section_id in (select section_id from closed))))";
 
   /** Índice del tercer parámetro de secciones de CLOSED_DOCUMENTS; el segundo
    * comparte el índice LINKED_SECTIONS_PARAMETER con UNIT_SCOPE_DOCUMENTS. */
@@ -200,6 +235,22 @@ public class MaterialSectionRepository implements MaterialSectionPort {
               CLOSED_UNLINKED_PARAMETER, statement.getConnection().createArrayOf(UUID_ARRAY, sections));
         },
         (rs, n) -> rs.getObject("id", UUID.class)));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void putWindow(
+      UUID courseCohortId, UUID sectionId, Instant availableFrom, Instant availableUntil) {
+    jdbc.update(UPSERT_WINDOW, courseCohortId, sectionId, availableFrom, availableUntil);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Set<UUID> closedDocumentsByWindow(UUID courseCohortId, Instant now) {
+    return new HashSet<>(jdbc.query(
+        WINDOW_CLOSED_DOCUMENTS,
+        (rs, n) -> rs.getObject("id", UUID.class),
+        courseCohortId, now, now, courseCohortId));
   }
 
   /** {@inheritDoc} */

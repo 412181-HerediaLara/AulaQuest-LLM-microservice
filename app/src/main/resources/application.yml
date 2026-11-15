@@ -787,8 +787,9 @@ llm:
     # Disponibilidad de secciones (apagado por defecto). Solo cuentan los documentos de secciones conocidas.
     # - Tutor del alumno: excluye el material de las secciones que ese alumno no tiene disponibles
     #   (fechas, grupo o completitud); si Cursos no responde, toda sección cuenta como cerrada.
-    # - Generador del docente: excluye solo las secciones cuya ventana de fechas ya terminó; una sección
-    #   futura o con condiciones de grupo sigue disponible, y si Cursos no responde no se excluye nada.
+    # - Generador del docente: excluye las secciones cuya ventana de fechas ya terminó o todavía no
+    #   empezó (V259, misma regla que el tutor); una sección con condiciones de grupo sigue disponible,
+    #   y si Cursos no responde solo se excluye lo que cierren las ventanas por evento.
     section-availability:
       enabled: ${LLM_RAG_SECTION_AVAILABILITY_ENABLED:false}
     # LLM-EP09-H10 (T2/T3): índice léxico (FTS nativo) y selector de modalidad de

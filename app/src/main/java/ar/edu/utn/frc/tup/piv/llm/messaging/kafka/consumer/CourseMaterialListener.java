@@ -60,6 +60,8 @@ public class CourseMaterialListener {
   private static final String COHORT_ARCHIVED = "COURSE_COHORT_ARCHIVED";
   /** Nombre legado del archivo de cohorte (#7613); se sigue aceptando. */
   private static final String ARCHIVED = "COURSE_ARCHIVED";
+  /** Cambio de la ventana de disponibilidad de una sección (SDD 18). */
+  private static final String SECTION_AVAILABILITY_CHANGED = "COURSE_SECTION_AVAILABILITY_CHANGED";
   /** Motivo auditado del retiro por baja en Cursos. */
   static final String RETIRED_REASON = "Material retirado en Cursos (COURSE_MATERIAL_RETIRED)";
   /** Motivo auditado del retiro por cohorte archivada (nombre legado). */
@@ -133,6 +135,8 @@ public class CourseMaterialListener {
 
   /** Sección de Cursos de cada material (V180). */
   private final MaterialSectionRecorder sections;
+  /** Ventana de disponibilidad de cada sección (V259, SDD 18). */
+  private final AvailabilityRecorder availability;
   /** Guardián de versión monotónica para orden causal (WU-3). */
   private final RagMaterialVersionGuard versionGuard;
 
@@ -153,7 +157,8 @@ public class CourseMaterialListener {
         mapperParam, sourcesParam, null);
   }
 
-  // Constructor de Spring con soporte opcional de MaterialSectionPort (V180).
+  // Constructor de Spring con soporte opcional de MaterialSectionPort (V180 para
+  // la sección y V259 para la ventana de disponibilidad).
   @Autowired
   CourseMaterialListener(
       RagMaterialIngestionService materialIngestionParam,
@@ -172,6 +177,7 @@ public class CourseMaterialListener {
     this.ownership = gateParam.ownership();
     this.organizationScope = gateParam.organizationScope();
     this.sections = new MaterialSectionRecorder(sectionsParam);
+    this.availability = new AvailabilityRecorder(sectionsParam);
     this.versionGuard =
         (retirementParam != null && retirementParam.versionGuard() != null)
             ? retirementParam.versionGuard()
@@ -270,6 +276,8 @@ public class CourseMaterialListener {
       archive(payload, correlation, key, rawValue);
     } else if (COHORT_ARCHIVED.equals(eventType)) {
       archiveCohort(payload, correlation, key, rawValue);
+    } else if (SECTION_AVAILABILITY_CHANGED.equals(eventType)) {
+      updateSectionAvailability(payload, key, rawValue);
     } else {
       enqueue(payload, correlation, key, rawValue);
     }
@@ -370,6 +378,7 @@ public class CourseMaterialListener {
       return;
     }
     sections.record(payload, courseCohortId, materialId);
+    availability.recordFromMaterial(payload, courseCohortId, materialId);
 
     UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     RagIngestionJob.Source source =
@@ -470,6 +479,7 @@ public class CourseMaterialListener {
       return;
     }
     sections.record(payload, courseCohortId, materialId);
+    availability.recordFromMaterial(payload, courseCohortId, materialId);
     String canonicalUrl = url;
     String sourceRef = null;
     String sourcePath = null;
@@ -574,6 +584,7 @@ public class CourseMaterialListener {
       return;
     }
     sections.record(payload, courseCohortId, materialId);
+    availability.recordFromMaterial(payload, courseCohortId, materialId);
 
     UUID uploader = isUuid(uploadedBy) ? UUID.fromString(uploadedBy) : null;
     String normalizedFormat = format.trim().toUpperCase(Locale.ROOT);
@@ -967,11 +978,34 @@ public class CourseMaterialListener {
     return rawValue;
   }
 
+  /** Aplica un cambio de ventana de sección. Los extremos son opcionales
+   * (nulo = sin límite); uno presente debe ser ISO-8601 en UTC.
+   * @param payload nodo `payload` de un {@code COURSE_SECTION_AVAILABILITY_CHANGED}
+   * @param key clave del mensaje Kafka
+   * @param rawValue cuerpo crudo, para dead-letter */
+  private void updateSectionAvailability(JsonNode payload, String key, String rawValue) {
+    String courseCohortId = text(payload, COURSE_COHORT_ID_FIELD);
+    String sectionId = text(payload, "section_id");
+    String from = text(payload, "available_from");
+    String until = text(payload, "available_until");
+    if (!isUuid(courseCohortId) || !isUuid(sectionId)
+        || (from != null && !isIsoZ(from)) || (until != null && !isIsoZ(until))) {
+      deadLetter(
+          key,
+          rawValue,
+          "COURSE_SECTION_AVAILABILITY_CHANGED sin course_cohort_id, section_id o ventana válidos",
+          "invalid_section_availability");
+      return;
+    }
+    availability.recordSectionChanged(payload, courseCohortId);
+  }
+
   private static boolean isSupportedEvent(String eventType) {
     return PUBLISHED.equals(eventType)
         || RETIRED.equals(eventType)
         || ARCHIVED.equals(eventType)
-        || COHORT_ARCHIVED.equals(eventType);
+        || COHORT_ARCHIVED.equals(eventType)
+        || SECTION_AVAILABILITY_CHANGED.equals(eventType);
   }
 
   private static boolean isFinalState(String value) {
