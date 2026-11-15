@@ -77,6 +77,8 @@ public class StudentAssistantKeyService {
   private final int connectionTestsPerHour;
   /** Transacción para mantener sincronizadas credencial y versión de la key. */
   private final TransactionTemplate transactions;
+  /** Refresco del token de la cuenta de ChatGPT. */
+  private final ChatGptCodexTokenRefresher tokenRefresher;
   /** Altas permitidas por alumno y hora. */
   private final int savesPerHour;
 
@@ -98,6 +100,7 @@ public class StudentAssistantKeyService {
     this.secrets = dependencies.secrets();
     this.registry = dependencies.registry();
     this.organizations = dependencies.organizations();
+    this.tokenRefresher = dependencies.tokenRefresher();
     this.clock = dependencies.clock();
   }
 
@@ -119,6 +122,7 @@ public class StudentAssistantKeyService {
   public StoredKey save(UUID student, SaveCommand request) {
     UUID organization = organizations.requireOrganizationId();
     StudentKeyProvider provider = catalog.require(request.provider());
+    rejectApiKeyProvider(provider);
     requireConsent(request);
     String apiKey = requireKey(request.apiKey());
     requireFormat(provider, apiKey);
@@ -126,9 +130,37 @@ public class StudentAssistantKeyService {
     probe(provider, apiKey);
     Optional<StoredKey> existing = keys.find(organization, student, provider.id());
     if (existing.isPresent()) {
-      rotate(student, organization, existing.get(), provider, request, apiKey);
+      rotate(student, organization, existing.get(), request.consentVersion(), provider.secrets(apiKey),
+          maskOf(provider, provider.secrets(apiKey)));
     } else {
-      create(student, organization, provider, request, apiKey);
+      create(student, organization, provider, request.consentVersion(), provider.secrets(apiKey),
+          maskOf(provider, provider.secrets(apiKey)));
+    }
+    return keys.find(organization, student, provider.id()).orElseThrow();
+  }
+
+  /** Guarda la key de una cuenta conectada por login, creándola o rotándola
+   * por el mismo camino que {@link #save}.
+   * @param student alumno dueño
+   * @param request proveedor, secretos, máscara y consentimiento
+   * @return la key guardada, con su máscara */
+  public StoredKey saveConnected(UUID student, ConnectedKey request) {
+    UUID organization = organizations.requireOrganizationId();
+    StudentKeyProvider provider = catalog.require(request.provider());
+    if (!StudentKeyCatalog.CHATGPT_CODEX.equals(provider.id())) {
+      throw CatalogCodes.unprocessable("Ese proveedor no se conecta con una cuenta de ChatGPT.", "provider",
+          CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+    }
+    if (!catalog.consentVersion().equals(request.consentVersion())) {
+      throw StudentKeyException.consentRequired();
+    }
+    consume(organization, student, StudentAssistantKeyPort.ACTION_SAVE, savesPerHour);
+    Optional<StoredKey> existing = keys.find(organization, student, provider.id());
+    if (existing.isPresent()) {
+      rotate(student, organization, existing.get(), request.consentVersion(), request.secrets(),
+          request.mask());
+    } else {
+      create(student, organization, provider, request.consentVersion(), request.secrets(), request.mask());
     }
     return keys.find(organization, student, provider.id()).orElseThrow();
   }
@@ -154,6 +186,7 @@ public class StudentAssistantKeyService {
   public long testNew(UUID student, String providerId, String apiKey) {
     UUID organization = organizations.requireOrganizationId();
     StudentKeyProvider provider = catalog.require(providerId);
+    rejectApiKeyProvider(provider);
     String candidate = requireKey(apiKey);
     requireFormat(provider, candidate);
     consume(organization, student, StudentAssistantKeyPort.ACTION_CONNECTION_TEST, connectionTestsPerHour);
@@ -172,6 +205,9 @@ public class StudentAssistantKeyService {
     StoredKey stored = keys.find(organization, student, provider.id()).orElseThrow(this::notFound);
     Credential credential = credentials.get(stored.credentialId()).orElseThrow(this::notFound);
     consume(organization, student, StudentAssistantKeyPort.ACTION_CONNECTION_TEST, connectionTestsPerHour);
+    if (StudentKeyCatalog.CHATGPT_CODEX.equals(provider.id())) {
+      return testConnected(credential);
+    }
     try {
       long latency = probe(provider, secrets.resolve(credential.secretHandle()).get(StudentKeyProvider.SECRET_FIELD));
       keys.markActive(stored.credentialId());
@@ -180,6 +216,18 @@ public class StudentAssistantKeyService {
       if (!StudentKeyException.CONSENT_REQUIRED.equals(rejected.reason())) {
         keys.markFailing(stored.credentialId(), rejected.reason(), clock.instant());
       }
+      throw rejected;
+    }
+  }
+
+  private long testConnected(Credential credential) {
+    try {
+      tokenRefresher.refreshIfNeeded(credential);
+      keys.markActive(credential.id());
+      return 0L;
+    } catch (ProviderException failure) {
+      StudentKeyException rejected = StudentKeyException.rejected(StudentKeyFailure.of(failure));
+      keys.markFailing(credential.id(), rejected.reason(), clock.instant());
       throw rejected;
     }
   }
@@ -261,33 +309,38 @@ public class StudentAssistantKeyService {
     }
   }
 
-  private void create(UUID student, UUID organization, StudentKeyProvider provider, SaveCommand request,
-      String apiKey) {
+  private void create(UUID student, UUID organization, StudentKeyProvider provider, String consentVersion,
+      Map<String, String> material, String mask) {
     UUID credentialId = UUID.randomUUID();
-    Map<String, String> material = provider.secrets(apiKey);
     SecretHandle handle = secrets.store(new SecretSlot(credentialId, null, student, organization, null), material);
     var credential = new NewCredential(credentialId, provider.providerKey(), NAME_PREFIX + provider.label(),
-        provider.configuration(), handle, maskOf(provider, material));
+        provider.configuration(), handle, mask);
     try {
       keys.insert(new NewKey(UUID.randomUUID(), organization, student, provider.id(), credential,
-          request.consentVersion(), clock.instant()));
+          consentVersion, clock.instant()));
     } catch (RuntimeException failure) {
       destroyQuietly(handle);
       throw failure;
     }
   }
 
-  private void rotate(UUID student, UUID organization, StoredKey stored, StudentKeyProvider provider,
-      SaveCommand request, String apiKey) {
+  private void rotate(UUID student, UUID organization, StoredKey stored,
+      String consentVersion, Map<String, String> material, String mask) {
     Credential credential = credentials.get(stored.credentialId()).orElseThrow(this::notFound);
-    Map<String, String> material = provider.secrets(apiKey);
     SecretHandle handle = secrets.store(
         new SecretSlot(credential.id(), null, student, organization, credential.secretHandle()), material);
     // Vault conserva la versión anterior; el rollback descarta el secreto local.
     transactions.executeWithoutResult(status -> {
-      credentialAdmin.rotate(credential.id(), handle, maskOf(provider, material), student);
-      keys.markRotated(stored.id(), request.consentVersion(), clock.instant());
+      credentialAdmin.rotate(credential.id(), handle, mask, student);
+      keys.markRotated(stored.id(), consentVersion, clock.instant());
     });
+  }
+
+  private static void rejectApiKeyProvider(StudentKeyProvider provider) {
+    if (StudentKeyCatalog.CHATGPT_CODEX.equals(provider.id())) {
+      throw CatalogCodes.unprocessable("La cuenta de ChatGPT se conecta desde el dispositivo, no con una key.",
+          "api_key", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+    }
   }
 
   private String maskOf(StudentKeyProvider provider, Map<String, String> material) {
@@ -325,7 +378,24 @@ public class StudentAssistantKeyService {
   public record Dependencies(StudentKeyCatalog catalog, StudentAssistantKeyPort keys,
       ProviderCredentialPort credentials, ProviderCredentialAdminPort credentialAdmin,
       ProviderCredentialAdminService connection, ProviderSecretStorePort secrets, ProviderCatalogPort registry,
-      OrganizationScopeContext organizations, Clock clock) { }
+      OrganizationScopeContext organizations, ChatGptCodexTokenRefresher tokenRefresher, Clock clock) { }
+
+  /** Key de una cuenta conectada por login: ya trae los secretos y la máscara.
+   * @param provider proveedor
+   * @param secrets secretos de la credencial
+   * @param mask máscara mostrable
+   * @param consentVersion versión del consentimiento aceptada */
+  public record ConnectedKey(String provider, Map<String, String> secrets, String mask, String consentVersion) {
+    /** Copia defensiva de los secretos. */
+    public ConnectedKey {
+      secrets = Map.copyOf(secrets);
+    }
+
+    @Override
+    public String toString() {
+      return "ConnectedKey[provider=" + provider + ", secrets=***, consentVersion=" + consentVersion + "]";
+    }
+  }
 
   /** Pedido de alta o rotación. Su {@code toString} no muestra la key.
    * @param provider proveedor

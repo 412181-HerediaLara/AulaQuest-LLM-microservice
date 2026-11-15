@@ -38,6 +38,8 @@ public final class StudentKeyDtos {
   static final String DEPLOYMENT_ID = "deployment_id";
   /** Nombre JSON del curso. */
   static final String COURSE_ID = "course_id";
+  /** Campo de la versión del consentimiento. */
+  static final String CONSENT_VERSION = "consent_version";
 
   private StudentKeyDtos() { }
 
@@ -75,7 +77,7 @@ public final class StudentKeyDtos {
     @JsonProperty("api_key")
     private String apiKey;
     /** Versión del consentimiento aceptada. */
-    @JsonProperty("consent_version")
+    @JsonProperty(CONSENT_VERSION)
     private String consentVersion;
     /** Si aceptó. */
     @JsonProperty("consent_accepted")
@@ -144,7 +146,7 @@ public final class StudentKeyDtos {
   public record KeyItem(String provider, @JsonProperty("masked_key") String maskedKey, String status, int priority,
       @JsonProperty("last_failure_reason") String lastFailureReason,
       @JsonProperty("last_failure_at") Instant lastFailureAt,
-      @JsonProperty("consent_version") String consentVersion, @JsonProperty("created_at") Instant createdAt,
+      @JsonProperty(CONSENT_VERSION) String consentVersion, @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("rotated_at") Instant rotatedAt, @JsonProperty("last_used_at") Instant lastUsedAt) {
     static KeyItem from(StoredKey key) {
       return new KeyItem(key.provider(), key.mask(), key.status(), key.priority(), key.lastFailureReason(),
@@ -157,7 +159,7 @@ public final class StudentKeyDtos {
    * @param consentVersion consentimiento vigente
    * @param keys keys del alumno */
   public record KeyOverview(@JsonProperty("admitted_providers") List<AdmittedProvider> admittedProviders,
-      @JsonProperty("consent_version") String consentVersion, List<KeyItem> keys) {
+      @JsonProperty(CONSENT_VERSION) String consentVersion, List<KeyItem> keys) {
     static KeyOverview from(Overview overview) {
       return new KeyOverview(overview.admitted().stream().map(AdmittedProvider::from).toList(),
           overview.consentVersion(), overview.keys().stream().map(KeyItem::from).toList());
@@ -356,6 +358,67 @@ public final class StudentKeyDtos {
   public record SkippedKeyItem(String provider, String reason) {
     static SkippedKeyItem from(SkippedKey skipped) {
       return new SkippedKeyItem(skipped.provider(), skipped.reason());
+    }
+  }
+
+  /** Inicio de la conexión de la cuenta de ChatGPT. */
+  public static final class DeviceAuthorizationRequest extends StrictBody {
+    /** Versión del consentimiento aceptada. */
+    @JsonProperty(CONSENT_VERSION)
+    private String consentVersion;
+    /** Si aceptó. */
+    @JsonProperty("consent_accepted")
+    private Boolean consentAccepted;
+
+    /** @return versión aceptada */
+    String consent() {
+      return consentVersion;
+    }
+
+    /** @return si aceptó el consentimiento */
+    boolean accepted() {
+      return Boolean.TRUE.equals(consentAccepted);
+    }
+  }
+
+  /** Consulta del estado de la conexión de la cuenta de ChatGPT. */
+  public static final class DevicePollRequest extends StrictBody {
+    /** Handle sellado que devolvió el inicio. */
+    @JsonProperty("login_handle")
+    private String loginHandle;
+
+    /** @return el handle sellado */
+    String handle() {
+      return loginHandle;
+    }
+
+    @Override
+    public String toString() {
+      return "DevicePollRequest[loginHandle=***]";
+    }
+  }
+
+  /** @param loginHandle handle sellado del login
+   * @param userCode código que el alumno escribe en la página del proveedor
+   * @param verificationUri página donde se escribe el código
+   * @param intervalSeconds cada cuánto consultar
+   * @param expiresAt vencimiento del login */
+  public record DeviceStartResponse(@JsonProperty("login_handle") String loginHandle,
+      @JsonProperty("user_code") String userCode,
+      @JsonProperty("verification_uri") String verificationUri,
+      @JsonProperty("interval_seconds") long intervalSeconds,
+      @JsonProperty("expires_at") Instant expiresAt) { }
+
+  /** @param status {@code PENDING} o {@code CONNECTED}
+   * @param key la key guardada, solo en {@code CONNECTED} */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record DevicePollResponse(String status, KeyItem key) {
+    static DevicePollResponse pending() {
+      return new DevicePollResponse("PENDING", null);
+    }
+
+    static DevicePollResponse connected(KeyItem key) {
+      return new DevicePollResponse("CONNECTED", key);
     }
   }
 }
