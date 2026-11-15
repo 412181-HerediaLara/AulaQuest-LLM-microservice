@@ -12,6 +12,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
@@ -35,6 +36,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -57,10 +59,18 @@ class HelpManualIngestionServiceTest {
   private HelpManualIngestionService ingestionService;
 
   private final UUID userId = UUID.randomUUID();
+  private HelpMarkdownIngestion markdownIngestion;
   private final List<HelpExtractedPage> pages = List.of(new HelpExtractedPage(1, "texto"));
+
+  // Un PDF nunca entra al camino Markdown: si lo hiciera, el test falla acá y no con un NPE.
+  @AfterEach
+  void pdfNeverTouchesTheMarkdownPath() {
+    verifyNoInteractions(markdownIngestion);
+  }
 
   @BeforeEach
   void setUp() {
+    markdownIngestion = mock(HelpMarkdownIngestion.class);
     manualRepository = mock(HelpManualRepositoryPort.class);
     chunkRepository = mock(HelpManualChunkRepositoryPort.class);
     featureRoutePort = mock(HelpFeatureRoutePort.class);
@@ -83,14 +93,13 @@ class HelpManualIngestionServiceTest {
     ingestionService = serviceOn(transactionManager, Runnable::run);
   }
 
-  // Un PDF nunca entra al camino Markdown: su colaborador queda sin uso.
   private HelpManualIngestionService serviceOn(
       PlatformTransactionManager transactionManagerParam, java.util.concurrent.Executor executor) {
     return new HelpManualIngestionService(
         manualRepository, new HelpManualReader(pdfExtractor, manualParser, new HelpManualLimits(26214400L)),
         embedder, new HelpManualActivator(manualRepository,
             new HelpManualContentStore(chunkRepository, featureRoutePort), transactionManagerParam),
-        executor, mock(HelpMarkdownIngestion.class));
+        executor, markdownIngestion);
   }
 
   private HelpManualTarget student() {
