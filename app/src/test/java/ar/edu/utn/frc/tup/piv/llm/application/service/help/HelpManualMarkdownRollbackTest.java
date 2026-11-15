@@ -2,7 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.help.JdbcHelpManualRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.help.JdbcHelpStepImageRepository;
@@ -11,16 +15,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepos
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpImageContent;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
-import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepDetail;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -74,28 +74,12 @@ class HelpManualMarkdownRollbackTest {
 
   // Guarda las imágenes de verdad y recién después falla: prueba que el rollback las alcanza.
   private static HelpStepImagePort failingAfterWriting(HelpStepImagePort real) {
-    return new HelpStepImagePort() {
-      @Override
-      public void saveAll(UUID manualId, List<HelpImageContent> images, List<HelpStepDetail> details) {
-        real.saveAll(manualId, images, details);
-        throw new IllegalStateException("fallo después de escribir");
-      }
-
-      @Override
-      public List<HelpStepDetail> findByFeature(UUID manualId, String featureNumber) {
-        return real.findByFeature(manualId, featureNumber);
-      }
-
-      @Override
-      public Optional<HelpImageContent> findContent(UUID imageId, HelpAudience audience, UUID organizationId) {
-        return real.findContent(imageId, audience, organizationId);
-      }
-
-      @Override
-      public Optional<String> findSha256(UUID imageId, HelpAudience audience, UUID organizationId) {
-        return real.findSha256(imageId, audience, organizationId);
-      }
-    };
+    HelpStepImagePort images = spy(real);
+    doAnswer(call -> {
+      call.callRealMethod();
+      throw new IllegalStateException("fallo después de escribir");
+    }).when(images).saveAll(any(), anyList(), anyList());
+    return images;
   }
 
   private static HelpManualIngestionService serviceWith(HelpStepImagePort images) {
