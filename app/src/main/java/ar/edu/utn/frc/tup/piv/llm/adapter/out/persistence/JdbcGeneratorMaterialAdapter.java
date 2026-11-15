@@ -58,15 +58,6 @@ public final class JdbcGeneratorMaterialAdapter implements GeneratorMaterialPort
   private final SectionAvailabilityFilter availability;
 
   /**
-   * Crea el adaptador sin corte por ventana de disponibilidad.
-   *
-   * @param jdbcParam acceso JDBC
-   */
-  public JdbcGeneratorMaterialAdapter(JdbcTemplate jdbcParam) {
-    this(jdbcParam, SectionAvailabilityFilter.disabled());
-  }
-
-  /**
    * Crea el adaptador.
    *
    * @param jdbcParam acceso JDBC

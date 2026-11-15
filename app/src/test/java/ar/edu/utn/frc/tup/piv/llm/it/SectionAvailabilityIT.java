@@ -152,8 +152,8 @@ class SectionAvailabilityIT extends AbstractIntegrationIT {
   @Test
   void withTheFlagOffNothingIsExcluded() {
     assertThat(ids(documents.findActiveByCourse(cohort))).containsExactlyInAnyOrderElementsOf(all());
-    assertThat(new JdbcGeneratorMaterialAdapter(jdbc).activeDocuments(cohort)).hasSize(all().size());
-    assertThat(new PgLexicalIndexAdapter(jdbc).searchTopK(cohort, all(), TERM, 50)).hasSize(all().size());
+    assertThat(new JdbcGeneratorMaterialAdapter(jdbc, SectionAvailabilityFilter.disabled()).activeDocuments(cohort)).hasSize(all().size());
+    assertThat(new PgLexicalIndexAdapter(jdbc, SectionAvailabilityFilter.disabled()).searchTopK(cohort, all(), TERM, 50)).hasSize(all().size());
   }
 
   @Test
@@ -217,7 +217,7 @@ class SectionAvailabilityIT extends AbstractIntegrationIT {
 
     assertThat(pages.findByDocument(open)).hasSize(1);
     assertThat(pages.findByDocument(ended)).isEmpty();
-    assertThat(new RagPageRepository(jdbc).findByDocument(ended)).hasSize(1);
+    assertThat(new RagPageRepository(jdbc, SectionAvailabilityFilter.disabled()).findByDocument(ended)).hasSize(1);
   }
 
   @Test

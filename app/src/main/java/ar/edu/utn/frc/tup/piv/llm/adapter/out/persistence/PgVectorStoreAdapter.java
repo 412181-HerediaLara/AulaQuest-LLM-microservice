@@ -12,7 +12,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -54,19 +53,10 @@ public class PgVectorStoreAdapter implements VectorStorePort {
   /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
   private final SectionAvailabilityFilter availability;
 
-  /** Sin corte por ventana de disponibilidad.
-   * @param jdbcParam plantilla JDBC del datasource propio del servicio
-   * @param diagnosticsParam diagnóstico de búsquedas vacías */
-  public PgVectorStoreAdapter(
-      JdbcTemplate jdbcParam, RagEmbeddingDiagnostics diagnosticsParam) {
-    this(jdbcParam, diagnosticsParam, SectionAvailabilityFilter.disabled());
-  }
-
   /** Crea el almacén vectorial con corte por ventana de disponibilidad.
    * @param jdbcParam plantilla JDBC del datasource propio del servicio
    * @param diagnosticsParam diagnóstico de búsquedas vacías
    * @param availabilityParam corte por ventana de disponibilidad */
-  @Autowired
   public PgVectorStoreAdapter(
       JdbcTemplate jdbcParam,
       RagEmbeddingDiagnostics diagnosticsParam,

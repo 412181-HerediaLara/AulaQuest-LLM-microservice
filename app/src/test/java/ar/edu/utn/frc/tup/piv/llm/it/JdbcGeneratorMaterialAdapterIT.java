@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.JdbcGeneratorMaterialAdapter;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SectionAvailabilityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.generator.MaterialDocument;
 import java.util.List;
 import java.util.Set;
@@ -19,7 +20,7 @@ class JdbcGeneratorMaterialAdapterIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void createAdapter() {
-    adapter = new JdbcGeneratorMaterialAdapter(jdbc);
+    adapter = new JdbcGeneratorMaterialAdapter(jdbc, SectionAvailabilityFilter.disabled());
   }
 
   private UUID document(UUID cohortId, String name, int pages, boolean active) {

@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagPage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagPageStore;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -22,16 +21,9 @@ public class RagPageRepository implements RagPageStore {
   /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
   private final SectionAvailabilityFilter availability;
 
-  /** Sin corte por ventana de disponibilidad.
-   * @param jdbcParam plantilla JDBC del datasource propio del servicio. */
-  public RagPageRepository(JdbcTemplate jdbcParam) {
-    this(jdbcParam, SectionAvailabilityFilter.disabled());
-  }
-
   /** Crea el repositorio con corte por ventana de disponibilidad.
    * @param jdbcParam plantilla JDBC del datasource propio del servicio.
    * @param availabilityParam corte por ventana de disponibilidad */
-  @Autowired
   public RagPageRepository(JdbcTemplate jdbcParam, SectionAvailabilityFilter availabilityParam) {
     this.jdbc = jdbcParam;
     this.availability = availabilityParam;
@@ -41,7 +33,7 @@ public class RagPageRepository implements RagPageStore {
    * unitarias de la heurística). No toca la base.
    * @return un repositorio que ignora las escrituras y no devuelve páginas */
   public static RagPageRepository noop() {
-    return new RagPageRepository(null) {
+    return new RagPageRepository(null, SectionAvailabilityFilter.disabled()) {
       @Override
       public void replaceAll(UUID documentId, List<RagPage> pages) {
         // Intencionalmente vacío: no hay base en este contexto.

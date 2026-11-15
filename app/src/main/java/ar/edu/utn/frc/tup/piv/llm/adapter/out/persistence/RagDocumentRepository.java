@@ -17,7 +17,6 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -64,18 +63,10 @@ public class RagDocumentRepository
   /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
   private final SectionAvailabilityFilter availability;
 
-  /** Sin corte por ventana de disponibilidad.
-   * @param jdbcParam database access
-   * @param organizationsParam trusted request or job context */
-  public RagDocumentRepository(JdbcTemplate jdbcParam, OrganizationScopeContext organizationsParam) {
-    this(jdbcParam, organizationsParam, SectionAvailabilityFilter.disabled());
-  }
-
   /** Crea el repositorio con corte por ventana de disponibilidad.
    * @param jdbcParam database access
    * @param organizationsParam trusted request or job context
    * @param availabilityParam corte por ventana de disponibilidad */
-  @Autowired
   public RagDocumentRepository(
       JdbcTemplate jdbcParam,
       OrganizationScopeContext organizationsParam,

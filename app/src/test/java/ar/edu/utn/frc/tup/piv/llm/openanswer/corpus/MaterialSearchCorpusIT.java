@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.openanswer.corpus;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PgLexicalIndexAdapter;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SectionAvailabilityFilter;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -89,7 +90,8 @@ class MaterialSearchCorpusIT {
 
       PgLexicalIndexAdapter adapter = new PgLexicalIndexAdapter(new JdbcTemplate(
           new DriverManagerDataSource(
-              postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())));
+              postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())),
+          SectionAvailabilityFilter.disabled());
 
       List<Row> rows = new ArrayList<>();
       Map<String, LexicalCorpus.Question> withCurrent = new LinkedHashMap<>();
