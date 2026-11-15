@@ -413,3 +413,7 @@ ManagedCreditController.activate	llm.budget-admin.write	ADMIN
 ManagedCreditController.checkpoint	llm.budget-admin.write	ADMIN
 MarketWithdrawalController.withdraw	llm.budget-admin.write	ADMIN
 ManagedCreditController.readiness	llm.budget-admin.write	ADMIN
+ByokModelAdminController.createCatalogModel	llm.catalog.write	ADMIN
+ByokModelAdminController.deleteCatalogModel	llm.catalog.write	ADMIN
+ChatGptCodexLoginController.poll	llm.assistant-key.manage	STUDENT
+ChatGptCodexLoginController.start	llm.assistant-key.manage	STUDENT

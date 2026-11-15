@@ -2729,11 +2729,11 @@ paths:
   /admin/byok-models/catalog:
     post:
       summary: Add a Codex model to the BYOK catalog of the organization
-      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización; hoy el proveedor admitido es `chatgpt-codex`, cuyos despliegues viven sin credencial del sistema. El modelo nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`. Un proveedor fuera del catálogo, un `model_id` vacío o un modelo que ya está en el catálogo: 422, campo `model_id`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`) y principal humano, igual que `PUT /admin/byok-models`. Da de alta un modelo del catálogo de la organización; hoy el proveedor admitido es `chatgpt-codex`, cuyos despliegues viven sin credencial del sistema. El modelo nace sin marcas BYOK y se marcan con `PUT /admin/byok-models`. Un proveedor distinto de `chatgpt-codex`: 422, campo `provider`. Un `model_id` vacío, de más de 160 caracteres o con caracteres fuera de letras, números y `. _ : -`: 422, campo `model_id`. Un modelo que ya está en el catálogo de la organización: 409.'
       operationId: addByokCatalogModel
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ByokCatalogModelInput'}}}}
-      responses: {'201': {description: The model added, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
+      responses: {'201': {description: The model added, content: {application/json: {schema: {$ref: '#/components/schemas/ByokModel'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}}
   /admin/byok-models/catalog/{deploymentId}:
     delete:
       summary: Remove a Codex model from the BYOK catalog of the organization
