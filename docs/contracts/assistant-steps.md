@@ -202,11 +202,18 @@ mismo turno usan lo guardado aunque la política o el estado de la key hayan cam
 responde `STUDENT_KEY_REQUIRED`, y si se rotó o se borró entre dos pasos del mismo turno, `STUDENT_KEY_CHANGED`: nunca
 pasa al sistema a mitad de un turno. Si las condiciones 1 a 4 no se cumplen no se escribe nada.
 
-La llamada usa el modelo que el curso fijó para ese proveedor y función, y la key del alumno. Solo entra a la llamada si
-el host del proveedor está en la lista permitida y con el endpoint fijo del catálogo; no usa créditos de la plataforma ni
-`IndividualBudgetInvocation`, no tiene respaldo dentro del turno y el proveedor recibe `"store": false`. Al terminar bien
-la key queda `ACTIVE` con su último uso. Gemini no está admitido por defecto
+La llamada usa el primero utilizable de los modelos que el curso fijó para ese proveedor y función (la política admite
+varios, en orden de prioridad; ver el `PUT` de `/courses/{id}/student-key-policy`), y la key del alumno. Solo entra a la
+llamada si el host del proveedor está en la lista permitida y con el endpoint fijo del catálogo; no usa créditos de la
+plataforma ni `IndividualBudgetInvocation`, no tiene respaldo dentro del turno y el proveedor recibe `"store": false`. Al
+terminar bien la key queda `ACTIVE` con su último uso. Gemini no está admitido por defecto
 (`llm.student-keys.admitted-providers=openai`).
+
+**Codex.** El proveedor `chatgpt-codex` (cuenta de ChatGPT del alumno) se conecta por autorización de dispositivo
+iniciada por el servidor (`/me/assistant-key/chatgpt-codex/device-authorization` y su `poll`), no cargando una key. Una
+vez conectado se comporta como una key más: sus tokens viven en el Vault, el refresh se serializa por credencial y toda
+llamada usa la Responses API con `store: false`. También está apagado por defecto en `admitted-providers`. Diseño en
+[ADR-035](../00-gobierno-y-evolucion/adr/ADR-035-integracion-con-codex-y-modelos-habilitados.md).
 
 **Errores.** ProblemDetail 424, `code` `LLM_STUDENT_KEY`, con estos miembros de primer nivel:
 

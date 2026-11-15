@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-14 | [integracion-codex](2026-11-14-integracion-codex.md) | El alumno conecta su cuenta de ChatGPT y usa los modelos de Codex como proveedor BYOK `chatgpt-codex`: autorización de dispositivo iniciada por el servidor con estado sellado, tokens en el Vault con refresh serializado, Responses API con `store:false`, alta/baja de modelos por ADMIN y varios modelos por proveedor y función en la política del curso, en orden de prioridad. Cuatro rutas aditivas, apagado por defecto en `admitted-providers`; ADR-035 modifica las decisiones 4 y 6 de ADR-034 |
 | 2026-11-13 | [Aprobación de Créditos B8](2026-11-13-aprobacion-creditos-b8.md) | Alcance de la PR #497 y orden de Flyway para V244. |
 | 2026-11-12 | [asistente-guard-action](2026-11-12-asistente-guard-action.md) | `/assistant/steps` devuelve y registra `guard_action` (`NONE`, `TRIMMED`, `SOLUTION_HIDDEN`): qué hizo el filtro de salida con la respuesta. Aditivo; migración V236. |
 | 2026-11-11 | [funcion-code-agent](2026-11-11-funcion-code-agent.md) | Nueva función `CODE_AGENT` para los niveles `ASSISTED` y `AGENT` de `/assistant/steps`: cadena (principal y 2 respaldos, global y por curso), failover, plazo, breaker, cupos, presupuesto y contabilidad propios, separados del Tutor y sin herencia: sin modelo asignado el agente de código queda deshabilitado hasta que un ADMIN lo asigne. V235 (solo amplía los CHECK), OpenAPI 4.77.0 aditivo; `/assistant/steps` no cambia |
