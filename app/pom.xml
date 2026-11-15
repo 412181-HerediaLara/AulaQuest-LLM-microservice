@@ -33,6 +33,7 @@
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-gemini</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-onnx-local</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-onnx-toxicity</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>ar.edu.utn.frc.tup.piv</groupId><artifactId>llm-provider-chatgpt-codex</artifactId><version>${project.version}</version></dependency>
     <!-- ADR-027: API keys de proveedores en el Vault de la plataforma (KV v2 + AppRole); versión del BOM de Spring Cloud -->
     <dependency><groupId>org.springframework.vault</groupId><artifactId>spring-vault-core</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
