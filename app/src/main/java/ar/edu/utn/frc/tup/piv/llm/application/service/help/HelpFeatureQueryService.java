@@ -21,7 +21,6 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,19 +45,8 @@ public class HelpFeatureQueryService {
   /** Puerto de rutas de pantalla. */
   private final HelpFeatureRoutePort routes;
 
-  /** Puerto de detalles de pasos (imágenes y negritas); null si no está disponible. */
+  /** Puerto de detalles de pasos (imágenes y negritas). */
   private final HelpStepImagePort stepImages;
-
-  /**
-   * @param manualsParam puerto de manuales
-   * @param chunksParam puerto de fragmentos
-   * @param routesParam puerto de rutas de pantalla
-   */
-  public HelpFeatureQueryService(
-      HelpManualRepositoryPort manualsParam, HelpManualChunkRepositoryPort chunksParam,
-      HelpFeatureRoutePort routesParam) {
-    this(manualsParam, chunksParam, routesParam, null);
-  }
 
   /**
    * @param manualsParam puerto de manuales
@@ -66,7 +54,6 @@ public class HelpFeatureQueryService {
    * @param routesParam puerto de rutas de pantalla
    * @param stepImagesParam puerto de detalles de pasos
    */
-  @Autowired
   public HelpFeatureQueryService(
       HelpManualRepositoryPort manualsParam, HelpManualChunkRepositoryPort chunksParam,
       HelpFeatureRoutePort routesParam, HelpStepImagePort stepImagesParam) {
@@ -119,7 +106,7 @@ public class HelpFeatureQueryService {
     HelpManualChunk purposeSource = blocks.stream()
         .filter(chunk -> chunk.section().blockType() == HelpBlockType.LOGICA).findFirst().orElse(first);
     List<HelpStepDetail> details =
-        stepImages == null ? List.of() : stepImages.findByFeature(first.manualId(), featureNumber);
+        stepImages.findByFeature(first.manualId(), featureNumber);
     List<HelpFeatureDetail.Block> detailBlocks = blocks.stream().map(chunk -> block(chunk, details))
         .filter(block -> !block.items().isEmpty()).toList();
     List<String> location = blocks.stream()

@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -29,7 +31,7 @@ class HelpChatTextFixesTest {
   private final HelpChatService service = new HelpChatService(
       new HelpChatSessions(mock(HelpChatSessionRepositoryPort.class), mock(HelpChatMessageRepositoryPort.class), 30),
       chunks, new HelpQuestionEmbedder(embedding, 8000L), new HelpPendingResolver(chunks),
-      new HelpChatSettings(600, 0.35, 10));
+      new HelpChatSettings(600, 0.35, 10), new HelpChatGuideBuilder(mock(HelpStepImagePort.class), mock(HelpFeatureRoutePort.class)));
   private final HelpChatCaller caller = new HelpChatCaller(UUID.randomUUID(), UUID.randomUUID(), HelpAudience.ADMIN);
 
   private HelpManualChunk block(HelpBlockType type, String content) {

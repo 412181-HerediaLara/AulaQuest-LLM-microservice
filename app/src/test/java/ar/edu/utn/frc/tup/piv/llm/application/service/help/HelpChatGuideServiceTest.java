@@ -125,13 +125,11 @@ class HelpChatGuideServiceTest {
   }
 
   @Test
-  void aServiceBuiltWithTheLegacyConstructorNeverCarriesAGuide() {
-    HelpChatService legacy = new HelpChatService(
-        new HelpChatSessions(sessionRepository, mock(HelpChatMessageRepositoryPort.class), 30), chunkRepository,
-        new HelpQuestionEmbedder(mock(FixedModelEmbeddingService.class), 8000L),
-        new HelpPendingResolver(chunkRepository), new HelpChatSettings(600, 0.35, 10));
+  void aFeatureWithoutStepImagesNeverCarriesAGuide() {
+    // Un manual PDF no tiene detalles de paso: el chat responde como antes, sin guía.
+    when(images.findByFeature(HelpChatGuideBuilderTest.MANUAL_ID, FEATURE)).thenReturn(List.of());
 
-    assertThat(legacy.chat(null, "¿Cómo hago la 15.20?", caller).guide()).isNull();
+    assertThat(service.chat(null, "¿Cómo hago la 15.20?", caller).guide()).isNull();
   }
 
   @Test
