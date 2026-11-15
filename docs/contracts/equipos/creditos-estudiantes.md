@@ -30,6 +30,19 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
 La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
 identifica controles institucionales separados y las garantías que no son universales.
 
+### Modo de la cohorte en la posición del alumno — OpenAPI 4.82.0 (2026-11-15)
+
+Cambio aditivo de respuesta, sin endpoints, parámetros ni permisos nuevos (contrato v2 0.5.0,
+rutas todavía apagadas):
+
+- `GET /api/llm/v2/credits/courses/{course}/me` y `GET .../students/{student}` suman `mode`
+  (`TRACKING` | `MANAGED`, siempre presente). Se lee en el mismo snapshot que el saldo.
+- Uso en pantalla: con `TRACKING`, mostrar la vista V1 de siempre; con `MANAGED`, `balance.usable`
+  es lo gastable y `balance.available` lo contable. Un valor ausente o desconocido no habilita la
+  vista MANAGED: el frontend vuelve a V1 o muestra el gastable como no disponible.
+- Motivo: el alumno no tiene `llm.budget.read`, así que no puede leer `/economy` para saber el modo.
+  Registro en [2026-11-15-modo-credito-alumno](../../registro/2026-11-15-modo-credito-alumno.md).
+
 ### Dominio funcional en el historial del alumno — OpenAPI 4.46.0 (2026-11-01)
 
 Cambio aditivo de respuesta, sin endpoints, parámetros ni permisos nuevos:

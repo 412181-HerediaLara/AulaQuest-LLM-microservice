@@ -13,6 +13,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestRejectedException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestRejectedException.Reason;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingAdministrationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingApprovalPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
@@ -1214,6 +1216,25 @@ class CreditProvenanceIT {
   }
 
   @Test
+  void studentPositionCarriesTheCohortModeAndNeverCrossesTenants() {
+    enroll();
+    var queries = new JdbcCreditEconomyQueries(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()));
+    var scope = context().checkpoint().scope();
+    var tracking = queries.student(scope, student);
+    assertThat(tracking.mode()).isEqualTo("TRACKING");
+    assertThat(tracking.mode()).isEqualTo(queries.course(scope).mode());
+    managedFixture();
+    var managed = queries.student(scope, student);
+    assertThat(managed.mode()).isEqualTo("MANAGED");
+    assertThat(managed.mode()).isEqualTo(queries.course(scope).mode());
+    // Reading the mode adds no write: the projections stay reconciled.
+    assertThat(jdbc.queryForObject("select llm.credit_positions_match(?) and llm.credit_facts_match(?)", Boolean.class,
+        course, course)).isTrue();
+    var foreign = new CreditProvenancePort.Scope(UUID.randomUUID(), course);
+    assertThatThrownBy(() -> queries.student(foreign, student)).isInstanceOf(java.util.NoSuchElementException.class);
+  }
+
+  @Test
   void protectedReadModelKeepsAccountingAvailableSeparateFromUsable() {
     enroll();
     managedFixture();
@@ -2004,7 +2025,8 @@ class CreditProvenanceIT {
     assertThat(position("funding_usd", null)).isEqualByComparingTo("1");
     assertThat(count("credit_lots")).isEqualTo(2);
     assertThat(jdbc.queryForObject("select approval from llm.credit_funding_sources where id=?", String.class, source)).isEqualTo("PENDING");
-    assertThatThrownBy(() -> funding.request(request(credential, "0.50", request.context()))).isInstanceOf(RuntimeException.class);
+    assertThatThrownBy(() -> funding.request(request(credential, "0.50", request.context()))).isInstanceOfSatisfying(
+        FundingRequestRejectedException.class, rejected -> assertThat(rejected.reason()).isEqualTo(Reason.LIMIT_EXHAUSTED));
     assertThatThrownBy(() -> funding.configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course,
         new BigDecimal("0.50"), 1))).isInstanceOf(IllegalStateException.class);
     var cancellation = new FundingRequestPort.Cancellation(context(), source);
@@ -2046,14 +2068,19 @@ class CreditProvenanceIT {
     managedFixture();
     var funding = funding();
     var credential = credential();
+    assertThatThrownBy(() -> funding.request(request(credential, "0.10", context()))).isInstanceOfSatisfying(
+        FundingRequestRejectedException.class, rejected -> assertThat(rejected.reason()).isEqualTo(Reason.LIMITS_REQUIRED));
     funding.configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course, BigDecimal.ONE, 0));
     var good = request(credential, "0.10", context());
     var foreign = new FundingRequestPort.Context(good.context().checkpoint(), UUID.randomUUID(), UUID.randomUUID());
-    assertThatThrownBy(() -> funding.request(request(credential, "0.10", foreign))).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> funding.request(request(credential, "0.10", foreign))).isInstanceOfSatisfying(
+        FundingRequestRejectedException.class, rejected -> assertThat(rejected.reason()).isEqualTo(Reason.CREDENTIAL_UNAVAILABLE));
     assertThatThrownBy(() -> funding.request(new FundingRequestPort.Request(context(), credential.id(),
-        "b".repeat(64), null, new BigDecimal("0.10")))).isInstanceOf(IllegalStateException.class);
+        "b".repeat(64), null, new BigDecimal("0.10")))).isInstanceOfSatisfying(
+        FundingRequestRejectedException.class, rejected -> assertThat(rejected.reason()).isEqualTo(Reason.CREDENTIAL_UNAVAILABLE));
     assertThatThrownBy(() -> funding.request(new FundingRequestPort.Request(context(), credential.id(),
-        CredentialRevision.of(credential), UUID.randomUUID(), new BigDecimal("0.10")))).isInstanceOf(IllegalStateException.class);
+        CredentialRevision.of(credential), UUID.randomUUID(), new BigDecimal("0.10")))).isInstanceOfSatisfying(
+        FundingRequestRejectedException.class, rejected -> assertThat(rejected.reason()).isEqualTo(Reason.CREDENTIAL_UNAVAILABLE));
     assertThat(count("credit_funding_sources")).isEqualTo(1);
   }
 
@@ -2067,7 +2094,8 @@ class CreditProvenanceIT {
     UUID groupPolicy = funding.configureLimit(new FundingRequestPort.LimitChange(context(), "BACKING_GROUP", group, BigDecimal.ONE, 0));
     funding.configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course, BigDecimal.ONE, 0));
     jdbc.update("update llm.provider_credentials set credit_backing_policy_id=? where id=?", groupPolicy, credential.id());
-    assertThatThrownBy(() -> funding.request(request(credential, "0.10", context()))).isInstanceOf(IllegalStateException.class);
+    assertThatThrownBy(() -> funding.request(request(credential, "0.10", context()))).isInstanceOfSatisfying(
+        FundingRequestRejectedException.class, rejected -> assertThat(rejected.reason()).isEqualTo(Reason.CREDENTIAL_UNAVAILABLE));
     funding.requestOwned(context(), credential.id(), new BigDecimal("0.60"));
 
     UUID other = UUID.randomUUID();

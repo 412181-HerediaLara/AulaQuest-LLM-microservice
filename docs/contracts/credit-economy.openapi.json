@@ -3,7 +3,7 @@
   "info": {
     "title": "G03 Credit economy HTTP",
     "description": "Contrato propio aditivo. Rollout llm.credits.http-enabled=false por defecto; exige authz ON, permisos efectivos y transición frontend acreditada. No concede permisos Identity ni define M2M. Cada ruta exige además el permiso general de presupuesto declarado en llm-service y el permiso efectivo específico indicado por x-required-effective-permission. Las lecturas financieras requieren llm.budget.read más su capacidad económica específica. No hay fallback por roles dentro de estas operaciones. Las respuestas monetarias son strings de Créditos CREDITS_V1 (100000 por USD); amount_usd en los comandos mantiene USD exactos con hasta cuatro decimales.",
-    "version": "0.4.0"
+    "version": "0.6.0"
   },
   "paths": {
       "/api/llm/v2/credits/courses/{course}/economy/checkpoint": {
@@ -1557,7 +1557,7 @@
                 }
               }
             },
-            "description": "ProblemDetail correlacionado, sin secretos"
+            "description": "ProblemDetail correlacionado, sin secretos. `code` indica el motivo (aditivo en 0.6.0): `credit_funding_credential_unavailable` (la clave personal está inactiva, suspendida o cambió desde que se eligió: elegir o revisar la clave), `credit_funding_limits_required` (la cohorte o el grupo de respaldo no tiene límite explícito: lo configura un ADMIN), `credit_funding_limit_exhausted` (el monto no entra en el límite restante) o `credit_state_conflict` (cualquier otro conflicto de estado, versión o identidad idempotente). Una clave ajena, inexistente o no personal responde 404 `credit_resource_not_found`, sin revelar a quién pertenece."
           },
           "500": {
             "content": {
@@ -3076,6 +3076,14 @@
             "format": "uuid",
             "type": "string"
           },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "TRACKING",
+              "MANAGED"
+            ],
+            "description": "Modo de la cohorte, leído en el mismo snapshot que el saldo. TRACKING: mostrar la vista V1; MANAGED: usable es lo gastable y available lo contable. Aditivo en 0.5.0."
+          },
           "policy_version": {
             "type": "string"
           },
@@ -3108,6 +3116,7 @@
         "required": [
           "course_cohort_id",
           "student_id",
+          "mode",
           "policy_version",
           "balance",
           "acquired",
@@ -3270,6 +3279,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "TRACKING",
+              "MANAGED"
+            ]
+          },
           "policy_version": {
             "type": "string"
           }
@@ -3277,6 +3293,7 @@
         "required": [
           "course_cohort_id",
           "student_id",
+          "mode",
           "policy_version"
         ]
       },

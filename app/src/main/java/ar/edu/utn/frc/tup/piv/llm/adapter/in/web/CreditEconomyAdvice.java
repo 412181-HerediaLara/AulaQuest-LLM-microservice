@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.market.MarketCreditChannelAdvice;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
@@ -59,6 +60,22 @@ public class CreditEconomyAdvice {
         failure.getClass().getSimpleName(), failure.getMessage());
     logger.debug("Credit command conflict detail request_id={}", requestId(), failure);
     return stateConflict(request);
+  }
+
+  /** @param failure funding request refused for a reason the teacher can act on
+   * @param request causal HTTP request
+   * @return conflict whose code names the reason, never the credential */
+  @ExceptionHandler(FundingRequestRejectedException.class)
+  public ProblemDetail fundingRejected(FundingRequestRejectedException failure, HttpServletRequest request) {
+    logger.info("Funding request rejected request_id={} reason={}", requestId(), failure.reason());
+    return switch (failure.reason()) {
+      case CREDENTIAL_UNAVAILABLE -> ProblemDetailsFactory.build(HttpStatus.CONFLICT,
+          "La clave personal no está disponible o cambió", "credit_funding_credential_unavailable", request);
+      case LIMITS_REQUIRED -> ProblemDetailsFactory.build(HttpStatus.CONFLICT,
+          "La cohorte no tiene límites de financiación configurados", "credit_funding_limits_required", request);
+      case LIMIT_EXHAUSTED -> ProblemDetailsFactory.build(HttpStatus.CONFLICT,
+          "El monto supera el límite de financiación disponible", "credit_funding_limit_exhausted", request);
+    };
   }
 
   /** @param failure concurrent duplicate of the same durable identity
