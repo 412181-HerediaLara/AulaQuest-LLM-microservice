@@ -19,7 +19,7 @@ class CourseStudentKeyModelsRepositoryTest {
   private static final UUID ACTOR = UUID.randomUUID();
 
   @Test
-  void saveNumbersThePositionWithinEachProviderAndFunction() {
+  void saveKeepsTheRequestOrderAsOnePositionPerRow() {
     RecordingJdbcTemplate jdbc = new RecordingJdbcTemplate();
     CourseStudentKeyPolicyRepository repository = new CourseStudentKeyPolicyRepository(jdbc);
     UUID first = UUID.randomUUID();
@@ -38,7 +38,7 @@ class CourseStudentKeyModelsRepositoryTest {
         .filter(statement -> statement.sql().contains("insert into llm.course_student_key_model("))
         .map(statement -> statement.arguments().get(6)).toList();
 
-    assertThat(positions).containsExactly((short) 0, (short) 1, (short) 0, (short) 0);
+    assertThat(positions).containsExactly((short) 0, (short) 1, (short) 2, (short) 3);
   }
 
   private record Statement(String sql, List<Object> arguments) { }

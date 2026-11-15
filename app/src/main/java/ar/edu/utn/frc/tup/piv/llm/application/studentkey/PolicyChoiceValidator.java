@@ -7,7 +7,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /** Valida los modelos que un curso pide fijar: proveedor, función y que cada
  * despliegue aparezca una sola vez. Se admiten varios modelos del mismo
@@ -29,7 +28,7 @@ final class PolicyChoiceValidator {
 
   /** @param choices modelos pedidos, en orden */
   void require(List<ModelChoice> choices) {
-    Set<UUID> deployments = new HashSet<>();
+    Set<String> deployments = new HashSet<>();
     for (ModelChoice choice : choices) {
       if (catalog.find(choice.provider()).isEmpty()) {
         throw invalid("El proveedor no está admitido.");
@@ -37,7 +36,9 @@ final class PolicyChoiceValidator {
       if (!FUNCTIONS.contains(choice.functionOrDefault())) {
         throw invalid("La función no es válida.");
       }
-      if (choice.deploymentId() != null && !deployments.add(choice.deploymentId())) {
+      boolean repeated = choice.deploymentId() != null
+          && !deployments.add(choice.functionOrDefault() + ":" + choice.deploymentId());
+      if (repeated) {
         throw invalid("El mismo modelo no puede repetirse.");
       }
     }

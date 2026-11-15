@@ -67,7 +67,7 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
   public Optional<Policy> find(UUID organizationId, UUID courseId) {
     List<FunctionPin> pins = jdbc.query(
         "select provider,function,deployment_id,model_id from llm.course_student_key_model"
-            + " where organization_id=? and course_cohort_id=? order by function,provider,position",
+            + " where organization_id=? and course_cohort_id=? order by position",
         (rs, row) -> new FunctionPin(rs.getString("provider"), rs.getString("function"),
             rs.getObject("deployment_id", UUID.class), rs.getString(MODEL_ID)), organizationId, courseId);
     List<PinnedModel> models = pins.stream().filter(pin -> CODE_AGENT.equals(pin.function()))
@@ -92,16 +92,13 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
         policy.updatedBy(), Timestamp.from(policy.updatedAt()));
     jdbc.update("delete from llm.course_student_key_model where organization_id=? and course_cohort_id=?",
         policy.organizationId(), policy.courseId());
-    java.util.Map<String, Short> positions = new java.util.HashMap<>();
+    short position = 0;
     for (FunctionPin pin : policy.pins()) {
-      String group = pin.function() + "|" + pin.provider();
-      short position = positions.getOrDefault(group, (short) 0);
-      positions.put(group, (short) (position + 1));
       jdbc.update(
           "insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,function,model_id,"
               + "deployment_id,position) values(?,?,?,?,?,?,?)",
           policy.organizationId(), policy.courseId(), pin.provider(), pin.function(), pin.modelId(),
-          pin.deploymentId(), position);
+          pin.deploymentId(), position++);
     }
   }
 
