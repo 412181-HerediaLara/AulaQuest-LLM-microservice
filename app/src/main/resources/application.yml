@@ -68,8 +68,9 @@ management:
       show-details: never
 llm:
   # BYOK del asistente: el alumno usa su propia API key en la práctica si el curso lo habilita.
-  # Solo se admiten openai y gemini (Anthropic queda fuera aunque se configure); el consentimiento
-  # vigente se versiona y la key que falla por cuota espera el enfriamiento antes de reintentarse.
+  # Se admiten openai, gemini y la cuenta de ChatGPT; esta última se enciende por despliegue.
+  # El consentimiento vigente se versiona y la key que falla por cuota espera el enfriamiento
+  # antes de reintentarse.
   student-keys:
     admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai}
     allowed-hosts: ${LLM_STUDENT_KEYS_ALLOWED_HOSTS:api.openai.com,generativelanguage.googleapis.com}
@@ -79,6 +80,14 @@ llm:
       saves-per-hour: ${LLM_STUDENT_KEYS_SAVES_PER_HOUR:5}
     consent-version: ${LLM_STUDENT_KEYS_CONSENT_VERSION:byok-v1}
     quota-cooldown: ${LLM_STUDENT_KEYS_QUOTA_COOLDOWN:PT1H}
+  # Integración con Codex: el alumno conecta su cuenta de ChatGPT desde el dispositivo.
+  chatgpt-codex:
+    client-id: ${LLM_CHATGPT_CODEX_CLIENT_ID:app_EMoamEEZ73f0CkXaXp7hrann}
+    auth-base-url: ${LLM_CHATGPT_CODEX_AUTH_BASE_URL:https://auth.openai.com}
+    base-url: ${LLM_CHATGPT_CODEX_BASE_URL:https://chatgpt.com/backend-api/codex}
+    originator: ${LLM_CHATGPT_CODEX_ORIGINATOR:tpi-llm}
+    refresh-skew: ${LLM_CHATGPT_CODEX_REFRESH_SKEW:PT10M}
+    login-state-key: ${LLM_CHATGPT_CODEX_LOGIN_STATE_KEY:}
   # Presupuesto de IA de la plataforma para lo que arma el admin (apagado por defecto).
   platform-ai:
     enabled: ${LLM_PLATFORM_AI_ENABLED:false}
