@@ -34,6 +34,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -138,6 +140,26 @@ class CreditFundingHttpTest {
       mvc.perform(fundingRequest(UUID.randomUUID())).andExpect(status().isOk())
           .andExpect(jsonPath("$.id").value(pending.toString()));
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"-1.0000", "invalid", "0.00001", "100000000"})
+  void invalidFundingAmountReturnsACorrelatedBadRequest(String amount) throws Exception {
+    grants.set(Set.of("llm.budget.write", "llm.funding.request"));
+    when(memberships.membership(any(), any(), any()))
+        .thenReturn(new CourseMembershipPort.Membership("PROFESSOR", "ACTIVE", true, true));
+    UUID credential = UUID.randomUUID();
+    try (var ignored = organizations.bindOrganization(organization)) {
+      mvc.perform(fundingRequest(credential).content("""
+          {"credential":"%s","amount_usd":"%s","evidence":"request"}
+          """.formatted(credential, amount)))
+          .andExpect(status().isBadRequest())
+          .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+          .andExpect(jsonPath("$.code").value("credit_request_invalid"))
+          .andExpect(jsonPath("$.request_id").value("request-http"))
+          .andExpect(jsonPath("$.traceparent").value("00-11111111111111111111111111111111-1111111111111111-01"));
+    }
+    verifyNoInteractions(service);
   }
 
   @AfterEach

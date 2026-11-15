@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.market.MarketCreditChannelAdvic
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.credits.market.MarketChannelException;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.InvalidConsumptionAmountException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.UsersUnavailableException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSourceRejectedException;
@@ -43,8 +44,8 @@ public class CreditEconomyAdvice {
   /** @param failure rejected command or invariant
    * @param request causal HTTP request
    * @return non-sensitive validation error */
-  @ExceptionHandler(IllegalArgumentException.class)
-  public ProblemDetail invalid(IllegalArgumentException failure, HttpServletRequest request) {
+  @ExceptionHandler({IllegalArgumentException.class, InvalidConsumptionAmountException.class})
+  public ProblemDetail invalid(RuntimeException failure, HttpServletRequest request) {
     logger.info("Credit request rejected as invalid request_id={} type={} reason={}", requestId(),
         failure.getClass().getSimpleName(), failure.getMessage());
     logger.debug("Credit request rejection detail request_id={}", requestId(), failure);
@@ -72,7 +73,8 @@ public class CreditEconomyAdvice {
       case CREDENTIAL_UNAVAILABLE -> ProblemDetailsFactory.build(HttpStatus.CONFLICT,
           "La clave personal no está disponible o cambió", "credit_funding_credential_unavailable", request);
       case LIMITS_REQUIRED -> ProblemDetailsFactory.build(HttpStatus.CONFLICT,
-          "La cohorte no tiene límites de financiación configurados", "credit_funding_limits_required", request);
+          "Falta configurar el límite de financiación de la cohorte o del grupo de respaldo",
+          "credit_funding_limits_required", request);
       case LIMIT_EXHAUSTED -> ProblemDetailsFactory.build(HttpStatus.CONFLICT,
           "El monto supera el límite de financiación disponible", "credit_funding_limit_exhausted", request);
     };
