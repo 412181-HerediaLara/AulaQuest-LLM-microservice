@@ -222,7 +222,7 @@ Rama `fix/disponibilidad-rag-eventos`. El §11 queda como registro del estado pr
 | 4. Filtro SQL central | Hecho | `SectionAvailabilityFilter` en los seis adaptadores, detrás del flag |
 | 5. Retirar fechas por HTTP | **No hecho** | Ver abajo |
 | 6. Carga inicial | **Pendiente, externo** | Cursos tiene que ejecutar el reenvío de ventanas |
-| 7. Pruebas | Hecho, salvo el escenario real | `SectionAvailabilityWindowTest`, `SectionAvailabilityFilterTest`, `CourseMaterialListenerAvailabilityTest`, `SectionAvailabilityIT` |
+| 7. Pruebas | Hecho, salvo el escenario real | `SectionAvailabilityWindowTest` (invariantes), `SectionAvailabilityFilterTest`, `CourseMaterialListenerAvailabilityTest`, `SectionAvailabilityIT` |
 | 8. Documentación y contrato | Hecho | Este SDD, `08-alcance-por-unidad-del-tutor.md` y `llm-service.asyncapi.yaml` v9.24.0 |
 
 Diferencias con el diseño de §4:

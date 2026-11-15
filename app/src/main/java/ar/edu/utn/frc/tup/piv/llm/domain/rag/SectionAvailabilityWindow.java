@@ -23,16 +23,4 @@ public record SectionAvailabilityWindow(
       throw new IllegalArgumentException("availableFrom debe ser anterior a availableUntil");
     }
   }
-
-  /** @param now instante de la evaluación
-   * @return si la sección está disponible en ese instante */
-  public boolean isOpenAt(Instant now) {
-    return (availableFrom == null || !now.isBefore(availableFrom))
-        && (availableUntil == null || now.isBefore(availableUntil));
-  }
-
-  /** @return si no limita nada: Cursos quitó la ventana de la sección */
-  public boolean isUnbounded() {
-    return availableFrom == null && availableUntil == null;
-  }
 }
