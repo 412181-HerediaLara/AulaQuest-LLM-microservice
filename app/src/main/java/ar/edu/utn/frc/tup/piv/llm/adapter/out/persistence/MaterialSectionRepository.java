@@ -159,7 +159,8 @@ public class MaterialSectionRepository implements MaterialSectionPort {
   /** Corte por ventana de disponibilidad de las secciones (SDD 18). */
   private final SectionAvailabilityFilter availability;
 
-  /** @param jdbcParam plantilla JDBC del datasource propio
+  /** Crea el repositorio con corte por ventana de disponibilidad.
+   * @param jdbcParam plantilla JDBC del datasource propio
    * @param availabilityParam corte por ventana de disponibilidad */
   public MaterialSectionRepository(JdbcTemplate jdbcParam, SectionAvailabilityFilter availabilityParam) {
     this.jdbc = jdbcParam;

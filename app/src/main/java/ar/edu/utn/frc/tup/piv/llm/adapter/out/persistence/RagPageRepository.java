@@ -28,7 +28,8 @@ public class RagPageRepository implements RagPageStore {
     this(jdbcParam, SectionAvailabilityFilter.disabled());
   }
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
+  /** Crea el repositorio con corte por ventana de disponibilidad.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio.
    * @param availabilityParam corte por ventana de disponibilidad */
   @Autowired
   public RagPageRepository(JdbcTemplate jdbcParam, SectionAvailabilityFilter availabilityParam) {

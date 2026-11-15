@@ -62,7 +62,8 @@ public class PgVectorStoreAdapter implements VectorStorePort {
     this(jdbcParam, diagnosticsParam, SectionAvailabilityFilter.disabled());
   }
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+  /** Crea el almacén vectorial con corte por ventana de disponibilidad.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio
    * @param diagnosticsParam diagnóstico de búsquedas vacías
    * @param availabilityParam corte por ventana de disponibilidad */
   @Autowired

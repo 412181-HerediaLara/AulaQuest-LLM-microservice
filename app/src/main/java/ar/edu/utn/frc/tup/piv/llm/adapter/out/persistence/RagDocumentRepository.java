@@ -71,7 +71,8 @@ public class RagDocumentRepository
     this(jdbcParam, organizationsParam, SectionAvailabilityFilter.disabled());
   }
 
-  /** @param jdbcParam database access
+  /** Crea el repositorio con corte por ventana de disponibilidad.
+   * @param jdbcParam database access
    * @param organizationsParam trusted request or job context
    * @param availabilityParam corte por ventana de disponibilidad */
   @Autowired

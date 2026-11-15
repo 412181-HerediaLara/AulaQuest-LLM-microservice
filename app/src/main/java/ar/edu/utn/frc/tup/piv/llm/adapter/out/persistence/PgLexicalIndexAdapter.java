@@ -34,7 +34,8 @@ public class PgLexicalIndexAdapter implements LexicalIndexPort, LexicalSearchPor
     this(jdbcParam, SectionAvailabilityFilter.disabled());
   }
 
-  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+  /** Crea el índice léxico con corte por ventana de disponibilidad.
+   * @param jdbcParam plantilla JDBC del datasource propio del servicio
    * @param availabilityParam corte por ventana de disponibilidad */
   @Autowired
   public PgLexicalIndexAdapter(JdbcTemplate jdbcParam, SectionAvailabilityFilter availabilityParam) {
