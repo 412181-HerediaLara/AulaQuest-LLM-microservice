@@ -23,7 +23,8 @@ public interface MaterialSectionPort {
   void putPlacement(UUID courseCohortId, String contentId, MaterialPlacement placement);
 
   /** Guarda la ventana de disponibilidad de una sección (SDD 18) si el cambio
-   * es más nuevo que el guardado; sin ningún extremo, la borra.
+   * es más nuevo que el guardado. Sin ningún extremo la sección queda abierta
+   * y conserva el instante, para descartar eventos más viejos.
    * @param window ventana que informó Cursos
    * @return si cambió lo guardado; {@code false} si el evento llegó viejo */
   boolean saveAvailability(SectionAvailabilityWindow window);

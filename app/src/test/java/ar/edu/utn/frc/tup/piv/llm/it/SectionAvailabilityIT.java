@@ -254,20 +254,44 @@ class SectionAvailabilityIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void removingAWindowDeletesItsRowOnlyWithANewerChange() {
+  void removingAWindowLeavesATombstoneThatRejectsOlderEvents() {
     UUID section = UUID.randomUUID();
     window(section, now, null);
 
+    // Una baja más vieja que lo guardado no hace nada.
     assertThat(sections.saveAvailability(
         new SectionAvailabilityWindow(cohort, section, null, null, now.minusSeconds(1)))).isFalse();
-    assertThat(count(section)).isEqualTo(1);
+    assertThat(storedInstant(section, "available_from")).isEqualTo(now);
 
+    // Una baja más nueva deja la fila sin límites: abierta, pero con su changed_at.
     assertThat(sections.saveAvailability(
-        new SectionAvailabilityWindow(cohort, section, null, null, now.plusSeconds(1)))).isTrue();
-    assertThat(count(section)).isZero();
-    // Sin fila no hay nada que borrar: quitar una ventana que no existe no es un error.
+        new SectionAvailabilityWindow(cohort, section, null, null, now.plusSeconds(10)))).isTrue();
+    assertThat(count(section)).isEqualTo(1);
+    assertThat(stored(section)).containsEntry("available_from", null);
+    assertThat(jdbc.queryForObject("select available_until is null from llm.rag_section_availability"
+        + " where course_cohort_id = ? and course_section_id = ?", Boolean.class, cohort, section)).isTrue();
+
+    // Un evento viejo que llega después de la baja (p. ej. un reenvío) no resucita la ventana.
+    assertThat(sections.saveAvailability(new SectionAvailabilityWindow(
+        cohort, section, now, now.plus(1, ChronoUnit.HOURS), now.plusSeconds(5)))).isFalse();
+    assertThat(stored(section)).containsEntry("available_from", null);
+
+    // Una baja repetida con el mismo instante no es un cambio.
     assertThat(sections.saveAvailability(
-        new SectionAvailabilityWindow(cohort, section, null, null, now.plusSeconds(2)))).isFalse();
+        new SectionAvailabilityWindow(cohort, section, null, null, now.plusSeconds(10)))).isFalse();
+  }
+
+  @Test
+  void aSectionWithATombstoneIsNotClosed() {
+    UUID tombstoned = UUID.randomUUID();
+    window(tombstoned, now.plus(1, ChronoUnit.HOURS), null);
+    UUID document = linked("tombstone", tombstoned, null);
+    RagDocumentRepository filtered = new RagDocumentRepository(jdbc, organizationScope, enabled);
+    assertThat(ids(filtered.findActiveByCourse(cohort))).doesNotContain(document);
+
+    sections.saveAvailability(new SectionAvailabilityWindow(cohort, tombstoned, null, null, now.plusSeconds(1)));
+
+    assertThat(ids(filtered.findActiveByCourse(cohort))).contains(document);
   }
 
   private Map<String, Object> stored(UUID section) {

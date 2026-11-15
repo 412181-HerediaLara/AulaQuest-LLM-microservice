@@ -162,6 +162,8 @@ class RagStatementMaterialSearchTest {
     verify(lexical, never()).searchTopK(any(), anyList(), anyString(), anyInt());
   }
 
+  // El material de una sección fuera de su ventana no llega acá: findActiveByCourse ya lo excluye
+  // (SDD 18/19), así que la corrección sale sin respaldo en vez de leerlo.
   @Test
   void withoutActiveMaterialNothingIsSearched() {
     when(documents.findActiveByCourse(COHORT)).thenReturn(List.of());

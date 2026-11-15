@@ -152,8 +152,9 @@ El alumno puede consultar `GET /api/llm/tutor/materials` y enviar `document_ids`
 ## Exclusión de material de secciones no disponibles
 
 Flag `llm.rag.section-availability.enabled` (variable `LLM_RAG_SECTION_AVAILABILITY_ENABLED`, apagado por defecto).
-Encendido, el tutor y el generador del docente dejan de usar documentos que están **solo** en secciones conocidas
-que Cursos deja fuera de su ventana.
+Camino por consulta HTTP a Cursos (PR #450). Encendido, el tutor y el generador del docente dejan de usar
+documentos que están **solo** en secciones conocidas que Cursos deja fuera de su ventana. La tabla siguiente y
+«Cursos no responde: fail-closed» describen solo este camino; el corte por eventos de más abajo lo complementa.
 
 | Aspecto | Comportamiento |
 |---|---|

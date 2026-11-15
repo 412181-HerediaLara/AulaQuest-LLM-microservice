@@ -99,7 +99,8 @@ Cursos ── courses.events ──► CourseMaterialListener
 - **Dominio (`domain/rag`):** un `record` con la regla de apertura — desde inclusivo, hasta exclusivo,
   extremos nulos sin límite. Sin Spring ni JDBC.
 - **Puerto de salida y adaptador JDBC:** guarda solo si `changed_at` es más nuevo que el almacenado y
-  borra la fila cuando llegan ambos extremos nulos.
+  deja la fila con ambos extremos nulos cuando ambos llegan nulos (SDD 19 D3):
+  cuenta como abierta pero conserva `changed_at`, así un evento más viejo no resucita la ventana.
 - **Listener:** atiende `COURSE_SECTION_AVAILABILITY_CHANGED` y toma la ventana de
   `COURSE_MATERIAL_PUBLISHED` (con `published_at` como marca de tiempo). Conserva la idempotencia por
   `event_id`, la validación del envelope, la propagación de `traceparent`/`X-Request-Id` y el
@@ -251,9 +252,8 @@ agente y los listados. Sus cuatro casos de `AvailabilityRecorderTest` quedaron c
 `CourseMaterialListenerAvailabilityTest`. Se conservó su etiqueta de dead-letter. **Quien haya aplicado esa
 `V259` en una base local tiene que recrearla**: el archivo cambió y Flyway rechaza el checksum.
 
-Limitación conocida: al quitarse una ventana la fila se borra, así que un evento más viejo que llegue después de
-la baja se aplica (no queda `changed_at` contra qué comparar). Cursos publica con key `course_cohort_id`, por lo
-que el orden por cohorte está garantizado salvo en un reenvío manual.
+Corregido por [`19-sdd-correcciones-revision-disponibilidad-rag.md`](19-sdd-correcciones-revision-disponibilidad-rag.md) (D3): la baja
+deja una fila sin límites en vez de borrarla, de modo que un reenvío más viejo no la reabre.
 
 Sin verificar: el escenario real de §8 (ventana de 2 minutos contra un entorno con Cursos y Kafka) y todo lo
 listado como "Sin verificar" en §11.

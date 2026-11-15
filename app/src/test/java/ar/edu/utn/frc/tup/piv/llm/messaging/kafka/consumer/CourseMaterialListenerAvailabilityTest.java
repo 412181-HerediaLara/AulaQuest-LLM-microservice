@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -183,7 +184,7 @@ class CourseMaterialListenerAvailabilityTest {
 
     verify(deadLetters, org.mockito.Mockito.times(5)).send(
         eq(KafkaTopics.COURSES_EVENTS), eq(cohort.toString()), any(),
-        eq(SectionAvailabilityRecorder.MISSING_FIELDS));
+        startsWith(SectionAvailabilityRecorder.MISSING_FIELDS));
     verify(ingestion, org.mockito.Mockito.times(5)).recordEventRejection("invalid_section_availability");
     verify(sections, never()).saveAvailability(any());
   }
@@ -195,7 +196,7 @@ class CourseMaterialListenerAvailabilityTest {
 
     listener.onMessage(noCohort, cohort.toString(), headers());
 
-    verify(deadLetters).send(any(), any(), any(), eq(SectionAvailabilityRecorder.MISSING_FIELDS));
+    verify(deadLetters).send(any(), any(), any(), startsWith(SectionAvailabilityRecorder.MISSING_FIELDS));
     verify(sections, never()).saveAvailability(any());
   }
 

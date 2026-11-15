@@ -87,7 +87,8 @@ public class RagPageRepository implements RagPageStore {
 
   /** @param documentId documento a consultar
    * @return las páginas clasificadas del documento, en orden de página; vacío
-   *     si su sección está fuera de la ventana de disponibilidad */
+   *     si su sección está fuera de la ventana de disponibilidad; hoy sin
+   *     llamadores productivos, queda como defensa */
   public List<RagPage> findByDocument(UUID documentId) {
     String open = availability.andOpen();
     String openDocument = open.isEmpty()

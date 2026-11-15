@@ -138,7 +138,9 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + " where s.course_cohort_id = l.course_cohort_id and s.content_id = l.content_id)";
 
   /** Alta o reemplazo de la ventana de una sección, solo si el cambio es más
-   * nuevo que el guardado. */
+   * nuevo que el guardado. Una baja (ambos extremos nulos) también pasa por acá:
+   * deja una fila sin límites, que cuenta como abierta pero conserva
+   * {@code changed_at} para descartar un evento más viejo que llegue después. */
   private static final String UPSERT_AVAILABILITY =
       "insert into llm.rag_section_availability (course_cohort_id, course_section_id,"
           + " available_from, available_until, changed_at) values (?, ?, ?, ?, ?)"
@@ -147,11 +149,6 @@ public class MaterialSectionRepository implements MaterialSectionPort {
           + " available_until = excluded.available_until,"
           + " changed_at = excluded.changed_at"
           + " where llm.rag_section_availability.changed_at < excluded.changed_at";
-
-  /** Baja de la ventana de una sección, solo si el cambio es más nuevo. */
-  private static final String DELETE_AVAILABILITY =
-      "delete from llm.rag_section_availability where course_cohort_id = ?"
-          + " and course_section_id = ? and changed_at < ?";
 
   /** Tipo de los arreglos de secciones que recibe Postgres. */
   private static final String UUID_ARRAY = "uuid";
@@ -186,9 +183,6 @@ public class MaterialSectionRepository implements MaterialSectionPort {
   @Override
   public boolean saveAvailability(SectionAvailabilityWindow window) {
     Timestamp changedAt = Timestamp.from(window.changedAt());
-    if (window.isUnbounded()) {
-      return jdbc.update(DELETE_AVAILABILITY, window.courseCohortId(), window.sectionId(), changedAt) > 0;
-    }
     return jdbc.update(UPSERT_AVAILABILITY, window.courseCohortId(), window.sectionId(),
         timestamp(window.availableFrom()), timestamp(window.availableUntil()), changedAt) > 0;
   }

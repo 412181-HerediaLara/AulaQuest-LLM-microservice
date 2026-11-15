@@ -47,7 +47,7 @@ final class SectionAvailabilityRecorder {
     UUID section = uuid(payload, "section_id");
     Instant changedAt = instant(payload, "changed_at");
     if (cohort == null || section == null || changedAt == null) {
-      return MISSING_FIELDS;
+      return MISSING_FIELDS + " [campos=" + invalidFields(cohort, section, changedAt) + "]";
     }
     SectionAvailabilityWindow window = window(cohort, section, payload, changedAt);
     if (window == null) {
@@ -77,6 +77,25 @@ final class SectionAvailabilityRecorder {
       return;
     }
     save(window);
+  }
+
+  /** Nombres, nunca valores, de los campos obligatorios que faltan o no son válidos.
+   * @param cohort cohorte leída, o {@code null} si falta o no es válida
+   * @param section sección leída, o {@code null} si falta o no es válida
+   * @param changedAt instante leído, o {@code null} si falta o no es válido
+   * @return los nombres de los campos inválidos, separados por coma */
+  private static String invalidFields(UUID cohort, UUID section, Instant changedAt) {
+    StringBuilder names = new StringBuilder();
+    appendIf(cohort == null, names, "course_cohort_id");
+    appendIf(section == null, names, "section_id");
+    appendIf(changedAt == null, names, "changed_at");
+    return names.toString();
+  }
+
+  private static void appendIf(boolean invalid, StringBuilder names, String field) {
+    if (invalid) {
+      names.append(names.isEmpty() ? "" : ",").append(field);
+    }
   }
 
   private void save(SectionAvailabilityWindow window) {

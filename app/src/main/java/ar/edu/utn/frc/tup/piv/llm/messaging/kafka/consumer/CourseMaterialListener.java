@@ -39,11 +39,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Consumidor idempotente de {@code courses.events} (Tema 02): material
- * publicado ({@code COURSE_MATERIAL_PUBLISHED}) o dado de baja
- * ({@code COURSE_MATERIAL_RETIRED}), cohorte archivada
- * ({@code COURSE_COHORT_ARCHIVED}, legado {@code COURSE_ARCHIVED}) y ventana
- * de una sección ({@code COURSE_SECTION_AVAILABILITY_CHANGED}). Deduplica por
- * {@code eventId}; lo inválido va a dead-letter. (HU #3964, LLM-002) */
+ * publicado o dado de baja, cohorte archivada y ventana de una sección.
+ * Valida y deduplica por {@code eventId}; lo inválido va a dead-letter. */
 @Component
 @ConditionalOnProperty(prefix = "llm.kafka", name = "enabled", havingValue = "true")
 public class CourseMaterialListener {
