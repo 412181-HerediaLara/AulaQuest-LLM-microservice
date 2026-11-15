@@ -1557,7 +1557,7 @@
                 }
               }
             },
-            "description": "ProblemDetail correlacionado, sin secretos. `code` indica el motivo (aditivo en 0.6.0): `credit_funding_credential_unavailable` (la clave personal está inactiva, suspendida o cambió desde que se eligió: elegir o revisar la clave), `credit_funding_limits_required` (la cohorte o el grupo de respaldo no tiene límite explícito: lo configura un ADMIN), `credit_funding_limit_exhausted` (el monto no entra en el límite restante) o `credit_state_conflict` (cualquier otro conflicto de estado, versión o identidad idempotente). Una clave ajena, inexistente o no personal responde 404 `credit_resource_not_found`, sin revelar a quién pertenece."
+            "description": "ProblemDetail correlacionado, sin secretos. `code` indica el motivo (aditivo en 0.6.0): `credit_funding_credential_unavailable` (la clave personal está inactiva, suspendida o su revisión cambió durante el procesamiento de la solicitud), `credit_funding_limits_required` (la cohorte o el grupo de respaldo no tiene límite explícito: lo configura un ADMIN), `credit_funding_limit_exhausted` (el monto no entra en el límite restante) o `credit_state_conflict` (cualquier otro conflicto de estado, versión o identidad idempotente). Una clave ajena, inexistente o no personal responde 404 `credit_resource_not_found`, sin revelar a quién pertenece."
           },
           "500": {
             "content": {

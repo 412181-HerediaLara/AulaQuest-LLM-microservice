@@ -34,6 +34,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.PhysicalEvidence;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.TokenUsage;
 import ar.edu.utn.frc.tup.piv.llm.domain.consumption.CreditHistoryQuery;
+import ar.edu.utn.frc.tup.piv.llm.domain.consumption.IdempotencyConflictException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -2025,7 +2026,9 @@ class CreditProvenanceIT {
     assertThat(position("funding_usd", null)).isEqualByComparingTo("1");
     assertThat(count("credit_lots")).isEqualTo(2);
     assertThat(jdbc.queryForObject("select approval from llm.credit_funding_sources where id=?", String.class, source)).isEqualTo("PENDING");
-    assertThatThrownBy(() -> funding.request(request(credential, "0.50", request.context()))).isInstanceOfSatisfying(
+    assertThatThrownBy(() -> funding.request(request(credential, "0.50", request.context())))
+        .isInstanceOf(IdempotencyConflictException.class);
+    assertThatThrownBy(() -> funding.request(request(credential, "0.50", context()))).isInstanceOfSatisfying(
         FundingRequestRejectedException.class, rejected -> assertThat(rejected.reason()).isEqualTo(Reason.LIMIT_EXHAUSTED));
     assertThatThrownBy(() -> funding.configureLimit(new FundingRequestPort.LimitChange(context(), "COHORT", course,
         new BigDecimal("0.50"), 1))).isInstanceOf(IllegalStateException.class);

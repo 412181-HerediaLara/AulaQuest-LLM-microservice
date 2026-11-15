@@ -23,7 +23,7 @@ public class FundingRequestRejectedException extends IllegalStateException {
 
   /** Reasons the UI can explain; HTTP codes belong to the web adapter. */
   public enum Reason {
-    /** The personal key is inactive, suspended or changed since it was chosen. */
+    /** Inactive key, suspended key or revision mismatch during the request. */
     CREDENTIAL_UNAVAILABLE,
     /** The cohort or backing group has no explicit funding limit. */
     LIMITS_REQUIRED,
