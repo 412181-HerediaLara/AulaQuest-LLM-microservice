@@ -247,6 +247,18 @@ class CourseMaterialListenerAvailabilityTest {
   }
 
   @Test
+  void aStoreFailureWhileSavingTheWindowOfAPublishedMaterialDoesNotStopItsIngestion() {
+    when(sections.saveAvailability(any()))
+        .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("sin organización"));
+
+    listener.onMessage(published("\"course_section_id\":\"" + section + "\",\"available_from\":\"" + FROM
+        + "\",\"available_until\":\"" + UNTIL + "\","), cohort.toString(), headers());
+
+    verify(ingestion).enqueue(eq(cohort), any());
+    verifyNoInteractions(deadLetters);
+  }
+
+  @Test
   void withoutAStoreTheEventsAreAcceptedAndNothingIsSaved() {
     CourseMaterialListener withoutStore = listener(null);
 

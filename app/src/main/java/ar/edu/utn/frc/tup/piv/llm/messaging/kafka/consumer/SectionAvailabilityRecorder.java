@@ -8,6 +8,7 @@ import java.time.format.DateTimeParseException;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 
 /** Guarda la ventana de disponibilidad de cada sección de Cursos (SDD 18), que
  * llega por {@code COURSE_SECTION_AVAILABILITY_CHANGED} y, junto al material,
@@ -76,7 +77,14 @@ final class SectionAvailabilityRecorder {
       LOG.warn("Ventana de disponibilidad inválida en el material, se ignora [sectionId={}]", section);
       return;
     }
-    save(window);
+    try {
+      save(window);
+    } catch (DataAccessException storeFailure) {
+      // La ventana es accesoria: el material se ingesta igual y la ventana
+      // llega luego por su evento. Se loguea la clase, nunca el mensaje.
+      LOG.warn("No se pudo guardar la ventana de disponibilidad del material, se ingesta igual"
+          + " [sectionId={}, causa={}]", section, storeFailure.getClass().getSimpleName());
+    }
   }
 
   /** Nombres, nunca valores, de los campos obligatorios que faltan o no son válidos.
