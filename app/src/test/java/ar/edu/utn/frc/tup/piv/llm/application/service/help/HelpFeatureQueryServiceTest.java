@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -43,7 +44,7 @@ class HelpFeatureQueryServiceTest {
     manuals = mock(HelpManualRepositoryPort.class);
     chunks = mock(HelpManualChunkRepositoryPort.class);
     routes = mock(HelpFeatureRoutePort.class);
-    service = new HelpFeatureQueryService(manuals, chunks, routes);
+    service = new HelpFeatureQueryService(manuals, chunks, routes, mock(HelpStepImagePort.class));
   }
 
   private void activeManual() {

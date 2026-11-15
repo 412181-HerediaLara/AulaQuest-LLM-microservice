@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -57,7 +59,7 @@ class HelpChatServiceTest {
     embeddingService = mock(FixedModelEmbeddingService.class);
     chatService = new HelpChatService(new HelpChatSessions(sessionRepository, messageRepository, 30), chunkRepository,
         new HelpQuestionEmbedder(embeddingService, 8000L),
-        new HelpPendingResolver(chunkRepository), new HelpChatSettings(600, 0.35, 10));
+        new HelpPendingResolver(chunkRepository), new HelpChatSettings(600, 0.35, 10), new HelpChatGuideBuilder(mock(HelpStepImagePort.class), mock(HelpFeatureRoutePort.class)));
     when(embeddingService.embedQuery(any(), any(Duration.class)))
         .thenReturn(new EmbeddingResult(VECTOR, "fake", "fake-model"));
   }

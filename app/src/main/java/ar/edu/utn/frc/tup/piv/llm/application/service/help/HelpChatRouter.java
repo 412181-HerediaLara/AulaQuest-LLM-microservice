@@ -36,7 +36,7 @@ final class HelpChatRouter {
   /** Ajustes del chat. */
   private final HelpChatSettings settings;
 
-  /** Armador de la guía con imágenes; null si no está disponible. */
+  /** Armador de la guía con imágenes. */
   private final HelpChatGuideBuilder guideBuilder;
 
   HelpChatRouter(
@@ -128,7 +128,7 @@ final class HelpChatRouter {
         && blocks.stream().anyMatch(block -> block.section().blockType() == HelpBlockType.PROCEDIMIENTO
             && block.content() != null && !block.content().isBlank());
     // La guía viaja solo con el Paso a paso entero, no en continuaciones ni índices.
-    HelpChatGuide guide = hasSteps && guideBuilder != null ? guideBuilder.build(audience, blocks).orElse(null) : null;
+    HelpChatGuide guide = hasSteps ? guideBuilder.build(audience, blocks).orElse(null) : null;
     return new HelpChatOutcome(HelpAnswerComposer.featureAnswer(blocks, question.block(), message), number,
         null, null, hasSteps, guide);
   }
