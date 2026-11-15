@@ -8,7 +8,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPublishReport;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepDetail;
 import java.util.Arrays;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -88,18 +87,9 @@ public class HelpMarkdownIngestion {
   public HelpManual registerWithImages(Supplier<HelpManual> register, Prepared prepared) {
     return registration.execute(status -> {
       HelpManual saved = register.get();
-      storeImages(saved.id(), prepared);
+      stepImagePort.saveAll(saved.id(), prepared.images(), prepared.stepDetails());
       return saved;
     });
-  }
-
-  /**
-   * Guarda las imágenes y los detalles de paso del manual ya registrado.
-   * @param manualId manual dueño
-   * @param prepared lo leído del paquete
-   */
-  public void storeImages(UUID manualId, Prepared prepared) {
-    stepImagePort.saveAll(manualId, prepared.images(), prepared.stepDetails());
   }
 
   /**
