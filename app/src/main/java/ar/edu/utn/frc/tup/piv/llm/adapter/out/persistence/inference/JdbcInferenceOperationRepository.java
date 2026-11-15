@@ -19,7 +19,6 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -61,22 +60,18 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   private final InferenceOperationRows rows;
   /** Plazos de retención y de despacho. */
   private final InferenceRetention retention;
-  /** Aviso de estado terminal al llamador; null con los eventos apagados. */
-  private InferenceStatusAnnouncer announcer;
+  /** Aviso de estado terminal al llamador; no hace nada con los eventos apagados. */
+  private final InferenceStatusAnnouncer announcer;
 
   /** @param jdbcParam acceso JDBC a la base propia del servicio
    * @param mapper lector JSON
-   * @param retentionParam plazos de retención y de despacho */
+   * @param retentionParam plazos de retención y de despacho
+   * @param announcerParam aviso de estado terminal */
   public JdbcInferenceOperationRepository(JdbcTemplate jdbcParam, ObjectMapper mapper,
-      InferenceRetention retentionParam) {
+      InferenceRetention retentionParam, InferenceStatusAnnouncer announcerParam) {
     this.jdbc = jdbcParam;
     this.rows = new InferenceOperationRows(mapper);
     this.retention = retentionParam;
-  }
-
-  /** @param announcerParam aviso de estado terminal; solo existe con los eventos encendidos */
-  @Autowired(required = false)
-  void setAnnouncer(InferenceStatusAnnouncer announcerParam) {
     this.announcer = announcerParam;
   }
 
@@ -135,7 +130,7 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   @Override
   public boolean replace(InferenceOperation current, InferenceOperation next) {
     boolean replaced = transition(current, next);
-    if (replaced && announcer != null && next.status().terminal()) {
+    if (replaced && next.status().terminal()) {
       announce(current, next);
     }
     return replaced;

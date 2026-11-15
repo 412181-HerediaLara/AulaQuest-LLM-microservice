@@ -62,6 +62,13 @@ Vuelta atrás: `concurrency=1`, `rate-limit-pause.base=PT0S`, `provider-retry-wi
 - **Pendiente con Tema 05:** consumir el evento, no dejar de consultar pasados los 10 min y revisar su ventana de
   30 min. La propuesta va como PR a su repositorio.
 
+## Antes de encender
+
+- **Eventos:** hoy el aviso se encola después de guardar el estado, fuera de su transacción. Antes de poner
+  `events.enabled=true` hay que encolarlo en la misma transacción que el cambio de estado.
+- **Pool de conexiones:** cada hilo del carril toma conexiones JDBC; al subir `concurrency`, dimensionar el pool de
+  Hikari (`maximum-pool-size`) con al menos `concurrency` más lo que ya usan los workers y la API.
+
 ## Fuera de alcance
 
 Batch API del proveedor: promete horas y hay un alumno esperando; además el AI Gateway no tiene esa abstracción y la

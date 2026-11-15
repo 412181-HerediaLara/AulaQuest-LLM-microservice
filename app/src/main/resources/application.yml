@@ -524,14 +524,14 @@ llm:
       # llama ni gasta su ventana de reintento. Se duplica con cada 429 seguido hasta max y vuelve a
       # base con la primera respuesta. PT0S (por defecto) la apaga: cada operación insiste por su
       # cuenta cada retry-backoff, como siempre. Es una sola para todos los cursos y vive en memoria.
+      rate-limit-pause:
+        base: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_BASE:PT0S}
+        max: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_MAX:PT60S}
       # Aviso por llm.events cuando una inferencia llega a un estado terminal (INFERENCE_COMPLETED,
       # INFERENCE_FAILED, INFERENCE_CANCELLED), para que Practical no tenga que consultar por HTTP. Solo
       # avisa: la salida se sigue leyendo con el GET. Apagado (por defecto) no se encola nada.
       events:
         enabled: ${LLM_INFERENCE_PRACTICAL_EVENTS_ENABLED:false}
-      rate-limit-pause:
-        base: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_BASE:PT0S}
-        max: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_MAX:PT60S}
       retention:
         output: ${LLM_INFERENCE_PRACTICAL_RETENTION_OUTPUT:P30D}
         # Plazo máximo entre el estado terminal y la corrección definitiva: lo informa Practical.
