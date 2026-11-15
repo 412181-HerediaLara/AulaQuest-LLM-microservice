@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -40,6 +41,7 @@ import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 
@@ -50,6 +52,7 @@ class HelpManualMarkdownIngestionTest {
   private HelpManualRepositoryPort manualRepository;
   private HelpManualChunkRepositoryPort chunkRepository;
   private HelpStepImagePort stepImagePort;
+  private PlatformTransactionManager transactionManager;
   private FixedModelEmbeddingService embeddingService;
   private HelpManualIngestionService service;
   private final UUID userId = UUID.randomUUID();
@@ -69,7 +72,7 @@ class HelpManualMarkdownIngestionTest {
   }
 
   private HelpManualIngestionService serviceWith(java.util.concurrent.Executor executor) {
-    PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
     HelpManualLimits limits = new HelpManualLimits(LIMIT);
     HelpManualReader pdfReader = new HelpManualReader(
@@ -217,15 +220,29 @@ class HelpManualMarkdownIngestionTest {
   }
 
   @Test
-  void aFailureSavingImagesRemovesTheRegisteredManual() {
+  void aFailureSavingImagesRollsBackTheRegisteredManual() {
     doThrow(new IllegalStateException("db")).when(stepImagePort).saveAll(any(), anyList(), anyList());
 
     assertThatThrownBy(() -> service.submit(canonicalZip(), "m.zip", student(), userId))
         .isInstanceOf(IllegalStateException.class);
 
-    ArgumentCaptor<UUID> id = ArgumentCaptor.forClass(UUID.class);
-    verify(manualRepository).deleteById(id.capture());
+    // El alta y las imágenes comparten transacción: se revierte, sin borrado compensatorio.
+    verify(transactionManager).rollback(any(TransactionStatus.class));
+    verify(transactionManager, never()).commit(any(TransactionStatus.class));
+    verify(manualRepository).save(any());
+    verify(manualRepository, never()).deleteById(any(UUID.class));
     verify(manualRepository, never()).activateIfIndexing(any(UUID.class), any(Instant.class));
+  }
+
+  @Test
+  void aSuccessfulUploadCommitsTheManualAndItsImagesTogether() {
+    service.submit(canonicalZip(), "m.zip", student(), userId);
+
+    InOrder order = inOrder(transactionManager, manualRepository, stepImagePort);
+    order.verify(transactionManager).getTransaction(any());
+    order.verify(manualRepository).save(any());
+    order.verify(stepImagePort).saveAll(any(), anyList(), anyList());
+    order.verify(transactionManager).commit(any(TransactionStatus.class));
   }
 
   @Test
@@ -284,13 +301,13 @@ class HelpManualMarkdownIngestionTest {
 
   @Test
   void theLegacyConstructorDoesNotOpenZipFiles() {
-    PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+    PlatformTransactionManager legacyTransactions = mock(PlatformTransactionManager.class);
     HelpManualIngestionService legacy = new HelpManualIngestionService(
         manualRepository, new HelpManualContentStore(chunkRepository, mock(HelpFeatureRoutePort.class)),
         new HelpManualReader(mock(HelpPdfExtractor.class), mock(HelpManualParser.class),
             new HelpManualLimits(LIMIT)),
         new HelpManualEmbedder(embeddingService, manualRepository, 32, 15000L, 5000),
-        transactionManager, Runnable::run);
+        legacyTransactions, Runnable::run);
 
     assertThatThrownBy(() -> legacy.submit(canonicalZip(), "m.zip", student(), userId))
         .isInstanceOf(HelpPdfValidationException.class);

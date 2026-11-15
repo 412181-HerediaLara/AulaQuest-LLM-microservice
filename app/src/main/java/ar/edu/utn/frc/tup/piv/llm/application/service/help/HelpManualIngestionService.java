@@ -163,13 +163,12 @@ public class HelpManualIngestionService {
       throw new HelpManualConflictException(BUSY_MESSAGE);
     }
     HelpMarkdownIngestion.Prepared prepared = markdownIngestion.prepare(zip, target.audience());
-    HelpManual registered = registerMarkdown(prepared, zip.length, fileName, target, uploadedBy);
-    try {
-      markdownIngestion.storeImages(registered.id(), prepared);
-    } catch (RuntimeException e) {
-      manualRepository.deleteById(registered.id());
-      throw e;
-    }
+    // Manual e imágenes van juntos: sin INDEXING huérfano.
+    HelpManual registered = activator.inTransaction(() -> {
+      HelpManual saved = registerMarkdown(prepared, zip.length, fileName, target, uploadedBy);
+      markdownIngestion.storeImages(saved.id(), prepared);
+      return saved;
+    });
     HelpManual manual = withoutPdf(registered);
     // Solo las guías van a la cola: las imágenes ya guardadas no quedan retenidas.
     List<HelpParsedFeature> features = prepared.features();

@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -52,6 +53,11 @@ public final class HelpManualActivator {
     this.manualRepository = manualRepositoryParam;
     this.contentStore = contentStoreParam;
     this.transactionTemplate = new TransactionTemplate(transactionManagerParam);
+  }
+
+  // Alta atómica: si un paso falla, no queda el manual ni sus imágenes a medias.
+  <T> T inTransaction(Supplier<T> work) {
+    return transactionTemplate.execute(status -> work.get());
   }
 
   // Reemplazo atómico: el manual anterior sigue activo si cualquier paso falla.
