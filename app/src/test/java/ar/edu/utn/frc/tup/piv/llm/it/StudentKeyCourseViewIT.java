@@ -122,6 +122,35 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void strictConfiguredModeFallsBackWhenNoLevelAdmitsStudentKeys() throws Exception {
+    UUID strict = course(ONLY);
+    for (String[] setting : List.of(new String[] {"tutor", "OFF"},
+        new String[] {"code_agent", "TEACHER_KEY_ONLY"})) {
+      jdbc.update("insert into llm.function_availability_policy(organization_id,function,mode,updated_by,updated_at)"
+          + " values (?,?,?,?,now()) on conflict (organization_id,function) do update set mode = excluded.mode",
+          TestOrganization.ID, setting[0], setting[1], TEACHER);
+    }
+    JsonNode view = call(strict.toString(), 200).get("courses").get(0);
+    var response = mvc.perform(get("/api/llm/assistant/student-key-mode").param("course_id", strict.toString())
+        .header("X-Principal-Type", "service").header("X-Service-Id", "practical-challenge-service")
+        .header("X-Service-Scopes", "MS,llm.assistant.step")
+        .header("X-Organization-Id", TestOrganization.ID.toString())).andReturn().getResponse();
+    assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(200);
+    JsonNode mode = json.readTree(response.getContentAsString());
+    for (JsonNode result : List.of(view, mode)) {
+      assertThat(result.get("practice_mode").asText()).isEqualTo("SYSTEM_ONLY");
+      assertThat(result.get("configured_practice_mode").asText()).isEqualTo(ONLY);
+      for (JsonNode level : result.get("levels")) {
+        assertThat(level.get("byok_applicable").asBoolean()).isFalse();
+      }
+    }
+    assertThat(view.get("byok_available").asBoolean()).isFalse();
+    assertThat(level(view, "SOCRATIC_TUTOR").get("unavailable_reason").asText()).isEqualTo("FUNCTION_DISABLED");
+    assertThat(mode.get("levels").get(0).get("reason").asText()).isEqualTo("FUNCTION_DISABLED");
+    assertThat(mode.get("levels").get(1).get("reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
+  }
+
+  @Test
   void strictModeWithoutAUsableKeySaysNoneAndWhyItWasSkipped() throws Exception {
     UUID strict = course(ONLY);
     pin(strict, "openai", "code_agent", openaiCode, "openai-model");
