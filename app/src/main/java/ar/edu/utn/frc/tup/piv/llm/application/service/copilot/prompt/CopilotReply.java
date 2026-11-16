@@ -1,16 +1,19 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchOp;
 import java.util.List;
 import java.util.Objects;
 
-/** Respuesta del modelo ya validada y saneada. Solo existe si el parseo no tuvo violaciones.
- * @param message texto para el docente, sin HTML ni enlaces, hasta 1200 caracteres
- * @param ops operaciones del parche, en el orden recibido; pueden ser vacías
+// Respuesta del modelo ya validada y saneada; solo existe sin violaciones.
+/**
+ * @param message texto para el docente, sin HTML ni enlaces (máximo 1200)
+ * @param ops operaciones del parche, en orden; pueden ser vacías
  * @param quickOptions de 0 a 4 opciones rápidas, sin HTML ni enlaces
- * @param stageSuggestion etapa sugerida, o null */
+ * @param stageSuggestion etapa sugerida, o null
+ */
 public record CopilotReply(String message, List<CopilotPatchOp> ops, List<String> quickOptions,
-    String stageSuggestion) {
+    CopilotStage stageSuggestion) {
 
   /** Copias defensivas y mensaje obligatorio. */
   public CopilotReply {

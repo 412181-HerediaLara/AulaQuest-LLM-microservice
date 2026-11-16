@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotDelimiter;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
@@ -18,27 +19,35 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
 
-/** Arma el prompt del usuario de cada turno del copiloto (copiloto-prompt-v1.md §2). Todo dato va delimitado:
- * el texto del docente, el borrador, el historial, los materiales y los errores de un intento anterior. Nada
- * del docente o de los materiales se mezcla con las instrucciones. Como el contexto del curso sale de
- * {@link CopilotContext}, el enunciado llega ya sin solución. */
+/**
+ * Arma el prompt del usuario de cada turno del copiloto (copiloto-prompt-v1.md
+ * §2). Todo dato va delimitado: el texto del docente, el borrador, el
+ * historial, los materiales y los errores de un intento anterior. Nada del
+ * docente o de los materiales se mezcla con las instrucciones. Como el contexto
+ * del curso sale de {@link CopilotContext}, el enunciado llega ya sin solución.
+ */
 public final class CopilotPromptBuilder {
 
-  /** Plantilla del prompt de sistema, en el mismo mecanismo que las demás de {@code prompts/evaluator-authoring/}. */
+  /** Plantilla del prompt de sistema (carpeta prompts/evaluator-authoring). */
   static final String SYSTEM_PROMPT_RESOURCE = "prompts/evaluator-authoring/calibration-copilot-system-v1.txt";
   /** Marca que se agrega cuando el borrador se corta por el tope. */
   static final String DRAFT_CUT_MARK = "[borrador recortado: el resto no entra en el límite del prompt]";
   /** Marca de corte de un turno del historial. */
   static final String TURN_CUT_MARK = "…";
 
+  /** Tamaño inicial del prompt armado. */
+  private static final int PROMPT_SIZE_HINT = 4096;
+  /** Tamaño inicial del cuerpo de un bloque. */
+  private static final int BODY_SIZE_HINT = 512;
   /** Prompt de sistema, cargado una vez. */
   private static final String SYSTEM_PROMPT = loadSystemPrompt();
 
+  /** Topes del prompt. */
   private final CopilotPromptLimits limits;
 
-  /** @param limits topes del prompt */
-  public CopilotPromptBuilder(CopilotPromptLimits limits) {
-    this.limits = Objects.requireNonNull(limits, "limits es obligatorio");
+  /** @param promptLimits topes del prompt */
+  public CopilotPromptBuilder(CopilotPromptLimits promptLimits) {
+    this.limits = Objects.requireNonNull(promptLimits, "limits es obligatorio");
   }
 
   /** @return el prompt de sistema versionado, con la lista de operaciones permitidas */
@@ -46,53 +55,64 @@ public final class CopilotPromptBuilder {
     return SYSTEM_PROMPT;
   }
 
-  /** Un turno previo del historial.
+  /**
+   * Un turno previo del historial.
    * @param author autor del turno: {@code TEACHER} o {@code COPILOT}
-   * @param text texto del turno */
+   * @param text texto del turno
+   */
   public record HistoryTurn(String author, String text) { }
 
-  /** Todo lo que el builder necesita para armar un turno.
-   * @param stage etapa actual; tiene que ser un nombre de {@link CopilotStageNames}
-   * @param focus ruta de foco del turno, o null si no hay foco
-   * @param bundleDraft bundle v2 parcial actual
-   * @param draftMeta metadatos del borrador (casos, ensayo, skills, resumen)
-   * @param history turnos previos, del más viejo al más nuevo
-   * @param context contexto del curso ya filtrado
-   * @param teacherMessage mensaje del docente de este turno
-   * @param previousErrors errores de validación del intento anterior; vacío si es el primer intento */
-  public record Input(String stage, String focus, JsonNode bundleDraft, CopilotDraftMeta draftMeta,
+  // Todo lo que el builder necesita para armar un turno. Componentes: stage
+  // (etapa, no nula); focus (ruta de foco, o null); bundleDraft (bundle v2
+  // parcial); draftMeta (casos, ensayo, skills, resumen); history (turnos
+  // previos, del más viejo al más nuevo); context (contexto del curso ya
+  // filtrado); teacherMessage (mensaje del docente); previousErrors (errores
+  // del intento anterior; vacío si es el primero).
+  public record Input(CopilotStage stage, String focus, JsonNode bundleDraft, CopilotDraftMeta draftMeta,
       List<HistoryTurn> history, CopilotContext context, String teacherMessage,
       List<CopilotPatchViolation> previousErrors) {
 
-    /** Copias defensivas y valores por defecto de las listas. */
+    /** Valida los campos obligatorios. */
     public Input {
-      history = history == null ? List.of() : List.copyOf(history);
-      previousErrors = previousErrors == null ? List.of() : List.copyOf(previousErrors);
+      Objects.requireNonNull(stage, "stage es obligatoria");
       Objects.requireNonNull(bundleDraft, "bundleDraft es obligatorio");
       Objects.requireNonNull(draftMeta, "draftMeta es obligatorio");
       Objects.requireNonNull(context, "context es obligatorio");
       Objects.requireNonNull(teacherMessage, "teacherMessage es obligatorio");
     }
+
+    /** @return el historial, o vacío si era nulo */
+    public List<HistoryTurn> history() {
+      return copyOrEmpty(history);
+    }
+
+    /** @return los errores del intento anterior, o vacío si era nulo */
+    public List<CopilotPatchViolation> previousErrors() {
+      return copyOrEmpty(previousErrors);
+    }
+
+    private static <T> List<T> copyOrEmpty(List<T> items) {
+      return items == null ? List.of() : List.copyOf(items);
+    }
   }
 
-  /** Arma el prompt del usuario de un turno.
+  /**
+   * Arma el prompt del usuario de un turno.
    * @param in datos del turno
    * @return el prompt, con cada dato delimitado
-   * @throws IllegalArgumentException si la etapa no existe o el foco tiene una forma inválida */
+   * @throws IllegalArgumentException si el foco tiene una forma inválida
+   */
   public String build(Input in) {
-    if (!CopilotStageNames.valid(in.stage())) {
-      throw new IllegalArgumentException("etapa desconocida");
-    }
-    var prompt = new StringBuilder();
-    prompt.append(CopilotDelimiter.block("etapa", in.stage())).append('\n');
+    var prompt = new StringBuilder(PROMPT_SIZE_HINT);
+    block(prompt, "etapa", in.stage().name());
     if (in.focus() != null && !in.focus().isBlank()) {
       CopilotFocus.parse(in.focus());
-      prompt.append(CopilotDelimiter.block("foco", in.focus())).append('\n');
+      block(prompt, "foco", in.focus());
     }
-    prompt.append(CopilotDelimiter.block("borrador", draftBody(in))).append('\n');
-    prompt.append(CopilotDelimiter.block("historial", historyBody(in))).append('\n');
-    for (String block : in.context().toPromptBlocks()) {
-      prompt.append(block).append('\n');
+    block(prompt, "borrador", draftBody(in));
+    block(prompt, "historial", historyBody(in));
+    for (String part : in.context().toPromptBlocks()) {
+      line(prompt, part);
     }
     if (!in.previousErrors().isEmpty()) {
       prompt.append(CopilotDelimiter.block("error_validacion", errorsBody(in.previousErrors())))
@@ -102,7 +122,12 @@ public final class CopilotPromptBuilder {
     return prompt.toString();
   }
 
-  /** Bundle parcial (cortado si excede el tope) y resumen del estado de casos, ensayo y decisiones. */
+  /**
+   * Bundle parcial (cortado si excede el tope) y resumen del estado de casos,
+   * ensayo y decisiones.
+   * @param in datos del turno
+   * @return el cuerpo del bloque {@code borrador}
+   */
   private String draftBody(Input in) {
     String json = in.bundleDraft().toString();
     if (json.length() > limits.maxDraftChars()) {
@@ -111,25 +136,50 @@ public final class CopilotPromptBuilder {
     return "Bundle parcial (JSON):\n" + json + "\n\n" + stateBody(in.bundleDraft(), in.draftMeta());
   }
 
-  /** Estado que el modelo necesita y no puede ver en el JSON: casos numerados desde 0, ensayo y decisiones. */
+  /**
+   * Estado que el modelo necesita y no puede ver en el JSON: casos numerados
+   * desde 0, ensayo y decisiones.
+   * @param draft bundle parcial
+   * @param meta metadatos del borrador
+   * @return el resumen de estado
+   */
   private static String stateBody(JsonNode draft, CopilotDraftMeta meta) {
-    var body = new StringBuilder("Estado del borrador:\n");
+    var body = new StringBuilder(BODY_SIZE_HINT);
+    line(body, "Estado del borrador:");
     int count = draft.path("golden_cases").size();
     if (count == 0) {
-      body.append("Casos: ninguno todavía.\n");
+      line(body, "Casos: ninguno todavía.");
     } else {
-      body.append("Casos (índice desde 0, como en golden_cases):\n");
+      line(body, "Casos (índice desde 0, como en golden_cases):");
     }
     for (int i = 0; i < count; i++) {
       CaseStatus status = statusOf(meta, i);
-      body.append("- índice ").append(i)
-          .append(": notas ").append(status.status() == ReviewStatus.TO_REVIEW ? "por revisar" : "confirmadas")
-          .append("; ensayo ").append(rehearsalText(status)).append('\n');
+      String notes = status.status() == ReviewStatus.TO_REVIEW ? "por revisar" : "confirmadas";
+      line(body, "- índice " + i + ": notas " + notes + "; ensayo " + rehearsalText(status));
     }
-    body.append("Decisión sobre skills: ").append(skillsText(meta)).append('\n');
-    body.append("Resumen aprobado por el docente: ").append(meta.summaryApproved() ? "sí" : "no").append('\n');
-    body.append("Rúbrica propia del desafío: ").append(meta.ownRubric() ? "sí" : "no").append('\n');
+    line(body, "Decisión sobre skills: " + skillsText(meta));
+    line(body, "Resumen aprobado por el docente: " + (meta.summaryApproved() ? "sí" : "no"));
+    line(body, "Rúbrica propia del desafío: " + (meta.ownRubric() ? "sí" : "no"));
     return body.toString();
+  }
+
+  /**
+   * Agrega un bloque delimitado y un salto de línea.
+   * @param out salida donde se agrega
+   * @param tag etiqueta del bloque
+   * @param body contenido del bloque
+   */
+  private static void block(StringBuilder out, String tag, String body) {
+    line(out, CopilotDelimiter.block(tag, body));
+  }
+
+  /**
+   * Agrega una línea con su salto.
+   * @param out salida donde se agrega
+   * @param text texto de la línea
+   */
+  private static void line(StringBuilder out, String text) {
+    out.append(text).append('\n');
   }
 
   private static CaseStatus statusOf(CopilotDraftMeta meta, int index) {
@@ -166,7 +216,12 @@ public final class CopilotPromptBuilder {
     };
   }
 
-  /** Los últimos turnos del historial, cada uno con su autor y texto cortado a su tope. */
+  /**
+   * Los últimos turnos del historial, cada uno con su autor y texto cortado a
+   * su tope.
+   * @param in datos del turno
+   * @return el cuerpo del bloque {@code historial}
+   */
   private String historyBody(Input in) {
     List<HistoryTurn> history = in.history();
     if (history.isEmpty()) {
@@ -180,7 +235,12 @@ public final class CopilotPromptBuilder {
     return body.toString().stripTrailing();
   }
 
-  /** Una línea por error, con código y ruta. El texto inválido del docente no se repite. */
+  /**
+   * Una línea por error, con código y ruta. El texto inválido del docente no se
+   * repite.
+   * @param errors violaciones del intento anterior
+   * @return el cuerpo del bloque {@code error_validacion}
+   */
   private static String errorsBody(List<CopilotPatchViolation> errors) {
     var body = new StringBuilder("El intento anterior no se pudo aplicar. Corregí estos errores:\n");
     for (CopilotPatchViolation error : errors) {

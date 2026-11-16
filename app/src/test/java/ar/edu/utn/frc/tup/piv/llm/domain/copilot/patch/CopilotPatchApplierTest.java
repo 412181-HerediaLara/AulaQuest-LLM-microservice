@@ -26,7 +26,7 @@ class CopilotPatchApplierTest {
 
   private static CopilotPatchApplier.Result apply(JsonNode draft, CopilotDraftMeta meta,
       CopilotPatchAuthor author, CopilotFocus focus, CopilotPatchOp... ops) {
-    return CopilotPatchApplier.apply(draft, meta, List.of(ops), author, focus, TURN);
+    return CopilotPatchApplier.apply(draft, meta, List.of(ops), new CopilotPatchApplier.Turn(author, focus, TURN));
   }
 
   private static CopilotPatchApplier.Result teacher(JsonNode draft, CopilotDraftMeta meta, CopilotPatchOp... ops) {

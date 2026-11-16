@@ -5,26 +5,13 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * Sesión del copiloto de calibración de un docente en un curso (y, opcionalmente, un desafío).
- * {@code bundleDraft} es el bundle v2 a medio armar; {@code draftMeta} guarda lo que el copiloto
- * necesita y no es parte del bundle. {@code revision} sube con cada cambio aplicado y sirve de
- * bloqueo optimista.
- *
- * @param id identificador
- * @param organizationId organización dueña
- * @param courseCohortId curso-cohorte, clave de partición
- * @param challengeId desafío, o {@code null} si la sesión es del curso
- * @param ownerUserId docente dueño
- * @param stage etapa actual
- * @param bundleDraft bundle v2 parcial
- * @param draftMeta metadatos del copiloto fuera del bundle
- * @param revision versión para bloqueo optimista
- * @param turnCount mensajes con modelo consumidos
- * @param createdAt alta
- * @param updatedAt último cambio
- * @param expiresAt vencimiento
- */
+// Sesión del copiloto de calibración de un docente en un curso (y,
+// opcionalmente, un desafío). bundleDraft es el bundle v2 a medio armar;
+// draftMeta guarda lo que el copiloto necesita fuera del bundle; revision sube
+// con cada cambio aplicado (bloqueo optimista). Componentes: id,
+// organizationId, courseCohortId, challengeId (null si es de curso),
+// ownerUserId, stage, bundleDraft, draftMeta, revision, turnCount (mensajes con
+// modelo consumidos), createdAt, updatedAt, expiresAt.
 public record CopilotSession(
     UUID id,
     UUID organizationId,
@@ -63,8 +50,10 @@ public record CopilotSession(
     return !stage.isTerminal();
   }
 
-  /** @param now instante de referencia
-   * @return {@code true} si ya venció */
+  /**
+   * @param now instante de referencia
+   * @return {@code true} si ya venció
+   */
   public boolean isExpired(Instant now) {
     return now.isAfter(expiresAt);
   }

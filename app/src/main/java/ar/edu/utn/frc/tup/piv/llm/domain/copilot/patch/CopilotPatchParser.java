@@ -6,21 +6,26 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Convierte el arreglo {@code patch} que devuelve el modelo (o que manda el docente) en operaciones tipadas.
- * Todo lo que no encaja queda como violación con su ruta; una operación desconocida nunca se ignora en silencio.
- * La clave de dimensión sigue la regla del bundle v2 ({@code [a-z0-9_]{2,40}}, como
- * {@code RubricBundleV2Reader}); las claves de las notas se validan contra las dimensiones del borrador. */
+/**
+ * Convierte el arreglo {@code patch} que devuelve el modelo (o que manda el
+ * docente) en operaciones tipadas. Todo lo que no encaja queda como violación
+ * con su ruta; una operación desconocida nunca se ignora en silencio. La clave
+ * de dimensión sigue la regla del bundle v2 ({@code [a-z0-9_]{2,40}}, como
+ * {@code RubricBundleV2Reader}); las claves de las notas se validan contra las
+ * dimensiones del borrador.
+ */
 public final class CopilotPatchParser {
 
   /** Largo máximo del nombre de una dimensión o de una skill. */
   public static final int MAX_NAME = 120;
   /** Largo máximo del criterio de una dimensión. */
   public static final int MAX_DESCRIPTION = 1000;
-  /** Largo máximo del Markdown de una skill en línea: el tope por skill de rubric-bundle-v2.schema.json (4000). */
+  /** Largo máximo de una skill en línea (tope de rubric-bundle-v2, 4000). */
   public static final int MAX_MARKDOWN = 4000;
   /** Largo máximo de las instrucciones del docente. */
   public static final int MAX_TEACHER_PROMPT = 8000;
@@ -41,14 +46,20 @@ public final class CopilotPatchParser {
   /** Formato de clave de dimensión del bundle v2. */
   static final Pattern DIMENSION_KEY = Pattern.compile("[a-z0-9_]{2,40}");
 
+  /** Ruta raíz del parche en los errores. */
   private static final String PATCH = "/patch";
+  /** Nombre del campo de clave en el JSON. */
+  private static final String KEY = "key";
 
   private CopilotPatchParser() {
   }
 
-  /** Resultado del parseo: las operaciones válidas y las violaciones. Si hay violaciones, el parche no se aplica.
+  /**
+   * Resultado del parseo: las operaciones válidas y las violaciones. Si hay
+   * violaciones, el parche no se aplica.
    * @param ops operaciones válidas en el orden recibido
-   * @param violations motivos de rechazo con su ruta */
+   * @param violations motivos de rechazo con su ruta
+   */
   public record Parsed(List<CopilotPatchOp> ops, List<CopilotPatchViolation> violations) {
 
     /** Copia defensiva de las listas. */
@@ -63,10 +74,13 @@ public final class CopilotPatchParser {
     }
   }
 
-  /** Parsea el parche.
+  /**
+   * Parsea el parche.
    * @param patch arreglo JSON de operaciones; puede ser null
-   * @param dimensionKeys claves de las dimensiones del borrador, para validar las notas y los objetivos
-   * @return operaciones y violaciones */
+   * @param dimensionKeys claves de las dimensiones del borrador, para validar
+   * las notas y los objetivos
+   * @return operaciones y violaciones
+   */
   public static Parsed parse(JsonNode patch, Set<String> dimensionKeys) {
     var ops = new ArrayList<CopilotPatchOp>();
     var violations = new ArrayList<CopilotPatchViolation>();
@@ -81,8 +95,9 @@ public final class CopilotPatchParser {
       return new Parsed(ops, violations);
     }
     Set<String> known = dimensionKeys == null ? Set.of() : Set.copyOf(dimensionKeys);
+    var reader = new Reader(violations);
     for (int i = 0; i < patch.size(); i++) {
-      Reader reader = new Reader(PATCH + "/" + i, violations);
+      reader.begin(PATCH + "/" + i);
       CopilotPatchOp op = reader.op(patch.get(i), known);
       if (op != null && reader.clean()) {
         ops.add(op);
@@ -91,15 +106,29 @@ public final class CopilotPatchParser {
     return new Parsed(ops, violations);
   }
 
-  /** Lector de una operación; acumula violaciones con la ruta de la operación. */
+  /** Lee una operación y acumula sus violaciones con la ruta de la operación. */
   private static final class Reader {
-    private final String base;
+    /** Lista compartida donde se acumulan las violaciones. */
     private final List<CopilotPatchViolation> violations;
-    private final int before;
+    /** Ruta de la operación leída. */
+    private String base;
+    /** Cantidad de violaciones antes de leer la operación. */
+    private int before;
+    /** Lector de campos, compartido por los lectores de dimensiones y de casos. */
+    private final Fields f = new Fields(this);
+    /** Lector de operaciones de dimensiones. */
+    private final DimensionReader dims = new DimensionReader(this);
+    /** Lector de operaciones de casos. */
+    private final CaseReader cases = new CaseReader(this);
 
-    Reader(String base, List<CopilotPatchViolation> violations) {
-      this.base = base;
-      this.violations = violations;
+    /** @param sink lista donde se acumulan las violaciones */
+    Reader(List<CopilotPatchViolation> sink) {
+      this.violations = sink;
+    }
+
+    /** @param prefix ruta de la operación, por ejemplo /patch/0 */
+    void begin(String prefix) {
+      this.base = prefix;
       this.before = violations.size();
     }
 
@@ -107,11 +136,11 @@ public final class CopilotPatchParser {
       return violations.size() == before;
     }
 
-    private String at(String field) {
+    String at(String field) {
       return base + "/" + field;
     }
 
-    private void add(String field, String code, String message) {
+    void add(String field, String code, String message) {
       violations.add(new CopilotPatchViolation(at(field), code, message));
     }
 
@@ -127,133 +156,212 @@ public final class CopilotPatchParser {
         return null;
       }
       return switch (opNode.asText()) {
-        case "set_scope" -> setScope(node);
-        case "upsert_dimension" -> upsertDimension(node);
-        case "remove_dimension" -> removeDimension(node);
-        case "set_teacher_prompt" -> setTeacherPrompt(node);
-        case "select_skill" -> selectSkill(node);
-        case "attach_skill_markdown" -> attachSkillMarkdown(node);
-        case "request_cases" -> requestCases(node, known);
-        case "set_case_note" -> setCaseNote(node, known);
-        case "confirm_case_notes" -> caseOnly(node, "confirm_case_notes");
-        case "skip_rehearsal" -> caseOnly(node, "skip_rehearsal");
+        case "set_scope" -> dims.scopeOp(node);
+        case "upsert_dimension" -> dims.upsertDimension(node);
+        case "remove_dimension" -> dims.removeDimension(node);
+        case "set_teacher_prompt" -> dims.teacherPromptOp(node);
+        case "select_skill" -> dims.selectSkill(node);
+        case "attach_skill_markdown" -> dims.attachSkillMarkdown(node);
+        case "request_cases" -> cases.requestCases(node, known);
+        case "set_case_note" -> cases.caseNoteOp(node, known);
+        case "confirm_case_notes" -> cases.caseOnly(node, "confirm_case_notes");
+        case "skip_rehearsal" -> cases.caseOnly(node, "skip_rehearsal");
         case "approve_summary" -> new CopilotPatchOp.ApproveSummary();
-        case "set_skills_decision" -> setSkillsDecision(node);
+        case "set_skills_decision" -> cases.skillsDecisionOp(node);
         default -> {
           add("op", CopilotPatchViolation.UNKNOWN_OP, "Operación fuera de la lista permitida");
           yield null;
         }
       };
     }
+  }
 
-    private CopilotPatchOp setScope(JsonNode node) {
-      String kindText = text(node, "kind", MAX_NAME, true);
+  /** Lee los campos de una operación y valida su forma. */
+  private static final class Fields {
+    /** Lector de la operación en curso. */
+    private final Reader r;
+
+    Fields(Reader reader) {
+      this.r = reader;
+    }
+
+    Integer caseIndex(JsonNode node, String field) {
+      JsonNode value = node.get(field);
+      if (value == null || !value.isIntegralNumber()) {
+        r.add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un índice entero");
+        return null;
+      }
+      if (value.intValue() < 0) {
+        r.add(field, CopilotPatchViolation.OUT_OF_RANGE, "El índice no puede ser negativo");
+        return null;
+      }
+      return value.intValue();
+    }
+
+    String key(JsonNode node, String field) {
+      String key = text(node, field, MAX_NAME, true);
+      if (key == null) {
+        return null;
+      }
+      if (!DIMENSION_KEY.matcher(key).matches()) {
+        r.add(field, CopilotPatchViolation.INVALID_KEY, "La clave usa minúsculas, dígitos o _ (2 a 40)");
+        return null;
+      }
+      return key;
+    }
+
+    String text(JsonNode node, String field, int max, boolean required) {
+      JsonNode value = node.get(field);
+      if (value == null || value.isNull()) {
+        if (required) {
+          r.add(field, CopilotPatchViolation.REQUIRED, "Falta el campo");
+        }
+        return null;
+      }
+      if (!value.isTextual()) {
+        r.add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser texto");
+        return null;
+      }
+      String text = value.asText().strip();
+      if (text.isEmpty()) {
+        if (required) {
+          r.add(field, CopilotPatchViolation.REQUIRED, "No puede estar vacío");
+        }
+        return null;
+      }
+      if (text.length() > max) {
+        r.add(field, CopilotPatchViolation.TOO_LONG, "Supera el largo máximo de " + max);
+        return null;
+      }
+      return text;
+    }
+
+    BigDecimal weight(JsonNode node, String field) {
+      JsonNode value = node.get(field);
+      if (value == null || value.isNull()) {
+        return null;
+      }
+      if (!value.isNumber()) {
+        r.add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un número");
+        return null;
+      }
+      BigDecimal weight = value.decimalValue();
+      if (weight.compareTo(BigDecimal.valueOf(SCORE_MIN)) < 0 || weight.compareTo(BigDecimal.valueOf(SCORE_MAX)) > 0) {
+        r.add(field, CopilotPatchViolation.OUT_OF_RANGE, "El peso tiene que estar entre 0 y 100");
+        return null;
+      }
+      return weight;
+    }
+
+    UUID uuid(JsonNode node, String field) {
+      JsonNode value = node.get(field);
+      if (value == null || value.isNull()) {
+        return null;
+      }
+      if (!value.isTextual()) {
+        r.add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un UUID o null");
+        return null;
+      }
+      try {
+        return UUID.fromString(value.asText());
+      } catch (IllegalArgumentException invalid) {
+        r.add(field, CopilotPatchViolation.INVALID_VALUE, "No es un UUID válido");
+        return null;
+      }
+    }
+
+    boolean bool(JsonNode node, String field, boolean fallback) {
+      JsonNode value = node.get(field);
+      if (value == null || value.isNull()) {
+        return fallback;
+      }
+      if (!value.isBoolean()) {
+        r.add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser true o false");
+        return fallback;
+      }
+      return value.booleanValue();
+    }
+  }
+
+
+  /** Lee las operaciones de alcance, dimensiones, instrucciones y skills. */
+  private static final class DimensionReader {
+    /** Lector de la operación en curso. */
+    private final Reader r;
+    /** Lector de campos. */
+    private final Fields f;
+
+    DimensionReader(Reader reader) {
+      this.r = reader;
+      this.f = reader.f;
+    }
+
+    CopilotPatchOp scopeOp(JsonNode node) {
+      String kindText = f.text(node, "kind", MAX_NAME, true);
       BundleKind kind = null;
       if (kindText != null) {
         kind = switch (kindText) {
           case "COURSE" -> BundleKind.COURSE;
           case "CHALLENGE" -> BundleKind.CHALLENGE;
           default -> {
-            add("kind", CopilotPatchViolation.INVALID_VALUE, "Tiene que ser COURSE o CHALLENGE");
+            r.add("kind", CopilotPatchViolation.INVALID_VALUE, "Tiene que ser COURSE o CHALLENGE");
             yield null;
           }
         };
       }
-      UUID challengeId = uuid(node, "challenge_id");
-      boolean ownRubric = bool(node, "own_rubric", false);
-      return kind == null || !clean() ? null : new CopilotPatchOp.SetScope(kind, challengeId, ownRubric);
+      UUID challengeId = f.uuid(node, "challenge_id");
+      boolean ownRubric = f.bool(node, "own_rubric", false);
+      return kind == null || !r.clean() ? null : new CopilotPatchOp.SetScope(kind, challengeId, ownRubric);
     }
 
-    private CopilotPatchOp upsertDimension(JsonNode node) {
-      String key = key(node, "key");
-      String name = text(node, "name", MAX_NAME, false);
-      BigDecimal weight = weight(node, "weight");
-      String description = text(node, "description", MAX_DESCRIPTION, false);
-      return key == null || !clean() ? null
+    CopilotPatchOp upsertDimension(JsonNode node) {
+      String key = f.key(node, KEY);
+      String name = f.text(node, "name", MAX_NAME, false);
+      BigDecimal weight = f.weight(node, "weight");
+      String description = f.text(node, "description", MAX_DESCRIPTION, false);
+      return key == null || !r.clean() ? null
           : new CopilotPatchOp.UpsertDimension(key, name, weight, description);
     }
 
-    private CopilotPatchOp removeDimension(JsonNode node) {
-      String key = key(node, "key");
-      return key == null || !clean() ? null : new CopilotPatchOp.RemoveDimension(key);
+    CopilotPatchOp removeDimension(JsonNode node) {
+      String key = f.key(node, KEY);
+      return key == null || !r.clean() ? null : new CopilotPatchOp.RemoveDimension(key);
     }
 
-    private CopilotPatchOp setTeacherPrompt(JsonNode node) {
-      String text = text(node, "text", MAX_TEACHER_PROMPT, true);
-      return text == null || !clean() ? null : new CopilotPatchOp.SetTeacherPrompt(text);
+    CopilotPatchOp teacherPromptOp(JsonNode node) {
+      String text = f.text(node, "text", MAX_TEACHER_PROMPT, true);
+      return text == null || !r.clean() ? null : new CopilotPatchOp.SetTeacherPrompt(text);
     }
 
-    private CopilotPatchOp selectSkill(JsonNode node) {
-      String key = text(node, "key", MAX_SKILL_KEY, true);
-      return key == null || !clean() ? null : new CopilotPatchOp.SelectSkill(key);
+    CopilotPatchOp selectSkill(JsonNode node) {
+      String key = f.text(node, KEY, MAX_SKILL_KEY, true);
+      return key == null || !r.clean() ? null : new CopilotPatchOp.SelectSkill(key);
     }
 
-    private CopilotPatchOp attachSkillMarkdown(JsonNode node) {
-      String name = text(node, "name", MAX_NAME, true);
-      String markdown = text(node, "markdown", MAX_MARKDOWN, true);
-      return name == null || markdown == null || !clean() ? null
+    CopilotPatchOp attachSkillMarkdown(JsonNode node) {
+      String name = f.text(node, "name", MAX_NAME, true);
+      String markdown = f.text(node, "markdown", MAX_MARKDOWN, true);
+      return name == null || markdown == null || !r.clean() ? null
           : new CopilotPatchOp.AttachSkillMarkdown(name, markdown);
     }
 
-    private CopilotPatchOp requestCases(JsonNode node, Set<String> known) {
-      JsonNode cases = node.get("cases");
-      if (cases == null || !cases.isArray()) {
-        add("cases", CopilotPatchViolation.REQUIRED, "Tiene que ser un arreglo de casos");
-        return null;
-      }
-      if (cases.size() < MIN_CASES_REQUEST || cases.size() > MAX_CASES_REQUEST) {
-        add("cases", CopilotPatchViolation.COUNT_OUT_OF_RANGE, "Entre 1 y 5 casos por pedido");
-        return null;
-      }
-      var requests = new ArrayList<CopilotPatchOp.CaseRequest>();
-      for (int c = 0; c < cases.size(); c++) {
-        JsonNode targets = cases.get(c).get("targets");
-        String base = "cases/" + c + "/targets";
-        if (targets == null || !targets.isObject() || targets.isEmpty()) {
-          add(base, CopilotPatchViolation.REQUIRED, "Cada caso necesita al menos un objetivo");
-          continue;
-        }
-        var map = new LinkedHashMap<String, Integer>();
-        targets.fields().forEachRemaining(entry -> {
-          String key = entry.getKey();
-          JsonNode value = entry.getValue();
-          if (!known.contains(key)) {
-            add(base + "/" + key, CopilotPatchViolation.UNKNOWN_DIMENSION, "Dimensión que no existe en el borrador");
-          } else if (!value.isIntegralNumber()) {
-            add(base + "/" + key, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un entero");
-          } else if (value.intValue() < SCORE_MIN || value.intValue() > SCORE_MAX) {
-            add(base + "/" + key, CopilotPatchViolation.OUT_OF_RANGE, "Tiene que estar entre 0 y 100");
-          } else {
-            map.put(key, value.intValue());
-          }
-        });
-        requests.add(new CopilotPatchOp.CaseRequest(map));
-      }
-      return !clean() ? null : new CopilotPatchOp.RequestCases(requests);
+  }
+
+  /** Lee las operaciones de casos, ensayos, resumen y decisión de skills. */
+  private static final class CaseReader {
+    /** Lector de la operación en curso. */
+    private final Reader r;
+    /** Lector de campos. */
+    private final Fields f;
+
+    CaseReader(Reader reader) {
+      this.r = reader;
+      this.f = reader.f;
     }
 
-    private CopilotPatchOp setCaseNote(JsonNode node, Set<String> known) {
-      Integer caseIndex = caseIndex(node, "case");
-      String key = key(node, "key");
-      if (key != null && !known.contains(key)) {
-        add("key", CopilotPatchViolation.UNKNOWN_DIMENSION, "Dimensión que no existe en el borrador");
-      }
-      JsonNode score = node.get("score");
-      Integer value = null;
-      if (score == null || !score.isIntegralNumber()) {
-        add("score", CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un entero");
-      } else if (score.intValue() < SCORE_MIN || score.intValue() > SCORE_MAX) {
-        add("score", CopilotPatchViolation.OUT_OF_RANGE, "Tiene que estar entre 0 y 100");
-      } else {
-        value = score.intValue();
-      }
-      return caseIndex == null || key == null || value == null || !clean() ? null
-          : new CopilotPatchOp.SetCaseNote(caseIndex, key, value);
-    }
-
-    private CopilotPatchOp caseOnly(JsonNode node, String op) {
-      Integer caseIndex = caseIndex(node, "case");
-      if (caseIndex == null || !clean()) {
+    CopilotPatchOp caseOnly(JsonNode node, String op) {
+      Integer caseIndex = f.caseIndex(node, "case");
+      if (caseIndex == null || !r.clean()) {
         return null;
       }
       return switch (op) {
@@ -262,110 +370,87 @@ public final class CopilotPatchParser {
       };
     }
 
-    private CopilotPatchOp setSkillsDecision(JsonNode node) {
+    CopilotPatchOp caseNoteOp(JsonNode node, Set<String> known) {
+      Integer caseIndex = f.caseIndex(node, "case");
+      String key = f.key(node, KEY);
+      if (key != null && !known.contains(key)) {
+        r.add(KEY, CopilotPatchViolation.UNKNOWN_DIMENSION, "Dimensión que no existe en el borrador");
+      }
+      JsonNode score = node.get("score");
+      Integer value = null;
+      if (score == null || !score.isIntegralNumber()) {
+        r.add("score", CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un entero");
+      } else if (score.intValue() < SCORE_MIN || score.intValue() > SCORE_MAX) {
+        r.add("score", CopilotPatchViolation.OUT_OF_RANGE, "Tiene que estar entre 0 y 100");
+      } else {
+        value = score.intValue();
+      }
+      return caseIndex == null || key == null || value == null || !r.clean() ? null
+          : new CopilotPatchOp.SetCaseNote(caseIndex, key, value);
+    }
+
+    CopilotPatchOp skillsDecisionOp(JsonNode node) {
       JsonNode use = node.get("use_skills");
       if (use == null || !use.isBoolean()) {
-        add("use_skills", CopilotPatchViolation.INVALID_TYPE, "Tiene que ser true o false");
+        r.add("use_skills", CopilotPatchViolation.INVALID_TYPE, "Tiene que ser true o false");
         return null;
       }
       return new CopilotPatchOp.SetSkillsDecision(use.booleanValue());
     }
 
-    private Integer caseIndex(JsonNode node, String field) {
-      JsonNode value = node.get(field);
-      if (value == null || !value.isIntegralNumber()) {
-        add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un índice entero");
+    CopilotPatchOp requestCases(JsonNode node, Set<String> known) {
+      JsonNode cases = node.get("cases");
+      if (cases == null || !cases.isArray()) {
+        r.add("cases", CopilotPatchViolation.REQUIRED, "Tiene que ser un arreglo de casos");
         return null;
       }
-      if (value.intValue() < 0) {
-        add(field, CopilotPatchViolation.OUT_OF_RANGE, "El índice no puede ser negativo");
+      if (cases.size() < MIN_CASES_REQUEST || cases.size() > MAX_CASES_REQUEST) {
+        r.add("cases", CopilotPatchViolation.COUNT_OUT_OF_RANGE, "Entre 1 y 5 casos por pedido");
         return null;
       }
-      return value.intValue();
-    }
-
-    private String key(JsonNode node, String field) {
-      String key = text(node, field, MAX_NAME, true);
-      if (key == null) {
-        return null;
-      }
-      if (!DIMENSION_KEY.matcher(key).matches()) {
-        add(field, CopilotPatchViolation.INVALID_KEY, "La clave usa minúsculas, dígitos o _ (2 a 40)");
-        return null;
-      }
-      return key;
-    }
-
-    private String text(JsonNode node, String field, int max, boolean required) {
-      JsonNode value = node.get(field);
-      if (value == null || value.isNull()) {
-        if (required) {
-          add(field, CopilotPatchViolation.REQUIRED, "Falta el campo");
+      var requests = new ArrayList<CopilotPatchOp.CaseRequest>();
+      for (int c = 0; c < cases.size(); c++) {
+        CopilotPatchOp.CaseRequest request = caseRequest(cases.get(c).get("targets"), c, known);
+        if (request != null) {
+          requests.add(request);
         }
-        return null;
       }
-      if (!value.isTextual()) {
-        add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser texto");
-        return null;
-      }
-      String text = value.asText().strip();
-      if (text.isEmpty()) {
-        if (required) {
-          add(field, CopilotPatchViolation.REQUIRED, "No puede estar vacío");
-        }
-        return null;
-      }
-      if (text.length() > max) {
-        add(field, CopilotPatchViolation.TOO_LONG, "Supera el largo máximo de " + max);
-        return null;
-      }
-      return text;
+      return !r.clean() ? null : new CopilotPatchOp.RequestCases(requests);
     }
 
-    private BigDecimal weight(JsonNode node, String field) {
-      JsonNode value = node.get(field);
-      if (value == null || value.isNull()) {
+    /**
+     * Objetivos de un caso, o null si el objetivo falta.
+     * @param targets objetivos del caso
+     * @param c índice del caso
+     * @param known claves de dimensión conocidas
+     * @return el pedido del caso, o null
+     */
+    private CopilotPatchOp.CaseRequest caseRequest(JsonNode targets, int c, Set<String> known) {
+      String targetsBase = "cases/" + c + "/targets";
+      if (targets == null || !targets.isObject() || targets.isEmpty()) {
+        r.add(targetsBase, CopilotPatchViolation.REQUIRED, "Cada caso necesita al menos un objetivo");
         return null;
       }
-      if (!value.isNumber()) {
-        add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un número");
-        return null;
-      }
-      BigDecimal weight = value.decimalValue();
-      if (weight.compareTo(BigDecimal.valueOf(SCORE_MIN)) < 0 || weight.compareTo(BigDecimal.valueOf(SCORE_MAX)) > 0) {
-        add(field, CopilotPatchViolation.OUT_OF_RANGE, "El peso tiene que estar entre 0 y 100");
-        return null;
-      }
-      return weight;
+      var map = new LinkedHashMap<String, Integer>();
+      targets.fields().forEachRemaining(entry -> targetScore(entry, targetsBase, known, map));
+      return new CopilotPatchOp.CaseRequest(map);
     }
 
-    private UUID uuid(JsonNode node, String field) {
-      JsonNode value = node.get(field);
-      if (value == null || value.isNull()) {
-        return null;
+    private void targetScore(Map.Entry<String, JsonNode> entry, String targetsBase, Set<String> known,
+        Map<String, Integer> map) {
+      String key = entry.getKey();
+      JsonNode value = entry.getValue();
+      String path = targetsBase + "/" + key;
+      if (!known.contains(key)) {
+        r.add(path, CopilotPatchViolation.UNKNOWN_DIMENSION, "Dimensión que no existe en el borrador");
+      } else if (!value.isIntegralNumber()) {
+        r.add(path, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un entero");
+      } else if (value.intValue() < SCORE_MIN || value.intValue() > SCORE_MAX) {
+        r.add(path, CopilotPatchViolation.OUT_OF_RANGE, "Tiene que estar entre 0 y 100");
+      } else {
+        map.put(key, value.intValue());
       }
-      if (!value.isTextual()) {
-        add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser un UUID o null");
-        return null;
-      }
-      try {
-        return UUID.fromString(value.asText());
-      } catch (IllegalArgumentException invalid) {
-        add(field, CopilotPatchViolation.INVALID_VALUE, "No es un UUID válido");
-        return null;
-      }
-    }
-
-    private boolean bool(JsonNode node, String field, boolean fallback) {
-      JsonNode value = node.get(field);
-      if (value == null || value.isNull()) {
-        return fallback;
-      }
-      if (!value.isBoolean()) {
-        add(field, CopilotPatchViolation.INVALID_TYPE, "Tiene que ser true o false");
-        return fallback;
-      }
-      return value.booleanValue();
     }
   }
+
 }

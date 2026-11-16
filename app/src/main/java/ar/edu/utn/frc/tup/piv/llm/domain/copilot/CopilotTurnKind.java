@@ -1,7 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.copilot;
 
-/** Qué hizo un turno. Solo {@link #MESSAGE} llama al modelo por un mensaje del docente y consume
- * el límite de turnos de la sesión. */
+/**
+ * Qué hizo un turno. Solo {@link #MESSAGE} llama al modelo por un mensaje del
+ * docente y consume el límite de turnos de la sesión.
+ */
 public enum CopilotTurnKind {
   /** Mensaje del docente que el modelo responde. */
   MESSAGE,

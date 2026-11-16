@@ -3,12 +3,14 @@ package ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Foco de un turno: el único elemento que el parche puede tocar. Formas admitidas (contrato-copiloto-v1.md):
- * {@code dimensions[<key>].name|weight|description}, {@code golden_cases[<n>]} y {@code teacher_prompt}.
+// Foco de un turno: el único elemento que el parche puede tocar. Formas
+// admitidas: dimensions[key].name|weight|description, golden_cases[n] y
+// teacher_prompt.
+/**
  * @param kind tipo de elemento
- * @param key clave de la dimensión (solo {@link Kind#DIMENSION_FIELD})
- * @param field campo de la dimensión (solo {@link Kind#DIMENSION_FIELD})
- * @param caseIndex índice del caso, desde 0 (solo {@link Kind#CASE})
+ * @param key clave de la dimensión (solo DIMENSION_FIELD)
+ * @param field campo de la dimensión (solo DIMENSION_FIELD)
+ * @param caseIndex índice del caso, desde 0 (solo CASE)
  */
 public record CopilotFocus(Kind kind, String key, String field, int caseIndex) {
 
@@ -22,9 +24,12 @@ public record CopilotFocus(Kind kind, String key, String field, int caseIndex) {
     TEACHER_PROMPT
   }
 
+  /** Forma de un foco sobre un campo de dimensión. */
   private static final Pattern DIMENSION = Pattern.compile(
       "dimensions\\[([a-z0-9_]{2,40})\\]\\.(name|weight|description)");
+  /** Forma de un foco sobre un caso. */
   private static final Pattern CASE = Pattern.compile("golden_cases\\[(0|[1-9]\\d{0,3})\\]");
+  /** Clave del foco sobre las instrucciones del docente. */
   private static final String PROMPT = "teacher_prompt";
 
   /** Valida la forma de cada tipo de foco. */
@@ -34,10 +39,13 @@ public record CopilotFocus(Kind kind, String key, String field, int caseIndex) {
     }
   }
 
-  /** Lee la ruta de foco que manda el front.
+  /**
+   * Lee la ruta de foco que manda el front.
    * @param path ruta, por ejemplo {@code dimensions[claridad].description}
    * @return el foco
-   * @throws IllegalArgumentException si la ruta no tiene una de las formas admitidas */
+   * @throws IllegalArgumentException si la ruta no tiene una de las formas
+   * admitidas
+   */
   public static CopilotFocus parse(String path) {
     if (path == null) {
       throw new IllegalArgumentException("focus is required");

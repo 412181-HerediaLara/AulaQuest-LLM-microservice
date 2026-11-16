@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
@@ -56,7 +57,7 @@ class CopilotReplyParserTest {
 
     assertThat(parsed.valid()).isTrue();
     assertThat(parsed.reply().ops()).hasSize(2).allMatch(CopilotPatchOp.UpsertDimension.class::isInstance);
-    assertThat(parsed.reply().stageSuggestion()).isEqualTo("CRITERIA");
+    assertThat(parsed.reply().stageSuggestion()).isEqualTo(CopilotStage.CRITERIA);
   }
 
   @Test
@@ -80,7 +81,7 @@ class CopilotReplyParserTest {
     assertThat(parsed.valid()).isTrue();
     var first = (CopilotPatchOp.UpsertDimension) parsed.reply().ops().get(0);
     assertThat(first.description()).isEqualTo("Nombra el error exacto");
-    assertThat(parsed.reply().stageSuggestion()).isEqualTo("SKILLS");
+    assertThat(parsed.reply().stageSuggestion()).isEqualTo(CopilotStage.SKILLS);
   }
 
   @Test
@@ -100,7 +101,7 @@ class CopilotReplyParserTest {
 
     assertThat(parsed.valid()).isTrue();
     assertThat(parsed.reply().ops()).isEmpty();
-    assertThat(parsed.reply().stageSuggestion()).isEqualTo("CASES");
+    assertThat(parsed.reply().stageSuggestion()).isEqualTo(CopilotStage.CASES);
   }
 
   @Test
@@ -295,7 +296,8 @@ class CopilotReplyParserTest {
     assertThat(parsed.valid()).isTrue();
     JsonNode before = CopilotPatchFixtures.completeDraft();
     CopilotPatchApplier.Result result = CopilotPatchApplier.apply(CopilotPatchFixtures.completeDraft(),
-        CopilotDraftMeta.empty(), parsed.reply().ops(), CopilotPatchAuthor.COPILOT, null, 1);
+        CopilotDraftMeta.empty(), parsed.reply().ops(),
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, 1));
 
     assertThat(result.valid()).isFalse();
     assertThat(result.applied()).isEmpty();
@@ -311,7 +313,8 @@ class CopilotReplyParserTest {
         "[]", "null"));
 
     CopilotPatchApplier.Result result = CopilotPatchApplier.apply(CopilotPatchFixtures.completeDraft(),
-        CopilotDraftMeta.empty(), parsed.reply().ops(), CopilotPatchAuthor.COPILOT, null, 1);
+        CopilotDraftMeta.empty(), parsed.reply().ops(),
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, 1));
 
     assertThat(result.valid()).isTrue();
     assertThat(result.draftMeta().skillsDecision()).isEqualTo(CopilotDraftMeta.SkillsDecision.USE);

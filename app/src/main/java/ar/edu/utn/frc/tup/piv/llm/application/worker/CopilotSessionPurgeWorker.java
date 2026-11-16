@@ -8,10 +8,11 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /**
- * Borra las sesiones del copiloto vencidas (30 días desde su último cambio). Sus turnos caen por
- * cascada. Corre con el mismo patrón que la purga de trabajos del asistente: una tarea cron
- * configurable, sin tocar datos de otra organización (la fila vencida se borra por su propia
- * fecha, no por una organización).
+ * Borra las sesiones del copiloto vencidas (30 días desde su último cambio).
+ * Sus turnos caen por cascada. Corre con el mismo patrón que la purga de
+ * trabajos del asistente: una tarea cron configurable, sin tocar datos de otra
+ * organización (la fila vencida se borra por su propia fecha, no por una
+ * organización).
  */
 @Component
 public class CopilotSessionPurgeWorker {

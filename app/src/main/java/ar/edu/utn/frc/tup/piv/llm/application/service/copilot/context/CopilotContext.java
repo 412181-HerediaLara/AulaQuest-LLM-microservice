@@ -6,15 +6,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
-/** Contexto del curso que recibe el copiloto en un turno. Es datos, no texto de prompt: el motor lo serializa con
- * {@link #toPromptBlocks()}.
- * @param courseCohortId cohorte propietaria (clave de partición)
- * @param materials fragmentos recuperados del RAG, truncados; nunca documentos completos
- * @param materialsAvailable si hay material indexado y el RAG respondió; false si no hay o falló
- * @param materialsTruncated si se recortó algún fragmento o se descartó material por el tope total
- * @param rubric dimensiones de la rúbrica vigente; vacía si no hay calibración activa
- * @param skills skills vigentes del curso o del desafío, de solo lectura
- * @param statement enunciado del desafío sin solución; null si no es un desafío o no fue cargado */
+// Contexto del curso que recibe el copiloto en un turno: datos, no texto de
+// prompt; el motor lo serializa con toPromptBlocks(). Componentes:
+// courseCohortId (clave de partición); materials (fragmentos del RAG,
+// truncados); materialsAvailable (hay material y el RAG respondió);
+// materialsTruncated (se recortó algo); rubric (dimensiones vigentes); skills
+// (solo lectura); statement (enunciado sin solución; null si no es desafío).
 public record CopilotContext(
     UUID courseCohortId,
     List<MaterialFragment> materials,
@@ -23,6 +20,8 @@ public record CopilotContext(
     List<RubricDimensionView> rubric,
     List<SkillView> skills,
     String statement) {
+  /** Tamaño inicial del texto de un bloque. */
+  private static final int BODY_SIZE_HINT = 512;
 
   /** Copia defensiva de las listas. */
   public CopilotContext {
@@ -36,27 +35,38 @@ public record CopilotContext(
     return !rubric.isEmpty();
   }
 
-  /** Un fragmento recuperado.
+  /**
+   * Un fragmento recuperado.
    * @param documentName documento de origen
-   * @param text texto del fragmento, ya truncado */
+   * @param text texto del fragmento, ya truncado
+   */
   public record MaterialFragment(String documentName, String text) { }
 
-  /** Una dimensión de la rúbrica vigente.
+  /**
+   * Una dimensión de la rúbrica vigente.
    * @param key clave de la dimensión
    * @param label nombre visible
    * @param criterion criterio de la dimensión
-   * @param weight peso */
+   * @param weight peso
+   */
   public record RubricDimensionView(String key, String label, String criterion, BigDecimal weight) { }
 
-  /** Una skill vigente.
+  /**
+   * Una skill vigente.
    * @param key clave de la skill
    * @param name nombre visible
-   * @param markdown contenido, ya truncado */
+   * @param markdown contenido, ya truncado
+   */
   public record SkillView(String key, String name, String markdown) { }
 
-  /** Bloques del prompt, cada uno ya delimitado con las etiquetas de copiloto-prompt-v1.md §2. El bloque de
-   * contexto del curso va siempre, aunque diga que no hay materiales. Los de rúbrica y enunciado solo si existen.
-   * @return los bloques en orden: contexto del curso, rúbrica vigente y enunciado del desafío */
+  /**
+   * Bloques del prompt, cada uno ya delimitado con las etiquetas de
+   * copiloto-prompt-v1.md §2. El bloque de contexto del curso va siempre,
+   * aunque diga que no hay materiales. Los de rúbrica y enunciado solo si
+   * existen.
+   * @return los bloques en orden: contexto del curso, rúbrica vigente y
+   * enunciado del desafío
+   */
   public List<String> toPromptBlocks() {
     var blocks = new ArrayList<String>();
     blocks.add(CopilotDelimiter.block("contexto_curso", courseBody()));
@@ -70,7 +80,7 @@ public record CopilotContext(
   }
 
   private String courseBody() {
-    var body = new StringBuilder();
+    var body = new StringBuilder(BODY_SIZE_HINT);
     if (!materialsAvailable) {
       body.append("Materiales: no hay material indexado del curso o no se pudo consultar."
           + " La conversación sigue sin ellos.\n");
@@ -79,7 +89,7 @@ public record CopilotContext(
     } else {
       body.append("Materiales del programa (fragmentos recuperados):\n");
       for (MaterialFragment fragment : materials) {
-        body.append("[").append(fragment.documentName()).append("]\n")
+        body.append('[').append(fragment.documentName()).append("]\n")
             .append(fragment.text()).append("\n---\n");
       }
     }
@@ -92,18 +102,18 @@ public record CopilotContext(
       body.append("Skills vigentes:\n");
       for (SkillView skill : skills) {
         body.append("- ").append(skill.name()).append(" (").append(skill.key()).append("):\n")
-            .append(skill.markdown()).append("\n");
+            .append(skill.markdown()).append('\n');
       }
     }
     return body.toString();
   }
 
   private String rubricBody() {
-    var body = new StringBuilder();
+    var body = new StringBuilder(BODY_SIZE_HINT);
     for (RubricDimensionView dimension : rubric) {
       body.append("- ").append(dimension.key()).append(" (").append(dimension.label())
           .append("), peso ").append(dimension.weight()).append(": ")
-          .append(dimension.criterion()).append("\n");
+          .append(dimension.criterion()).append('\n');
     }
     return body.toString();
   }
