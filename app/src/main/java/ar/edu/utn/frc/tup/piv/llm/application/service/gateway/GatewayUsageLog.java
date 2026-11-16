@@ -470,7 +470,8 @@ public class GatewayUsageLog {
                   call.identity().credentialId(),
                   // Se captura acá: el contexto no cruza al hilo del escritor.
                   organizations == null ? null : organizations.organizationId().orElse(null),
-                  call.identity().credentialScope()),
+                  call.identity().credentialScope(),
+                  RoutingReasonScope.current().orElse(null)),
               attribution,
               courseAiEnabled(attribution.courseCohortId()),
               new AiCallEntry.Measure(

@@ -77,8 +77,8 @@ class FlywayUpgradePostgresTest {
       jdbc.update("alter table llm.provider_credentials enable trigger fill_organization_id");
       UUID personal = jdbc.queryForObject(
           "insert into llm.provider_credentials (provider_key, display_name, encrypted_secrets, secret_nonce,"
-              + " secret_mask, created_by_user_id, scope, owner_user_id) values ('fake', 'Mía', ?, ?, 'x', ?,"
-              + " 'USER', ?) returning id", UUID.class, new byte[] {0}, new byte[] {0}, UUID.randomUUID(),
+              + " secret_mask, created_by_user_id, scope, owner_user_id, state)"
+              + " values ('fake', 'Mía', ?, ?, 'x', ?, 'USER', ?, 'DISABLED') returning id", UUID.class, new byte[] {0}, new byte[] {0}, UUID.randomUUID(),
           UUID.randomUUID());
       UUID deployment = UUID.randomUUID();
       jdbc.update("insert into llm.model_deployments (id, credential_id, provider_key, adapter_version, model_id,"

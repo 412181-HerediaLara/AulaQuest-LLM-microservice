@@ -473,4 +473,87 @@ class PracticalInferenceIT extends AbstractIntegrationIT {
     assertThat(jdbc.queryForObject("select count(*) from llm.inference_operations where course_cohort_id = ?",
         Integer.class, course)).isZero();
   }
+
+  private void policy(String mode, int holdHours) {
+    jdbc.update("insert into llm.function_availability_policy (organization_id, function, mode, ai_hold_hours)"
+        + " values (?, 'practical_grader', ?, ?) on conflict (organization_id, function)"
+        + " do update set mode = excluded.mode, ai_hold_hours = excluded.ai_hold_hours",
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, mode, holdHours);
+  }
+
+  @AfterEach
+  void dropThePolicy() {
+    jdbc.update("delete from llm.function_availability_policy where function = 'practical_grader'");
+  }
+
+  @Test
+  void aTeacherKeyOnlyPolicyWithoutKeyHoldsThePracticalAndTheDeadlineFailsItForManualReview() throws Exception {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    UUID id = UUID.randomUUID();
+    policy("TEACHER_KEY_ONLY", 48);
+
+    var held = body(mvc.perform(create(course, id, body(id, "Compila."))).andExpect(status().isAccepted()));
+
+    assertThat(held.path("status").asText()).isEqualTo("WAITING");
+    assertThat(held.path("contract_version").asInt()).isEqualTo(1);
+    assertThat(held.path("waiting_reason").asText()).isEqualTo("FUNCTION_REQUIRES_TEACHER_KEY");
+    var until = java.time.Instant.parse(held.path("ai_hold_until").asText());
+    assertThat(java.time.Duration.between(java.time.Instant.now(), until).toHours()).isBetween(46L, 48L);
+    assertThat(jdbc.queryForObject("select count(*) from llm.inference_budget_reservations"
+        + " where course_cohort_id = ?", Integer.class, course)).as("la política retiene antes de reservar").isZero();
+    worker.dispatch();
+    assertThat(read(course, id).path("status").asText()).isEqualTo("WAITING");
+    assertThat(modelCalls(course)).isZero();
+
+    worker.expireHolds();
+    assertThat(read(course, id).path("status").asText()).as("antes del plazo no vence").isEqualTo("WAITING");
+    jdbc.update("update llm.inference_operations set ai_hold_until = now() - interval '1 minute'"
+        + " where inference_id = ?", id);
+    worker.expireHolds();
+
+    var failed = read(course, id);
+    assertThat(failed.path("status").asText()).isEqualTo("FAILED");
+    assertThat(failed.path("failure").path("reason").asText()).isEqualTo("AI_UNAVAILABLE_MANUAL");
+    assertThat(failed.has("ai_hold_until")).isFalse();
+    assertThat(failed.has("waiting_reason")).isFalse();
+    assertThat(jdbc.queryForObject("select request_payload is null and completed_at is not null"
+        + " and ai_hold_until is null from llm.inference_operations where inference_id = ?", Boolean.class, id))
+        .isTrue();
+    assertThat(modelCalls(course)).isZero();
+  }
+
+  @Test
+  void aFunctionTurnedOffHoldsThePracticalAndRunsWhenItComesBackToTheOrganization() throws Exception {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    UUID id = UUID.randomUUID();
+    policy("OFF", 72);
+
+    var held = body(mvc.perform(create(course, id, body(id, "Compila."))).andExpect(status().isAccepted()));
+    assertThat(held.path("waiting_reason").asText()).isEqualTo("FUNCTION_OFF");
+    assertThat(held.has("ai_hold_until")).isTrue();
+
+    policy("ORGANIZATION", 72);
+    retryNow(id);
+    worker.dispatch();
+
+    var done = read(course, id);
+    assertThat(done.path("status").asText()).isEqualTo("COMPLETED");
+    assertThat(done.has("ai_hold_until")).isFalse();
+    assertThat(modelCalls(course)).isEqualTo(1);
+  }
+
+  @Test
+  void withoutAPolicyRowTheAcceptanceIsTheSameAsBefore() throws Exception {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    UUID id = UUID.randomUUID();
+
+    var accepted = body(mvc.perform(create(course, id, body(id, "Compila."))).andExpect(status().isAccepted()));
+
+    assertThat(accepted.path("status").asText()).isEqualTo("ACCEPTED");
+    assertThat(accepted.has("ai_hold_until")).isFalse();
+    assertThat(reservation(course, id)).isEqualTo("RESERVED");
+  }
 }

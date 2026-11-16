@@ -93,4 +93,24 @@ class InferenceResponsesTest {
       assertThat(reason.detail()).isNotBlank();
     }
   }
+
+  @Test
+  void aWaitingOperationHeldByThePolicyCarriesItsReasonAndDeadlineOnlyWhileWaiting() throws Exception {
+    var until = Instant.parse("2026-11-13T12:00:00Z");
+    var held = accepted.waiting(WaitReason.FUNCTION_REQUIRES_TEACHER_KEY, until);
+
+    var json = mapper.readTree(mapper.writeValueAsString(responses.of(new View(held, TIMES))));
+
+    assertThat(json.path("contract_version").asInt()).isEqualTo(1);
+    assertThat(json.path("status").asText()).isEqualTo("WAITING");
+    assertThat(json.path("waiting_reason").asText()).isEqualTo("FUNCTION_REQUIRES_TEACHER_KEY");
+    assertThat(json.path("ai_hold_until").asText()).isEqualTo("2026-11-13T12:00:00Z");
+    var plain = mapper.readTree(mapper.writeValueAsString(
+        responses.of(new View(accepted.waiting(WaitReason.BUDGET_EXHAUSTED), TIMES))));
+    assertThat(plain.has("ai_hold_until")).isFalse();
+    var expired = mapper.readTree(mapper.writeValueAsString(responses.of(new View(held.holdExpired(), TIMES))));
+    assertThat(expired.has("ai_hold_until")).isFalse();
+    assertThat(expired.has("waiting_reason")).isFalse();
+    assertThat(expired.path("failure").path("reason").asText()).isEqualTo("AI_UNAVAILABLE_MANUAL");
+  }
 }

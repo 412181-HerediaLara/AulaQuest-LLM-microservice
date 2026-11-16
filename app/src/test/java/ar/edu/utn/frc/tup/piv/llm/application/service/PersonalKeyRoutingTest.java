@@ -29,7 +29,7 @@ class PersonalKeyRoutingTest {
   private static final UUID CREDENTIAL = UUID.randomUUID();
 
   private final PersonalKeyActivationPort activations = mock(PersonalKeyActivationPort.class);
-  private final PersonalKeyRouting routing = new PersonalKeyRouting(activations);
+  private final PersonalKeyRouting routing = new PersonalKeyRouting(activations, sameOrganization());
 
   @Test
   void theGeneratorUsesTheKeyOfTheTeacherWhoAskedOnlyInTheirCourse() {
@@ -273,5 +273,12 @@ class PersonalKeyRoutingTest {
   private static Model model(String deploymentState) {
     return new Model(new ModelDeploymentSummary(UUID.randomUUID(), "fake", "teacher-model", "1", deploymentState),
         false, CREDENTIAL, "Mi Groq", "ACTIVE", TEACHER);
+  }
+
+  private static PersonalKeyOrganization sameOrganization() {
+    var organization = mock(PersonalKeyOrganization.class);
+    when(organization.credentialInCourseOrganization(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+        .thenReturn(true);
+    return organization;
   }
 }

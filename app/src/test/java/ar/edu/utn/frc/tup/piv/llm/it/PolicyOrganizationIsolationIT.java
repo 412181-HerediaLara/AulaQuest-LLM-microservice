@@ -32,10 +32,10 @@ class PolicyOrganizationIsolationIT extends AbstractIntegrationIT {
   private final UUID orgA = UUID.randomUUID();
   private final UUID orgB = UUID.randomUUID();
 
-  /** La base se comparte entre clases: un caso `c-900` que quede acá lo cuenta el seed del corpus. */
-  @AfterEach
-  void removeCorpusCases() {
+  @org.junit.jupiter.api.AfterEach
+  void cleanUp() {
     jdbc.update("delete from llm.moderation_corpus_cases where organization_id in (?, ?)", orgA, orgB);
+    jdbc.update("delete from llm.deferred_evaluation_policies where organization_id in (?, ?)", orgA, orgB);
   }
 
   private UUID corpusCaseOf(UUID org) {

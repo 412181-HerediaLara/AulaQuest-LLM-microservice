@@ -60,6 +60,14 @@ public interface InferenceOperationRepository {
    * @return las operaciones tomadas */
   List<InferenceKey> claimUnresolved(int limit, Duration backoff);
 
+  /** Toma operaciones en WAITING cuya retención de política
+   * ({@code ai_hold_until}) venció, con {@code FOR UPDATE SKIP LOCKED}, para
+   * pasarlas a FAILED; las más vencidas primero.
+   * @param limit máximo a tomar
+   * @param backoff espera hasta que otro worker las vuelva a tomar
+   * @return las operaciones tomadas */
+  List<InferenceKey> claimExpiredHolds(int limit, Duration backoff);
+
   /** Adelanta el turno de una operación en espera (el llamador reintentó).
    * @param key identidad */
   void wake(InferenceKey key);

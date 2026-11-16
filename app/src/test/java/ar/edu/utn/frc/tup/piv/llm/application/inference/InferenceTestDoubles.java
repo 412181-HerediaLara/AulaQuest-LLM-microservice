@@ -98,6 +98,12 @@ final class InferenceTestDoubles {
     }
 
     @Override
+    public List<InferenceKey> claimExpiredHolds(int limit, Duration backoff) {
+      return rows.values().stream().filter(op -> op.status() == InferenceStatus.WAITING
+          && op.detail().aiHoldUntil() != null).map(InferenceOperation::key).limit(limit).toList();
+    }
+
+    @Override
     public Optional<InferenceTimeline> timeline(InferenceKey key) {
       return find(key).map(op -> new InferenceTimeline(createdAt, dispatchedAt, null, null));
     }
@@ -160,6 +166,8 @@ final class InferenceTestDoubles {
   static final class Model implements InferenceModelPort {
     boolean available = true;
     boolean ready = true;
+    /** Por dónde sale la función según la política. */
+    Route route = Route.ORGANIZATION;
     BigDecimal estimate = BigDecimal.ZERO;
     Supplier<Reply> next = () -> reply("{\"score\":80}");
     Optional<Reply> recorded = Optional.empty();
@@ -183,6 +191,11 @@ final class InferenceTestDoubles {
     @Override
     public boolean ready(UUID courseCohortId) {
       return ready;
+    }
+
+    @Override
+    public Route route(UUID courseCohortId) {
+      return route;
     }
 
     @Override

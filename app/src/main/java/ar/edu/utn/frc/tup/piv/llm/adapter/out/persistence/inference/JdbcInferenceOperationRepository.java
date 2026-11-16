@@ -43,7 +43,7 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   /** Prefijo de las actualizaciones. */
   private static final String UPDATE = "update " + TABLE + " set ";
   /** Transición: escribe el estado completo si sigue en el leído. */
-  private static final String TRANSITION = UPDATE + "status = ?, waiting_reason = ?,"
+  private static final String TRANSITION = UPDATE + "status = ?, waiting_reason = ?, ai_hold_until = ?,"
       + " failure_reason = ?, failure_detail = ?, request_payload = ?::jsonb, output_raw_text = ?,"
       + " output_schema_valid = ?, output_schema_errors = ?::jsonb, finish_reason = ?, cost_state = ?,"
       + " cost_usd = ?, cost_measurement = ?, usage_input_tokens = ?, usage_output_tokens = ?,"
@@ -118,11 +118,12 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     var key = operation.key();
     var payload = operation.payload();
     return jdbc.update("insert into " + TABLE + " (" + KEY_COLUMNS + ", request_sha256, purpose,"
-            + " external_reference, status, request_payload, estimated_usd, request_id, traceparent,"
-            + " idempotency_expires_at) values (?, ?, ?, ?, 'PRACTICAL_GRADER', ?, ?, ?::jsonb, ?, ?, ?,"
-            + " now() + make_interval(secs => ?)) on conflict do nothing",
+            + " external_reference, status, waiting_reason, ai_hold_until, request_payload, estimated_usd,"
+            + " request_id, traceparent, idempotency_expires_at) values (?, ?, ?, ?, 'PRACTICAL_GRADER', ?, ?, ?, ?,"
+            + " ?::jsonb, ?, ?, ?, now() + make_interval(secs => ?)) on conflict do nothing",
         key.callerService(), key.courseCohortId(), key.inferenceId(), operation.requestHash(),
-        payload.externalReference(), operation.status().name(), rows.payloadJson(payload), payload.estimatedUsd(),
+        payload.externalReference(), operation.status().name(), name(operation.detail().waitReason()),
+        timestamp(operation.detail().aiHoldUntil()), rows.payloadJson(payload), payload.estimatedUsd(),
         MDC.get("requestId"), MDC.get("traceparent"), seconds(retention.idempotency())) == 1;
   }
 
@@ -155,7 +156,9 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     boolean terminal = next.status().terminal();
     boolean dispatched = next.status() == InferenceStatus.DISPATCHED;
     var key = current.key();
-    return jdbc.update(TRANSITION, next.status().name(), name(detail.waitReason()), name(detail.failureReason()),
+    return jdbc.update(TRANSITION, next.status().name(), name(detail.waitReason()),
+        timestamp(next.status() == InferenceStatus.WAITING ? detail.aiHoldUntil() : null),
+        name(detail.failureReason()),
         detail.failureMessage(), rows.payloadJson(next.payload()), detail.output(),
         detail.output() == null ? null : next.status() == InferenceStatus.COMPLETED,
         rows.violationsJson(detail.violations()), run == null ? null : name(run.finish()), next.cost().state().name(),
@@ -180,6 +183,12 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   public List<InferenceKey> claimUnresolved(int limit, Duration backoff) {
     return claim("(status = 'OUTCOME_UNKNOWN' and (lease_until is null or lease_until <= now()))"
         + " or (status = 'DISPATCHED' and lease_until <= now())", limit, backoff);
+  }
+
+  /** {@inheritDoc}. */
+  @Override
+  public List<InferenceKey> claimExpiredHolds(int limit, Duration backoff) {
+    return claim("status = 'WAITING' and ai_hold_until <= now()", limit, backoff);
   }
 
   private List<InferenceKey> claim(String condition, int limit, Duration backoff) {
@@ -216,6 +225,10 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
 
   private static Object[] keyArgs(InferenceKey key) {
     return new Object[] {key.callerService(), key.courseCohortId(), key.inferenceId()};
+  }
+
+  private static Timestamp timestamp(Instant value) {
+    return value == null ? null : Timestamp.from(value);
   }
 
   private static String name(Enum<?> value) {

@@ -66,7 +66,17 @@ public class RagRetrievalService implements MaterialRetrievalPort {
     if (query.vector() == null) {
       return new RetrievalResult(searchLexical(courseCohortId, authorizedDocIds, query), RagModality.SIN_IA);
     }
-    return new RetrievalResult(searchVector(courseCohortId, authorizedDocIds, query), RagModality.CON_IA);
+    List<DocumentChunk> dense = searchVector(courseCohortId, authorizedDocIds, query);
+    if (dense.isEmpty() && query.text() != null) {
+      // La búsqueda vectorial solo ve los fragmentos del modelo vigente: sin
+      // ninguno (reindexado en curso tras cambiar de modelo, p. ej. al activar
+      // o quitar la key de embeddings del docente) responde la léxica.
+      List<DocumentChunk> lexical = searchLexical(courseCohortId, authorizedDocIds, query);
+      if (!lexical.isEmpty()) {
+        return new RetrievalResult(lexical, RagModality.SIN_IA);
+      }
+    }
+    return new RetrievalResult(dense, RagModality.CON_IA);
   }
 
   /** Compatibilidad con la firma vectorial previa (#4010).

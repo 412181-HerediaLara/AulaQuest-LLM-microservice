@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AuthoringModelScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -122,8 +123,10 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
   // El modelo elegido manda; sin elección rige el del generador (curso o
   // global). Ambos caminos terminan en el mismo AI Gateway.
   private ModelDeploymentSummary deploymentOf(UUID courseCohortId) {
-    var config = configs.find(ModelFunction.GENERATOR, courseCohortId)
-        .filter(c -> c.enabled())
+    var config = FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
+            ModelFunction.GENERATOR, null, () -> configs.find(ModelFunction.GENERATOR, courseCohortId)
+                .map(FunctionModelConfigRepository.Config::toConfiguration)))
+        .organizationConfig()
         .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo habilitado"));
     var chosen = AuthoringModelScope.current();
     if (chosen.isPresent()) {
