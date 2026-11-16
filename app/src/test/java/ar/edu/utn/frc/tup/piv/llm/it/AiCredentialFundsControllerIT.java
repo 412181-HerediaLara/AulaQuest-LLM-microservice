@@ -39,7 +39,7 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     jdbc.update("delete from llm.ai_provider_funds");
     jdbc.update("delete from llm.idempotency_requests where operation like 'consumption.%'");
     global = credential("GLOBAL", null);
@@ -51,7 +51,7 @@ class AiCredentialFundsControllerIT extends AbstractIntegrationIT {
   // Sin limpiar, el consumo sembrado agota el presupuesto diario del Gateway para los ITs que siguen.
   @AfterEach
   void cleanUp() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     jdbc.update("delete from llm.ai_provider_funds");
     jdbc.update("delete from llm.provider_credentials where id in (?, ?)", global, mine);
     for (UUID key : extra) {

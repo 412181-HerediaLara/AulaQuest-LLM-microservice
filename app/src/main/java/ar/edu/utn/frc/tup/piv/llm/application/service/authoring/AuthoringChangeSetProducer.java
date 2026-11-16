@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ProviderUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.SecretRedactor;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringChangeSet;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFailureException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
@@ -24,6 +25,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /** Generates a ChangeSet with the AUTHORING function through the AI Gateway
@@ -38,12 +41,19 @@ public class AuthoringChangeSetProducer {
   static final String DEPLOYMENT_UNAVAILABLE = "DEPLOYMENT_UNAVAILABLE";
   /** Invalid model response code. */
   static final String INVALID_CHANGE_SET = "INVALID_CHANGE_SET";
+  /** Output cut by the token limit code. */
+  static final String OUTPUT_TRUNCATED = "OUTPUT_TRUNCATED";
+  /** Characters kept from each end of an invalid raw response. */
+  private static final int EXCERPT_EDGE = 300;
   /** Provider timeout code. */
   static final String PROVIDER_TIMEOUT = "PROVIDER_TIMEOUT";
   /** Transient provider unavailable code. */
   static final String PROVIDER_UNAVAILABLE = "PROVIDER_UNAVAILABLE";
   /** Definitive provider rejection code. */
   static final String PROVIDER_REJECTED = "PROVIDER_REJECTED";
+
+  /** Producer logger. */
+  private static final Logger LOG = LoggerFactory.getLogger(AuthoringChangeSetProducer.class);
 
   /** System instruction: closed contract, no markdown. */
   private static final String SYSTEM_PROMPT =
@@ -153,7 +163,20 @@ public class AuthoringChangeSetProducer {
     try {
       changeSet = reader.read(result.text(), request);
     } catch (InvalidAuthoringChangeSetException invalid) {
-      throw new AuthoringFailureException(INVALID_CHANGE_SET, invalid.getMessage(), false, invalid);
+      // Both failures are model-side and usually transient: the worker retries
+      // within its attempt budget. The excerpt tells fences from truncation.
+      String excerpt = excerpt(result.text());
+      LOG.warn("Authoring request {} produced an invalid ChangeSet: {} {}",
+          request.id(), invalid.getMessage(), excerpt);
+      if (result.truncated()) {
+        throw new AuthoringFailureException(
+            OUTPUT_TRUNCATED,
+            "The model output was cut by the token limit. " + excerpt,
+            true,
+            invalid);
+      }
+      throw new AuthoringFailureException(
+          INVALID_CHANGE_SET, invalid.getMessage() + ". " + excerpt, true, invalid);
     }
     String contentJson = reader.write(changeSet);
     return new Produced(
@@ -163,6 +186,21 @@ public class AuthoringChangeSetProducer {
         result.deploymentId(),
         result.provider(),
         result.model());
+  }
+
+  // Total length plus the first and last characters of the raw response, with
+  // secret literals redacted. The columns are TEXT, so no truncation is needed.
+  static String excerpt(String text) {
+    if (text == null) {
+      return "raw_length=0";
+    }
+    String safe = SecretRedactor.redact(text);
+    if (safe.length() <= 2 * EXCERPT_EDGE) {
+      return "raw_length=" + text.length() + " raw=[" + safe + "]";
+    }
+    return "raw_length=" + text.length()
+        + " head=[" + safe.substring(0, EXCERPT_EDGE)
+        + "] tail=[" + safe.substring(safe.length() - EXCERPT_EDGE) + "]";
   }
 
   private String userPrompt(AuthoringRequest request) {

@@ -95,6 +95,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // - 4 rutas del retiro de gobierno de calibración (2026-10-25): GET /admin/audit-events,
   //   GET y PUT /admin/calibration-verification-policy y PUT /admin/calibration-limits.
   // + 6 rutas del asistente de ayuda (/help/manuals GET/POST/DELETE, GET /{id}/file y /help/chat POST/DELETE).
+  // + 2 rutas de lectura del Centro de ayuda (GET /help/features y GET /help/features/{featureNumber}).
+  // + 3 rutas de gestión de la ruta de pantalla de cada guía (GET/PUT/DELETE /help/routes).
   // + 2 rutas de administración de Créditos: bolsa distribuible y recarga incremental masiva.
   // + 4 rutas netas: casos de prueba nuevos del admin y modelos de calibración del curso.
   // + 5 rutas del asistente por niveles: POST /assistant/steps (JSON y SSE) y DELETE /assistant/steps/{step_id}
@@ -109,12 +111,19 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 1 ruta de lectura del panel de funciones de IA del curso: GET /courses/{courseId}/ai-functions.
   // + 1 ruta: GET /function-policies/fallback-usage (informe de uso del respaldo).
   // + GET /courses/{courseId}/personal-keys/embedding/reindex-estimate.
+  // + 8 rutas de la key propia del alumno (BYOK): 4 de /me/assistant-key, 3 de la política del curso
+  //   (/courses/{courseId}/student-key-policy), GET /courses/{courseId}/student-keys y
+  //   GET /assistant/student-key-mode (servicio a servicio).
+  // + 1 ruta: PUT /me/assistant-key/order, el orden de la key principal y la de respaldo del alumno.
+  // + 2 rutas: GET y PUT /admin/byok-models, las marcas BYOK por modelo y función.
+  // + 1 ruta: GET /courses/{courseId}/student-key-policy/provider-impact, el aviso al quitar un proveedor.
+  // + 1 ruta: GET /me/assistant-key/courses, qué key usa cada curso del alumno.
   // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 373;
+  private static final int INVENTARIO_ESPERADO = 394;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

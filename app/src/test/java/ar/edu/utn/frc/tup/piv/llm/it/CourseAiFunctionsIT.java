@@ -91,6 +91,8 @@ class CourseAiFunctionsIT extends AbstractIntegrationIT {
 
   @Test
   void aCourseWithoutPoliciesIsAllOrganizationWithoutPendingChanges() throws Exception {
+    // La base se comparte entre clases: otra IT puede dejar AUTHORING asignado. Se revierte con la transacción.
+    jdbc.update("delete from llm.function_model_config where function = 'authoring'");
     UUID course = course();
     var page = panel(UUID.randomUUID(), course);
 

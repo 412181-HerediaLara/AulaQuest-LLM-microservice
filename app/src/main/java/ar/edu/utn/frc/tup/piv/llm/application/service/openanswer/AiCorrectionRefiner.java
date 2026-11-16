@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalties;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import java.util.List;
@@ -161,10 +162,14 @@ public class AiCorrectionRefiner {
             question.studentAnswer(), deadline);
   }
 
-  // Sin aclaración del docente, el mismo juez de siempre: el prompt no cambia.
+  // Sin aclaración del docente ni penalizaciones, el mismo juez de siempre:
+  // el prompt no cambia.
   private OpenAnswerJudgePort judgeFor(AiQuestion question) {
     OpenAnswerJudgePort model = judge.getObject();
-    return question.teacherContext() == null ? model : model.withTeacherContext(question.teacherContext());
+    if (question.teacherContext() != null) {
+      model = model.withTeacherContext(question.teacherContext());
+    }
+    return question.penalties() == null ? model : model.withPenalties(question.penalties());
   }
 
   // El docente confirma siempre (D3); la cobertura sin IA queda para él.
@@ -184,6 +189,7 @@ public class AiCorrectionRefiner {
   //   instrucciones a un modelo.
   // - criteria: criterios con peso, o null si la rúbrica es un solo texto.
   // - teacherContext: aclaración del docente, o null; es dato, como la rúbrica.
+  // - penalties: penalizaciones, o null si la pregunta no las tiene (2026-11-12).
   public record AiQuestion(
       UUID courseCohortId,
       String statement,
@@ -192,7 +198,8 @@ public class AiCorrectionRefiner {
       String studentAnswer,
       boolean suspectAnswer,
       GradingCriteria criteria,
-      String teacherContext) {
+      String teacherContext,
+      GradingPenalties penalties) {
 
     /** Copia el material. */
     public AiQuestion {

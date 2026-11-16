@@ -26,6 +26,7 @@ import org.springframework.mock.web.MockMultipartFile;
 class HelpManualChatFlowIT extends AbstractIntegrationIT {
 
   private static final String[] PAGE_ONE = {
+      "MANUAL DE AYUDA PARA ESTUDIANTES",
       "12. Monitoreo, reportes y configuracion",
       "12.2 Configurar umbrales de alerta",
       "1. Logica del Sistema y Reglas de Negocio",
@@ -144,7 +145,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
     var first = mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.2\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
-            "«Configurar umbrales de alerta» (12.2)")))
+            "«Configurar umbrales de alerta»")))
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("1. Toca Nuevo umbral.")))
         .andReturn();
     String sessionId = sessionOf(first);
@@ -172,9 +173,8 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.reply").value(HelpChatService.OUT_OF_SCOPE_MESSAGE));
   }
 
-  @Test
-  void pdfWithoutTheTemplateEndsFailedWithAnExplanation() throws Exception {
-    byte[] plain;
+  // PDF con el título de portada pero sin la estructura de funcionalidades: la indexación termina FAILED.
+  private byte[] unstructuredPdf(String title) throws Exception {
     try (PDDocument document = new PDDocument()) {
       PDPage page = new PDPage();
       document.addPage(page);
@@ -182,13 +182,18 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
         stream.beginText();
         stream.setFont(new PDType1Font(Standard14Fonts.FontName.HELVETICA), 12);
         stream.newLineAtOffset(40, 700);
-        stream.showText("Texto libre sin la estructura de funcionalidades.");
+        stream.showText(title + " - Texto libre sin la estructura de funcionalidades.");
         stream.endText();
       }
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       document.save(out);
-      plain = out.toByteArray();
+      return out.toByteArray();
     }
+  }
+
+  @Test
+  void pdfWithoutTheTemplateEndsFailedWithAnExplanation() throws Exception {
+    byte[] plain = unstructuredPdf("MANUAL DE AYUDA PARA ESTUDIANTES");
 
     String id = upload("STUDENT", "libre.pdf", plain);
 
@@ -227,7 +232,8 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
   @Test
   void theRealAdministratorManualIsIndexedWholeAndAnswersAsAnAdministrator() throws Exception {
     byte[] manual = ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualPdfFixture.pdf(
-        ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualPdfFixture.adminManualText(), false);
+        "MANUAL DE AYUDA PARA ADMINISTRADORES\n"
+            + ar.edu.utn.frc.tup.piv.llm.application.service.help.HelpManualPdfFixture.adminManualText(), false);
 
     String manualId = upload("ADMIN", "administradores.pdf", manual);
 
@@ -251,11 +257,13 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
     var first = mvc.perform(chat("ADMIN", organization, "{\"message\":\"la 12.16\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
-            "«Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización» (12.16)")))
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("«seguir»")))
+            "«Ajustar la Configuración del sistema: idioma, zona horaria, formatos y organización»")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("Paso a paso:")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString(
+            "5. Confirmá en «¿Aplicar el cambio a toda la plataforma?» con «Aplicar a toda la plataforma».")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("«seguir»"))))
         .andReturn();
     String session = sessionOf(first);
-    assertThat(first.getResponse().getContentAsString().length()).isLessThan(900);
 
     assertThat(fullReply("ADMIN", session, "¿Qué pasos tiene?"))
         .contains("1. Desplegá el grupo que querés cambiar:\n   - «Idioma y región»;");
@@ -263,7 +271,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
 
     mvc.perform(chat("ADMIN", organization, "{\"message\":\"¿Qué puedo hacer?\"}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("(12) podés consultar:")))
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("» podés consultar:")))
         .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("…y 14 más.")));
 
     mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.16\"}"))
@@ -289,12 +297,12 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
   @Test
   void aFailedUploadLeavesTheCurrentManualAnsweringAndIsDeletedByTheNextUpload() throws Exception {
     String active = upload("STUDENT", "alumnos.pdf", pdf());
-    String failed = upload("STUDENT", "roto.pdf", "%PDF-1.4 esto no es un pdf valido".getBytes());
+    String failed = upload("STUDENT", "roto.pdf", unstructuredPdf("MANUAL DE AYUDA PARA ESTUDIANTES"));
 
     assertThat(statusOf(active)).isEqualTo("ACTIVE");
     assertThat(statusOf(failed)).isEqualTo("FAILED");
     mvc.perform(chat("STUDENT", organization, "{\"message\":\"la 12.2\"}"))
-        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("(12.2)")));
+        .andExpect(jsonPath("$.reply").value(org.hamcrest.Matchers.containsString("«Configurar umbrales de alerta»")));
 
     upload("STUDENT", "alumnos-v2.pdf", pdf());
     assertThat(jdbc.queryForObject("select count(*) from llm.help_manuals where id = ?::uuid", Integer.class, failed))
@@ -312,7 +320,7 @@ class HelpManualChatFlowIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.detail").value(org.hamcrest.Matchers.containsString("subí un manual nuevo")));
     assertThat(statusOf(active)).isEqualTo("ACTIVE");
 
-    String failed = upload("PROFESSOR", "roto.pdf", "%PDF-1.4 no valido".getBytes());
+    String failed = upload("PROFESSOR", "roto.pdf", unstructuredPdf("MANUAL DE AYUDA PARA DOCENTES"));
     mvc.perform(GatewayHeaders.humanAs(TEACHER, "PLATFORM_SUPER_ADMIN")
             .apply(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .delete("/api/llm/v1/help/manuals/" + failed)))

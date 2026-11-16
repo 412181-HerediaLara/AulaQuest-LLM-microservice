@@ -115,6 +115,9 @@ class GatewayOpenAnswerJudgeTeacherContextTest {
       field.setAccessible(true);
       if ("teacherContext".equals(field.getName())) {
         assertThat(field.get(copy)).isEqualTo(CONTEXT);
+      } else if ("penalties".equals(field.getName())) {
+        // Registro 2026-11-12: sin penalizaciones en el juez de origen, la copia tampoco las tiene.
+        assertThat(field.get(copy)).isNull();
       } else {
         assertThat(field.get(copy)).as(field.getName()).isNotNull().isSameAs(field.get(source));
       }

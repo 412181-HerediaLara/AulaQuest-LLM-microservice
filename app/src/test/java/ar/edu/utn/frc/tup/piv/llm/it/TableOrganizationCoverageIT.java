@@ -43,6 +43,8 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("course_evaluator_change_notices", VIA_COURSE_ORGANIZATION),
       entry("help_manual_chunks", "Hereda de help_manuals"),
       entry("help_chat_messages", "Hereda de help_chat_sessions"),
+      entry("help_manual_images", "Hereda de help_manuals"),
+      entry("help_manual_step_details", "Hereda de help_manuals"),
       entry("llm_usage_records", VIA_DEPLOYMENT),
       entry("pending_evaluations", "Hereda de challenge_calibration_assignments"),
       entry("credential_economic_availability", VIA_CREDENTIAL),
@@ -105,6 +107,7 @@ class TableOrganizationCoverageIT extends AbstractIntegrationIT {
       entry("ai_model_price", GLOBAL),
       entry("model_adapters", GLOBAL),
       entry("legacy_v1_migration_inventory", GLOBAL),
+      entry("help_feature_routes", "Rutas de guías de ayuda: alcance plataforma (los manuales son PLATFORM), sin organización"),
       entry("flyway_schema_history", "Historial de Flyway"));
 
   @Test

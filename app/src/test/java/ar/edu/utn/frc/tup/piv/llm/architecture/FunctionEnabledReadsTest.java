@@ -40,7 +40,9 @@ class FunctionEnabledReadsTest {
       "FunctionModelCandidateRepository.java", 2,
       "PgVectorStoreAdapter.java", 1);
 
-  private static final Pattern STRING_LITERAL = Pattern.compile("\"((?:[^\"\\\\]|\\\\.)*)\"");
+  // Loop desenrollado: la alternancia (?:a|b)* recursa una vez por carácter y desborda la pila con un
+  // tramo largo entre comillas; así solo recursa en cada escape.
+  private static final Pattern STRING_LITERAL = Pattern.compile("\"([^\"\\\\]*+(?:\\\\.[^\"\\\\]*+)*+)\"");
   private static final Pattern CONFIG_TABLE = Pattern.compile("(?i)function_model_config");
   private static final Pattern SELECT = Pattern.compile("(?i)\\bselect\\b");
   private static final Pattern ENABLED = Pattern.compile("\\benabled\\b");

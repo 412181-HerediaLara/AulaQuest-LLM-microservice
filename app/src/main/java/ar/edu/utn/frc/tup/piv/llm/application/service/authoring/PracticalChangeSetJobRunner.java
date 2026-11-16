@@ -147,7 +147,9 @@ public class PracticalChangeSetJobRunner {
       return;
     }
     String code = failure.retryable() ? ATTEMPTS_EXHAUSTED : failure.code();
-    String detail = failure.retryable() ? EXHAUSTED_DETAIL : failure.detailSafe();
+    String detail = failure.retryable()
+        ? EXHAUSTED_DETAIL + "; last failure " + failure.code() + ": " + failure.detailSafe()
+        : failure.detailSafe();
     settled(request, store.fail(request.id(), attempts, code, detail));
   }
 

@@ -69,7 +69,8 @@ public class HelpChatController {
         request.sessionId(), request.message(),
         new HelpChatCaller(organizationId, userId, audience));
 
-    return ResponseEntity.ok(new HelpChatResponse(result.sessionId(), result.reply()));
+    return ResponseEntity.ok(new HelpChatResponse(
+        result.sessionId(), result.reply(), HelpChatGuideResponse.fromDomain(result.guide())));
   }
 
   /** Cierra y elimina la sesión de chat especificada.

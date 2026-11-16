@@ -484,7 +484,9 @@ public class ProviderCredentialAdminService {
   private Optional<Credential> inScope(CredentialScope scope, UUID id) {
     return repository.get(id)
         .filter(c -> scope.owns(c.courseCohortId(), c.ownerUserId()))
-        .filter(c -> !scope.organizationWide() || repository.inRequestOrganization(id));
+        .filter(c -> scope.ownerUserId() == null || "USER".equals(c.scopeName()))
+        .filter(c -> (!scope.organizationWide() && scope.ownerUserId() == null)
+            || repository.inRequestOrganization(id));
   }
 
   private Credential owned(CredentialScope scope, UUID id) {

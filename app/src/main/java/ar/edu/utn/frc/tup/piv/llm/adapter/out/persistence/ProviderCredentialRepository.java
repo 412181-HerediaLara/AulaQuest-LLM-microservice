@@ -210,7 +210,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             "select"
                 + " id,provider_key,display_name,public_configuration::text,encrypted_secrets,secret_nonce,"
                 + "secret_mask,state::text,created_at,secret_ref,secret_version,course_cohort_id,rotated_at,"
-                + "owner_user_id,organization_id"
+                + "owner_user_id,organization_id,scope::text scope"
                 + " from llm.provider_credentials where id=?",
             (rs, row) -> credentialOf(rs),
             id)
@@ -643,7 +643,7 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     return new Credential(
         new CredentialIdentity(
             rs.getObject("id", UUID.class), rs.getString("provider_key"), rs.getString("display_name"),
-            rs.getObject("organization_id", UUID.class)),
+            rs.getObject("organization_id", UUID.class), rs.getString("scope")),
         new CredentialSecrets(
             rs.getBytes("encrypted_secrets"),
             rs.getBytes("secret_nonce"),

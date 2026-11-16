@@ -14,8 +14,9 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.ResponseBody;
 
 /** {@code LLM_TEACHER_KEY_UNAVAILABLE} es 503 y avisa cuándo reintentar con {@code Retry-After}. */
 class ApiExceptionHandlerTeacherKeyUnavailableTest {
@@ -67,9 +68,11 @@ class ApiExceptionHandlerTeacherKeyUnavailableTest {
         .andExpect(jsonPath("$.code").value("LLM_TEACHER_KEY_UNAVAILABLE"));
   }
 
-  @RestController
+  // @Controller y no @RestController: el contrato OpenAPI cuenta como ruta construida a todo @RestController.
+  @Controller
   static class Thrower {
     @GetMapping("/teacher-key")
+    @ResponseBody
     String fail() {
       throw new CodedException("LLM_TEACHER_KEY_UNAVAILABLE", "Key en pausa", Map.of("retryAfterSeconds", 30));
     }

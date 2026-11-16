@@ -71,6 +71,11 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private static final String ONLY_AI =
       " and (course_ai_enabled is null or course_ai_enabled)";
 
+  /** Dinero de plataforma: las keys de alumnos (STUDENT) y docentes (USER) no
+   * cuentan; el alcance nulo se conserva como plataforma. */
+  private static final String PLATFORM_SPEND =
+      " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))";
+
   /** Costo de una llamada {@code l} según sus tokens: el que se guardó o, si se
    * guardó en cero porque el modelo no tenía precio, el precio vigente en ese
    * momento o el primero que se cargó después. */
@@ -136,7 +141,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   public List<ModelConsumption> byModel(
       ConsumptionFilter filter, AiCallDomain domain) {
     return jdbc.query(
-        "select provider, model, " + MEASURES + scope(filter)
+        "select provider, model, " + MEASURES + activity(filter)
             + " and domain = ? group by provider, model"
             + " order by cost_usd desc, provider, model",
         (rs, row) ->
@@ -160,7 +165,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
             + " (order by latency_ms), 0) as p50,"
             + " coalesce(percentile_cont(0.95) within group"
             + " (order by latency_ms), 0) as p95"
-            + scope(filter) + " and domain = ?",
+            + activity(filter) + " and domain = ?",
         (rs, row) ->
             new LatencyPercentiles(
                 Math.round(rs.getDouble("p50")), Math.round(rs.getDouble("p95"))),
@@ -198,7 +203,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   public List<ProviderUsage> consumedByProvider(boolean includeNonAi) {
     return jdbc.query(
         "select provider, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log where true"
-            + (includeNonAi ? "" : ONLY_AI) + REPORT_FILTER
+            + (includeNonAi ? "" : ONLY_AI) + PLATFORM_SPEND + REPORT_FILTER
             + " group by provider order by provider",
         (rs, row) -> new ProviderUsage(rs.getString(PROVIDER), rs.getBigDecimal(COST_USD)),
         organizations.organizationFilter());
@@ -299,7 +304,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
     jdbc.query(
         "select user_id, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
             + " where course_cohort_id = ? and user_id is not null"
-            + (includeNonAi ? "" : ONLY_AI) + " group by user_id",
+            + (includeNonAi ? "" : ONLY_AI) + PLATFORM_SPEND + " group by user_id",
         rs -> {
           consumed.put(rs.getObject("user_id", UUID.class), rs.getBigDecimal(COST_USD));
         },
@@ -312,7 +317,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   public BigDecimal consumedInCourse(UUID courseCohortId, boolean includeNonAi) {
     return jdbc.queryForObject(
         "select coalesce(sum(cost_usd), 0) from llm.ai_call_log where course_cohort_id = ?"
-            + (includeNonAi ? "" : ONLY_AI),
+            + (includeNonAi ? "" : ONLY_AI) + PLATFORM_SPEND,
         BigDecimal.class,
         courseCohortId);
   }
@@ -353,7 +358,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) as tokens,"
         + " coalesce(sum(cost_usd), 0) as cost_usd"
         + " from llm.ai_call_log where user_id is not null and course_cohort_id is not null"
-        + (query.includeNonAi() ? "" : ONLY_AI) + " and " + REPORT_ORGANIZATION + course
+        + (query.includeNonAi() ? "" : ONLY_AI) + PLATFORM_SPEND + " and " + REPORT_ORGANIZATION + course
         + " group by user_id, course_cohort_id),"
         + " allocation as (select distinct on (course_cohort_id, student_id) course_cohort_id,"
         + " student_id as user_id, allocated_usd from llm.student_ai_allocation" + allocationCourse
@@ -366,7 +371,23 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " on a.user_id = u.user_id and a.course_cohort_id = u.course_cohort_id)";
   }
 
+  /**
+   * Platform money: leaves out STUDENT and USER keys.
+   *
+   * @param filter consumption filter
+   * @return SQL fragment with the platform spend scope
+   */
   private String scope(ConsumptionFilter filter) {
+    return activity(filter) + PLATFORM_SPEND;
+  }
+
+  /**
+   * Physical activity per model: keeps every call whatever the key scope.
+   *
+   * @param filter consumption filter
+   * @return SQL fragment with the activity scope
+   */
+  private String activity(ConsumptionFilter filter) {
     return (filter.includeNonAi() ? IN_RANGE : IN_RANGE + ONLY_AI) + REPORT_FILTER;
   }
 

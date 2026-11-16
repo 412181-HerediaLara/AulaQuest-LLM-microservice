@@ -57,6 +57,7 @@ class AssistantStepFunctionTest {
     when(idempotency.replay(anyString(), any(), any(), anyString())).thenReturn(Optional.empty());
     when(registry.tryConsume(any(), any(), any(), anyInt())).thenReturn(true);
     when(registry.turnFor(any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(UUID.randomUUID());
+    when(registry.continuesOpenTurn(any())).thenReturn(true);
     when(organizations.organizationId()).thenReturn(Optional.of(UUID.randomUUID()));
     when(classifier.isEnabled()).thenReturn(false);
     when(models.invokeAssistant(any(), any(), any(), any(), nullable(CallerIdentity.class)))

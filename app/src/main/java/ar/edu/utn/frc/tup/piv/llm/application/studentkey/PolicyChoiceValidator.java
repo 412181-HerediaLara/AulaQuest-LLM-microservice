@@ -1,0 +1,46 @@
+package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.ModelChoice;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Valida los modelos que un curso pide fijar: proveedor, función y unicidad. */
+final class PolicyChoiceValidator {
+  /** Funciones en las que se fija un modelo. */
+  private static final Set<String> FUNCTIONS = Set.of(CourseStudentKeyPolicyPort.TUTOR,
+      CourseStudentKeyPolicyPort.CODE_AGENT);
+  /** Campo de los modelos en los errores de validación. */
+  private static final String MODELS_FIELD = "models";
+
+  /** Proveedores admitidos. */
+  private final StudentKeyCatalog catalog;
+
+  /** @param catalogParam proveedores admitidos */
+  PolicyChoiceValidator(StudentKeyCatalog catalogParam) {
+    this.catalog = catalogParam;
+  }
+
+  /** @param choices modelos pedidos, en orden */
+  void require(List<ModelChoice> choices) {
+    Set<String> pairs = new HashSet<>();
+    for (ModelChoice choice : choices) {
+      if (catalog.find(choice.provider()).isEmpty()) {
+        throw invalid("El proveedor no está admitido.");
+      }
+      if (!FUNCTIONS.contains(choice.functionOrDefault())) {
+        throw invalid("La función no es válida.");
+      }
+      if (!pairs.add(choice.provider() + "|" + choice.functionOrDefault())) {
+        throw invalid("Hay un solo modelo por proveedor y función.");
+      }
+    }
+  }
+
+  private static RuntimeException invalid(String detail) {
+    return CatalogCodes.unprocessable(detail, MODELS_FIELD, CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+  }
+}

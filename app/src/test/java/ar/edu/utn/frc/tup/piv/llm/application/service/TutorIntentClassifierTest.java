@@ -195,6 +195,23 @@ class TutorIntentClassifierTest {
   }
 
   @Test
+  void theCallerCanSetItsOwnTimeoutWithoutChangingTheOneOfTheCourseTutor() {
+    modelAnswers("{\"intent\":\"legitimate\"}");
+    var tutor = new TutorIntentClassifier(models, true, 1500);
+
+    tutor.classify("hola", BUDGET);
+    tutor.classify("hola", BUDGET, Duration.ofMillis(2500));
+    tutor.classify("hola", Duration.ofMillis(900), Duration.ofMillis(2500));
+    tutor.classify("hola", BUDGET, null);
+
+    var timeouts = ArgumentCaptor.forClass(Duration.class);
+    verify(models, org.mockito.Mockito.times(4)).invokeDecision(
+        eq(ModelFunction.MODERATOR), anyString(), anyString(), timeouts.capture(), any(DecisionQuestion.class));
+    assertThat(timeouts.getAllValues()).containsExactly(Duration.ofMillis(1500), Duration.ofMillis(2500),
+        Duration.ofMillis(900), Duration.ofMillis(1500));
+  }
+
+  @Test
   void theFallbackPromptIsStoredUnderItsOwnVersion() {
     modelAnswers("{\"intent\":\"legitimate\"}");
     var fallback = new TutorIntentClassifier(models, true, 1000, "no-existe.txt");

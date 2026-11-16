@@ -11,6 +11,9 @@ import java.util.UUID;
 /** Lee y escribe credenciales de proveedor (ADR-027): en la base queda solo la
  * referencia al secreto y la máscara, nunca la key en claro. */
 public interface ProviderCredentialPort {
+  /** Alcance de la key propia de un alumno. */
+  String STUDENT_SCOPE = "STUDENT";
+
   /** @param input identidad reservada, alcance, configuración y secreto guardado
    * @param actor usuario que la crea
    * @return la credencial creada */
@@ -46,8 +49,20 @@ public interface ProviderCredentialPort {
    * @param id id de la credencial
    * @param providerKey clave del proveedor
    * @param displayName nombre visible de la credencial
-   * @param organizationId organización dueña, o {@code null} si es personal */
-  record CredentialIdentity(UUID id, String providerKey, String displayName, UUID organizationId) {
+   * @param organizationId organización dueña, o {@code null} si es personal
+   * @param scope {@code STUDENT} si es de un alumno; si no, se deduce */
+  record CredentialIdentity(
+      UUID id, String providerKey, String displayName, UUID organizationId, String scope) {
+    /** Sin alcance explícito (todo lo que no es la key de un alumno).
+     * @param idParam id de la credencial
+     * @param providerKeyParam clave del proveedor
+     * @param displayNameParam nombre visible
+     * @param organizationIdParam organización, o {@code null} */
+    public CredentialIdentity(UUID idParam, String providerKeyParam, String displayNameParam,
+        UUID organizationIdParam) {
+      this(idParam, providerKeyParam, displayNameParam, organizationIdParam, null);
+    }
+
     /** Sin organización conocida (alta, fixtures y keys personales).
      * @param idParam id de la credencial
      * @param providerKeyParam clave del proveedor
@@ -202,8 +217,11 @@ public interface ProviderCredentialPort {
     // de un docente tampoco tiene curso. El registro físico del Gateway (PR
     // 190)
     // lo necesita para ai_call_log.credential_scope.
-    /** @return {@code USER}, {@code COURSE} o {@code GLOBAL}, como el enum de la base */
+    /** @return {@code STUDENT}, {@code USER}, {@code COURSE} o {@code GLOBAL} */
     public String scopeName() {
+      if (STUDENT_SCOPE.equals(identity.scope())) {
+        return STUDENT_SCOPE;
+      }
       if (status.ownerUserId() != null) {
         return "USER";
       }

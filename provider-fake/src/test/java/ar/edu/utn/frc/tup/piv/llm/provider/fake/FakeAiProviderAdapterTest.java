@@ -407,6 +407,23 @@ class FakeAiProviderAdapterTest {
             + "\"Justificación fake del criterio.\"}], \"justification\": \"Justificación fake por criterios.\"}");
   }
 
+  // Registro 2026-11-12: con penalizaciones las dos respuestas del corrector
+  // suman una entrada cumplida por cada una; sin ellas quedan igual.
+  @Test
+  void theOpenAnswerPromptsAnswerEachPenalty() {
+    var text = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_MODEL_ID,
+        "Sos un corrector de preguntas abiertas de un curso.\n\n<penalizacion clave=\"largo\">Nombre: L"
+            + "</penalizacion>"));
+    var criteria = adapter.invoke(credential, invocation(FakeProviderAdapter.EVALUATOR_MODEL_ID,
+        "Sos un corrector de preguntas abiertas por criterios.\n\n<criterio clave=\"c\">Nombre: C</criterio>\n"
+            + "<penalizacion clave=\"largo\">Nombre: L</penalizacion>"));
+
+    String penalty = ", \"penalties\": [{\"key\": \"largo\", \"breach\": 0.0, \"justification\": "
+        + "\"Justificación fake de la penalización.\"}]}";
+    assertThat(text.text()).startsWith("{\"correct\": true").endsWith(penalty);
+    assertThat(criteria.text()).startsWith("{\"criteria\": [{\"key\": \"c\"").endsWith(penalty);
+  }
+
   @Test
   void theRubricSuggestionPromptGetsARubricWithBothGeneratorModels() {
     String prompt = "Sos un asistente que ayuda a un docente a escribir la rúbrica de una pregunta.\n\n"
