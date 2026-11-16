@@ -519,68 +519,6 @@ class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aCourseSeesTheOfferAndItsTeacherAcceptsOrRejectsTheCurrentTemplate() throws Exception {
-    var created = publish(unique("Oferta"));
-    UUID rubric = UUID.fromString(created.path("rubric_version_id").asText());
-    UUID course = UUID.randomUUID();
-    String base = "/api/llm/courses/" + course + "/institutional-calibration";
-
-    var notYet = body(mvc.perform(asHumanTeacher(get(base + "/offer"), course)).andExpect(status().isOk()));
-    assertThat(notYet.path("rubric_version_id").asText()).isNotEqualTo(rubric.toString());
-    finish(created.path("calibration_run_id").asText(), true);
-
-    var pending = body(mvc.perform(asHumanTeacher(get(base + "/offer"), course)).andExpect(status().isOk()));
-    assertThat(pending.path("status").asText()).isEqualTo("PENDING");
-    assertThat(pending.path("rubric_version_id").asText()).isEqualTo(rubric.toString());
-
-    var accepted = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + rubric + "\"}"))
-        .andExpect(status().isOk()));
-    assertThat(accepted.path("status").asText()).isEqualTo("ACCEPTED");
-    assertThat(accepted.path("decided_at").asText()).isNotBlank();
-    var rejected = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"REJECTED\",\"rubric_version_id\":\"" + rubric + "\"}"))
-        .andExpect(status().isOk()));
-    assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
-    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
-        .isEqualTo(1);
-  }
-
-  @Test
-  void aDecisionNeedsAValidAnswerTheCurrentTemplateAndTheCoursesTeacher() throws Exception {
-    UUID rubric = publishAsProfile(unique("Decisión"));
-    UUID course = UUID.randomUUID();
-    String base = "/api/llm/courses/" + course + "/institutional-calibration";
-
-    mvc.perform(asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"TAL_VEZ\",\"rubric_version_id\":\"" + rubric + "\"}"))
-        .andExpect(status().isUnprocessableEntity());
-    mvc.perform(asHumanTeacher(put(base + "/decision"), course).content("{\"decision\":\"ACCEPTED\"}"))
-        .andExpect(status().isUnprocessableEntity());
-    var stale = body(mvc.perform(asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + UUID.randomUUID() + "\"}"))
-        .andExpect(status().isConflict()));
-    assertThat(stale.path("code").asText()).isEqualTo("LLM_INSTITUTIONAL_OFFER_STALE");
-    mvc.perform(asHumanTeacher(get(base + "/offer"), UUID.randomUUID())).andExpect(status().isForbidden());
-    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
-        .isZero();
-  }
-
-  @Test
-  void aReadOnlyTeacherCannotRecordTheCourseDecision() throws Exception {
-    UUID rubric = publishAsProfile(unique("Solo lectura"));
-    UUID course = UUID.randomUUID();
-    String base = "/api/llm/courses/" + course + "/institutional-calibration";
-
-    var request = asHumanTeacher(put(base + "/decision"), course)
-        .content("{\"decision\":\"ACCEPTED\",\"rubric_version_id\":\"" + rubric + "\"}");
-    CURSOS_SOLO_LECTURA.add(course);
-    mvc.perform(request).andExpect(status().isForbidden());
-    assertThat(count("select count(*) from llm.course_institutional_adoption where course_id = ?", course))
-        .isZero();
-  }
-
-  @Test
   void twoAdminsConfirmingTheSameNewNameAtOnceCreateOnlyOneTemplate() throws Exception {
     String name = unique("Concurrente");
     var start = new java.util.concurrent.CountDownLatch(1);

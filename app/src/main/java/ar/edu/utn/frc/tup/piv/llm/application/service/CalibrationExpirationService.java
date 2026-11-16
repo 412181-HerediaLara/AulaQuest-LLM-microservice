@@ -16,7 +16,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Expira calibraciones activas cuando cambia la rúbrica, el golden set o las
- * skills del curso, o cuando vencen por tiempo, y registra el hecho de
+ * skills del curso, y registra el hecho de
  * suspensión en el outbox de la misma transacción (D-165). */
 @Service
 public class CalibrationExpirationService {
@@ -24,8 +24,6 @@ public class CalibrationExpirationService {
   private static final String NEW_RUBRIC_VERSION = "NEW_RUBRIC_VERSION";
   /** Razón de expiración/suspensión por nueva versión de golden set. */
   private static final String NEW_GOLDEN_SET_VERSION = "NEW_GOLDEN_SET_VERSION";
-  /** Razón de expiración/suspensión por límite de días excedido. */
-  private static final String TIME_LIMIT_EXCEEDED = "TIME_LIMIT_EXCEEDED";
 
   /** Fábrica única de correlación: este camino no recibe cabeceras de request. */
   private final CorrelationFactory correlationFactory;
@@ -77,14 +75,6 @@ public class CalibrationExpirationService {
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public void expireRunBySkills(UUID runId) {
     expirations.expire(runId, "SKILLS_CHANGED");
-  }
-
-  /** Expira las calibraciones activas o de plataforma cuya antigüedad superó el
-   * límite de días configurado (perfil del curso, o el institucional si el
-   * curso no tiene uno propio). */
-  @Transactional
-  public void expireByTimeLimit() {
-    expirations.byTimeLimit().forEach(id -> suspend(id, TIME_LIMIT_EXCEEDED));
   }
 
   /** Marca la corrida como expirada y, si es la calibración activa de un curso,

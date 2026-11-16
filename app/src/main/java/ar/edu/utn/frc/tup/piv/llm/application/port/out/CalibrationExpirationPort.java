@@ -18,9 +18,6 @@ public interface CalibrationExpirationPort {
    * @return active runs of the course */
   List<UUID> byCourseSkills(UUID courseId);
 
-  /** @return active runs that reached their time limit */
-  List<UUID> byTimeLimit();
-
   /** @param runId run to expire
    * @param reason expiration reason */
   void expire(UUID runId, String reason);
