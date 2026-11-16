@@ -35,6 +35,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   private static final int MIN_OUTPUT_TOKENS = 1;
   /** Tope del agente por defecto, igual al de {@code llm.agent.max-output-tokens}. */
   private static final int DEFAULT_AGENT_MAX_OUTPUT_TOKENS = 1024;
+  /** Tope del copiloto de calibración por defecto, igual al de {@code llm.calibration-copilot.max-output-tokens}. */
+  private static final int DEFAULT_COPILOT_MAX_OUTPUT_TOKENS = 2000;
 
   /** Tope del evaluador: holgura para el razonamiento de modelos como gpt-oss. */
   private final int evaluatorMaxOutputTokens;
@@ -48,6 +50,9 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Tope del agente cuando usa su función propia. */
   private final int agentMaxOutputTokens;
 
+  /** Tope del copiloto de calibración por turno. */
+  private final int copilotMaxOutputTokens;
+
   /** Modelos desplegados y sus credenciales. */
   private final ProviderCredentialRepository deployments;
 
@@ -60,6 +65,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
    * @param generatorTokensParam GENERATOR output-token cap.
    * @param authoringTokensParam AUTHORING output-token cap.
    * @param agentTokensParam AGENT output-token cap.
+   * @param copilotTokensParam CALIBRATION_COPILOT output-token cap.
    * @param runtimePropertiesParam runtime properties. */
   @org.springframework.beans.factory.annotation.Autowired
   public LangChain4jModelAdapter(
@@ -69,6 +75,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       @Value("${llm.generator.max-output-tokens:2048}") int generatorTokensParam,
       @Value("${llm.authoring.max-output-tokens:8192}") int authoringTokensParam,
       @Value("${llm.agent.max-output-tokens:1024}") int agentTokensParam,
+      @Value("${llm.calibration-copilot.max-output-tokens:2000}") int copilotTokensParam,
       ProviderRuntimeProperties runtimePropertiesParam) {
     if (evaluatorTokensParam < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
@@ -82,12 +89,16 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     if (agentTokensParam < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.agent.max-output-tokens debe ser positivo");
     }
+    if (copilotTokensParam < MIN_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.calibration-copilot.max-output-tokens debe ser positivo");
+    }
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
     this.evaluatorMaxOutputTokens = evaluatorTokensParam;
     this.generatorMaxOutputTokens = generatorTokensParam;
     this.authoringMaxOutputTokens = authoringTokensParam;
     this.agentMaxOutputTokens = agentTokensParam;
+    this.copilotMaxOutputTokens = copilotTokensParam;
     this.runtimeProperties = runtimePropertiesParam;
   }
 
@@ -104,7 +115,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       int generatorTokensParam,
       int authoringTokensParam) {
     this(deploymentsParam, gatewayParam, evaluatorTokensParam, generatorTokensParam,
-        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS,
+        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS, DEFAULT_COPILOT_MAX_OUTPUT_TOKENS,
         new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS));
   }
 
@@ -217,6 +228,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       case GENERATOR -> generatorMaxOutputTokens;
       case AUTHORING -> authoringMaxOutputTokens;
       case AGENT -> agentMaxOutputTokens;
+      case CALIBRATION_COPILOT -> copilotMaxOutputTokens;
       default -> runtimeProperties.defaultMaxOutputTokens();
     };
     return requested == null ? cap : Math.min(requested, cap);

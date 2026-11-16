@@ -209,4 +209,45 @@ class ModelResponseSchemaTest {
     assertThatThrownBy(() -> schema.validate(ModelFunction.EVALUATOR, "{\"dim1\":90,\"dim2\":80}"))
         .isInstanceOf(InvalidModelResponseException.class);
   }
+
+  /** Turno del copiloto de calibración: JSON con message, patch, quick_options y stage_suggestion. */
+  @Test
+  void acceptsACopilotTurnWithTheExpectedShape() {
+    var schema = new ModelResponseSchema();
+
+    assertThatCode(() -> schema.validate(ModelFunction.CALIBRATION_COPILOT,
+        "{\"message\":\"Hola\",\"patch\":[],\"quick_options\":[\"Sí\"],\"stage_suggestion\":null}"))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> schema.validate(ModelFunction.CALIBRATION_COPILOT,
+        "{\"message\":\"Hola\",\"patch\":[{\"op\":\"x\"}],\"quick_options\":[],\"stage_suggestion\":\"temas\"}"))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void rejectsACopilotTurnThatIsNotJsonOrLacksTheRequiredFields() {
+    var schema = new ModelResponseSchema();
+
+    assertThatThrownBy(() -> schema.validate(ModelFunction.CALIBRATION_COPILOT, "texto libre"))
+        .isInstanceOf(InvalidModelResponseException.class);
+    assertThatThrownBy(() -> schema.validate(ModelFunction.CALIBRATION_COPILOT, "[]"))
+        .isInstanceOf(InvalidModelResponseException.class);
+    assertThatThrownBy(() -> schema.validate(ModelFunction.CALIBRATION_COPILOT,
+        "{\"patch\":[],\"quick_options\":[],\"stage_suggestion\":null}"))
+        .isInstanceOf(InvalidModelResponseException.class);
+    assertThatThrownBy(() -> schema.validate(ModelFunction.CALIBRATION_COPILOT,
+        "{\"message\":\"Hola\",\"patch\":{},\"quick_options\":[],\"stage_suggestion\":null}"))
+        .isInstanceOf(InvalidModelResponseException.class);
+    assertThatThrownBy(() -> schema.validate(ModelFunction.CALIBRATION_COPILOT,
+        "{\"message\":\"Hola\",\"patch\":[],\"quick_options\":[],\"stage_suggestion\":3}"))
+        .isInstanceOf(InvalidModelResponseException.class);
+  }
+
+  @Test
+  void aCopilotTurnNeverFailsAsAFunctionWithoutSchema() {
+    var schema = new ModelResponseSchema();
+
+    assertThatThrownBy(() -> schema.validate(ModelFunction.CALIBRATION_COPILOT, ""))
+        .isInstanceOf(InvalidModelResponseException.class)
+        .isNotInstanceOf(UnsupportedOperationException.class);
+  }
 }

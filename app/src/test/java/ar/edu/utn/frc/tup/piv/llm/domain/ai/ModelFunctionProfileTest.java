@@ -28,8 +28,10 @@ class ModelFunctionProfileTest {
   void theCodeAgentIsAppendedAfterTheCourseAgent() {
     var values = ModelFunction.values();
 
-    assertThat(values[values.length - 1]).isEqualTo(ModelFunction.CODE_AGENT);
-    assertThat(values[values.length - 2]).isEqualTo(ModelFunction.AGENT);
+    // CALIBRATION_COPILOT se agregó al final, después de CODE_AGENT: el orden relativo de AGENT y CODE_AGENT no cambia.
+    assertThat(values[values.length - 1]).isEqualTo(ModelFunction.CALIBRATION_COPILOT);
+    assertThat(values[values.length - 2]).isEqualTo(ModelFunction.CODE_AGENT);
+    assertThat(values[values.length - 3]).isEqualTo(ModelFunction.AGENT);
   }
 
   @Test

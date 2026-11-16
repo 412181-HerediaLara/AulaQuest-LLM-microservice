@@ -28,6 +28,8 @@ public enum AiCallDomain {
   PRACTICAL_GRADER("practical_grader"),
   /** Levelled assistant (ASSISTED and AGENT answers inside the student's editor). */
   ASSISTANT("assistant"),
+  /** Copiloto de calibración (conversación del docente y propuestas de bundle). */
+  CALIBRATION_COPILOT("calibration_copilot"),
   /** Consumo de plataforma, sin curso (p. ej. calibracion). */
   PLATFORM("platform"),
   /** Llamada sin dominio informado. */

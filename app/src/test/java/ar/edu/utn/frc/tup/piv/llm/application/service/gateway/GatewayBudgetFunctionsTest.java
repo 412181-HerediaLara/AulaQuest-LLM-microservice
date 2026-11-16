@@ -64,4 +64,18 @@ class GatewayBudgetFunctionsTest {
         .isInstanceOf(BudgetExceededException.class);
     assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
   }
+
+  // El copiloto de calibración tiene tope propio: agotarlo no afecta a GENERATOR ni al evaluador.
+  @Test
+  void theCalibrationCopilotRespectsItsOwnLimitWithoutAffectingOthers() {
+    GatewayBudget budget = new GatewayBudget();
+    budget.setLimit(ModelFunction.CALIBRATION_COPILOT, new GatewayBudget.Limit(1, BigDecimal.TEN));
+
+    budget.record(ModelFunction.CALIBRATION_COPILOT, BigDecimal.ONE);
+
+    assertThatThrownBy(() -> budget.check(ModelFunction.CALIBRATION_COPILOT))
+        .isInstanceOf(BudgetExceededException.class);
+    assertThatCode(() -> budget.check(ModelFunction.GENERATOR)).doesNotThrowAnyException();
+    assertThatCode(() -> budget.check(ModelFunction.EVALUATOR)).doesNotThrowAnyException();
+  }
 }
