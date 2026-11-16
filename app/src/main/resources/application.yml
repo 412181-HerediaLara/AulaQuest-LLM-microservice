@@ -108,12 +108,15 @@ llm:
     # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
     # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
     repetitions: ${LLM_CALIBRATION_REPETITIONS:3}
-  # Calibración: si el proveedor responde 429 (por ejemplo, el cupo por minuto de una cuenta gratuita),
-  # cada caso espera y reintenta: 15 s, 30 s y 60 s como máximo. 0 reintentos lo apaga.
+  # Calibración: cada caso reintenta las fallas pasajeras del proveedor: 429 (cupo por minuto de una
+  # cuenta gratuita), 5xx, timeouts, cortes de red, capacidad limitada y respuestas vacías. Espera
+  # 2 s, 4 s y 8 s como máximo (la espera se duplica y nunca pasa de 10 s). Las fallas deterministas
+  # (solicitud inválida, acceso denegado, recurso inexistente, solicitud demasiado grande) no se
+  # reintentan. 0 reintentos lo apaga.
   calibrations:
     rate-limit:
       max-retries: ${LLM_CALIBRATIONS_RATE_LIMIT_MAX_RETRIES:3}
-      first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:15000}
+      first-wait-ms: ${LLM_CALIBRATIONS_RATE_LIMIT_FIRST_WAIT_MS:2000}
     # Una calibración institucional aprobada reasigna EVALUATOR de toda la plataforma a ese modelo.
     # Apagado: la corrida aprobada solo verifica y activa el deployment, como antes. Encenderlo donde
     # se acordó con quienes prueban contra el evaluador (Tema 05 en el servidor compartido).

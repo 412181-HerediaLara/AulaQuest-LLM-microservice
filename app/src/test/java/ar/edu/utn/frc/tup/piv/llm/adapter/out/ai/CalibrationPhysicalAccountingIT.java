@@ -127,7 +127,10 @@ class CalibrationPhysicalAccountingIT {
     assertThrows(ProviderException.class, this::invoke);
     assertEquals(0, jdbc.queryForObject("select count(*) from llm.ai_call_log where request_id = ?", Integer.class, request.toString()));
     verify(provider, never()).invoke(any(), any());
-    assertTrue(waits.isEmpty());
+    // Adapted: SECRET_STORE_UNAVAILABLE is TRANSPORT_FAILURE, which is transient, so the
+    // calibration now retries it with waits (2 s, 4 s, 8 s in production; 3 waits here).
+    // The retries still create no physical or logical record and never reach the provider.
+    assertEquals(3, waits.size());
   }
 
   private ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply invoke() {

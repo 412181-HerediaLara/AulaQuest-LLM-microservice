@@ -28,11 +28,11 @@ import org.springframework.stereotype.Component;
 @Component
 public final class CalibrationProviderAdapter implements CalibrationProviderPort {
   /** Longest single wait between retries. */
-  private static final Duration MAX_WAIT = Duration.ofSeconds(60);
+  private static final Duration MAX_WAIT = Duration.ofSeconds(10);
   /** Default rate limit retries per case. */
   private static final int DEFAULT_RETRIES = 3;
   /** Default first wait. */
-  private static final Duration DEFAULT_FIRST_WAIT = Duration.ofSeconds(15);
+  private static final Duration DEFAULT_FIRST_WAIT = Duration.ofSeconds(2);
   /** Doublings after which the wait is already capped (keeps the shift small). */
   private static final int MAX_DOUBLINGS = 10;
   /** Retries and waits, without secrets or prompts. */
@@ -45,7 +45,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private final ProviderCredentialPort credentials;
   /** Rate limit retries per case. */
   private final int maxRetries;
-  /** First wait; it doubles on each retry up to a minute. */
+  /** First wait; it doubles on each retry up to ten seconds. */
   private final Duration firstWait;
   /** How the adapter waits; replaced in tests. */
   private final Pause pause;
@@ -56,7 +56,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   /** Si la guarda por curso está activa. */
   private boolean enforce = true;
 
-  /** Creates the provider adapter with three retries starting at 15 s.
+  /** Creates the provider adapter with three retries starting at 2 s.
    * @param gatewayParam provider invocation gateway
    * @param registryParam provider registry
    * @param credentialsParam stored credentials
@@ -97,7 +97,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam,
       @Value("${llm.calibrations.rate-limit.max-retries:3}") int maxRetriesParam,
-      @Value("${llm.calibrations.rate-limit.first-wait-ms:15000}") long firstWaitMsParam,
+      @Value("${llm.calibrations.rate-limit.first-wait-ms:2000}") long firstWaitMsParam,
       GatewayPhysicalAccounting physicalParam,
       CourseAiGuard guardParam) {
     this(gatewayParam, registryParam, credentialsParam,
@@ -189,21 +189,41 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     }
   }
 
-  // With a free account (Groq) a few cases in a row exceed the per minute
-  // quota and the provider answers 429, or 503 while it is over capacity:
-  // waiting lets the run finish instead of failing on the last case and sinking
-  // its stability group. Any other failure goes up as before.
+  // Transient provider failures (429, 5xx, timeouts, transport errors, capacity)
+  // and empty replies are retried after a short doubling wait, so one blip does
+  // not sink the whole run. Deterministic failures go up at once. An empty reply
+  // that is still empty after the last retry is returned as is, so the executor
+  // treats it as malformed. Each attempt goes through invokeAttempt and keeps its
+  // own physical record.
   private CalibrationProviderReply invokeWithRetries(UUID deploymentId, ProviderCredentialPort.Credential credential,
       ProviderInvocation request) {
     for (int attempt = 0; ; attempt++) {
       try {
-        return invokeAttempt(deploymentId, credential, request);
+        var reply = invokeAttempt(deploymentId, credential, request);
+        if (!blank(reply.text()) || attempt >= maxRetries
+            || !waited(request.modelId(), attempt, "respuesta vacía")) {
+          return reply;
+        }
       } catch (ProviderException failure) {
-        if (!rateLimited(failure) || attempt >= maxRetries || !waited(request.modelId(), attempt)) {
+        if (!ProviderRateLimits.isTransient(failure) || attempt >= maxRetries
+            || !waited(request.modelId(), attempt, reasonOf(failure))) {
           throw failure;
         }
       }
     }
+  }
+
+  private static boolean blank(String text) {
+    return text == null || text.isBlank();
+  }
+
+  // Only the HTTP status or the category is logged: never the message, the body
+  // or any prompt or secret.
+  private static String reasonOf(ProviderException failure) {
+    var metadata = failure.metadata();
+    return metadata.httpStatus() != null
+        ? "HTTP " + metadata.httpStatus()
+        : "categoría " + metadata.category();
   }
 
   private CalibrationProviderReply invokeAttempt(UUID deploymentId, ProviderCredentialPort.Credential credential,
@@ -225,11 +245,11 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         session == null ? null : valid -> session.finish(valid ? PhysicalEvidence.Outcome.VALID : PhysicalEvidence.Outcome.INVALID));
   }
 
-  // False when the run was stopped while waiting: the case fails with the 429.
-  private boolean waited(String modelId, int attempt) {
+  // False when the run was stopped while waiting: the original failure goes up.
+  private boolean waited(String modelId, int attempt, String reason) {
     Duration wait = waitFor(attempt);
-    LOG.warn("El proveedor limitó la calibración de {}: reintento {} de {} en {} s",
-        modelId, attempt + 1, maxRetries, wait.toSeconds());
+    LOG.warn("Falla pasajera de la calibración de {} ({}): reintento {} de {} en {} s",
+        modelId, reason, attempt + 1, maxRetries, wait.toSeconds());
     try {
       pause.sleep(wait.toMillis());
       return true;
@@ -242,10 +262,6 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private Duration waitFor(int attempt) {
     Duration wait = firstWait.multipliedBy(1L << Math.min(attempt, MAX_DOUBLINGS));
     return wait.compareTo(MAX_WAIT) > 0 ? MAX_WAIT : wait;
-  }
-
-  private static boolean rateLimited(ProviderException failure) {
-    return ProviderRateLimits.isRateLimited(failure);
   }
 
   private static ProviderCredentialPort.Credential rebuilt(
