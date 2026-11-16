@@ -77,13 +77,10 @@ public class NotebookNoteService {
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
           "Ya tenés el máximo de fuentes propias", Map.of("maxOwnSources", settings.maxOwnSources()));
     }
-    try {
-      return notes.insert(new NewNote(courseCohortId, learner, NotebookUploads.displayName(title), format,
-          content, hash, new Trace(student.requestId(), student.traceparent())));
-    } catch (DuplicateKeyException concurrent) {
-      // Dos pedidos iguales a la vez: gana uno y el otro devuelve esa misma fuente.
-      return sources.findByHash(courseCohortId, learner, hash).orElseThrow(() -> concurrent);
-    }
+    // Bajo el lock no hay carrera con otro alta igual: un duplicado acá es un
+    // error real y no se puede consultar nada más en la transacción abortada.
+    return notes.insert(new NewNote(courseCohortId, learner, NotebookUploads.displayName(title), format,
+        content, hash, new Trace(student.requestId(), student.traceparent())));
   }
 
   /** @param courseCohortId curso

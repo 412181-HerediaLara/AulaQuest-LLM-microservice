@@ -103,12 +103,12 @@ class NotebookSourceServiceTest {
   }
 
   @Test
-  void aRaceBetweenTwoEqualRequestsEndsInTheSameSource() {
-    var winner = existing(NotebookSourceState.QUEUED, null);
-    when(port.findByHash(any(), any(), anyString())).thenReturn(Optional.empty(), Optional.of(winner));
+  void aDuplicateUnderTheLockIsNotRetriedInTheAbortedTransaction() {
     org.mockito.Mockito.doThrow(new DuplicateKeyException("dup")).when(port).insert(any());
 
-    assertThat(service.addFile(COURSE, ACTOR, "a.pdf", new byte[] {1})).isSameAs(winner);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.addFile(COURSE, ACTOR, "a.pdf", new byte[] {1}))
+        .isInstanceOf(DuplicateKeyException.class);
+    verify(port, org.mockito.Mockito.times(1)).findByHash(any(), any(), anyString());
   }
 
   @Test

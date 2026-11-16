@@ -25,7 +25,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -186,13 +185,10 @@ public class NotebookSourceService {
       throw new CodedException(CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED,
           "Ya tenés el máximo de fuentes propias", Map.of("maxOwnSources", settings.maxOwnSources()));
     }
-    try {
-      return sources.insert(new NewSource(courseCohortId, learner, kind, name, url, content,
-          new Trace(student.requestId(), student.traceparent())));
-    } catch (DuplicateKeyException concurrent) {
-      // Dos pedidos iguales a la vez: gana uno y el otro devuelve esa misma fuente.
-      return sources.findByHash(courseCohortId, learner, content.hash()).orElseThrow(() -> concurrent);
-    }
+    // Bajo el lock no hay carrera con otro alta igual: un duplicado acá es un
+    // error real y no se puede consultar nada más en la transacción abortada.
+    return sources.insert(new NewSource(courseCohortId, learner, kind, name, url, content,
+        new Trace(student.requestId(), student.traceparent())));
   }
 
   private URI publicUri(String url) {

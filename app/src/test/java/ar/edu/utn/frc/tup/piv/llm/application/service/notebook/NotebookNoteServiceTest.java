@@ -96,12 +96,11 @@ class NotebookNoteServiceTest {
 
   @Test
   void twoEqualRequestsAtTheSameTimeEndUpWithTheSameSource() {
-    var winner = source(UUID.randomUUID(), "ganó", NotebookSourceState.QUEUED);
-    when(sources.findByHash(COURSE, STUDENT, NotebookNote.hashOf(TEXT)))
-        .thenReturn(Optional.empty(), Optional.of(winner));
     doThrow(new DuplicateKeyException("duplicada")).when(notes).insert(any());
 
-    assertThat(service.create(COURSE, ACTOR, new NoteDraft("t", TEXT, "txt"))).isSameAs(winner);
+    assertThatThrownBy(() -> service.create(COURSE, ACTOR, new NoteDraft("t", TEXT, "txt")))
+        .isInstanceOf(DuplicateKeyException.class);
+    verify(sources, org.mockito.Mockito.times(1)).findByHash(any(), any(), anyString());
   }
 
   @Test
