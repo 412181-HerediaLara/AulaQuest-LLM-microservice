@@ -37,8 +37,17 @@ public interface AgentChatPort {
   /** @param documentId documento citado
    * @param documentName nombre del documento
    * @param pageNumber página
-   * @param excerpt extracto citado */
-  record Citation(UUID documentId, String documentName, int pageNumber, String excerpt) { }
+   * @param excerpt extracto citado
+   * @param origin origen de la fuente: course u own */
+  record Citation(UUID documentId, String documentName, int pageNumber, String excerpt, String origin) {
+    /** @param documentIdParam documento citado
+     * @param documentNameParam nombre del documento
+     * @param pageNumberParam página
+     * @param excerptParam extracto citado */
+    public Citation(UUID documentIdParam, String documentNameParam, int pageNumberParam, String excerptParam) {
+      this(documentIdParam, documentNameParam, pageNumberParam, excerptParam, "course");
+    }
+  }
 
   /** @param kind reply kind
    * @param citations supporting citations */

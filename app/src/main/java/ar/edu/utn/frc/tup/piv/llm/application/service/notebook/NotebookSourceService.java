@@ -65,6 +65,16 @@ public class NotebookSourceService {
     return sources.list(courseCohortId, student.delegatedUserId());
   }
 
+  /** @param courseCohortId curso
+   * @param student alumno autenticado
+   * @return IDs de las fuentes propias que están listas para responder */
+  public java.util.Set<UUID> readySourceIds(UUID courseCohortId, CallerIdentity student) {
+    return sources.list(courseCohortId, student.delegatedUserId()).stream()
+        .filter(s -> s.state() == NotebookSourceState.READY)
+        .map(NotebookSource::id)
+        .collect(java.util.stream.Collectors.toSet());
+  }
+
   /** Suma un archivo. El mismo contenido dos veces da la fuente que ya está.
    * @param courseCohortId curso
    * @param student alumno autenticado

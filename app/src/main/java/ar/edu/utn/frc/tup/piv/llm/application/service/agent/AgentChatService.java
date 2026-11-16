@@ -77,6 +77,12 @@ public class AgentChatService {
   private final InputGuard inputGuard = new InputGuard();
   /** Función del agente: la propia si está configurada, si no la del tutor. */
   private final AgentModelSelection modelSelection;
+  /** Búsqueda combinada para el cuaderno del alumno. */
+  private final org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRetrieval> notebookRetrieval;
+  /** Fuentes propias del alumno. */
+  private final org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService> ownSources;
+  /** Política de respaldo para el cuaderno. */
+  private final org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort> supportPolicies;
 
   /** @param quota cuota diaria por alumno
    * @param budget cobro de créditos del alumno, si el curso lo activa
@@ -92,11 +98,17 @@ public class AgentChatService {
    * @param modelsParam invocación al modelo
    * @param chatsParam historial del chat
    * @param limitsParam cuota, créditos, guardarraíles y reloj
-   * @param modelTimeoutMs plazo de cada llamada al modelo */
+   * @param modelTimeoutMs plazo de cada llamada al modelo
+   * @param notebookRetrievalParam búsqueda combinada del cuaderno
+   * @param ownSourcesParam fuentes propias del alumno
+   * @param supportPoliciesParam política de respaldo */
   @Autowired
   public AgentChatService(AgentChatSources sourcesParam, TutorRagContextPort ragContextParam,
       ModelInvocationService modelsParam, AgentChatPort chatsParam, Limits limitsParam,
-      @Value("${llm.agent.chat.invocation-timeout-ms:20000}") long modelTimeoutMs) {
+      @Value("${llm.agent.chat.invocation-timeout-ms:20000}") long modelTimeoutMs,
+      org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRetrieval> notebookRetrievalParam,
+      org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService> ownSourcesParam,
+      org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort> supportPoliciesParam) {
     this.materials = sourcesParam;
     this.ragContext = ragContextParam;
     this.models = modelsParam;
@@ -105,6 +117,23 @@ public class AgentChatService {
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
     this.clock = limitsParam.clock();
     this.modelSelection = limitsParam.selection() != null ? limitsParam.selection() : course -> ModelFunction.TUTOR;
+    this.notebookRetrieval = notebookRetrievalParam;
+    this.ownSources = ownSourcesParam;
+    this.supportPolicies = supportPoliciesParam;
+  }
+
+  /** Constructor sin dependencias del cuaderno para tests y compatibilidad.
+   * @param sourcesParam material disponible
+   * @param ragContextParam contexto RAG
+   * @param modelsParam modelos
+   * @param chatsParam historial
+   * @param limitsParam límites
+   * @param modelTimeoutMs plazo */
+  public AgentChatService(AgentChatSources sourcesParam, TutorRagContextPort ragContextParam,
+      ModelInvocationService modelsParam, AgentChatPort chatsParam, Limits limitsParam,
+      long modelTimeoutMs) {
+    this(sourcesParam, ragContextParam, modelsParam, chatsParam, limitsParam, modelTimeoutMs,
+        null, null, null);
   }
 
   /** @param courseCohortId cohorte
@@ -112,7 +141,11 @@ public class AgentChatService {
    * @return los últimos mensajes del alumno con el agente en ese curso */
   public List<AgentChatPort.Message> history(UUID courseCohortId, CallerIdentity student) {
     var scope = materials.scope(courseCohortId, student);
-    return visible(chats.recent(courseCohortId, student.delegatedUserId(), HISTORY_LIMIT), scope.documents());
+    java.util.Set<UUID> visibleDocs = new java.util.HashSet<>(scope.documents());
+    if (ownSources != null && ownSources.getIfAvailable() != null) {
+      visibleDocs.addAll(ownSources.getIfAvailable().readySourceIds(courseCohortId, student));
+    }
+    return visible(chats.recent(courseCohortId, student.delegatedUserId(), HISTORY_LIMIT), visibleDocs);
   }
 
   /** @param courseCohortId cohorte
@@ -150,8 +183,17 @@ public class AgentChatService {
   /** Lo que el alumno pregunta y cómo se responde.
    * @param text texto del alumno
    * @param documentIds fuentes elegidas, o {@code null} para todas
+   * @param ownSourceIds fuentes propias elegidas, o vacía para todas
    * @param notebook responder como el cuaderno: estricto con las fuentes */
-  public record Ask(String text, List<UUID> documentIds, boolean notebook) { }
+  public record Ask(String text, List<UUID> documentIds, List<UUID> ownSourceIds, boolean notebook) {
+    /** Constructor de compatibilidad sin fuentes propias.
+     * @param textParam texto
+     * @param documentIdsParam fuentes elegidas
+     * @param notebookParam modo cuaderno */
+    public Ask(String textParam, List<UUID> documentIdsParam, boolean notebookParam) {
+      this(textParam, documentIdsParam, List.of(), notebookParam);
+    }
+  }
 
   /** Misma cuota, cobro e historial que el chat.
    * @param courseCohortId cohorte, ya autorizada para el alumno
@@ -162,6 +204,7 @@ public class AgentChatService {
   public AgentChatPort.Turn ask(UUID courseCohortId, CallerIdentity student, Ask ask, UUID requestKey) {
     String question = ask.text();
     List<UUID> documentIds = ask.documentIds();
+    List<UUID> ownSourceIds = ask.ownSourceIds() != null ? ask.ownSourceIds() : List.of();
     boolean notebook = ask.notebook();
     UUID learner = student.delegatedUserId();
     UUID key = requestKey != null ? requestKey : UUID.randomUUID();
@@ -176,17 +219,51 @@ public class AgentChatService {
     OffsetDateTime askedAt = OffsetDateTime.now(clock);
     guard(text, learner);
     limits.quota().ensureAvailable(QuotaRegistry.FUNCTION_AGENT_CHAT, learner.toString());
-    // A propósito antes del budget gate y fuera del AiCallScope: resolver las
-    // fuentes (dos consultas, sin modelo) es lo que permite cortar con 422 sin
-    // gastar la pregunta del día ni créditos; su costo queda fuera del plazo
-    // y la atribución de la llamada de IA.
-    AgentChatSources.Selection selection = materials.select(courseCohortId, student, documentIds);
+
+    Set<UUID> chosenOwnSources = Set.of();
+    AgentChatSources.Selection selection;
+    if (notebook) {
+      Set<UUID> readyOwn = ownSources != null && ownSources.getIfAvailable() != null
+          ? ownSources.getIfAvailable().readySourceIds(courseCohortId, student) : Set.of();
+      if (!ownSourceIds.isEmpty()) {
+        chosenOwnSources = readyOwn.stream().filter(ownSourceIds::contains).collect(Collectors.toSet());
+      } else if (documentIds == null) {
+        chosenOwnSources = readyOwn;
+      }
+
+      var scope = materials.scope(courseCohortId, student);
+      Set<UUID> chosenCourseDocs;
+      List<String> chosenCourseNames;
+      if (documentIds != null) {
+        Set<UUID> wanted = Set.copyOf(documentIds);
+        var chosenList = materials.list(courseCohortId, student).stream()
+            .filter(source -> wanted.contains(source.id())).toList();
+        chosenCourseDocs = chosenList.stream().map(AgentChatSources.Source::id).collect(Collectors.toSet());
+        chosenCourseNames = chosenList.stream().map(AgentChatSources.Source::name).toList();
+      } else if (ownSourceIds.isEmpty()) {
+        chosenCourseDocs = scope.documents();
+        chosenCourseNames = List.of();
+      } else {
+        chosenCourseDocs = Set.of();
+        chosenCourseNames = List.of();
+      }
+
+      if (chosenCourseDocs.isEmpty() && chosenOwnSources.isEmpty()) {
+        throw new CodedException(CatalogCodes.LLM_AGENT_CHAT_NO_SOURCES,
+            "Elegí al menos una fuente del material para preguntarle al agente");
+      }
+      selection = new AgentChatSources.Selection(scope, chosenCourseDocs, chosenCourseNames);
+    } else {
+      selection = materials.select(courseCohortId, student, documentIds);
+    }
+
+    final Set<UUID> finalOwnSources = chosenOwnSources;
     var attribution = new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, learner);
     Reply reply = limits.budget().invoke(Flow.AGENT_CHAT,
         LogicalInvocationRequest.agentChat(student, attribution, key, fingerprint(courseCohortId, learner, key, text)),
         new MultidomainBudgetGate.Plan(modelTimeout.multipliedBy(MODEL_CALLS_PER_TURN),
             List.of(ModelFunction.EMBEDDING, ModelFunction.TUTOR)),
-        () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, selection, notebook)));
+        () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text, selection, finalOwnSources, notebook)));
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
     return chats.save(courseCohortId, learner,
         new AgentChatPort.NewTurn(key, text, askedAt, answer, student.requestId(), student.traceparent()));
@@ -206,10 +283,17 @@ public class AgentChatService {
   }
 
   private Reply answer(UUID courseCohortId, CallerIdentity student, String text,
-      AgentChatSources.Selection selection, boolean notebook) {
+      AgentChatSources.Selection selection, Set<UUID> ownSourcesSet, boolean notebook) {
     List<DocumentChunk> evidence = List.of();
     List<DocumentChunk> nearby = List.of();
-    if (!selection.documents().isEmpty()) {
+    if (notebook && notebookRetrieval != null && notebookRetrieval.getIfAvailable() != null) {
+      var policy = supportPolicies != null && supportPolicies.getIfAvailable() != null
+          ? supportPolicies.getIfAvailable().current() : new SupportPolicy(0.65, 3, 0.70, 0.05, 1);
+      var retrieved = notebookRetrieval.getIfAvailable().retrieve(
+          courseCohortId, student, text, selection.documents(), ownSourcesSet, policy);
+      evidence = retrieved.evidence();
+      nearby = retrieved.nearby();
+    } else if (!selection.documents().isEmpty()) {
       var context = ragContext.contextFor(courseCohortId, text, selection.documents());
       if (context.support() instanceof SupportAssessment.Supported supported) {
         evidence = supported.evidence();
@@ -220,7 +304,7 @@ public class AgentChatService {
     String learnerId = student.delegatedUserId().toString();
     var chargedDay = limits.quota().consume(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId);
     try {
-      return generateReply(courseCohortId, student, text, selection, new Retrieved(evidence, nearby, notebook));
+      return generateReply(courseCohortId, student, text, selection, ownSourcesSet, new Retrieved(evidence, nearby, notebook));
     } catch (RuntimeException | Error failure) {
       limits.quota().release(QuotaRegistry.FUNCTION_AGENT_CHAT, learnerId, chargedDay);
       throw failure;
@@ -233,7 +317,7 @@ public class AgentChatService {
   private record Retrieved(List<DocumentChunk> evidence, List<DocumentChunk> nearby, boolean notebook) { }
 
   private Reply generateReply(UUID courseCohortId, CallerIdentity student, String text,
-      AgentChatSources.Selection selection, Retrieved retrieved) {
+      AgentChatSources.Selection selection, Set<UUID> ownSourcesSet, Retrieved retrieved) {
     List<DocumentChunk> evidence = retrieved.evidence();
     List<DocumentChunk> nearby = retrieved.nearby();
     boolean notebook = retrieved.notebook();
@@ -257,7 +341,8 @@ public class AgentChatService {
         AgentReply.bodyBudget(parsed.kind(), AgentMentionLimits.CHAT_ANSWER_MAX_CHARS, notebook));
     List<AgentChatPort.Citation> citations = parsed.kind() == AgentReply.Kind.MATERIAL
         ? AgentCitationBuilder.build(material, text, limits.metrics()).stream()
-            .map(c -> new AgentChatPort.Citation(c.documentId(), c.documentName(), c.pageNumber(), c.excerpt()))
+            .map(c -> new AgentChatPort.Citation(c.documentId(), c.documentName(), c.pageNumber(), c.excerpt(),
+                ownSourcesSet != null && ownSourcesSet.contains(c.documentId()) ? "own" : "course"))
             .toList()
         : List.of();
     LOG.info("Chat del agente respondido como {} en la cohorte '{}'.", parsed.kind(), courseCohortId);
@@ -266,7 +351,11 @@ public class AgentChatService {
 
   private List<MentionContext.PriorMessage> priorMessages(UUID courseCohortId, CallerIdentity student,
       Set<UUID> documents) {
-    return visible(chats.recent(courseCohortId, student.delegatedUserId(), CONTEXT_MESSAGES), documents).stream()
+    Set<UUID> visibleDocs = new java.util.HashSet<>(documents);
+    if (ownSources != null && ownSources.getIfAvailable() != null) {
+      visibleDocs.addAll(ownSources.getIfAvailable().readySourceIds(courseCohortId, student));
+    }
+    return visible(chats.recent(courseCohortId, student.delegatedUserId(), CONTEXT_MESSAGES), visibleDocs).stream()
         .map(message -> new MentionContext.PriorMessage(message.role(), message.content()))
         .toList();
   }

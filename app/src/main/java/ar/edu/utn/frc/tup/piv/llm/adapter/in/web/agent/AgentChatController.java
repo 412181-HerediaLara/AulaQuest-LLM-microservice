@@ -132,7 +132,8 @@ public class AgentChatController {
 
   /** @param text pregunta del alumno
    * @param documentIds fuentes en las que se basa el agente; sin el campo,
-   *     todo el material disponible */
+   *     todo el material disponible
+   * @param ownSourceIds fuentes propias del alumno en el cuaderno */
   public record Question(
       @NotBlank(message = "text es obligatorio")
       @Size(max = AgentMentionLimits.CHAT_QUESTION_MAX_CHARS,
@@ -141,7 +142,18 @@ public class AgentChatController {
       @JsonProperty("document_ids")
       @Size(max = AgentMentionLimits.CHAT_MAX_SOURCES,
           message = "document_ids admite hasta " + AgentMentionLimits.CHAT_MAX_SOURCES + " fuentes")
-      List<@NotNull UUID> documentIds) { }
+      List<@NotNull UUID> documentIds,
+      @JsonProperty("own_source_ids")
+      @Size(max = 10, message = "own_source_ids admite hasta 10 fuentes")
+      List<@NotNull UUID> ownSourceIds) {
+
+    /** Constructor sin fuentes propias, para compatibilidad.
+     * @param text texto
+     * @param documentIds documentos */
+    public Question(String text, List<UUID> documentIds) {
+      this(text, documentIds, null);
+    }
+  }
 
   /** @param items fuentes del material disponible, por unidad y por nombre */
   public record SourcesView(List<SourceView> items) { }
@@ -182,13 +194,14 @@ public class AgentChatController {
   /** @param documentId documento citado
    * @param documentName nombre del documento
    * @param pageNumber página
-   * @param excerpt extracto */
+   * @param excerpt extracto
+   * @param origin origen de la fuente: course u own */
   public record CitationView(@JsonProperty("document_id") UUID documentId,
       @JsonProperty("document_name") String documentName, @JsonProperty("page_number") int pageNumber,
-      String excerpt) {
+      String excerpt, String origin) {
     static CitationView of(AgentChatPort.Citation citation) {
       return new CitationView(citation.documentId(), citation.documentName(), citation.pageNumber(),
-          citation.excerpt());
+          citation.excerpt(), citation.origin() != null ? citation.origin() : "course");
     }
   }
 }
