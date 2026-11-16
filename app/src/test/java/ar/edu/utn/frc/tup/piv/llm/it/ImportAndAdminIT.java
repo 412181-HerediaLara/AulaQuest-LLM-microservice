@@ -166,15 +166,14 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
   @Test
   void syntheticProposalsAndAnonymizedPreviews() throws Exception {
     UUID c = UUID.randomUUID();
-    var proposal =
-        body(
-            mvc.perform(
-                    asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c)
-                        .content("{\"count\":2}"))
-                .andExpect(status().isAccepted()));
-    assertThat(proposal.path("items")).isNotEmpty();
+    // Sin rúbrica la propuesta se rechaza (el fixture de casos fijos se retiró); el camino asistido completo lo
+    // cubre GoldenSetAssistedIT.
+    mvc.perform(
+            asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c)
+                .content("{\"count\":2}"))
+        .andExpect(status().isBadRequest());
     mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c))
-        .andExpect(status().isAccepted());
+        .andExpect(status().isBadRequest());
 
     mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/eligible-interactions"), c))
         .andExpect(status().isOk());
