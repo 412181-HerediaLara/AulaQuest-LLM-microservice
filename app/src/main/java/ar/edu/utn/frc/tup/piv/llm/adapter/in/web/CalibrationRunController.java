@@ -7,7 +7,6 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.StabilityGroupResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -16,7 +15,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateCh
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
@@ -97,8 +95,7 @@ public class CalibrationRunController {
    * @param authorizationParam caller identity resolver
    * @param courseAuthorizationParam compatibility course authorization
    * @param deploymentsParam candidate deployment repository
-   * @param resourceAuthorizationParam centralized policy
-   */
+   * @param resourceAuthorizationParam centralized policy */
   public CalibrationRunController(
       CalibrationRunService serviceParam,
       GoldenSetAuthorization authorizationParam,
@@ -168,19 +165,6 @@ public class CalibrationRunController {
     return new CalibrationPage(toRunResponses(service.list(courseId)));
   }
 
-  /** Lista los grupos de estabilidad de las corridas del curso.
-   * @param courseId curso a consultar.
-   * @return página con los grupos de estabilidad. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibrations.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
-  @GetMapping("/stability-groups")
-  public StabilityPage groups(@PathVariable UUID courseId) {
-    authorize(courseId);
-    return new StabilityPage(toStabilityGroupResponses(service.stabilityGroups(courseId)));
-  }
-
   /** @param courseId curso propietario de la corrida.
    * @param request rúbrica y golden set a calibrar.
    * @param idempotencyKey clave de idempotencia para evitar corridas
@@ -221,29 +205,6 @@ public class CalibrationRunController {
                 actor));
     CalibrationCandidateChoice.requireSameModel(request.deploymentId(), run.modelDeploymentId());
     return ResponseEntity.accepted().body(toRunResponse(run));
-  }
-
-  /** Rejects cancellation without changing the current run state.
-   * @param courseId course scope
-   * @param runId run identifier
-   * @param requestId request correlation
-   * @param traceparent distributed trace correlation
-   * @return RFC 7807 conflict response
-   */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {SERVICE_SCOPE})
-  @PostMapping("/{runId}/cancellation")
-  public ResponseEntity<Void> cancel(
-      @PathVariable UUID courseId,
-      @PathVariable UUID runId,
-      @RequestHeader("X-Request-Id") String requestId,
-      @RequestHeader(value = "traceparent", required = false) String traceparent) {
-    authorizeHumanMutation(courseId);
-    service.get(courseId, runId);
-    throw LlmErrorCode.CALIBRATION_CANCELLATION_UNSUPPORTED.exception(
-        "CALIBRATION_CANCELLATION_UNSUPPORTED");
   }
 
 
@@ -336,21 +297,6 @@ public class CalibrationRunController {
     return runs.stream().map(CalibrationRunController::toRunResponse).toList();
   }
 
-  private static StabilityGroupResponse toStabilityGroupResponse(CalibrationStabilityGroup group) {
-    return new StabilityGroupResponse(
-        group.id(),
-        group.state(),
-        group.maeSpread(),
-        group.createdAt(),
-        group.finishedAt(),
-        toRunResponses(group.runs()));
-  }
-
-  private static List<StabilityGroupResponse> toStabilityGroupResponses(
-      List<CalibrationStabilityGroup> groups) {
-    return groups.stream().map(CalibrationRunController::toStabilityGroupResponse).toList();
-  }
-
   /** @param rubricVersionId versión de rúbrica a calibrar.
    * @param goldenSetVersionId versión del golden set a calibrar.
    * @param deploymentId candidato elegido; null usa el que rige por defecto. */
@@ -370,9 +316,4 @@ public class CalibrationRunController {
    * @param items corridas del curso.
    */
   public record CalibrationPage(List<CalibrationRunResponse> items) { }
-
-  /**
-   * @param items grupos de estabilidad del curso.
-   */
-  public record StabilityPage(List<StabilityGroupResponse> items) { }
 }

@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -28,7 +27,7 @@ import org.springframework.stereotype.Repository;
 /** Creates independent course Golden Sets from immutable platform versions. */
 @Repository
 public class CourseGoldenSetRepository
-    implements CourseGoldenSetDetailsPort, GoldenSetCasesPort, GoldenSetReferencePort,
+    implements CourseGoldenSetDetailsPort, GoldenSetReferencePort,
         CourseGoldenSetMaintenancePort {
   /** Mapper de respaldo para el constructor de compatibilidad sin {@link
    * ObjectMapper} inyectado. */
@@ -419,7 +418,8 @@ where v.id = ? and f.scope = 'COURSE' and f.course_id = ? and f.deleted_at is nu
         .findFirst();
   }
 
-  /** Busca varios detalles del curso en una sola consulta SQL, incluyendo los casos.
+  /** Busca varios detalles del curso en una sola consulta SQL, incluyendo los
+   * casos.
    * @param courseId curso propietario.
    * @param versionIds versiones solicitadas.
    * @return detalles en el orden de entrada, omitiendo versiones inexistentes.
@@ -479,7 +479,8 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
         .map(BatchDetailBuilder::build).toList();
   }
 
-  /** Acumula las filas de una consulta de detalle en una respuesta por versión. */
+  /** Acumula las filas de una consulta de detalle en una respuesta por versión.
+   */
   private static final class BatchDetailBuilder {
     /** Cabecera de versión compartida por las filas de casos. */
     private final GoldenSetDetail header;
@@ -649,7 +650,8 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
    * @param courseId curso propietario del golden set.
    * @param versionId versión en borrador a la que pertenece el caso.
    * @param caseId caso a quitar.
-   * @return si se quitó: el caso existe, es del curso y la versión está en borrador */
+   * @return si se quitó: el caso existe, es del curso y la versión está en
+   *     borrador */
   @Override
   public boolean deleteDraftCase(UUID courseId, UUID versionId, UUID caseId) {
     return jdbc.update(
@@ -840,7 +842,6 @@ where version.family_id = family.id and version.id = ? and version.state = 'DRAF
    * persistidos.
    * @param goldenSetVersionId versión del golden set a consultar.
    * @return los casos de la versión, en orden. */
-  @Override
   public List<ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail> casesOf(
       UUID goldenSetVersionId) {
     return jdbc.query(

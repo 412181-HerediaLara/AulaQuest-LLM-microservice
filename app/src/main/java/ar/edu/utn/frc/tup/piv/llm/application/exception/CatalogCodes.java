@@ -148,9 +148,6 @@ public final class CatalogCodes {
       "REACTIVATION_PRECONDITION_FAILED";
   /** Activación concurrente de calibración perdida. */
   public static final String CALIBRATION_ACTIVATION_CONFLICT = "CALIBRATION_ACTIVATION_CONFLICT";
-  /** La corrida indicada ya no es la calibración activa. */
-  public static final String CALIBRATION_ACTIVATION_NOT_ACTIVE =
-      "CALIBRATION_ACTIVATION_NOT_ACTIVE";
   /** La corrida de calibración no existe. */
   public static final String CALIBRATION_RUN_NOT_FOUND = "CALIBRATION_RUN_NOT_FOUND";
   /** La corrida no tiene rúbrica o golden set. */

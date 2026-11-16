@@ -17,10 +17,12 @@ import org.slf4j.MDC;
 final class CalibrationQuotaReservation {
   /** Logger para fallas al liberar una reserva. */
   private static final Logger LOG = LoggerFactory.getLogger(CalibrationQuotaReservation.class);
-  /** Timeout de cada invocación al proveedor, en segundos, usado para reservar tiempo. No es el timeout
-   * configurable de la llamada (`llm.calibration.call-timeout-ms`, {@code RealCalibrationExecutor}). */
+  /** Timeout de cada invocación al proveedor, en segundos, usado para reservar
+   * tiempo. No es el timeout configurable de la llamada
+   * (`llm.calibration.call-timeout-ms`, {@code RealCalibrationExecutor}). */
   private static final int EVALUATION_TIMEOUT_SECONDS = 90;
-  /** Margen adicional del lease para guardar margen de cierre y conciliación. */
+  /** Margen adicional del lease para guardar margen de cierre y conciliación.
+   */
   private static final int RESERVATION_LEASE_BUFFER_SECONDS = 60;
   /** Reserva preventiva conservadora por caso para prompt y respuesta. */
   private static final long RESERVED_TOKENS_PER_CASE = 4_000;
@@ -31,7 +33,8 @@ final class CalibrationQuotaReservation {
   private final GatewayBudgetPort budget;
   /** Corridas, para cerrar una corrida cuya reserva se rechaza. */
   private final CalibrationRunFailurePort runs;
-  /** Cierra la corrida y publica CALIBRATION_RUN_FAILED; nulo cierra sin publicar. */
+  /** Cierra la corrida y publica CALIBRATION_RUN_FAILED; nulo cierra sin
+   * publicar. */
   private final CalibrationResultPublisher publisher;
 
   /** @param budgetParam puerto de cuota agregada
@@ -60,7 +63,8 @@ final class CalibrationQuotaReservation {
   /** Intenta reservar cuota; si se rechaza, cierra la corrida con su motivo.
    * @param runId corrida a ejecutar
    * @param courseId curso/cohorte propietario de la reserva
-   * @param caseCount cantidad de llamadas al proveedor que ejecutará la corrida (casos × repeticiones)
+   * @param caseCount cantidad de llamadas al proveedor que ejecutará la corrida
+   *     (casos × repeticiones)
    * @return si puede avanzar y la reserva obtenida, si la hubo */
   Attempt reserve(UUID runId, UUID courseId, int caseCount) {
     // V72/V76 budgets are keyed by course-cohort. PLATFORM has no cohort,
@@ -134,7 +138,6 @@ final class CalibrationQuotaReservation {
     } else {
       publisher.failAndPublish(runId, courseId, code, detail);
     }
-    runs.refreshStability(runId);
   }
 
   /** Resultado de intentar reservar cuota.

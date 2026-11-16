@@ -52,7 +52,8 @@ public class AdminRubricAssistController {
   private final PlatformAiBudget budget;
   /** Lector de los resultados guardados. */
   private final ObjectMapper mapper;
-  /** Candidatos vigentes de la plataforma, los de la calibración institucional. */
+  /** Candidatos vigentes de la plataforma, los de la calibración institucional.
+   */
   private final CalibrationModelChoicesService models;
 
   /** @param serviceParam modo A

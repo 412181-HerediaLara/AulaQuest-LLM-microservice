@@ -3,9 +3,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.parameter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-/** Repeticiones por caso de una corrida de calibración (`llm.calibration.repetitions`).
- * Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por
- * dimensión; cada repetición cuesta una llamada al proveedor.
+/** Repeticiones por caso de una corrida de calibración
+ * (`llm.calibration.repetitions`). Cada caso se evalúa N veces con semillas
+ * distintas y el veredicto usa la mediana por dimensión; cada repetición cuesta
+ * una llamada al proveedor.
  * @param repetitions cantidad de evaluaciones por caso, entre 1 y 5 */
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationRepetitionProperties(@DefaultValue("3") int repetitions) {

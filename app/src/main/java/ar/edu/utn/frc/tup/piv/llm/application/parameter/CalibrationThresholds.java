@@ -5,8 +5,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /** Umbrales con los que una corrida de calibración aprueba. Son los de
- * llm-service (`llm.calibration.verdict`), iguales para todas las organizaciones y
- * cursos: no se consultan a Backoffice. */
+ * llm-service (`llm.calibration.verdict`), iguales para todas las
+ * organizaciones y cursos: no se consultan a Backoffice. */
 @Component
 public class CalibrationThresholds {
 

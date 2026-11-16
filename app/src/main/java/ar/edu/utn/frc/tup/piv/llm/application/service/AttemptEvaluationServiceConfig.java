@@ -50,7 +50,8 @@ public class AttemptEvaluationServiceConfig {
   }
 
   /** @param batchSize intentos diferidos que toma cada pasada del worker
-   * @param leaseMinutes cuánto puede estar una fila RUNNING antes de recuperarla
+   * @param leaseMinutes cuánto puede estar una fila RUNNING antes de
+   *     recuperarla
    * @return la política de reintentos de intentos diferidos */
   @Bean
   public RetryPolicy deferredRetryPolicy(

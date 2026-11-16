@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -16,7 +17,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationReproducibilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort;
@@ -40,21 +40,20 @@ class CalibrationRunServiceCoverageTest {
       new CalibrationRunService(runs, artifacts, audit, new ObjectMapper(), goldenSets, rubrics, null);
 
   @Test
-  void returnsTheFirstRunWhenEnqueueingAStabilityGroup() {
+  void enqueueReturnsTheSingleQueuedRun() {
     UUID course = UUID.randomUUID(), rubric = UUID.randomUUID(), golden = UUID.randomUUID();
     UUID deployment = UUID.randomUUID(), key = UUID.randomUUID();
     when(goldenSets.countCases(golden)).thenReturn(3);
     when(goldenSets.hasCompleteReferenceScores(eq(golden), any())).thenReturn(true);
     when(rubrics.effectiveDimensions(rubric)).thenReturn(List.of());
     var first = new CalibrationRunView(UUID.randomUUID(), "QUEUED", 0);
-    var second = new CalibrationRunView(UUID.randomUUID(), "QUEUED", 0);
-    when(runs.createStability(
+    when(runs.createCourseRun(
             eq(course),
             eq(new CalibrationRunTarget(rubric, golden, deployment)),
             eq(key),
             any(UUID.class),
-            any()))
-        .thenReturn(List.of(first, second));
+            anyLong()))
+        .thenReturn(first);
     CallerIdentity actor =
         new CallerIdentity("courses-service", UUID.randomUUID(), "req-1", "trace-1");
 
@@ -64,7 +63,7 @@ class CalibrationRunServiceCoverageTest {
                 course, rubric, golden, deployment, key, actor));
 
     assertThat(result.id()).isEqualTo(first.id());
-    verify(artifacts, times(2)).snapshot(any(), any(), eq(""));
+    verify(artifacts, times(1)).snapshot(any(), any(), eq(""));
     verify(audit)
         .record(
             eq("calibration.queued"),
@@ -123,16 +122,10 @@ class CalibrationRunServiceCoverageTest {
   }
 
   @Test
-  void listsRunsAndStabilityGroups() {
-    UUID course = UUID.randomUUID(), runId = UUID.randomUUID(), groupId = UUID.randomUUID();
+  void listsTheRunsOfTheCourse() {
+    UUID course = UUID.randomUUID(), runId = UUID.randomUUID();
     when(runs.list(course))
         .thenReturn(List.of(new CalibrationRunView(runId, "RUNNING", 30)));
-    when(runs.stabilityGroups(course))
-        .thenReturn(
-            List.of(
-                new CalibrationStabilityGroup(
-                    groupId, "RUNNING", null, java.time.Instant.now(), null, List.of())));
     assertThat(service.list(course)).hasSize(1);
-    assertThat(service.stabilityGroups(course).get(0).id()).isEqualTo(groupId);
   }
 }

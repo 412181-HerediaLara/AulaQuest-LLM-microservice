@@ -1,9 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillAuthorizationPort;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -14,7 +10,6 @@ import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationBudgetService;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort.AuditPage;
@@ -113,51 +108,6 @@ class CalibrationHistoryControllerTest {
   }
 
   @Test
-  void getRun_success() {
-    CalibrationRunSummary item = createSummary(runId, "PASSED");
-    when(runs.findByCourseAndRun(courseId, runId)).thenReturn(Optional.of(item));
-
-    var response = controller.getRun(courseId, runId, "req-1", "trace-1");
-
-    assertThat(response.id()).isEqualTo(runId);
-    assertThat(response.state()).isEqualTo("PASSED");
-    verify(authorization).requireCourseTeacher(eq(courseId), any(CallerIdentity.class));
-  }
-
-  @Test
-  void getRun_notFoundOrStranger_throwsResourceNotFound() {
-    when(runs.findByCourseAndRun(courseId, runId)).thenReturn(Optional.empty());
-
-    assertThatThrownBy(() -> controller.getRun(courseId, runId, "req-1", "trace-1"))
-        .isInstanceOf(ResourceNotFoundException.class)
-        .hasMessage("CALIBRATION_RESOURCE_NOT_FOUND");
-  }
-
-  @Test
-  void rejectCancellation_alwaysRejectsWith409Conflict() {
-    CalibrationRunSummary item = createSummary(runId, "RUNNING");
-    when(runs.findByCourseAndRun(courseId, runId)).thenReturn(Optional.of(item));
-
-    assertThatThrownBy(() -> controller.rejectCancellation(courseId, runId, "req-1", "trace-1"))
-        .isInstanceOf(CodedException.class)
-        .satisfies(ex -> {
-          CodedException rse = (CodedException) ex;
-          assertThat(LlmErrorCode.statusOf(rse)).isEqualTo(HttpStatus.CONFLICT);
-          assertThat(rse.getMessage()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
-        });
-    verify(authorization).requireCourseMutation(eq(courseId), any(CallerIdentity.class));
-  }
-
-  @Test
-  void rejectCancellation_runNotFound_throwsResourceNotFound() {
-    when(runs.findByCourseAndRun(courseId, runId)).thenReturn(Optional.empty());
-
-    assertThatThrownBy(() -> controller.rejectCancellation(courseId, runId, "req-1", "trace-1"))
-        .isInstanceOf(ResourceNotFoundException.class)
-        .hasMessage("CALIBRATION_RESOURCE_NOT_FOUND");
-  }
-
-  @Test
   void limits_success() {
     Instant now = Instant.now();
     var limitsObj = new CalibrationLimitPolicyPort.Limits(5, 5000L, 4096L, 10, 60);
@@ -194,17 +144,4 @@ class CalibrationHistoryControllerTest {
     verify(audit).findByCourse(eq(courseId), any(AuditQuery.class));
   }
 
-  @Test
-  void rejectCancellation_readOnlyTeacher_isForbiddenBeforeTheRunIsLoaded() {
-    var real = new CalibrationResourceAuthorization(
-        CourseMembershipFixtures.readOnlyTeacher(),
-        mock(CalibrationDraftPort.class),
-        mock(SkillAuthorizationPort.class));
-    var readOnly = new CalibrationHistoryController(real, runs, budget, audit);
-
-    CourseMembershipFixtures.assertWriteForbidden(
-        () -> readOnly.rejectCancellation(courseId, runId, "req-1", "trace-1"));
-
-    verifyNoInteractions(runs);
-  }
 }

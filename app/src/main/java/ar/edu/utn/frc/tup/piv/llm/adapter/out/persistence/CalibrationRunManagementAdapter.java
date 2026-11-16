@@ -2,7 +2,6 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort;
 import java.util.List;
 import java.util.Optional;
@@ -21,13 +20,11 @@ public final class CalibrationRunManagementAdapter implements CalibrationRunMana
   }
 
   @Override
-  public List<CalibrationRunView> createStability(
-      UUID courseId, CalibrationRunTarget target, UUID idempotencyKey, UUID actorId,
-      List<Long> seeds) {
+  public CalibrationRunView createCourseRun(
+      UUID courseId, CalibrationRunTarget target, UUID idempotencyKey, UUID actorId, long seed) {
     var adapterTarget = new CalibrationRunRepository.CalibrationTarget(
         target.rubricVersionId(), target.goldenSetVersionId(), target.modelDeploymentId());
-    return runs.createStability(courseId, adapterTarget, idempotencyKey, actorId, seeds)
-        .stream().map(this::toView).toList();
+    return toView(runs.createCourseRun(courseId, adapterTarget, idempotencyKey, actorId, seed));
   }
 
   @Override
@@ -38,11 +35,6 @@ public final class CalibrationRunManagementAdapter implements CalibrationRunMana
   @Override
   public List<CalibrationRunView> list(UUID courseId) {
     return runs.list(courseId).stream().map(this::toView).toList();
-  }
-
-  @Override
-  public List<CalibrationStabilityGroup> stabilityGroups(UUID courseId) {
-    return runs.stabilityGroups(courseId).stream().map(this::toGroup).toList();
   }
 
   @Override
@@ -60,11 +52,5 @@ public final class CalibrationRunManagementAdapter implements CalibrationRunMana
         new CalibrationRunView.Audit(
             run.reason(), run.createdAt(), run.finishedAt(), run.failureCode(),
             run.failureDetail(), run.expirationReason()));
-  }
-
-  private CalibrationStabilityGroup toGroup(CalibrationRunRepository.StabilityGroup group) {
-    return new CalibrationStabilityGroup(
-        group.id(), group.state(), group.maeSpread(), group.createdAt(), group.finishedAt(),
-        group.runs().stream().map(this::toView).toList());
   }
 }

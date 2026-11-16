@@ -35,21 +35,6 @@ public class ManualVerificationRequestService {
    */
   @Transactional
   public CalibrationVerification request(ManualRequest request) {
-    return request(request, null);
-  }
-
-  /** Enqueues a manual request only when the supplied run is still active.
-   * @param request manual request parameters
-   * @param expectedActivationId expected active calibration run
-   * @return persisted verification window
-   */
-  @Transactional
-  public CalibrationVerification requestForActivation(ManualRequest request,
-      UUID expectedActivationId) {
-    return request(request, expectedActivationId);
-  }
-
-  private CalibrationVerification request(ManualRequest request, UUID expectedActivationId) {
     UUID courseCohortId = request.courseCohortId();
     UUID actorId = request.actorId();
     UUID idempotencyKey = request.idempotencyKey();
@@ -62,10 +47,6 @@ public class ManualVerificationRequestService {
     var active = repository.findActiveActivation(courseCohortId)
         .orElseThrow(() -> CatalogCodes.calibrationConflict(
             CatalogCodes.CALIBRATED_PROVIDER_UNAVAILABLE, Map.of(COURSE_PARAM, courseCohortId)));
-    if (expectedActivationId != null && !expectedActivationId.equals(active.activationId())) {
-      throw CatalogCodes.calibrationConflict(CatalogCodes.CALIBRATION_ACTIVATION_NOT_ACTIVE,
-          Map.of(COURSE_PARAM, courseCohortId, "activationId", expectedActivationId));
-    }
     String windowKey = "MANUAL_" + idempotencyKey;
     var requested = new CalibrationVerification(
         new CalibrationVerification.Identity(UUID.randomUUID(), courseCohortId,

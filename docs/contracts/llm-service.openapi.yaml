@@ -616,7 +616,7 @@ info:
 
     Golden Set del curso: `GET /courses/{courseId}/golden-sets/base-versions` lista las versiones publicadas del Golden Set base que se pueden copiar con `copy-from-base`; `DELETE /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases/{caseId}` quita un caso de un borrador; y el detalle de una versión devuelve por caso `challengeContext`, `metadata`, `author`, `review_state` y `score_justifications`, como ya declaraba `GoldenSetCase`, para que editar un caso no pierda datos.
 
-    Lectura de Cursos (issue #158): `GET /courses/{courseId}/active-calibration`, `GET /courses/{courseId}/calibrations`, `GET /courses/{courseId}/calibrations/{runId}`, `GET /courses/{courseId}/calibrations/stability-groups` y `GET /courses/{courseId}/challenge-calibration-assignments` aceptan a `course-service` como servicio con el scope `llm.calibration.read`, sin docente delegado ni membresía. Ese scope solo lee: crear, activar o reactivar una calibración sigue exigiendo al docente con permiso de escritura.
+    Lectura de Cursos (issue #158): `GET /courses/{courseId}/active-calibration`, `GET /courses/{courseId}/calibrations`, `GET /courses/{courseId}/calibrations/{runId}` y `GET /courses/{courseId}/challenge-calibration-assignments` aceptan a `course-service` como servicio con el scope `llm.calibration.read`, sin docente delegado ni membresía. Ese scope solo lee: crear, activar o reactivar una calibración sigue exigiendo al docente con permiso de escritura.
 
     ## Cambios de la 3.20.0 (aditivo)
 
@@ -1155,12 +1155,12 @@ paths:
       responses: {'200': {$ref: '#/components/responses/GoldenSetCase'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/synthetic-golden-set-cases:
     post:
-      summary: Propose Synthetic Golden Set Cases (templates; with dimensions the assistant drafts cases and suggests their scores, async)
+      summary: Propose Synthetic Golden Set Cases (the assistant drafts cases and suggests their scores, async; dimensions required)
       operationId: proposeSyntheticGoldenSetCases
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
-      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {count: {type: integer, minimum: 1, maximum: 20, description: 'Asistido: 1..5, por defecto 5'}, teacher_prompt: {type: string, maxLength: 4000}, challenge_context: {type: object, required: [statement], properties: {external_challenge_id: {type: string, maxLength: 120}, statement: {type: string, maxLength: 4000}}}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Si viene, la propuesta es asistida y requiere challenge_context', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}}}}
-      responses: {'202': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [dimensions], properties: {count: {type: integer, minimum: 1, maximum: 20, description: 'Asistido: 1..5, por defecto 5'}, teacher_prompt: {type: string, maxLength: 4000}, challenge_context: {type: object, required: [statement], properties: {external_challenge_id: {type: string, maxLength: 120}, statement: {type: string, maxLength: 4000}}}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Obligatoria: rúbrica de la propuesta asistida; requiere challenge_context', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}}}}
+      responses: {'202': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/synthetic-golden-set-cases/{proposalId}:
     get:
       summary: Get an assisted golden set proposal and, once completed, its cases with suggested scores
@@ -1543,13 +1543,6 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}]
       responses: {'200': {$ref: '#/components/responses/CalibrationRun'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/calibrations/stability-groups:
-    get:
-      summary: List stability groups for a course
-      operationId: listCalibrationStabilityGroups
-      security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Grupos de estabilidad, content: {application/json: {schema: {$ref: '#/components/schemas/StabilityPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/{runId}/activate-preview:
     post:
       summary: Preview Calibration Activation
@@ -5439,65 +5432,6 @@ paths:
           application/json:
             schema: {type: object, required: [sync_batch_id, snapshot_version, items], properties: {sync_batch_id: {type: string, format: uuid}, snapshot_version: {type: integer, minimum: 1}, items: {type: array, minItems: 1, items: {type: object, required: [resource_type, resource_id, course_cohort_id, source_version], properties: {resource_type: {type: string, enum: [COURSE, CHALLENGE]}, resource_id: {type: string, format: uuid}, course_cohort_id: {type: string, format: uuid}, source_active: {type: boolean}, requires_calibration: {type: boolean}, source_version: {type: integer, minimum: 1}}}}}}
       responses: {'200': {description: Applied item count}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
-  /courses/{courseId}/calibration-runs/{runId}/activation-previews:
-    post:
-      tags: [Calibration]
-      summary: Preview calibration activation
-      operationId: createCalibrationActivationPreview
-      security: [{gatewayUser: []}]
-      parameters:
-        - {$ref: '#/components/parameters/CourseId'}
-        - {$ref: '#/components/parameters/CalibrationRunId'}
-        - {$ref: '#/components/parameters/IdempotencyKey'}
-        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
-        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
-      responses:
-        '201': {description: Activation preview created, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationActivationPreview'}}}}
-        '403': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
-        '503': {$ref: '#/components/responses/Problem'}
-  /courses/{courseId}/calibration-activations:
-    post:
-      tags: [Calibration]
-      summary: Activate a calibration run
-      operationId: activateCalibrationProfile
-      security: [{gatewayUser: []}]
-      parameters:
-        - {$ref: '#/components/parameters/CourseId'}
-        - {$ref: '#/components/parameters/IdempotencyKey'}
-        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
-        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
-      requestBody:
-        required: true
-        content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationActivationInput'}}}
-      responses:
-        '201': {description: Calibration activated, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationLifecycleOperation'}}}}
-        '400': {$ref: '#/components/responses/Problem'}
-        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
-        '503': {$ref: '#/components/responses/Problem'}
-  /admin/calibration-activations/{activationId}/verifications:
-    post:
-      tags: [Calibration]
-      summary: Enqueue calibration verification
-      operationId: createCalibrationVerification
-      security: [{gatewayUser: []}]
-      parameters:
-        - {$ref: '#/components/parameters/CalibrationActivationId'}
-        - {$ref: '#/components/parameters/IdempotencyKey'}
-        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
-        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
-      requestBody:
-        required: true
-        content: {application/json: {schema: {$ref: '#/components/schemas/TriggerManualCalibrationVerificationRequest'}}}
-      responses:
-        '202': {description: Verification queued, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationLifecycleOperation'}}}}
-        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '409': {$ref: '#/components/responses/Problem'}
-        '503': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/rubric-packs:
     get:
       summary: List configurable course rubric packs
@@ -5985,6 +5919,50 @@ paths:
         '200': {description: Effective institutional and provider limits, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationLimits'}}}}
         '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+  /courses/{courseId}/calibration-package:
+    get:
+      tags: [Calibration]
+      summary: Download the teacher calibration package (ZIP)
+      description: >-
+        Returns a ZIP with the guide to build a calibration with the teacher's own AI agent (SKILL.md, a paste-ready
+        version, a prompt for golden cases, the bundle v2 JSON schema, two complete examples, a common-errors guide)
+        and contexto.json with what llm-service already knows about the course or challenge. Missing data comes back
+        as empty fields with a note. Same permission as reading the course calibration.
+      operationId: getCourseCalibrationPackage
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {name: challengeId, in: query, required: false, description: "Challenge of the course; without it the package is for the whole course", schema: {type: string, format: uuid}}
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
+        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
+      responses:
+        '200':
+          description: ZIP package, sent as an attachment
+          headers:
+            Content-Disposition: {schema: {type: string}}
+          content:
+            application/zip: {schema: {type: string, format: binary}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /admin/calibration-package:
+    get:
+      tags: [Administration]
+      summary: Download the generic platform calibration package (ZIP) as ADMIN
+      description: Same package as the course one, without course or challenge data (kind COURSE, course_id null).
+      operationId: getPlatformCalibrationPackage
+      security: [{gatewayUser: []}]
+      parameters:
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
+        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
+      responses:
+        '200':
+          description: ZIP package, sent as an attachment
+          headers:
+            Content-Disposition: {schema: {type: string}}
+          content:
+            application/zip: {schema: {type: string, format: binary}}
+        '403': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/audit-events:
     get:
       tags: [Administration]
@@ -6035,31 +6013,6 @@ paths:
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
-  /courses/{courseId}/calibration-runs/{runId}:
-    get:
-      tags: [Calibration]
-      summary: Read a calibration run status
-      operationId: getCourseCalibrationRun
-      security: [{gatewayUser: []}]
-      parameters:
-        - {$ref: '#/components/parameters/CourseId'}
-        - {name: runId, in: path, required: true, schema: {type: string, format: uuid}}
-      responses:
-        '200': {description: Run status, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationRunStatus'}}}}
-        '403': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '503': {$ref: '#/components/responses/Problem'}
-  /courses/{courseId}/calibration-runs/{runId}/cancellation:
-    post:
-      tags: [Calibration]
-      summary: Reject unsupported cancellation without mutating the run
-      operationId: rejectCalibrationCancellationV2
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: runId, in: path, required: true, schema: {type: string, format: uuid}}]
-      responses:
-        '409': {$ref: '#/components/responses/Problem'}
-        '404': {$ref: '#/components/responses/Problem'}
-        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /evaluator-skills/import:
     post:
       summary: Import a new versioned evaluator skill from Markdown front matter
@@ -6422,23 +6375,6 @@ paths:
         '404': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/DraftRunProviderNotCertified'}
         '422': {$ref: '#/components/responses/Problem'}
-        '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
-  /courses/{courseId}/calibrations/{runId}/cancellation:
-    post:
-      tags: [Calibration]
-      summary: Reject cancellation of a calibration run
-      description: Cancellation is deliberately unsupported; the operation returns 409 after confirming access and run existence.
-      operationId: rejectCalibrationCancellation
-      security: [{gatewayUser: []}]
-      parameters:
-        - {$ref: '#/components/parameters/CourseId'}
-        - {$ref: '#/components/parameters/RunId'}
-        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
-        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
-      responses:
-        '409': {description: Cancellation is unsupported, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetail'}}}}
-        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
-        '404': {$ref: '#/components/responses/Problem'}
         '503': { $ref: '#/components/responses/CourseOwnershipUnavailable' }
   /whoami:
     get:
@@ -9046,9 +8982,6 @@ components:
     InstitutionalProfile: {type: object, required: [golden_set_version_id, rubric_version_id, configured_at], properties: {golden_set_version_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, configured_at: {type: string, format: date-time}}}
     InstitutionalRunDetail: {type: object, required: [run, dimension_errors, evaluator_promotion], properties: {run: {$ref: '#/components/schemas/CalibrationRun'}, dimension_errors: {type: object, additionalProperties: {type: number}}, evaluator_promotion: {oneOf: [{$ref: '#/components/schemas/EvaluatorPromotion'}, {type: 'null'}], description: 'Qué pasó con el evaluador al aprobar (4.20.0); se conserva si la corrida aprobada después venció. null si la corrida no aprobó ni dejó rastro'}}}
     EvaluatorPromotion: {type: object, required: [state, reason_code, at], properties: {state: {type: string, enum: [PROMOTED, ACTIVATED, FAILED, NONE], description: 'PROMOTED: el modelo quedó activo y asignado a EVALUATOR. ACTIVATED: quedó activo y verificado, sin reasignar EVALUATOR (llm.calibrations.promote-evaluator.enabled apagado). FAILED: no se pudo activar o asignar; reason_code dice por qué. NONE: aprobó pero no dejó rastro (anterior a este registro).'}, reason_code: {type: [string, 'null']}, at: {type: [string, 'null'], format: date-time}}}
-    StabilityGroup: {type: object, required: [id, state, mae_spread, runs], properties: {id: {type: string, format: uuid}, state: {type: string}, mae_spread: {type: number}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time}, runs: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}}}
-    StabilityPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/StabilityGroup'}}}}
-    ModelDeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}
     ModelAdapter: {type: object, required: [provider_key, display_name, adapter_version, capabilities, deployments], properties: {id: {type: string, format: uuid}, provider: {type: string}, provider_key: {type: string}, display_name: {type: string}, adapter_version: {type: string}, capabilities: {$ref: '#/components/schemas/ProviderCapabilities'}, deployments: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}
     PendingEvaluation:
       type: object
@@ -11216,37 +11149,6 @@ components:
       type: object
       required: [items]
       properties: {items: {type: array, items: {$ref: '#/components/schemas/RubricPack'}}}
-    CalibrationActivationInput:
-      type: object
-      required: [calibration_run_id, preview_token, challenge_ids]
-      properties:
-        calibration_run_id: {type: string, format: uuid}
-        preview_token: {type: string}
-        challenge_ids: {type: array, items: {type: string, format: uuid}}
-    CalibrationActivationPreview:
-      type: object
-      required: [id, preview_token, created_at, expires_at, migrable_challenges, locked_challenges]
-      properties:
-        id: {type: string, format: uuid}
-        preview_token: {type: string}
-        created_at: {type: string, format: date-time}
-        expires_at: {type: string, format: date-time}
-        migrable_challenges: {type: array, items: {type: string, format: uuid}}
-        locked_challenges: {type: array, items: {type: string, format: uuid}}
-    CalibrationLifecycleOperation:
-      type: object
-      required: [id, state, created_at, migrable_challenges, locked_challenges]
-      properties:
-        id: {type: string, format: uuid}
-        state: {type: string, enum: [ACCEPTED, ACTIVE, QUEUED]}
-        created_at: {type: string, format: date-time}
-        migrable_challenges: {type: array, items: {type: string, format: uuid}}
-        locked_challenges: {type: array, items: {type: string, format: uuid}}
-    TriggerManualCalibrationVerificationRequest:
-      type: object
-      required: [reason]
-      properties:
-        reason: {type: string, minLength: 1, maxLength: 500, description: Motivo requerido para solicitar la verificación manual.}
     ChallengePage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ChallengeSummary'}}}}
     ChallengeSummary: {type: object, required: [id, title, status], properties: {id: {type: string, format: uuid}, title: {type: string}, status: {type: string, description: 'Estado en Desafíos, p. ej. PUBLISHED, DRAFT o ARCHIVED'}}}
     CalibrationDraftInput:
@@ -11314,14 +11216,6 @@ components:
             max_context_tokens: {type: integer, format: int64, nullable: true}
             max_requests_per_window: {type: integer, nullable: true}
             window_seconds: {type: integer, nullable: true}
-    CalibrationRunStatus:
-      type: object
-      required: [id, state, progress, failure_code]
-      properties:
-        id: {type: string, format: uuid}
-        state: {type: string, enum: [QUEUED, RUNNING, PASSED, FAILED]}
-        progress: {type: integer, minimum: 0, maximum: 100}
-        failure_code: {type: string, nullable: true}
     CalibrationDraftSkill:
       type: object
       required: [skill_version_id, revision]

@@ -31,12 +31,13 @@ public final class ProviderRateLimits {
         || metadata.category() == ProviderFailureCategory.CAPACITY_LIMITED);
   }
 
-  /** Decides whether a provider failure is temporary and worth retrying after a short wait.
-   * Deterministic rejections (invalid request, access, missing resource, oversized request,
-   * unknown without a 5xx or 429 status) are never transient.
+  /** Decides whether a provider failure is temporary and worth retrying after a
+   * short wait. Deterministic rejections (invalid request, access, missing
+   * resource, oversized request, unknown without a 5xx or 429 status) are never
+   * transient.
    * @param failure excepción del proveedor
-   * @return true for HTTP 429, HTTP 5xx, or the categories CAPACITY_LIMITED, TIMEOUT,
-   *     TRANSPORT_FAILURE and PROVIDER_FAILURE */
+   * @return true for HTTP 429, HTTP 5xx, or the categories CAPACITY_LIMITED,
+   *     TIMEOUT, TRANSPORT_FAILURE and PROVIDER_FAILURE */
   public static boolean isTransient(ProviderException failure) {
     if (failure == null) {
       return false;

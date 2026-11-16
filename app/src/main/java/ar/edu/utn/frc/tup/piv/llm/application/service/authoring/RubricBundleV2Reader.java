@@ -21,9 +21,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Lee un bundle de esquema 2 y junta todos sus errores y avisos con la ruta JSON pointer de cada uno. Las
- * reglas de texto y de notas son las de la v1; cambian la clave de las dimensiones, los pesos (se normalizan),
- * la forma de las skills y los campos ajenos (avisos, no errores). */
+/** Lee un bundle de esquema 2 y junta todos sus errores y avisos con la ruta
+ * JSON pointer de cada uno. Las reglas de texto y de notas son las de la v1;
+ * cambian la clave de las dimensiones, los pesos (se normalizan), la forma de
+ * las skills y los campos ajenos (avisos, no errores). */
 final class RubricBundleV2Reader {
   /** Campos admitidos en la raíz. */
   static final Set<String> ROOT_FIELDS = Set.of("schema_version", "kind", "challenge_id", "context",
@@ -90,9 +91,11 @@ final class RubricBundleV2Reader {
   private RubricBundleV2Reader() {
   }
 
-  /** Dimensiones leídas: las válidas y las claves que se pudieron leer, aunque la dimensión tuviera otros errores.
+  /** Dimensiones leídas: las válidas y las claves que se pudieron leer, aunque
+   * la dimensión tuviera otros errores.
    * @param valid dimensiones armadas, con pesos normalizados si correspondía
-   * @param keys claves de las dimensiones, para revisar las notas de los casos */
+   * @param keys claves de las dimensiones, para revisar las notas de los casos
+   */
   private record Dimensions(List<Dimension> valid, List<String> keys) { }
 
   /** @param root objeto del bundle, ya identificado como esquema 2
@@ -304,7 +307,10 @@ final class RubricBundleV2Reader {
     return weight;
   }
 
-  /** Si los pesos no suman 100, los escala a 100 con dos decimales y deja el ajuste del redondeo en la última.
+  /** Si los pesos no suman 100, los escala a 100 con dos decimales y deja el
+   * ajuste del redondeo en la última.
+   * @param issues acumulador de avisos y errores del bundle
+   * @param dimensions dimensiones con los pesos tal como llegaron
    * @return las dimensiones con pesos que suman 100 */
   private static List<Dimension> normalized(BundleIssues issues, List<Dimension> dimensions) {
     BigDecimal sum = dimensions.stream().map(Dimension::weight).reduce(BigDecimal.ZERO, BigDecimal::add);

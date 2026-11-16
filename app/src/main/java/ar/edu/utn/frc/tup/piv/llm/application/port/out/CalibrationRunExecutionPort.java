@@ -53,8 +53,7 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
    * @param passed whether the run passed
    * @param mae mean absolute error
    * @param maxIndividualError maximum individual error
-   * @return whether the run was still running and is now closed
-   */
+   * @return whether the run was still running and is now closed */
   boolean finish(UUID runId, boolean passed, BigDecimal mae, int maxIndividualError);
   /** Marks a run as failed.
    * @param runId run identifier
@@ -64,11 +63,6 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
    */
   @Override
   boolean fail(UUID runId, String code, String detail);
-  /** Refreshes stability for a run.
-   * @param runId run identifier
-   */
-  @Override
-  void refreshStability(UUID runId);
   /** Expires a run.
    * @param runId run identifier
    * @param reason expiration reason

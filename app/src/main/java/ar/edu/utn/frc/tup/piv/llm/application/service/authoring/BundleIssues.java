@@ -8,8 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
-/** Junta los errores y avisos de un bundle v2 con su ruta en JSON pointer (RFC 6901), para que el docente
- * los pegue a su agente de IA y los corrija todos de una vez. */
+/** Junta los errores y avisos de un bundle v2 con su ruta en JSON pointer (RFC
+ * 6901), para que el docente los pegue a su agente de IA y los corrija todos de
+ * una vez. */
 final class BundleIssues {
   /** Nota máxima de una dimensión o un caso. */
   private static final int MAX_SCORE = 100;
@@ -32,7 +33,8 @@ final class BundleIssues {
     warnings.add(new BundleViolation(path, code, message));
   }
 
-  /** @return cuántos errores hay hasta ahora; sirve para saber si una sección falló */
+  /** @return cuántos errores hay hasta ahora; sirve para saber si una sección
+   * falló */
   int errorCount() {
     return errors.size();
   }
@@ -53,7 +55,8 @@ final class BundleIssues {
   /** @param path ruta del objeto
    * @param node valor a revisar
    * @param allowed campos que el esquema admite
-   * @return el objeto, o {@code null} si falta o no es objeto; los campos ajenos generan avisos */
+   * @return el objeto, o {@code null} si falta o no es objeto; los campos
+   *     ajenos generan avisos */
   JsonNode object(String path, JsonNode node, Set<String> allowed) {
     if (node == null || node.isNull()) {
       error(path, BundleReader.REQUIRED, "Falta el objeto");
@@ -97,7 +100,8 @@ final class BundleIssues {
   /** @param node valor obligatorio
    * @param path ruta del valor
    * @param max largo máximo en caracteres
-   * @return el texto, o {@code null} si falta, está vacío o es demasiado largo */
+   * @return el texto, o {@code null} si falta, está vacío o es demasiado largo
+   */
   String requiredText(JsonNode node, String path, int max) {
     if (node == null || node.isNull() || node.isTextual() && node.asText().isBlank()) {
       error(path, BundleReader.REQUIRED, "Falta el texto");
@@ -127,7 +131,8 @@ final class BundleIssues {
 
   /** @param node nota a revisar
    * @param path ruta de la nota
-   * @param label cómo nombrar la nota en el mensaje, p. ej. "La nota de 'claridad' del caso 3"
+   * @param label cómo nombrar la nota en el mensaje, p. ej. "La nota de
+   *     'claridad' del caso 3"
    * @return la nota entera de 0 a 100, o {@code -1} si no cumple */
   int score(JsonNode node, String path, String label) {
     if (node == null || node.isNull()) {

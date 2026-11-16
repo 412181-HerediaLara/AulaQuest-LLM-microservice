@@ -93,23 +93,6 @@ class ManualVerificationRequestServiceTest {
         });
   }
 
-  @Test
-  void rejectsAnActivationThatIsNoLongerTheActiveOne() {
-    UUID course = UUID.randomUUID();
-    UUID expected = UUID.randomUUID();
-    when(repository.findActiveActivation(course)).thenReturn(Optional.of(
-        new VerificationRepository.ActiveActivation(UUID.randomUUID(), UUID.randomUUID())));
-
-    assertThatThrownBy(() -> service.requestForActivation(
-        new ManualVerificationRequestService.ManualRequest(course, UUID.randomUUID(),
-            UUID.randomUUID(), "reason", new RequestContext("req", null)),
-        expected))
-        .isInstanceOfSatisfying(CodedException.class, error -> {
-          assertCoded(error, "CALIBRATION_ACTIVATION_NOT_ACTIVE", HttpStatus.CONFLICT);
-          assertThat(error.params()).containsEntry("activationId", expected);
-        });
-  }
-
   private static void assertCoded(CodedException error, String code, HttpStatus status) {
     assertThat(error.code()).isEqualTo(code);
     assertThat(LlmErrorCode.statusOf(error)).isEqualTo(status);

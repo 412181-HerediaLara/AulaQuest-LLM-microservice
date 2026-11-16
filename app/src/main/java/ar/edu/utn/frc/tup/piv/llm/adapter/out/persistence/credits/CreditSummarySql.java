@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.credits;
 
-/** SQL de lectura sobre las fuentes canónicas; no recompone cargos desde tokens. */
+/** SQL de lectura sobre las fuentes canónicas; no recompone cargos desde
+ * tokens. */
 final class CreditSummarySql {
   /** Misma asignación y vista del ledger que EconomicAccounts. */
   static final String BALANCE = """
@@ -48,6 +49,7 @@ final class CreditSummarySql {
   /** Estadística propia por asistencia, conservada para STUDENT. */
   static final String USAGE = "select " + MEASURES + """
       from llm.ai_call_log where course_cohort_id=:course and user_id=:student
+        and function_key<>'CALIBRATION'
         and domain in ('tutor','agent','rag','personalized_challenge')
         and occurred_at>=:from and occurred_at<:until
       """;

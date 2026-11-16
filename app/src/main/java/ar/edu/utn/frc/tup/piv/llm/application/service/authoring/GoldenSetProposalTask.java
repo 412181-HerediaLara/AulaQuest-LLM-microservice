@@ -17,11 +17,12 @@ import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.stereotype.Component;
 
-/** Golden set asistido: arma los vectores objetivo mixtos con {@link TargetScorePlan} y pide una
- * conversación por caso que muestre ese desempeño. La referencia es el objetivo (procedencia
- * TARGET), nunca lo que dice el modelo; el evaluador del curso solo pone el ensayo, aparte. Solo propone. */
+/** Golden set asistido: arma los vectores objetivo mixtos con {@link
+ * TargetScorePlan} y pide una conversación por caso que muestre ese desempeño.
+ * La referencia es el objetivo (procedencia TARGET), nunca lo que dice el
+ * modelo; el evaluador del curso solo pone el ensayo, aparte. Solo propone. */
 @Component
-public class GoldenSetProposalTask implements AuthoringTask {
+public final class GoldenSetProposalTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
   public static final String GENERATOR_VERSION = "golden-case-v4";
   /** Plantilla de sistema. */

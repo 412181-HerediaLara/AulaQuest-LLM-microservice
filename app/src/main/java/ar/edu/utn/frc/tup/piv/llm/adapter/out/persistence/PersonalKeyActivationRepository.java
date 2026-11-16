@@ -107,7 +107,7 @@ public class PersonalKeyActivationRepository implements PersonalKeyActivationPor
   public BigDecimal personalKeySpend(UUID course, UUID student) {
     BigDecimal spent = jdbc.queryForObject("select coalesce(sum(cost_usd),0) from llm.ai_call_log"
         + " where course_cohort_id=? and user_id=? and credential_scope='USER'"
-        + " and domain in ('tutor','agent','evaluator')",
+        + " and domain in ('tutor','agent','evaluator') and function_key <> 'CALIBRATION'",
         BigDecimal.class, course, student);
     return spent == null ? BigDecimal.ZERO : spent;
   }

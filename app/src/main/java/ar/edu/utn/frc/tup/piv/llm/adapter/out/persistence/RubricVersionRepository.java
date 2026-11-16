@@ -54,8 +54,8 @@ public class RubricVersionRepository
   /** Instrucciones docentes que la versión siguiente hereda de la publicada:
    * solo el prompt del docente. El detallado aprobado describe las dimensiones
    * de la versión anterior y, si se copiara, taparía lo que el docente edite en
-   * la nueva (se lee {@code coalesce(detailed_prompt, user_prompt)}): se aprueba
-   * de nuevo en la versión nueva. */
+   * la nueva (se lee {@code coalesce(detailed_prompt, user_prompt)}): se
+   * aprueba de nuevo en la versión nueva. */
   private static final String TEACHER_PROMPT_COLUMNS = "user_prompt";
 
   /** Acceso JDBC a la base propia del servicio. */
@@ -284,14 +284,12 @@ select ?, dimension_key, label, criterion, anchors, weight from llm.rubric_dimen
         versionRow(versionId, familyId, version, current.name(), STATE_DRAFT, 1, null));
   }
 
-  /**
-   * La familia donde sigue una plantilla: la misma si es de la organización;
-   *     si es de catálogo (M5), la que la organización ya derivó de ella
-   *     (de su mismo nombre) o una nueva. Quien llama reserva el número.
+  /** La familia donde sigue una plantilla: la misma si es de la organización;
+   * si es de catálogo (M5), la que la organización ya derivó de ella (de su
+   * mismo nombre) o una nueva. Quien llama reserva el número.
    * @param familyId familia de la plantilla base
    * @param actorId usuario que edita
-   * @return la familia donde se crea la versión
-   */
+   * @return la familia donde se crea la versión */
   public UUID ownFamilyFor(UUID familyId, UUID actorId) {
     UUID owner = jdbc.queryForObject("select organization_id from llm.rubric_families where id = ?",
         UUID.class, familyId);
@@ -952,26 +950,22 @@ from llm.rubric_version_v2 v where v.id = ?
         (rs, row) -> coursePackRow(rs), courseId);
   }
 
-  /**
-   * Indica si el curso ya tiene una familia de pack activa con ese nombre.
-   * Usa las mismas condiciones del índice único de familias del curso, así que
-   * el nombre vigente es el de la familia y no el de sus versiones viejas.
+  /** Indica si el curso ya tiene una familia de pack activa con ese nombre. Usa
+   * las mismas condiciones del índice único de familias del curso, así que el
+   * nombre vigente es el de la familia y no el de sus versiones viejas.
    * @param courseId curso propietario
    * @param name nombre pedido
-   * @return true si ya existe una familia activa con ese nombre
-   */
+   * @return true si ya existe una familia activa con ese nombre */
   public boolean courseFamilyNameTaken(UUID courseId, String name) {
     return courseFamilyNameTaken(courseId, name, null);
   }
 
-  /**
-   * Como {@link #courseFamilyNameTaken(UUID, String)} pero ignora una
-   * familia, para renombrar. Compara con {@link NameKey}.
+  /** Como {@link #courseFamilyNameTaken(UUID, String)} pero ignora una familia,
+   * para renombrar. Compara con {@link NameKey}.
    * @param courseId curso propietario
    * @param name nombre pedido
    * @param excludeFamilyId familia que se renombra; null si es un alta
-   * @return true si otra familia activa del curso ya usa ese nombre
-   */
+   * @return true si otra familia activa del curso ya usa ese nombre */
   public boolean courseFamilyNameTaken(UUID courseId, String name, UUID excludeFamilyId) {
     jdbc.query("select pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> { },
         "course-rubric:" + courseId + ":" + NameKey.of(name));
@@ -1009,14 +1003,12 @@ from llm.rubric_version_v2 v where v.id = ?
         (rs, row) -> coursePackRow(rs), courseId, versionId).stream().findFirst();
   }
 
-  /**
-   * Crea una familia de pack modular y su primer borrador.
+  /** Crea una familia de pack modular y su primer borrador.
    * @param courseId curso propietario
    * @param name nombre visible
    * @param dimensions dimensiones iniciales
    * @param actorId docente creador
-   * @return versión inicial en borrador
-   */
+   * @return versión inicial en borrador */
   public CoursePackVersion createCoursePack(
       UUID courseId, String name, List<DimensionCustomInput> dimensions, UUID actorId) {
     requireFreeCourseFamilyName(courseId, name, null);
@@ -1037,14 +1029,12 @@ from llm.rubric_version_v2 v where v.id = ?
     return new CoursePackVersion(versionId, familyId, 1, name, STATE_DRAFT, 1, dimensions);
   }
 
-  /**
-   * @param courseId curso propietario
+  /** @param courseId curso propietario
    * @param versionId versión a actualizar
    * @param revision revisión esperada
    * @param name nombre nuevo
    * @param dimensions dimensiones nuevas
-   * @return si actualizó
-   */
+   * @return si actualizó */
   public boolean updateCoursePack(
       UUID courseId, UUID versionId, long revision, String name, List<DimensionCustomInput> dimensions) {
     if (!advanceCoursePackRevision(courseId, versionId, revision)) {
@@ -1093,13 +1083,11 @@ from llm.rubric_version_v2 v where v.id = ?
         """, courseId, versionId) == 1;
   }
 
-  /**
-   * Clona una versión publicada del pack junto con sus dimensiones dinámicas.
+  /** Clona una versión publicada del pack junto con sus dimensiones dinámicas.
    * @param courseId curso propietario
    * @param versionId versión publicada origen
    * @param actorId docente que crea la nueva versión
-   * @return nuevo borrador si el origen era publicable
-   */
+   * @return nuevo borrador si el origen era publicable */
   public Optional<CoursePackVersion> createNextCoursePack(UUID courseId, UUID versionId, UUID actorId) {
     var source = findCoursePack(courseId, versionId).filter(pack -> "PUBLISHED".equals(pack.state()));
     if (source.isEmpty()) {

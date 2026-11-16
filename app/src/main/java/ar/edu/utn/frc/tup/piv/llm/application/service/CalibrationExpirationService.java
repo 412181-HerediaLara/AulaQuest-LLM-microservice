@@ -25,7 +25,8 @@ public class CalibrationExpirationService {
   /** Razón de expiración/suspensión por nueva versión de golden set. */
   private static final String NEW_GOLDEN_SET_VERSION = "NEW_GOLDEN_SET_VERSION";
 
-  /** Fábrica única de correlación: este camino no recibe cabeceras de request. */
+  /** Fábrica única de correlación: este camino no recibe cabeceras de request.
+   */
   private final CorrelationFactory correlationFactory;
   /** Loads and expires affected calibration runs. */
   private final CalibrationExpirationPort expirations;
@@ -78,9 +79,9 @@ public class CalibrationExpirationService {
   }
 
   /** Marca la corrida como expirada y, si es la calibración activa de un curso,
-   * registra la suspensión de esa activación en el outbox transaccional (D-165).
-   * Las corridas de plataforma sin curso activo no tienen activación que
-   * suspender, pero sí emiten el hecho de recalibración requerida.
+   * registra la suspensión de esa activación en el outbox transaccional
+   * (D-165). Las corridas de plataforma sin curso activo no tienen activación
+   * que suspender, pero sí emiten el hecho de recalibración requerida.
    * @param runId corrida a expirar
    * @param reason código del motivo de expiración/suspensión */
   private void suspend(UUID runId, String reason) {
@@ -134,8 +135,9 @@ public class CalibrationExpirationService {
   }
 
   /** Inicia la correlación en el origen del hecho: este camino no recibe
-   * cabeceras de request, así que la fábrica la deriva determinísticamente de la
-   * identidad de la suspensión, de modo que un reintento conserve el trace-id.
+   * cabeceras de request, así que la fábrica la deriva determinísticamente de
+   * la identidad de la suspensión, de modo que un reintento conserve el
+   * trace-id.
    * @param eventId identidad determinista del hecho de suspensión
    * @return correlación válida para el puerto de eventos */
   private Correlation correlation(UUID eventId) {

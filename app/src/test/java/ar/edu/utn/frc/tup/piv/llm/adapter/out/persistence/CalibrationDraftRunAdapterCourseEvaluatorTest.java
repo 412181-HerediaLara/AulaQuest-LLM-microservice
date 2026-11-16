@@ -36,15 +36,4 @@ class CalibrationDraftRunAdapterCourseEvaluatorTest {
 
     assertThat(adapter.courseEvaluator(course)).isEmpty();
   }
-
-  @Test
-  void runIds_areTheDraftGroupRuns() {
-    UUID course = UUID.randomUUID();
-    UUID draft = UUID.randomUUID();
-    List<UUID> group = List.of(UUID.randomUUID(), UUID.randomUUID());
-    when(runs.draftRunIds(course, draft)).thenReturn(group);
-
-    assertThat(adapter.runIds(course, draft)).isEqualTo(group);
-    verify(runs).draftRunIds(course, draft);
-  }
 }

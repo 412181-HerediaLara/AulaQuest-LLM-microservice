@@ -12,8 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Lee los casos de golden set de un bundle v2: turnos, notas por exactamente las claves de las dimensiones,
- * justificaciones opcionales y procedencia de cada nota. */
+/** Lee los casos de golden set de un bundle v2: turnos, notas por exactamente
+ * las claves de las dimensiones, justificaciones opcionales y procedencia de
+ * cada nota. */
 final class RubricBundleV2CasesReader {
   /** Turnos mínimos de una conversación. */
   private static final int MIN_TURNS = 2;
@@ -32,7 +33,8 @@ final class RubricBundleV2CasesReader {
   /** @param issues colector de errores y avisos
    * @param node lista de casos
    * @param keys claves de las dimensiones del bundle
-   * @return los casos válidos, en orden; los inválidos ya quedaron como errores */
+   * @return los casos válidos, en orden; los inválidos ya quedaron como errores
+   */
   static List<GoldenCase> read(BundleIssues issues, JsonNode node, List<String> keys) {
     JsonNode items = issues.array("/golden_cases", node, RubricBundle.MIN_CASES, RubricBundle.MAX_CASES, "casos");
     List<GoldenCase> cases = new ArrayList<>();

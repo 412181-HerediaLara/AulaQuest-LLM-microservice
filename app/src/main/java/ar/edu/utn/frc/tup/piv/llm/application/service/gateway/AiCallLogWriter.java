@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCallEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
 import jakarta.annotation.PreDestroy;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -65,6 +66,21 @@ public class AiCallLogWriter {
     }
   }
 
+  /** Guarda una llamada lógica de calibración; mismo manejo de fallos que
+   * {@link #write}.
+   * @param entry llamada de calibración, sin pedido ni respuesta */
+  public void writeCalibration(CalibrationCallEntry entry) {
+    if (executor == null) {
+      saveCalibration(entry);
+      return;
+    }
+    try {
+      executor.execute(() -> saveCalibration(entry));
+    } catch (RejectedExecutionException exception) {
+      LOG.warn("Cola del registro de llamadas llena: se descarta una fila de calibración");
+    }
+  }
+
   /** Espera un momento a que se vacíe la cola al apagar el servicio. */
   @PreDestroy
   public void close() {
@@ -88,6 +104,15 @@ public class AiCallLogWriter {
           entry.call().function(),
           entry.measure().outcome(),
           exception);
+    }
+  }
+
+  private void saveCalibration(CalibrationCallEntry entry) {
+    try {
+      port.saveCalibration(entry);
+    } catch (RuntimeException exception) {
+      LOG.warn("No se pudo persistir la llamada de calibración outcome={}",
+          entry.measure().outcome(), exception);
     }
   }
 

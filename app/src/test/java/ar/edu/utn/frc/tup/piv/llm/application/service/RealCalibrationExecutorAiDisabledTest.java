@@ -164,7 +164,6 @@ class RealCalibrationExecutorAiDisabledTest {
     // Criterio AC-13: falla por publisher.failAndPublish con failure_code=AI_DISABLED
     verify(publisher).failAndPublish(
         runId, courseId, RealCalibrationExecutor.FAILURE_AI_DISABLED, "Este curso no usa IA.");
-    verify(runs).refreshStability(runId);
 
     // 0 invocaciones al proveedor, sin reserva de cuota ni consulta de credencial
     verifyNoInteractions(provider);
