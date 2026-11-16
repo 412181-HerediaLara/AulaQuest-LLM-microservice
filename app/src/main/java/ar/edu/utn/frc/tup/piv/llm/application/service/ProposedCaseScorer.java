@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -52,6 +53,14 @@ public class ProposedCaseScorer {
   /** Prompts y parser de la calibración. */
   private final CalibrationEvaluationPrompts prompts;
 
+  /** Dimensión de un borrador del copiloto: clave, nombre, peso y criterio, sin anclas.
+   * @param key clave de la dimensión
+   * @param name nombre visible
+   * @param weight peso de la dimensión
+   * @param description criterio de la dimensión */
+  public record DraftDimension(String key, String name, BigDecimal weight, String description) {
+  }
+
   /** @param providerParam proveedor de la calibración
    * @param credentialsParam credenciales de los modelos
    * @param deploymentsParam despliegues de modelo
@@ -79,8 +88,30 @@ public class ProposedCaseScorer {
   public Map<String, Integer> score(
       List<RubricDimensionSpec> dimensions, String challengeStatement,
       List<ProposedGoldenCase.Turn> transcript, String teacherPrompt) {
-    List<String> keys = dimensions.stream().map(RubricDimensionSpec::key).toList();
-    String rubric = rubricText(dimensions);
+    return scoreRubric(dimensions.stream().map(RubricDimensionSpec::key).toList(), rubricText(dimensions),
+        challengeStatement, transcript, teacherPrompt);
+  }
+
+  /** Ensayo con una rúbrica de borrador (copiloto de calibración), que todavía no trae anclas. Mismo modelo, prompt
+   * y contrato que {@link #score}; la única diferencia es el texto de la rúbrica: cada dimensión va sin la línea
+   * {@code Anclas:}, porque el borrador no las tiene. No cambia el resultado de quienes usan {@link #score}.
+   *
+   * @param dimensions dimensiones del borrador, con sus claves
+   * @param challengeStatement enunciado del desafío, o {@code null} si el curso no tiene desafío
+   * @param transcript conversación a puntuar
+   * @param teacherPrompt instrucciones del docente para evaluar
+   * @return ensayo: nota entera de 0 a 100 por clave de la rúbrica
+   * @throws InvalidAuthoringOutputException si la respuesta es inválida */
+  public Map<String, Integer> scoreDraft(
+      List<DraftDimension> dimensions, String challengeStatement,
+      List<ProposedGoldenCase.Turn> transcript, String teacherPrompt) {
+    return scoreRubric(dimensions.stream().map(DraftDimension::key).toList(), draftRubricText(dimensions),
+        challengeStatement, transcript, teacherPrompt);
+  }
+
+  private Map<String, Integer> scoreRubric(
+      List<String> keys, String rubric, String challengeStatement,
+      List<ProposedGoldenCase.Turn> transcript, String teacherPrompt) {
     String profileHash = ProfileHash.sha256(rubric);
     var item = new CalibrationRunExecution.CalibrationCase(null, mapper.valueToTree(transcript),
         mapper.createObjectNode().put("statement", challengeStatement), Map.of(), Map.of());
@@ -120,6 +151,16 @@ public class ProposedCaseScorer {
     return CalibrationModelDefault.of(targets, AiCallScope.current().courseCohortId())
         .map(CalibrationDraftRunPort.DeploymentTarget::id)
         .orElseThrow(() -> new IllegalStateException("No hay modelo de calibración disponible"));
+  }
+
+  // Igual que rubricText, sin la línea de anclas: el borrador del copiloto todavía no las tiene.
+  private String draftRubricText(List<DraftDimension> dimensions) {
+    StringBuilder rubric = new StringBuilder(RUBRIC_INITIAL_CAPACITY);
+    for (DraftDimension dimension : dimensions) {
+      rubric.append(dimension.key()).append(" (").append(dimension.name()).append(", peso ")
+          .append(dimension.weight().toPlainString()).append("): ").append(dimension.description()).append('\n');
+    }
+    return rubric.toString();
   }
 
   // Mismo formato que la calibración: clave (nombre, peso): criterio Anclas: ...

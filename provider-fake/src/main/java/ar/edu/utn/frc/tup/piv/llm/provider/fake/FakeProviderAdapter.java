@@ -217,7 +217,11 @@ public final class FakeProviderAdapter implements AiProviderAdapter {
               ? RUBRIC_SUGGESTION_REPLY
               : authoringReplies.create(invocation.prompt());
           case PRACTICAL_GRADER_MODEL_ID -> practicalReply(invocation.prompt());
-          case CALIBRATION_COPILOT_MODEL_ID -> CALIBRATION_COPILOT_REPLY;
+          // Pedido de casos (C1): conversación válida. El resto, respuesta de chat.
+          case CALIBRATION_COPILOT_MODEL_ID ->
+              invocation.prompt().contains(FakeEvaluatorAuthoringReplyFactory.GOLDEN_CASE_TASK)
+                  ? authoringReplies.create(invocation.prompt())
+                  : CALIBRATION_COPILOT_REPLY;
           default ->
               throw new ProviderException(
                   "UNKNOWN_FAKE_MODEL", "Modelo fake no soportado: " + invocation.modelId());
