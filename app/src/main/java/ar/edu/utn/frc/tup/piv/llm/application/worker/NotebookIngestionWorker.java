@@ -50,6 +50,8 @@ public class NotebookIngestionWorker {
   private static final Logger LOG = LoggerFactory.getLogger(NotebookIngestionWorker.class);
   /** Motivo de una falla de la plataforma, que se puede reintentar. */
   static final String PLATFORM = "PLATFORM";
+  /** Motivo de una fuente que no se puede leer como el tipo que declara. */
+  private static final String INVALID_FILE = "INVALID_FILE";
   /** Intentos antes de dejar una fuente fallida. */
   private static final int MAX_ATTEMPTS = 4;
   /** Espera entre intentos: crece con cada uno. */
@@ -162,7 +164,7 @@ public class NotebookIngestionWorker {
     return switch (source.kind()) {
       case FILE, NOTE -> {
         if (claim.bytes() == null) {
-          throw new NotebookReadException("INVALID_FILE");
+          throw new NotebookReadException(INVALID_FILE);
         }
         yield readBytes(claim);
       }
@@ -171,18 +173,18 @@ public class NotebookIngestionWorker {
     };
   }
 
-  // Tika no acepta HTML: se lee con el mismo extractor por secciones que el material del curso.
+  // Tika no acepta HTML: se lee con el extractor por secciones del material.
   private List<ExtractedPage> readBytes(Claim claim) throws IOException {
     if (SupportedMediaTypes.isHtml(claim.mediaType())) {
       if (extractors.html() == null) {
-        throw new NotebookReadException("INVALID_FILE");
+        throw new NotebookReadException(INVALID_FILE);
       }
       return extractors.html().extract(claim.bytes());
     }
     return documents.extractTextWithPages(claim.bytes()).pages();
   }
 
-  // Una nota sin texto no es un escaneo: se le pide al alumno que escriba un poco más.
+  // Una nota sin texto no es un escaneo: se le pide al alumno que escriba más.
   private static String withoutText(NotebookSource source) {
     return source.kind() == NotebookSourceKind.NOTE ? "NOTE_TOO_SHORT" : "IMAGE_WITHOUT_TEXT";
   }
@@ -226,7 +228,7 @@ public class NotebookIngestionWorker {
     }
     if (cause instanceof InvalidDocumentSourceException invalid) {
       String message = invalid.getMessage() == null ? "" : invalid.getMessage().toLowerCase(Locale.ROOT);
-      return message.contains("protegido con contrasena") ? "DOCUMENT_PASSWORD_PROTECTED" : "INVALID_FILE";
+      return message.contains("protegido con contrasena") ? "DOCUMENT_PASSWORD_PROTECTED" : INVALID_FILE;
     }
     if (cause instanceof TranscriptNotFoundException) {
       return "TRANSCRIPT_UNAVAILABLE";
@@ -236,7 +238,7 @@ public class NotebookIngestionWorker {
           && html.getCause().getMessage().startsWith("SPA_REQUIRES_JAVASCRIPT:");
       return spa ? "SPA_REQUIRES_JAVASCRIPT" : "SOURCE_UNREACHABLE";
     }
-    return cause instanceof IOException ? "INVALID_FILE" : null;
+    return cause instanceof IOException ? INVALID_FILE : null;
   }
 
   /** Una fuente que no sirve por su contenido, no por la plataforma. */

@@ -9,9 +9,10 @@ import java.util.UUID;
 
 /** Notas propias de los alumnos: la fuente y el texto que escribieron. Todo se
  * acota por curso y alumno, como las demás fuentes del cuaderno. */
+@SuppressWarnings("PMD.CommentSize")
 public interface NotebookNotePort {
 
-  /** Una nota nueva.
+  /** Una nota nueva y su trazabilidad.
    * @param courseCohortId curso
    * @param learnerId alumno dueño
    * @param name título, que es el nombre de la fuente
@@ -39,8 +40,7 @@ public interface NotebookNotePort {
    * @return la nota, si es de ese alumno en ese curso y es una nota */
   Optional<NotebookNote> find(UUID id, UUID courseCohortId, UUID learnerId);
 
-  /** Reemplaza el texto de la nota, descarta lo que se había leído de ella y la
-   * vuelve a la cola. Anula el reclamo del worker que la estuviera leyendo.
+  /** Reemplaza el texto, descarta lo leído y reencola; anula el reclamo del worker.
    * @param id fuente
    * @param courseCohortId curso
    * @param learnerId alumno

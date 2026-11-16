@@ -10,19 +10,19 @@ public enum NoteFormat {
   TXT(SupportedMediaTypes.TXT),
   /** Markdown. */
   MD(SupportedMediaTypes.MARKDOWN),
-  /** HTML: el backend solo extrae su texto, nunca lo interpreta ni lo devuelve como página. */
+  /** HTML: el backend extrae su texto y nunca lo interpreta ni lo devuelve. */
   HTML(SupportedMediaTypes.HTML);
 
   /** Tipo de archivo equivalente. */
-  private final String mediaType;
+  private final String type;
 
   NoteFormat(String mediaTypeParam) {
-    this.mediaType = mediaTypeParam;
+    this.type = mediaTypeParam;
   }
 
   /** @return el tipo de archivo equivalente */
   public String mediaType() {
-    return mediaType;
+    return type;
   }
 
   /** @return el nombre que viaja por HTTP, en minúsculas */

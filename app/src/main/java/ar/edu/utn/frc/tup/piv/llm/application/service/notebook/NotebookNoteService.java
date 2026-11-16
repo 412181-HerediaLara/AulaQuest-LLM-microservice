@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
  * privada de él y escribirla no gasta créditos ni preguntas: la lectura la
  * hace el worker con el modelo de embeddings de la cohorte. */
 @Service
+@SuppressWarnings("PMD.CommentSize")
 public class NotebookNoteService {
   /** Notas propias. */
   private final NotebookNotePort notes;
@@ -47,7 +48,7 @@ public class NotebookNoteService {
     this.settings = settingsParam;
   }
 
-  /** Suma una nota. El mismo texto dos veces da la fuente que ya está.
+  /** Suma una nota; el mismo texto dos veces devuelve la fuente que ya está.
    * @param courseCohortId curso
    * @param student alumno autenticado
    * @param title título, que es el nombre de la fuente
@@ -79,15 +80,13 @@ public class NotebookNoteService {
   /** @param courseCohortId curso
    * @param student alumno autenticado
    * @param sourceId fuente
-   * @return la nota con su texto; 404 si no existe, es de otro alumno o no es una nota */
+   * @return la nota; 404 si no existe, es de otro alumno o no es una nota */
   public NotebookNote get(UUID courseCohortId, CallerIdentity student, UUID sourceId) {
     return notes.find(sourceId, courseCohortId, student.delegatedUserId())
         .orElseThrow(() -> notFound(sourceId));
   }
 
-  /** Reemplaza el título, el formato y el texto de una nota. Si cambian el texto
-   * o el formato, descarta lo leído y la vuelve a la cola; si solo cambia el
-   * título, solo la renombra.
+  /** Reemplaza la nota; si cambian texto o formato la reencola, si no solo renombra.
    * @param courseCohortId curso
    * @param student alumno autenticado
    * @param sourceId nota
@@ -117,7 +116,8 @@ public class NotebookNoteService {
         throw notFound(sourceId);
       }
     } catch (DuplicateKeyException concurrent) {
-      throw duplicate();
+      // Otra nota con el mismo contenido ganó la carrera: se conserva la causa.
+      throw duplicate(concurrent);
     }
     return new Edited(find(courseCohortId, student, sourceId), true);
   }
@@ -142,6 +142,11 @@ public class NotebookNoteService {
 
   private static CodedException duplicate() {
     return unsupported("Ya tenés una fuente con ese mismo contenido");
+  }
+
+  private static CodedException duplicate(Throwable cause) {
+    return new CodedException(CatalogCodes.LLM_NOTEBOOK_UNSUPPORTED_SOURCE,
+        "Ya tenés una fuente con ese mismo contenido", cause);
   }
 
   private static CodedException unsupported(String detail) {

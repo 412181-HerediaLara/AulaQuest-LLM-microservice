@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.RestController;
  * respuesta es 202 con la fuente en cola. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/notebook/sources/notes")
+@SuppressWarnings("PMD.CommentSize")
 public class NotebookNoteController {
   /** Permiso para escribir y editar notas. */
   private static final String WRITE = "llm.conversation.write";
@@ -106,13 +107,14 @@ public class NotebookNoteController {
       @NotBlank String content,
       @NotBlank String format) { }
 
-  /** @param id nota
+  /** Nota tal como se ve en el editor.
+   * @param id nota
    * @param title título
    * @param content texto tal como se escribió
    * @param format {@code txt}, {@code md} o {@code html}
    * @param state queued, running, ready o failed
-   * @param labels nombres de las etiquetas asignadas
-   * @param failure por qué no se pudo leer, o {@code null} */
+   * @param labels etiquetas asignadas
+   * @param failure por qué falló, o {@code null} */
   public record NoteView(UUID id, String title, String content, String format, String state, List<String> labels,
       NotebookController.FailureView failure) {
     /** @param note nota propia

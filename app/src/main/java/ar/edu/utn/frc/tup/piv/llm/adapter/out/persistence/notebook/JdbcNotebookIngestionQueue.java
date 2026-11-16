@@ -49,7 +49,7 @@ public class JdbcNotebookIngestionQueue implements NotebookIngestionQueuePort {
         claim.organizationId(), claim.mediaType()));
   }
 
-  // Un archivo espera sus bytes en notebook_source_uploads; una nota los tiene en su texto.
+  // Archivo: bytes en notebook_source_uploads; nota: texto en notebook_note_texts.
   private byte[] contentOf(NotebookSource source) {
     if (source.kind() == NotebookSourceKind.NOTE) {
       return jdbc.query("select body from llm.notebook_note_texts where source_id = ?",

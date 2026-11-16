@@ -73,7 +73,7 @@ public class JdbcNotebookNotes implements NotebookNotePort {
     if (locked.isEmpty()) {
       return false;
     }
-    // Sin reclamo, el complete del worker que leía la versión vieja ya no encuentra la fuente.
+    // Sin reclamo, el complete del worker que leía la versión vieja no la encuentra.
     jdbc.update("update llm.notebook_sources set name = ?, content_hash = ?, media_type = ?,"
         + " size_bytes = ?, state = 'QUEUED', failure_code = null, attempts = 0,"
         + " next_attempt_at = now(), claim_token = null, claimed_until = null, chunk_count = 0,"
