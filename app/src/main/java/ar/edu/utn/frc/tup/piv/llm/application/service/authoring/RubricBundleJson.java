@@ -82,6 +82,10 @@ public final class RubricBundleJson {
     keys.forEach(k -> scores.put(k, item.referenceScores().get(k)));
     var reasons = node.putObject("score_justifications");
     keys.forEach(k -> reasons.put(k, item.scoreJustifications().get(k)));
+    if (!item.rehearsalScores().isEmpty()) {
+      var rehearsal = node.putObject("rehearsal_scores");
+      keys.forEach(k -> rehearsal.put(k, item.rehearsalScores().get(k)));
+    }
     return node;
   }
 }

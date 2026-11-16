@@ -1,0 +1,105 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.authoring;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+/** Vectores objetivo: mixtos, dentro de bandas, sin repetidos y deterministas. */
+class TargetScorePlanTest {
+  private static final List<String> KEYS = List.of("autonomia", "claridad", "progresion");
+
+  private static boolean inBand(int score) {
+    return (score >= 15 && score <= 35) || (score >= 45 && score <= 65) || (score >= 75 && score <= 95);
+  }
+
+  @Test
+  void everyScoreFallsInsideALowMediumOrHighBand() {
+    var plan = TargetScorePlan.plan(KEYS, 5, 7L);
+
+    assertThat(plan).hasSize(5);
+    for (Map<String, Integer> vector : plan) {
+      assertThat(vector.keySet()).containsExactlyElementsOf(KEYS);
+      assertThat(vector.values()).allSatisfy(score -> assertThat(score).isBetween(15, 95));
+      assertThat(vector.values()).allSatisfy(score -> assertThat(inBand(score)).isTrue());
+    }
+  }
+
+  @Test
+  void eachDimensionCoversLowMediumAndHighAcrossDifferentCases() {
+    var plan = TargetScorePlan.plan(KEYS, 3, 11L);
+
+    for (String key : KEYS) {
+      Set<Integer> bands = new HashSet<>();
+      for (Map<String, Integer> vector : plan) {
+        int score = vector.get(key);
+        bands.add(score <= 35 ? 0 : score <= 65 ? 1 : 2);
+      }
+      assertThat(bands).as(key).containsExactlyInAnyOrder(0, 1, 2);
+    }
+  }
+
+  @Test
+  void noTwoCasesShareTheSameVector() {
+    var plan = TargetScorePlan.plan(List.of("a", "b"), 60, 99L);
+
+    assertThat(new HashSet<>(plan)).hasSize(60);
+  }
+
+  @Test
+  void theSameSeedGivesTheSameVectorsAndADifferentSeedGivesOthers() {
+    var first = TargetScorePlan.plan(KEYS, 5, 1234L);
+    var again = TargetScorePlan.plan(KEYS, 5, 1234L);
+    var other = TargetScorePlan.plan(KEYS, 5, 4321L);
+
+    assertThat(again).isEqualTo(first);
+    assertThat(other).isNotEqualTo(first);
+  }
+
+  @Test
+  void aSingleCaseIsValid() {
+    var plan = TargetScorePlan.plan(KEYS, 1, 5L);
+
+    assertThat(plan).hasSize(1);
+    assertThat(plan.get(0).keySet()).containsExactlyElementsOf(KEYS);
+    assertThat(plan.get(0).values()).allSatisfy(score -> assertThat(inBand(score)).isTrue());
+  }
+
+  @Test
+  void aSingleDimensionWithItsFullCapacityStillFillsEveryDistinctValue() {
+    var plan = TargetScorePlan.plan(List.of("solo"), 63, 17L);
+
+    assertThat(new HashSet<>(plan)).hasSize(63);
+  }
+
+  @Test
+  void asking_for_more_vectors_than_the_distinct_space_is_rejected() {
+    assertThatThrownBy(() -> TargetScorePlan.plan(List.of("solo"), 64, 17L))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void theCountMustBeAtLeastOne() {
+    assertThatThrownBy(() -> TargetScorePlan.plan(KEYS, 0, 1L)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void keysMustExistAndNotRepeat() {
+    assertThatThrownBy(() -> TargetScorePlan.plan(List.of(), 3, 1L)).isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> TargetScorePlan.plan(List.of("a", "a"), 3, 1L))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> TargetScorePlan.plan(List.of(" "), 3, 1L)).isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void levelOfIsALabelFromTheMeanAndRejectsAnEmptyVector() {
+    assertThat(TargetScorePlan.levelOf(Map.of("a", 20, "b", 30))).isEqualTo("LOW");
+    assertThat(TargetScorePlan.levelOf(Map.of("a", 50, "b", 60))).isEqualTo("MEDIUM");
+    assertThat(TargetScorePlan.levelOf(Map.of("a", 80, "b", 90))).isEqualTo("HIGH");
+    assertThatThrownBy(() -> TargetScorePlan.levelOf(Map.of())).isInstanceOf(IllegalArgumentException.class);
+  }
+}
