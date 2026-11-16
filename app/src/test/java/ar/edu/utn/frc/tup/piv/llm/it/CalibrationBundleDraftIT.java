@@ -76,9 +76,9 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
     });
   }
 
-  /** El bundle v2 acepta dimensiones sin niveles: se guardan sin anclas y no se rechazan (antes LEVELS_REQUIRED). */
+  /** Las tres anclas son obligatorias: sin niveles, :validate responde error con la ruta y la carga es 422 sin efectos. */
   @Test
-  void aDimensionWithoutLevelsIsAcceptedAndCreatesTheDraftWithoutAnchors() throws Exception {
+  void aDimensionWithoutLevelsIsAnErrorAtItsPathAndTheLoadCreatesNothing() throws Exception {
     UUID course = UUID.randomUUID();
     ObjectNode root = (ObjectNode) json.readTree(resource("/bundle/rubric-bundle-v2-course.json"));
     ((ObjectNode) ((com.fasterxml.jackson.databind.node.ArrayNode) root.get("dimensions")).get(1)).remove("levels");
@@ -87,14 +87,48 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
 
     var validation = body(mvc.perform(asHumanTeacher(post(path(course, "calibration-bundles:validate")), course)
         .content(root.toString())).andExpect(status().isOk()));
+    assertThat(validation.path("valid").asBoolean()).isFalse();
+    assertThat(validation.path("errors").toString()).contains("\"/dimensions/1/levels\"")
+        .contains("necesita los tres niveles (bajo, medio y alto), cada uno con conducta y ejemplo");
+
+    var rejected = body(create(course, UUID.randomUUID(), root).andExpect(status().isUnprocessableEntity()));
+    assertThat(rejected.toString()).contains("RUBRIC_BUNDLE_INVALID");
+    assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isZero();
+    assertThat(count("select count(*) from llm.calibration_drafts where course_id = ?", course)).isZero();
+  }
+
+  /** Un nivel con conducta y sin ejemplo: :validate lo marca con su ruta exacta. */
+  @Test
+  void aLevelWithoutExampleIsAnErrorAtItsPath() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode root = (ObjectNode) json.readTree(resource("/bundle/rubric-bundle-v2-course.json"));
+    ((ObjectNode) ((com.fasterxml.jackson.databind.node.ArrayNode) root.get("dimensions")).get(0)
+        .get("levels").get("medium")).remove("example");
+
+    var validation = body(mvc.perform(asHumanTeacher(post(path(course, "calibration-bundles:validate")), course)
+        .content(root.toString())).andExpect(status().isOk()));
+    assertThat(validation.path("valid").asBoolean()).isFalse();
+    assertThat(validation.path("errors").toString()).contains("\"/dimensions/0/levels/medium/example\"");
+  }
+
+  /** Un nivel sin nota de referencia: el bundle es válido, con un aviso en la ruta y la nota por defecto. */
+  @Test
+  void aLevelWithoutReferenceScoreWarnsAndKeepsTheDraftCreatable() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode root = (ObjectNode) json.readTree(resource("/bundle/rubric-bundle-v2-course.json"));
+    ((ObjectNode) ((com.fasterxml.jackson.databind.node.ArrayNode) root.get("dimensions")).get(0)
+        .get("levels").get("low")).remove("reference_score");
+    root.set("skills", json.createArrayNode().add(json.createObjectNode()
+        .put("name", "Tono").put("markdown", "# Tono\n\nPreguntas guía.")));
+
+    var validation = body(mvc.perform(asHumanTeacher(post(path(course, "calibration-bundles:validate")), course)
+        .content(root.toString())).andExpect(status().isOk()));
     assertThat(validation.path("valid").asBoolean()).isTrue();
+    assertThat(validation.path("warnings").toString()).contains("\"/dimensions/0/levels/low/reference_score\"");
 
     var created = body(create(course, UUID.randomUUID(), root).andExpect(status().isCreated()));
     assertThat(count("select count(*) from llm.calibration_drafts where draft_id = ?",
         UUID.fromString(created.path("draft_id").asText()))).isEqualTo(1);
-    assertThat(count("select count(*) from llm.rubric_custom_dimensions where rubric_version_id = ?"
-        + " and dimension_key = 'claridad' and anchors = '{}'::jsonb",
-        UUID.fromString(created.path("rubric_version_id").asText()))).isEqualTo(1);
   }
 
   private InputStream resource(String name) {

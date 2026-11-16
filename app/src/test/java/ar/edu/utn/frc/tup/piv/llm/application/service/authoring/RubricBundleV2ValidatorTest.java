@@ -77,8 +77,8 @@ class RubricBundleV2ValidatorTest {
     assertThat(bundle.skills()).containsExactly(new BundleSkill.CatalogRef("tutoria-socratica"),
         new BundleSkill.Inline("Tono del tutor", "# Tono\n\nRespondé con preguntas guía antes de dar pistas concretas."));
     assertThat(bundle.keys()).containsExactly("autonomia", "claridad", "precision_tecnica");
-    assertThat(bundle.dimensions().get(0).anchors()).isNotNull();
-    assertThat(bundle.dimensions().get(1).anchors()).isNull();
+    assertThat(bundle.dimensions()).allSatisfy(d -> assertThat(d.anchors()).isNotNull());
+    assertThat(bundle.dimensions().get(1).anchors().high().referenceScore()).isEqualTo(90);
     assertThat(bundle.goldenCases()).hasSize(3);
     assertThat(bundle.goldenCases().get(1).scoreSources())
         .containsEntry("autonomia", ReferenceScoreSource.TARGET)
@@ -245,11 +245,49 @@ class RubricBundleV2ValidatorTest {
   }
 
   @Test
-  void levelsOnADimensionAreOptionalButMustBeOrdered() {
+  void theLevelsOfADimensionMustBeOrdered() {
     ObjectNode root = course();
     ((ObjectNode) dim(root, 0).get("levels").get("low")).put("reference_score", 95);
 
     assertThat(keys(RubricBundleValidator.validateAny(root).errors())).containsExactly("/dimensions/0/levels|LEVELS_NOT_ORDERED");
+  }
+
+  @Test
+  void aDimensionWithoutLevelsIsAnErrorAtItsPathWithTheRequiredMessage() {
+    ObjectNode root = course();
+    dim(root, 1).remove("levels");
+
+    BundleValidation result = RubricBundleValidator.validateAny(root);
+
+    assertThat(result.valid()).isFalse();
+    assertThat(keys(result.errors())).containsExactly("/dimensions/1/levels|REQUIRED");
+    assertThat(message(result, "/dimensions/1/levels")).isEqualTo("La dimensión 'claridad' necesita los tres niveles"
+        + " (bajo, medio y alto), cada uno con conducta y ejemplo");
+  }
+
+  @Test
+  void aLevelWithoutExampleIsAnErrorAtItsFullPath() {
+    ObjectNode root = course();
+    ((ObjectNode) dim(root, 0).get("levels").get("medium")).remove("example");
+
+    assertThat(keys(RubricBundleValidator.validateAny(root).errors()))
+        .containsExactly("/dimensions/0/levels/medium/example|REQUIRED");
+  }
+
+  @Test
+  void aLevelWithoutReferenceScoreWarnsWithItsPathAndUsesTheInstitutionalDefault() {
+    ObjectNode root = course();
+    ((ObjectNode) dim(root, 0).get("levels").get("low")).remove("reference_score");
+
+    BundleValidation result = RubricBundleValidator.validateAny(root);
+
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.valid()).isTrue();
+    assertThat(keys(result.warnings()))
+        .containsExactly("/dimensions/0/levels/low/reference_score|REFERENCE_SCORE_DEFAULTED");
+    assertThat(result.v2().dimensions().get(0).anchors().low().referenceScore()).isEqualTo(25);
+    assertThat(result.v2().dimensions().get(0).anchors().medium().referenceScore()).isEqualTo(60);
+    assertThat(result.v2().dimensions().get(0).anchors().high().referenceScore()).isEqualTo(90);
   }
 
   @Test

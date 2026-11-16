@@ -27,3 +27,6 @@ Ojo: en `golden_cases` agregué `challenge_context`, que copié de `reference/ej
 
 ## Resultado
 Ver `d.json`. Generado en el primer intento. Se cambió una nota a pedido del docente (TEACHER); el resto es TARGET.
+
+## Cambio de regla (B3d)
+Cuando se corrió este caso, `casos_borde` quedó sin niveles, lo que la regla de entonces permitía. Desde la regla vigente, los tres niveles son obligatorios. Se **completaron** los niveles de `casos_borde` en `d.json` (bajo 25, medio 60, alto 90, con conducta y ejemplo coherentes con la dimensión). Las notas de los casos no cambiaron.

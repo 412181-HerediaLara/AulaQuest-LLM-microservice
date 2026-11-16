@@ -12,25 +12,93 @@
       "key": "eleccion_patron",
       "name": "Elección del patrón",
       "weight": 35,
-      "description": "Elige un patrón que responde al problema planteado y no fuerza uno por moda."
+      "description": "Elige un patrón que responde al problema planteado y no fuerza uno por moda.",
+      "levels": {
+        "low": {
+          "behavior": "Elige el patrón por costumbre, sin mirar el problema.",
+          "example": "Uso Singleton siempre que hay una clase de servicio.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Elige un patrón que encaja, pero sin mirar otras opciones.",
+          "example": "Template Method me sirve para los reportes, creo que es lo que pide el problema.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Elige el patrón porque resuelve la variación que aparece en el problema.",
+          "example": "Como cada descuento cambia la regla de cálculo, Strategy separa esa variación del resto.",
+          "reference_score": 90
+        }
+      }
     },
     {
       "key": "justificacion",
       "name": "Justificación",
       "weight": 25,
-      "description": "Explica qué problema resuelve el patrón elegido y por qué ese y no otro."
+      "description": "Explica qué problema resuelve el patrón elegido y por qué ese y no otro.",
+      "levels": {
+        "low": {
+          "behavior": "No explica qué problema resuelve el patrón.",
+          "example": "Lo pongo y listo, es un patrón conocido.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Explica qué problema resuelve, sin justificar por qué ese y no otro.",
+          "example": "Sirve para que las subclases cambien solo el formato de salida.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Explica el problema y por qué ese patrón y no otro.",
+          "example": "Uso Strategy y no herencia porque el algoritmo cambia en tiempo de ejecución, no por tipo de cliente.",
+          "reference_score": 90
+        }
+      }
     },
     {
       "key": "costos_alternativas",
       "name": "Costos y alternativas",
       "weight": 20,
-      "description": "Menciona qué complejidad agrega el patrón y qué alternativa más simple existe."
+      "description": "Menciona qué complejidad agrega el patrón y qué alternativa más simple existe.",
+      "levels": {
+        "low": {
+          "behavior": "No menciona costos ni alternativas.",
+          "example": "El patrón no tiene desventajas, es la mejor opción.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Menciona un costo o una alternativa, pero no las dos.",
+          "example": "Agrega clases, aunque con un if también se podría.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Nombra la complejidad que agrega y la alternativa más simple.",
+          "example": "Suma tres clases nuevas; con un if y una tabla de descuentos alcanzaría para este caso.",
+          "reference_score": 90
+        }
+      }
     },
     {
       "key": "nombres",
       "name": "Nombres y responsabilidades",
       "weight": 10,
-      "description": "Nombra las clases y sus responsabilidades de forma clara."
+      "description": "Nombra las clases y sus responsabilidades de forma clara.",
+      "levels": {
+        "low": {
+          "behavior": "Nombra clases sin decir qué hacen.",
+          "example": "Tengo una clase Manager que hace cosas.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Nombra las clases con nombres claros, pero mezcla responsabilidades.",
+          "example": "La clase ReporteVenta arma el reporte y también lo envía por correo.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Nombra cada clase con su única responsabilidad.",
+          "example": "FormateadorCsv convierte el reporte a CSV y EnviadorCorreo solo lo envía.",
+          "reference_score": 90
+        }
+      }
     }
   ],
   "golden_cases": [

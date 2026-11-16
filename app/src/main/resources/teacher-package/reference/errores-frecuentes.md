@@ -12,7 +12,7 @@ y de **avisos** (no bloquean la carga, pero conviene leerlos). Cada uno trae:
 | Código | Qué significa | Cómo corregirlo |
 |--------|---------------|-----------------|
 | `RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED` | `schema_version` no es 1 ni 2. | Poné `"schema_version": 2`. |
-| `REQUIRED` | Falta un campo obligatorio, por ejemplo `kind`, `dimensions`, `golden_cases`, `name`, `weight` o `reference_scores`. | Agregá el campo con su valor. |
+| `REQUIRED` | Falta un campo obligatorio, por ejemplo `kind`, `dimensions`, `golden_cases`, `name`, `weight` o `reference_scores`. También si a una dimensión le faltan los niveles: cada dimensión necesita `levels` con bajo, medio y alto, y cada nivel, `behavior` y `example`. | Agregá el campo con su valor. En la ruta, `levels` indica la dimensión que lo necesita. |
 | `INVALID_TYPE` | El valor es del tipo equivocado: un texto donde va un número, o una lista donde va un objeto. | Revisá las comillas: los números van sin comillas y los textos entre comillas. |
 | `INVALID_VALUE` | El valor no está entre las opciones permitidas. Por ejemplo, `kind` distinto de `COURSE` o `CHALLENGE`, un rol distinto de `STUDENT` o `TUTOR`, o una clave con mayúsculas o espacios. | Usá exactamente uno de los valores admitidos y escribí las claves en minúsculas, con guion bajo. |
 | `OUT_OF_RANGE` | Una cantidad o un número está fuera de rango. Por ejemplo, hay menos de 3 casos, más de 5, más de 10 dimensiones, o una nota mayor que 100. | Ajustá la cantidad o el número al rango indicado en el mensaje. |
@@ -32,6 +32,7 @@ y de **avisos** (no bloquean la carga, pero conviene leerlos). Cada uno trae:
 | `WEIGHTS_NORMALIZED` | Los pesos no suman 100. La plataforma los ajusta proporcionalmente y avisa. | Si querés controlar el resultado, hacé que sumen 100. |
 | `SCORE_SOURCE_MISSING` | Un caso no indica de dónde sale cada nota. La plataforma las toma como puestas por el docente (`TEACHER`). | Agregá `score_source` con `TARGET` o `TEACHER` por cada clave. |
 | `UNKNOWN_FIELD` | Hay un campo que la plataforma no usa. | Si es un error de escritura, corregilo; si no, se ignora sin problema. |
+| `REFERENCE_SCORE_DEFAULTED` | Un nivel no trae nota de referencia (`reference_score`). La plataforma usa 25 para bajo, 60 para medio y 90 para alto. | Si querés otra nota, agregala en ese nivel. Si no, no hace falta hacer nada. |
 
 ## Un ejemplo completo
 

@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
  * @param name nombre visible
  * @param weight peso; las dimensiones suman 100
  * @param description qué evalúa la dimensión
- * @param anchors anclas bajo, medio y alto; {@code null} si la dimensión no tiene niveles (solo bundles v2) */
+ * @param anchors anclas bajo, medio y alto */
 public record RubricDimensionSpec(
     String key, String name, BigDecimal weight, String description, RubricAnchors anchors) {
   /** Forma de la clave, igual que la de las rúbricas modulares. */
@@ -18,12 +18,15 @@ public record RubricDimensionSpec(
   /** Largo máximo de la descripción. */
   static final int MAX_DESCRIPTION = 1000;
 
-  /** Exige clave válida, nombre y descripción; las anclas son opcionales (dimensión sin niveles). El peso lo valida la rúbrica. */
+  /** Exige clave válida, nombre, descripción y anclas; el peso lo valida la rúbrica. */
   public RubricDimensionSpec {
     if (key == null || !KEY.matcher(key).matches()) {
       throw new IllegalArgumentException("key must be lowercase letters, digits or _ (max 40)");
     }
     AuthoringText.require(name, "name", MAX_NAME);
     AuthoringText.require(description, "description", MAX_DESCRIPTION);
+    if (anchors == null) {
+      throw new IllegalArgumentException("anchors are required");
+    }
   }
 }
