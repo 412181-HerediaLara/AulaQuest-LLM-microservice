@@ -16,6 +16,10 @@ class CalibrationCopilotAssignmentIT extends AbstractIntegrationIT {
   @Test
   void theCheckConstraintsAcceptCalibrationCopilotGloballyAndPerCourse() {
     UUID model = fakeDeployment("tutor");
+    // La base de los IT es compartida: otro IT del copiloto puede haber dejado la fila (org, function). Se borra
+    // dentro de la transacción de este test, así que el rollback la restaura.
+    jdbc.update("delete from llm.function_model_config where organization_id = ? and function = 'calibration_copilot'",
+        TestOrganization.ID);
 
     jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
         + " updated_at) values (?, 'calibration_copilot', ?, true, now())", TestOrganization.ID, model);

@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,6 +58,13 @@ class CopilotTurnQueueIT extends AbstractIntegrationIT {
   void model() {
     seedFakeFunctionAssignment("calibration_copilot", FakeProviderAdapter.CALIBRATION_COPILOT_MODEL_ID);
     lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
+  }
+
+  /** La asignación se siembra con commit en la base compartida: se quita al terminar para no afectar otros IT. */
+  @AfterEach
+  void removeCalibrationCopilotAssignment() {
+    jdbc.update("delete from llm.function_model_config where organization_id = ? and function = 'calibration_copilot'",
+        TestOrganization.ID);
   }
 
   @Test

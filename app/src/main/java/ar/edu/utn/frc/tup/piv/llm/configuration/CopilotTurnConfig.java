@@ -1,4 +1,4 @@
-package ar.edu.utn.frc.tup.piv.llm.application.service.copilot;
+package ar.edu.utn.frc.tup.piv.llm.configuration;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.generator.GatewayEvaluatorAuthoringModel;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
@@ -31,17 +31,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Cableado del copiloto de calibración: contexto, prompt, validación del parche y la tarea {@code COPILOT_TURN} de la
- * cola. Los topes salen de {@code llm.copilot.*} y de {@code llm.calibration-copilot.max-output-tokens}.
+ * Cableado del copiloto de calibración: contexto, prompt, parche, tarea
+ * COPILOT_TURN y casos. Los topes salen de {@code llm.copilot.*}.
  *
- * <p>Recuperación de materiales: {@code RagChatService} arma su {@link RagRetrievalService} por dentro, así que no
- * hay bean de {@code MaterialRetrievalPort}. Acá se expone uno, con los mismos beans de infraestructura (almacén
- * vectorial, búsqueda léxica, política de respaldo y métricas). Es el único bean de ese puerto y ningún otro componente
- * lo inyecta, así que no hay ambigüedad y {@code RagChatService} no cambia. El copiloto usa solo el camino léxico
- * (consulta sin vector), que no llama a ningún proveedor de embeddings.
- *
- * <p>El modelo sale de {@link GatewayEvaluatorAuthoringModel#forFunction}: misma instancia de cableado, función
- * {@code CALIBRATION_COPILOT}. No se registra un bean del puerto para no ambiguar a los llamadores actuales.
+ * <p>El modelo sale de {@link GatewayEvaluatorAuthoringModel#forFunction}
+ * con la función CALIBRATION_COPILOT.
  */
 @Configuration
 public class CopilotTurnConfig {
@@ -78,19 +72,21 @@ public class CopilotTurnConfig {
 
   /**
    * @param limits topes del prompt
-   * @return armado del prompt del usuario de cada turno
+   * @return armado del prompt
    */
   @Bean
   public CopilotPromptBuilder copilotPromptBuilder(CopilotPromptLimits limits) {
     return new CopilotPromptBuilder(limits);
   }
 
+  // RagChatService arma su retrieval por dentro: acá va el único bean del
+  // puerto. El copiloto usa solo el camino léxico (sin vector).
   /**
-   * @param vectorStore almacén vectorial (solo se usa en el camino denso, que el copiloto no usa)
+   * @param vectorStore almacén vectorial (camino denso, no usado)
    * @param lexicalSearch búsqueda léxica del modo sin IA
    * @param supportPolicies política de respaldo vigente
    * @param metrics métricas de recuperación
-   * @return recuperación de fragmentos del RAG, por el camino léxico
+   * @return recuperación de fragmentos del RAG
    */
   @Bean
   public MaterialRetrievalPort copilotMaterialRetrieval(
@@ -101,17 +97,9 @@ public class CopilotTurnConfig {
     return new RagRetrievalService(vectorStore, lexicalSearch, supportPolicies, metrics);
   }
 
-  /**
-   * @param retrieval recuperación de fragmentos del RAG
-   * @param documents documentos RAG activos de la cohorte
-   * @param calibrations rúbrica de la calibración vigente
-   * @param rubrics dimensiones efectivas de una versión de rúbrica
-   * @param skills asociaciones y versiones de skills
-   * @param limits topes del contexto
-   * @return ensamblador del contexto de cada turno
-   */
+  // Ensamblador del contexto de cada turno: materiales, rúbrica y skills.
   @Bean
-  public CopilotContextAssembler copilotContextAssembler(
+  static CopilotContextAssembler copilotContextAssembler(
       MaterialRetrievalPort retrieval,
       RagActiveDocumentQueryPort documents,
       CalibratedRubricPort calibrations,
@@ -121,18 +109,9 @@ public class CopilotTurnConfig {
     return new CopilotContextAssembler(retrieval, documents, calibrations, rubrics, skills, limits);
   }
 
-  /**
-   * @param generator modelo del asistente, del que sale la instancia de la función CALIBRATION_COPILOT
-   * @param store sesiones y turnos
-   * @param assembler contexto del curso
-   * @param settings topes del prompt y tope de salida por llamada
-   * @param mapper serializador JSON
-   * @param clock reloj del sistema
-   * @param cases ejecutor y encolador de los casos
-   * @return la tarea {@code COPILOT_TURN} de la cola
-   */
+  // Tarea COPILOT_TURN de la cola; el modelo es la función CALIBRATION_COPILOT.
   @Bean
-  public CopilotTurnTask copilotTurnTask(
+  static CopilotTurnTask copilotTurnTask(
       GatewayEvaluatorAuthoringModel generator,
       CopilotSessionStore store,
       CopilotContextAssembler assembler,
@@ -157,9 +136,9 @@ public class CopilotTurnConfig {
   }
 
   /**
-   * @param caseRunner ejecutor de los turnos de generación y ensayo de casos
-   * @param caseService encolador de la generación de casos pedida por el chat
-   * @return las piezas de casos que usa el turno de chat
+   * @param caseRunner ejecutor de los turnos de generación y ensayo
+   * @param caseService encolador de la generación de casos
+   * @return las piezas de casos
    */
   @Bean
   public CopilotCases copilotCases(CopilotCaseRunner caseRunner, CopilotCaseService caseService) {
@@ -167,12 +146,12 @@ public class CopilotTurnConfig {
   }
 
   /**
-   * @param generator modelo del asistente, del que sale la instancia de la función CALIBRATION_COPILOT
+   * @param generator modelo del asistente (función CALIBRATION_COPILOT)
    * @param scorer ensayo con el modelo de calibración del curso
    * @param store sesiones y turnos
    * @param mapper serializador JSON
    * @param clock reloj del sistema
-   * @return el ejecutor de los turnos de generación y ensayo de casos (KB3)
+   * @return el ejecutor de casos
    */
   @Bean
   public CopilotCaseRunner copilotCaseRunner(
@@ -187,10 +166,10 @@ public class CopilotTurnConfig {
 
   /**
    * @param store sesiones y turnos
-   * @param queue cola de autoría que encola los trabajos {@code COPILOT_TURN}
+   * @param queue cola de autoría que encola los trabajos COPILOT_TURN
    * @param mapper serializador JSON
    * @param clock reloj del sistema
-   * @return el caso de uso de generación y ensayo de casos, sin HTTP
+   * @return el caso de uso de casos
    */
   @Bean
   public CopilotCaseService copilotCaseService(
