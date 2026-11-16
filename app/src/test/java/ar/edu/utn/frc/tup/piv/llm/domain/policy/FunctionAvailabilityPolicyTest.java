@@ -151,6 +151,6 @@ class FunctionAvailabilityPolicyTest {
 
   private static FunctionPolicyHistoryEntry entry(ModelFunction function, String reason) {
     return new FunctionPolicyHistoryEntry(ORG, function, PolicyHistoryAction.CHANGED, null, FunctionMode.OFF, true,
-        null, null, 72, NOW, ADMIN, reason, null);
+        null, null, 72, NOW, ADMIN, reason, null, null);
   }
 }

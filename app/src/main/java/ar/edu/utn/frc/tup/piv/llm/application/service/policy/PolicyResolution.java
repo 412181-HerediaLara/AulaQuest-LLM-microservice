@@ -48,7 +48,7 @@ final class PolicyResolution {
     this.query = queryParam;
     this.scope = AiCallScope.current();
     this.organization = organizationOf(policiesParam, scope.courseCohortId());
-    this.policy = policiesParam.policy(organization, governing(queryParam.function()));
+    this.policy = policiesParam.policy(organization, scope.courseCohortId(), governing(queryParam.function()));
   }
 
   static PolicyResolution of(FunctionAvailabilityResolver resolver, FunctionPolicyContext policies, Query query) {
@@ -164,7 +164,7 @@ final class PolicyResolution {
   // Se mira su política y su key; que la organización le haya asignado modelo
   // sigue fallando en la llamada del clasificador, como hoy.
   private boolean moderatorUnavailable(Instant now) {
-    var moderator = policies.policy(organization, ModelFunction.MODERATOR);
+    var moderator = policies.policy(organization, scope.courseCohortId(), ModelFunction.MODERATOR);
     var mode = moderator.effectiveAt(now).orElse(FunctionMode.ORGANIZATION);
     if (mode == FunctionMode.OFF) {
       return true;
