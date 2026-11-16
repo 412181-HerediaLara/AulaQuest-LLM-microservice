@@ -463,4 +463,137 @@ class CopilotPatchApplierTest {
     assertThat(result.bundleDraft().get("dimensions").get(0).get("weight").asInt()
         + result.bundleDraft().get("dimensions").get(1).get("weight").asInt()).isEqualTo(70);
   }
+
+  // ----- set_levels: niveles, nota fija, foco y efectos en cadena -----
+
+  private static CopilotPatchOp.LevelText text(String behavior, String example) {
+    return new CopilotPatchOp.LevelText(behavior, example);
+  }
+
+  private static ObjectNode dimensionNamed(JsonNode draft, String key) {
+    for (JsonNode dim : draft.get("dimensions")) {
+      if (key.equals(dim.path("key").asText())) {
+        return (ObjectNode) dim;
+      }
+    }
+    throw new AssertionError("no hay dimensión " + key);
+  }
+
+  @Test
+  void setLevelsWritesTheBundleShapeWithTheReferenceScoreFixedByTheCode() {
+    var result = teacher(completeDraft(), metaWithRehearsedCase0(),
+        new CopilotPatchOp.SetLevels("claridad", text("Explica con sus palabras", "Dice qué no entiende"),
+            text("Pregunta lo justo", "¿Qué parte te cuesta?"), text("Corrige su propia duda", "Ya lo probé así")));
+
+    assertThat(result.valid()).isTrue();
+    JsonNode levels = dimensionNamed(result.bundleDraft(), "claridad").get("levels");
+    assertThat(levels.get("low").get("behavior").asText()).isEqualTo("Explica con sus palabras");
+    assertThat(levels.get("low").get("example").asText()).isEqualTo("Dice qué no entiende");
+    assertThat(levels.get("low").get("reference_score").asInt()).isEqualTo(25);
+    assertThat(levels.get("medium").get("reference_score").asInt()).isEqualTo(60);
+    assertThat(levels.get("high").get("reference_score").asInt()).isEqualTo(90);
+  }
+
+  @Test
+  void setLevelsOfOneLevelLeavesTheOthersAsTheyWere() {
+    var result = teacher(completeDraft(), metaWithRehearsedCase0(),
+        new CopilotPatchOp.SetLevels("claridad", text("Nueva conducta baja", "Nuevo ejemplo bajo"), null, null));
+
+    JsonNode levels = dimensionNamed(result.bundleDraft(), "claridad").get("levels");
+    assertThat(levels.get("low").get("behavior").asText()).isEqualTo("Nueva conducta baja");
+    assertThat(levels.get("medium").get("behavior").asText()).isEqualTo("conducta media de claridad");
+    assertThat(levels.get("high").get("behavior").asText()).isEqualTo("conducta alta de claridad");
+  }
+
+  @Test
+  void changingALevelStalesRehearsalsVoidsTheSummaryAndRecordsTheLevelPath() {
+    var result = copilot(completeDraft(), metaWithRehearsedCase0(),
+        new CopilotPatchOp.SetLevels("claridad", text("Otra conducta", "Otro ejemplo"), null, null));
+
+    assertThat(result.valid()).isTrue();
+    assertThat(status(result.draftMeta(), 0).rehearsal()).isEqualTo(RehearsalState.STALE);
+    assertThat(result.draftMeta().summaryApproved()).isFalse();
+    assertThat(result.draftMeta().edits()).singleElement().satisfies(edit -> {
+      assertThat(edit.path()).isEqualTo("dimensions[claridad].levels.low");
+      assertThat(edit.by()).isEqualTo(CopilotPatchAuthor.COPILOT);
+      assertThat(edit.turnNo()).isEqualTo(3);
+    });
+  }
+
+  @Test
+  void setLevelWithTheSameTextChangesNothing() {
+    var result = teacher(completeDraft(), metaWithRehearsedCase0(),
+        new CopilotPatchOp.SetLevels("claridad", text("conducta baja de claridad", "ejemplo bajo"), null, null));
+
+    assertThat(result.valid()).isTrue();
+    assertThat(status(result.draftMeta(), 0).rehearsal()).isEqualTo(RehearsalState.DONE);
+    assertThat(result.draftMeta().summaryApproved()).isTrue();
+    assertThat(result.draftMeta().edits()).isEmpty();
+  }
+
+  @Test
+  void setLevelsOnAnUnknownDimensionIsRejectedByTheApplierToo() {
+    var result = teacher(completeDraft(), metaWithRehearsedCase0(),
+        new CopilotPatchOp.SetLevels("inventada", text("b", "e"), null, null));
+
+    assertThat(result.violations()).singleElement()
+        .satisfies(v -> assertThat(v.code()).isEqualTo(CopilotPatchViolation.UNKNOWN_DIMENSION));
+  }
+
+  @Test
+  void focusOnOneLevelAcceptsOnlyThatLevel() {
+    var focus = CopilotFocus.parse("dimensions[claridad].levels.low");
+
+    var accepted = apply(completeDraft(), metaWithRehearsedCase0(), CopilotPatchAuthor.COPILOT, focus,
+        new CopilotPatchOp.SetLevels("claridad", text("Nuevo bajo", "Ejemplo"), null, null));
+    var rejected = apply(completeDraft(), metaWithRehearsedCase0(), CopilotPatchAuthor.COPILOT, focus,
+        new CopilotPatchOp.SetLevels("claridad", text("Nuevo bajo", "Ejemplo"),
+            text("Nuevo medio", "Ejemplo"), null));
+
+    assertThat(accepted.valid()).isTrue();
+    assertThat(rejected.violations()).singleElement()
+        .satisfies(v -> assertThat(v.code()).isEqualTo(CopilotPatchViolation.OUT_OF_FOCUS));
+  }
+
+  @Test
+  void focusOnOneLevelRejectsAnotherLevel() {
+    var focus = CopilotFocus.parse("dimensions[claridad].levels.low");
+    var result = apply(completeDraft(), metaWithRehearsedCase0(), CopilotPatchAuthor.TEACHER, focus,
+        new CopilotPatchOp.SetLevels("claridad", null, text("Nuevo medio", "Ejemplo"), null));
+
+    assertThat(result.violations()).singleElement()
+        .satisfies(v -> assertThat(v.code()).isEqualTo(CopilotPatchViolation.OUT_OF_FOCUS));
+  }
+
+  @Test
+  void focusOnAnotherDimensionOrOnItsCriterionRejectsLevels() {
+    var otherDimension = apply(completeDraft(), metaWithRehearsedCase0(), CopilotPatchAuthor.TEACHER,
+        CopilotFocus.parse("dimensions[autonomia].levels.low"),
+        new CopilotPatchOp.SetLevels("claridad", text("b", "e"), null, null));
+    var criterion = apply(completeDraft(), metaWithRehearsedCase0(), CopilotPatchAuthor.TEACHER,
+        CopilotFocus.parse("dimensions[claridad].description"),
+        new CopilotPatchOp.SetLevels("claridad", text("b", "e"), null, null));
+
+    assertThat(otherDimension.violations()).singleElement()
+        .satisfies(v -> assertThat(v.code()).isEqualTo(CopilotPatchViolation.OUT_OF_FOCUS));
+    assertThat(criterion.violations()).singleElement()
+        .satisfies(v -> assertThat(v.code()).isEqualTo(CopilotPatchViolation.OUT_OF_FOCUS));
+  }
+
+  @Test
+  void aNewDimensionHasNoLevelsUntilSetLevelsAndRemovingItTakesThemAway() {
+    var added = teacher(completeDraft(), metaWithRehearsedCase0(),
+        new CopilotPatchOp.UpsertDimension("orden", "Orden", weight(10), "Ordena los pasos"));
+    assertThat(added.valid()).isTrue();
+    assertThat(dimensionNamed(added.bundleDraft(), "orden").has("levels")).isFalse();
+
+    var leveled = teacher(added.bundleDraft(), added.draftMeta(),
+        new CopilotPatchOp.SetLevels("orden", text("b", "e"), text("b2", "e2"), text("b3", "e3")));
+    assertThat(dimensionNamed(leveled.bundleDraft(), "orden").get("levels").size()).isEqualTo(3);
+
+    var removed = teacher(leveled.bundleDraft(), leveled.draftMeta(),
+        new CopilotPatchOp.RemoveDimension("orden"));
+    assertThat(removed.valid()).isTrue();
+    assertThat(removed.bundleDraft().get("dimensions")).hasSize(2);
+  }
 }

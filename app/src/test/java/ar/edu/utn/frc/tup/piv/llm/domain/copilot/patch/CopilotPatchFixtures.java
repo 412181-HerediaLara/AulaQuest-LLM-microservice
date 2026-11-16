@@ -57,7 +57,25 @@ public final class CopilotPatchFixtures {
     dim.put("name", name);
     dim.put("weight", weight);
     dim.put("description", description);
+    dim.set("levels", levels(key));
     return dim;
+  }
+
+  /** Los tres niveles de una dimensión, con su nota de referencia fija (25, 60 y 90). */
+  static ObjectNode levels(String key) {
+    ObjectNode levels = MAPPER.createObjectNode();
+    levels.set("low", level("conducta baja de " + key, "ejemplo bajo", 25));
+    levels.set("medium", level("conducta media de " + key, "ejemplo medio", 60));
+    levels.set("high", level("conducta alta de " + key, "ejemplo alto", 90));
+    return levels;
+  }
+
+  private static ObjectNode level(String behavior, String example, int referenceScore) {
+    ObjectNode level = MAPPER.createObjectNode();
+    level.put("behavior", behavior);
+    level.put("example", example);
+    level.put("reference_score", referenceScore);
+    return level;
   }
 
   static ObjectNode goldenCase(int claridad, int autonomia) {

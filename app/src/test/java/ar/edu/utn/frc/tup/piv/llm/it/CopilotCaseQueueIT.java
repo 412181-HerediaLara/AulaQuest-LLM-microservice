@@ -135,14 +135,25 @@ class CopilotCaseQueueIT extends AbstractIntegrationIT {
     }
   }
 
+  /** Los tres niveles con conducta y ejemplo; la nota de referencia la pone el código (25, 60, 90). */
+  private void levels(ObjectNode dimension, String key) {
+    ObjectNode levels = dimension.putObject("levels");
+    levels.putObject("low").put("behavior", key + " conducta baja").put("example", "Ejemplo bajo")
+        .put("reference_score", 25);
+    levels.putObject("medium").put("behavior", key + " conducta media").put("example", "Ejemplo medio")
+        .put("reference_score", 60);
+    levels.putObject("high").put("behavior", key + " conducta alta").put("example", "Ejemplo alto")
+        .put("reference_score", 90);
+  }
+
   private CopilotSession newSession(UUID course, CopilotStage stage) {
     ObjectNode bundle = mapper.createObjectNode().put("schema_version", 2).put("kind", "COURSE");
     bundle.put("teacher_prompt", "Evaluá la autonomía y la claridad.");
     var dimensions = bundle.putArray("dimensions");
-    dimensions.addObject().put("key", "claridad").put("name", "Claridad").put("weight", 60)
-        .put("description", "Explica con claridad lo que hace.");
-    dimensions.addObject().put("key", "autonomia").put("name", "Autonomía").put("weight", 40)
-        .put("description", "Trabaja por su cuenta.");
+    levels(dimensions.addObject().put("key", "claridad").put("name", "Claridad").put("weight", 60)
+        .put("description", "Explica con claridad lo que hace."), "claridad");
+    levels(dimensions.addObject().put("key", "autonomia").put("name", "Autonomía").put("weight", 40)
+        .put("description", "Trabaja por su cuenta."), "autonomia");
     bundle.putArray("golden_cases");
     return store.createOrGetActive(new CopilotSession(UUID.randomUUID(), TestOrganization.ID, course, null, TEACHER,
         stage, bundle, CopilotDraftJson.toJson(CopilotDraftMeta.empty(), null, List.of()), 0, 0, NOW, NOW,

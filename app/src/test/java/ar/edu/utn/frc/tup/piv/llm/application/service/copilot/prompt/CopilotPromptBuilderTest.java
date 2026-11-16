@@ -219,4 +219,16 @@ class CopilotPromptBuilderTest {
         .contains("Resumen aprobado por el docente: sí")
         .contains("Rúbrica propia del desafío: sí");
   }
+
+  @Test
+  void theDraftShowsTheLevelsButNeverTheReferenceScores() {
+    var draft = CopilotPatchFixtures.completeDraft();
+    String prompt = builder.build(input(CopilotStage.CRITERIA, null, TEACHER, context(null, null)));
+
+    String block = prompt.substring(prompt.indexOf("<borrador>"), prompt.indexOf("</borrador>"));
+    assertThat(block).contains("\"levels\"").contains("conducta baja de claridad");
+    // Las notas de los casos siguen en el JSON ("reference_scores"); lo que no debe ver el modelo es la clave del nivel.
+    assertThat(block).doesNotContain("\"reference_score\"");
+    assertThat(draft.toString()).contains("reference_score");
+  }
 }

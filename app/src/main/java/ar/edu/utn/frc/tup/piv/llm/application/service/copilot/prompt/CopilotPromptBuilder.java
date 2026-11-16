@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewSt
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotFocus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchViolation;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -50,7 +51,10 @@ public final class CopilotPromptBuilder {
     this.limits = Objects.requireNonNull(promptLimits, "limits es obligatorio");
   }
 
-  /** @return el prompt de sistema versionado, con la lista de operaciones permitidas */
+  /**
+   * @return el prompt de sistema versionado, con la lista de operaciones
+   *     permitidas
+   */
   public static String systemPrompt() {
     return SYSTEM_PROMPT;
   }
@@ -129,11 +133,30 @@ public final class CopilotPromptBuilder {
    * @return el cuerpo del bloque {@code borrador}
    */
   private String draftBody(Input in) {
-    String json = in.bundleDraft().toString();
+    String json = withoutReferenceScores(in.bundleDraft()).toString();
     if (json.length() > limits.maxDraftChars()) {
       json = json.substring(0, limits.maxDraftChars()) + "\n" + DRAFT_CUT_MARK;
     }
     return "Bundle parcial (JSON):\n" + json + "\n\n" + stateBody(in.bundleDraft(), in.draftMeta());
+  }
+
+  /**
+   * Copia del borrador sin la nota de referencia de cada nivel: el modelo
+   * redacta conducta y ejemplo, y las notas las fija el código. Así no ve
+   * números de nivel en el borrador.
+   * @param draft bundle parcial; no se modifica
+   * @return copia sin {@code reference_score} en {@code dimensions[].levels}
+   */
+  static JsonNode withoutReferenceScores(JsonNode draft) {
+    JsonNode copy = draft.deepCopy();
+    for (JsonNode dimension : copy.path("dimensions")) {
+      for (JsonNode level : dimension.path("levels")) {
+        if (level instanceof ObjectNode node) {
+          node.remove("reference_score");
+        }
+      }
+    }
+    return copy;
   }
 
   /**

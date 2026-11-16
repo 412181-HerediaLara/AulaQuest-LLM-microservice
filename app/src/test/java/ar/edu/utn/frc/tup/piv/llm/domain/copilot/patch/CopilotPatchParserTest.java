@@ -218,4 +218,96 @@ class CopilotPatchParserTest {
 
     assertThat(codesWithPaths(parsed)).containsExactly("/patch/0|INVALID_TYPE");
   }
+
+  // ----- set_levels: niveles bajo, medio y alto -----
+
+  @Test
+  void setLevelsAcceptsOneLevelAndKeepsTheOthersAbsent() {
+    var parsed = parse("""
+        [{"op":"set_levels","key":"claridad","low":{"behavior":"Pide ayuda sin intentar","example":"¿Me lo resolvés?"}}]
+        """);
+
+    assertThat(parsed.valid()).isTrue();
+    var op = (CopilotPatchOp.SetLevels) parsed.ops().get(0);
+    assertThat(op.low().behavior()).isEqualTo("Pide ayuda sin intentar");
+    assertThat(op.medium()).isNull();
+    assertThat(op.high()).isNull();
+  }
+
+  @Test
+  void setLevelsAcceptsAllThreeLevels() {
+    var parsed = parse("""
+        [{"op":"set_levels","key":"autonomia",
+          "low":{"behavior":"b1","example":"e1"},"medium":{"behavior":"b2","example":"e2"},
+          "high":{"behavior":"b3","example":"e3"}}]
+        """);
+
+    assertThat(parsed.valid()).isTrue();
+    var op = (CopilotPatchOp.SetLevels) parsed.ops().get(0);
+    assertThat(op.of(CopilotLevel.MEDIUM).example()).isEqualTo("e2");
+    assertThat(op.of(CopilotLevel.HIGH).behavior()).isEqualTo("b3");
+  }
+
+  @Test
+  void setLevelsWithNoLevelAtAllIsAViolation() {
+    var parsed = parse("""
+        [{"op":"set_levels","key":"claridad"}]
+        """);
+
+    assertThat(codesWithPaths(parsed)).containsExactly("/patch/0|REQUIRED");
+  }
+
+  @Test
+  void setLevelsKeyMustExistInTheDraft() {
+    var parsed = parse("""
+        [{"op":"set_levels","key":"inventada","low":{"behavior":"b","example":"e"}}]
+        """);
+
+    assertThat(codesWithPaths(parsed)).containsExactly("/patch/0/key|UNKNOWN_DIMENSION");
+  }
+
+  @Test
+  void levelBehaviorAndExampleCannotBeEmpty() {
+    var parsed = parse("""
+        [{"op":"set_levels","key":"claridad","medium":{"behavior":"  ","example":""}}]
+        """);
+
+    assertThat(codesWithPaths(parsed)).containsExactly(
+        "/patch/0/medium/behavior|REQUIRED", "/patch/0/medium/example|REQUIRED");
+  }
+
+  @Test
+  void levelTextHasAMaximumOfOneThousandCharacters() {
+    String atLimit = "x".repeat(CopilotPatchParser.MAX_LEVEL);
+    String tooLong = "y".repeat(CopilotPatchParser.MAX_LEVEL + 1);
+
+    assertThat(parse("""
+        [{"op":"set_levels","key":"claridad","low":{"behavior":"%s","example":"e"}}]
+        """.formatted(atLimit)).valid()).isTrue();
+    var parsed = parse("""
+        [{"op":"set_levels","key":"claridad","high":{"behavior":"b","example":"%s"}}]
+        """.formatted(tooLong));
+
+    assertThat(codesWithPaths(parsed)).containsExactly("/patch/0/high/example|TOO_LONG");
+  }
+
+  @Test
+  void aLevelThatIsNotAnObjectIsAViolation() {
+    var parsed = parse("""
+        [{"op":"set_levels","key":"claridad","low":"Pide ayuda"}]
+        """);
+
+    assertThat(codesWithPaths(parsed)).containsExactly("/patch/0/low|INVALID_TYPE");
+  }
+
+  @Test
+  void aReferenceScoreSentByTheModelIsDiscardedWithoutViolation() {
+    var parsed = parse("""
+        [{"op":"set_levels","key":"claridad",
+          "low":{"behavior":"b","example":"e","reference_score":99}}]
+        """);
+
+    assertThat(parsed.valid()).isTrue();
+    assertThat(parsed.ops()).singleElement().isInstanceOf(CopilotPatchOp.SetLevels.class);
+  }
 }

@@ -4,8 +4,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 // Foco de un turno: el único elemento que el parche puede tocar. Formas
-// admitidas: dimensions[key].name|weight|description, golden_cases[n] y
-// teacher_prompt.
+// admitidas: dimensions[key].name|weight|description,
+// dimensions[key].levels.low|medium|high, golden_cases[n] y teacher_prompt.
 /**
  * @param kind tipo de elemento
  * @param key clave de la dimensión (solo DIMENSION_FIELD)
@@ -26,7 +26,7 @@ public record CopilotFocus(Kind kind, String key, String field, int caseIndex) {
 
   /** Forma de un foco sobre un campo de dimensión. */
   private static final Pattern DIMENSION = Pattern.compile(
-      "dimensions\\[([a-z0-9_]{2,40})\\]\\.(name|weight|description)");
+      "dimensions\\[([a-z0-9_]{2,40})\\]\\.(name|weight|description|levels\\.(?:low|medium|high))");
   /** Forma de un foco sobre un caso. */
   private static final Pattern CASE = Pattern.compile("golden_cases\\[(0|[1-9]\\d{0,3})\\]");
   /** Clave del foco sobre las instrucciones del docente. */

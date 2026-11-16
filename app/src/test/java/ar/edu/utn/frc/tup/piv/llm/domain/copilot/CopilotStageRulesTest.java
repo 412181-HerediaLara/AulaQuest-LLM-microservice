@@ -48,7 +48,7 @@ class CopilotStageRulesTest {
         .toList();
 
     assertThat(codes).containsExactly(Code.SCOPE_SET, Code.DIMENSIONS_COUNT, Code.WEIGHTS_SUM_100,
-        Code.CRITERIA_ALL, Code.SKILLS_DECIDED, Code.CASES_COUNT, Code.CASE_NOTES_CONFIRMED,
+        Code.CRITERIA_ALL, Code.LEVELS_ALL, Code.SKILLS_DECIDED, Code.CASES_COUNT, Code.CASE_NOTES_CONFIRMED,
         Code.REHEARSAL_DONE, Code.SUMMARY_APPROVED);
   }
 
@@ -361,7 +361,21 @@ class CopilotStageRulesTest {
     dim.put("name", "Nombre " + key);
     dim.put("weight", weight);
     dim.put("description", "Criterio de " + key);
+    dim.set("levels", levels(key));
     return dim;
+  }
+
+  /** Niveles bajo, medio y alto con conducta y ejemplo no vacíos. */
+  private static ObjectNode levels(String key) {
+    ObjectNode levels = MAPPER.createObjectNode();
+    for (String level : List.of("low", "medium", "high")) {
+      levels.putObject(level).put("behavior", "Conducta " + level + " de " + key).put("example", "Ejemplo " + level);
+    }
+    return levels;
+  }
+
+  private static ObjectNode dimensionOf(ObjectNode bundle, int position) {
+    return (ObjectNode) bundle.get("dimensions").get(position);
   }
 
   private static List<String> keys(int count) {
@@ -387,5 +401,59 @@ class CopilotStageRulesTest {
         .mapToObj(i -> new CaseStatus(i, ReviewStatus.CONFIRMED, state, null))
         .toList();
     return new CopilotDraftMeta(statuses, SkillsDecision.SKIP, true, false, List.of());
+  }
+
+  // ---------- Niveles (LEVELS_ALL): obligatorios en CRITERIA ----------
+
+  @Test
+  void levelsAllNeedsBehaviorAndExampleForEveryLevelOfEveryDimension() {
+    assertThat(done(evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true),
+        CopilotStage.CRITERIA, Code.LEVELS_ALL)).isTrue();
+
+    ObjectNode missingHigh = draft(KEYS, WEIGHTS, 3);
+    ((ObjectNode) dimensionOf(missingHigh, 1).get("levels")).remove("high");
+    assertThat(done(evaluate(missingHigh, completeMeta(3), true), CopilotStage.CRITERIA, Code.LEVELS_ALL)).isFalse();
+
+    ObjectNode blankExample = draft(KEYS, WEIGHTS, 3);
+    ((ObjectNode) dimensionOf(blankExample, 0).get("levels").get("medium")).put("example", "  ");
+    assertThat(done(evaluate(blankExample, completeMeta(3), true), CopilotStage.CRITERIA, Code.LEVELS_ALL)).isFalse();
+
+    ObjectNode blankBehavior = draft(KEYS, WEIGHTS, 3);
+    ((ObjectNode) dimensionOf(blankBehavior, 0).get("levels").get("low")).put("behavior", "");
+    assertThat(done(evaluate(blankBehavior, completeMeta(3), true), CopilotStage.CRITERIA, Code.LEVELS_ALL)).isFalse();
+  }
+
+  @Test
+  void criteriaDoesNotCloseWithoutLevelsEvenWhenEveryCriterionIsWritten() {
+    ObjectNode withoutLevels = draft(KEYS, WEIGHTS, 3);
+    withoutLevels.get("dimensions").forEach(dim -> ((ObjectNode) dim).remove("levels"));
+
+    var checklist = evaluate(withoutLevels, completeMeta(3), true);
+
+    assertThat(done(checklist, CopilotStage.CRITERIA, Code.CRITERIA_ALL)).isTrue();
+    assertThat(done(checklist, CopilotStage.CRITERIA, Code.LEVELS_ALL)).isFalse();
+    assertThat(stage(checklist, CopilotStage.CRITERIA).complete()).isFalse();
+    assertThat(CopilotStageRules.checkMove(CopilotStage.CRITERIA, CopilotStage.SKILLS, checklist).code())
+        .isEqualTo(CopilotStageRules.STAGE_INCOMPLETE);
+  }
+
+  @Test
+  void criteriaClosesOnlyWithCriteriaAllAndLevelsAll() {
+    var complete = evaluate(draft(KEYS, WEIGHTS, 3), completeMeta(3), true);
+
+    assertThat(stage(complete, CopilotStage.CRITERIA).items()).extracting(Item::code)
+        .containsExactly(Code.CRITERIA_ALL, Code.LEVELS_ALL);
+    assertThat(stage(complete, CopilotStage.CRITERIA).complete()).isTrue();
+    assertThat(CopilotStageRules.checkMove(CopilotStage.CRITERIA, CopilotStage.SKILLS, complete).allowed()).isTrue();
+  }
+
+  @Test
+  void inheritedDimensionsWithoutLevelsLeaveLevelsAllIncompleteAndAreNotInvented() {
+    // Desafío con rúbrica del curso: las dimensiones heredadas traen sus niveles. Si no los traen, no se inventan.
+    ObjectNode inherited = draft(KEYS, WEIGHTS, 3);
+    dimensionOf(inherited, 0).remove("levels");
+
+    assertThat(done(evaluate(inherited, completeMeta(3), true), CopilotStage.CRITERIA, Code.LEVELS_ALL)).isFalse();
+    assertThat(dimensionOf(inherited, 0).has("levels")).isFalse();
   }
 }

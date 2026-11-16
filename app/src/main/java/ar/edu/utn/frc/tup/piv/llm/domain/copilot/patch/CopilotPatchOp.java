@@ -45,6 +45,40 @@ public sealed interface CopilotPatchOp {
   }
 
   /**
+   * Conducta y ejemplo de uno o más niveles; la nota la fija el código.
+   * @param key clave de la dimensión
+   * @param low nivel bajo, o null
+   * @param medium nivel medio, o null
+   * @param high nivel alto, o null
+   */
+  record SetLevels(String key, LevelText low, LevelText medium, LevelText high) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "set_levels";
+    }
+
+    /**
+     * @param level nivel pedido
+     * @return el texto del nivel, o null si el parche no lo trae
+     */
+    public LevelText of(CopilotLevel level) {
+      return switch (level) {
+        case LOW -> low;
+        case MEDIUM -> medium;
+        case HIGH -> high;
+      };
+    }
+  }
+
+  /**
+   * Conducta y ejemplo de un nivel.
+   * @param behavior conducta observable en ese nivel
+   * @param example ejemplo corto de esa conducta
+   */
+  record LevelText(String behavior, String example) {
+  }
+
+  /**
    * Quita una dimensión del borrador.
    * @param key clave de la dimensión
    */

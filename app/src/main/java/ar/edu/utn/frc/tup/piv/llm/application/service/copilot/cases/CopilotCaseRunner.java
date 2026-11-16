@@ -13,11 +13,13 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotLevel;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,25 +36,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Corre los turnos {@code GENERATE_CASES} y {@code REHEARSE} de la cola {@code COPILOT_TURN} (diseño K1 §6, contrato
- * operaciones 8 y 9). Lo llama {@link ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnTask}.
- *
- * <p><b>Generación:</b> por cada objetivo escribe la conversación con el modelo de la función CALIBRATION_COPILOT
- * (el prompt de C1, {@link GoldenCaseDrafter}) y arma el caso del bundle v2 con {@code score_source} TARGET. Lo
- * agrega al borrador como {@code TO_REVIEW} y sin ensayo. Si un caso falla, los anteriores se guardan igual.
- *
- * <p><b>Ensayo:</b> puntúa cada caso con {@link ProposedCaseScorer#scoreDraft}, que usa el modelo de calibración del
- * curso. El resultado va solo a {@code case_status[i].rehearsal_scores} y el estado pasa a {@code DONE}; el bundle,
- * y con él {@code reference_scores}, no se toca.
- *
- * <p>Atribución del consumo: la generación pasa por el gateway y se atribuye a CALIBRATION_COPILOT (el trabajo
- * declara ese dominio). El ensayo no pasa por el gateway: {@code ProposedCaseScorer} registra el uso en el modelo de
- * calibración del curso, con la operación {@code EVALUATION}, como ya lo hace la calibración.
- *
- * <p>Los casos y las notas se aplican con la revisión que se leyó al empezar. Si la revisión cambió, se vuelve a
- * aplicar una vez sobre la vigente, siempre que los casos y las dimensiones sigan iguales; si no, el turno falla con
- * {@code COPILOT_REVISION_CONFLICT}. Un fallo no revierte lo ya aplicado de forma parcial, y el turno lo informa en
- * {@code progress}.
+ * Corre los turnos de casos ({@code GENERATE_CASES} y {@code REHEARSE}).
+ * <p>Diseño: docs/03-capacidades-de-ia/10-copiloto-authoring-operacion.md.
  */
 public class CopilotCaseRunner {
 
@@ -62,6 +47,11 @@ public class CopilotCaseRunner {
   static final String PHASE_REHEARSING = "REHEARSING_CASE";
   /** Prefijo de la ruta de un caso en {@code focus}. */
   static final String FOCUS_PREFIX = "golden_cases[";
+  /**
+   * Código: el borrador no tiene sus tres niveles completos en alguna
+   * dimensión; el ensayo no arranca.
+   */
+  static final String VALIDATION = "COPILOT_VALIDATION";
   /** Código del contrato: el borrador cambió y no se pudo reaplicar. */
   static final String REVISION_CONFLICT = CopilotTurnTask.REVISION_CONFLICT;
 
@@ -117,10 +107,10 @@ public class CopilotCaseRunner {
 
   /**
    * Corre el turno según su tipo.
-   *
    * @param session sesión tal como la leyó el trabajo
    * @param turn turno {@code GENERATE_CASES} o {@code REHEARSE} en curso
-   * @return el resultado; el turno ya quedó SUCCEEDED si el resultado es exitoso
+   * @return el resultado; el turno ya quedó SUCCEEDED si el resultado es
+   *     exitoso
    */
   public Outcome run(CopilotSession session, CopilotTurn turn) {
     return switch (turn.kind()) {
@@ -130,7 +120,8 @@ public class CopilotCaseRunner {
     };
   }
 
-  // Un caso por objetivo, en orden. Los que se terminen antes de un fallo se guardan.
+  // Un caso por objetivo, en orden. Los que se terminen antes de un fallo se
+  // guardan.
   private Outcome generate(CopilotSession session, CopilotTurn turn) {
     List<Map<String, Integer>> requested = CopilotCaseService.targetsOf(turn.patch());
     JsonNode bundle = session.bundleDraft();
@@ -162,7 +153,8 @@ public class CopilotCaseRunner {
     return Outcome.ok();
   }
 
-  // Escribe el caso, lo lee y comprueba que el borrador con ese caso siga siendo válido.
+  // Escribe el caso, lo lee y comprueba que el borrador con ese caso siga
+  // siendo válido.
   private JsonNode caseFor(CopilotSession session, List<JsonNode> produced, Map<String, Integer> target,
       List<String> keys, String data) {
     ProposedGoldenCase drafted = GoldenCaseDrafter.draft(mapper, model, data, target).drafted();
@@ -176,8 +168,9 @@ public class CopilotCaseRunner {
     return golden;
   }
 
-  // Aplica los casos nuevos: borrador, estado de cada caso (TO_REVIEW, sin ensayo) y la revisión. No suma
-  // turn_count. Si la revisión cambió, reaplica una vez sobre la vigente si el borrador sigue igual.
+  // Aplica los casos nuevos: borrador, estado de cada caso (TO_REVIEW, sin
+  // ensayo) y la revisión. No suma turn_count. Si la revisión cambió, reaplica
+  // una vez sobre la vigente si el borrador sigue igual.
   private boolean applyGenerated(CopilotSession session, CopilotTurn turn, List<JsonNode> produced, boolean complete,
       boolean retry) {
     JsonNode bundle = session.bundleDraft();
@@ -204,13 +197,24 @@ public class CopilotCaseRunner {
     return false;
   }
 
-  // Puntúa los casos pedidos (o el indicado) y guarda solo las notas del ensayo.
+  // Puntúa los casos pedidos (o el indicado) y guarda solo las notas del
+  // ensayo.
   private Outcome rehearse(CopilotSession session, CopilotTurn turn) {
     JsonNode bundle = session.bundleDraft();
+    // REHEARSAL exige CRITERIA completa, así que esto no debería pasar; la
+    // guarda evita puntuar con anclas incompletas.
+    if (!CopilotCaseService.levelsComplete(bundle)) {
+      return Outcome.failed(VALIDATION);
+    }
+    List<RubricDimensionSpec> dimensions;
+    try {
+      dimensions = CopilotCaseService.specsOf(bundle);
+    } catch (IllegalArgumentException invalid) {
+      return Outcome.failed(VALIDATION);
+    }
     JsonNode golden = CopilotCaseService.goldenCasesOf(bundle);
     CopilotDraftMeta meta = CopilotDraftJson.metaOf(session.draftMeta());
     List<Integer> indexes = indexesOf(turn.focus(), golden.size(), meta);
-    List<ProposedCaseScorer.DraftDimension> dimensions = CopilotCaseService.draftDimensionsOf(bundle);
     String statement = statementOf(session);
     String teacherPrompt = teacherPromptOf(bundle);
     Map<Integer, Map<String, Integer>> results = new LinkedHashMap<>();
@@ -219,7 +223,7 @@ public class CopilotCaseRunner {
       int index = indexes.get(k);
       markRunning(turn, PHASE_REHEARSING, k + 1, indexes.size());
       try {
-        results.put(index, scorer.scoreDraft(dimensions, statement, transcriptOf(golden.get(index)), teacherPrompt));
+        results.put(index, scorer.score(dimensions, statement, transcriptOf(golden.get(index)), teacherPrompt));
       } catch (RuntimeException e) {
         failure = codeOf(e);
         LOG.warn("Turno {} de ensayo: falló el caso {} ({})", turn.id(), index, e.getClass().getSimpleName());
@@ -238,7 +242,8 @@ public class CopilotCaseRunner {
     return Outcome.ok();
   }
 
-  // Escribe las notas del ensayo solo en el estado de cada caso. El bundle no cambia.
+  // Escribe las notas del ensayo solo en el estado de cada caso. El bundle no
+  // cambia.
   private boolean applyRehearsal(CopilotSession session, CopilotTurn turn, Map<Integer, Map<String, Integer>> results,
       boolean complete, boolean retry) {
     JsonNode bundle = session.bundleDraft();
@@ -296,7 +301,8 @@ public class CopilotCaseRunner {
     return index < meta.caseStatus().size() ? meta.caseStatus().get(index).rehearsal() : RehearsalState.NONE;
   }
 
-  // La lista de estados alineada con los casos: la existente hasta count, y NONE/TO_REVIEW para lo que falte.
+  // La lista de estados alineada con los casos: la existente hasta count, y
+  // NONE/TO_REVIEW para lo que falte.
   private static List<CaseStatus> alignedTo(List<CaseStatus> existing, int count) {
     List<CaseStatus> out = new ArrayList<>();
     for (int i = 0; i < count; i++) {
@@ -305,7 +311,8 @@ public class CopilotCaseRunner {
     return out;
   }
 
-  // Caso del bundle v2, con la referencia = objetivo y procedencia TARGET. Sin soluciones ni notas del modelo.
+  // Caso del bundle v2, con la referencia = objetivo y procedencia TARGET. Sin
+  // soluciones ni notas del modelo.
   private JsonNode goldenJson(ProposedGoldenCase golden, String challengeStatement) {
     ObjectNode out = mapper.createObjectNode();
     out.put("level_hint", golden.targetLevel());
@@ -327,8 +334,9 @@ public class CopilotCaseRunner {
     return out;
   }
 
-  // El validador del bundle v2 completo exige al menos 3 casos; un borrador en armado tiene menos. Ese error de
-  // cantidad no cuenta aquí (la cantidad la valida el servicio); sí cuenta cualquier error del contenido de un caso.
+  // El validador del bundle v2 completo exige al menos 3 casos; un borrador en
+  // armado tiene menos. Ese error de cantidad no cuenta aquí (la cantidad la
+  // valida el servicio); sí cuenta cualquier error del contenido de un caso.
   private static boolean contentIsValid(JsonNode candidate) {
     return CopilotBundleCheck.check(candidate).errors().stream()
         .allMatch(error -> "/golden_cases".equals(error.path()));
@@ -367,11 +375,21 @@ public class CopilotCaseRunner {
       item.put("name", dimension.path("name").asText());
       item.put("weight", dimension.path("weight").asDouble());
       item.put("description", dimension.path("description").asText());
+      // Los niveles van sin nota: el generador escribe conversaciones de cada
+      // nivel, no puntajes.
+      ObjectNode levels = item.putObject("levels");
+      for (CopilotLevel level : CopilotLevel.values()) {
+        JsonNode node = dimension.path("levels").path(level.jsonKey());
+        levels.putObject(level.jsonKey())
+            .put("behavior", node.path("behavior").asText())
+            .put("example", node.path("example").asText());
+      }
     }
     return out.toString();
   }
 
-  // El enunciado solo es de un desafío; un curso sin desafío no tiene enunciado.
+  // El enunciado solo es de un desafío; un curso sin desafío no tiene
+  // enunciado.
   private static String statementOf(CopilotSession session) {
     return session.challengeId() == null ? null : session.bundleDraft().path("context").path("statement").asText(null);
   }
@@ -385,7 +403,8 @@ public class CopilotCaseRunner {
     store.markRunning(turn.id(), phase, progress);
   }
 
-  // Mismos códigos que el turno de chat: presupuesto, curso sin IA, respuesta inválida o proveedor.
+  // Mismos códigos que el turno de chat: presupuesto, curso sin IA, respuesta
+  // inválida o proveedor.
   static String codeOf(RuntimeException e) {
     if (e instanceof BudgetExceededException
         || e instanceof ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException) {

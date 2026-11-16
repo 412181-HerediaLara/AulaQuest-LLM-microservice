@@ -40,6 +40,11 @@ public record StageChecklist(CopilotStage stage, List<Item> items, boolean compl
     WEIGHTS_SUM_100,
     /** Cada dimensión tiene criterio no vacío. */
     CRITERIA_ALL,
+    /**
+     * Cada dimensión tiene sus tres niveles (bajo, medio y alto), cada uno con
+     * conducta y ejemplo no vacíos.
+     */
+    LEVELS_ALL,
     /** Decidió usar skills o no; con uso, al menos una skill. */
     SKILLS_DECIDED,
     /** Entre tres y cinco casos. Detalle: count. */

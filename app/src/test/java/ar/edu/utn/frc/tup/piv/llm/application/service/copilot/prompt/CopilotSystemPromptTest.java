@@ -19,7 +19,7 @@ class CopilotSystemPromptTest {
     String prompt = CopilotPromptBuilder.systemPrompt();
 
     for (String op : new String[] {"set_scope", "upsert_dimension", "remove_dimension", "set_teacher_prompt",
-        "select_skill", "attach_skill_markdown", "request_cases", "set_skills_decision"}) {
+        "select_skill", "attach_skill_markdown", "request_cases", "set_skills_decision", "set_levels"}) {
       assertThat(prompt).as(op).contains("{\"op\":\"" + op + "\"");
     }
   }
@@ -43,5 +43,17 @@ class CopilotSystemPromptTest {
     assertThat(prompt).contains("{\"op\":\"select_skill\",\"key\":");
     assertThat(prompt).contains("cases\":[{\"targets\"");
     assertThat(prompt).doesNotContain("criterion");
+  }
+
+  @Test
+  void criteriaAsksForThreeLevelsWithoutNumbersAndWithoutSayingAnchors() {
+    String prompt = CopilotPromptBuilder.systemPrompt();
+
+    assertThat(prompt).contains("nota baja, media, alta").contains("No pongas números");
+    assertThat(prompt).contains("set_levels");
+    assertThat(prompt).contains("dimensions[<clave>].levels.low", "dimensions[<clave>].levels.medium",
+        "dimensions[<clave>].levels.high");
+    assertThat(prompt).doesNotContain("reference_score");
+    assertThat(prompt.toLowerCase(java.util.Locale.ROOT)).doesNotContain("las anclas").doesNotContain("anclas:");
   }
 }

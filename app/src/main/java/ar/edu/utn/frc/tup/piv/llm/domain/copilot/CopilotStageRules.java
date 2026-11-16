@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.StageChecklist.Code;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.StageChecklist.Item;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotLevel;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.SkillsDecision;
@@ -13,6 +14,7 @@ import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -117,7 +119,7 @@ public final class CopilotStageRules {
             List.of(scopeItem(bundleDraft))),
         StageChecklist.of(CopilotStage.FOCUS, focusItems(dimensions)),
         StageChecklist.of(CopilotStage.CRITERIA,
-            List.of(criteriaItem(dimensions))),
+            List.of(criteriaItem(dimensions), levelsItem(dimensions))),
         StageChecklist.of(CopilotStage.SKILLS,
             List.of(skillsItem(draftMeta.skillsDecision(), skills))),
         StageChecklist.of(CopilotStage.CASES,
@@ -208,6 +210,26 @@ public final class CopilotStageRules {
     boolean ok = !dimensions.isEmpty()
         && dimensions.stream().allMatch(d -> isText(d, "description"));
     return Item.of(Code.CRITERIA_ALL, ok);
+  }
+
+  /**
+   * Niveles completos en cada dimensión. Una dimensión heredada de la rúbrica
+   * del curso trae sus niveles; si no los trae, el ítem queda incompleto y el
+   * código no los inventa.
+   * @param dimensions dimensiones del borrador
+   * @return el ítem LEVELS_ALL
+   */
+  private static Item levelsItem(List<JsonNode> dimensions) {
+    boolean ok = !dimensions.isEmpty() && dimensions.stream().allMatch(CopilotStageRules::hasAllLevels);
+    return Item.of(Code.LEVELS_ALL, ok);
+  }
+
+  private static boolean hasAllLevels(JsonNode dimension) {
+    JsonNode levels = dimension.path("levels");
+    return Arrays.stream(CopilotLevel.values()).allMatch(level -> {
+      JsonNode node = levels.path(level.jsonKey());
+      return isText(node, "behavior") && isText(node, "example");
+    });
   }
 
   private static Item skillsItem(SkillsDecision decision,

@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.Edit;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.SkillsDecision;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotLevel;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchOp;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -19,13 +20,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Conversión entre el JSON de la columna {@code draft_meta} y el registro {@link CopilotDraftMeta}, y entre las
- * operaciones del parche y su forma en JSON (la misma que acepta el parser).
- *
- * <p>Además del estado del dominio, {@code draft_meta} guarda {@code pending_case_requests}: los pedidos de casos
- * ({@code request_cases}) que el turno dejó sin generar. Los escribe {@link CopilotTurnTask} y los consume la
- * generación de casos (KB3). {@link CopilotDraftMeta} no tiene ese campo, así que este conversor lo ignora al leer
- * y la tarea lo conserva al escribir.
+ * Conversión entre el JSON de {@code draft_meta} y {@link CopilotDraftMeta}, y
+ * entre las operaciones del parche y su forma JSON.
  */
 public final class CopilotDraftJson {
 
@@ -34,13 +30,16 @@ public final class CopilotDraftJson {
 
   /** Fábrica de nodos JSON. */
   private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
+  /** Clave JSON de un elemento que se identifica por clave. */
+  private static final String KEY = "key";
 
   private CopilotDraftJson() {
   }
 
   /**
    * @param node {@code draft_meta} guardado; puede ser nulo o vacío
-   * @return los metadatos del borrador, con valores por defecto para lo que falte
+   * @return los metadatos del borrador, con valores por defecto para lo que
+   *     falte
    */
   public static CopilotDraftMeta metaOf(JsonNode node) {
     if (node == null || !node.isObject()) {
@@ -61,8 +60,10 @@ public final class CopilotDraftJson {
 
   /**
    * @param meta metadatos nuevos del dominio
-   * @param previous {@code draft_meta} anterior, del que se conservan los pedidos pendientes; puede ser nulo
-   * @param newCaseRequests pedidos de casos de este turno, que se suman a los pendientes
+   * @param previous {@code draft_meta} anterior, del que se conservan los
+   *     pedidos pendientes; puede ser nulo
+   * @param newCaseRequests pedidos de casos de este turno, que se suman a los
+   *     pendientes
    * @return {@code draft_meta} nuevo
    */
   public static ObjectNode toJson(CopilotDraftMeta meta, JsonNode previous, List<Map<String, Integer>> newCaseRequests) {
@@ -77,7 +78,7 @@ public final class CopilotDraftJson {
         item.putNull("rehearsal_scores");
       } else {
         ObjectNode scores = item.putObject("rehearsal_scores");
-        for (Map.Entry<String, Integer> score : new TreeMap<>(status.rehearsalScores()).entrySet()) {
+        for (Map.Entry<String, Integer> score : sortedEntries(status.rehearsalScores())) {
           scores.put(score.getKey(), score.getValue());
         }
       }
@@ -96,7 +97,7 @@ public final class CopilotDraftJson {
     for (Map<String, Integer> targets : newCaseRequests) {
       ObjectNode request = pending.addObject();
       ObjectNode map = request.putObject("targets");
-      for (Map.Entry<String, Integer> target : new TreeMap<>(targets).entrySet()) {
+      for (Map.Entry<String, Integer> target : sortedEntries(targets)) {
         map.put(target.getKey(), target.getValue());
       }
     }
@@ -117,12 +118,28 @@ public final class CopilotDraftJson {
 
   /**
    * @param node {@code draft_meta} guardado
-   * @return los pedidos de casos que quedan pendientes para la generación de casos (KB3), vacío si no hay
+   * @return los pedidos de casos que quedan pendientes para la generación de
+   *     casos (KB3), vacío si no hay
    */
   public static List<JsonNode> pendingCaseRequestsOf(JsonNode node) {
     List<JsonNode> out = new ArrayList<>();
     arrayOf(node, PENDING_CASE_REQUESTS).forEach(out::add);
     return out;
+  }
+
+  // Escribe los niveles del parche; la nota de referencia la pone el código.
+  private static void putLevels(ObjectNode node, CopilotPatchOp.SetLevels o) {
+    for (CopilotLevel level : CopilotLevel.values()) {
+      CopilotPatchOp.LevelText text = o.of(level);
+      if (text != null) {
+        node.putObject(level.jsonKey()).put("behavior", text.behavior()).put("example", text.example());
+      }
+    }
+  }
+
+  // Entradas de un mapa ordenadas por clave, para escribir siempre igual.
+  private static List<Map.Entry<String, Integer>> sortedEntries(Map<String, Integer> values) {
+    return new TreeMap<>(values).entrySet().stream().toList();
   }
 
   private static ObjectNode opToJson(CopilotPatchOp op) {
@@ -140,16 +157,21 @@ public final class CopilotDraftJson {
       }
       case CopilotPatchOp.UpsertDimension o -> {
         node.put("op", "upsert_dimension");
-        node.put("key", o.key());
+        node.put(KEY, o.key());
         putIfPresent(node, "name", o.name());
         if (o.weight() != null) {
           node.put("weight", o.weight());
         }
         putIfPresent(node, "description", o.description());
       }
+      case CopilotPatchOp.SetLevels o -> {
+        node.put("op", "set_levels");
+        node.put(KEY, o.key());
+        putLevels(node, o);
+      }
       case CopilotPatchOp.RemoveDimension o -> {
         node.put("op", "remove_dimension");
-        node.put("key", o.key());
+        node.put(KEY, o.key());
       }
       case CopilotPatchOp.SetTeacherPrompt o -> {
         node.put("op", "set_teacher_prompt");
@@ -157,7 +179,7 @@ public final class CopilotDraftJson {
       }
       case CopilotPatchOp.SelectSkill o -> {
         node.put("op", "select_skill");
-        node.put("key", o.key());
+        node.put(KEY, o.key());
       }
       case CopilotPatchOp.AttachSkillMarkdown o -> {
         node.put("op", "attach_skill_markdown");
@@ -170,7 +192,7 @@ public final class CopilotDraftJson {
         for (CopilotPatchOp.CaseRequest request : o.cases()) {
           ObjectNode target = cases.addObject();
           ObjectNode targets = target.putObject("targets");
-          for (Map.Entry<String, Integer> entry : new TreeMap<>(request.targets()).entrySet()) {
+          for (Map.Entry<String, Integer> entry : sortedEntries(request.targets())) {
             targets.put(entry.getKey(), entry.getValue());
           }
         }
@@ -178,7 +200,7 @@ public final class CopilotDraftJson {
       case CopilotPatchOp.SetCaseNote o -> {
         node.put("op", "set_case_note");
         node.put("case", o.caseIndex());
-        node.put("key", o.key());
+        node.put(KEY, o.key());
         node.put("score", o.score());
       }
       case CopilotPatchOp.ConfirmCaseNotes o -> {

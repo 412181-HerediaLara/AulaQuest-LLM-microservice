@@ -2,6 +2,8 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
@@ -89,5 +91,55 @@ class CopilotBundleCheckTest {
     var result = CopilotBundleCheck.check(draft);
 
     assertThat(result.valid()).isFalse();
+  }
+
+  @Test
+  void aDraftWithoutLevelsPassesTheValidatorBecauseTheChecklistIsWhatStopsIt() {
+    // El validador v2 acepta dimensiones sin "levels": el bloqueo es el ítem LEVELS_ALL del checklist de CRITERIA.
+    var draft = CopilotPatchApplier.apply(CopilotPatchFixtures.casesWithoutNotes(), CopilotDraftMeta.empty(), List.of(
+        new CopilotPatchOp.UpsertDimension("claridad", "Claridad", BigDecimal.valueOf(40), "Explica el problema"),
+        new CopilotPatchOp.UpsertDimension("autonomia", "Autonomía", BigDecimal.valueOf(60), "Intenta antes")),
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, 1));
+    assertThat(draft.valid()).isTrue();
+    List<CopilotPatchOp> notes = new ArrayList<>();
+    for (int c = 0; c < 3; c++) {
+      notes.add(new CopilotPatchOp.SetCaseNote(c, "claridad", 30 + c * 20));
+      notes.add(new CopilotPatchOp.SetCaseNote(c, "autonomia", 70 - c * 20));
+    }
+    draft = CopilotPatchApplier.apply(draft.bundleDraft(), draft.draftMeta(), notes,
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.TEACHER, null, 2));
+    assertThat(draft.valid()).isTrue();
+
+    var validation = CopilotBundleCheck.check(draft.bundleDraft());
+    var checklist = CopilotStageRules.evaluate(draft.bundleDraft(), draft.draftMeta(), validation.valid());
+
+    assertThat(validation.valid()).isTrue();
+    assertThat(checklist.stream().filter(c -> c.stage() == CopilotStage.CRITERIA).findFirst().orElseThrow()
+        .complete()).isFalse();
+  }
+
+  @Test
+  void aDimensionWithOnlySomeLevelsFailsTheValidatorAndTheChecklistCatchesItToo() {
+    // Con un solo nivel guardado el objeto levels no cumple el esquema (exige low, medium y high).
+    var draft = CopilotPatchFixtures.completeDraft();
+    ((ObjectNode) draft.get("dimensions").get(0).get("levels")).remove("high");
+
+    var validation = CopilotBundleCheck.check(draft);
+
+    assertThat(validation.valid()).isFalse();
+    assertThat(validation.errors()).isNotEmpty();
+  }
+
+  @Test
+  void levelsSetByTheApplierWithAllThreeLevelsPassTheValidator() {
+    var applied = CopilotPatchApplier.apply(CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(), List.of(
+        new CopilotPatchOp.SetLevels("claridad",
+            new CopilotPatchOp.LevelText("Explica con sus palabras", "Dice qué no entiende"),
+            new CopilotPatchOp.LevelText("Pregunta lo justo", "¿Qué parte te cuesta?"),
+            new CopilotPatchOp.LevelText("Corrige su duda", "Ya lo probé así"))),
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, 1));
+
+    assertThat(applied.valid()).isTrue();
+    assertThat(CopilotBundleCheck.check(applied.bundleDraft()).valid()).isTrue();
   }
 }
