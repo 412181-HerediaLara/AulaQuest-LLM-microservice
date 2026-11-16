@@ -115,4 +115,29 @@ class FunctionPolicyActivationWorkerTest {
     worker.applyDue();
     verify(wakeup).review();
   }
+
+  @Test
+  void applyingRemovalNotifiesTheCurrentOrganizationMode() {
+    var courses = mock(CourseFunctionPolicyPort.class);
+    var notices = mock(TeacherNoticePort.class);
+    worker.setCoursePolicies(courses);
+    worker.setNotices(notices);
+    UUID org = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    Instant due = Instant.parse("2026-11-09T00:00:00Z");
+    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY,
+        false, null, null, 72, new PendingModeChange(FunctionMode.ORGANIZATION, due, org, due), 1, org, due);
+    var exception = new CourseFunctionPolicyException(org, course, ModelFunction.TUTOR, policy, true, true,
+        null, null, null);
+    var organization = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF,
+        false, null, null, 72, null, 1, org, due);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(policies.lockNextDue(any())).thenReturn(Optional.empty());
+    when(policies.find(org, ModelFunction.TUTOR)).thenReturn(Optional.of(organization));
+    when(courses.lockNextDue(any())).thenReturn(Optional.of(exception)).thenReturn(Optional.empty());
+    when(courses.applyPending(any())).thenReturn(exception);
+    worker.applyDue();
+    verify(notices).courseModeChanged(new TeacherNoticePort.CourseModeChange(org, course, ModelFunction.TUTOR,
+        FunctionMode.OFF, 1, null));
+  }
 }

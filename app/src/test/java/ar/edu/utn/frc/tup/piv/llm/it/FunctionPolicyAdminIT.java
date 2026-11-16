@@ -29,6 +29,7 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
 
   @Autowired private FunctionPolicyActivationWorker activationWorker;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort functionPolicies;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext policyContext;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyImpactPort policyImpacts;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.TeacherNoticeRecipients recipients;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort policyNotices;
@@ -95,6 +96,13 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
           .isEmpty();
       assertThat(functionPolicies.findCourse(orgA, second, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR))
           .isEmpty();
+      assertThat(policyContext.policy(orgA, first, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR).mode())
+          .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.OFF);
+    }
+    putPolicy(orgA, "tutor", policyBody("ORGANIZATION")).andExpect(status().isOk());
+    try (var ignored = organizationScope.bindOrganization(orgA)) {
+      assertThat(policyContext.policy(orgA, first, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR).mode())
+          .isEqualTo(ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.ORGANIZATION);
     }
     jdbc.update("update llm.course_function_policy set pending_effective_at=now()-interval '1 second'"
         + " where organization_id=? and course_cohort_id in (?,?)", orgA, first, second);
