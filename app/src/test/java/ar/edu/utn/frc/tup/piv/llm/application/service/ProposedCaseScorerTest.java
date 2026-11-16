@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputExcepti
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase.Turn;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -87,6 +88,27 @@ class ProposedCaseScorerTest {
     return AiCallScope.with(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, null),
         () -> scorer.score(List.of(dimension("autonomia", 60), dimension("claridad", 40)), "Sumá una lista",
             TRANSCRIPT, "Priorizar autonomía"));
+  }
+
+  @Test
+  void aDraftWithoutAnchorsScoresWithTheSameModelButWithoutTheAnchorsLine() {
+    answer(BOTH);
+    var draft = List.of(
+        new ProposedCaseScorer.DraftDimension("autonomia", "Nombre autonomia", new BigDecimal("60"),
+            "Qué evalúa autonomia"),
+        new ProposedCaseScorer.DraftDimension("claridad", "Nombre claridad", new BigDecimal("40"),
+            "Qué evalúa claridad"));
+
+    Map<String, Integer> scores = AiCallScope.with(new AiCallAttribution(AiCallDomain.GENERATOR, COURSE, null),
+        () -> scorer.scoreDraft(draft, "Sumá una lista", TRANSCRIPT, "Priorizar autonomía"));
+
+    assertThat(scores).isEqualTo(Map.of("autonomia", 20, "claridad", 35));
+    var invocation = ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(provider).invoke(eq(PLATFORM_MODEL), same(active), invocation.capture());
+    assertThat(invocation.getValue().prompt())
+        .contains("autonomia (Nombre autonomia, peso 60): Qué evalúa autonomia")
+        .contains("claridad (Nombre claridad, peso 40): Qué evalúa claridad")
+        .doesNotContain("Anclas");
   }
 
   @Test

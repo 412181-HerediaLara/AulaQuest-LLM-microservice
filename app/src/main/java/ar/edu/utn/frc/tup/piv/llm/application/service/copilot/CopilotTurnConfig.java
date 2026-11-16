@@ -8,6 +8,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagRetrievalService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseRunner;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCases;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextLimits;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptBuilder;
@@ -119,10 +125,10 @@ public class CopilotTurnConfig {
    * @param generator modelo del asistente, del que sale la instancia de la función CALIBRATION_COPILOT
    * @param store sesiones y turnos
    * @param assembler contexto del curso
-   * @param limits topes del prompt
-   * @param maxOutputTokens tope de salida por llamada
+   * @param settings topes del prompt y tope de salida por llamada
    * @param mapper serializador JSON
    * @param clock reloj del sistema
+   * @param cases ejecutor y encolador de los casos
    * @return la tarea {@code COPILOT_TURN} de la cola
    */
   @Bean
@@ -130,11 +136,68 @@ public class CopilotTurnConfig {
       GatewayEvaluatorAuthoringModel generator,
       CopilotSessionStore store,
       CopilotContextAssembler assembler,
+      CopilotTurnSettings settings,
+      ObjectMapper mapper,
+      Clock clock,
+      CopilotCases cases) {
+    return new CopilotTurnTask(generator.forFunction(ModelFunction.CALIBRATION_COPILOT), store, assembler, settings,
+        mapper, clock, cases);
+  }
+
+  /**
+   * @param limits topes del prompt
+   * @param maxOutputTokens tope de salida por llamada
+   * @return ajustes de la tarea del turno
+   */
+  @Bean
+  public CopilotTurnSettings copilotTurnSettings(
       CopilotPromptLimits limits,
-      @Value("${llm.calibration-copilot.max-output-tokens:2000}") int maxOutputTokens,
+      @Value("${llm.calibration-copilot.max-output-tokens:2000}") int maxOutputTokens) {
+    return new CopilotTurnSettings(limits, maxOutputTokens);
+  }
+
+  /**
+   * @param caseRunner ejecutor de los turnos de generación y ensayo de casos
+   * @param caseService encolador de la generación de casos pedida por el chat
+   * @return las piezas de casos que usa el turno de chat
+   */
+  @Bean
+  public CopilotCases copilotCases(CopilotCaseRunner caseRunner, CopilotCaseService caseService) {
+    return new CopilotCases(caseRunner, caseService);
+  }
+
+  /**
+   * @param generator modelo del asistente, del que sale la instancia de la función CALIBRATION_COPILOT
+   * @param scorer ensayo con el modelo de calibración del curso
+   * @param store sesiones y turnos
+   * @param mapper serializador JSON
+   * @param clock reloj del sistema
+   * @return el ejecutor de los turnos de generación y ensayo de casos (KB3)
+   */
+  @Bean
+  public CopilotCaseRunner copilotCaseRunner(
+      GatewayEvaluatorAuthoringModel generator,
+      ProposedCaseScorer scorer,
+      CopilotSessionStore store,
       ObjectMapper mapper,
       Clock clock) {
-    return new CopilotTurnTask(generator.forFunction(ModelFunction.CALIBRATION_COPILOT), store, assembler, limits,
-        maxOutputTokens, mapper, clock);
+    return new CopilotCaseRunner(generator.forFunction(ModelFunction.CALIBRATION_COPILOT), scorer, store, mapper,
+        clock);
+  }
+
+  /**
+   * @param store sesiones y turnos
+   * @param queue cola de autoría que encola los trabajos {@code COPILOT_TURN}
+   * @param mapper serializador JSON
+   * @param clock reloj del sistema
+   * @return el caso de uso de generación y ensayo de casos, sin HTTP
+   */
+  @Bean
+  public CopilotCaseService copilotCaseService(
+      CopilotSessionStore store,
+      EvaluatorAuthoringService queue,
+      ObjectMapper mapper,
+      Clock clock) {
+    return new CopilotCaseService(store, queue, mapper, clock);
   }
 }

@@ -5,6 +5,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore.Apply
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore.ApplyTurnResult;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringTask;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseRunner;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCases;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContext;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptBuilder;
@@ -45,8 +48,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -61,7 +66,12 @@ import org.slf4j.LoggerFactory;
  * termina normal, sin reintento de la cola (cada reintento gasta cuota; el reintento lo pide el docente con la misma
  * clave de idempotencia). Solo registra ids, códigos y duraciones; nunca el prompt ni el texto del docente.
  *
- * <p>Las {@code request_cases} no se generan aquí: quedan en {@code draft_meta.pending_case_requests} para KB3.
+ * <p>Las {@code request_cases} del chat: si el borrador ya aplicado las acepta, se encolan como turno
+ * {@code GENERATE_CASES} al terminar con éxito y se quitan de {@code draft_meta.pending_case_requests}; si no las
+ * acepta (por ejemplo, otra etapa), quedan pendientes.
+ *
+ * <p>Los turnos {@code GENERATE_CASES} y {@code REHEARSE} también pasan por esta tarea y los corre
+ * {@link CopilotCaseRunner}.
  */
 public class CopilotTurnTask implements AuthoringTask {
 
@@ -114,27 +124,33 @@ public class CopilotTurnTask implements AuthoringTask {
   private final ObjectMapper mapper;
   /** Reloj del sistema. */
   private final Clock clock;
+  /** Corre los turnos de generación y ensayo de casos; nulo solo en los tests de chat. */
+  private final CopilotCaseRunner caseRunner;
+  /** Encola la generación de los casos que pide un turno de chat; nulo solo en los tests de chat. */
+  private final CopilotCaseService caseService;
 
   /**
    * @param modelParam modelo de la función CALIBRATION_COPILOT (ya asignado con {@code forFunction})
    * @param storeParam sesiones y turnos
    * @param assemblerParam contexto del curso de cada turno
-   * @param limitsParam topes del prompt (historial, largo por turno)
-   * @param maxOutputTokensParam tope de tokens de salida por llamada
+   * @param settingsParam topes del prompt y tope de salida por llamada
    * @param mapperParam serializador JSON
    * @param clockParam reloj del sistema
+   * @param casesParam ejecutor y encolador de los casos (KB3); nulo solo en los tests de chat
    */
   public CopilotTurnTask(EvaluatorAuthoringModelPort modelParam, CopilotSessionStore storeParam,
-      CopilotContextAssembler assemblerParam, CopilotPromptLimits limitsParam, int maxOutputTokensParam,
-      ObjectMapper mapperParam, Clock clockParam) {
+      CopilotContextAssembler assemblerParam, CopilotTurnSettings settingsParam, ObjectMapper mapperParam,
+      Clock clockParam, CopilotCases casesParam) {
     this.model = modelParam;
     this.store = storeParam;
     this.assembler = assemblerParam;
-    this.prompts = new CopilotPromptBuilder(limitsParam);
-    this.limits = limitsParam;
-    this.maxOutputTokens = maxOutputTokensParam;
+    this.prompts = new CopilotPromptBuilder(settingsParam.limits());
+    this.limits = settingsParam.limits();
+    this.maxOutputTokens = settingsParam.maxOutputTokens();
     this.mapper = mapperParam;
     this.clock = clockParam;
+    this.caseRunner = casesParam == null ? null : casesParam.runner();
+    this.caseService = casesParam == null ? null : casesParam.service();
   }
 
   /** {@inheritDoc} */
@@ -189,6 +205,9 @@ public class CopilotTurnTask implements AuthoringTask {
       return fail(current, SESSION_CLOSED, started);
     }
     try {
+      if (current.kind() == CopilotTurnKind.GENERATE_CASES || current.kind() == CopilotTurnKind.REHEARSE) {
+        return cases(session.get(), current, started);
+      }
       return respond(organization, course, session.get(), current, started);
     } catch (BudgetExceededException | ar.edu.utn.frc.tup.piv.llm.domain.consumption.BudgetExceededException e) {
       return fail(current, QUOTA_EXCEEDED, started);
@@ -253,10 +272,12 @@ public class CopilotTurnTask implements AuthoringTask {
    * @return el resultado JSON del trabajo */
   private String persist(UUID organization, UUID course, CopilotSession session, CopilotTurn turn, Proposal proposal,
       long started) {
+    List<Map<String, Integer>> pending = pendingOf(session, proposal.applied());
+    boolean queue = canQueue(session, proposal.applied().bundleDraft(), pending);
     ApplyOutcome outcome = store.applyTurnResult(
-        applyCommand(organization, course, session, turn, proposal.reply(), proposal.applied()));
+        applyCommand(organization, course, session, turn, proposal.reply(), proposal.applied(), queue));
     if (outcome instanceof ApplyOutcome.Applied) {
-      return succeeded(turn, started);
+      return queued(session, proposal.applied().bundleDraft(), pending, queue, turn, started);
     }
     if (outcome instanceof ApplyOutcome.NotFound) {
       return fail(turn, SESSION_CLOSED, started);
@@ -266,15 +287,17 @@ public class CopilotTurnTask implements AuthoringTask {
     if (current.isEmpty()) {
       return fail(turn, SESSION_CLOSED, started);
     }
-    var again = CopilotPatchApplier.apply(current.get().bundleDraft(), CopilotDraftJson.metaOf(current.get().draftMeta()),
-        proposal.reply().ops(), CopilotPatchAuthor.COPILOT, proposal.focus(), turn.turnNo() + 1);
+    var again = CopilotPatchApplier.apply(current.get().bundleDraft(),
+        CopilotDraftJson.metaOf(current.get().draftMeta()), proposal.reply().ops(), CopilotPatchAuthor.COPILOT,
+        proposal.focus(), turn.turnNo() + 1);
     if (!again.valid()) {
       return fail(turn, REVISION_CONFLICT, started);
     }
+    boolean queueAgain = canQueue(current.get(), again.bundleDraft(), pending);
     ApplyOutcome retried = store.applyTurnResult(
-        applyCommand(organization, course, current.get(), turn, proposal.reply(), again));
+        applyCommand(organization, course, current.get(), turn, proposal.reply(), again, queueAgain));
     if (retried instanceof ApplyOutcome.Applied) {
-      return succeeded(turn, started);
+      return queued(current.get(), again.bundleDraft(), pending, queueAgain, turn, started);
     }
     return fail(turn, REVISION_CONFLICT, started);
   }
@@ -287,18 +310,63 @@ public class CopilotTurnTask implements AuthoringTask {
    * @param turn turno del docente que se responde
    * @param reply respuesta validada
    * @param applied resultado de aplicar el parche sobre esa sesión
+   * @param clearPending {@code true} si los pedidos de casos se encolan en este mismo cambio: se quitan de
+   *     {@code pending_case_requests}; {@code false} los deja pendientes
    * @return el cambio listo para el store */
   private ApplyTurnResult applyCommand(UUID organization, UUID course, CopilotSession session, CopilotTurn turn,
-      CopilotReply reply, CopilotPatchApplier.Result applied) {
+      CopilotReply reply, CopilotPatchApplier.Result applied, boolean clearPending) {
     Instant now = clock.instant();
-    ObjectNode meta = CopilotDraftJson.toJson(applied.draftMeta(), session.draftMeta(),
-        applied.caseRequests().stream().map(CopilotPatchOp.CaseRequest::targets).toList());
+    ObjectNode meta = clearPending
+        ? CopilotDraftJson.toJson(applied.draftMeta(), null, List.of())
+        : CopilotDraftJson.toJson(applied.draftMeta(), session.draftMeta(),
+            applied.caseRequests().stream().map(CopilotPatchOp.CaseRequest::targets).toList());
     CopilotTurn copilot = new CopilotTurn(UUID.randomUUID(), session.id(), organization, course, 0,
         CopilotAuthor.COPILOT, CopilotTurnKind.MESSAGE, reply.message(), CopilotDraftJson.opsToJson(reply.ops()),
         quickOptions(reply.quickOptions()), turn.focus(), CopilotTurnStatus.SUCCEEDED, null, null, null,
         reply.stageSuggestion(), null, null, now, now);
     return new ApplyTurnResult(organization, course, session.id(), session.revision(), turn.id(), copilot,
         applied.bundleDraft(), meta, null, now);
+  }
+
+  // Pedidos de casos que quedaron pendientes en el borrador, más los que pidió este turno.
+  private static List<Map<String, Integer>> pendingOf(CopilotSession session, CopilotPatchApplier.Result applied) {
+    List<Map<String, Integer>> out = new ArrayList<>();
+    for (JsonNode request : CopilotDraftJson.pendingCaseRequestsOf(session.draftMeta())) {
+      Map<String, Integer> targets = new TreeMap<>();
+      request.path("targets").fields().forEachRemaining(field -> targets.put(field.getKey(), field.getValue().asInt()));
+      out.add(targets);
+    }
+    applied.caseRequests().forEach(request -> out.add(request.targets()));
+    return out;
+  }
+
+  // Se encola solo si hay pedidos y el borrador ya aplicado los acepta (etapa CASES, cantidad, claves).
+  private boolean canQueue(CopilotSession session, JsonNode bundle, List<Map<String, Integer>> pending) {
+    return caseService != null && !pending.isEmpty() && caseService.canQueueGeneration(session, bundle, pending);
+  }
+
+  // Tras aplicar el turno, encola la generación de los casos pedidos. Si el encolado falla después de aplicar, el
+  // turno de chat ya quedó respondido: el pedido se pierde y queda en el log (la validación previa lo hace raro).
+  private String queued(CopilotSession session, JsonNode bundle, List<Map<String, Integer>> pending, boolean queue,
+      CopilotTurn turn, long started) {
+    if (queue) {
+      try {
+        caseService.queueGeneration(session, bundle, pending);
+      } catch (RuntimeException rejected) {
+        LOG.warn("Turno {} del copiloto: no se encoló la generación de casos ({})", turn.id(),
+            rejected.getClass().getSimpleName());
+      }
+    }
+    return succeeded(turn, started);
+  }
+
+  // Turno de generación o ensayo de casos: lo corre el ejecutor y su resultado cierra el turno.
+  private String cases(CopilotSession session, CopilotTurn turn, long started) {
+    if (!store.markRunning(turn.id(), PHASE_READING_CONTEXT, null)) {
+      return result(STATUS_SKIPPED, turn.id(), null);
+    }
+    CopilotCaseRunner.Outcome outcome = caseRunner.run(session, turn);
+    return outcome.succeeded() ? succeeded(turn, started) : fail(turn, outcome.errorCode(), started);
   }
 
   private List<HistoryTurn> history(UUID organization, UUID course, CopilotSession session, CopilotTurn current) {
