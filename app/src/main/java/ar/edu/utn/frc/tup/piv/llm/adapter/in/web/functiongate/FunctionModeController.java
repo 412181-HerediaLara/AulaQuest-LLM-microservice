@@ -5,10 +5,12 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADM
 import ar.edu.utn.frc.tup.p4.authz.RequirePermission;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
-import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyAdminService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
@@ -32,20 +34,20 @@ public class FunctionModeController {
   private static final List<ModelFunction> FUNCTIONS = List.of(ModelFunction.TUTOR,
       ModelFunction.CODE_AGENT, ModelFunction.MODERATOR);
 
-  /** Stored organization modes. */
-  private final FunctionModePort modes;
+  /** Política de disponibilidad por función: la fuente de los modos. */
+  private final FunctionPolicyAdminService policies;
   /** Resolver of the organization of the request. */
   private final OrganizationScopeContext organizations;
 
   /**
    * Creates the controller.
    *
-   * @param modePort stored organization modes
+   * @param policyService política de disponibilidad por función
    * @param organizationScope resolver of the organization of the request
    */
-  public FunctionModeController(FunctionModePort modePort,
+  public FunctionModeController(FunctionPolicyAdminService policyService,
       OrganizationScopeContext organizationScope) {
-    this.modes = modePort;
+    this.policies = policyService;
     this.organizations = organizationScope;
   }
 
@@ -59,9 +61,8 @@ public class FunctionModeController {
   public Listing list() {
     HumanPrincipalSupport.requireUser();
     UUID org = organizations.requireOrganizationId();
-    return new Listing(FUNCTIONS.stream().map(function -> modes.find(org, function)
-        .map(FunctionModeController::view).orElseGet(() -> new View(key(function),
-            FunctionMode.ORGANIZATION, null, null))).toList());
+    return new Listing(policies.list(org).stream().filter(view -> FUNCTIONS.contains(view.policy().function()))
+        .map(FunctionModeController::view).toList());
   }
 
   /**
@@ -82,7 +83,15 @@ public class FunctionModeController {
       throw invalidMode();
     }
     UUID actor = HumanPrincipalSupport.requireUser().delegatedUserId();
-    return view(modes.save(organizations.requireOrganizationId(), parsed, mode, actor));
+    UUID org = organizations.requireOrganizationId();
+    var current = policies.list(org).stream().filter(view -> view.policy().function() == parsed).findFirst()
+        .orElseThrow().policy();
+    // ORGANIZATION rige ya; los demás quedan programados.
+    var change = new FunctionPolicyAdminService.Change(
+        ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.valueOf(mode.name()), null,
+        current.fallbackToOrganization(), current.fallbackCapUsd(), current.fallbackCapPeriod(),
+        current.aiHoldHours(), false, "Cambio desde /admin/function-modes");
+    return view(policies.change(org, parsed, change, actor, null));
   }
 
   private static FunctionMode parseMode(String raw) {
@@ -98,8 +107,12 @@ public class FunctionModeController {
     return CatalogCodes.unprocessable("Modo invalido", "mode", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
   }
 
-  private static View view(FunctionModePort.Entry entry) {
-    return new View(key(entry.function()), entry.mode(), entry.updatedAt(), entry.updatedBy());
+  private static View view(FunctionPolicyAdminService.PolicyView stored) {
+    FunctionAvailabilityPolicy policy = stored.policy();
+    var pending = policy.pending();
+    return new View(key(policy.function()), FunctionMode.valueOf(policy.mode().name()), policy.updatedAt(),
+        policy.updatedBy(), pending == null ? null : FunctionMode.valueOf(pending.mode().name()),
+        pending == null ? null : pending.effectiveAt());
   }
 
   private static String key(ModelFunction function) {
@@ -122,15 +135,12 @@ public class FunctionModeController {
   public record Listing(List<View> functions) {
   }
 
-  /**
-   * Mode of one function.
-   *
-   * @param function function key
-   * @param mode organization policy
-   * @param updatedAt moment of the last change
-   * @param updatedBy user that last changed it
-   */
+  // Modo de una función: clave, modo vigente, última modificación, quién
+  // la hizo y, si hay un cambio programado, su modo y cuándo rige.
   public record View(String function, FunctionMode mode, @JsonProperty("updated_at") Instant updatedAt,
-      @JsonProperty("updated_by") UUID updatedBy) {
+      @JsonProperty("updated_by") UUID updatedBy,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("pending_mode") FunctionMode pendingMode,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("pending_effective_at")
+      Instant pendingEffectiveAt) {
   }
 }

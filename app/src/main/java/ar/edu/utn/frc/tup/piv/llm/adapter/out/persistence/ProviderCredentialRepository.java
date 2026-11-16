@@ -139,15 +139,15 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
     return get(input.id()).orElseThrow();
   }
 
-  // Una key global no tiene curso del que heredar la organización: sin ella no
-  // sería de nadie, así que falla antes de escribirse. La de curso la completa
-  // el trigger de V196 con la dueña del curso si el contexto no la trae, y si el
-  // curso no tiene dueña el CHECK de V218 rechaza la fila: nunca queda una key
-  // de curso sin organización.
+  // Una key global o personal no tiene curso del que heredar la organización: sin
+  // ella no sería de nadie, así que falla antes de escribirse. La de curso la
+  // completa el trigger de V196 con la dueña del curso si el contexto no la trae,
+  // y si el curso no tiene dueña el CHECK de V218 rechaza la fila: nunca queda una
+  // key de curso sin organización.
   private UUID organizationOf(StoredCredential input) {
-    return "GLOBAL".equals(scopeOf(input))
-        ? organizations.organizationForWrite()
-        : organizations.optionalOrganizationFilter().orElse(null);
+    return "COURSE".equals(scopeOf(input))
+        ? organizations.optionalOrganizationFilter().orElse(null)
+        : organizations.organizationForWrite();
   }
 
   /** @return ids de las credenciales que todavía tienen el secreto cifrado en la base */
@@ -300,6 +300,17 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
             + " and c.organization_id=? order by d.candidate_slot",
         (rs, row) -> deploymentRow(rs),
         organizations.organizationFilter());
+  }
+
+  /** @param owner docente dueño de las keys
+   * @return modelos de chat de sus keys activas, en la organización en curso */
+  public List<Deployment> personalDeployments(UUID owner) {
+    return jdbc.query(
+        deploymentSql()
+            + " where c.owner_user_id=? and c.state='ACTIVE' and d.state='ENABLED'"
+            + " and coalesce(d.capabilities->>'kind','chat')='chat' and c.organization_id=?"
+            + " order by c.display_name, d.model_id",
+        (rs, row) -> deploymentRow(rs), owner, organizations.organizationFilter());
   }
 
   // Altas, activaciones y selecciones de una misma organización se ordenan con

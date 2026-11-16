@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.FailureRea
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +28,9 @@ import org.slf4j.LoggerFactory;
  * Lo que el proveedor no pudo atender sin generar espera, hasta que vence la
  * ventana de reintento: entonces falla con PROVIDER_ERROR.
  */
+// Si la política retiene la función, la operación espera con el motivo y su
+// ai_hold_until (que no se prorroga) y no reserva presupuesto. Con la key del
+// docente sirviendo tampoco reserva el presupuesto de la organización.
 public class ExecuteInference {
   /** Logger; nunca recibe pedidos ni mensajes del proveedor. */
   private static final Logger LOG = LoggerFactory.getLogger(ExecuteInference.class);
@@ -43,6 +47,8 @@ public class ExecuteInference {
   private final InferenceReplyHandler replies;
   /** Cuánto se espera al proveedor antes de fallar. */
   private final ProviderRetryWindow retryWindow;
+  /** Pausa de toda la fila mientras el proveedor limita el uso. */
+  private final ProviderRateLimitPause pause;
 
   /** @param ports operaciones, modo del curso, presupuesto y modelo
    * @param mapper lector JSON */
@@ -54,6 +60,16 @@ public class ExecuteInference {
    * @param mapper lector JSON
    * @param retryWindowParam plazo de espera al proveedor */
   public ExecuteInference(InferencePorts ports, ObjectMapper mapper, ProviderRetryWindow retryWindowParam) {
+    this(ports, mapper, retryWindowParam, ProviderRateLimitPause.off());
+  }
+
+  /** @param ports operaciones, modo del curso, presupuesto y modelo
+   * @param mapper lector JSON
+   * @param retryWindowParam plazo de espera al proveedor
+   * @param pauseParam pausa del despacho ante un límite de uso (429) */
+  public ExecuteInference(InferencePorts ports, ObjectMapper mapper, ProviderRetryWindow retryWindowParam,
+      ProviderRateLimitPause pauseParam) {
+    this.pause = pauseParam;
     this.retryWindow = retryWindowParam;
     this.operations = ports.operations();
     this.modes = ports.modes();
@@ -72,29 +88,26 @@ public class ExecuteInference {
     if (current.status() != InferenceStatus.ACCEPTED && current.status() != InferenceStatus.WAITING) {
       return current;
     }
-    CourseAiMode mode = modes.modeOf(current.key().courseCohortId());
-    if (mode == CourseAiMode.NO_AI) {
-      budget.release(current.key());
-      return save(current, current.cancelled());
-    }
-    if (mode != CourseAiMode.AI_ENABLED) {
-      return save(current, current.waiting(WaitReason.COURSE_MODE_UNAVAILABLE));
+    var blocked = courseBlock(current);
+    if (blocked.isPresent()) {
+      return blocked.get();
     }
     UUID course = current.key().courseCohortId();
-    if (!model.available(course)) {
+    var route = model.route(course);
+    if (route.held()) {
+      return hold(current, route);
+    }
+    if (lacksModel(route, course)) {
       return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
     }
     if (expiredRetry(current)) {
       return expireRetry(current);
     }
-    if (!model.ready(course)) {
-      var next = providerWait(current, "breaker abierto");
-      if (next.status() == InferenceStatus.FAILED) {
-        budget.release(current.key());
-      }
-      return save(current, next);
+    var held = providerBusy(current, course);
+    if (held.isPresent()) {
+      return held.get();
     }
-    if (!budget.reserve(current.key(), current.payload().estimatedUsd())) {
+    if (!route.personal() && !budget.reserve(current.key(), current.payload().estimatedUsd())) {
       return save(current, current.waiting(WaitReason.BUDGET_EXHAUSTED));
     }
     var dispatched = current.dispatched();
@@ -110,13 +123,58 @@ public class ExecuteInference {
     return save(dispatched, dispatch(dispatched));
   }
 
+  // Sin llamar al proveedor: pausado por un 429 (la ventana de reintento sigue
+  // corriendo, a lo sumo el máximo de la pausa) o con el breaker abierto.
+  private Optional<InferenceOperation> providerBusy(InferenceOperation current, UUID course) {
+    if (pause.active()) {
+      return Optional.of(save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE)));
+    }
+    if (model.ready(course)) {
+      return Optional.empty();
+    }
+    var next = providerWait(current, "breaker abierto");
+    if (next.status() == InferenceStatus.FAILED) {
+      budget.release(current.key());
+    }
+    return Optional.of(save(current, next));
+  }
+
+  // La key del docente no necesita el modelo de la organización.
+  private boolean lacksModel(InferenceModelPort.Route route, UUID course) {
+    return !route.personal() && !model.available(course);
+  }
+
+  private Optional<InferenceOperation> courseBlock(InferenceOperation current) {
+    CourseAiMode mode = modes.modeOf(current.key().courseCohortId());
+    if (mode == CourseAiMode.NO_AI) {
+      budget.release(current.key());
+      return Optional.of(save(current, current.cancelled()));
+    }
+    if (mode != CourseAiMode.AI_ENABLED) {
+      return Optional.of(save(current, current.waiting(WaitReason.COURSE_MODE_UNAVAILABLE)));
+    }
+    return Optional.empty();
+  }
+
+  // La política retiene: no hay nada reservado que conservar. El plazo se fija
+  // la primera vez y no se prorroga en cada pasada.
+  private InferenceOperation hold(InferenceOperation current, InferenceModelPort.Route route) {
+    budget.release(current.key());
+    Instant until = current.detail().aiHoldUntil();
+    if (until == null) {
+      until = retryWindow.clock().instant().plus(route.holdFor());
+    }
+    return save(current, current.waiting(route.reason(), until));
+  }
+
   // Una espera sin modelo nunca despachó: no se confunde con un reintento.
   // Se consulta antes de reservar y de invocar, aunque el proveedor se recuperó.
   private boolean expiredRetry(InferenceOperation current) {
     return current.status() == InferenceStatus.WAITING
         && current.detail().waitReason() == WaitReason.MODEL_UNAVAILABLE
         && operations.timeline(current.key())
-            .map(t -> t.dispatchedAt() != null && retryWindow.expired(t.createdAt())).orElse(false);
+            .map(t -> t.dispatchedAt() != null).orElse(false)
+        && windowExpired(current.key());
   }
 
   private InferenceOperation expireRetry(InferenceOperation current) {
@@ -130,10 +188,13 @@ public class ExecuteInference {
 
   private InferenceOperation dispatch(InferenceOperation dispatched) {
     try {
+      var callStartedAt = pause.now();
       var reply = model.invoke(dispatched.key(), dispatched.payload());
+      pause.recovered(callStartedAt);
       return replies.close(dispatched, dispatched.payload().outputSchema(), reply);
     } catch (InferenceProviderUnavailableException e) {
       budget.release(dispatched.key());
+      pauseIfRateLimited(e);
       return e.reason() == WaitReason.MODEL_UNAVAILABLE ? providerWait(dispatched, e.summary())
           : dispatched.waiting(e.reason());
     } catch (InferenceRequestTooLargeException e) {
@@ -148,12 +209,33 @@ public class ExecuteInference {
     }
   }
 
-  // Espera al proveedor hasta que venza la ventana; después falla. Se mide
-  // desde la aceptación (created_at): la tabla no guarda cuándo empezó la
-  // espera.
+  // Desde el primer fallo, una operación que hizo fila sin fallar no llega a
+  // su primer error con la ventana gastada; sin fallo anotado, no venció.
+  private boolean windowExpired(InferenceKey key) {
+    if (retryWindow.fromFirstFailure()) {
+      return operations.providerWaitStartedAt(key).map(retryWindow::expired).orElse(false);
+    }
+    return operations.timeline(key).map(t -> retryWindow.expired(t.createdAt())).orElse(false);
+  }
+
+  private void pauseIfRateLimited(InferenceProviderUnavailableException failure) {
+    if (!failure.rateLimited()) {
+      return;
+    }
+    var wait = pause.limited();
+    if (!wait.isZero()) {
+      LOG.warn("El proveedor limitó el uso ({}): el despacho de inferencias se pausa {} s",
+          failure.summary(), wait.toSeconds());
+    }
+  }
+
+  // Espera al proveedor hasta que venza la ventana; después falla. Anota el
+  // comienzo de la espera para poder medir la ventana desde el primer fallo.
   private InferenceOperation providerWait(InferenceOperation current, String summary) {
-    boolean expired = operations.timeline(current.key()).map(t -> retryWindow.expired(t.createdAt())).orElse(false);
-    if (!expired) {
+    if (!windowExpired(current.key())) {
+      if (retryWindow.fromFirstFailure()) {
+        operations.markProviderWait(current.key());
+      }
       return current.waiting(WaitReason.MODEL_UNAVAILABLE);
     }
     LOG.warn("Inferencia {} (curso-cohorte {}): el proveedor no respondió en {} min ({}); falla con PROVIDER_ERROR",

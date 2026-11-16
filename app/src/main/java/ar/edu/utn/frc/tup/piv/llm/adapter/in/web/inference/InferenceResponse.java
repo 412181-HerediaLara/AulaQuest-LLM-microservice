@@ -8,14 +8,17 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
-/** @param identity versión, id, hash y estado
- * @param waitingReason motivo de espera, solo con WAITING
- * @param failure fallo, solo con FAILED
- * @param output salida original, o {@code null}
- * @param run modelo, uso, gasto y fin de la generación
- * @param timeline fechas de la operación */
+// Recibo de la operación. Usa `//` y no Javadoc: PMD topa el Javadoc.
+//  - identity: versión, id, hash y estado.
+//  - waitingReason: motivo de espera, solo con WAITING.
+//  - aiHoldUntil: fin de la retención de política, solo con WAITING.
+//  - failure: fallo, solo con FAILED.
+//  - output: salida original, o null.
+//  - run: modelo, uso, gasto y fin de la generación.
+//  - timeline: fechas de la operación.
 public record InferenceResponse(@JsonUnwrapped Identity identity,
-    @JsonProperty("waiting_reason") String waitingReason, Failure failure, Output output,
+    @JsonProperty("waiting_reason") String waitingReason, @JsonProperty("ai_hold_until") Instant aiHoldUntil,
+    Failure failure, Output output,
     @JsonUnwrapped Run run, @JsonUnwrapped Timeline timeline) {
 
   /** @param contractVersion versión del contrato

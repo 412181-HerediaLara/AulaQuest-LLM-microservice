@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderKeys;
@@ -78,8 +79,10 @@ public class InProcessEmbeddings {
   }
 
   private boolean isInProcess(UUID courseCohortId) {
-    return configs.findConfiguration(ModelFunction.EMBEDDING, courseCohortId)
-        .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING))
+    return FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
+            ModelFunction.EMBEDDING, null, () -> configs.findConfiguration(ModelFunction.EMBEDDING, courseCohortId)
+                .or(() -> configs.findConfiguration(ModelFunction.EMBEDDING))))
+        .organizationConfig()
         .filter(FunctionModelConfiguration::enabled)
         .flatMap(config -> deployments.byId(config.modelDeploymentId()))
         .map(deployment -> PROVIDER.equals(deployment.provider()))

@@ -38,7 +38,7 @@ class AiCallLogScopeSnapshotIT extends AbstractIntegrationIT {
   private AiCallEntry entry(UUID credentialId, String scope, String routingReason) {
     return new AiCallEntry(
         Instant.now(),
-        new AiCallEntry.Call(ModelFunction.TUTOR, PROVIDER, "m1", credentialId, TestOrganization.ID, scope),
+        new AiCallEntry.Call(ModelFunction.TUTOR, PROVIDER, "m1", credentialId, TestOrganization.ID, scope, null),
         new AiCallAttribution(AiCallDomain.TUTOR, course, UUID.randomUUID(), routingReason),
         true,
         new AiCallEntry.Measure(10, 10, new BigDecimal("3.00"), 5, "OK", 1),

@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.OutputSchemaSupport;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
 
 /**
  * Acepta un pedido de inferencia y lo guarda antes de despachar. Repetirlo con
@@ -20,6 +21,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * rechaza. Flag apagada, curso sin IA, Cursos caído o sin presupuesto: se
  * rechaza sin guardar nada, y se puede reintentar con el mismo id.
  */
+// Con la política reteniendo la función (OFF, o TEACHER_KEY_ONLY sin key
+// usable) acepta en WAITING con el motivo y ai_hold_until, sin reservar. Con
+// la key del docente sirviendo tampoco reserva el presupuesto de la organización.
 public class AcceptInference {
   /** Operaciones guardadas. */
   private final InferenceOperationRepository operations;
@@ -31,6 +35,8 @@ public class AcceptInference {
   private final ObjectMapper mapper;
   /** Modelo, para saber si el curso tiene uno habilitado. */
   private final InferenceModelPort model;
+  /** Reloj, para fijar hasta cuándo retiene la política. */
+  private final Clock clock;
 
   /** @param operationsParam operaciones guardadas
    * @param modesParam modo de IA del curso
@@ -39,6 +45,18 @@ public class AcceptInference {
    * @param modelParam modelo del evaluador de prácticos */
   public AcceptInference(InferenceOperationRepository operationsParam, CourseAiModePort modesParam,
       InferenceBudgetPort budgetParam, ObjectMapper mapperParam, InferenceModelPort modelParam) {
+    this(operationsParam, modesParam, budgetParam, mapperParam, modelParam, Clock.systemUTC());
+  }
+
+  /** @param operationsParam operaciones guardadas
+   * @param modesParam modo de IA del curso
+   * @param budgetParam bolsa de presupuesto
+   * @param mapperParam lector JSON
+   * @param modelParam modelo del evaluador de prácticos
+   * @param clockParam reloj de la retención */
+  public AcceptInference(InferenceOperationRepository operationsParam, CourseAiModePort modesParam,
+      InferenceBudgetPort budgetParam, ObjectMapper mapperParam, InferenceModelPort modelParam, Clock clockParam) {
+    this.clock = clockParam;
     this.model = modelParam;
     this.operations = operationsParam;
     this.modes = modesParam;
@@ -64,17 +82,27 @@ public class AcceptInference {
     if (mode != CourseAiMode.AI_ENABLED) {
       throw new InferenceRejectedException(InferenceRejectedException.Reason.COURSE_MODE_UNAVAILABLE);
     }
+    var route = model.route(command.key().courseCohortId());
+    if (!route.personal() && !route.held()) {
+      reserveFromOrganization(command);
+    }
+    var accepted = InferenceOperation.accepted(command.key(), command.requestHash(), command.payload());
+    if (route.held()) {
+      accepted = accepted.waiting(route.reason(), clock.instant().plus(route.holdFor()));
+    }
+    if (!operations.insert(accepted)) {
+      return repeated(operations.find(command.key()).orElseThrow(), command);
+    }
+    return new Accepted(accepted, true);
+  }
+
+  private void reserveFromOrganization(Command command) {
     if (!model.available(command.key().courseCohortId())) {
       throw new InferenceRejectedException(InferenceRejectedException.Reason.MODEL_UNAVAILABLE);
     }
     if (!budget.reserve(command.key(), command.payload().estimatedUsd())) {
       throw new InferenceRejectedException(InferenceRejectedException.Reason.BUDGET_EXHAUSTED);
     }
-    var accepted = InferenceOperation.accepted(command.key(), command.requestHash(), command.payload());
-    if (!operations.insert(accepted)) {
-      return repeated(operations.find(command.key()).orElseThrow(), command);
-    }
-    return new Accepted(accepted, true);
   }
 
   private static Accepted repeated(InferenceOperation existing, Command command) {

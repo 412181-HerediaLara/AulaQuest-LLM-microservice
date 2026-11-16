@@ -149,6 +149,11 @@ llm:
     # Es idempotente; false la apaga.
     cleanup-overrides:
       enabled: ${LLM_PERSONAL_KEYS_CLEANUP_ENABLED:true}
+    # Cada noche consulta a Cursos la membresía del dueño de cada activación y apaga la de quien ya no es
+    # docente con escritura (respaldo del listener de courses.events). Si Cursos no responde, no apaga nada.
+    membership-reconciler:
+      enabled: ${LLM_PERSONAL_KEYS_MEMBERSHIP_RECONCILER_ENABLED:true}
+      cron: ${LLM_PERSONAL_KEYS_MEMBERSHIP_RECONCILER_CRON:0 30 3 * * *}
   # Red de seguridad por curso: corta antes del proveedor si el curso no usa IA.
   course-ai:
     enforce: ${LLM_COURSE_AI_ENFORCE:true}
@@ -510,7 +515,28 @@ llm:
       # Cuánto se reintenta un error transitorio del proveedor (5xx, 408, cortes, 429): pasado el
       # plazo desde la aceptación, la operación falla con PROVIDER_ERROR. Menor que los 30 min de Practical.
       provider-retry-window: ${LLM_INFERENCE_PRACTICAL_PROVIDER_RETRY_WINDOW:PT25M}
+      # Desde cuándo corre provider-retry-window. false (por defecto): desde la aceptación, como
+      # siempre; una operación que hizo fila 24 min y recibe su primer 5xx falla casi enseguida. true:
+      # desde el primer fallo del proveedor de esa operación (columna provider_wait_started_at, V267).
+      provider-retry-window-from-first-failure: ${LLM_INFERENCE_PRACTICAL_RETRY_WINDOW_FROM_FIRST_FAILURE:false}
       batch-size: ${LLM_INFERENCE_PRACTICAL_BATCH_SIZE:10}
+      # Inferencias a la vez. 1 (por defecto) las corre en serie en el hilo de los workers, como
+      # siempre. Con 2 o más corren en hilos propios y dejan de frenar el outbox y los reintentos del
+      # evaluador; el tope real es el cupo por minuto de la cuenta del proveedor. Volver a 1 restituye
+      # el comportamiento anterior.
+      concurrency: ${LLM_INFERENCE_PRACTICAL_CONCURRENCY:1}
+      # Pausa de toda la fila cuando el proveedor responde 429: mientras dura, ninguna inferencia lo
+      # llama; su ventana de reintento sigue corriendo (la pausa dura a lo sumo max). Se duplica con
+      # cada 429 seguido hasta max y vuelve a base con la primera respuesta de una llamada hecha después
+      # del último 429. PT0S (por defecto) la apaga: cada operación insiste por su cuenta cada retry-backoff, como siempre. Es una sola para todos los cursos y vive en memoria.
+      rate-limit-pause:
+        base: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_BASE:PT0S}
+        max: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_MAX:PT60S}
+      # Aviso por llm.events cuando una inferencia llega a un estado terminal (INFERENCE_COMPLETED,
+      # INFERENCE_FAILED, INFERENCE_CANCELLED), para que Practical no tenga que consultar por HTTP. Solo
+      # avisa: la salida se sigue leyendo con el GET. Apagado (por defecto) no se encola nada.
+      events:
+        enabled: ${LLM_INFERENCE_PRACTICAL_EVENTS_ENABLED:false}
       retention:
         output: ${LLM_INFERENCE_PRACTICAL_RETENTION_OUTPUT:P30D}
         # Plazo máximo entre el estado terminal y la corrección definitiva: lo informa Practical.
@@ -756,6 +782,9 @@ llm:
     ai-enabled-cache-ttl-seconds: ${LLM_COURSES_AI_ENABLED_CACHE_TTL_SECONDS:10}
     ai-enabled-events:
       enabled: ${LLM_COURSES_AI_ENABLED_EVENTS_ENABLED:false}
+    # PROFESSOR_UNASSIGNED / PROFESSOR_ASSIGNED de solo lectura apagan las activaciones de la key personal.
+    membership-events:
+      enabled: ${LLM_COURSES_MEMBERSHIP_EVENTS_ENABLED:true}
     # El permiso de calibración no puede esperar los 10 s de ai_enabled: Cursos
     # escribe ai_requested_at justo antes de calibrar. Una ventana corta evita
     # consultar a Courses en cada caso de la corrida sin bloquear el pedido.

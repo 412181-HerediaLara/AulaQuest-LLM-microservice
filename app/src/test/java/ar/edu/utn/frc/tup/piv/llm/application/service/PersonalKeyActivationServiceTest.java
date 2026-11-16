@@ -32,6 +32,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class PersonalKeyActivationServiceTest {
+  private static final PersonalKeyActivationService.Options ACCEPT =
+      PersonalKeyActivationService.Options.accepting("v2");
   private static final UUID COURSE = UUID.randomUUID();
   private static final UUID TEACHER = UUID.randomUUID();
   private static final UUID OTHER = UUID.randomUUID();
@@ -44,7 +46,7 @@ class PersonalKeyActivationServiceTest {
   private final CourseModelAssignmentPort models = mock(CourseModelAssignmentPort.class);
   private final ProviderAvailabilityPort providers = mock(ProviderAvailabilityPort.class);
   private final PersonalKeyActivationService service =
-      new PersonalKeyActivationService(activations, models, providers, Clock.fixed(NOW, ZoneOffset.UTC));
+      new PersonalKeyActivationService(activations, models, providers, sameOrganization(), new PersonalKeyTerms(""), Clock.fixed(NOW, ZoneOffset.UTC));
 
   @BeforeEach
   void installedProvider() {
@@ -125,7 +127,7 @@ class PersonalKeyActivationServiceTest {
     assertThat(service.view(COURSE, OTHER)).extracting(PersonalKeyActivationService.Entry::use)
         .containsExactly(PersonalKeyUse.TUTOR, PersonalKeyUse.MODERATOR, PersonalKeyUse.AUTHORING,
             PersonalKeyUse.PRACTICAL_GRADER, PersonalKeyUse.OPEN_ANSWER_GRADER, PersonalKeyUse.AGENT,
-            PersonalKeyUse.EVALUATOR);
+            PersonalKeyUse.EVALUATOR, PersonalKeyUse.EMBEDDING);
   }
 
   @Test
@@ -134,13 +136,25 @@ class PersonalKeyActivationServiceTest {
     when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
     when(activations.find(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).thenReturn(Optional.of(activation(PersonalKeyUse.GENERATOR)));
 
-    var tutor = service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER);
-    var generator = service.activate(COURSE, PersonalKeyUse.GENERATOR, DEPLOYMENT, TEACHER);
+    var tutor = service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER, ACCEPT);
+    var generator = service.activate(COURSE, PersonalKeyUse.GENERATOR, DEPLOYMENT, TEACHER, ACCEPT);
 
     assertThat(tutor.use()).isEqualTo(PersonalKeyUse.TUTOR);
     assertThat(generator.use()).isEqualTo(PersonalKeyUse.GENERATOR);
-    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT);
-    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.GENERATOR, DEPLOYMENT);
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.TUTOR), eq(DEPLOYMENT), any());
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.GENERATOR), eq(DEPLOYMENT), any());
+  }
+
+  @Test
+  void anActivationWakesWhatThePolicyWasHoldingInTheCourse() {
+    var wakeup = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup.class);
+    service.setHoldWakeup(wakeup);
+    when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.of(activation(PersonalKeyUse.TUTOR)));
+
+    service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER, ACCEPT);
+
+    verify(wakeup).wake(COURSE);
   }
 
   @Test
@@ -153,7 +167,7 @@ class PersonalKeyActivationServiceTest {
     assertRejected(List.of(candidate(TEACHER, true, "moderation")), "modelo de chat");
     when(providers.isInstalled("fake")).thenReturn(false);
     assertRejected(List.of(candidate(TEACHER, true, "chat")), "no está habilitado");
-    verify(activations, never()).put(any(), any(), any(), any());
+    verify(activations, never()).put(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -163,13 +177,13 @@ class PersonalKeyActivationServiceTest {
 
     for (PersonalKeyUse use : new PersonalKeyUse[] {PersonalKeyUse.TUTOR, PersonalKeyUse.GENERATOR,
         PersonalKeyUse.MODERATOR}) {
-      assertThatThrownBy(() -> service.activate(COURSE, use, DEPLOYMENT, TEACHER))
+      assertThatThrownBy(() -> service.activate(COURSE, use, DEPLOYMENT, TEACHER, ACCEPT))
           .isInstanceOfSatisfying(CodedException.class, error -> {
             assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
             assertThat(error.params()).containsEntry("function", use.name()).containsKey("recommended");
           });
     }
-    verify(activations, never()).put(any(), any(), any(), any());
+    verify(activations, never()).put(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -178,9 +192,9 @@ class PersonalKeyActivationServiceTest {
         .thenReturn(List.of(candidate(TEACHER, true, "chat", "meta-llama/llama-3.3-70b-instruct")));
     when(activations.find(eq(COURSE), eq(PersonalKeyUse.AGENT), any())).thenReturn(Optional.of(activation(PersonalKeyUse.AGENT)));
 
-    assertThat(service.activate(COURSE, PersonalKeyUse.AGENT, DEPLOYMENT, TEACHER).use())
+    assertThat(service.activate(COURSE, PersonalKeyUse.AGENT, DEPLOYMENT, TEACHER, ACCEPT).use())
         .isEqualTo(PersonalKeyUse.AGENT);
-    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.AGENT, DEPLOYMENT);
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.AGENT), eq(DEPLOYMENT), any());
   }
 
   @Test
@@ -194,26 +208,26 @@ class PersonalKeyActivationServiceTest {
     when(equivalence.activeModelId(COURSE)).thenReturn(Optional.of("qwen/qwen3.8-27b"));
 
     when(equivalence.sameAsActive(COURSE, DEPLOYMENT)).thenReturn(false);
-    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER))
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER, ACCEPT))
         .isInstanceOfSatisfying(CodedException.class, error -> {
           assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
           assertThat(error.params()).containsEntry("recommended", List.of("qwen/qwen3.8-27b"));
         }).hasMessageContaining("mismo modelo");
-    verify(activations, never()).put(any(), any(), any(), any());
+    verify(activations, never()).put(any(), any(), any(), any(), any());
 
     when(equivalence.sameAsActive(COURSE, DEPLOYMENT)).thenReturn(true);
-    assertThat(service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER).use())
+    assertThat(service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER, ACCEPT).use())
         .isEqualTo(PersonalKeyUse.EVALUATOR);
-    verify(activations).put(TEACHER, COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT);
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.EVALUATOR), eq(DEPLOYMENT), any());
   }
 
   @Test
   void withoutTheEquivalenceRuleNoEvaluatorKeyIsEverActivated() {
     when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
 
-    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER))
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EVALUATOR, DEPLOYMENT, TEACHER, ACCEPT))
         .isInstanceOf(CodedException.class);
-    verify(activations, never()).put(any(), any(), any(), any());
+    verify(activations, never()).put(any(), any(), any(), any(), any());
   }
 
   @Test
@@ -221,16 +235,18 @@ class PersonalKeyActivationServiceTest {
     when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
     when(activations.find(eq(COURSE), eq(PersonalKeyUse.TUTOR), any())).thenReturn(Optional.empty());
 
-    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER))
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER, ACCEPT))
         .isInstanceOf(IllegalStateException.class);
   }
 
   @Test
   void deactivatesThroughThePort() {
+    when(activations.find(COURSE, PersonalKeyUse.TUTOR, OTHER))
+        .thenReturn(Optional.of(new Activation(OTHER, COURSE, PersonalKeyUse.TUTOR, activation(PersonalKeyUse.TUTOR).model(), NOW)));
     when(activations.delete(COURSE, PersonalKeyUse.TUTOR, OTHER)).thenReturn(true);
 
-    assertThat(service.deactivate(COURSE, PersonalKeyUse.TUTOR, OTHER)).isTrue();
-    assertThat(service.deactivate(COURSE, PersonalKeyUse.GENERATOR, TEACHER)).isFalse();
+    assertThat(service.deactivate(COURSE, PersonalKeyUse.TUTOR, OTHER, () -> false)).isTrue();
+    assertThat(service.deactivate(COURSE, PersonalKeyUse.GENERATOR, TEACHER, () -> false)).isFalse();
   }
 
   @Test
@@ -245,13 +261,62 @@ class PersonalKeyActivationServiceTest {
         .satisfies(entry -> assertThat(entry.status()).isEqualTo("UNAVAILABLE"));
   }
 
+  @Test
+  void anEmbeddingModelIsAdmittedOnlyForTheEmbeddingUseAndWith768Dimensions() {
+    var embeddings = mock(EmbeddingInvocationService.class);
+    service.setEmbeddings(embeddings);
+    when(models.candidates(List.of(DEPLOYMENT)))
+        .thenReturn(List.of(candidate(TEACHER, true, "embedding", "nomic-embed-text")));
+    when(embeddings.probeDimensions(any(), any())).thenReturn(768);
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.EMBEDDING), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.EMBEDDING)));
+
+    assertThat(service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT).use())
+        .isEqualTo(PersonalKeyUse.EMBEDDING);
+    verify(activations).put(eq(TEACHER), eq(COURSE), eq(PersonalKeyUse.EMBEDDING), eq(DEPLOYMENT), any());
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.TUTOR, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOf(CodedException.class).hasMessageContaining("modelo de chat");
+  }
+
+  @Test
+  void anEmbeddingModelOfAnotherDimensionOrOneThatCannotBeProbedIsRejected() {
+    var embeddings = mock(EmbeddingInvocationService.class);
+    service.setEmbeddings(embeddings);
+    when(models.candidates(List.of(DEPLOYMENT)))
+        .thenReturn(List.of(candidate(TEACHER, true, "embedding", "text-embedding-3-large")));
+    when(embeddings.probeDimensions(any(), any())).thenReturn(3072);
+
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOfSatisfying(CodedException.class, error -> {
+          assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
+          assertThat(error.params()).containsEntry("expectedDimensions", 768).containsEntry("actualDimensions", 3072);
+        });
+    when(embeddings.probeDimensions(any(), any())).thenThrow(new IllegalStateException("sin saldo"));
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOfSatisfying(CodedException.class,
+            error -> assertThat(error.code()).isEqualTo("LLM_DEPLOYMENT_DISABLED"));
+    verify(activations, never()).put(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void aChatModelIsRejectedForTheEmbeddingUseAndNoProbeMeansNoActivation() {
+    when(models.candidates(List.of(DEPLOYMENT))).thenReturn(List.of(candidate(TEACHER, true, "chat")));
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOf(CodedException.class).hasMessageContaining("modelo de embeddings");
+    when(models.candidates(List.of(DEPLOYMENT)))
+        .thenReturn(List.of(candidate(TEACHER, true, "embedding", "nomic-embed-text")));
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.EMBEDDING, DEPLOYMENT, TEACHER, ACCEPT))
+        .isInstanceOf(CodedException.class).hasMessageContaining("dimensiones");
+    verify(activations, never()).put(any(), any(), any(), any(), any());
+  }
+
   private void givenActivations(Activation... activations) {
     when(this.activations.findAll(COURSE)).thenReturn(List.of(activations));
   }
 
   private void assertRejected(List<Candidate> found, String message) {
     when(models.candidates(List.of(DEPLOYMENT))).thenReturn(found);
-    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.GENERATOR, DEPLOYMENT, TEACHER))
+    assertThatThrownBy(() -> service.activate(COURSE, PersonalKeyUse.GENERATOR, DEPLOYMENT, TEACHER, ACCEPT))
         .isInstanceOf(CodedException.class).hasMessageContaining(message);
   }
 
@@ -266,5 +331,12 @@ class PersonalKeyActivationServiceTest {
   private static Activation activation(PersonalKeyUse use) {
     return new Activation(TEACHER, COURSE, use, new Model(new ModelDeploymentSummary(DEPLOYMENT, "fake", "m", "1",
         "ENABLED"), false, CREDENTIAL, "Mi Groq", "ACTIVE", TEACHER), NOW);
+  }
+
+  private static PersonalKeyOrganization sameOrganization() {
+    var organization = mock(PersonalKeyOrganization.class);
+    when(organization.credentialInCourseOrganization(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+        .thenReturn(true);
+    return organization;
   }
 }

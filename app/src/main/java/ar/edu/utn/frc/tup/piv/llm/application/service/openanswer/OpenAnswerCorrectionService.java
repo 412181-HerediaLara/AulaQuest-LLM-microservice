@@ -253,7 +253,7 @@ public class OpenAnswerCorrectionService {
           suspect, version, AiOutcome.APPLIED, withAi.evaluation());
     }
     return new OpenAnswerCorrectionResult(verdict, CorrectionPath.NO_AI, reference.kind(), suspect,
-        correctorVersion(rules, detectLanguage, coverage), withAi.outcome(), null);
+        correctorVersion(rules, detectLanguage, coverage), withAi.outcome(), null, withAi.unavailableReason());
   }
 
   // De dónde salen los términos clave: la respuesta modelo,
