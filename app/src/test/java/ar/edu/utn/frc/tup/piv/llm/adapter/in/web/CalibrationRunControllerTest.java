@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseMembershipFixtures;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationReproducibilityPort;
@@ -113,31 +112,6 @@ class CalibrationRunControllerTest {
         controller.create(courseId, new CalibrationRunController.Request(UUID.randomUUID(), UUID.randomUUID()), UUID.randomUUID()))
         .isInstanceOf(ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException.class)
         .hasMessageContaining("El actor no tiene permisos de escritura en este curso");
-  }
-
-  @Test
-  void cancelRequiresWriteAndReadOnlyTeacherIsForbiddenBeforeTheRunIsRead() {
-    var service = mock(CalibrationRunService.class);
-    var auth = mock(GoldenSetAuthorization.class);
-    var deployments = mock(ProviderCredentialRepository.class);
-    var readOnly = new CalibrationRunController(
-        service, auth, CourseMembershipFixtures.readOnlyTeacher(), deployments);
-    var writer = new CalibrationRunController(
-        service, auth, CourseMembershipFixtures.writerTeacher(), deployments);
-    UUID courseId = UUID.randomUUID();
-    UUID runId = UUID.randomUUID();
-    when(auth.requirePermittedUser()).thenReturn(new CallerIdentity("workbench", UUID.randomUUID(), null, null));
-
-    CourseMembershipFixtures.assertWriteForbidden(
-        () -> readOnly.cancel(courseId, runId, "req-1", "trace-1"));
-    verify(service, never()).get(any(), any());
-
-    assertThatThrownBy(() -> writer.cancel(courseId, runId, "req-1", "trace-1"))
-        .isInstanceOfSatisfying(CodedException.class,
-            ex -> {
-              assertThat(ex.getMessage()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
-              assertThat(ex.code()).isEqualTo("CALIBRATION_CANCELLATION_UNSUPPORTED");
-            });
   }
 
   @Test

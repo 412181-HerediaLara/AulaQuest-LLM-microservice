@@ -75,6 +75,33 @@ class CalibrationActivationControllerTest {
   }
 
   @Test
+  void activateTwiceForTheSameRunKeepsTheSameActiveRunAndDelegatesEachCall() {
+    var previews = mock(CalibrationActivationPreviewService.class);
+    var confirmations = new CalibrationMigrationConfirmation();
+    var activation = mock(CalibrationActivationService.class);
+    var status = mock(CourseEvaluationStatusService.class);
+    var identity = mock(GoldenSetAuthorization.class);
+    var courses = mock(CourseAuthorization.class);
+    var controller =
+        new CalibrationActivationController(
+            previews, confirmations, activation, status, identity, courses);
+    UUID courseId = UUID.randomUUID(), runId = UUID.randomUUID();
+    CallerIdentity actor = new CallerIdentity("gateway", UUID.randomUUID(), null, null);
+    when(identity.requirePermittedUserOrService()).thenReturn(actor);
+    when(status.activeCalibration(courseId)).thenReturn(java.util.Optional.of(
+        new ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ActiveCalibration(courseId, runId, java.time.OffsetDateTime.now())));
+    var input = new CalibrationActivationController.ActivationInput("tok", Set.of());
+
+    var first = controller.activate(courseId, runId, input);
+    var second = controller.activate(courseId, runId, input);
+
+    assertThat(first.getBody().calibrationRunId()).isEqualTo(runId);
+    assertThat(second.getBody().calibrationRunId()).isEqualTo(runId);
+    verify(activation, org.mockito.Mockito.times(2)).activateAndMigrate(
+        courseId, runId, actor, "tok", Set.of());
+  }
+
+  @Test
   void readOnlyProfessorCannotActivate() {
     var previews = mock(CalibrationActivationPreviewService.class);
     var confirmations = new CalibrationMigrationConfirmation();

@@ -18,7 +18,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelAssignmentPersisten
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ModelLimitException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.SecretStoreUnavailableException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationLifecycleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.GoldenSetSizeException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService.InvalidReferenceScoresException;
@@ -1753,14 +1752,6 @@ public final class ApiExceptionHandler {
   }
 
   @ExceptionHandler(
-      CalibrationManualVerificationController.CalibrationVerificationNotFoundException.class)
-  ProblemDetail calibrationVerificationNotFound(
-      CalibrationManualVerificationController.CalibrationVerificationNotFoundException exception,
-      HttpServletRequest request) {
-    return calibrationResourceNotFound(HttpStatus.NOT_FOUND, request);
-  }
-
-  @ExceptionHandler(
       EvaluationPresetService.SnapshotSizeException
           .class)
   ResponseEntity<ProblemDetail> presetSnapshotTooLarge(
@@ -1804,24 +1795,6 @@ public final class ApiExceptionHandler {
       HttpServletRequest request) {
     return problem(
         HttpStatus.FORBIDDEN, exception.getMessage(), LlmErrorCode.FORBIDDEN, request);
-  }
-
-  @ExceptionHandler(
-      CalibrationLifecycleService
-          .CalibrationOperationNotAllowedException.class)
-  ProblemDetail calibrationOperationNotAllowed(
-      CalibrationLifecycleService
-              .CalibrationOperationNotAllowedException
-          exception,
-      HttpServletRequest request) {
-    ProblemDetail detail =
-        problem(
-            HttpStatus.FORBIDDEN,
-            exception.getMessage(),
-            LlmErrorCode.CALIBRATION_OPERATION_NOT_ALLOWED,
-            request);
-    detail.setProperty(PROP_ERROR, "CALIBRATION_OPERATION_NOT_ALLOWED");
-    return detail;
   }
 
   /** Mapea un golden set derivado incompleto sin exponer los casos.
