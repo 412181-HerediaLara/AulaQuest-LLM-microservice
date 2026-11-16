@@ -39,17 +39,22 @@ public class NotebookController {
   private final NotebookSettings settings;
   /** Fuentes propias del alumno. */
   private final NotebookSourceService own;
+  /** Gestión de etiquetas. */
+  private final ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService labels;
 
   /** @param chatParam respuestas, fuentes y cuota del agente
    * @param accessParam quién puede abrir el cuaderno y dónde
    * @param settingsParam límites del cuaderno
-   * @param ownParam fuentes propias del alumno */
+   * @param ownParam fuentes propias del alumno
+   * @param labelsParam etiquetas del cuaderno */
   public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
-      NotebookSettings settingsParam, NotebookSourceService ownParam) {
+      NotebookSettings settingsParam, NotebookSourceService ownParam,
+      ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService labelsParam) {
     this.chat = chatParam;
     this.access = accessParam;
     this.settings = settingsParam;
     this.own = ownParam;
+    this.labels = labelsParam;
   }
 
   /** @param courseId cohorte
@@ -77,8 +82,15 @@ public class NotebookController {
         .map(source -> new SourceView(source.id(), source.name(), "course", source.kind(), source.unit(),
             "ready", List.of(), null))
         .toList());
-    own.list(courseId, student).stream().map(SourceView::ofOwn).forEach(items::add);
-    return new SourcesView(items, List.of());
+    var ownList = own.list(courseId, student);
+    var sourceIds = ownList.stream().map(NotebookSource::id).toList();
+    var labelMap = labels.labelNamesBySources(courseId, student, sourceIds);
+    ownList.stream()
+        .map(s -> SourceView.ofOwn(s, labelMap.getOrDefault(s.id(), List.of())))
+        .forEach(items::add);
+    var labelViews = labels.list(courseId, student).stream()
+        .map(l -> new LabelView(l.id(), l.name(), l.color())).toList();
+    return new SourcesView(items, labelViews);
   }
 
   /** @param courseId cohorte
@@ -93,11 +105,79 @@ public class NotebookController {
       @Valid @RequestBody AgentChatController.Question request) {
     CallerIdentity student = access.student(courseId);
     access.requireAvailable(courseId);
-    var ask = new AgentChatService.Ask(request.text(), request.documentIds(), true);
+    var ask = new AgentChatService.Ask(request.text(), request.documentIds(), request.ownSourceIds(), true);
     var turn = chat.ask(courseId, student, ask, idempotencyKey);
     return new AgentChatController.TurnView(
         AgentChatController.MessageView.of(turn.question()), AgentChatController.MessageView.of(turn.reply()));
   }
+
+  /** @param courseId cohorte
+   * @return listado de etiquetas del cuaderno */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @GetMapping("/labels")
+  public List<LabelView> listLabels(@PathVariable UUID courseId) {
+    CallerIdentity student = access.student(courseId);
+    access.requireAvailable(courseId);
+    return labels.list(courseId, student).stream()
+        .map(l -> new LabelView(l.id(), l.name(), l.color())).toList();
+  }
+
+  /** @param courseId cohorte
+   * @param request datos de la etiqueta
+   * @return etiqueta creada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @PostMapping("/labels")
+  public org.springframework.http.ResponseEntity<LabelView> createLabel(@PathVariable UUID courseId,
+      @Valid @RequestBody CreateLabelRequest request) {
+    CallerIdentity student = access.student(courseId);
+    access.requireAvailable(courseId);
+    var label = labels.create(courseId, student, request.name(), request.color());
+    return org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+        .body(new LabelView(label.id(), label.name(), label.color()));
+  }
+
+  /** @param courseId cohorte
+   * @param labelId identificador de la etiqueta
+   * @param request nuevo nombre y color
+   * @return etiqueta actualizada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @org.springframework.web.bind.annotation.PatchMapping("/labels/{labelId}")
+  public LabelView updateLabel(@PathVariable UUID courseId, @PathVariable UUID labelId,
+      @Valid @RequestBody UpdateLabelRequest request) {
+    CallerIdentity student = access.student(courseId);
+    access.requireAvailable(courseId);
+    var label = labels.update(courseId, student, labelId, request.name(), request.color());
+    return new LabelView(label.id(), label.name(), label.color());
+  }
+
+  /** @param courseId cohorte
+   * @param labelId identificador de la etiqueta
+   * @return 204 sin contenido */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @org.springframework.web.bind.annotation.DeleteMapping("/labels/{labelId}")
+  public org.springframework.http.ResponseEntity<Void> deleteLabel(@PathVariable UUID courseId,
+      @PathVariable UUID labelId) {
+    CallerIdentity student = access.student(courseId);
+    access.requireAvailable(courseId);
+    labels.delete(courseId, student, labelId);
+    return org.springframework.http.ResponseEntity.noContent().build();
+  }
+
+  /** @param name nombre de la etiqueta
+   * @param color color opcional */
+  public record CreateLabelRequest(
+      @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 60) String name,
+      @jakarta.validation.constraints.Size(max = 16) String color) { }
+
+  /** @param name nuevo nombre
+   * @param color nuevo color */
+  public record UpdateLabelRequest(
+      @jakarta.validation.constraints.Size(max = 60) String name,
+      @jakarta.validation.constraints.Size(max = 16) String color) { }
 
   /** @param available si el cuaderno responde en el curso
    * @param remainingQuestions preguntas que le quedan hoy al alumno
@@ -128,9 +208,16 @@ public class NotebookController {
     /** @param source fuente propia del alumno
      * @return cómo se ve en el listado */
     static SourceView ofOwn(NotebookSource source) {
+      return ofOwn(source, List.of());
+    }
+
+    /** @param source fuente propia del alumno
+     * @param labels etiquetas asociadas
+     * @return cómo se ve en el listado */
+    static SourceView ofOwn(NotebookSource source, List<String> labels) {
       var failure = source.failure();
       return new SourceView(source.id(), source.name(), "own", source.kind().name().toLowerCase(Locale.ROOT),
-          null, source.state().name().toLowerCase(Locale.ROOT), List.of(),
+          null, source.state().name().toLowerCase(Locale.ROOT), labels != null ? labels : List.of(),
           failure == null ? null : new FailureView(failure.message(), failure.retryable()));
     }
   }

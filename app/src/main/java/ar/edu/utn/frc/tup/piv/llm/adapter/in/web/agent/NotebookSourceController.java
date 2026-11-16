@@ -43,12 +43,17 @@ public class NotebookSourceController {
   private final NotebookAccess access;
   /** Fuentes propias. */
   private final NotebookSourceService sources;
+  /** Etiquetas del cuaderno. */
+  private final ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService labels;
 
   /** @param accessParam quién puede abrir el cuaderno y dónde
-   * @param sourcesParam fuentes propias */
-  public NotebookSourceController(NotebookAccess accessParam, NotebookSourceService sourcesParam) {
+   * @param sourcesParam fuentes propias
+   * @param labelsParam etiquetas del cuaderno */
+  public NotebookSourceController(NotebookAccess accessParam, NotebookSourceService sourcesParam,
+      ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService labelsParam) {
     this.access = accessParam;
     this.sources = sourcesParam;
+    this.labels = labelsParam;
   }
 
   /** @param courseId cohorte
@@ -89,21 +94,33 @@ public class NotebookSourceController {
   public NotebookController.SourceView get(@PathVariable UUID courseId, @PathVariable UUID sourceId) {
     var student = access.student(courseId);
     access.requireAvailable(courseId);
-    return NotebookController.SourceView.ofOwn(sources.get(courseId, student, sourceId));
+    var source = sources.get(courseId, student, sourceId);
+    var labelNames = labels.labelNamesBySources(courseId, student, java.util.List.of(sourceId))
+        .getOrDefault(sourceId, java.util.List.of());
+    return NotebookController.SourceView.ofOwn(source, labelNames);
   }
 
   /** @param courseId cohorte
    * @param sourceId fuente
-   * @param request nuevo nombre
-   * @return la fuente renombrada */
+   * @param request nuevo nombre y etiquetas
+   * @return la fuente actualizada */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @PatchMapping("/{sourceId}")
   public NotebookController.SourceView rename(@PathVariable UUID courseId, @PathVariable UUID sourceId,
-      @Valid @RequestBody RenameRequest request) {
+      @Valid @RequestBody UpdateSourceRequest request) {
     var student = access.student(courseId);
     access.requireAvailable(courseId);
-    return NotebookController.SourceView.ofOwn(sources.rename(courseId, student, sourceId, request.name()));
+    var source = sources.get(courseId, student, sourceId);
+    if (request.name() != null && !request.name().isBlank()) {
+      source = sources.rename(courseId, student, sourceId, request.name());
+    }
+    if (request.labelIds() != null) {
+      labels.assign(courseId, student, sourceId, request.labelIds());
+    }
+    var labelNames = labels.labelNamesBySources(courseId, student, java.util.List.of(sourceId))
+        .getOrDefault(sourceId, java.util.List.of());
+    return NotebookController.SourceView.ofOwn(source, labelNames);
   }
 
   /** @param courseId cohorte
@@ -138,4 +155,16 @@ public class NotebookSourceController {
 
   /** @param name nombre nuevo de la fuente */
   public record RenameRequest(@NotBlank @Size(max = MAX_NAME_CHARS) String name) { }
+
+  /** @param name nuevo nombre opcional
+   * @param labelIds etiquetas a asignar, o null si no se modifican */
+  public record UpdateSourceRequest(
+      @Size(max = MAX_NAME_CHARS) String name,
+      @com.fasterxml.jackson.annotation.JsonProperty("label_ids") java.util.List<UUID> labelIds) {
+    /** Constructor de compatibilidad para solo renombre.
+     * @param nameParam nuevo nombre */
+    public UpdateSourceRequest(String nameParam) {
+      this(nameParam, null);
+    }
+  }
 }

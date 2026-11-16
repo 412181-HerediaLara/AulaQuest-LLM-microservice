@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.84.0
+  version: 4.85.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.85.0 (cuaderno del alumno, F3: recuperación combinada, citas y etiquetas)
+
+    Aditiva. El alumno puede preguntar sobre sus fuentes propias además de las del curso (`own_source_ids` en `POST .../agent/notebook/messages`), y las citas indican su procedencia con `origin` (`course` | `own`). Gestión de etiquetas para ordenar las fuentes propias bajo `/courses/{courseId}/agent/notebook/labels` (`GET`, `POST`, `PATCH`, `DELETE`) y asignación vía `PATCH /courses/{courseId}/agent/notebook/sources/{sourceId}` con `label_ids`. Las citas de mensajes previos sobre fuentes propias permanecen visibles en el historial.
 
     ## Cambios de la 4.84.0 (cuaderno del alumno, F2: fuentes propias)
 
@@ -1956,12 +1960,12 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: The source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     patch:
-      summary: 'Rename an own source of the notebook'
+      summary: 'Rename an own source of the notebook or assign labels'
       description: 'Only the owner.'
       operationId: renameNotebookSource
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 255}}}}}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string, maxLength: 255}, label_ids: {type: array, items: {type: string, format: uuid}}}}}}}
       responses: {'200': {description: The renamed source, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: 'Delete an own source of the notebook'
@@ -1978,6 +1982,38 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/labels:
+    get:
+      summary: 'List labels of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: listNotebookLabels
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: List of labels, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/NotebookLabel'}}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Create a label for own sources in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: createNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 60}, color: {type: string, maxLength: 16, nullable: true}}}}}}
+      responses: {'201': {description: Created label, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookLabel'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/labels/{labelId}:
+    patch:
+      summary: 'Update a label of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: updateNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: labelId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {name: {type: string, maxLength: 60}, color: {type: string, maxLength: 16, nullable: true}}}}}}
+      responses: {'200': {description: Updated label, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookLabel'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Delete a label of the student in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: deleteNotebookLabel
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: labelId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
