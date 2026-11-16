@@ -24,8 +24,7 @@ public final class CalibrationProfileDtos {
    * @param calibrationState deprecated historical state
    * @param calibrationValidity validity of the calibration
    * @param evaluatorAvailability availability of the evaluator
-   * @param effectiveCalibrationRunId active immutable run
-   */
+   * @param effectiveCalibrationRunId active immutable run */
   public record StatusResponse(
       boolean registered,
       @JsonProperty("calibration_state") String calibrationState,
@@ -38,8 +37,7 @@ public final class CalibrationProfileDtos {
    * @param state current operation state
    * @param createdAt creation timestamp
    * @param migrableChallenges challenges eligible for migration
-   * @param lockedChallenges challenges blocked from migration
-   */
+   * @param lockedChallenges challenges blocked from migration */
   public record OperationResponse(
       UUID id, String state, @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("migrable_challenges") java.util.List<UUID> migrableChallenges,

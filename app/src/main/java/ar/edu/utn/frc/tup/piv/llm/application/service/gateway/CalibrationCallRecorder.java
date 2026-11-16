@@ -7,23 +7,24 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.TraceContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/** Registra en {@code ai_call_log} cada llamada lógica de calibración que no pasa por la
- * observación física (esa ya deja su fila por intento). Solo metadatos: nunca prompt,
- * respuesta ni secretos. La fila nunca cuenta para topes, presupuestos ni cuotas. */
+/** Registra en {@code ai_call_log} cada llamada lógica de calibración que no
+ * pasa por la observación física (esa ya deja su fila por intento). Solo
+ * metadatos: nunca prompt, respuesta ni secretos. La fila nunca cuenta para
+ * topes, presupuestos ni cuotas. */
 @Component
 public class CalibrationCallRecorder {
   /** Logger de fallos; no incluye texto de pedidos ni respuestas. */
   private static final Logger LOG = LoggerFactory.getLogger(CalibrationCallRecorder.class);
   /** Escritor del registro de llamadas. */
   private final AiCallLogWriter writer;
-  /** Costo exacto por modelo, con la misma tarifa que el resto de las llamadas. */
+  /** Costo exacto por modelo, con la misma tarifa que el resto de las llamadas.
+   */
   private final GatewayUsageLog usage;
   /** Organización del llamador, capturada en el hilo que llama. */
   private final OrganizationScopeContext organizations;
@@ -39,8 +40,8 @@ public class CalibrationCallRecorder {
     this.organizations = organizationsParam;
   }
 
-  /** Registra una llamada lógica de calibración terminada. Toma la atribución del hilo
-   * actual, sin alumno, y nunca lanza: es observabilidad.
+  /** Registra una llamada lógica de calibración terminada. Toma la atribución
+   * del hilo actual, sin alumno, y nunca lanza: es observabilidad.
    * @param provider proveedor usado
    * @param model modelo usado
    * @param inputTokens tokens de entrada; cero si no hay medición

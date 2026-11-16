@@ -66,7 +66,8 @@ public class AiCallLogWriter {
     }
   }
 
-  /** Guarda una llamada lógica de calibración; mismo manejo de fallos que {@link #write}.
+  /** Guarda una llamada lógica de calibración; mismo manejo de fallos que
+   * {@link #write}.
    * @param entry llamada de calibración, sin pedido ni respuesta */
   public void writeCalibration(CalibrationCallEntry entry) {
     if (executor == null) {

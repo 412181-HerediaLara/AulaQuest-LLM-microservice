@@ -7,7 +7,8 @@ final class CourseCreditSql {
       select student_id from llm.student_ai_allocation where course_cohort_id=:course
       union select student_id from llm.gateway_economic_accounts where course_cohort_id=:course and kind='STUDENT'
       """;
-  /** Las mismas identidades de todas las cohortes: la cuenta es por cohorte y alumno. */
+  /** Las mismas identidades de todas las cohortes: la cuenta es por cohorte y
+   * alumno. */
   static final String PLATFORM_ACCOUNTS = """
       select a.course_cohort_id,a.student_id from llm.student_ai_allocation a
       join llm.course_organizations o on o.course_id=a.course_cohort_id and o.organization_id=:organization
@@ -41,7 +42,8 @@ final class CourseCreditSql {
   static final String TOTALS = AGGREGATES + balances(ACCOUNTS, ":course") + ") scoped";
   /** Totales de todas las cohortes, con las mismas reglas que una sola. */
   static final String PLATFORM_TOTALS = AGGREGATES + balances(PLATFORM_ACCOUNTS, "candidate.course_cohort_id") + ") scoped";
-  /** Estadística dinámica, incluidas keys USER, sin lista cerrada de dominios. */
+  /** Estadística dinámica, incluidas keys USER, sin lista cerrada de dominios.
+   */
   static final String PHYSICAL = activity("""
       course_cohort_id=:course and occurred_at>=:from and occurred_at<:until
           and (cast(:student as uuid) is null or user_id=:student)""");

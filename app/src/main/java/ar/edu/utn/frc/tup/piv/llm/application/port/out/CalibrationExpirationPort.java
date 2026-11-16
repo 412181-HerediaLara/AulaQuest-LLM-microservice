@@ -4,7 +4,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Loads and expires calibration runs affected by changed evaluation targets. */
+/** Loads and expires calibration runs affected by changed evaluation targets.
+ */
 public interface CalibrationExpirationPort {
   /** @param familyId rubric family
    * @return active runs of the family */

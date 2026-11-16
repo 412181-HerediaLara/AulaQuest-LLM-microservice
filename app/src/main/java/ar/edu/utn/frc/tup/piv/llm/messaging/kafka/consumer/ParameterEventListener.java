@@ -32,8 +32,8 @@ public class ParameterEventListener implements ConsumerSeekAware {
   /** Únicos eventos de administración que nos interesan. */
   private static final Set<String> EVENTS = Set.of(
       "PARAMETER_DEFINITION_CREATED", "GLOBAL_CONFIGURATION_CHANGED");
-  /** Clave del parámetro de umbrales de calibración en Backoffice. Ya no se aplica: los
-   * umbrales son de llm-service (`llm.calibration.verdict`). */
+  /** Clave del parámetro de umbrales de calibración en Backoffice. Ya no se
+   * aplica: los umbrales son de llm-service (`llm.calibration.verdict`). */
   private static final String CALIBRATION_THRESHOLDS_KEY = "PAR-14";
   /** Logger de esta clase. */
   private static final Logger LOG =

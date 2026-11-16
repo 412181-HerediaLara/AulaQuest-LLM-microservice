@@ -18,11 +18,11 @@ import org.springframework.stereotype.Repository;
  * Solo metadatos, sin texto de pedidos ni respuestas. */
 @Repository
 public class AiCallLogRepository implements AiCallLogPort {
-  /** Organización de una llamada, con curso, key y contexto como parámetros. Sin
-   * curso es la de la key, que es quien paga (misma regla que
-   * {@code ProviderCredentialPort.inRequestOrganization}) y, si no hay, la del
-   * contexto. Con curso queda nula y decide el trigger de V196: un curso sin dueño
-   * no se abre a la organización de la key. */
+  /** Organización de una llamada, con curso, key y contexto como parámetros.
+   * Sin curso es la de la key, que es quien paga (misma regla que {@code
+   * ProviderCredentialPort.inRequestOrganization}) y, si no hay, la del
+   * contexto. Con curso queda nula y decide el trigger de V196: un curso sin
+   * dueño no se abre a la organización de la key. */
   public static final String ORGANIZATION_OF_CALL =
       "case when cast(%1$s as uuid) is null then coalesce("
           + "(select coalesce(c.organization_id, o.organization_id) from llm.provider_credentials c"
@@ -40,16 +40,17 @@ public class AiCallLogRepository implements AiCallLogPort {
           + " (select scope from llm.provider_credentials where id = ?)), "
           + ORGANIZATION_OF_CALL.formatted("?", "?", "?") + ", ?, ?)";
 
-  /** Solo las funciones de {@code ModelFunction}: cualquier otra function_key (por
-   * ejemplo {@code CALIBRATION}) no tiene tope y no debe llegar a {@code valueOf}. */
+  /** Solo las funciones de {@code ModelFunction}: cualquier otra function_key
+   * (por ejemplo {@code CALIBRATION}) no tiene tope y no debe llegar a {@code
+   * valueOf}. */
   private static final String MODEL_FUNCTIONS =
       Arrays.stream(ModelFunction.values())
           .map(function -> "'" + function.name() + "'")
           .collect(Collectors.joining(", "));
 
   /** Reconstruye topes de plataforma: conserva el hecho físico personal/local,
-   * pero no lo incorpora al presupuesto del sistema. Sin atribución conocida
-   * no se inventa una exención. Las filas de calibración no cuentan para topes. */
+   * pero no lo incorpora al presupuesto del sistema. Sin atribución conocida no
+   * se inventa una exención. Las filas de calibración no cuentan para topes. */
   private static final String USAGE_SINCE_SQL =
       "select l.organization_id, function_key, count(*) as calls,"
           + " coalesce(sum(cost_usd), 0) as cost_usd,"

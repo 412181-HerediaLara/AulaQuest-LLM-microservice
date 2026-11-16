@@ -38,8 +38,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Golden set asistido por IA: con rúbrica (y el asistente encendido) la IA arma
- * los casos y sugiere sus notas, en borrador hasta que el docente los cargue. */
+/** Golden set asistido por IA: con rúbrica (y el asistente encendido) la IA
+ * arma los casos y sugiere sus notas, en borrador hasta que el docente los
+ * cargue. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/synthetic-golden-set-cases")
 public class SyntheticGoldenSetController {

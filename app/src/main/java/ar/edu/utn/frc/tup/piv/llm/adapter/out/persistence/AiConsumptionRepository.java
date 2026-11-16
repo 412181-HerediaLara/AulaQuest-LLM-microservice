@@ -51,7 +51,8 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   /** Posicion del parametro con las keys que tienen correccion. */
   private static final int SINCE_IDS_PARAM = 1;
 
-  /** Posicion del parametro con el instante desde el que cuenta cada correccion. */
+  /** Posicion del parametro con el instante desde el que cuenta cada
+   * correccion. */
   private static final int SINCE_INSTANTS_PARAM = 2;
 
   /** Posicion del parametro con las keys que se quieren leer. */
@@ -71,8 +72,9 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private static final String ONLY_AI =
       " and (course_ai_enabled is null or course_ai_enabled)";
 
-  /** Las filas de calibración (function_key CALIBRATION) nunca cuentan para topes,
-   * presupuestos ni cuotas. Los reportes de consumo no usan esta cláusula. */
+  /** Las filas de calibración (function_key CALIBRATION) nunca cuentan para
+   * topes, presupuestos ni cuotas. Los reportes de consumo no usan esta
+   * cláusula. */
   private static final String NOT_CALIBRATION = " and function_key <> 'CALIBRATION'";
 
   /** Dinero de plataforma: las keys de alumnos (STUDENT) y docentes (USER) no

@@ -95,8 +95,7 @@ public class CalibrationRunController {
    * @param authorizationParam caller identity resolver
    * @param courseAuthorizationParam compatibility course authorization
    * @param deploymentsParam candidate deployment repository
-   * @param resourceAuthorizationParam centralized policy
-   */
+   * @param resourceAuthorizationParam centralized policy */
   public CalibrationRunController(
       CalibrationRunService serviceParam,
       GoldenSetAuthorization authorizationParam,
@@ -213,8 +212,7 @@ public class CalibrationRunController {
    * @param runId run identifier
    * @param requestId request correlation
    * @param traceparent distributed trace correlation
-   * @return RFC 7807 conflict response
-   */
+   * @return RFC 7807 conflict response */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},

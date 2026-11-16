@@ -11,7 +11,8 @@ import java.util.Map;
 public final class CalibrationMetrics {
   /** Divisor para convertir un peso porcentual (0-100) en factor (0-1). */
   private static final BigDecimal ONE_HUNDRED = BigDecimal.valueOf(100);
-  /** Escala decimal con la que se redondean el MAE final y el desvío por caso. */
+  /** Escala decimal con la que se redondean el MAE final y el desvío por caso.
+   */
   private static final int MAE_SCALE = 4;
   /** Score/peso máximo válido para una dimensión. */
   private static final int MAX_SCORE = 100;
@@ -22,8 +23,8 @@ public final class CalibrationMetrics {
    * @param cases casos con score humano y del modelo
    * @param weights peso de cada dimensión fija, deben sumar 100
    * @param limits umbrales con los que se decide si aprueba
-   * @return MAE final ponderado, error individual máximo, mayor desvío de la nota
-   *     final de un caso y si aprueba
+   * @return MAE final ponderado, error individual máximo, mayor desvío de la
+   *     nota final de un caso y si aprueba
    * @throws IllegalArgumentException si no hay casos */
   public static Result assess(List<CaseScores> cases,
       Map<Dimension, Integer> weights, Thresholds limits) {
@@ -115,13 +116,14 @@ public final class CalibrationMetrics {
     }
   }
 
-  /** Veredicto D con dimensiones libres: mismas tres condiciones que {@link #assess}.
+  /** Veredicto D con dimensiones libres: mismas tres condiciones que {@link
+   * #assess}.
    * @param humanScoresList scores humanos por caso, por clave de dimensión
    * @param modelScoresList scores del modelo por caso, por dimensión
    * @param weights peso de cada dimensión, por clave
    * @param limits umbrales con los que se decide si aprueba
-   * @return MAE final ponderado, error individual máximo, mayor desvío de la nota
-   *     final de un caso y si aprueba
+   * @return MAE final ponderado, error individual máximo, mayor desvío de la
+   *     nota final de un caso y si aprueba
    * @throws IllegalArgumentException si no hay casos */
   public static Result assessDynamic(
       List<Map<String, Integer>> humanScoresList,
@@ -164,7 +166,8 @@ public final class CalibrationMetrics {
 
   /** Aplica las tres condiciones del veredicto D: MAE, nota final por caso y
    * error por dimensión. Función pura: no depende de dónde vienen los datos.
-   * @param accumulatedFinalError suma de los desvíos de nota final de todos los casos
+   * @param accumulatedFinalError suma de los desvíos de nota final de todos los
+   *     casos
    * @param size cantidad de casos
    * @param maxIndividualError mayor error de una dimensión
    * @param maxCaseFinalError mayor desvío de la nota final de un caso
@@ -189,7 +192,8 @@ public final class CalibrationMetrics {
   public record Result(
       BigDecimal maeFinal, int maxIndividualError, BigDecimal maxCaseFinalError, boolean passed) { }
 
-  /** Umbrales de calibración (`llm.calibration.verdict`): con qué error una corrida aprueba.
+  /** Umbrales de calibración (`llm.calibration.verdict`): con qué error una
+   * corrida aprueba.
    * @param average MAE máximo de la nota final por caso
    * @param caseFinal mayor desvío permitido de la nota final de cada caso
    * @param dimension mayor error individual permitido por dimensión */

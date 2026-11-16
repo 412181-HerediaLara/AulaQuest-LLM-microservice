@@ -17,10 +17,13 @@ import org.springframework.stereotype.Component;
  * @param policy política de settings de inferencia
  * @param skills skills activas del curso
  * @param budget cuota del gateway para reservar el costo de la corrida
- * @param limits umbrales de calibración (`llm.calibration.verdict`) con los que aprueba una corrida
+ * @param limits umbrales de calibración (`llm.calibration.verdict`) con los que
+ *     aprueba una corrida
  * @param repetitions repeticiones por caso (`llm.calibration.repetitions`)
- * @param timing timeout por llamada y tope de tiempo de la corrida (`llm.calibration`)
- * @param clock reloj que mide el tope de tiempo de la corrida; en los tests, uno controlable */
+ * @param timing timeout por llamada y tope de tiempo de la corrida
+ *     (`llm.calibration`)
+ * @param clock reloj que mide el tope de tiempo de la corrida; en los tests,
+ *     uno controlable */
 @Component
 public record CalibrationExecutorDependencies(
     ObjectMapper json,
@@ -39,16 +42,16 @@ public record CalibrationExecutorDependencies(
     Objects.requireNonNull(clock, "clock es obligatorio");
   }
 
-  /** Armado sin tiempos ni reloj explícitos: usa los defaults de `llm.calibration` y el reloj del
-   * sistema. */
+  /** Armado sin tiempos ni reloj explícitos: usa los defaults de
+   * `llm.calibration` y el reloj del sistema. */
   public CalibrationExecutorDependencies(
-      ObjectMapper json,
-      CalibrationInferencePolicy policy,
-      CalibrationEvaluatorSkillsPort skills,
-      GatewayBudgetPort budget,
-      CalibrationThresholds limits,
-      CalibrationRepetitionProperties repetitions) {
-    this(json, policy, skills, budget, limits, repetitions, CalibrationTimingProperties.defaults(),
-        Clock.systemUTC());
+      ObjectMapper jsonParam,
+      CalibrationInferencePolicy policyParam,
+      CalibrationEvaluatorSkillsPort skillsParam,
+      GatewayBudgetPort budgetParam,
+      CalibrationThresholds limitsParam,
+      CalibrationRepetitionProperties repetitionsParam) {
+    this(jsonParam, policyParam, skillsParam, budgetParam, limitsParam, repetitionsParam,
+        CalibrationTimingProperties.defaults(), Clock.systemUTC());
   }
 }

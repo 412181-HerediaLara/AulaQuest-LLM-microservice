@@ -15,7 +15,8 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Persistencia de la cola de trabajo de evaluación diferida de una calibración. */
+/** Persistencia de la cola de trabajo de evaluación diferida de una
+ * calibración. */
 @Repository
 public class JdbcCalibrationWorkflowStore
     implements CalibrationWorkflowService.CalibrationWorkflowStore {

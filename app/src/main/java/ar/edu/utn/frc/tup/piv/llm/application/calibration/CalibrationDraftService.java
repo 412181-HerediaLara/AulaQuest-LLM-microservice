@@ -72,14 +72,12 @@ public class CalibrationDraftService {
     this.skillProfileSnapshots = skillProfileSnapshotsParam;
   }
 
-  /**
-   * @param authorizationParam resource authorization
+  /** @param authorizationParam resource authorization
    * @param draftsParam draft lookup
    * @param auditParam audit boundary
    * @param skillsParam skill use case
    * @param budgetParam budget validation
-   * @param runDispatcherParam run dispatcher
-   */
+   * @param runDispatcherParam run dispatcher */
   public CalibrationDraftService(CalibrationResourceAuthorization authorizationParam,
       CalibrationDraftPort draftsParam, CalibrationAuditPort auditParam,
       SkillManagementUseCase skillsParam, CalibrationBudgetService budgetParam,
@@ -168,14 +166,12 @@ public class CalibrationDraftService {
     return selection;
   }
 
-  /**
-   * @param courseId course/cohort scope
+  /** @param courseId course/cohort scope
    * @param challengeId optional challenge scope
    * @param baseline safe JSON baseline
    * @param selection optional initial selections
    * @param actor trusted caller identity
-   * @return persisted private draft
-   */
+   * @return persisted private draft */
   public CalibrationDraft create(UUID courseId, UUID challengeId, String baseline,
       ResourceSelection selection, CallerIdentity actor) {
     authorization.requireCourseMutation(courseId, actor);
@@ -193,14 +189,12 @@ public class CalibrationDraftService {
     return created;
   }
 
-  /**
-   * @param draftId draft identifier
+  /** @param draftId draft identifier
    * @param expectedRevision submitted revision
    * @param baseline safe JSON baseline
    * @param selection replacement selections
    * @param actor trusted caller identity
-   * @return updated draft
-   */
+   * @return updated draft */
   public CalibrationDraft update(UUID draftId, long expectedRevision, String baseline,
       ResourceSelection selection, CallerIdentity actor) {
     CalibrationDraft current = authorization.requireDraftMutation(draftId, actor);
@@ -319,8 +313,7 @@ public class CalibrationDraftService {
    * @param expectedRevision submitted revision
    * @param reason optional stable reason code
    * @param actor trusted caller identity
-   * @return abandoned draft
-   */
+   * @return abandoned draft */
   public CalibrationDraft abandon(UUID draftId, long expectedRevision, String reason, CallerIdentity actor) {
     CalibrationDraft current = authorization.requireDraftMutation(draftId, actor);
     requireEditable(current);
@@ -334,8 +327,7 @@ public class CalibrationDraftService {
    * @param size bounded page size
    * @param reason mandatory administrative purpose
    * @param actor trusted caller
-   * @return metadata page
-   */
+   * @return metadata page */
   public AdminDraftPage listAdmin(int page, int size, String reason, CallerIdentity actor) {
     validateAdminQuery(page, size, reason);
     int offset = Math.multiplyExact(page, size);

@@ -1781,8 +1781,9 @@ class RealCalibrationExecutorTest {
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
             mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
             new CalibrationRepetitionProperties(1)),
-        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion,
-        null, activation);
+        new CalibrationOutcomeHandlers(new CalibrationResultPublisher(port, events, new CorrelationFactory()),
+            promotion, activation),
+        null);
   }
 
   @Test

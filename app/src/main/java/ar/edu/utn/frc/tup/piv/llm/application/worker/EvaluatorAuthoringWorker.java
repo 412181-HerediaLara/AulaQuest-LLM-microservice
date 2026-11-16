@@ -29,7 +29,8 @@ public class EvaluatorAuthoringWorker {
     this.store = storeParam;
   }
 
-  /** Corre el trabajo más viejo que toque; si no hay, espera al próximo ciclo. */
+  /** Corre el trabajo más viejo que toque; si no hay, espera al próximo ciclo.
+   */
   @Scheduled(
       initialDelayString = "${llm.evaluation.detailed-prompt.poll-delay-ms:2000}",
       fixedDelayString = "${llm.evaluation.detailed-prompt.poll-delay-ms:2000}")

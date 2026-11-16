@@ -7,11 +7,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Bundle de rúbrica con esquema 2: el formato único de los tres caminos (docente con su IA, copiloto de la
- * plataforma y pegado externo). Lo que llega acá ya pasó las reglas del lector; el contexto y las instrucciones
- * son texto no confiable que el evaluador debe tratar como dato.
+/** Bundle de rúbrica con esquema 2: el formato único de los tres caminos
+ * (docente con su IA, copiloto de la plataforma y pegado externo). Lo que llega
+ * acá ya pasó las reglas del lector; el contexto y las instrucciones son texto
+ * no confiable que el evaluador debe tratar como dato.
  * @param kind curso o desafío
- * @param challengeId desafío al que pertenece; solo con {@link BundleKind#CHALLENGE}, si no {@code null}
+ * @param challengeId desafío al que pertenece; solo con {@link
+ *     BundleKind#CHALLENGE}, si no {@code null}
  * @param context datos libres del curso o del desafío, tal cual vinieron
  * @param teacherPrompt instrucciones del docente al evaluador, o {@code null}
  * @param skills referencias al catálogo o skills en línea, en orden
@@ -46,16 +48,19 @@ public record RubricBundleV2(BundleKind kind, UUID challengeId, Map<String, Stri
    * @param name nombre visible
    * @param weight peso ya normalizado; las dimensiones suman 100
    * @param description qué evalúa la dimensión
-   * @param anchors niveles bajo, medio y alto, o {@code null} si no se cargaron */
+   * @param anchors niveles bajo, medio y alto, o {@code null} si no se cargaron
+   */
   public record Dimension(String key, String name, BigDecimal weight, String description, RubricAnchors anchors) { }
 
   /** Caso de golden set del bundle v2.
    * @param targetLevel ancla que busca cubrir, o {@code null}
    * @param transcript conversación alumno↔tutor
-   * @param referenceScores nota de referencia por clave de dimensión, de 0 a 100
+   * @param referenceScores nota de referencia por clave de dimensión, de 0 a
+   *     100
    * @param scoreJustifications justificación por clave de dimensión
    * @param scoreSources procedencia de cada nota por clave de dimensión
-   * @param challengeContext enunciado del desafío para este caso, o {@code null} */
+   * @param challengeContext enunciado del desafío para este caso, o {@code
+   *     null} */
   public record GoldenCase(String targetLevel, List<ProposedGoldenCase.Turn> transcript,
       Map<String, Integer> referenceScores, Map<String, String> scoreJustifications,
       Map<String, ReferenceScoreSource> scoreSources, String challengeContext) { }

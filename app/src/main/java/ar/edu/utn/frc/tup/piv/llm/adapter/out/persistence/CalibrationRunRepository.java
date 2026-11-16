@@ -44,7 +44,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   private static final String RUBRIC_VERSION_ID = "rubric_version_id";
   /** Valor de rúbrica modular con dimensiones custom del curso. */
   private static final String MODULAR_CUSTOM = "MODULAR_CUSTOM";
-  /** Capacidad inicial del texto acumulado de la rúbrica (5 dimensiones típicas). */
+  /** Capacidad inicial del texto acumulado de la rúbrica (5 dimensiones
+   * típicas). */
   private static final int RUBRIC_TEXT_INITIAL_CAPACITY = 512;
 
   /**
@@ -62,7 +63,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * políticas). */
   private final ObjectMapper json;
 
-  /** Semillas de 32 bits de las corridas del borrador (las que aceptan los SDK). */
+  /** Semillas de 32 bits de las corridas del borrador (las que aceptan los
+   * SDK). */
   private final SecureRandom random = new SecureRandom();
 
   /** Organización de quien encola una corrida institucional. */
@@ -70,7 +72,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
    * @param jsonParam serializador de columnas JSON.
-   * @param organizationsParam organización de quien encola corridas institucionales */
+   * @param organizationsParam organización de quien encola corridas
+   *     institucionales */
   public CalibrationRunRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam,
       OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
@@ -595,7 +598,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         .findFirst();
   }
 
-  /** Plantilla del perfil, con la fila bloqueada hasta el fin de la transacción.
+  /** Plantilla del perfil, con la fila bloqueada hasta el fin de la
+   * transacción.
    * @param organization organización dueña del perfil.
    * @return la plantilla del perfil, si existe. */
   public Optional<UUID> lockedProfileRubric(UUID organization) {
@@ -604,7 +608,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class), organization).stream().findFirst();
   }
 
-  /** Configura el perfil institucional (versiones publicadas e institucionales).
+  /** Configura el perfil institucional (versiones publicadas e
+   * institucionales).
    * @param organization organización dueña del perfil
    * @param golden versión de golden set a usar
    * @param rubric versión de rúbrica a usar
@@ -967,7 +972,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
   }
 
   /** @param organization organización que calibra
-   * @return la plantilla de la última corrida institucional, aprobada o no, si hay */
+   * @return la plantilla de la última corrida institucional, aprobada o no, si
+   *     hay */
   public Optional<UUID> latestPlatformRunRubric(UUID organization) {
     return jdbc.query("select r.rubric_version_id from llm.calibration_runs r where r.stage='PLATFORM'"
         + " and r.course_id is null and " + RUN_ORGANIZATION + "=? order by r.created_at desc limit 1",

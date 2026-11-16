@@ -7,9 +7,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-/** Explica al docente, en lenguaje llano, por qué un modelo no alcanzó la precisión
- * requerida y qué puede hacer.
- * Solo usa puntajes y umbrales, nunca texto del modelo ni de los casos. */
+/** Explica al docente, en lenguaje llano, por qué un modelo no alcanzó la
+ * precisión requerida y qué puede hacer. Solo usa puntajes y umbrales, nunca
+ * texto del modelo ni de los casos. */
 final class CalibrationVerdict {
   /** Código de una corrida que terminó sin cumplir los umbrales. */
   static final String CODE = "PAR14_NOT_MET";
@@ -38,7 +38,8 @@ final class CalibrationVerdict {
 
   /** @param human puntajes del docente por caso
    * @param model puntajes del modelo por caso, en el mismo orden
-   * @return el mayor desvío individual, o {@code null} si no hay datos comparables */
+   * @return el mayor desvío individual, o {@code null} si no hay datos
+   *     comparables */
   static Worst worst(List<Map<String, Integer>> human, List<Map<String, Integer>> model) {
     int bestCase = -1;
     String bestDimension = null;
@@ -63,7 +64,8 @@ final class CalibrationVerdict {
    * @param maxCaseError mayor desvío de la nota final de un caso
    * @param worst dónde ocurrió el mayor error individual, si se conoce
    * @param limits umbrales de calibración con los que se decidió la corrida
-   * @return el mensaje para el usuario, o {@code null} si la corrida cumple los umbrales */
+   * @return el mensaje para el usuario, o {@code null} si la corrida cumple los
+   *     umbrales */
   static String explain(String modelId, BigDecimal mae, int maxError, BigDecimal maxCaseError,
       Worst worst, CalibrationMetrics.Thresholds limits) {
     boolean maeMet = mae.compareTo(limits.average()) <= 0;
@@ -109,7 +111,10 @@ final class CalibrationVerdict {
     return value.stripTrailingZeros().toPlainString();
   }
 
-  /** @return el sujeto del desvío individual: el caso y la dimensión si se conocen */
+  /** @param worst mayor desvío individual conocido, o {@code null}
+   * @param maxError mayor error individual de la corrida
+   * @return el sujeto del desvío individual: el caso y la dimensión si se
+   *     conocen */
   private static String where(Worst worst, int maxError) {
     if (worst == null || worst.error() != maxError) {
       return "una dimensión ";

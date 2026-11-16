@@ -19,9 +19,9 @@ public final class ScoreMedian {
   private ScoreMedian() { }
 
   /** Calcula, para cada clave, la mediana de sus notas entre las repeticiones.
-   * Con cantidad impar es el valor central; con cantidad par es el promedio de los
-   * dos centrales redondeado HALF_UP a entero. Solo se consideran las claves que
-   * aparecen en todas las repeticiones.
+   * Con cantidad impar es el valor central; con cantidad par es el promedio de
+   * los dos centrales redondeado HALF_UP a entero. Solo se consideran las
+   * claves que aparecen en todas las repeticiones.
    * @param repetitions notas de cada repetición válida, una por mapa
    * @param <K> tipo de la clave de dimensión
    * @return mediana de cada clave común, en el orden de la primera repetición
@@ -43,7 +43,8 @@ public final class ScoreMedian {
 
   /** @param repetitions repeticiones con sus notas
    * @param <K> tipo de la clave
-   * @return claves presentes en todas las repeticiones, en el orden de la primera */
+   * @return claves presentes en todas las repeticiones, en el orden de la
+   *     primera */
   private static <K> Set<K> commonKeys(List<Map<K, Integer>> repetitions) {
     Set<K> common = new LinkedHashSet<>(repetitions.get(0).keySet());
     for (Map<K, Integer> repetition : repetitions.subList(1, repetitions.size())) {

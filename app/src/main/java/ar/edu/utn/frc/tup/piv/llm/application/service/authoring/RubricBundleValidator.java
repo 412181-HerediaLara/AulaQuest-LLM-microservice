@@ -54,8 +54,8 @@ public final class RubricBundleValidator {
     return read(root, null, provenance);
   }
 
-  /** Bundle pegado desde una IA externa: nombre, peso y descripción salen de las
-   * dimensiones del pedido, del JSON solo se toman claves y niveles.
+  /** Bundle pegado desde una IA externa: nombre, peso y descripción salen de
+   * las dimensiones del pedido, del JSON solo se toman claves y niveles.
    * @param root bundle en JSON
    * @param dimensions dimensiones del pedido, ya validadas
    * @param provenance procedencia que fija el servidor
@@ -65,11 +65,13 @@ public final class RubricBundleValidator {
     return read(root, List.copyOf(dimensions), provenance);
   }
 
-  /** Punto de entrada único para cualquier versión admitida: despacha por {@code schema_version}. La versión 1 pasa
-   * por {@link #validate} sin cambios; la 2 la lee {@link RubricBundleV2Reader}. Devuelve errores y avisos juntos,
-   * con rutas JSON pointer en la v2.
+  /** Punto de entrada único para cualquier versión admitida: despacha por
+   * {@code schema_version}. La versión 1 pasa por {@link #validate} sin
+   * cambios; la 2 la lee {@link RubricBundleV2Reader}. Devuelve errores y
+   * avisos juntos, con rutas JSON pointer en la v2.
    * @param root bundle en JSON
-   * @return el resultado común; {@link BundleValidation#valid()} indica si quedó armado el bundle */
+   * @return el resultado común; {@link BundleValidation#valid()} indica si
+   *     quedó armado el bundle */
   public static BundleValidation validateAny(JsonNode root) {
     if (root == null || !root.isObject()) {
       return failed("", BundleReader.INVALID_TYPE, "Tiene que ser un objeto JSON con schema_version");

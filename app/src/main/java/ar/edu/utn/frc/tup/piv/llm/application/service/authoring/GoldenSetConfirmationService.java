@@ -25,7 +25,8 @@ import org.springframework.transaction.annotation.Transactional;
  * casos vienen a mano, de la IA de la plataforma o de una IA externa. */
 @Service
 public class GoldenSetConfirmationService {
-  /** Línea de base del borrador: la operación distingue la clave de la de un bundle. */
+  /** Línea de base del borrador: la operación distingue la clave de la de un
+   * bundle. */
   static final String BASELINE = "{\"source\":\"rubric-authoring\",\"operation\":\"golden-set\"}";
   /** Largo máximo del nombre, el del golden set. */
   private static final int MAX_NAME = 160;
@@ -70,7 +71,8 @@ public class GoldenSetConfirmationService {
 
   /** Como {@link #confirm(Confirmation, CallerIdentity)}, con modelo elegido.
    * @param request curso, pack, origen, nombre, casos y clave
-   * @param deploymentId modelo candidato elegido, o {@code null} para el del curso
+   * @param deploymentId modelo candidato elegido, o {@code null} para el del
+   *     curso
    * @param actor docente, con su traza
    * @return golden set publicado y corrida; un modelo inválido no crea nada */
   @Transactional

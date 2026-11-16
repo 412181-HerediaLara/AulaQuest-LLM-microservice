@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRateLimitProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
@@ -22,15 +23,15 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Adapts the internal provider gateway and registry for calibration.
  *
- * <p>Registro de llamadas: sin observación física, cada llamada lógica (con sus reintentos,
- * también si falla) queda en {@code ai_call_log} como {@code CALIBRATION}, sin alumno y fuera de
- * topes, presupuestos y cuotas. Con la observación física activa, cada intento ya deja su fila
- * {@code EVALUATOR}, así que no se registra la lógica para no contar dos veces. */
+ * <p>Registro de llamadas: sin observación física, cada llamada lógica (con sus
+ * reintentos, también si falla) queda en {@code ai_call_log} como {@code
+ * CALIBRATION}, sin alumno y fuera de topes, presupuestos y cuotas. Con la
+ * observación física activa, cada intento ya deja su fila {@code EVALUATOR},
+ * así que no se registra la lógica para no contar dos veces. */
 @Component
 public final class CalibrationProviderAdapter implements CalibrationProviderPort {
   /** Longest single wait between retries. */
@@ -39,7 +40,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private static final int DEFAULT_RETRIES = 3;
   /** Default first wait. */
   private static final Duration DEFAULT_FIRST_WAIT = Duration.ofSeconds(2);
-  /** Doublings after which the wait is already capped (keeps the shift small). */
+  /** Doublings after which the wait is already capped (keeps the shift small).
+   */
   private static final int MAX_DOUBLINGS = 10;
   /** Retries and waits, without secrets or prompts. */
   private static final Logger LOG = LoggerFactory.getLogger(CalibrationProviderAdapter.class);
@@ -55,11 +57,13 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private final Duration firstWait;
   /** How the adapter waits; replaced in tests. */
   private final Pause pause;
-  /** Physical observation only; never reserves calibration quota or logical funds. */
+  /** Physical observation only; never reserves calibration quota or logical
+   * funds. */
   private final GatewayPhysicalAccounting physical;
   /** Guarda de IA por curso; nula en compatibilidad. */
   private final CourseAiGuard guard;
-  /** Registro de la llamada lógica en ai_call_log; nulo en pruebas y compatibilidad. */
+  /** Registro de la llamada lógica en ai_call_log; nulo en pruebas y
+   * compatibilidad. */
   private final CalibrationCallRecorder recorder;
   /** Si la guarda por curso está activa. */
   private boolean enforce = true;
@@ -97,20 +101,17 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       int maxRetriesParam, long firstWaitMsParam,
       GatewayPhysicalAccounting physicalParam) {
     this(gatewayParam, registryParam, credentialsParam,
-        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam,
-        null, null);
+        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep,
+        new Collaborators(physicalParam, null, null));
   }
 
   @Autowired
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
-      ProviderCredentialPort credentialsParam,
-      @Value("${llm.calibrations.rate-limit.max-retries:3}") int maxRetriesParam,
-      @Value("${llm.calibrations.rate-limit.first-wait-ms:2000}") long firstWaitMsParam,
-      GatewayPhysicalAccounting physicalParam,
-      CourseAiGuard guardParam, CalibrationCallRecorder recorderParam) {
+      ProviderCredentialPort credentialsParam, CalibrationRateLimitProperties rateLimitParam,
+      GatewayPhysicalAccounting physicalParam, CourseAiGuard guardParam, CalibrationCallRecorder recorderParam) {
     this(gatewayParam, registryParam, credentialsParam,
-        new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam,
-        guardParam, recorderParam);
+        new Retries(rateLimitParam.maxRetries(), Duration.ofMillis(rateLimitParam.firstWaitMs())), Thread::sleep,
+        new Collaborators(physicalParam, guardParam, recorderParam));
   }
 
   /** @param gatewayParam provider boundary
@@ -121,7 +122,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
       CourseAiGuard guardParam) {
     this(gatewayParam, registryParam, credentialsParam,
-        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam, null);
+        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep,
+        new Collaborators(null, guardParam, null));
   }
 
   /** @param gatewayParam provider boundary
@@ -133,7 +135,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
       CourseAiGuard guardParam, boolean enforceParam) {
     this(gatewayParam, registryParam, credentialsParam,
-        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam, null);
+        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep,
+        new Collaborators(null, guardParam, null));
     this.enforce = enforceParam;
   }
 
@@ -144,27 +147,25 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
    * @param pauseParam how to wait */
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam) {
-    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, null, null, null);
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, new Collaborators(null, null, null));
   }
 
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam, GatewayPhysicalAccounting physicalParam) {
-    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, physicalParam, null, null);
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, new Collaborators(physicalParam, null, null));
   }
 
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
-      ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam,
-      GatewayPhysicalAccounting physicalParam, CourseAiGuard guardParam,
-      CalibrationCallRecorder recorderParam) {
+      ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam, Collaborators collaborators) {
     this.gateway = gatewayParam;
     this.registry = registryParam;
     this.credentials = credentialsParam;
     this.maxRetries = Math.max(0, retries.max());
     this.firstWait = retries.firstWait();
     this.pause = pauseParam;
-    this.physical = physicalParam;
-    this.guard = guardParam;
-    this.recorder = recorderParam;
+    this.physical = collaborators.physical();
+    this.guard = collaborators.guard();
+    this.recorder = collaborators.recorder();
   }
 
   @Override
@@ -344,6 +345,13 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   /** @param max rate limit retries per case
    * @param firstWait first wait */
   record Retries(int max, Duration firstWait) { }
+
+  /** Colaboradores opcionales de cada llamada; nulos en pruebas y en
+   * compatibilidad.
+   * @param physical observación física del gateway
+   * @param guard guarda de IA por curso
+   * @param recorder registro de la llamada lógica en ai_call_log */
+  record Collaborators(GatewayPhysicalAccounting physical, CourseAiGuard guard, CalibrationCallRecorder recorder) { }
 
   /** Waits between retries. */
   @FunctionalInterface

@@ -33,17 +33,20 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
   private final CalibrationSkillsVersions skillsVersions;
   /** Expiración de calibraciones. */
   private final CalibrationExpirationService expiration;
-  /** Corridas de calibración, para leer los targets rubric/golden del run activado. */
+  /** Corridas de calibración, para leer los targets rubric/golden del run
+   * activado. */
   private final ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort runs;
   /** Persistencia de la baseline inmutable del curso. */
   private final CalibrationHierarchyPort hierarchy;
 
   /** @param workflowParam servicio de flujo de calibración, para activar
-   * @param migrationParam asignaciones calibración↔desafío y token de confirmación
+   * @param migrationParam asignaciones calibración↔desafío y token de
+   *     confirmación
    * @param auditParam repositorio de auditoría
    * @param skillsVersionsParam versión de skills de cada corrida
    * @param expirationParam expiración de calibraciones
-   * @param baselineParam corridas, baseline del curso y publicación del hecho */
+   * @param baselineParam corridas, baseline del curso y publicación del hecho
+   */
   @org.springframework.beans.factory.annotation.Autowired
   public CalibrationActivationService(
       CalibrationWorkflowService workflowParam,
@@ -106,14 +109,16 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
             + "}");
   }
 
-  /** Activa sola como calibración vigente del curso una corrida aprobada, por el mismo
-   * camino que la activación manual (lock de skills, activación, baseline) pero sin migrar
-   * desafíos ni pedir token. Si el curso cambió sus skills desde que corrió, no activa.
-   * La activación queda atribuida al docente que encoló la corrida, porque la tabla de
-   * activaciones exige un usuario.
+  /** Activa sola como calibración vigente del curso una corrida aprobada, por
+   * el mismo camino que la activación manual (lock de skills, activación,
+   * baseline) pero sin migrar desafíos ni pedir token. Si el curso cambió sus
+   * skills desde que corrió, no activa. La activación queda atribuida al
+   * docente que encoló la corrida, porque la tabla de activaciones exige un
+   * usuario.
    * @param courseId curso propietario de la corrida
    * @param runId corrida aprobada
-   * @return true si quedó activada; false si estaba desactualizada por skills */
+   * @return true si quedó activada; false si estaba desactualizada por skills
+   */
   @Override
   @Transactional
   public boolean activateIfCurrent(UUID courseId, UUID runId) {

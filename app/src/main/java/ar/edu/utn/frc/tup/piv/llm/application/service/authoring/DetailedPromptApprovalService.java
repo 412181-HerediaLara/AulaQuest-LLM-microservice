@@ -58,8 +58,9 @@ public class DetailedPromptApprovalService {
   /** @param request versión, texto y borrador de origen
    * @param actor quien aprueba
    * @return lo aprobado, o vacío si la versión no es del curso
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si la
-   *     versión ya no está en borrador (409) o el prompt es inválido (422) */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException si
+   *     la versión ya no está en borrador (409) o el prompt es inválido (422)
+   */
   public Optional<ApprovedDetailedPrompt> approve(Approval request, CallerIdentity actor) {
     var state = prompts.stateOf(request.courseId(), request.versionId());
     if (state.isEmpty()) {
@@ -114,6 +115,7 @@ public class DetailedPromptApprovalService {
   /** @param courseId curso
    * @param versionId versión de rúbrica en borrador
    * @param detailedPrompt texto que aprueba el docente
-   * @param sourceDraftId borrador del asistente del que parte, o {@code null} */
+   * @param sourceDraftId borrador del asistente del que parte, o {@code null}
+   */
   public record Approval(UUID courseId, UUID versionId, String detailedPrompt, UUID sourceDraftId) { }
 }
