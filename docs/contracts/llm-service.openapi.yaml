@@ -1368,7 +1368,8 @@ paths:
       responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-authoring/external-templates:
     post:
-      summary: Modo C - instrucciones y plantilla JSON reducida para que el docente use su propia IA
+      deprecated: true
+      summary: 'DEPRECADO - reemplazado por POST /courses/{courseId}/calibration-bundles. Modo C - instrucciones y plantilla JSON reducida para que el docente use su propia IA'
       description: No gasta IA de la plataforma ni guarda nada. La plantilla no incluye ids, versiones, estados ni el system prompt.
       operationId: getRubricExternalTemplate
       security: [{gatewayUser: []}]
@@ -1377,7 +1378,8 @@ paths:
       responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-authoring/external-validations:
     post:
-      summary: Modo C - valida sin guardar el JSON que devolvió la IA externa
+      deprecated: true
+      summary: 'DEPRECADO - reemplazado por POST /courses/{courseId}/calibration-bundles:validate. Modo C - valida sin guardar el JSON que devolvió la IA externa'
       description: Nombre, peso y descripción salen de `dimensions`; del texto pegado solo se toman claves, niveles y casos. Siempre 200; los errores van con su ruta.
       operationId: validateRubricExternalBundle
       security: [{gatewayUser: []}]
@@ -1448,6 +1450,53 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmationInput'}}}}
       responses: {'201': {description: Recursos publicados y corrida encolada, content: {application/json: {schema: {$ref: '#/components/schemas/RubricBundleConfirmation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/RubricAuthoringBlocked'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibration-bundles:validate:
+    post:
+      tags: [Calibration]
+      summary: Valida un bundle v1 o v2 sin guardar nada
+      description: >
+        Siempre 200. Un bundle inválido responde `valid: false` con `errors` y `warnings`, cada uno con su `path`
+        (JSON pointer) y `message`, para pegárselos al agente del docente. Solo responde 400 si el cuerpo no es JSON.
+        Exige los mismos permisos que la escritura de rúbricas del curso (`llm.rubric.write`).
+      operationId: validateCalibrationBundle
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleInput'}}}
+      responses:
+        '200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleValidation'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
+  /courses/{courseId}/calibration-bundles:
+    post:
+      tags: [Calibration]
+      summary: Crea como borrador la rúbrica, el golden set, las skills y el borrador de calibración de un bundle
+      description: >
+        Valida el bundle y, si es válido, crea en una sola transacción y todo en borrador: la versión de rúbrica
+        (con `teacher_prompt` como prompt del docente), el golden set (con la procedencia `score_source` de cada
+        nota), las skills (por clave del catálogo, en su última versión disponible, o en línea como skill privada
+        del curso) y un borrador de calibración (`kind` CHALLENGE asocia el desafío). No lanza corridas: eso queda
+        para `POST /courses/{courseId}/calibration-drafts/{draftId}/runs`. Exige `Idempotency-Key`; repetirla
+        devuelve lo ya creado. Un bundle inválido responde 422 `RUBRIC_BUNDLE_INVALID` con un error por ruta en
+        `errors` y no crea nada.
+      operationId: createCalibrationBundleDraft
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleInput'}}}
+      responses:
+        '201': {description: Borrador creado, headers: {Location: {schema: {type: string, format: uri-reference}}}, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleCreated'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
   /courses/{courseId}/calibrations:
     get:
       summary: List Calibration Runs
@@ -9008,6 +9057,10 @@ components:
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
     EvaluationPromptDraftInput: {type: object, required: [teacher_prompt, dimensions], properties: {teacher_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos > 0 que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}
     RubricAuthoringDimensionInput: {type: object, required: [key, name, weight, description], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}}}
+    CalibrationBundleInput: {type: object, description: 'Bundle v1 o v2 del docente; el esquema 2 está en app/src/main/resources/bundle/rubric-bundle-v2.schema.json. Se valida con schema_version.', required: [schema_version], properties: {schema_version: {type: integer, enum: [1, 2]}}, additionalProperties: true}
+    CalibrationBundleIssue: {type: object, required: [path, message], properties: {path: {type: string, description: 'JSON pointer al campo, por ejemplo /dimensions/0/weight'}, message: {type: string}}}
+    CalibrationBundleValidation: {type: object, required: [valid, errors, warnings], properties: {valid: {type: boolean}, errors: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
+    CalibrationBundleCreated: {type: object, required: [draft_id, rubric_version_id, golden_set_version_id, skill_version_ids, warnings], properties: {draft_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, skill_version_ids: {type: array, items: {type: string, format: uuid}}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
     RubricPromptPreviewInput: {type: object, required: [dimensions], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     RubricPromptPreview: {type: object, required: [user_prompt, template_version, case_count], properties: {user_prompt: {type: string, maxLength: 4000}, template_version: {type: string}, case_count: {type: integer}}}
     RubricExternalTemplateInput: {type: object, required: [dimensions, user_prompt], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}

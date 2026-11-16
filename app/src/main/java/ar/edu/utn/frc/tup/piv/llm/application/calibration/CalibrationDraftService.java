@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
@@ -191,6 +192,29 @@ public class CalibrationDraftService {
     CalibrationDraft created = drafts.create(draft, normalized);
     appendMutation(created, actor, "DRAFT_CREATED", null);
     return created;
+  }
+
+  /**
+   * Borrador que creó un pedido de bundle con esa clave de idempotencia.
+   *
+   * @param courseId curso del pedido
+   * @param idempotencyKey clave del pedido
+   * @param actor docente que repite el pedido
+   * @return identificador del borrador, o vacío si la clave no creó ninguno
+   */
+  public Optional<UUID> findIdByCreationKey(UUID courseId, UUID idempotencyKey, CallerIdentity actor) {
+    authorization.requireCourseMutation(courseId, actor);
+    return drafts.findIdByCreationKey(courseId, idempotencyKey);
+  }
+
+  /**
+   * Une un borrador recién creado con la clave del pedido que lo creó.
+   *
+   * @param draftId borrador creado en la misma transacción
+   * @param idempotencyKey clave del pedido
+   */
+  public void bindCreationKey(UUID draftId, UUID idempotencyKey) {
+    drafts.bindCreationKey(draftId, idempotencyKey);
   }
 
   /**
