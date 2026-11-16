@@ -1157,20 +1157,6 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         runId);
   }
 
-  /** Verifica si un modelo candidato tiene doble evidencia de aprobación: al
-   * menos una corrida institucional y una de curso, ambas pasadas.
-   * @param deployment modelo candidato a verificar.
-   * @return {@code true} si tiene ambas evidencias. */
-  public boolean doubleEvidence(UUID deployment) {
-    return jdbc.queryForObject(
-        "select exists(select 1 from llm.calibration_runs where model_deployment_id=? and"
-            + " stage='PLATFORM' and state='PASSED') and exists(select 1 from llm.calibration_runs"
-            + " where model_deployment_id=? and stage='COURSE' and state='PASSED')",
-        Boolean.class,
-        deployment,
-        deployment);
-  }
-
   private String base() {
     return "select"
         + " r.id,r.course_id,r.stage::text,r.state::text,r.progress,r.rubric_version_id,"

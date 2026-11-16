@@ -60,16 +60,6 @@ public class KafkaEventProducer {
         .eventId();
   }
 
-  /** @param topic topic por dominio (ver {@link KafkaTopics})
-   * @param messageKey Kafka Message Key del dominio
-   * @param eventType hecho del dominio en MAYÚSCULAS_CON_GUION_BAJO
-   * @param payload datos específicos del evento (serializados como JSON)
-   * @param <T> tipo del payload del evento
-   * @return {@code true} si insertó; {@code false} si era duplicado del índice */
-  public <T> boolean enqueueResult(String topic, String messageKey, String eventType, T payload) {
-    return enqueueEnvelope(topic, messageKey, eventType, payload, null).inserted();
-  }
-
   /** @param topic topic destino
    * @param messageKey clave de partición
    * @param eventType hecho del dominio

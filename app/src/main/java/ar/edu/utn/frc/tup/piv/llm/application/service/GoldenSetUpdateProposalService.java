@@ -12,9 +12,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class GoldenSetUpdateProposalService {
   /** Repositorio de propuestas de actualización de golden set por curso. */
   private final GoldenSetUpdateProposalPort proposals;
-  /** Dispara la expiración de calibraciones al publicarse una nueva versión
-   * base. */
-  private final CalibrationExpirationService expirations;
 
   /** @param proposalsParam repositorio de propuestas de actualización
    * @param expirationsParam servicio de expiración de calibraciones */
@@ -22,18 +19,6 @@ public class GoldenSetUpdateProposalService {
       GoldenSetUpdateProposalPort proposalsParam,
       CalibrationExpirationService expirationsParam) {
     this.proposals = proposalsParam;
-    this.expirations = expirationsParam;
-  }
-
-  /** Called by the platform Golden Set publication workflow after it publishes
-   * new base version.
-   * @param baseVersionId id de la nueva versión base publicada
-   * @return cantidad de cursos para los que se creó una propuesta */
-  @Transactional
-  public int proposeForPublishedBase(UUID baseVersionId) {
-    UUID familyId = proposals.familyOfBaseVersion(baseVersionId);
-    expirations.expireByGoldenSet(familyId);
-    return proposals.createForPublishedBase(baseVersionId);
   }
 
   /** @param courseId id del curso/cohorte

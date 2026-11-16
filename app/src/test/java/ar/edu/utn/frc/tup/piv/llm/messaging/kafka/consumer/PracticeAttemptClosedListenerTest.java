@@ -676,7 +676,6 @@ class PracticeAttemptClosedListenerTest {
     receive(attemptClosed("ATTEMPT_CLOSED", validPayload()));
 
     verify(evaluation, never()).evaluate(any());
-    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
     var reason = ArgumentCaptor.forClass(String.class);
     verify(deadLetter)
         .sendRedacted(eq(KafkaTopics.LLM_EVENTS), eq("key"), anyString(), reason.capture());
@@ -696,7 +695,6 @@ class PracticeAttemptClosedListenerTest {
         .hasMessage("DB error");
 
     verify(evaluation, never()).evaluate(any());
-    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }
 
@@ -734,7 +732,6 @@ class PracticeAttemptClosedListenerTest {
         .isInstanceOf(RuntimeException.class).hasMessage("DB error");
 
     verify(evaluation).evaluate(any());
-    verify(evaluation, never()).deferAfterUnexpectedFailure(any());
     verify(consumed, never()).tryReserve(any(), anyString(), anyString(), anyString());
     verify(deadLetter, never()).sendRedacted(anyString(), any(), anyString(), anyString());
   }

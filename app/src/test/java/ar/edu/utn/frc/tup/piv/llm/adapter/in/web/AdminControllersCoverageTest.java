@@ -747,7 +747,6 @@ class AdminControllersCoverageTest {
     when(auth.requirePermittedUserOrService()).thenReturn(actor());
     when(auth.requirePermittedUserOrService()).thenReturn(actor());
     when(auth.requireInstitutionalReader()).thenReturn(actor());
-    when(auth.requireInstitutionalWriter()).thenReturn(actor());
     return auth;
   }
 

@@ -139,17 +139,6 @@ public class GoldenSetAuthorization {
   }
 
   /**
-   * Read access to the global AI admin routes: a human caller was already
-   * authorized by the read-or-write permission check, so any gateway user
-   * passes; services keep the standard trusted-service and scope rule.
-   * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
-   */
-  public CallerIdentity requireAdminReader() {
-    return isHumanCaller() ? HumanPrincipalSupport.requireUser() : require();
-  }
-
-  /**
    * Exige el scope estándar (curso/golden set) e identidad delegada. según
    * falte el scope o la identidad delegada sea inválida
    * @return la identidad delegada resuelta.
@@ -222,18 +211,6 @@ public class GoldenSetAuthorization {
       throw LlmErrorCode.FORBIDDEN.exception("Rol requerido ausente");
     }
     return actor;
-  }
-
-  /**
-   * Write access to the institutional golden set: a human caller was already
-   * authorized by {@code llm.golden-set.write} and carries no legacy ADMIN role
-   * when the session comes from a permission pack, so any gateway user passes;
-   * services keep the ADMIN and institutional scope rule.
-   * @return the human actor or the delegated service identity.
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 401/403
-   */
-  public CallerIdentity requireInstitutionalWriter() {
-    return requireInstitutionalReader();
   }
 
   /**
