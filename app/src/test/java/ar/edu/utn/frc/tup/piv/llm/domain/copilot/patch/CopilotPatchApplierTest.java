@@ -596,4 +596,33 @@ class CopilotPatchApplierTest {
     assertThat(removed.valid()).isTrue();
     assertThat(removed.bundleDraft().get("dimensions")).hasSize(2);
   }
+
+  @Test
+  void upsertThenSetLevelsOnTheNewDimensionApplyInOrder() {
+    ObjectNode draft = completeDraft();
+    var result = teacher(draft, CopilotDraftMeta.empty(),
+        new CopilotPatchOp.UpsertDimension("nueva", "Nueva", weight(10), "Criterio"),
+        new CopilotPatchOp.SetLevels("nueva", text("Conducta", "Ejemplo"), null, null));
+
+    assertThat(result.valid()).isTrue();
+    JsonNode nueva = result.bundleDraft().get("dimensions").get(2);
+    assertThat(nueva.path("key").asText()).isEqualTo("nueva");
+    assertThat(nueva.path("levels").path("low").path("behavior").asText()).isEqualTo("Conducta");
+  }
+
+  @Test
+  void setLevelsBeforeTheUpsertAndAfterARemoveFailAndApplyNothing() {
+    ObjectNode draft = completeDraft();
+    var before = teacher(draft, CopilotDraftMeta.empty(),
+        new CopilotPatchOp.SetLevels("nueva", text("b", "e"), null, null),
+        new CopilotPatchOp.UpsertDimension("nueva", "Nueva", weight(10), "Criterio"));
+    var after = teacher(draft, CopilotDraftMeta.empty(),
+        new CopilotPatchOp.RemoveDimension("claridad"),
+        new CopilotPatchOp.SetLevels("claridad", text("b", "e"), null, null));
+
+    assertThat(before.violations()).extracting(CopilotPatchViolation::code).containsExactly("UNKNOWN_DIMENSION");
+    assertThat(after.violations()).extracting(CopilotPatchViolation::code).containsExactly("UNKNOWN_DIMENSION");
+    assertThat(after.bundleDraft()).isEqualTo(draft);
+    assertThat(after.applied()).isEmpty();
+  }
 }

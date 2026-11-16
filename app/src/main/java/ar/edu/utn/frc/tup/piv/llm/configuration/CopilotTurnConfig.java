@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthori
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseRunner;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCases;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnRuntime;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextLimits;
@@ -120,7 +121,7 @@ public class CopilotTurnConfig {
       Clock clock,
       CopilotCases cases) {
     return new CopilotTurnTask(generator.forFunction(ModelFunction.CALIBRATION_COPILOT), store, assembler, settings,
-        mapper, clock, cases);
+        new CopilotTurnRuntime(mapper, clock), cases);
   }
 
   /**

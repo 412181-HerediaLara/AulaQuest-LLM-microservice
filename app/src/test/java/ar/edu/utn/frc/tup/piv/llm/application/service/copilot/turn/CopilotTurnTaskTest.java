@@ -72,7 +72,7 @@ class CopilotTurnTaskTest {
   private final EvaluatorAuthoringModelPort model = mock(EvaluatorAuthoringModelPort.class);
   private final CopilotContextAssembler assembler = mock(CopilotContextAssembler.class);
   private final CopilotTurnTask task = new CopilotTurnTask(model, store, assembler,
-      new CopilotTurnSettings(CopilotPromptLimits.DEFAULT, 2000), mapper, Clock.fixed(NOW, java.time.ZoneOffset.UTC),
+      new CopilotTurnSettings(CopilotPromptLimits.DEFAULT, 2000), new CopilotTurnRuntime(mapper, Clock.fixed(NOW, java.time.ZoneOffset.UTC)),
       null);
 
   private ObjectNode bundle;

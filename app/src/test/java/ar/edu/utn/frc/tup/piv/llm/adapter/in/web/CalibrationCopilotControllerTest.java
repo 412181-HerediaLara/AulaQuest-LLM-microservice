@@ -166,6 +166,26 @@ class CalibrationCopilotControllerTest {
   }
 
   @Test
+  void elAccepted202DeCasosYEnsayoLlevaFaseYProgresoInicial() {
+    when(sessions.owned(COURSE, SESSION, ACTOR)).thenReturn(session);
+    var progress = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode().put("current", 0).put("total", 2);
+    when(cases.generate(eq(session), eq(2L), any(), eq(ACTOR), eq(KEY)))
+        .thenReturn(withPhase("GENERATING_CASE", progress));
+    when(cases.rehearse(eq(session), eq(2L), eq(null), eq(ACTOR), eq(KEY)))
+        .thenReturn(withPhase("REHEARSING_CASE", progress));
+    var body = new CopilotRequests.Cases(2L, List.of(new CopilotRequests.CaseTargets(Map.of("claridad", 80))));
+
+    var generated = controller.generateCases(COURSE, SESSION, KEY.toString(), body).getBody();
+    var rehearsed = controller.rehearseAll(COURSE, SESSION, KEY.toString(), new CopilotRequests.Rehearse(2L)).getBody();
+
+    assertThat(generated.phase()).isEqualTo("GENERATING_CASE");
+    assertThat(generated.progress().path("current").asInt()).isZero();
+    assertThat(generated.progress().path("total").asInt()).isEqualTo(2);
+    assertThat(rehearsed.phase()).isEqualTo("REHEARSING_CASE");
+    assertThat(rehearsed.progress().path("total").asInt()).isEqualTo(2);
+  }
+
+  @Test
   void ensayarUnCasoOTodosPasaElIndiceONulo() {
     when(sessions.owned(COURSE, SESSION, ACTOR)).thenReturn(session);
     when(cases.rehearse(eq(session), eq(2L), eq(3), eq(ACTOR), eq(KEY))).thenReturn(turn(CopilotTurnStatus.PENDING, null));
@@ -224,5 +244,11 @@ class CalibrationCopilotControllerTest {
   private CopilotTurn turn(CopilotTurnStatus status, String error) {
     return new CopilotTurn(TURN, SESSION, UUID.randomUUID(), COURSE, 1, CopilotAuthor.TEACHER, CopilotTurnKind.MESSAGE,
         "Hola", null, null, null, status, error, null, null, null, null, KEY.toString(), NOW, NOW);
+  }
+
+  private CopilotTurn withPhase(String phase, com.fasterxml.jackson.databind.JsonNode progress) {
+    return new CopilotTurn(TURN, SESSION, UUID.randomUUID(), COURSE, 1, CopilotAuthor.TEACHER,
+        CopilotTurnKind.GENERATE_CASES, null, null, null, null, CopilotTurnStatus.PENDING, null, phase, progress,
+        null, null, KEY.toString(), NOW, NOW);
   }
 }

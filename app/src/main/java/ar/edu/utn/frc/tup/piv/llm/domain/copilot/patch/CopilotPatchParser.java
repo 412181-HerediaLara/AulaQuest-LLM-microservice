@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,13 +13,13 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+// Clave de dimensión: regla del bundle v2 ([a-z0-9_]{2,40}). Las claves de
+// niveles, notas y objetivos se validan en orden contra las dimensiones del
+// borrador y las que crean o quitan las operaciones anteriores del parche.
 /**
- * Convierte el arreglo {@code patch} que devuelve el modelo (o que manda el
- * docente) en operaciones tipadas. Todo lo que no encaja queda como violación
- * con su ruta; una operación desconocida nunca se ignora en silencio. La clave
- * de dimensión sigue la regla del bundle v2 ({@code [a-z0-9_]{2,40}}, como
- * {@code RubricBundleV2Reader}); las claves de las notas se validan contra las
- * dimensiones del borrador.
+ * Convierte el arreglo {@code patch} del modelo o del docente en operaciones
+ * tipadas. Lo que no encaja queda como violación con su ruta; una operación
+ * desconocida nunca se ignora en silencio.
  */
 public final class CopilotPatchParser {
 
@@ -103,16 +104,27 @@ public final class CopilotPatchParser {
           "Demasiadas operaciones en un solo parche"));
       return new Parsed(ops, violations);
     }
-    Set<String> known = dimensionKeys == null ? Set.of() : Set.copyOf(dimensionKeys);
+    Set<String> known = dimensionKeys == null ? new HashSet<>() : new HashSet<>(dimensionKeys);
     var reader = new Reader(violations);
     for (int i = 0; i < patch.size(); i++) {
       reader.begin(PATCH + "/" + i);
       CopilotPatchOp op = reader.op(patch.get(i), known);
       if (op != null && reader.clean()) {
         ops.add(op);
+        trackDimensions(op, known);
       }
     }
     return new Parsed(ops, violations);
+  }
+
+  // El parche se valida en orden: cada operación ve las dimensiones que dejaron
+  // las anteriores (un upsert las crea, un remove las quita).
+  private static void trackDimensions(CopilotPatchOp op, Set<String> known) {
+    if (op instanceof CopilotPatchOp.UpsertDimension upsert) {
+      known.add(upsert.key());
+    } else if (op instanceof CopilotPatchOp.RemoveDimension remove) {
+      known.remove(remove.key());
+    }
   }
 
   /**

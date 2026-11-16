@@ -96,11 +96,10 @@ public interface CopilotSessionStore {
    */
   boolean hasInFlightTurn(UUID sessionId);
 
+  // Re-encola un turno FAILED con la misma clave: pasa a PENDING, borra error,
+  // fase y progreso y guarda el trabajo nuevo. Si no estaba FAILED, no cambia.
+  // No suma revisión ni mensajes.
   /**
-   * Re-encola un turno FAILED con la misma clave: pasa a PENDING, borra
-   * error, fase y progreso y guarda el trabajo nuevo. Si no estaba FAILED,
-   * no cambia. No suma revisión ni mensajes.
-   *
    * @param organizationId organización
    * @param courseCohortId curso
    * @param sessionId sesión

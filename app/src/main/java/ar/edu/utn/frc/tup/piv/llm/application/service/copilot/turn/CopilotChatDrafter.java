@@ -1,0 +1,178 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptBuilder;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptBuilder.HistoryTurn;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptLimits;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotReplyParser;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotFocus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchViolation;
+import com.fasterxml.jackson.databind.JsonNode;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Pide la propuesta al modelo: arma contexto y prompt, valida y aplica el
+ * parche, y con errores reintenta una vez con ellos en el prompt.
+ */
+final class CopilotChatDrafter {
+
+  /** Intentos al modelo por turno: el primero y un reintento con errores. */
+  static final int MAX_ATTEMPTS = 2;
+
+  /** Registro de la clase, sin prompts ni texto del docente. */
+  private static final Logger LOG = LoggerFactory.getLogger(CopilotChatDrafter.class);
+
+  /** Modelo de la función CALIBRATION_COPILOT. */
+  private final EvaluatorAuthoringModelPort model;
+  /** Sesiones y turnos. */
+  private final CopilotSessionStore store;
+  /** Contexto del curso de cada turno. */
+  private final CopilotContextAssembler assembler;
+  /** Armado del prompt del usuario. */
+  private final CopilotPromptBuilder prompts;
+  /** Topes del prompt, con el largo del historial. */
+  private final CopilotPromptLimits limits;
+  /** Tope de tokens de salida por llamada. */
+  private final int maxOutputTokens;
+
+  /**
+   * @param modelParam modelo de la función del copiloto
+   * @param storeParam sesiones y turnos
+   * @param assemblerParam contexto del curso
+   * @param settingsParam topes del prompt y de la salida
+   */
+  CopilotChatDrafter(EvaluatorAuthoringModelPort modelParam, CopilotSessionStore storeParam,
+      CopilotContextAssembler assemblerParam, CopilotTurnSettings settingsParam) {
+    this.model = modelParam;
+    this.store = storeParam;
+    this.assembler = assemblerParam;
+    this.prompts = new CopilotPromptBuilder(settingsParam.limits());
+    this.limits = settingsParam.limits();
+    this.maxOutputTokens = settingsParam.maxOutputTokens();
+  }
+
+  /**
+   * @param organization organización de la sesión
+   * @param course curso de la sesión
+   * @param session sesión tal como se leyó
+   * @param turn turno del docente que se responde
+   * @return la propuesta válida, o vacío si el modelo no dio una en dos
+   *     intentos
+   */
+  Optional<CopilotProposal> draft(UUID organization, UUID course, CopilotSession session, CopilotTurn turn) {
+    CopilotContext context = assembler.assemble(course, session.challengeId(), turn.text(), session.bundleDraft());
+    Attempt attempt = new Attempt(session, turn, context, history(organization, course, session, turn));
+    List<CopilotPatchViolation> previousErrors = List.of();
+    for (int number = 1; number <= MAX_ATTEMPTS; number++) {
+      Step step = attempt.run(number, previousErrors);
+      if (step.proposal() != null) {
+        return Optional.of(step.proposal());
+      }
+      previousErrors = step.errors();
+    }
+    return Optional.empty();
+  }
+
+  /**
+   * Resultado de un intento.
+   * @param proposal la propuesta, o nulo
+   * @param errors errores que se le dan al modelo en el reintento
+   */
+  private record Step(CopilotProposal proposal, List<CopilotPatchViolation> errors) {
+  }
+
+  /** Un turno en marcha: lo fijo de la sesión y del turno por intento. */
+  private final class Attempt {
+    /** Sesión leída. */
+    private final CopilotSession session;
+    /** Turno que se responde. */
+    private final CopilotTurn turn;
+    /** Contexto del curso. */
+    private final CopilotContext context;
+    /** Turnos previos para el prompt. */
+    private final List<HistoryTurn> history;
+    /** Metadatos del borrador. */
+    private final CopilotDraftMeta meta;
+    /** Foco del turno, o nulo. */
+    private final CopilotFocus focus;
+    /** Claves de las dimensiones del borrador. */
+    private final Set<String> dimensionKeys;
+
+    Attempt(CopilotSession sessionParam, CopilotTurn turnParam, CopilotContext contextParam,
+        List<HistoryTurn> historyParam) {
+      this.session = sessionParam;
+      this.turn = turnParam;
+      this.context = contextParam;
+      this.history = historyParam;
+      this.meta = CopilotDraftJson.metaOf(sessionParam.draftMeta());
+      this.focus = focusOf(turnParam);
+      this.dimensionKeys = dimensionKeys(sessionParam.bundleDraft());
+    }
+
+    Step run(int number, List<CopilotPatchViolation> previousErrors) {
+      store.markRunning(turn.id(), CopilotTurnTask.PHASE_DRAFTING, null);
+      String prompt = prompts.build(new CopilotPromptBuilder.Input(session.stage(), turn.focus(),
+          session.bundleDraft(), meta, history, context, turn.text(), previousErrors));
+      ModelInvocationResult reply = model.ask(CopilotPromptBuilder.systemPrompt(), prompt, maxOutputTokens);
+      if (reply == null || reply.text() == null || reply.text().isBlank()) {
+        throw new InvalidModelResponseException("La respuesta del copiloto llegó vacía");
+      }
+      store.markRunning(turn.id(), CopilotTurnTask.PHASE_VALIDATING, null);
+      var parsed = CopilotReplyParser.parse(reply.text(), dimensionKeys);
+      if (!parsed.valid()) {
+        LOG.info("Turno {} del copiloto: respuesta inválida en el intento {} ({} errores)", turn.id(), number,
+            parsed.violations().size());
+        return new Step(null, parsed.violations());
+      }
+      var applied = CopilotPatchApplier.apply(session.bundleDraft(), meta, parsed.reply().ops(),
+          new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1));
+      if (!applied.valid()) {
+        LOG.info("Turno {} del copiloto: el parche no se aplica en el intento {} ({} errores)", turn.id(), number,
+            applied.violations().size());
+        return new Step(null, applied.violations());
+      }
+      return new Step(new CopilotProposal(parsed.reply(), applied, focus), List.of());
+    }
+  }
+
+  private List<HistoryTurn> history(UUID organization, UUID course, CopilotSession session, CopilotTurn current) {
+    return store.recentTurns(organization, course, session.id(), limits.historyTurns() + 1).stream()
+        .filter(previous -> !previous.id().equals(current.id()) && previous.text() != null)
+        .map(previous -> new HistoryTurn(previous.author().name(), previous.text()))
+        .toList();
+  }
+
+  private static CopilotFocus focusOf(CopilotTurn turn) {
+    return turn.focus() == null ? null : CopilotFocus.parse(turn.focus());
+  }
+
+  private static Set<String> dimensionKeys(JsonNode bundle) {
+    Set<String> keys = new HashSet<>();
+    JsonNode dimensions = bundle.get("dimensions");
+    if (dimensions != null && dimensions.isArray()) {
+      for (JsonNode dimension : dimensions) {
+        String key = dimension.path("key").asText(null);
+        if (key != null && !key.isBlank()) {
+          keys.add(key);
+        }
+      }
+    }
+    return keys;
+  }
+}
