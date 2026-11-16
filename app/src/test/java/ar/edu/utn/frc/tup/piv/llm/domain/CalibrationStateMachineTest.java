@@ -60,11 +60,4 @@ class CalibrationStateMachineTest {
     assertThatThrownBy(() -> CalibrationStateMachine.resume(EvaluationState.COMPLETED, true))
         .isInstanceOf(IllegalStateException.class);
   }
-
-  @Test
-  void mustQueue_shouldOnlyQueueNewEvaluationWithoutCalibration() {
-    assertThat(CalibrationStateMachine.mustQueue(EvaluationState.QUEUED, false)).isTrue();
-    assertThat(CalibrationStateMachine.mustQueue(EvaluationState.QUEUED, true)).isFalse();
-    assertThat(CalibrationStateMachine.mustQueue(EvaluationState.RUNNING, false)).isFalse();
-  }
 }

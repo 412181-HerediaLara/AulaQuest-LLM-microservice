@@ -26,13 +26,6 @@ public final class CalibrationStateMachine {
     return state == CalibrationState.PASSED;
   }
 
-  /** @param state estado de la evaluación
-   * @param validCalibration si existe una calibración vigente y válida
-   * @return {@code true} si la evaluación debe quedar encolada por falta */
-  public static boolean mustQueue(EvaluationState state, boolean validCalibration) {
-    return state == EvaluationState.QUEUED && !validCalibration;
-  }
-
   /** @param state estado actual de la evaluación
    * @param validCalibration si existe una calibración vigente y válida
    * @return {@link EvaluationState#RUNNING}

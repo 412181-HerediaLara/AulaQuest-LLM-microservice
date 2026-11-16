@@ -104,18 +104,6 @@ final class CalibrationEvaluationPrompts {
     return sb.toString();
   }
 
-  /** Instrucciones de sistema con el formato de la corrida de curso, que no
-   * pide el hash: el servidor lo conoce y valida contra el suyo.
-   * @param rubric rúbrica aplicable
-   * @param userPrompt instrucciones docentes
-   * @return instrucciones con la rúbrica y el formato de respuesta */
-  String courseInstructions(String rubric, String userPrompt) {
-    StringBuilder sb = new StringBuilder(MODULAR_PROMPT_INITIAL_CAPACITY);
-    sb.append(MODULAR_INTRO).append(rubric).append('\n');
-    appendTeacherInstructions(sb, userPrompt);
-    return sb.append('\n').append(COURSE_RESPONSE_FORMAT).toString();
-  }
-
   private static void appendTeacherInstructions(StringBuilder sb, String userPrompt) {
     if (userPrompt != null && !userPrompt.isBlank()) {
       sb.append("\nINSTRUCCIONES DOCENTE:\n").append(userPrompt).append('\n');

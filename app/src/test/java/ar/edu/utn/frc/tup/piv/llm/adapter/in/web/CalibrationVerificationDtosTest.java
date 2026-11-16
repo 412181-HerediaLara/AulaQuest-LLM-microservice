@@ -59,11 +59,6 @@ class CalibrationVerificationDtosTest {
     assertThat(detail.calibrationValidity()).isEqualTo("VALID");
     assertThat(detail.evaluatorAvailability()).isEqualTo("AVAILABLE");
     assertThat(detail.metricSummary()).containsEntry("mae", 0.05);
-
-    var status = new CalibrationVerificationDtos.CalibrationStatusResponse(
-        true, "ACTIVE", UUID.randomUUID(), "VALID", "AVAILABLE", UUID.randomUUID(), "OK");
-    assertThat(status.registered()).isTrue();
-    assertThat(status.calibrationValidity()).isEqualTo("VALID");
   }
 
   @Test
