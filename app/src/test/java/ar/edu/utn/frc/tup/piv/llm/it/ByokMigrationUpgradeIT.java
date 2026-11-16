@@ -74,8 +74,8 @@ class ByokMigrationUpgradeIT {
     head.migrate();
 
     assertThat(head.info().pending()).isEmpty();
-    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("270");
-    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255,256,258,259,260,261,262,263,264,265,266,267,270");
+    assertThat(head.info().current().getVersion().getVersion()).isEqualTo("271");
+    assertThat(appliedVersions()).endsWith("244,248,249,250,251,252,253,254,255,256,258,259,260,261,262,263,264,265,266,267,270,271");
     head.validate();
     assertThat(tables()).contains("function_mode", "byok_enabled_model", "student_key_action_count");
   }

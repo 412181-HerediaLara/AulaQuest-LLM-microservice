@@ -117,8 +117,8 @@ class CreditMarketChannelIT {
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
-    // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda) y V258 (imágenes y detalle de pasos de los manuales), que no tocan el Mercado de Créditos. y V259 a V265 (modos por función: política de disponibilidad, retenciones y razón de ruteo ORG_FALLBACK), V266 (excepciones de política por curso) y V267 (espera al proveedor de la inferencia) y V270 (BYOK con cualquier proveedor).
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(38);
+    // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda) y V258 (imágenes y detalle de pasos de los manuales), que no tocan el Mercado de Créditos. y V259 a V265 (modos por función: política de disponibilidad, retenciones y razón de ruteo ORG_FALLBACK), V266 (excepciones de política por curso) y V267 (espera al proveedor de la inferencia) y V270 (BYOK con cualquier proveedor) y V271 (ventana de disponibilidad de las secciones).
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(39);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 
