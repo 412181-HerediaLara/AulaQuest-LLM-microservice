@@ -1,27 +1,28 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationEvaluationRunner;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationWorkflowService;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorInteractionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ConversationRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.IdempotencyRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.MessageRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RagDocumentRepository;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog.CallRecord;
@@ -30,7 +31,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
-import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationRun;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort;
@@ -57,17 +57,27 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
-  private static final Pattern PROFILE_HASH_PATTERN =
-      Pattern.compile("\\\"profileHash\\\":\\\"([0-9a-f]{64})\\\"");
+  /** Hash de perfil WP10-B que el evaluador debe devolver tal como lo recibió en el prompt. */
+  private static final Pattern PROFILE_HASH_PATTERN = Pattern.compile("profileHash.*?([a-f0-9]{64})");
+  /** Puntajes de referencia de {@code GoldenSetFlowIT.CASE}: con ellos la corrida aprueba. */
+  private static final Map<String, Integer> REFERENCE_SCORES =
+      Map.of("autonomy", 85, "clarity", 90, "progression", 88, "compliance", 92, "efficiency", 85);
   private static final ProviderCapabilities CAPABILITIES =
       new ProviderCapabilities(true, true, true, true, true, true, false, true, false);
+  private static final ProviderCapabilities CALIBRATION_CAPABILITIES =
+      new ProviderCapabilities(true, true, true, true, true, true, false, false, false);
 
   @Autowired ModelInvocationService models;
   @Autowired ProviderCredentialRepository credentials;
   @Autowired GatewayUsageLog usageLog;
   @Autowired ObjectMapper mapper;
+  @Autowired CalibrationRunWorker worker;
+  @Autowired CalibrationRunRepository calibrationRuns;
+  /** Permiso de calibración de Cursos: en tests Cursos no está levantado, así que se resuelve como ALLOWED. */
+  @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
 
   HttpServer server;
   AtomicInteger calls;
@@ -256,68 +266,140 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
     assertThat(onlyRecordFor("us232-consumer-rag").outcome()).isEqualTo(Outcome.OK);
   }
 
+  /**
+   * Una calibración de punta a punta: encolada por la API, reclamada por {@link CalibrationRunWorker}
+   * y ejecutada por {@code RealCalibrationExecutor}. Cada llamada del evaluador tiene que salir por el
+   * AI Gateway hacia el proveedor OpenAI-compatible local, y la corrida tiene que aprobar.
+   */
   @Test
-  void calibrationEvaluationRunnerConsumerUsesEvaluatorSchemaThroughModelInvocationService() throws Exception {
-    assignFunctionToOpenAiCompatible("evaluator", "us232-consumer-evaluator", "{\"apiKey\":\"sk-local-us232\"}");
-    UUID runId = UUID.randomUUID();
-    UUID rubricVersion = UUID.randomUUID();
-    UUID goldenSet = UUID.randomUUID();
-    var runs = org.mockito.Mockito.mock(CalibrationRunProgressPort.class);
-    org.mockito.Mockito.when(runs.findById(runId)).thenReturn(Optional.of(new CalibrationRun(runId, "RUNNING",
-        0, rubricVersion, goldenSet, UUID.randomUUID(), null, null, "MANUAL", null, null)));
-    var rubrics = org.mockito.Mockito.mock(EffectiveRubricConfigurationPort.class);
-    org.mockito.Mockito.when(rubrics.weightsAndPrompts(rubricVersion)).thenReturn(
-        java.util.Arrays.stream(ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension.values())
-            .map(dimension -> new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.DimensionInput(
-                dimension, dimension.name().toLowerCase(java.util.Locale.ROOT), "criterio",
-                new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchors(
-                    new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor("bajo", 25, "bajo"),
-                    new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor("medio", 60, "medio"),
-                    new ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Anchor("alto", 90, "alto")),
-                java.math.BigDecimal.valueOf(20)))
-            .toList());
-    var goldenSets = org.mockito.Mockito.mock(GoldenSetCasesPort.class);
-    org.mockito.Mockito.when(goldenSets.casesOf(goldenSet)).thenReturn(List.of(
-        new ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail(UUID.randomUUID(),
-            mapper.readTree("[{\"role\":\"alumno\",\"content\":\"caso sintético\"}]"),
-            mapper.readTree("{\"challenge\":\"synthetic\"}"),
-            mapper.readTree("{\"autonomy\":80,\"clarity\":80,\"progression\":80,\"compliance\":80,\"efficiency\":80}"))));
-    var workflow = org.mockito.Mockito.mock(CalibrationWorkflowService.class);
-    // Umbrales de calibración de la prueba (llm.calibration.verdict), sin lectura externa.
-    var limits = new CalibrationThresholds(
-        new CalibrationVerdictProperties(new java.math.BigDecimal("3.5"), 10, 8));
-    var runner =
-        new CalibrationEvaluationRunner(
-            new CalibrationEvaluationRunner.Repositories(
-                runs,
-                org.mockito.Mockito.mock(CalibrationCaseResultPort.class),
-                rubrics,
-                goldenSets),
-            models,
-            workflow,
-            mapper,
-            2000,
-            limits);
+  void calibrationRunThroughRealExecutorReachesOpenAiCompatibleProviderThroughGateway() throws Exception {
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
+    releaseEvaluatorLeftovers();
+    seedEvaluatorBudgetPolicy();
+    drainCalibrationQueue();
+    activateEvaluatorOnOpenAiCompatible("us232-consumer-evaluator", "{\"apiKey\":\"sk-local-us232\"}");
+    Setup setup = publishedGoldenSetAndRubric();
+    String runId = enqueue(setup);
 
-    runner.run(runId);
+    dispatchStabilityGroup();
 
-    org.mockito.Mockito.verify(workflow).finish(org.mockito.ArgumentMatchers.eq(runId),
-        org.mockito.ArgumentMatchers.eq(true));
-    assertThat(onlyRecordFor("us232-consumer-evaluator").outcome()).isEqualTo(Outcome.OK);
+    var run = run(setup, runId);
+    assertThat(run.path("state").asText()).as("corrida: %s", run).isEqualTo("PASSED");
+    // Las llamadas del evaluador llegaron al servidor OpenAI-compatible local, es decir, salieron por el gateway.
+    assertThat(calls.get()).isPositive();
+  }
+
+  /** Golden set y rúbrica publicados del curso, igual que en {@code CalibrationFlowIT}. */
+  private record Setup(UUID course, String goldenSetId, String rubricId) { }
+
+  private Setup publishedGoldenSetAndRubric() throws Exception {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    String golden = "/api/llm/courses/" + course + "/golden-sets";
+    String goldenSetId =
+        body(mvc.perform(asHumanTeacher(post(golden), course).content("{\"name\":\"US232\"}"))
+                .andExpect(status().isCreated()))
+            .path("id")
+            .asText();
+    for (int i = 0; i < 3; i++) {
+      mvc.perform(asHumanTeacher(post(golden + "/" + goldenSetId + "/cases"), course)
+              .content(GoldenSetFlowIT.CASE))
+          .andExpect(status().isCreated());
+    }
+    mvc.perform(asHumanTeacher(post(golden + "/" + goldenSetId + "/publish"), course))
+        .andExpect(status().isOk());
+    String rubricId =
+        body(mvc.perform(
+                    asHumanTeacher(post("/api/llm/courses/" + course + "/rubrics"), course)
+                        .content(
+                            "{\"template_version_id\":\"10000000-0000-0000-0000-000000000002\",\"name\":\"US232\"}"))
+                .andExpect(status().isCreated()))
+            .path("id")
+            .asText();
+    mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/rubrics/" + rubricId + "/publish"), course))
+        .andExpect(status().isNoContent());
+    return new Setup(course, goldenSetId, rubricId);
+  }
+
+  private String enqueue(Setup setup) throws Exception {
+    String payload = "{\"rubric_version_id\":\"" + setup.rubricId()
+        + "\",\"golden_set_version_id\":\"" + setup.goldenSetId() + "\"}";
+    return body(mvc.perform(
+                asHumanTeacher(post("/api/llm/courses/" + setup.course() + "/calibrations"), setup.course())
+                    .header("Idempotency-Key", UUID.randomUUID().toString())
+                    .content(payload))
+            .andExpect(status().isAccepted()))
+        .path("id")
+        .asText();
+  }
+
+  private com.fasterxml.jackson.databind.JsonNode run(Setup setup, String runId) throws Exception {
+    return body(mvc.perform(
+                asHumanTeacher(get("/api/llm/courses/" + setup.course() + "/calibrations/" + runId), setup.course()))
+            .andExpect(status().isOk()));
+  }
+
+  /** Cada enqueue crea un grupo de estabilidad de tres corridas (PAR-14): hay que procesarlas todas. */
+  private void dispatchStabilityGroup() {
+    for (int i = 0; i < 3; i++) {
+      worker.dispatch();
+    }
+  }
+
+  /** La cola de corridas es global: se vacía lo que dejaron otros ITs para reclamar solo las propias. */
+  private void drainCalibrationQueue() {
+    while (true) {
+      var claimed = calibrationRuns.claimNextQueued();
+      if (claimed.isEmpty()) {
+        return;
+      }
+      calibrationRuns.fail(claimed.orElseThrow().id(), "TEST_DRAINED", "Fila residual de otro IT");
+    }
+  }
+
+  private void seedEvaluatorBudgetPolicy() {
+    jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
+    jdbc.update(
+        "insert into llm.gateway_budget_policies "
+            + "(organization_id, policy_id, function_key, period_kind, max_calls, max_tokens, max_cost_usd, reason) "
+            + "values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'US232 IT')",
+        UUID.randomUUID());
+  }
+
+  /** El evaluador y el objetivo de calibración son únicos: libera los que dejaron otros ITs. */
+  private void releaseEvaluatorLeftovers() {
+    jdbc.update("update llm.model_deployments set evaluator_state='CANDIDATE', calibration_target=false"
+        + " where evaluator_state='ACTIVE' or calibration_target");
+  }
+
+  /** Registra el despliegue del evaluador apuntando al servidor local, como hace el flujo de calibración. */
+  private void activateEvaluatorOnOpenAiCompatible(String modelId, String secrets) {
+    var credential =
+        credentials.create(
+            new ProviderCredentialRepository.NewCredential(
+                "openai-compatible",
+                "local-" + modelId,
+                Map.of("baseUrl", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"),
+                crypto.encrypt(secrets),
+                "sk-local"),
+            TEACHER);
+    // Sin provider_fingerprint: el ejecutor de calibración no puede verificarlo contra el servidor local.
+    var model = new ModelDescriptor(modelId, modelId, "test", CALIBRATION_CAPABILITIES, Map.of("runtime", "local-openai-compatible"));
+    var deployment = credentials.createCandidate(credential.id(), model, 3);
+    credentials.markChatVerified(deployment.id());
+    credentials.activate(deployment.id());
   }
 
   private void chat(HttpExchange exchange) throws IOException {
     calls.incrementAndGet();
     String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-    var requestJson = mapper.readTree(request);
-    String prompt = requestJson.path("messages").path(0).path("content").asText();
     if (request.contains("us232-slow")) {
       sleep(250);
     }
     String content = request.contains("us232-invalid")
         ? ""
         : request.contains("us232-consumer-evaluator")
-            ? evaluatorEnvelope(prompt)
+            ? evaluatorEnvelope(request)
             : "Pensá primero en el caso mínimo y después en el borde que rompe tu solución.";
     byte[] body = ("""
         {"choices":[{"message":{"content":%s}}],"usage":{"prompt_tokens":3,"completion_tokens":4}}
@@ -328,18 +410,15 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
     exchange.close();
   }
 
-  private String evaluatorEnvelope(String prompt) {
-    Matcher matcher = PROFILE_HASH_PATTERN.matcher(prompt);
-    if (!matcher.find()) {
-      throw new IllegalArgumentException("El prompt EVALUATOR debe incluir el profileHash WP10-B");
-    }
+  private String evaluatorEnvelope(String request) {
+    // Sin hash en el prompt se devuelve un valor fijo, como en CalibrationFlowIT: el ejecutor decide.
+    Matcher matcher = PROFILE_HASH_PATTERN.matcher(request);
+    String profileHash = matcher.find() ? matcher.group(1) : "invalid-profile-hash";
     var envelope = mapper.createObjectNode();
     envelope.put("schemaVersion", "1.0");
-    envelope.put("profileHash", matcher.group(1));
+    envelope.put("profileHash", profileHash);
     var scores = envelope.putArray("scores");
-    for (String dimension : List.of("autonomy", "clarity", "progression", "compliance", "efficiency")) {
-      scores.addObject().put("unitId", dimension).put("score", 80);
-    }
+    REFERENCE_SCORES.forEach((dimension, score) -> scores.addObject().put("unitId", dimension).put("score", score));
     return envelope.toString();
   }
 
