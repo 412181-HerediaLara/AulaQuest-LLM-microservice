@@ -1,0 +1,558 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.copilot;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService.Submission;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Conflict;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Expired;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.NotFound;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.TurnLimit;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Validation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException.Violation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.DraftCommand;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.Ref;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService.TurnCommand;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+/**
+ * Validaciones con su código, idempotencia, re-encolado, edición manual,
+ * etapas y handoff, con el store y la cola en fakes.
+ */
+class CopilotSessionServiceTest {
+
+  private static final UUID ORG = UUID.fromString("00000000-0000-4000-8000-0000000000a0");
+  private static final UUID COURSE = UUID.fromString("00000000-0000-4000-8000-0000000000c0");
+  private static final UUID SESSION = UUID.fromString("00000000-0000-4000-8000-0000000000e0");
+  private static final UUID TEACHER = UUID.fromString("00000000-0000-4000-8000-0000000000d0");
+  private static final UUID OTHER = UUID.fromString("00000000-0000-4000-8000-0000000000f0");
+  private static final UUID KEY = UUID.fromString("00000000-0000-4000-8000-00000000000a");
+  private static final Instant NOW = Instant.parse("2026-11-16T12:00:00Z");
+  private static final CallerIdentity ACTOR = new CallerIdentity("bff", TEACHER, "req-sesion", null);
+
+  private final ObjectMapper mapper = new ObjectMapper();
+  private final CopilotSessionStore store = mock(CopilotSessionStore.class);
+  private final EvaluatorAuthoringService queue = mock(EvaluatorAuthoringService.class);
+  private final CourseAiGuard guard = mock(CourseAiGuard.class);
+  private final AuthoringJob job = mock(AuthoringJob.class);
+  private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+  private final CopilotSessionService service = new CopilotSessionService(store, queue, guard, mapper, clock);
+
+  private OrganizationScopeContext.Binding binding;
+
+  @BeforeEach
+  void setUp() {
+    binding = new OrganizationScopeContext().bindOrganization(ORG);
+    when(job.id()).thenReturn(UUID.fromString("00000000-0000-4000-8000-0000000000b0"));
+    when(queue.submit(any(Submission.class), any(CallerIdentity.class))).thenReturn(job);
+    when(store.hasInFlightTurn(SESSION)).thenReturn(false);
+    when(store.recentTurns(eq(ORG), eq(COURSE), eq(SESSION), anyInt())).thenReturn(List.of());
+  }
+
+  @AfterEach
+  void tearDown() {
+    binding.close();
+  }
+
+  @Test
+  void creaLaSesionDelCursoConBundleDeCursoYEtapaScope() {
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+
+    var resumed = service.createOrResume(COURSE, null, ACTOR);
+
+    assertThat(resumed.created()).isTrue();
+    var captor = ArgumentCaptor.forClass(CopilotSession.class);
+    verify(store).createOrGetActive(captor.capture());
+    CopilotSession created = captor.getValue();
+    assertThat(created.stage()).isEqualTo(CopilotStage.SCOPE);
+    assertThat(created.revision()).isZero();
+    assertThat(created.ownerUserId()).isEqualTo(TEACHER);
+    assertThat(created.expiresAt()).isEqualTo(NOW.plusSeconds(30L * 24 * 3600));
+    assertThat(created.bundleDraft().path("schema_version").asInt()).isEqualTo(2);
+    assertThat(created.bundleDraft().path("kind").asText()).isEqualTo("COURSE");
+    assertThat(created.bundleDraft().has("challenge_id")).isFalse();
+    verify(guard).requireAi(COURSE, AiCallDomain.CALIBRATION_COPILOT);
+  }
+
+  @Test
+  void conDesafioElBundleEsDeDesafioYGuardaElIdentificador() {
+    UUID challenge = UUID.randomUUID();
+    when(store.createOrGetActive(any(CopilotSession.class))).thenAnswer(call ->
+        new CopilotSessionStore.Creation(call.getArgument(0), true));
+
+    service.createOrResume(COURSE, challenge, ACTOR);
+
+    var captor = ArgumentCaptor.forClass(CopilotSession.class);
+    verify(store).createOrGetActive(captor.capture());
+    assertThat(captor.getValue().challengeId()).isEqualTo(challenge);
+    assertThat(captor.getValue().bundleDraft().path("kind").asText()).isEqualTo("CHALLENGE");
+    assertThat(captor.getValue().bundleDraft().path("challenge_id").asText()).isEqualTo(challenge.toString());
+  }
+
+  @Test
+  void siYaHayUnaActivaLaDevuelveSinCrearOtra() {
+    CopilotSession existing = session(CopilotStage.FOCUS, 3, 2, bundle(true), meta(false));
+    when(store.createOrGetActive(any(CopilotSession.class))).thenReturn(
+        new CopilotSessionStore.Creation(existing, false));
+
+    var resumed = service.createOrResume(COURSE, null, ACTOR);
+
+    assertThat(resumed.created()).isFalse();
+    assertThat(resumed.snapshot().session().id()).isEqualTo(SESSION);
+  }
+
+  @Test
+  void unaActivaVencidaDaExpired() {
+    CopilotSession expired = withExpiry(session(CopilotStage.FOCUS, 3, 2, bundle(true), meta(false)),
+        NOW.minusSeconds(1));
+    when(store.createOrGetActive(any(CopilotSession.class))).thenReturn(
+        new CopilotSessionStore.Creation(expired, false));
+
+    assertThatThrownBy(() -> service.createOrResume(COURSE, null, ACTOR)).isInstanceOf(Expired.class);
+  }
+
+  @Test
+  void cursoSinIARechazaAntesDeCrear() {
+    doThrow(new CourseAiDisabledException(COURSE, AiCallDomain.CALIBRATION_COPILOT))
+        .when(guard).requireAi(COURSE, AiCallDomain.CALIBRATION_COPILOT);
+
+    assertThatThrownBy(() -> service.createOrResume(COURSE, null, ACTOR))
+        .isInstanceOf(CourseAiDisabledException.class);
+    verify(store, never()).createOrGetActive(any());
+  }
+
+  @Test
+  void sinSesionActivaDaNotFound() {
+    when(store.findActive(ORG, TEACHER, COURSE, null)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.active(COURSE, null, ACTOR))
+        .isInstanceOfSatisfying(NotFound.class, e -> assertThat(e.code()).isEqualTo("COPILOT_SESSION_NOT_FOUND"));
+  }
+
+  @Test
+  void unaSesionAjenaSeTrataComoInexistente() {
+    CopilotSession foreign = session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false));
+    stubSession(withOwner(foreign, OTHER));
+
+    assertThatThrownBy(() -> service.get(COURSE, SESSION, ACTOR))
+        .isInstanceOfSatisfying(NotFound.class, e -> assertThat(e.code()).isEqualTo("COPILOT_SESSION_NOT_FOUND"));
+  }
+
+  @Test
+  void elTurnoSinClaveEsValidacion() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "Hola", null, null)))
+        .isInstanceOfSatisfying(Validation.class, e -> assertThat(e.errors())
+            .containsExactly(new Violation("Idempotency-Key", "REQUIRED")));
+    verify(queue, never()).submit(any(), any());
+  }
+
+  @Test
+  void unTextoVacioOSuperiorA2000EsValidacionConSuCodigo() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "   ", null, KEY)))
+        .isInstanceOfSatisfying(Validation.class, e -> assertThat(e.errors())
+            .containsExactly(new Violation("text", "REQUIRED")));
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "x".repeat(2001), null, KEY)))
+        .isInstanceOfSatisfying(Validation.class, e -> assertThat(e.errors())
+            .containsExactly(new Violation("text", "TOO_LONG")));
+    verify(queue, never()).submit(any(), any());
+  }
+
+  @Test
+  void unFocoMalFormadoEsValidacion() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "Hola", "dimensions[claridad", KEY)))
+        .isInstanceOfSatisfying(Validation.class, e -> assertThat(e.errors())
+            .containsExactly(new Violation("focus", "FOCUS_INVALID")));
+  }
+
+  @Test
+  void unaSesionVencidaNoAceptaTurnos() {
+    stubSession(withExpiry(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)), NOW.minusSeconds(1)));
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "Hola", null, KEY)))
+        .isInstanceOf(Expired.class);
+  }
+
+  @Test
+  void sinIAElCursoRechazaAntesDeEncolar() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    doThrow(new CourseAiDisabledException(COURSE, AiCallDomain.CALIBRATION_COPILOT))
+        .when(guard).requireAi(COURSE, AiCallDomain.CALIBRATION_COPILOT);
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "Hola", null, KEY)))
+        .isInstanceOf(CourseAiDisabledException.class);
+    verify(queue, never()).submit(any(), any());
+  }
+
+  @Test
+  void conUnTurnoEnCursoEsConflicto() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    when(store.hasInFlightTurn(SESSION)).thenReturn(true);
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "Hola", null, KEY)))
+        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.code()).isEqualTo("COPILOT_TURN_IN_PROGRESS"));
+  }
+
+  @Test
+  void enElLimiteDeMensajesDaTurnLimit() {
+    stubSession(session(CopilotStage.FOCUS, 0, 40, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(0L, "Hola", null, KEY)))
+        .isInstanceOfSatisfying(TurnLimit.class,
+            e -> assertThat(e.code()).isEqualTo("COPILOT_TURN_LIMIT_REACHED"));
+  }
+
+  @Test
+  void conRevisionViejaDaConflictoConLaRevisionVigente() {
+    stubSession(session(CopilotStage.FOCUS, 7, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(6L, "Hola", null, KEY)))
+        .isInstanceOfSatisfying(Conflict.class, e -> {
+          assertThat(e.code()).isEqualTo("COPILOT_REVISION_CONFLICT");
+          assertThat(e.currentRevision()).isEqualTo(7L);
+        });
+  }
+
+  @Test
+  void encolaYGuardaElTurnoPendienteConElTextoYElFoco() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    when(store.findTurn(eq(ORG), eq(COURSE), eq(SESSION), any(UUID.class))).thenReturn(Optional.empty());
+    when(store.addTeacherTurn(eq(ORG), eq(COURSE), eq(SESSION), any(CopilotTurn.class)))
+        .thenAnswer(call -> Optional.of(new CopilotSessionStore.TurnInsert(call.getArgument(3), true)));
+
+    CopilotTurn turn = service.submitTurn(ref(),
+        turn(0L, "  Hola  ", "dimensions[claridad].description", KEY));
+
+    assertThat(turn.status()).isEqualTo(CopilotTurnStatus.PENDING);
+    assertThat(turn.kind()).isEqualTo(CopilotTurnKind.MESSAGE);
+    assertThat(turn.author()).isEqualTo(CopilotAuthor.TEACHER);
+    assertThat(turn.text()).isEqualTo("Hola");
+    assertThat(turn.focus()).isEqualTo("dimensions[claridad].description");
+    assertThat(turn.jobId()).isEqualTo(job.id());
+    assertThat(turn.idempotencyKey()).isEqualTo(KEY.toString());
+    var submission = ArgumentCaptor.forClass(Submission.class);
+    verify(queue).submit(submission.capture(), eq(ACTOR));
+    assertThat(submission.getValue().input()).isEqualTo(Map.of("session_id", SESSION.toString(), "turn_id",
+        turn.id().toString()));
+    assertThat(submission.getValue().domain()).isEqualTo(AiCallDomain.CALIBRATION_COPILOT);
+  }
+
+  @Test
+  void laMismaClaveDevuelveElMismoTurnoSinEncolarOtro() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    CopilotTurn done = turn(CopilotTurnStatus.SUCCEEDED, null);
+    when(store.findTurn(eq(ORG), eq(COURSE), eq(SESSION), any(UUID.class))).thenReturn(Optional.of(done));
+
+    CopilotTurn again = service.submitTurn(ref(), turn(0L, "Hola", null, KEY));
+
+    assertThat(again).isEqualTo(done);
+    verify(queue, never()).submit(any(), any());
+    verify(store, never()).requeueFailedTurn(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void unTurnoFallidoConLaMismaClaveSeReencolaConElMismoId() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    CopilotTurn failed = turn(CopilotTurnStatus.FAILED, UUID.randomUUID());
+    when(store.findTurn(eq(ORG), eq(COURSE), eq(SESSION), any(UUID.class)))
+        .thenReturn(Optional.of(failed), Optional.of(failed));
+
+    CopilotTurn returned = service.submitTurn(ref(), turn(0L, "Hola", null, KEY));
+
+    assertThat(returned.id()).isEqualTo(failed.id());
+    verify(queue).submit(any(Submission.class), eq(ACTOR));
+    verify(store).requeueFailedTurn(ORG, COURSE, SESSION, failed.id(), job.id());
+  }
+
+  @Test
+  void elTurnoSinTerminarNoTraeLaSesionYElTerminadoSi() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    CopilotTurn pending = turn(CopilotTurnStatus.PENDING, null);
+    when(store.findTurn(ORG, COURSE, SESSION, pending.id())).thenReturn(Optional.of(pending));
+
+    assertThat(service.turn(COURSE, SESSION, pending.id(), ACTOR).session()).isNull();
+
+    CopilotTurn done = turn(CopilotTurnStatus.SUCCEEDED, null);
+    when(store.findTurn(ORG, COURSE, SESSION, done.id())).thenReturn(Optional.of(done));
+    assertThat(service.turn(COURSE, SESSION, done.id(), ACTOR).session()).isNotNull();
+  }
+
+  @Test
+  void unTurnoInexistenteEsNotFoundDeTurno() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    UUID missing = UUID.randomUUID();
+    when(store.findTurn(ORG, COURSE, SESSION, missing)).thenReturn(Optional.empty());
+
+    assertThatThrownBy(() -> service.turn(COURSE, SESSION, missing, ACTOR))
+        .isInstanceOfSatisfying(NotFound.class, e -> assertThat(e.code()).isEqualTo("COPILOT_TURN_NOT_FOUND"));
+  }
+
+  @Test
+  void laEdicionManualSeAplicaComoTurnoManualSinModeloYSinMensajes() {
+    stubSession(session(CopilotStage.FOCUS, 4, 5, bundle(true), meta(false)));
+    stubApplied();
+
+    service.patchDraft(ref(), draft(4L, upsertClaridad(), KEY));
+
+    var command = applied();
+    assertThat(command.expectedRevision()).isEqualTo(4L);
+    assertThat(command.stage()).isNull();
+    assertThat(command.appended().kind()).isEqualTo(CopilotTurnKind.MANUAL_EDIT);
+    assertThat(command.appended().author()).isEqualTo(CopilotAuthor.TEACHER);
+    assertThat(command.appended().status()).isEqualTo(CopilotTurnStatus.SUCCEEDED);
+    assertThat(command.appended().idempotencyKey()).isEqualTo(KEY.toString());
+    assertThat(command.bundleDraft().at("/dimensions/0/name").asText()).isEqualTo("Claridad nueva");
+  }
+
+  @Test
+  void unaOperacionFueraDeLaListaEsValidacionYNoAplicaNada() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    ArrayNode patch = mapper.createArrayNode();
+    patch.addObject().put("op", "borrar_todo");
+
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(0L, patch, KEY)))
+        .isInstanceOfSatisfying(Validation.class, e -> assertThat(e.errors()).isNotEmpty());
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void elPedidoDeCasosNoSeHaceConLaEdicionManual() {
+    stubSession(session(CopilotStage.CASES, 0, 0, bundle(true), meta(false)));
+    ArrayNode patch = mapper.createArrayNode();
+    ObjectNode op = patch.addObject().put("op", "request_cases");
+    op.putArray("cases").addObject().putObject("targets").put("claridad", 80).put("autonomia", 30);
+
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(0L, patch, KEY)))
+        .isInstanceOfSatisfying(Validation.class,
+            e -> assertThat(e.errors()).containsExactly(new Violation("/patch", "NOT_ALLOWED_FOR_AUTHOR")));
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void conLaMismaClaveDeEdicionNoSeVuelveAAplicar() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    when(store.findTurn(eq(ORG), eq(COURSE), eq(SESSION), any(UUID.class)))
+        .thenReturn(Optional.of(turn(CopilotTurnStatus.SUCCEEDED, null)));
+
+    var snapshot = service.patchDraft(ref(), draft(0L, upsertClaridad(), KEY));
+
+    assertThat(snapshot.session().id()).isEqualTo(SESSION);
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void unaEdicionConRevisionVieja() {
+    stubSession(session(CopilotStage.FOCUS, 7, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(2L, upsertClaridad(), KEY)))
+        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.currentRevision()).isEqualTo(7L));
+  }
+
+  @Test
+  void siLaRevisionCambiaEnElStoreLaEdicionDaConflicto() {
+    stubSession(session(CopilotStage.FOCUS, 4, 0, bundle(true), meta(false)));
+    when(store.applyTurnResult(any())).thenReturn(new CopilotSessionStore.ApplyOutcome.RevisionConflict(5L));
+
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(4L, upsertClaridad(), KEY)))
+        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.currentRevision()).isEqualTo(5L));
+  }
+
+  @Test
+  void avanzarDeScopeAFocoCuandoElCursoEstaDefinido() {
+    stubSession(session(CopilotStage.SCOPE, 0, 0, bundle(true), meta(false)));
+    stubApplied();
+
+    service.changeStage(ref(), "FOCUS", 0L);
+
+    var command = applied();
+    assertThat(command.stage()).isEqualTo(CopilotStage.FOCUS);
+    assertThat(command.appended().kind()).isEqualTo(CopilotTurnKind.STAGE_CHANGE);
+  }
+
+  @Test
+  void avanzarSinCompletarLaEtapaEsConflicto() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(false), meta(false)));
+
+    assertThatThrownBy(() -> service.changeStage(ref(), "CRITERIA", 0L))
+        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.code()).isEqualTo("COPILOT_STAGE_INCOMPLETE"));
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void saltarDosEtapasEsValidacionDeEtapa() {
+    stubSession(session(CopilotStage.SCOPE, 0, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> service.changeStage(ref(), "CRITERIA", 0L))
+        .isInstanceOfSatisfying(Validation.class,
+            e -> assertThat(e.errors()).containsExactly(new Violation("stage", "STAGE_INVALID")));
+  }
+
+  @Test
+  void unaEtapaInexistenteEsValidacion() {
+    stubSession(session(CopilotStage.SCOPE, 0, 0, bundle(true), meta(false)));
+
+    assertThatThrownBy(() -> service.changeStage(ref(), "NADA", 0L))
+        .isInstanceOfSatisfying(Validation.class,
+            e -> assertThat(e.errors()).containsExactly(new Violation("stage", "INVALID_VALUE")));
+  }
+
+  @Test
+  void volverAUnaEtapaAnteriorSiempreEsPermitido() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(false), meta(false)));
+    stubApplied();
+
+    service.changeStage(ref(), "SCOPE", 0L);
+
+    assertThat(applied().stage()).isEqualTo(CopilotStage.SCOPE);
+  }
+
+  @Test
+  void laEntregaSiempreNoEstaDisponibleYNoDejaEntregar() {
+    stubSession(session(CopilotStage.SUMMARY, 0, 0, bundle(true), meta(true)));
+
+    assertThatThrownBy(() -> service.handoff(COURSE, SESSION, ACTOR))
+        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.code()).isEqualTo("COPILOT_HANDOFF_UNAVAILABLE"));
+  }
+
+  @Test
+  void abandonarBorraLaSesion() {
+    stubSession(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)));
+    when(store.delete(ORG, COURSE, SESSION)).thenReturn(true);
+
+    service.abandon(COURSE, SESSION, ACTOR);
+
+    verify(store).delete(ORG, COURSE, SESSION);
+  }
+
+  @Test
+  void abandonarUnaSesionAjenaNoBorraNada() {
+    stubSession(withOwner(session(CopilotStage.FOCUS, 0, 0, bundle(true), meta(false)), OTHER));
+
+    assertThatThrownBy(() -> service.abandon(COURSE, SESSION, ACTOR)).isInstanceOf(NotFound.class);
+    verify(store, never()).delete(any(), any(), any());
+  }
+
+  private static Ref ref() {
+    return new Ref(COURSE, SESSION, ACTOR);
+  }
+
+  private static TurnCommand turn(Long revision, String text, String focus, UUID key) {
+    return new TurnCommand(revision, text, focus, key);
+  }
+
+  private static DraftCommand draft(Long revision, JsonNode patch, UUID key) {
+    return new DraftCommand(revision, patch, key);
+  }
+
+  private void stubSession(CopilotSession session) {
+    when(store.find(ORG, COURSE, SESSION)).thenReturn(Optional.of(session));
+  }
+
+  private void stubApplied() {
+    when(store.applyTurnResult(any(CopilotSessionStore.ApplyTurnResult.class))).thenAnswer(call -> {
+      CopilotSessionStore.ApplyTurnResult command = call.getArgument(0);
+      CopilotSession next = session(command.stage() == null ? CopilotStage.FOCUS : command.stage(),
+          command.expectedRevision() + 1, 0, command.bundleDraft(), command.draftMeta());
+      return new CopilotSessionStore.ApplyOutcome.Applied(next, command.appended());
+    });
+  }
+
+  private CopilotSessionStore.ApplyTurnResult applied() {
+    var captor = ArgumentCaptor.forClass(CopilotSessionStore.ApplyTurnResult.class);
+    verify(store).applyTurnResult(captor.capture());
+    return captor.getValue();
+  }
+
+  private CopilotTurn turn(CopilotTurnStatus status, UUID jobId) {
+    return new CopilotTurn(UUID.nameUUIDFromBytes((SESSION + ":" + KEY).getBytes()), SESSION, ORG, COURSE, 1,
+        CopilotAuthor.TEACHER, CopilotTurnKind.MESSAGE, "Hola", null, null, null, status, null, null, null, null,
+        jobId, KEY.toString(), NOW, NOW);
+  }
+
+  private JsonNode upsertClaridad() {
+    ArrayNode patch = mapper.createArrayNode();
+    patch.addObject().put("op", "upsert_dimension").put("key", "claridad").put("name", "Claridad nueva")
+        .put("weight", 60).put("description", "Explica con claridad lo que hace.");
+    return patch;
+  }
+
+  private ObjectNode bundle(boolean withDimensions) {
+    ObjectNode bundle = mapper.createObjectNode().put("schema_version", 2).put("kind", "COURSE");
+    var dimensions = bundle.putArray("dimensions");
+    if (withDimensions) {
+      dimensions.addObject().put("key", "claridad").put("name", "Claridad").put("weight", 60)
+          .put("description", "Explica con claridad lo que hace.");
+      dimensions.addObject().put("key", "autonomia").put("name", "Autonomía").put("weight", 40)
+          .put("description", "Trabaja por su cuenta.");
+    }
+    bundle.putArray("golden_cases");
+    bundle.putArray("skills");
+    return bundle;
+  }
+
+  private JsonNode meta(boolean summaryApproved) {
+    return CopilotDraftJson.toJson(new CopilotDraftMeta(List.of(), CopilotDraftMeta.SkillsDecision.SKIP,
+        summaryApproved, false, List.of()), null, List.of());
+  }
+
+  private CopilotSession session(CopilotStage stage, long revision, int turns, JsonNode bundle, JsonNode meta) {
+    return new CopilotSession(SESSION, ORG, COURSE, null, TEACHER, stage, bundle, meta, revision, turns, NOW, NOW,
+        NOW.plusSeconds(30L * 24 * 3600));
+  }
+
+  private CopilotSession withExpiry(CopilotSession session, Instant expiresAt) {
+    return new CopilotSession(session.id(), session.organizationId(), session.courseCohortId(),
+        session.challengeId(), session.ownerUserId(), session.stage(), session.bundleDraft(), session.draftMeta(),
+        session.revision(), session.turnCount(), session.createdAt(), session.updatedAt(), expiresAt);
+  }
+
+  private CopilotSession withOwner(CopilotSession session, UUID owner) {
+    return new CopilotSession(session.id(), session.organizationId(), session.courseCohortId(),
+        session.challengeId(), owner, session.stage(), session.bundleDraft(), session.draftMeta(),
+        session.revision(), session.turnCount(), session.createdAt(), session.updatedAt(), session.expiresAt());
+  }
+}
