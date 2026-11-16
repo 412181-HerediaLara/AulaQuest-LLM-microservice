@@ -21,6 +21,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatSources;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceState;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
@@ -45,6 +49,7 @@ class NotebookControllerTest {
   private final ActiveStudentAuthorization courses = mock(ActiveStudentAuthorization.class);
   private final AgentEnablementPort enablementPort = mock(AgentEnablementPort.class);
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
+  private final NotebookSourceService own = mock(NotebookSourceService.class);
   private NotebookController controller;
 
   @BeforeEach
@@ -56,8 +61,9 @@ class NotebookControllerTest {
   }
 
   private NotebookController controller(boolean notebook, boolean agentChat) {
-    return new NotebookController(chat, courses, new AgentEnablementService(enablementPort, "all"), guard,
-        new NotebookSettings(notebook, agentChat, 10, 20L * 1024 * 1024));
+    var settings = new NotebookSettings(notebook, agentChat, 10, 20L * 1024 * 1024);
+    var access = new NotebookAccess(courses, new AgentEnablementService(enablementPort, "all"), guard, settings);
+    return new NotebookController(chat, access, settings, own);
   }
 
   @AfterEach
@@ -89,7 +95,8 @@ class NotebookControllerTest {
     assertThat(info.dailyQuota()).isEqualTo(40);
     assertThat(info.limits().maxOwnSources()).isEqualTo(10);
     assertThat(info.limits().maxFileBytes()).isEqualTo(20L * 1024 * 1024);
-    assertThat(info.limits().acceptedTypes()).contains("application/pdf", "text/markdown").isSorted();
+    assertThat(info.limits().acceptedTypes()).contains("application/pdf", "text/markdown")
+        .doesNotContain("image/png").isSorted();
     verify(courses).require(eq(COURSE), any(CallerIdentity.class));
   }
 
@@ -128,6 +135,29 @@ class NotebookControllerTest {
     assertThat(first.failure()).isNull();
     assertThat(sources.items().get(1).unit()).isNull();
     assertThat(sources.items().get(1).kind()).isEqualTo("video");
+  }
+
+  @Test
+  void theOwnSourcesComeAfterTheCourseOnesWithTheirStateAndAPlainFailure() {
+    signIn();
+    when(chat.sources(eq(COURSE), any())).thenReturn(List.of(
+        new AgentChatSources.Source(UUID.randomUUID(), "Pilas.pdf", "Unidad 1", "file")));
+    var ready = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.LINK, "example.com/a",
+        "https://example.com/a", NotebookSourceState.READY, null, AT);
+    var failed = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.FILE, "x.pdf", null,
+        NotebookSourceState.FAILED, "DOCUMENT_PASSWORD_PROTECTED", AT);
+    when(own.list(eq(COURSE), any())).thenReturn(List.of(ready, failed));
+
+    var items = controller.sources(COURSE).items();
+
+    assertThat(items).extracting(NotebookController.SourceView::origin).containsExactly("course", "own", "own");
+    assertThat(items.get(1).kind()).isEqualTo("link");
+    assertThat(items.get(1).state()).isEqualTo("ready");
+    assertThat(items.get(1).failure()).isNull();
+    assertThat(items.get(2).state()).isEqualTo("failed");
+    assertThat(items.get(2).failure().message()).contains("contraseña");
+    assertThat(items.get(2).failure().retryable()).isFalse();
+    assertThat(items.get(2).unit()).isNull();
   }
 
   @Test

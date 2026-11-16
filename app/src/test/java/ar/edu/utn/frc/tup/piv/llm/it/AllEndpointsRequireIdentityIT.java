@@ -123,9 +123,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  // 392: suma las 3 rutas del cuaderno del alumno (GET info, GET sources y POST messages),
-  // revisadas: llevan @RequirePermission y el 503 de la guarda en el contrato.
-  private static final int INVENTARIO_ESPERADO = 392;
+  // 398: suma las 9 rutas del cuaderno del alumno (info, fuentes del curso, preguntas y las
+  // 6 de fuentes propias), revisadas: llevan @RequirePermission y el 503 de la guarda en el contrato.
+  private static final int INVENTARIO_ESPERADO = 398;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

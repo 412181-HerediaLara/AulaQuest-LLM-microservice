@@ -280,6 +280,12 @@ MyProviderCredentialController.update	llm.personal-key.write	DOCENTE,GESTOR,PROF
 NotebookController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookController.info	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.sources	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+NotebookSourceController.addFile	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookSourceController.addLink	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookSourceController.delete	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookSourceController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+NotebookSourceController.rename	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookSourceController.retry	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 OpenAnswerCorrectionController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 OpenAnswerRubricController.list	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 OpenAnswerRubricSuggestionController.suggest	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

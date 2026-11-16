@@ -4,20 +4,16 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADM
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.LlmErrorCode;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.ActiveStudentAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GatewayUserSupport;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
-import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
 import java.util.List;
-import java.util.Map;
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,27 +33,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class NotebookController {
   /** Respuestas, fuentes y cuota del agente. */
   private final AgentChatService chat;
-  /** Alumno activo del curso. */
-  private final ActiveStudentAuthorization students;
-  /** Habilitación del agente en el curso. */
-  private final AgentEnablementService enablement;
-  /** Modo de IA del curso. */
-  private final CourseAiGuard guard;
-  /** Activación y límites del cuaderno. */
+  /** Quién puede abrir el cuaderno y dónde. */
+  private final NotebookAccess access;
+  /** Límites del cuaderno. */
   private final NotebookSettings settings;
+  /** Fuentes propias del alumno. */
+  private final NotebookSourceService own;
 
   /** @param chatParam respuestas, fuentes y cuota del agente
-   * @param studentsParam alumno activo del curso
-   * @param enablementParam habilitación del agente en el curso
-   * @param guardParam modo de IA del curso
-   * @param settingsParam activación y límites del cuaderno */
-  public NotebookController(AgentChatService chatParam, ActiveStudentAuthorization studentsParam,
-      AgentEnablementService enablementParam, CourseAiGuard guardParam, NotebookSettings settingsParam) {
+   * @param accessParam quién puede abrir el cuaderno y dónde
+   * @param settingsParam límites del cuaderno
+   * @param ownParam fuentes propias del alumno */
+  public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
+      NotebookSettings settingsParam, NotebookSourceService ownParam) {
     this.chat = chatParam;
-    this.students = studentsParam;
-    this.enablement = enablementParam;
-    this.guard = guardParam;
+    this.access = accessParam;
     this.settings = settingsParam;
+    this.own = ownParam;
   }
 
   /** @param courseId cohorte
@@ -66,10 +58,10 @@ public class NotebookController {
       value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping
   public InfoView info(@PathVariable UUID courseId) {
-    CallerIdentity student = student(courseId);
+    CallerIdentity student = access.student(courseId);
     UUID learner = student.delegatedUserId();
-    var types = SupportedMediaTypes.ALL.stream().sorted().toList();
-    return new InfoView(available(courseId), chat.remainingQuestions(learner), chat.dailyQuota(learner),
+    var types = List.copyOf(NotebookUploads.acceptedTypes());
+    return new InfoView(access.available(courseId), chat.remainingQuestions(learner), chat.dailyQuota(learner),
         new LimitsView(settings.maxOwnSources(), settings.maxFileBytes(), types));
   }
 
@@ -79,12 +71,13 @@ public class NotebookController {
       value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/sources")
   public SourcesView sources(@PathVariable UUID courseId) {
-    CallerIdentity student = student(courseId);
-    requireAvailable(courseId);
-    var items = chat.sources(courseId, student).stream()
+    CallerIdentity student = access.student(courseId);
+    access.requireAvailable(courseId);
+    var items = new java.util.ArrayList<SourceView>(chat.sources(courseId, student).stream()
         .map(source -> new SourceView(source.id(), source.name(), "course", source.kind(), source.unit(),
             "ready", List.of(), null))
-        .toList();
+        .toList());
+    own.list(courseId, student).stream().map(SourceView::ofOwn).forEach(items::add);
     return new SourcesView(items, List.of());
   }
 
@@ -98,29 +91,12 @@ public class NotebookController {
   public AgentChatController.TurnView ask(@PathVariable UUID courseId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
       @Valid @RequestBody AgentChatController.Question request) {
-    CallerIdentity student = student(courseId);
-    requireAvailable(courseId);
+    CallerIdentity student = access.student(courseId);
+    access.requireAvailable(courseId);
     var ask = new AgentChatService.Ask(request.text(), request.documentIds(), true);
     var turn = chat.ask(courseId, student, ask, idempotencyKey);
     return new AgentChatController.TurnView(
         AgentChatController.MessageView.of(turn.question()), AgentChatController.MessageView.of(turn.reply()));
-  }
-
-  private CallerIdentity student(UUID courseId) {
-    GatewayUserSupport.requireHumanAccount();
-    return students.require(courseId, HumanPrincipalSupport.requireUser());
-  }
-
-  // Un curso sin IA, o con el agente apagado, no ofrece el cuaderno.
-  private boolean available(UUID courseId) {
-    return settings.enabled() && enablement.isEnabled(courseId) && guard.allows(courseId);
-  }
-
-  private void requireAvailable(UUID courseId) {
-    if (!available(courseId)) {
-      throw LlmErrorCode.LLM_AGENT_CHAT_UNAVAILABLE.exception("El cuaderno no está disponible en este curso",
-          Map.of("courseId", courseId.toString()));
-    }
   }
 
   /** @param available si el cuaderno responde en el curso
@@ -148,7 +124,16 @@ public class NotebookController {
   // Una fuente del cuaderno. origin: course u own; kind: file, link, video u
   // other; state: queued, running, ready o failed; unit y failure, nullables.
   public record SourceView(UUID id, String name, String origin, String kind, String unit, String state,
-      List<String> labels, FailureView failure) { }
+      List<String> labels, FailureView failure) {
+    /** @param source fuente propia del alumno
+     * @return cómo se ve en el listado */
+    static SourceView ofOwn(NotebookSource source) {
+      var failure = source.failure();
+      return new SourceView(source.id(), source.name(), "own", source.kind().name().toLowerCase(Locale.ROOT),
+          null, source.state().name().toLowerCase(Locale.ROOT), List.of(),
+          failure == null ? null : new FailureView(failure.message(), failure.retryable()));
+    }
+  }
 
   /** @param message qué pasó, en lenguaje natural
    * @param retryable si volver a intentar puede servir */
