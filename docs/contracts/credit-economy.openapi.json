@@ -3,7 +3,7 @@
   "info": {
     "title": "G03 Credit economy HTTP",
     "description": "Contrato propio aditivo. Rollout llm.credits.http-enabled=false por defecto; exige authz ON, permisos efectivos y transición frontend acreditada. No concede permisos Identity ni define M2M. Cada ruta exige además el permiso general de presupuesto declarado en llm-service y el permiso efectivo específico indicado por x-required-effective-permission. Las lecturas financieras requieren llm.budget.read más su capacidad económica específica. No hay fallback por roles dentro de estas operaciones. Las respuestas monetarias son strings de Créditos CREDITS_V1 (100000 por USD); amount_usd en los comandos mantiene USD exactos con hasta cuatro decimales.",
-    "version": "0.6.0"
+    "version": "0.7.0"
   },
   "paths": {
       "/api/llm/v2/credits/courses/{course}/economy/checkpoint": {
@@ -538,7 +538,7 @@
       "get": {
         "security": [{"gatewayUser": []}],
         "operationId": "credits_economy",
-        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.budget.read efectivos y frescos. Deshabilitado por defecto.",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.budget.read efectivos y frescos, y ser docente activo de la cohorte o ADMIN institucional de la organización dueña (el ADMIN no necesita membresía en Cursos). Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.budget.read",
         "parameters": [
           {
@@ -2094,7 +2094,7 @@
       "get": {
         "security": [{"gatewayUser": []}],
         "operationId": "credits_students_student",
-        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.budget.read efectivos y frescos. Deshabilitado por defecto.",
+        "description": "Requiere identidad humana y organización verificada, llm.budget.read y llm.budget.read efectivos y frescos, y ser docente activo de la cohorte o ADMIN institucional de la organización dueña (el ADMIN no necesita membresía en Cursos). Deshabilitado por defecto.",
         "x-required-effective-permission": "llm.budget.read",
         "parameters": [
           {

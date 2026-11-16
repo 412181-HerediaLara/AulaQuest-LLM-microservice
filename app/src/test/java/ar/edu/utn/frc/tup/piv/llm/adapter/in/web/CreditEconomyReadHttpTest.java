@@ -60,7 +60,7 @@ class CreditEconomyReadHttpTest {
     var scope = new CreditProvenancePort.Scope(UUID.randomUUID(), course);
     var guard = mock(CreditEconomyAuthorization.class);
     var queries = mock(CreditEconomyQueryPort.class);
-    when(guard.require(course, "llm.budget.read", Membership.READ)).thenReturn(
+    when(guard.require(course, "llm.budget.read", Membership.TEACHER_OR_ADMIN)).thenReturn(
         new CreditEconomyAuthorization.Access(scope, CallerIdentity.ofUser(UUID.randomUUID(), "request", null)));
     when(queries.student(scope, student)).thenReturn(new CreditEconomyQueryPort.Student(course, student, "TRACKING",
         "CREDITS_V1", new CreditEconomyQueryPort.Balance("0.000", "0.000", "0.000", "0.000", "0.000"),

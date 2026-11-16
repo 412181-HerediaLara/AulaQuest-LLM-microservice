@@ -132,15 +132,25 @@ class OpenApiContractTest {
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.83.0");
   }
 
-  // Los motivos de rechazo de las solicitudes de aporte publican la 4.84.0, la vigente.
+  // Los motivos de rechazo de las solicitudes de aporte publicaron la 4.84.0.
   @Test
   @SuppressWarnings("unchecked")
   void fundingRejectionCodesContractPublished484WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.84.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.84.0");
+  }
+
+  // La lectura ADMIN de la economía V2 sin membresía docente publica la 4.85.0, la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void adminCreditEconomyReadContractPublished485WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("version")).isEqualTo("4.85.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.85.0");
   }
 
   @Test

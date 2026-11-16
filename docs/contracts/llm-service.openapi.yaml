@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.84.0
+  version: 4.85.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.85.0 (autorización, sin cambio de esquema)
+
+    `GET /v2/credits/courses/{course}/economy` y `GET /v2/credits/courses/{course}/students/{student}` (`credit-economy.openapi.json` 0.7.0) aceptan, además del docente activo de la cohorte, al ADMIN institucional de la organización dueña aunque no tenga membresía en Cursos. Siguen exigidos identidad humana, organización del Gateway, ownership de la cohorte y `llm.budget.read` efectivo y fresco; otro tenant responde 404 y un no docente sin rol ADMIN, 403. Antes el ADMIN sin membresía recibía 403 y no tenía ninguna lectura V2 de la economía de la cohorte. Respuestas, rutas, flags (`llm.credits.http-enabled`) y el resto de los permisos no cambian. Sin migración.
 
     ## Cambios de la 4.84.0 (aditivo)
 
