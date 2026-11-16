@@ -69,7 +69,19 @@ public class MarketChannelException extends RuntimeException {
     /** No authoritative monetary answer; outcome stays unknown. */
     PAYMENT_UNVERIFIABLE(true),
     /** Invalid request shape or quantity. */
-    INVALID_REQUEST(false);
+    INVALID_REQUEST(false),
+    /** Replenishment: the pool configuration changed since the caller read it. */
+    CAPACITY_POOL_VERSION_CONFLICT(false),
+    /** Replenishment: the pool belongs to another offer of the same cohort. */
+    OFFER_MISMATCH(false),
+    /** Replenishment: the cohort lacks usable free capacity; funding may fix it. */
+    INSUFFICIENT_COHORT_CAPACITY(true),
+    /** Replenishment: only frozen or under-review capacity would cover it. */
+    COHORT_CAPACITY_RESTRICTED(true),
+    /** Replenishment relayed by Mercado: the declared teacher lacks authority. */
+    REQUESTER_NOT_AUTHORIZED(false),
+    /** Identity or Courses did not answer for the teacher; nothing written. */
+    REQUESTER_UNVERIFIABLE(true);
 
     /** Whether an identical retry may later succeed. */
     private final boolean retry;

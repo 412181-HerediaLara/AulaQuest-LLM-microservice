@@ -157,7 +157,6 @@ class OpenApiContractTest {
   void exposureListingContractPublished486WithWhatTheResolutionNeeds() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
-    assertThat(info.get("version")).isEqualTo("4.86.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.86.0");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
     Map<String, Object> get = (Map<String, Object>) ((Map<String, Object>)
@@ -170,6 +169,20 @@ class OpenApiContractTest {
         ((Map<String, Object>) schema.get("properties")).get("items")).get("items");
     assertThat((java.util.List<String>) item.get("required"))
         .contains("operation_id", "expected_generation", "held_credits", "resolvable", "blocked_by");
+  }
+
+  // La reposición de cupos de Mercado B8 y las lecturas docentes de cupos publican la 4.87.0, la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void marketPoolReplenishmentContractPublished487WithTheTeacherRoutes() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    assertThat(info.get("version")).isEqualTo("4.87.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.87.0")
+        .contains("insufficient_cohort_capacity", "capacity_pool_version_conflict");
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    assertThat(paths).containsKeys("/v2/credits/courses/{course}/market/pools/{capacity_pool_id}",
+        "/v2/credits/courses/{course}/market/pools/{capacity_pool_id}/replenishments");
   }
 
   @Test

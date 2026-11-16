@@ -172,6 +172,10 @@ llm:
       allowed-services: ${LLM_CREDITS_MARKET_ALLOWED_SERVICES:market-service}
       purchase-authority: ${LLM_CREDITS_MARKET_PURCHASE_AUTHORITY:llm.credit-purchase.manage}
       pool-authority: ${LLM_CREDITS_MARKET_POOL_AUTHORITY:llm.credit-pool.manage}
+      # Replenishment relayed by Mercado commits cohort capacity: its own authority, separate
+      # from pool-authority. Empty by default (every call 403) until the scope is agreed with
+      # Mercado and published in tpi-system-compose; the candidate name is llm.credit-pool.replenish.
+      replenish-authority: ${LLM_CREDITS_MARKET_REPLENISH_AUTHORITY:}
       # Monetary verifier: reads the coin hold from Accounting with llm-service's own token.
       # llm-service needs accounting.account.read in tpi-system-compose; without it every
       # verification is 503 payment_unverifiable (fail closed).

@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.MarketChannelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.ProviderCostQuotes;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.CreditLotAllocator;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -110,6 +111,28 @@ public final class JdbcMarketChannel implements MarketChannelPort {
         limit 2
         """, String.class, scope.organizationId(), scope.courseCohortId(), reference);
     return owners.size() == 1 ? Optional.of(owners.getFirst()) : Optional.empty();
+  }
+
+  @Override
+  public List<PoolListing> pools(Scope scope, int limit, int offset) {
+    // One read without locks, like the M2M query: never blocks sales.
+    return jdbc.query(CreditMarketLifecycle.POSITIONS + CreditMarketLifecycle.GROUPED
+        + " order by (c.state='OPEN') desc,c.offer_reference,c.id limit ? offset ?",
+        (rs, row) -> CreditMarketLifecycle.listing(rs), scope.courseCohortId(), scope.organizationId(), limit, offset);
+  }
+
+  @Override
+  public long poolCount(Scope scope) {
+    return jdbc.queryForObject("select count(*) from llm.credit_market_caps where course_cohort_id=? and organization_id=?"
+        + " and exists(select 1 from llm.credit_economy_cohorts e where e.course_cohort_id=credit_market_caps.course_cohort_id"
+        + " and e.organization_id=credit_market_caps.organization_id)", Long.class, scope.courseCohortId(), scope.organizationId());
+  }
+
+  @Override
+  public Optional<PoolListing> pool(Scope scope, UUID pool) {
+    return jdbc.query(CreditMarketLifecycle.POSITIONS + " and c.id=?" + CreditMarketLifecycle.GROUPED,
+        (rs, row) -> CreditMarketLifecycle.listing(rs), scope.courseCohortId(), scope.organizationId(), pool)
+        .stream().findFirst();
   }
 
   @Override

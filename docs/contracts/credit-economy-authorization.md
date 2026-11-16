@@ -138,3 +138,31 @@ mantienen en los puertos transaccionales existentes.
 El cupo y el protocolo comercial de Mercado (B7/B8) se describen en
 `docs/contracts/equipos/creditos-b8-*.md` y en el contrato candidato de Mercado; este
 documento solo cubre la autorización de las rutas humanas.
+
+## Cupos de Mercado B8 (rutas docentes, `credit-economy.openapi.json` 0.9.0)
+
+Existen solo con `llm.credits.market.enabled=true` (no dependen de `llm.credits.http-enabled`).
+Todas exigen identidad humana, organización afirmada por el Gateway, ownership de la cohorte y
+la capacidad efectiva fresca indicada; usan los permisos generales existentes, sin capacidades
+`llm.funding-*` nuevas.
+
+| Operación | Ruta | Permiso efectivo | Courses |
+|---|---|---|---|
+| Aprovisionar cupo (0.3.0) | `POST …/market/pools` + `Idempotency-Key` | `llm.budget.write` | Docente con escritura |
+| Listar cupos (0.9.0) | `GET …/market/pools?limit=1..200&offset=` | `llm.budget.read` | Docente activo (también solo lectura) o rol ADMIN de la organización |
+| Ver un cupo (0.9.0) | `GET …/market/pools/{capacity_pool_id}` | `llm.budget.read` | Igual que la lista |
+| Reponer cupo (0.9.0) | `POST …/market/pools/{capacity_pool_id}/replenishments` + `Idempotency-Key` | `llm.budget.write` | Docente con escritura (el ADMIN sin membresía no repone) |
+
+Otra organización recibe 404; un cupo de otra cohorte, 404 `capacity_pool_not_found`. La
+reposición y las lecturas responden con el `code` y `retryable` del catálogo del canal B8
+(`MarketCreditChannelAdvice`), también desde estas rutas humanas.
+
+**Reposición relayada por Mercado (M2M candidato).** `POST /api/llm/internal/v1/credit-market/
+pools/{capacity_pool_id}/replenishments` no es una ruta humana: exige un principal de servicio
+aprobado con la autoridad `llm.credits.market.replenish-authority` (vacía por defecto, así que
+toda llamada es 403 hasta acordarla). Comprometer capacidad es una decisión docente, así que
+LLM no confía en el servicio para eso: vuelve a verificar al docente declarado en `requested_by`
+con sus propias fuentes, las mismas que exige la ruta humana (`llm.budget.write` efectivo en la
+organización firmada, desde Identity, y membresía con escritura, desde Cursos con el token propio
+de LLM). No usa cabeceras de usuario delegado ni suplanta una sesión. Detalle en el contrato
+candidato de Mercado, §4.8.

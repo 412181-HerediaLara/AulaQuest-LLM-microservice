@@ -1,6 +1,6 @@
 # Cierre G03 de Créditos V1/V2: retenciones EXPOSED, MANAGED fail-closed y checkpoint
 
-Fecha: 2026-11-16. `llm-service.openapi.yaml` 4.86.0 y `credit-economy.openapi.json` 0.8.0, ambos aditivos. Sin migración. Surge de los hallazgos P1-1, P1-3, P2-1, P2-3 y P2-4 de la auditoría backend de cierre de Créditos del 2026-11-16. Entra en la PR #506.
+Fecha: 2026-11-16. `llm-service.openapi.yaml` 4.86.0 y `credit-economy.openapi.json` 0.8.0, ambos aditivos. Sin migración. Surge de los hallazgos P1-1, P1-3, P2-1, P2-3 y P2-4 de la auditoría backend de cierre de Créditos del 2026-11-16. Entra en la PR #506. La reposición de cupos de Mercado B8 (al final) publica 4.87.0 y 0.9.0, también sin migración.
 
 ## Lectura de retenciones EXPOSED (P1-1)
 
@@ -100,3 +100,36 @@ Cambios por los dos comentarios de revisión sobre `a4f052555`:
 - **Key propia del alumno en MANAGED fuera de ENFORCE.** Se sigue rechazando y queda documentado: la preferencia personal se revalida al despachar y M1 puede terminar usando la clave del sistema.
 - **`economies == null`.** Se quitó la rama; el lector siempre se inyecta.
 - **Fuera del código.** Descripción y título de la PR desactualizados; versión 4.86.0 repetida con #509 y 4.83.0 con #507 (se renumera al mergear la segunda); gate completo pendiente sobre el head.
+
+## Reposición de cupos de Mercado B8 (2026-11-16)
+
+- **Brecha.** Un cupo agotado sigue `OPEN` con `available=0`. El aprovisionamiento no redimensiona, la base impide un segundo cupo por oferta (`UNIQUE (organization_id, course_cohort_id, offer_reference)`) y un cupo `CLOSED` no se reabre. Mercado podía subir `total_stock` con su PATCH, pero sin respaldo en LLM esas unidades terminaban `REJECTED`. La regla del piloto era "un stock distinto requiere oferta nueva".
+- **Decisión (pedida explícitamente para esta PR).** El paquete sigue inmutable y el cupo sigue atado a la misma oferta, pero su capacidad puede crecer con una reposición autorizada y respaldada. Las órdenes anteriores conservan su identidad y sus reservas. Un cupo cerrado no se repone.
+- **Núcleo (`MarketCapacityPort.replenishCap`, `CreditMarketReplenishment`).** Es un comando propio: no reutiliza `configureCap` (semántica de total absoluto) ni pasa por `requireCapRelease` (control de liberación que hoy rechaza cambios).
+  - En la transacción del journal y bajo el lock de la cohorte verifica cohorte `MANAGED`, cupo `DIRECT` de la organización y la cohorte, oferta, paquete, `OPEN` y versión, en ese orden.
+  - Compromete `additional_packages × package_credits` desde los lotes de la cohorte con respaldo `ACTIVE`/`APPROVED`, igual que el aprovisionamiento: nuevos lotes del cupo con `ALLOCATION` positiva. Las entregas ya habían movido su asignación fuera del cupo, así que nada se cuenta dos veces.
+  - Sube la versión del cupo en uno. Un rechazo revierte también el comando: no deja comando, lotes ni versión nueva.
+  - Si no alcanza, distingue `insufficient_cohort_capacity` de `cohort_capacity_restricted` (alcanzaría solo con respaldo congelado o en revisión). Los aportes `PENDING` no son capacidad.
+- **Idempotencia.** Un comando `market.cap.replenish` por identidad. `CreditCommandJournal` ahora recibe el servicio llamador:
+  - **Rutas humanas:** siguen como `llm-service`, con identidad `(docente, clave)` y la misma clave de lock que antes.
+  - **Mercado:** la identidad es `(servicio, replenishment_id)`. El mismo id con otro `requested_by` es `idempotency_conflict`, así que un reintento que nombra a otro docente nunca repone dos veces.
+  - **Ambas:** mismo cuerpo, mismo resultado aunque el cupo haya cambiado; otro cuerpo, `idempotency_conflict`.
+- **Verificación del docente relayado.** Si no tiene `llm.budget.write` en la organización, o Cursos lo rechaza (fuera de la cohorte o solo lectura): 403 `requester_not_authorized`. Si Identity o Cursos no responden: 503 `requester_unverifiable` (retryable), sin escribir nada.
+- **Versión.** La cambian reposiciones, cierres y la definición del paquete. Reservas y entregas no, así que una reposición no compite con las compras; dos reposiciones con la misma versión tienen un solo ganador.
+- **Rutas.**
+  - Docente: `POST …/market/pools/{id}/replenishments` (`llm.budget.write`, membresía con escritura).
+  - Lecturas docentes: `GET …/market/pools?limit=&offset=` y `GET …/market/pools/{id}` (`llm.budget.read`, docente activo o ADMIN de la organización). Usan la misma consulta SQL que la lectura M2M (`CreditMarketLifecycle.POSITIONS`), así que los montos no pueden divergir.
+  - M2M candidata (operación 8): `POST /internal/v1/credit-market/pools/{id}/replenishments`, con autoridad propia `llm.credits.market.replenish-authority`, vacía por defecto. LLM vuelve a verificar al docente `requested_by` en Identity (`llm.budget.write` en la organización firmada) y en Cursos (membresía con escritura). No suplanta sesiones ni usa `X-Delegated-User`.
+- **Pendiente con Mercado.** Aceptar el reenvío del docente, acordar y publicar el scope (candidato `llm.credit-pool.replenish`) en `tpi-system-compose`, y hacer idempotente el PATCH de `total_stock`. Hasta entonces la operación 8 responde 403 y solo funciona la ruta docente. Detalle en el contrato candidato §4.8 y §9 #8.
+- **Pruebas.**
+  - `CreditMarketReplenishmentIT` (PostgreSQL):
+    - Ejemplo 200.000/400.000: cupo agotado tras 10 entregas que se repone en el mismo cupo y vuelve a vender, y reposición de 20 paquetes.
+    - Capacidad insuficiente sin efectos parciales; aportes pendientes, congelados y en revisión.
+    - Replay, conflicto de llave, versión vieja y versión que las entregas no cambian.
+    - Carreras contra otra reposición, contra una compra, contra una entrega y contra un cierre.
+    - `CLOSING`/`CLOSED`, orden `RESERVED` previa, otra oferta, cohorte u organización.
+    - Lecturas iguales a la M2M y paginación.
+  - `MarketPoolReplenishmentServiceTest`: validaciones, montos fuera de rango y clasificación de errores.
+  - `MarketPoolReplenishmentHttpTest`: permisos, membresía, tenant, validación y cada `code` con su status.
+  - `MarketReplenishmentChannelControllerTest`: autoridad propia, docente verificado e identidad idempotente.
+  - `OpenApiContractTest` (4.87.0) y `CreditEconomyContractTest` (esquemas de los DTOs).

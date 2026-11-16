@@ -3,7 +3,7 @@
   "info": {
     "title": "G03 Credit economy HTTP",
     "description": "Contrato propio aditivo. Rollout llm.credits.http-enabled=false por defecto; exige authz ON, permisos efectivos y transición frontend acreditada. No concede permisos Identity ni define M2M. Cada ruta exige además el permiso general de presupuesto declarado en llm-service y el permiso efectivo específico indicado por x-required-effective-permission. Las lecturas financieras requieren llm.budget.read más su capacidad económica específica. No hay fallback por roles dentro de estas operaciones. Las respuestas monetarias son strings de Créditos CREDITS_V1 (100000 por USD); amount_usd en los comandos mantiene USD exactos con hasta cuatro decimales.",
-    "version": "0.8.0"
+    "version": "0.9.0"
   },
   "paths": {
       "/api/llm/v2/credits/courses/{course}/economy/checkpoint": {
@@ -401,7 +401,7 @@
           }
         ],
         "operationId": "credits_market_pool_provision",
-        "description": "B8 (PROPUESTO). Existe solo con llm.credits.market.enabled=true. Requiere identidad humana, organización verificada, llm.budget.write efectivo y fresco y membresía docente con escritura en la cohorte. La cohorte debe estar en la economía MANAGED. Reserva parte de la capacidad propia de la cohorte como cupo DIRECT_PURCHASE de una oferta de Mercado y fija su paquete inmutable; no crea Créditos. Repetir con la misma llave y términos devuelve el mismo cupo. Cambiar stock, paquete o términos requiere una nueva oferta. Límite de tamaño INT de Accounting. Mercado lo vincula después con POST /pools/link.",
+        "description": "B8 (PROPUESTO). Existe solo con llm.credits.market.enabled=true. Requiere identidad humana, organización verificada, llm.budget.write efectivo y fresco y membresía docente con escritura en la cohorte. La cohorte debe estar en la economía MANAGED. Reserva parte de la capacidad propia de la cohorte como cupo DIRECT_PURCHASE de una oferta de Mercado y fija su paquete inmutable; no crea Créditos. Repetir con la misma llave y términos devuelve el mismo cupo. Este comando no redimensiona: desde 0.9.0 el stock de la misma oferta se repone con POST .../market/pools/{capacity_pool_id}/replenishments, sin cambiar el paquete; otro paquete o una oferta cerrada siguen requiriendo una oferta nueva. Límite de tamaño INT de Accounting. Mercado lo vincula después con POST /pools/link.",
         "x-required-effective-permission": "llm.budget.write",
         "parameters": [
           {
@@ -532,6 +532,78 @@
           }
         },
         "x-required-general-permission": "llm.budget.write"
+      },
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_market_pool_list",
+        "description": "B8 (PROPUESTO, desde 0.9.0). Existe solo con llm.credits.market.enabled=true. Requiere identidad humana, organización verificada, llm.budget.read efectivo y fresco y ser docente activo de la cohorte (también solo lectura) o ADMIN institucional de la organización dueña. Lista los cupos de Mercado de la cohorte, primero los OPEN, con las mismas posiciones que GET /api/llm/internal/v1/credit-market/pools/{capacity_pool_id} (misma consulta SQL). Lectura sin locks: no bloquea ventas. Otra organización recibe 404.",
+        "x-required-effective-permission": "llm.budget.read",
+        "x-required-general-permission": "llm.budget.read",
+        "parameters": [
+          {"schema": {"format": "uuid", "type": "string"}, "in": "path", "name": "course", "required": true},
+          {"schema": {"type": "integer", "format": "int32", "minimum": 1, "maximum": 200, "default": 50}, "in": "query", "name": "limit", "required": false},
+          {"schema": {"type": "integer", "format": "int32", "minimum": 0, "default": 0}, "in": "query", "name": "offset", "required": false},
+          {"required": true, "in": "header", "schema": {"type": "string"}, "name": "X-Request-Id"},
+          {"required": true, "in": "header", "schema": {"type": "string"}, "name": "traceparent"}
+        ],
+        "responses": {
+          "200": {"description": "Cupos de la cohorte", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MarketPoolPage"}}}},
+          "400": {"description": "invalid_request: limit fuera de 1..200 u offset negativo", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"description": "ProblemDetail correlacionado, sin secretos", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "403": {"description": "Sin llm.budget.read efectivo o sin membresía docente", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "404": {"description": "Cohorte inexistente o de otra organización", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "500": {"description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "503": {"description": "ProblemDetail correlacionado, sin secretos", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
+        }
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/market/pools/{capacity_pool_id}": {
+      "get": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_market_pool_detail",
+        "description": "B8 (PROPUESTO, desde 0.9.0). Mismos requisitos que la lista. Devuelve un cupo de la cohorte con su versión, que es la que pide una reposición. Un cupo de otra cohorte u organización responde 404 capacity_pool_not_found, sin revelar si existe.",
+        "x-required-effective-permission": "llm.budget.read",
+        "x-required-general-permission": "llm.budget.read",
+        "parameters": [
+          {"schema": {"format": "uuid", "type": "string"}, "in": "path", "name": "course", "required": true},
+          {"schema": {"format": "uuid", "type": "string"}, "in": "path", "name": "capacity_pool_id", "required": true},
+          {"required": true, "in": "header", "schema": {"type": "string"}, "name": "X-Request-Id"},
+          {"required": true, "in": "header", "schema": {"type": "string"}, "name": "traceparent"}
+        ],
+        "responses": {
+          "200": {"description": "Cupo", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MarketPoolDetail"}}}},
+          "401": {"description": "ProblemDetail correlacionado, sin secretos", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "403": {"description": "Sin llm.budget.read efectivo o sin membresía docente", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "404": {"description": "capacity_pool_not_found, o cohorte inexistente o de otra organización", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "500": {"description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
+        }
+      }
+    },
+    "/api/llm/v2/credits/courses/{course}/market/pools/{capacity_pool_id}/replenishments": {
+      "post": {
+        "security": [{"gatewayUser": []}],
+        "operationId": "credits_market_pool_replenish",
+        "description": "B8 (PROPUESTO, desde 0.9.0). Existe solo con llm.credits.market.enabled=true. Requiere identidad humana, organización verificada, llm.budget.write efectivo y fresco y membresía docente con escritura en la cohorte, igual que el aprovisionamiento. La cohorte debe estar en MANAGED. Agrega additional_packages paquetes (un delta positivo, nunca un total) al MISMO cupo de la MISMA oferta: compromete additional_packages × package_credits Créditos libres y usables de la cohorte (respaldo ACTIVE y APPROVED; nunca congelados, en revisión, aportes PENDING ni capacidad ya comprometida en alumnos, otros cupos o reservas) e incrementa la versión del cupo en uno. El paquete sale del cupo y no cambia. No crea un cupo ni una oferta, no reabre CLOSING/CLOSED y no toca órdenes previas, reservas ni entregas. expected_version es la versión leída del cupo: la cambian solo las reposiciones, el cierre y la definición del paquete, nunca las compras ni las entregas. Repetir con la misma Idempotency-Key y el mismo cuerpo devuelve la misma reposición sin comprometer de nuevo, aunque el cupo haya cambiado después; otro cuerpo con la misma llave es 409 idempotency_conflict. Un rechazo no deja comando, lotes ni cambios de versión. Errores: 400 invalid_request; 403 sin permiso o membresía; 404 capacity_pool_not_found (cupo inexistente, de otra cohorte o subasta) o context_not_found (cohorte no MANAGED); 409 capacity_pool_closed, capacity_pool_version_conflict, offer_mismatch, package_not_configured, package_mismatch, idempotency_conflict, insufficient_cohort_capacity (retryable: true tras sumar fondos) o cohort_capacity_restricted (retryable: true; solo alcanzaría con respaldo congelado o en revisión). El code y retryable usan el catálogo del canal B8.",
+        "x-required-effective-permission": "llm.budget.write",
+        "x-required-general-permission": "llm.budget.write",
+        "parameters": [
+          {"schema": {"format": "uuid", "type": "string"}, "in": "path", "name": "course", "required": true},
+          {"schema": {"format": "uuid", "type": "string"}, "in": "path", "name": "capacity_pool_id", "required": true},
+          {"schema": {"format": "uuid", "type": "string"}, "in": "header", "name": "Idempotency-Key", "required": true},
+          {"required": true, "in": "header", "schema": {"type": "string"}, "name": "X-Request-Id"},
+          {"required": true, "in": "header", "schema": {"type": "string"}, "name": "traceparent"}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MarketPoolReplenishmentRequest"}}}},
+        "responses": {
+          "200": {"description": "Reposición aplicada o replay", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MarketPoolReplenished"}}}},
+          "400": {"description": "invalid_request o validación del cuerpo", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "401": {"description": "ProblemDetail correlacionado, sin secretos", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "403": {"description": "Sin llm.budget.write efectivo o sin membresía docente con escritura", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "404": {"description": "capacity_pool_not_found o context_not_found", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "409": {"description": "Rechazo con code estable del catálogo B8; ver la descripción de la operación", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "500": {"description": "Error interno correlacionado (ProblemDetail credit_internal_error), sin detalles de persistencia; repetir el mismo pedido es seguro", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}},
+          "503": {"description": "ProblemDetail correlacionado, sin secretos; repetir el mismo pedido es seguro", "content": {"application/problem+json": {"schema": {"$ref": "#/components/schemas/Problem"}}}}
+        }
       }
     },
     "/api/llm/v2/credits/courses/{course}/economy": {
@@ -2598,6 +2670,68 @@
           "package_credits",
           "packages_available"
         ]
+      },
+      "MarketPoolDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Cupo B8 visto por el docente. Créditos enteros CREDITS_V1 redondeados hacia abajo; mismas posiciones que la lectura M2M.",
+        "properties": {
+          "capacity_pool_id": {"type": "string", "format": "uuid"},
+          "offer_id": {"type": "string"},
+          "kind": {"type": "string", "enum": ["DIRECT", "AUCTION"]},
+          "state": {"type": "string", "enum": ["OPEN", "CLOSING", "CLOSED"]},
+          "version": {"type": "integer", "format": "int64", "description": "Versión de configuración; la pide una reposición. Las compras y entregas no la cambian."},
+          "credits_policy": {"type": "string"},
+          "package_credits": {"type": "integer", "format": "int64", "nullable": true, "description": "Paquete inmutable; null en un cupo histórico sin paquete."},
+          "allocated_credits": {"type": "integer", "format": "int64", "description": "Capacidad que el cupo todavía tiene comprometida (libre + reservada + restringida). Lo entregado ya salió del cupo."},
+          "available_credits": {"type": "integer", "format": "int64", "description": "Libre y con respaldo activo: puede respaldar una compra ahora. 0 si no está OPEN."},
+          "reserved_credits": {"type": "integer", "format": "int64", "description": "Retenido por órdenes RESERVED o RECONCILIATION_REQUIRED."},
+          "restricted_credits": {"type": "integer", "format": "int64", "description": "Comprometido sobre respaldo congelado o en revisión."},
+          "delivered_credits": {"type": "integer", "format": "int64", "description": "Histórico entregado; no es otro saldo."},
+          "packages_available": {"type": "integer", "format": "int64", "description": "Paquetes enteros que se pueden vender ahora."},
+          "replenishable": {"type": "boolean", "description": "true si el cupo es DIRECT, OPEN y tiene paquete: admite una reposición."}
+        },
+        "required": ["capacity_pool_id", "offer_id", "kind", "state", "version", "credits_policy", "package_credits",
+          "allocated_credits", "available_credits", "reserved_credits", "restricted_credits", "delivered_credits",
+          "packages_available", "replenishable"]
+      },
+      "MarketPoolPage": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/MarketPoolDetail"}},
+          "total": {"type": "integer", "format": "int64"},
+          "limit": {"type": "integer", "format": "int32"},
+          "offset": {"type": "integer", "format": "int32"}
+        },
+        "required": ["items", "total", "limit", "offset"]
+      },
+      "MarketPoolReplenishmentRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "offer_id": {"type": "string", "description": "Oferta de Mercado del cupo; otra oferta responde 409 offer_mismatch."},
+          "additional_packages": {"type": "integer", "format": "int64", "minimum": 1, "maximum": 100000, "description": "Delta positivo de paquetes, nunca un total."},
+          "expected_version": {"type": "integer", "format": "int64", "minimum": 1, "description": "Versión leída del cupo."},
+          "evidence": {"type": "string", "maxLength": 200, "description": "Motivo opcional para la auditoría; por defecto market-replenishment:{offer_id}. Forma parte de la identidad idempotente."}
+        },
+        "required": ["offer_id", "additional_packages", "expected_version"]
+      },
+      "MarketPoolReplenished": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "replenishment_id": {"type": "string", "format": "uuid", "description": "Identidad durable de la reposición; igual en un replay."},
+          "capacity_pool_id": {"type": "string", "format": "uuid", "description": "El mismo cupo."},
+          "offer_id": {"type": "string", "description": "La misma oferta."},
+          "added_packages": {"type": "integer", "format": "int64"},
+          "added_credits": {"type": "integer", "format": "int64", "description": "added_packages × package_credits."},
+          "package_credits": {"type": "integer", "format": "int64"},
+          "resulting_version": {"type": "integer", "format": "int64", "description": "Versión que produjo esta reposición."},
+          "pool": {"$ref": "#/components/schemas/MarketPoolDetail"}
+        },
+        "required": ["replenishment_id", "capacity_pool_id", "offer_id", "added_packages", "added_credits", "package_credits",
+          "resulting_version", "pool"]
       },
       "Acquired": {
         "additionalProperties": false,
