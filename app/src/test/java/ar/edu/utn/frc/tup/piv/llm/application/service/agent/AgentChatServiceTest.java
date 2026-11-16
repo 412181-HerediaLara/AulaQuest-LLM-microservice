@@ -384,4 +384,63 @@ class AgentChatServiceTest {
         new ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache(), 2);
     assertThat(configured.getRemaining(QuotaRegistry.FUNCTION_AGENT_CHAT, "alumno")).isEqualTo(2);
   }
+
+  @Test
+  void theNotebookAnswersWithItsOwnPromptAndTheSameQuotaAndHistory() {
+    scope(Set.of(DOC));
+    when(ragContext.contextFor(COURSE, "¿Qué es una pila?", Set.of(DOC))).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.Supported(List.of(chunk("Una pila es LIFO.")))));
+    modelSays("[MATERIAL] Una pila saca primero lo último que entró. ¿Qué pasa si sacás dos veces?");
+
+    var turn = service.ask(COURSE, ACTOR, new AgentChatService.Ask("¿Qué es una pila?", null, true), UUID.randomUUID());
+
+    assertThat(turn.reply().kind()).isEqualTo("material");
+    ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), eq(ACTOR));
+    assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT)
+        .isNotEqualTo(AgentPromptBuilder.CHAT_SYSTEM_PROMPT);
+    assertThat(user.getValue()).contains("Una pila es LIFO.");
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
+  }
+
+  @Test
+  void aTopicTheChosenSourcesDoNotCoverGetsTheNotebookNoticeNotTheGeneralKnowledgeOne() {
+    scope(Set.of(DOC));
+    when(ragContext.contextFor(COURSE, "¿Qué es un grafo?", Set.of(DOC))).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 1), false,
+        List.of(chunk("Una pila es LIFO."))));
+    modelSays("[TEMA_DEL_CURSO] Eso no aparece en las fuentes que elegiste.");
+
+    var turn = service.ask(COURSE, ACTOR, new AgentChatService.Ask("¿Qué es un grafo?", null, true), UUID.randomUUID());
+
+    assertThat(turn.reply().kind()).isEqualTo("course_topic");
+    assertThat(turn.reply().content()).endsWith(AgentReply.NOT_IN_SOURCES_NOTICE)
+        .doesNotContain(AgentReply.OUTSIDE_MATERIAL_NOTICE);
+    assertThat(turn.reply().citations()).isEmpty();
+    ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
+    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), anyString(), user.capture(), any(), eq(ACTOR));
+    assertThat(user.getValue()).contains("las fuentes elegidas no lo cubren");
+  }
+
+  @Test
+  void theChatWithoutNotebookModeKeepsItsPromptAndItsNotice() {
+    scope(Set.of(DOC));
+    when(ragContext.contextFor(COURSE, "¿Qué es un grafo?", Set.of(DOC))).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.InsufficientSupport(0, 1)));
+    modelSays("[TEMA_DEL_CURSO] Es un conjunto de nodos y aristas.");
+
+    var turn = service.ask(COURSE, ACTOR, "¿Qué es un grafo?", null, UUID.randomUUID());
+
+    assertThat(turn.reply().content()).endsWith(AgentReply.OUTSIDE_MATERIAL_NOTICE);
+    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), eq(AgentPromptBuilder.CHAT_SYSTEM_PROMPT),
+        anyString(), any(), eq(ACTOR));
+  }
+
+  @Test
+  void theDailyQuotaIsTheOneOfTheStudent() {
+    assertThat(service.dailyQuota(STUDENT)).isEqualTo(40).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    quota.setLimit(QuotaRegistry.FUNCTION_AGENT_CHAT, STUDENT.toString(), 55);
+    assertThat(service.dailyQuota(STUDENT)).isEqualTo(55);
+  }
 }

@@ -277,6 +277,9 @@ MyProviderCredentialController.testExisting	llm.personal-key.write	DOCENTE,GESTO
 MyProviderCredentialController.testNew	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 MyProviderCredentialController.topUpFunds	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 MyProviderCredentialController.update	llm.personal-key.write	DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+NotebookController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookController.info	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+NotebookController.sources	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 OpenAnswerCorrectionController.correct	llm.evaluation.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 OpenAnswerRubricController.list	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 OpenAnswerRubricSuggestionController.suggest	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER

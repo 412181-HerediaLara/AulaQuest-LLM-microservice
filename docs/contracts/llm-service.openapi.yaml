@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.82.0
+  version: 4.83.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.83.0 (cuaderno del alumno, F1)
+
+    Aditiva. El cuaderno es el chat 1 a 1 del agente del curso, mirado como un cuaderno de estudio: el alumno elige sobre qué fuentes charla y el agente responde con tono pedagógico y estricto con ellas. Nuevas rutas bajo `/courses/{courseId}/agent/notebook`, solo para el alumno activo del curso, con los mismos permisos que el chat (`llm.conversation.read` / `llm.conversation.write`): `GET` (si responde, preguntas que le quedan, cupo diario y límites), `GET /sources` (las fuentes del curso por unidad, con `origin: course`; `labels` queda vacío hasta que existan las fuentes propias) y `POST /messages` (pregunta con `text` y `document_ids`, igual que el chat, pero con el modo cuaderno). Comparte con el chat el historial (`GET /agent/chat`), la cuota diaria y el cobro de créditos, y responde 409 `LLM_AGENT_CHAT_UNAVAILABLE` en el curso sin IA, con el agente apagado o con el cuaderno apagado (`llm.agent.notebook.enabled`, apagado por defecto). En modo cuaderno un tema del curso que las fuentes elegidas no cubren no se responde con conocimiento general: se avisa. La cuota diaria del chat sube de 30 a 40 (`llm.agent.chat.daily-quota`). Sin cambios de eventos ni migraciones. Las fuentes propias del alumno, las etiquetas y `own_source_ids` llegan en versiones siguientes.
 
     ## Cambios de la 4.82.0 (merge de develop en modos por función)
 
@@ -1896,6 +1900,31 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The sources the student can pick, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatSources'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook:
+    get:
+      summary: 'Notebook of the student in the course: availability, questions left and limits'
+      description: 'Only the active student of the course, for themselves. available is false when the course has no AI, the agent is off or the notebook is off (llm.agent.notebook.enabled); the other routes then answer 409 LLM_AGENT_CHAT_UNAVAILABLE. remaining_questions and daily_quota are the ones of the 1:1 chat: the notebook shares its quota.'
+      operationId: getNotebook
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The notebook of the student, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookInfo'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources:
+    get:
+      summary: 'Sources the student can pick in the notebook'
+      description: 'Only the active student of the course, for themselves. The course sources are the named documents of the material the student has available to see, by unit in course order and then by name, with origin course and state ready. labels is empty until own sources exist. 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      operationId: listNotebookSources
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: The sources and labels of the notebook, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSources'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/messages:
+    post:
+      summary: 'Ask the course agent from the notebook'
+      description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
+      operationId: askNotebook
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: Idempotency-Key, in: header, required: false, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatQuestion'}}}}
+      responses: {'200': {description: The question and the answer, already saved, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChatTurn'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '429': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -10962,6 +10991,52 @@ components:
       properties:
         text: {type: string, minLength: 1, maxLength: 2000}
         document_ids: {type: array, maxItems: 1000, items: {type: string, format: uuid}, description: 'Sources the agent searches, from GET .../agent/chat/materials. Without it, all the available material (omit it for every source, do not list them); empty or with no available source, 422 LLM_AGENT_CHAT_NO_SOURCES. Since 4.64.0'}
+    NotebookInfo:
+      type: object
+      required: [available, remaining_questions, daily_quota, limits]
+      properties:
+        available: {type: boolean, description: 'Whether the notebook answers in the course'}
+        remaining_questions: {type: integer, minimum: 0, description: 'Questions the student has left today'}
+        daily_quota: {type: integer, minimum: 0, description: 'Questions the student can ask per day (shared with the 1:1 chat)'}
+        limits: {$ref: '#/components/schemas/NotebookLimits'}
+    NotebookLimits:
+      type: object
+      required: [max_own_sources, max_file_bytes, accepted_types]
+      properties:
+        max_own_sources: {type: integer, description: 'Own sources the student can keep in the notebook'}
+        max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes'}
+        accepted_types: {type: array, items: {type: string}, description: 'Media types that are read, sorted'}
+    NotebookSources:
+      type: object
+      required: [items, labels]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/NotebookSource'}}
+        labels: {type: array, items: {$ref: '#/components/schemas/NotebookLabel'}}
+    NotebookSource:
+      type: object
+      required: [id, name, origin, kind, state, labels]
+      properties:
+        id: {type: string, format: uuid, description: 'The document id document_ids takes'}
+        name: {type: string}
+        origin: {type: string, enum: [course, own]}
+        kind: {type: string, enum: [file, link, video, other]}
+        unit: {type: string, nullable: true, description: 'Title of the unit of a course source, or null'}
+        state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
+        labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
+        failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}], description: 'Why an own source failed, or null'}
+    NotebookSourceFailure:
+      type: object
+      required: [message, retryable]
+      properties:
+        message: {type: string, description: 'What happened, in plain language for the student'}
+        retryable: {type: boolean}
+    NotebookLabel:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        color: {type: string, nullable: true}
     AgentChatSources:
       type: object
       required: [items]
