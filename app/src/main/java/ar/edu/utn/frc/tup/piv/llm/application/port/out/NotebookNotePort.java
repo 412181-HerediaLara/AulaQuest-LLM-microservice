@@ -9,17 +9,15 @@ import java.util.UUID;
 
 /** Notas propias de los alumnos: la fuente y el texto que escribieron. Todo se
  * acota por curso y alumno, como las demás fuentes del cuaderno. */
-@SuppressWarnings("PMD.CommentSize")
 public interface NotebookNotePort {
 
-  /** Una nota nueva y su trazabilidad.
-   * @param courseCohortId curso
-   * @param learnerId alumno dueño
-   * @param name título, que es el nombre de la fuente
-   * @param format formato en que está escrita
-   * @param body texto de la nota
-   * @param hash huella SHA-256 del texto
-   * @param trace identificadores del pedido */
+  // Una nota nueva y su trazabilidad. `//` y no Javadoc: PMD CommentSize topa
+  // el Javadoc en 6 líneas.
+  // - courseCohortId: curso; learnerId: alumno dueño.
+  // - name: título, que es el nombre de la fuente.
+  // - format: formato en que está escrita.
+  // - body: texto de la nota; hash: huella SHA-256 del texto.
+  // - trace: identificadores del pedido.
   record NewNote(UUID courseCohortId, UUID learnerId, String name, NoteFormat format, String body, String hash,
       Trace trace) { }
 

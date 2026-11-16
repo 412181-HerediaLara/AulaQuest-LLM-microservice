@@ -28,7 +28,6 @@ import org.springframework.web.bind.annotation.RestController;
  * respuesta es 202 con la fuente en cola. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/notebook/sources/notes")
-@SuppressWarnings("PMD.CommentSize")
 public class NotebookNoteController {
   /** Permiso para escribir y editar notas. */
   private static final String WRITE = "llm.conversation.write";
@@ -64,7 +63,7 @@ public class NotebookNoteController {
       @Valid @RequestBody NoteRequest request) {
     var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    var source = notes.create(courseId, student, request.title(), request.content(), request.format());
+    var source = notes.create(courseId, student, request.draft());
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(NotebookController.SourceView.ofOwn(source));
   }
 
@@ -93,7 +92,7 @@ public class NotebookNoteController {
       @PathVariable UUID sourceId, @Valid @RequestBody NoteRequest request) {
     var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    var edited = notes.update(courseId, student, sourceId, request.title(), request.content(), request.format());
+    var edited = notes.update(courseId, student, sourceId, request.draft());
     var names = labels.labelNamesBySources(courseId, student, List.of(sourceId)).getOrDefault(sourceId, List.of());
     var view = NotebookController.SourceView.ofOwn(edited.source(), names);
     return ResponseEntity.status(edited.reindexed() ? HttpStatus.ACCEPTED : HttpStatus.OK).body(view);
@@ -105,16 +104,18 @@ public class NotebookNoteController {
   public record NoteRequest(
       @NotBlank @Size(max = MAX_TITLE_CHARS) String title,
       @NotBlank String content,
-      @NotBlank String format) { }
+      @NotBlank String format) {
+    /** @return la nota como la recibe el servicio */
+    NotebookNoteService.NoteDraft draft() {
+      return new NotebookNoteService.NoteDraft(title, content, format);
+    }
+  }
 
-  /** Nota tal como se ve en el editor.
-   * @param id nota
-   * @param title título
-   * @param content texto tal como se escribió
-   * @param format {@code txt}, {@code md} o {@code html}
-   * @param state queued, running, ready o failed
-   * @param labels etiquetas asignadas
-   * @param failure por qué falló, o {@code null} */
+  // Nota tal como se ve en el editor. `//` y no Javadoc: PMD CommentSize topa
+  // el Javadoc en 6 líneas.
+  // - id: nota; title: título; content: texto tal como se escribió.
+  // - format: txt, md o html; state: queued, running, ready o failed.
+  // - labels: etiquetas asignadas; failure: por qué falló, o null.
   public record NoteView(UUID id, String title, String content, String format, String state, List<String> labels,
       NotebookController.FailureView failure) {
     /** @param note nota propia

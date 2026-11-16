@@ -85,7 +85,7 @@ class NotebookNoteControllerTest {
   @Test
   void writingANoteAnswers202WithTheSourceQueuedAsANote() {
     var queued = source(NotebookSourceState.QUEUED);
-    when(notes.create(eq(COURSE), any(CallerIdentity.class), eq("Pilas"), eq(TEXT), eq("md"))).thenReturn(queued);
+    when(notes.create(eq(COURSE), any(CallerIdentity.class), eq(new NotebookNoteService.NoteDraft("Pilas", TEXT, "md")))).thenReturn(queued);
 
     var response = controller.create(COURSE, new NotebookNoteController.NoteRequest("Pilas", TEXT, "md"));
 
@@ -135,9 +135,9 @@ class NotebookNoteControllerTest {
     var queued = source(NotebookSourceState.QUEUED);
     var ready = source(NotebookSourceState.READY);
     var request = new NotebookNoteController.NoteRequest("Pilas", TEXT, "txt");
-    when(notes.update(eq(COURSE), any(CallerIdentity.class), eq(queued.id()), eq("Pilas"), eq(TEXT), eq("txt")))
+    when(notes.update(eq(COURSE), any(CallerIdentity.class), eq(queued.id()), eq(new NotebookNoteService.NoteDraft("Pilas", TEXT, "txt"))))
         .thenReturn(new Edited(queued, true));
-    when(notes.update(eq(COURSE), any(CallerIdentity.class), eq(ready.id()), eq("Pilas"), eq(TEXT), eq("txt")))
+    when(notes.update(eq(COURSE), any(CallerIdentity.class), eq(ready.id()), eq(new NotebookNoteService.NoteDraft("Pilas", TEXT, "txt"))))
         .thenReturn(new Edited(ready, false));
     when(labels.labelNamesBySources(any(), any(), any())).thenReturn(Map.of());
 
@@ -168,7 +168,7 @@ class NotebookNoteControllerTest {
     assertThatThrownBy(() -> controller(false).get(COURSE, UUID.randomUUID())).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller(false).update(COURSE, UUID.randomUUID(), request))
         .isInstanceOf(CodedException.class);
-    verify(notes, never()).create(any(), any(), any(), any(), any());
+    verify(notes, never()).create(any(), any(), any());
 
     SecurityContextHolder.clearContext();
     assertThatThrownBy(() -> controller.create(COURSE, request)).isInstanceOf(CodedException.class);

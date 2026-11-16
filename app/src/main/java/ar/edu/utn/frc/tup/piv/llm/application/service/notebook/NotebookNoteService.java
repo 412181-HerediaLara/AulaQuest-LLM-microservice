@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Las notas que el alumno escribe en el cuaderno: las crea, las lee y las
  * edita. Una nota es una fuente propia más, así que cuenta para el tope, se
@@ -24,7 +25,6 @@ import org.springframework.stereotype.Service;
  * privada de él y escribirla no gasta créditos ni preguntas: la lectura la
  * hace el worker con el modelo de embeddings de la cohorte. */
 @Service
-@SuppressWarnings("PMD.CommentSize")
 public class NotebookNoteService {
   /** Notas propias. */
   private final NotebookNotePort notes;
@@ -48,18 +48,27 @@ public class NotebookNoteService {
     this.settings = settingsParam;
   }
 
+  /** Título, texto y formato de una nota, tal como los escribe el alumno.
+   * @param title título, que es el nombre de la fuente
+   * @param content texto de la nota
+   * @param formatName {@code txt}, {@code md} o {@code html} */
+  public record NoteDraft(String title, String content, String formatName) { }
+
   /** Suma una nota; el mismo texto dos veces devuelve la fuente que ya está.
    * @param courseCohortId curso
    * @param student alumno autenticado
-   * @param title título, que es el nombre de la fuente
-   * @param content texto de la nota
-   * @param formatName {@code txt}, {@code md} o {@code html}
+   * @param draft título, texto y formato
    * @return la fuente, en cola para leerse */
-  public NotebookSource create(UUID courseCohortId, CallerIdentity student, String title, String content,
-      String formatName) {
+  @Transactional
+  public NotebookSource create(UUID courseCohortId, CallerIdentity student, NoteDraft draft) {
+    String title = draft.title();
+    String content = draft.content();
+    String formatName = draft.formatName();
     NoteFormat format = validated(content, formatName);
     String hash = NotebookNote.hashOf(content);
     UUID learner = student.delegatedUserId();
+    // Con el lock, dos altas a la vez no pasan juntas el tope ni el duplicado.
+    sources.lockOwner(courseCohortId, learner);
     var existing = sources.findByHash(courseCohortId, learner, hash);
     if (existing.isPresent()) {
       return existing.get();
@@ -90,12 +99,12 @@ public class NotebookNoteService {
    * @param courseCohortId curso
    * @param student alumno autenticado
    * @param sourceId nota
-   * @param title título nuevo
-   * @param content texto nuevo
-   * @param formatName formato nuevo
+   * @param draft título, texto y formato nuevos
    * @return la fuente, y si volvió a la cola */
-  public Edited update(UUID courseCohortId, CallerIdentity student, UUID sourceId, String title, String content,
-      String formatName) {
+  public Edited update(UUID courseCohortId, CallerIdentity student, UUID sourceId, NoteDraft draft) {
+    String title = draft.title();
+    String content = draft.content();
+    String formatName = draft.formatName();
     UUID learner = student.delegatedUserId();
     NotebookNote current = get(courseCohortId, student, sourceId);
     NoteFormat format = validated(content, formatName);

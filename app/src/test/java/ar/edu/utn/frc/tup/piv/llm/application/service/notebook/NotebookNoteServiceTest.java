@@ -27,6 +27,7 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookNoteService.NoteDraft;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
@@ -69,7 +70,7 @@ class NotebookNoteServiceTest {
 
   @Test
   void aNoteIsSavedQueuedWithItsTitleFormatTextHashAndTheRequestTrace() {
-    var created = service.create(COURSE, ACTOR, "  Resumen de pilas  ", TEXT, "MD");
+    var created = service.create(COURSE, ACTOR, new NoteDraft("  Resumen de pilas  ", TEXT, "MD"));
 
     assertThat(created.kind()).isEqualTo(NotebookSourceKind.NOTE);
     assertThat(created.state()).isEqualTo(NotebookSourceState.QUEUED);
@@ -89,7 +90,7 @@ class NotebookNoteServiceTest {
     var existing = source(UUID.randomUUID(), "ya estaba", NotebookSourceState.READY);
     when(sources.findByHash(COURSE, STUDENT, NotebookNote.hashOf(TEXT))).thenReturn(Optional.of(existing));
 
-    assertThat(service.create(COURSE, ACTOR, "otra", TEXT, "txt")).isSameAs(existing);
+    assertThat(service.create(COURSE, ACTOR, new NoteDraft("otra", TEXT, "txt"))).isSameAs(existing);
     verify(notes, never()).insert(any());
   }
 
@@ -100,29 +101,29 @@ class NotebookNoteServiceTest {
         .thenReturn(Optional.empty(), Optional.of(winner));
     doThrow(new DuplicateKeyException("duplicada")).when(notes).insert(any());
 
-    assertThat(service.create(COURSE, ACTOR, "t", TEXT, "txt")).isSameAs(winner);
+    assertThat(service.create(COURSE, ACTOR, new NoteDraft("t", TEXT, "txt"))).isSameAs(winner);
   }
 
   @Test
   void aStudentCannotKeepMoreNotesThanTheLimitOfOwnSources() {
     when(sources.count(COURSE, STUDENT)).thenReturn(2);
 
-    assertThatThrownBy(() -> service.create(COURSE, ACTOR, "t", TEXT, "md"))
+    assertThatThrownBy(() -> service.create(COURSE, ACTOR, new NoteDraft("t", TEXT, "md")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_SOURCE_LIMIT_REACHED));
     verify(notes, never()).insert(any());
   }
 
   @Test
   void aNoteWithAnUnknownFormatOrTooLittleTextIsRejectedAndOneTooLongIsTooLarge() {
-    assertThatThrownBy(() -> service.create(COURSE, ACTOR, "t", TEXT, "pdf"))
+    assertThatThrownBy(() -> service.create(COURSE, ACTOR, new NoteDraft("t", TEXT, "pdf")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_UNSUPPORTED_SOURCE));
-    assertThatThrownBy(() -> service.create(COURSE, ACTOR, "t", TEXT, null))
+    assertThatThrownBy(() -> service.create(COURSE, ACTOR, new NoteDraft("t", TEXT, null)))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_UNSUPPORTED_SOURCE));
-    assertThatThrownBy(() -> service.create(COURSE, ACTOR, "t", "muy corta", "txt"))
+    assertThatThrownBy(() -> service.create(COURSE, ACTOR, new NoteDraft("t", "muy corta", "txt")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_UNSUPPORTED_SOURCE));
-    assertThatThrownBy(() -> service.create(COURSE, ACTOR, "t", null, "txt"))
+    assertThatThrownBy(() -> service.create(COURSE, ACTOR, new NoteDraft("t", null, "txt")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_UNSUPPORTED_SOURCE));
-    assertThatThrownBy(() -> service.create(COURSE, ACTOR, "t", "a".repeat(501), "txt"))
+    assertThatThrownBy(() -> service.create(COURSE, ACTOR, new NoteDraft("t", "a".repeat(501), "txt")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_FILE_TOO_LARGE));
     verify(notes, never()).insert(any());
   }
@@ -146,7 +147,7 @@ class NotebookNoteServiceTest {
         Optional.of(new NotebookNote(source(id, "nueva", NotebookSourceState.QUEUED), NoteFormat.MD, edited)));
     when(notes.update(eq(id), eq(COURSE), eq(STUDENT), any())).thenReturn(true);
 
-    var result = service.update(COURSE, ACTOR, id, " nueva ", edited, "md");
+    var result = service.update(COURSE, ACTOR, id, new NoteDraft(" nueva ", edited, "md"));
 
     assertThat(result.reindexed()).isTrue();
     assertThat(result.source().state()).isEqualTo(NotebookSourceState.QUEUED);
@@ -164,7 +165,7 @@ class NotebookNoteServiceTest {
     when(notes.find(id, COURSE, STUDENT)).thenReturn(Optional.of(note(id, "n", TEXT, NoteFormat.TXT)));
     when(notes.update(eq(id), eq(COURSE), eq(STUDENT), any())).thenReturn(true);
 
-    assertThat(service.update(COURSE, ACTOR, id, "n", TEXT, "html").reindexed()).isTrue();
+    assertThat(service.update(COURSE, ACTOR, id, new NoteDraft("n", TEXT, "html")).reindexed()).isTrue();
   }
 
   @Test
@@ -172,7 +173,7 @@ class NotebookNoteServiceTest {
     UUID id = UUID.randomUUID();
     when(notes.find(id, COURSE, STUDENT)).thenReturn(Optional.of(note(id, "vieja", TEXT, NoteFormat.MD)));
 
-    var result = service.update(COURSE, ACTOR, id, "nueva", TEXT, "md");
+    var result = service.update(COURSE, ACTOR, id, new NoteDraft("nueva", TEXT, "md"));
 
     assertThat(result.reindexed()).isFalse();
     verify(sources).rename(id, COURSE, STUDENT, "nueva");
@@ -184,7 +185,7 @@ class NotebookNoteServiceTest {
     UUID id = UUID.randomUUID();
     when(notes.find(id, COURSE, STUDENT)).thenReturn(Optional.of(note(id, "igual", TEXT, NoteFormat.MD)));
 
-    assertThat(service.update(COURSE, ACTOR, id, "igual", TEXT, "md").reindexed()).isFalse();
+    assertThat(service.update(COURSE, ACTOR, id, new NoteDraft("igual", TEXT, "md")).reindexed()).isFalse();
     verify(sources, never()).rename(any(), any(), any(), any());
     verify(notes, never()).update(any(), any(), any(), any());
   }
@@ -197,7 +198,7 @@ class NotebookNoteServiceTest {
     when(sources.findByHash(COURSE, STUDENT, NotebookNote.hashOf(edited)))
         .thenReturn(Optional.of(source(UUID.randomUUID(), "otra", NotebookSourceState.READY)));
 
-    assertThatThrownBy(() -> service.update(COURSE, ACTOR, id, "n", edited, "md"))
+    assertThatThrownBy(() -> service.update(COURSE, ACTOR, id, new NoteDraft("n", edited, "md")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_UNSUPPORTED_SOURCE));
     verify(notes, never()).update(any(), any(), any(), any());
   }
@@ -209,18 +210,29 @@ class NotebookNoteServiceTest {
     when(notes.find(id, COURSE, STUDENT)).thenReturn(Optional.of(note(id, "n", TEXT, NoteFormat.MD)));
     doThrow(new DuplicateKeyException("choque")).when(notes).update(eq(id), eq(COURSE), eq(STUDENT), any());
 
-    assertThatThrownBy(() -> service.update(COURSE, ACTOR, id, "n", edited, "md"))
+    assertThatThrownBy(() -> service.update(COURSE, ACTOR, id, new NoteDraft("n", edited, "md")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_UNSUPPORTED_SOURCE));
 
     doReturn(false).when(notes).update(eq(id), eq(COURSE), eq(STUDENT), any());
-    assertThatThrownBy(() -> service.update(COURSE, ACTOR, id, "n", edited, "md"))
+    assertThatThrownBy(() -> service.update(COURSE, ACTOR, id, new NoteDraft("n", edited, "md")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND));
   }
 
   @Test
   void editingAnotherStudentsNoteIsNotFoundAndNeverReachesThePort() {
-    assertThatThrownBy(() -> service.update(COURSE, ACTOR, UUID.randomUUID(), "n", TEXT, "md"))
+    assertThatThrownBy(() -> service.update(COURSE, ACTOR, UUID.randomUUID(), new NoteDraft("n", TEXT, "md")))
         .satisfies(thrown -> assertCode(thrown, CatalogCodes.LLM_NOTEBOOK_SOURCE_NOT_FOUND));
     verify(notes, never()).update(any(), any(), any(), any());
+  }
+
+  @Test
+  void theOwnerIsLockedBeforeCheckingTheLimitAndTheDuplicate() {
+    service.create(COURSE, ACTOR, new NoteDraft("Pilas", TEXT, "txt"));
+
+    var order = org.mockito.Mockito.inOrder(sources, notes);
+    order.verify(sources).lockOwner(COURSE, STUDENT);
+    order.verify(sources).findByHash(any(), any(), anyString());
+    order.verify(sources).count(COURSE, STUDENT);
+    order.verify(notes).insert(any());
   }
 }
