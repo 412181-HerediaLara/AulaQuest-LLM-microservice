@@ -19,13 +19,14 @@ public interface NotebookIngestionQueuePort {
   record Claim(NotebookSource source, UUID token, int attempts, byte[] bytes,
       UUID organizationId, String mediaType) {
     /** Una fuente sin tipo declarado.
-     * @param source la fuente tomada
-     * @param token marca del reclamo
-     * @param attempts intentos hechos, contando este
-     * @param bytes contenido del archivo, o {@code null} si es link o video
-     * @param organizationId organización dueña de la fuente */
-    public Claim(NotebookSource source, UUID token, int attempts, byte[] bytes, UUID organizationId) {
-      this(source, token, attempts, bytes, organizationId, null);
+     * @param sourceParam la fuente tomada
+     * @param tokenParam marca del reclamo
+     * @param attemptsParam intentos hechos, contando este
+     * @param bytesParam contenido del archivo, o {@code null} si es link o video
+     * @param organizationIdParam organización dueña de la fuente */
+    public Claim(NotebookSource sourceParam, UUID tokenParam, int attemptsParam, byte[] bytesParam,
+        UUID organizationIdParam) {
+      this(sourceParam, tokenParam, attemptsParam, bytesParam, organizationIdParam, null);
     }
   }
 

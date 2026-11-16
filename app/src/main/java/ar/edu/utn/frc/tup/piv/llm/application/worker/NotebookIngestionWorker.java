@@ -80,10 +80,10 @@ public class NotebookIngestionWorker {
   public record Extractors(ObjectProvider<UrlExtractionPort> pages,
       ObjectProvider<VideoTranscriptPort> videos, HtmlDocumentExtractionPort html) {
     /** Sin lector de HTML: un archivo o una nota HTML queda fallida.
-     * @param pages lector de páginas web, si está habilitado
-     * @param videos lector de videos, si está habilitado */
-    public Extractors(ObjectProvider<UrlExtractionPort> pages, ObjectProvider<VideoTranscriptPort> videos) {
-      this(pages, videos, null);
+     * @param pagesParam lector de páginas web, si está habilitado
+     * @param videosParam lector de videos, si está habilitado */
+    public Extractors(ObjectProvider<UrlExtractionPort> pagesParam, ObjectProvider<VideoTranscriptPort> videosParam) {
+      this(pagesParam, videosParam, null);
     }
   }
 
