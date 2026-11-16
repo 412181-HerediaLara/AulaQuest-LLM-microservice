@@ -58,7 +58,7 @@ para cada dimensión que él puntúe.
 
 Proponé entre 3 y 5 casos (el mínimo es 3 y el máximo 5). Reglas para armarlos:
 
-- Cada caso es una conversación de 2 a 12 turnos que alterna `STUDENT` y `TUTOR`. Cada turno tiene como máximo 2000 caracteres; procurá turnos cortos.
+- Cada caso es una conversación de 4 a 6 turnos que alterna `STUDENT` y `TUTOR` (el formato admite de 2 a 12). Cada turno tiene como máximo 2000 caracteres; procurá turnos cortos, de hasta 300.
 - Cada caso muestra, en cada dimensión, un desempeño bajo, medio o alto. Mezclá los niveles entre dimensiones: un mismo caso puede ser alto en una dimensión y bajo en otra.
 - No repitas combinaciones de niveles entre casos.
 - La nota de referencia de cada dimensión es el objetivo de ese caso: bajo entre 15 y 35, medio entre 45 y 65, alto entre 75 y 95. Ponés `score_source` en `TARGET`.
