@@ -9,6 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookChunkSearchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
@@ -38,7 +39,7 @@ class JdbcNotebookChunkSearchTest {
   void itSearchesOnlyTheStudentsReadySourcesOfTheCohort() {
     when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
 
-    search.search(COURSE, STUDENT, VECTOR, 5, Set.of(SOURCE), MODEL);
+    search.search(new NotebookChunkSearchPort.Query(COURSE, STUDENT, VECTOR, 5, Set.of(SOURCE), MODEL));
 
     verify(jdbc).query(contains("c.course_cohort_id = ? and c.learner_id = ?"),
         any(RowMapper.class), any(Object[].class));
@@ -51,7 +52,7 @@ class JdbcNotebookChunkSearchTest {
   void theOrganizationCourseLearnerAndModelAreAlwaysBound() {
     when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
 
-    search.search(COURSE, STUDENT, VECTOR, 5, Set.of(SOURCE), MODEL);
+    search.search(new NotebookChunkSearchPort.Query(COURSE, STUDENT, VECTOR, 5, Set.of(SOURCE), MODEL));
 
     ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
     verify(jdbc).query(anyString(), any(RowMapper.class), args.capture());
@@ -60,9 +61,9 @@ class JdbcNotebookChunkSearchTest {
 
   @Test
   void withoutAllowedSourcesOrAVectorThereIsNothingToSearch() {
-    assertThat(search.search(COURSE, STUDENT, VECTOR, 5, Set.of(), MODEL)).isEmpty();
-    assertThat(search.search(COURSE, STUDENT, VECTOR, 0, Set.of(SOURCE), MODEL)).isEmpty();
-    assertThat(search.search(COURSE, STUDENT, null, 5, Set.of(SOURCE), MODEL)).isEmpty();
+    assertThat(search.search(new NotebookChunkSearchPort.Query(COURSE, STUDENT, VECTOR, 5, Set.of(), MODEL))).isEmpty();
+    assertThat(search.search(new NotebookChunkSearchPort.Query(COURSE, STUDENT, VECTOR, 0, Set.of(SOURCE), MODEL))).isEmpty();
+    assertThat(search.search(new NotebookChunkSearchPort.Query(COURSE, STUDENT, null, 5, Set.of(SOURCE), MODEL))).isEmpty();
   }
 
   @Test
@@ -80,7 +81,7 @@ class JdbcNotebookChunkSearchTest {
     ArgumentCaptor<RowMapper<DocumentChunk>> mapper = ArgumentCaptor.forClass(RowMapper.class);
     when(jdbc.query(anyString(), mapper.capture(), any(Object[].class))).thenReturn(List.of());
 
-    search.search(COURSE, STUDENT, VECTOR, 5, Set.of(SOURCE), MODEL);
+    search.search(new NotebookChunkSearchPort.Query(COURSE, STUDENT, VECTOR, 5, Set.of(SOURCE), MODEL));
 
     DocumentChunk chunk = mapper.getValue().mapRow(rs, 0);
     assertThat(chunk.id()).isEqualTo(chunkId);
@@ -97,7 +98,7 @@ class JdbcNotebookChunkSearchTest {
   void withoutAModelTheFilterIsNotApplied() {
     when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
 
-    search.search(COURSE, STUDENT, VECTOR, 5, Set.of(SOURCE), null);
+    search.search(new NotebookChunkSearchPort.Query(COURSE, STUDENT, VECTOR, 5, Set.of(SOURCE), null));
 
     verify(jdbc).query(contains("s.embedding_model = ? or ? is null"),
         any(RowMapper.class), any(Object[].class));

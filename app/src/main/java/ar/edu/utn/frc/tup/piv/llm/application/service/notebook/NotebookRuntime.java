@@ -43,21 +43,17 @@ public class NotebookRuntime {
     }
   }
 
-  /**
-   * Busca en las fuentes del curso elegidas y en las propias del alumno, con la
-   * {@link ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicy} vigente.
-   *
-   * @param courseCohortId cohorte
+  /** @param courseCohortId cohorte
    * @param student alumno autenticado
    * @param question texto de la consulta
    * @param courseDocuments documentos del curso permitidos
    * @param ownSources fuentes propias permitidas
-   * @return fragmentos de evidencia o cercanos
-   */
+   * @return fragmentos de evidencia o cercanos */
   public Retrieved retrieve(UUID courseCohortId, CallerIdentity student, String question,
       Set<UUID> courseDocuments, Set<UUID> ownSources) {
-    var result = retrieval.retrieve(courseCohortId, student, question, courseDocuments, ownSources,
-        policies.current());
+    var query = new NotebookRetrieval.Query(courseCohortId, student, question, courseDocuments,
+        ownSources);
+    var result = retrieval.retrieve(query, policies.current());
     return new Retrieved(result.evidence(), result.nearby());
   }
 

@@ -8,9 +8,10 @@
 
 - **Capacidad:** Agente del curso / RAG. Extiende el chat 1 a 1 del agente (OpenAPI 4.64.0).
 - **Rama:** `feature/notebook-del-alumno` → PR contra `develop`.
-- **Estado:** diseño aprobado, sin implementar. Las migraciones de §7.2 y F5 y el contrato de §6
-  fueron **aprobados por la dueña del servicio el 2026-11-16** (AGENTS.md §3). Cualquier tabla,
-  columna o ruta fuera de lo descripto acá vuelve a requerir aprobación.
+- **Estado:** diseño aprobado. **F1, F2 y F3 implementadas en esta rama**; F4 (página del
+  cuaderno) y F5–F6 pendientes. Las migraciones de §7.2 y F5 y el contrato de §6 fueron
+  **aprobados por la dueña del servicio el 2026-11-16** (AGENTS.md §3). Cualquier tabla, columna
+  o ruta fuera de lo descripto acá vuelve a requerir aprobación.
 - **Contrato base:** OpenAPI 4.82.0 (F1 lo lleva a 4.83.0). Última migración en `develop`: V265.
 
 ## 2. Decisiones tomadas (2026-11-16)
@@ -389,7 +390,7 @@ las fuentes del curso (necesita F1); 3) chat con citas; 4) subida, estados y eti
 - **Pruebas:** unitarias del prompt y del controller; 200, 409 (curso sin IA), 422 (sin fuentes),
   429 (cuota y saldo). La burbuja sin `mode` responde igual que antes.
 
-### F2 — Fuentes propias (BE, con migración)
+### F2 — Fuentes propias (BE, con migración) · implementada
 
 - Tablas de §7.2, subida de archivos, links y videos, worker, estados, borrado y reintento.
 - Borrado al archivarse la cohorte (§7.8).
@@ -398,13 +399,26 @@ las fuentes del curso (necesita F1); 3) chat con citas; 4) subida, estados y eti
   202, 409 (tope), 413, 422, 404 (fuente ajena); cada código de fallo con su mensaje;
   `COURSE_COHORT_ARCHIVED` borra las fuentes de la cohorte y solo de esa, también reprocesado.
 
-### F3 — Recuperación combinada, citas y etiquetas (BE)
+### F3 — Recuperación combinada, citas y etiquetas (BE) · implementada
 
 - `own_source_ids`, `NotebookRetrieval`, `origin` en las citas, visibilidad del historial.
 - CRUD de etiquetas y asignación.
 - **Pruebas:** IT de aislamiento (un alumno nunca recupera fragmentos de otro ni de otra cohorte;
   tutor, generador, corrector y menciones no ven fuentes propias); admisión económica con
   `AGENT_CHAT`; indexar no reserva ni liquida.
+
+Notas de implementación (2026-11-16):
+
+- `NotebookRuntime` agrupa la recuperación combinada y las fuentes propias listas para que el chat
+  del agente dependa de una sola pieza; `NotebookSelection` resuelve qué fuentes entran en cada
+  pregunta y `AgentChatHistory` la visibilidad del historial.
+- La búsqueda de fuentes propias vive en `llm.notebook_source_chunks` y usa
+  `OPERATOR(llm.<=>)`, porque la extensión `vector` se crea en el esquema `llm`.
+- Cobertura: `NotebookRetrievalTest`, `NotebookRuntimeTest`, `NotebookLabelServiceTest`,
+  `JdbcNotebookLabelsTest`, `JdbcNotebookChunkSearchTest`, `NotebookRetrievalIT` y los casos de
+  etiquetas y aislamiento en `NotebookSourcesIT`.
+- Pendiente de F3: marcar para reindexar las fuentes propias cuyo `embedding_model` cambió; hoy la
+  búsqueda las excluye (`s.embedding_model = ?`) pero no genera el trabajo de reindexado.
 
 ### F4 — Página del cuaderno (FE)
 

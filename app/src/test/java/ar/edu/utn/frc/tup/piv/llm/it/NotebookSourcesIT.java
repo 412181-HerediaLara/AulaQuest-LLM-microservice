@@ -88,8 +88,9 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .build();
-    worker = new NotebookIngestionWorker(queue, documents, mock(ObjectProvider.class), mock(ObjectProvider.class),
-        chunker, embeddings);
+    worker = new NotebookIngestionWorker(queue, documents,
+        new NotebookIngestionWorker.Extractors(mock(ObjectProvider.class), mock(ObjectProvider.class)),
+        chunker, embeddings, new ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope());
     signIn(student);
   }
 

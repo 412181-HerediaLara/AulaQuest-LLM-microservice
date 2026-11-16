@@ -57,6 +57,11 @@ class NotebookRetrievalIT extends AbstractIntegrationIT {
     return CallerIdentity.ofUser(learner, "req-notebook-it", "00-trace-notebook-it");
   }
 
+  private NotebookRetrieval.Result retrieve(UUID cohort, UUID learner, UUID allowedSource) {
+    return retrieval.retrieve(new NotebookRetrieval.Query(cohort, actor(learner), CHUNK_TEXT,
+        Set.of(), Set.of(allowedSource)), POLICY);
+  }
+
   @org.junit.jupiter.api.AfterEach
   void cleanUp() {
     jdbc.update("delete from llm.notebook_sources where course_cohort_id = ?", course);
@@ -64,11 +69,9 @@ class NotebookRetrievalIT extends AbstractIntegrationIT {
 
   @Test
   void theStudentRecoversTheirOwnSourceAndNobodyElseDoes() {
-    var mine = retrieval.retrieve(course, actor(student), CHUNK_TEXT, Set.of(), Set.of(sourceId), POLICY);
-    var someoneElse = retrieval.retrieve(course, actor(otherStudent), CHUNK_TEXT, Set.of(), Set.of(sourceId),
-        POLICY);
-    var anotherCourse = retrieval.retrieve(otherCourse, actor(student), CHUNK_TEXT, Set.of(), Set.of(sourceId),
-        POLICY);
+    var mine = retrieve(course, student, sourceId);
+    var someoneElse = retrieve(course, otherStudent, sourceId);
+    var anotherCourse = retrieve(otherCourse, student, sourceId);
 
     assertThat(mine.evidence()).extracting(DocumentChunk::documentId).containsExactly(sourceId);
     assertThat(someoneElse.evidence()).isEmpty();
@@ -77,8 +80,7 @@ class NotebookRetrievalIT extends AbstractIntegrationIT {
 
   @Test
   void anOwnSourceThatIsNotAmongTheChosenOnesIsNotRecovered() {
-    var result = retrieval.retrieve(course, actor(student), CHUNK_TEXT, Set.of(), Set.of(UUID.randomUUID()),
-        POLICY);
+    var result = retrieve(course, student, UUID.randomUUID());
 
     assertThat(result.evidence()).isEmpty();
   }
@@ -92,7 +94,7 @@ class NotebookRetrievalIT extends AbstractIntegrationIT {
   void anOwnSourceWhoseEmbeddingModelChangedDoesNotTakePartUntilItIsReindexed() {
     jdbc.update("update llm.notebook_sources set embedding_model = 'otro:modelo' where id = ?", sourceId);
 
-    var result = retrieval.retrieve(course, actor(student), CHUNK_TEXT, Set.of(), Set.of(sourceId), POLICY);
+    var result = retrieve(course, student, sourceId);
 
     assertThat(result.evidence()).isEmpty();
   }

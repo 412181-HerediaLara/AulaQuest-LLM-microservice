@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookIngestionQueuePor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookIngestionQueuePort.Claim;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
@@ -59,31 +60,34 @@ public class NotebookIngestionWorker {
   private final NotebookIngestionQueuePort queue;
   /** Lectura de archivos. */
   private final DocumentExtractionPort documents;
-  /** Lectura de páginas web, si está habilitada. */
-  private final ObjectProvider<UrlExtractionPort> pages;
-  /** Lectura de videos, si está habilitada. */
-  private final ObjectProvider<VideoTranscriptPort> videos;
+  /** Lectura opcional de páginas web y videos. */
+  private final Extractors extractors;
   /** Partición en fragmentos. */
   private final TextChunker chunker;
   /** Vectorización con el modelo de la cohorte. */
   private final EmbeddingInvocationService embeddings;
+  /** Organización de la fila que se procesa. */
+  private final OrganizationScopeContext organizations;
+
+  /** Lectores opcionales de páginas y videos. */
+  public record Extractors(ObjectProvider<UrlExtractionPort> pages,
+      ObjectProvider<VideoTranscriptPort> videos) { }
 
   /** @param queueParam cola de fuentes por leer
    * @param documentsParam lectura de archivos
-   * @param pagesParam lectura de páginas web
-   * @param videosParam lectura de videos
+   * @param extractorsParam lectores de páginas y videos
    * @param chunkerParam partición en fragmentos
-   * @param embeddingsParam vectorización */
+   * @param embeddingsParam vectorización
+   * @param organizationsParam organización de la fila */
   public NotebookIngestionWorker(NotebookIngestionQueuePort queueParam,
-      DocumentExtractionPort documentsParam, ObjectProvider<UrlExtractionPort> pagesParam,
-      ObjectProvider<VideoTranscriptPort> videosParam, TextChunker chunkerParam,
-      EmbeddingInvocationService embeddingsParam) {
+      DocumentExtractionPort documentsParam, Extractors extractorsParam, TextChunker chunkerParam,
+      EmbeddingInvocationService embeddingsParam, OrganizationScopeContext organizationsParam) {
     this.queue = queueParam;
     this.documents = documentsParam;
-    this.pages = pagesParam;
-    this.videos = videosParam;
+    this.extractors = extractorsParam;
     this.chunker = chunkerParam;
     this.embeddings = embeddingsParam;
+    this.organizations = organizationsParam;
   }
 
   /** Procesa una fuente por vuelta. */
@@ -103,10 +107,12 @@ public class NotebookIngestionWorker {
       return false;
     }
     Claim claim = claimed.get();
-    try {
-      read(claim);
-    } catch (RuntimeException | IOException failure) {
-      close(claim, failure);
+    try (var ignored = organizations.bindOrganization(claim.organizationId())) {
+      try {
+        read(claim);
+      } catch (RuntimeException | IOException failure) {
+        close(claim, failure);
+      }
     }
     return true;
   }
@@ -146,8 +152,8 @@ public class NotebookIngestionWorker {
         }
         yield documents.extractTextWithPages(claim.bytes()).pages();
       }
-      case LINK -> List.of(new ExtractedPage(1, pages.getObject().extractMainText(source.sourceUrl())));
-      case VIDEO -> List.of(new ExtractedPage(1, videos.getObject().extractTranscript(source.sourceUrl())));
+      case LINK -> List.of(new ExtractedPage(1, extractors.pages().getObject().extractMainText(source.sourceUrl())));
+      case VIDEO -> List.of(new ExtractedPage(1, extractors.videos().getObject().extractTranscript(source.sourceUrl())));
     };
   }
 

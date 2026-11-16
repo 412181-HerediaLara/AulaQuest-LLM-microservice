@@ -4,9 +4,7 @@ import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
 
-/** Etiqueta para organizar las fuentes propias del cuaderno del alumno.
- *
- * @param id identificador de la etiqueta
+/** @param id identificador de la etiqueta
  * @param courseCohortId curso
  * @param learnerId alumno dueño
  * @param name nombre visible

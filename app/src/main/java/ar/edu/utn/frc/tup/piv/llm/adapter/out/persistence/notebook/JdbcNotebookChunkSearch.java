@@ -12,10 +12,13 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Búsqueda vectorial sobre las fuentes propias del alumno en PostgreSQL con pgvector (V266). */
+/** Búsqueda vectorial sobre las fuentes propias del alumno en PostgreSQL
+ * con pgvector (V266). */
 @Repository
 public class JdbcNotebookChunkSearch implements NotebookChunkSearchPort {
 
+  /** Capacidad inicial del SQL armado. */
+  private static final int SQL_INITIAL_CAPACITY = 600;
   /** Plantilla JDBC del módulo. */
   private final JdbcTemplate jdbc;
   /** Organización activa, que acota cada consulta. */
@@ -30,8 +33,13 @@ public class JdbcNotebookChunkSearch implements NotebookChunkSearchPort {
 
   /** {@inheritDoc} */
   @Override
-  public List<DocumentChunk> search(UUID courseCohortId, UUID learnerId, float[] queryVector,
-      int topK, Set<UUID> allowedSources, String embeddingModel) {
+  public List<DocumentChunk> search(Query query) {
+    UUID courseCohortId = query.courseCohortId();
+    UUID learnerId = query.learnerId();
+    float[] queryVector = query.queryVector();
+    int topK = query.topK();
+    Set<UUID> allowedSources = query.allowedSources();
+    String embeddingModel = query.embeddingModel();
     if (topK <= 0 || queryVector == null || (allowedSources != null && allowedSources.isEmpty())) {
       return List.of();
     }
@@ -44,8 +52,9 @@ public class JdbcNotebookChunkSearch implements NotebookChunkSearchPort {
     args.add(embeddingModel);
     args.add(embeddingModel);
 
-    var sql = new StringBuilder("select c.id, c.source_id, s.name as source_name, c.page_number, c.chunk_index,"
-        + " c.content, 1 - (c.embedding <=> ?) as similarity_score"
+    var sql = new StringBuilder(SQL_INITIAL_CAPACITY);
+    sql.append("select c.id, c.source_id, s.name as source_name, c.page_number, c.chunk_index,"
+        + " c.content, 1 - (c.embedding OPERATOR(llm.<=>) ?) as similarity_score"
         + " from llm.notebook_source_chunks c join llm.notebook_sources s on s.id = c.source_id"
         + " where s.organization_id = ? and c.course_cohort_id = ? and c.learner_id = ?"
         + " and s.state = 'READY'"
@@ -53,10 +62,10 @@ public class JdbcNotebookChunkSearch implements NotebookChunkSearchPort {
 
     if (allowedSources != null) {
       String placeholders = String.join(",", Collections.nCopies(allowedSources.size(), "?"));
-      sql.append(" and c.source_id in (").append(placeholders).append(")");
+      sql.append(" and c.source_id in (").append(placeholders).append(')');
       args.addAll(allowedSources);
     }
-    sql.append(" order by c.embedding <=> ? limit ?");
+    sql.append(" order by c.embedding OPERATOR(llm.<=>) ? limit ?");
     args.add(vector);
     args.add(topK);
 

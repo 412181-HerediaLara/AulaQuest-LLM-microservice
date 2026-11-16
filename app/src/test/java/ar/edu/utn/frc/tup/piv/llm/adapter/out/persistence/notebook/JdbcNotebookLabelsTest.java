@@ -110,20 +110,27 @@ class JdbcNotebookLabelsTest {
     assertThat(labels.labelNamesBySources(COURSE, STUDENT, List.of())).isEmpty();
     assertThat(labels.labelNamesBySources(COURSE, STUDENT, null)).isEmpty();
 
-    verify(jdbc, never()).query(anyString(), any(org.springframework.jdbc.core.ResultSetExtractor.class),
-        any(Object[].class));
+    verify(jdbc, never()).query(anyString(),
+        any(org.springframework.jdbc.core.RowCallbackHandler.class), any(Object[].class));
   }
 
   @Test
-  void everySourceAskedHasAKeyAndTheQueryIsScopedToTheStudent() {
-    when(jdbc.query(anyString(), any(org.springframework.jdbc.core.ResultSetExtractor.class),
-        any(Object[].class))).thenReturn(Map.of());
+  @SuppressWarnings("unchecked")
+  void everySourceAskedHasAKeyAndTheQueryIsScopedToTheStudent() throws Exception {
+    var rs = mock(ResultSet.class);
+    when(rs.getObject("source_id", UUID.class)).thenReturn(SOURCE);
+    when(rs.getString("name")).thenReturn("parcial");
+    ArgumentCaptor<org.springframework.jdbc.core.RowCallbackHandler> handler =
+        ArgumentCaptor.forClass(org.springframework.jdbc.core.RowCallbackHandler.class);
+    org.mockito.Mockito.doNothing().when(jdbc)
+        .query(anyString(), handler.capture(), any(Object[].class));
 
     var result = labels.labelNamesBySources(COURSE, STUDENT, List.of(SOURCE));
+    handler.getValue().processRow(rs);
 
-    assertThat(result).containsOnlyKeys(SOURCE);
-    assertThat(result.get(SOURCE)).isEmpty();
-    verify(jdbc).query(contains("join llm.notebook_labels l"), any(),
+    assertThat(result).containsEntry(SOURCE, List.of("parcial"));
+    verify(jdbc).query(contains("join llm.notebook_labels l"),
+        any(org.springframework.jdbc.core.RowCallbackHandler.class),
         eq(TestOrganization.ID), eq(COURSE), eq(STUDENT), eq(SOURCE));
   }
 }

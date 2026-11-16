@@ -22,7 +22,8 @@ import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 
-/** Recuperación combinada sobre las fuentes del curso y las fuentes propias del alumno. */
+/** Recuperación combinada sobre las fuentes del curso y las propias
+ * del alumno. */
 @Service
 public class NotebookRetrieval {
 
@@ -63,15 +64,23 @@ public class NotebookRetrieval {
     }
   }
 
-  /** @param courseCohortId curso
-   * @param student alumno
+  /** @param courseCohortId cohorte
+   * @param student alumno autenticado
    * @param question texto de la consulta
    * @param courseDocuments documentos del curso permitidos
-   * @param ownSources fuentes propias permitidas
+   * @param ownSources fuentes propias permitidas */
+  public record Query(UUID courseCohortId, CallerIdentity student, String question,
+      Set<UUID> courseDocuments, Set<UUID> ownSources) { }
+
+  /** @param query pregunta y material habilitado
    * @param policy política de respaldo vigente
    * @return resultado con evidencia o fragmentos cercanos */
-  public Result retrieve(UUID courseCohortId, CallerIdentity student, String question,
-      Set<UUID> courseDocuments, Set<UUID> ownSources, SupportPolicy policy) {
+  public Result retrieve(Query query, SupportPolicy policy) {
+    UUID courseCohortId = query.courseCohortId();
+    CallerIdentity student = query.student();
+    String question = query.question();
+    Set<UUID> courseDocuments = query.courseDocuments();
+    Set<UUID> ownSources = query.ownSources();
     List<DocumentChunk> candidates = new ArrayList<>();
 
     if (courseDocuments != null && !courseDocuments.isEmpty()) {
@@ -85,8 +94,9 @@ public class NotebookRetrieval {
           : new AiCallAttribution(AiCallDomain.AGENT, courseCohortId, student.delegatedUserId());
       EmbeddingResult embeddingResult = AiCallScope.with(attribution, () -> embeddings.embed(question, TIMEOUT));
       String currentModel = embeddingResult.model();
-      candidates.addAll(ownSearch.search(courseCohortId, student.delegatedUserId(),
-          embeddingResult.vector(), candidateLimit(policy.topK()), ownSources, currentModel));
+      candidates.addAll(ownSearch.search(new NotebookChunkSearchPort.Query(courseCohortId,
+          student.delegatedUserId(), embeddingResult.vector(), candidateLimit(policy.topK()),
+          ownSources, currentModel)));
     }
 
     if (candidates.isEmpty()) {

@@ -32,6 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/notebook")
 public class NotebookController {
+  /** Permiso de escritura del chat del agente. */
+  private static final String CONVERSATION_WRITE = "llm.conversation.write";
   /** Largo máximo del nombre de una etiqueta. */
   private static final int MAX_LABEL_NAME_CHARS = 60;
   /** Largo máximo del color de una etiqueta. */
@@ -102,7 +104,7 @@ public class NotebookController {
    * @param request pregunta y fuentes elegidas
    * @return la pregunta y la respuesta guardadas */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @PostMapping("/messages")
   public AgentChatController.TurnView ask(@PathVariable UUID courseId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
@@ -131,7 +133,7 @@ public class NotebookController {
    * @param request datos de la etiqueta
    * @return etiqueta creada */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @PostMapping("/labels")
   public org.springframework.http.ResponseEntity<LabelView> createLabel(@PathVariable UUID courseId,
       @Valid @RequestBody CreateLabelRequest request) {
@@ -147,7 +149,7 @@ public class NotebookController {
    * @param request nuevo nombre y color
    * @return etiqueta actualizada */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @org.springframework.web.bind.annotation.PatchMapping("/labels/{labelId}")
   public LabelView updateLabel(@PathVariable UUID courseId, @PathVariable UUID labelId,
       @Valid @RequestBody UpdateLabelRequest request) {
@@ -161,7 +163,7 @@ public class NotebookController {
    * @param labelId identificador de la etiqueta
    * @return 204 sin contenido */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.write", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @org.springframework.web.bind.annotation.DeleteMapping("/labels/{labelId}")
   public org.springframework.http.ResponseEntity<Void> deleteLabel(@PathVariable UUID courseId,
       @PathVariable UUID labelId) {

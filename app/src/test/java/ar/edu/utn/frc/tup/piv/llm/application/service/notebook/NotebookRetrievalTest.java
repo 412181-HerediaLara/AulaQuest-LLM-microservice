@@ -54,11 +54,10 @@ class NotebookRetrievalTest {
     UUID courseDoc = UUID.randomUUID();
     when(courseQuery.retrieveCohortContext(eq(COURSE), eq("¿qué es una pila?"), anyInt(), eq(true),
         eq(Set.of(courseDoc)))).thenReturn(List.of(chunk(courseDoc, "Una pila es LIFO.", 0.9)));
-    when(ownSearch.search(eq(COURSE), eq(STUDENT), any(float[].class), anyInt(), eq(Set.of(OWN_SOURCE)),
-        eq("modelo-1"))).thenReturn(List.of(chunk(OWN_SOURCE, "Mi resumen de pilas.", 0.8)));
+    when(ownSearch.search(any())).thenReturn(List.of(chunk(OWN_SOURCE, "Mi resumen de pilas.", 0.8)));
 
-    var result = retrieval.retrieve(COURSE, ACTOR, "¿qué es una pila?", Set.of(courseDoc), Set.of(OWN_SOURCE),
-        POLICY);
+    var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR,
+        "¿qué es una pila?", Set.of(courseDoc), Set.of(OWN_SOURCE)), POLICY);
 
     assertThat(result.evidence()).extracting(DocumentChunk::documentId)
         .containsExactlyInAnyOrder(courseDoc, OWN_SOURCE);
@@ -71,19 +70,20 @@ class NotebookRetrievalTest {
     when(courseQuery.retrieveCohortContext(any(), any(), anyInt(), anyBoolean(), any()))
         .thenReturn(List.of(chunk(courseDoc, "Una pila es LIFO.", 0.9)));
 
-    var result = retrieval.retrieve(COURSE, ACTOR, "¿qué es una pila?", Set.of(courseDoc), Set.of(), POLICY);
+    var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "¿qué es una pila?",
+        Set.of(courseDoc), Set.of()), POLICY);
 
     assertThat(result.evidence()).hasSize(1);
     verify(embeddings, never()).embed(any(), any(Duration.class));
-    verify(ownSearch, never()).search(any(), any(), any(), anyInt(), any(), any());
+    verify(ownSearch, never()).search(any());
   }
 
   @Test
   void withoutAnyCandidateThereIsNothingToAnswerWith() {
     when(courseQuery.retrieveCohortContext(any(), any(), anyInt(), anyBoolean(), any())).thenReturn(List.of());
 
-    var result = retrieval.retrieve(COURSE, ACTOR, "¿qué es una pila?", Set.of(UUID.randomUUID()),
-        Set.of(OWN_SOURCE), POLICY);
+    var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "¿qué es una pila?", Set.of(UUID.randomUUID()),
+        Set.of(OWN_SOURCE)), POLICY);
 
     assertThat(result.evidence()).isEmpty();
     assertThat(result.nearby()).isEmpty();
@@ -95,7 +95,7 @@ class NotebookRetrievalTest {
     when(courseQuery.retrieveCohortContext(any(), any(), anyInt(), anyBoolean(), any()))
         .thenReturn(List.of(chunk(courseDoc, "Una pila es LIFO.", 0.3)));
 
-    var result = retrieval.retrieve(COURSE, ACTOR, "¿qué es una pila?", Set.of(courseDoc), Set.of(), POLICY);
+    var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "¿qué es una pila?", Set.of(courseDoc), Set.of()), POLICY);
 
     assertThat(result.evidence()).isEmpty();
     assertThat(result.nearby()).extracting(DocumentChunk::documentId).containsExactly(courseDoc);
@@ -103,10 +103,10 @@ class NotebookRetrievalTest {
 
   @Test
   void withNoChosenCourseMaterialOnlyTheOwnSourcesAreSearched() {
-    when(ownSearch.search(any(), any(), any(float[].class), anyInt(), any(), any()))
+    when(ownSearch.search(any()))
         .thenReturn(List.of(chunk(OWN_SOURCE, "Mi resumen de pilas.", 0.9)));
 
-    var result = retrieval.retrieve(COURSE, ACTOR, "¿qué es una pila?", Set.of(), Set.of(OWN_SOURCE), POLICY);
+    var result = retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "¿qué es una pila?", Set.of(), Set.of(OWN_SOURCE)), POLICY);
 
     assertThat(result.evidence()).extracting(DocumentChunk::documentId).containsExactly(OWN_SOURCE);
     verify(courseQuery, never()).retrieveCohortContext(any(), any(), anyInt(), anyBoolean(), any());

@@ -60,8 +60,9 @@ class NotebookIngestionWorkerTest {
     ObjectProvider<VideoTranscriptPort> videos = mock(ObjectProvider.class);
     when(pages.getObject()).thenReturn(pageReader);
     when(videos.getObject()).thenReturn(videoReader);
-    worker = new NotebookIngestionWorker(queue, documents, pages, videos, new TextChunker(1000, 200, 100),
-        embeddings);
+    worker = new NotebookIngestionWorker(queue, documents,
+        new NotebookIngestionWorker.Extractors(pages, videos), new TextChunker(1000, 200, 100),
+        embeddings, new ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope());
     when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenAnswer(call ->
         ((List<?>) call.getArgument(0)).stream().map(t -> new EmbeddingResult(new float[] {1f}, "p", "modelo-1", 1))
             .toList());
@@ -70,7 +71,8 @@ class NotebookIngestionWorkerTest {
   private Claim claim(NotebookSourceKind kind, int attempts, byte[] bytes) {
     var source = new NotebookSource(UUID.randomUUID(), COURSE, UUID.randomUUID(), kind, "fuente", "https://x.org/a",
         NotebookSourceState.RUNNING, null, OffsetDateTime.now());
-    var claim = new Claim(source, TOKEN, attempts, bytes);
+    var claim = new Claim(source, TOKEN, attempts, bytes,
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID);
     when(queue.claimNext(any())).thenReturn(java.util.Optional.of(claim));
     return claim;
   }

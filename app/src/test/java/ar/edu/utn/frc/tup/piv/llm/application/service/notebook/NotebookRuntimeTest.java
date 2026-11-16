@@ -30,7 +30,8 @@ class NotebookRuntimeTest {
     var policy = new SupportPolicy(0.7, 5, 2);
     var chunk = DocumentChunk.nuevo(COURSE, UUID.randomUUID(), "a.pdf", 1, 0, "texto").conSimilitud(0.9);
     when(policies.current()).thenReturn(policy);
-    when(retrieval.retrieve(COURSE, ACTOR, "pregunta", Set.of(), Set.of(), policy))
+    when(retrieval.retrieve(new NotebookRetrieval.Query(COURSE, ACTOR, "pregunta", Set.of(), Set.of()),
+        policy))
         .thenReturn(new NotebookRetrieval.Result(List.of(chunk), List.of()));
 
     var result = runtime.retrieve(COURSE, ACTOR, "pregunta", Set.of(), Set.of());

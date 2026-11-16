@@ -106,10 +106,9 @@ public class JdbcNotebookLabels implements NotebookLabelPort {
     args.add(learnerId);
     args.addAll(sourceIds);
 
-    Map<UUID, List<String>> result = new LinkedHashMap<>();
-    for (UUID sourceId : sourceIds) {
-      result.put(sourceId, new ArrayList<>());
-    }
+    Map<UUID, List<String>> result = sourceIds.stream().collect(java.util.stream.Collectors.toMap(
+        sourceId -> sourceId, sourceId -> new ArrayList<>(), (first, second) -> first,
+        LinkedHashMap::new));
     jdbc.query("select sl.source_id, l.name from llm.notebook_source_labels sl"
         + " join llm.notebook_labels l on l.id = sl.label_id"
         + " where l.organization_id = ? and l.course_cohort_id = ? and l.learner_id = ?"

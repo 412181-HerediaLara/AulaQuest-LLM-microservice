@@ -33,8 +33,9 @@ public class JdbcNotebookIngestionQueue implements NotebookIngestionQueuePort {
         + " where (state = 'QUEUED' and next_attempt_at <= now())"
         + " or (state = 'RUNNING' and claimed_until < now())"
         + " order by next_attempt_at, id for update skip locked limit 1)"
-        + " returning " + JdbcNotebookSources.COLUMNS + ", attempts",
-        (rs, n) -> new Claim(JdbcNotebookSources.map(rs), token, rs.getInt("attempts"), null),
+        + " returning " + JdbcNotebookSources.COLUMNS + ", attempts, organization_id",
+        (rs, n) -> new Claim(JdbcNotebookSources.map(rs), token, rs.getInt("attempts"), null,
+            rs.getObject("organization_id", UUID.class)),
         token, lease.toSeconds());
     if (claimed.isEmpty()) {
       return Optional.empty();
@@ -42,7 +43,8 @@ public class JdbcNotebookIngestionQueue implements NotebookIngestionQueuePort {
     Claim claim = claimed.get(0);
     byte[] bytes = jdbc.query("select bytes from llm.notebook_source_uploads where source_id = ?",
         (rs, n) -> rs.getBytes(1), claim.source().id()).stream().findFirst().orElse(null);
-    return Optional.of(new Claim(claim.source(), token, claim.attempts(), bytes));
+    return Optional.of(new Claim(claim.source(), token, claim.attempts(), bytes,
+        claim.organizationId()));
   }
 
   /** {@inheritDoc} */

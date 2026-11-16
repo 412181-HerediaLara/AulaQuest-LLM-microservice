@@ -11,10 +11,13 @@ public interface NotebookChunkSearchPort {
   /** @param courseCohortId cohorte propietaria
    * @param learnerId alumno dueño
    * @param queryVector vector de la consulta
-   * @param topK cantidad máxima de fragmentos a recuperar
-   * @param allowedSources fuentes propias permitidas; si es vacía, no busca en ninguna
-   * @param embeddingModel modelo activo de embeddings, o {@code null} si no filtra
+   * @param topK fragmentos a recuperar
+   * @param allowedSources fuentes permitidas; si está vacía, no busca ninguna
+   * @param embeddingModel modelo activo, o {@code null} si no filtra */
+  record Query(UUID courseCohortId, UUID learnerId, float[] queryVector, int topK,
+      Set<UUID> allowedSources, String embeddingModel) { }
+
+  /** @param query parámetros de la búsqueda
    * @return fragmentos ordenados por similitud descendente */
-  List<DocumentChunk> search(UUID courseCohortId, UUID learnerId, float[] queryVector,
-      int topK, Set<UUID> allowedSources, String embeddingModel);
+  List<DocumentChunk> search(Query query);
 }
