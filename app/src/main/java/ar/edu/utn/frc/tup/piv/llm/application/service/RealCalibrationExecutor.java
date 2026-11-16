@@ -2,7 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
@@ -20,7 +24,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ScoreMedian;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationProviderReply;
 import java.util.ArrayList;
@@ -41,8 +47,8 @@ import org.springframework.stereotype.Service;
 public class RealCalibrationExecutor {
   /** Logger para fallas de ejecución de una corrida. */
   private static final Logger LOG = LoggerFactory.getLogger(RealCalibrationExecutor.class);
-  /** Timeout de cada invocación al proveedor, en segundos. */
-  private static final int EVALUATION_TIMEOUT_SECONDS = 90;
+  /** Código de la falla sintética que cierra los casos que no se pudieron invocar por el tope de tiempo de la corrida. */
+  static final String FAILURE_TIME_BUDGET_EXCEEDED = "CALIBRATION_TIME_BUDGET_EXCEEDED";
   /** Escala para expresar el progreso de la corrida como porcentaje entero. */
   private static final int PROGRESS_SCALE = 100;
   /** Etapa de corrida que habilita/excluye el deployment de la plataforma. */
@@ -90,6 +96,12 @@ public class RealCalibrationExecutor {
   private final CalibrationThresholds limits;
   /** Repeticiones por caso (`llm.calibration.repetitions`): cada caso se evalúa así de veces y se usa la mediana. */
   private final int repetitions;
+  /** Timeout de cada llamada al proveedor (`llm.calibration.call-timeout-ms`). */
+  private final Duration callTimeout;
+  /** Tope de tiempo de la corrida desde la primera llamada (`llm.calibration.time-budget-ms`). */
+  private final Duration timeBudget;
+  /** Reloj que mide el tope de tiempo y la duración de la corrida. */
+  private final Clock clock;
 
   @Autowired
   RealCalibrationExecutor(
@@ -112,6 +124,11 @@ public class RealCalibrationExecutor {
     this.policy = Objects.requireNonNull(dependencies.policy(), "policy es obligatorio");
     this.repetitions = Objects.requireNonNull(dependencies.repetitions(), "repetitions es obligatorio")
         .repetitions();
+    CalibrationTimingProperties timing =
+        Objects.requireNonNull(dependencies.timing(), "timing es obligatorio");
+    this.callTimeout = timing.callTimeout();
+    this.timeBudget = timing.timeBudget();
+    this.clock = Objects.requireNonNull(dependencies.clock(), "clock es obligatorio");
     this.quota = new CalibrationQuotaReservation(
         Objects.requireNonNull(dependencies.budget(), "budget es obligatorio"), runsParam,
         this.publisher);
@@ -138,7 +155,8 @@ public class RealCalibrationExecutor {
     CalibrationRunExecution execution = null;
     UUID reservationId = null;
     boolean executionCompleted = false;
-    var measuredUsage = new CalibrationUsage();
+    Instant runStart = clock.instant();
+    var measuredUsage = new CalibrationUsage(clock, timeBudget);
     try {
       execution = runs.loadExecution(runId);
       if (execution.content().cases().isEmpty()) {
@@ -196,7 +214,22 @@ public class RealCalibrationExecutor {
       }
     } catch (Exception failure) {
       handleFailure(runId, execution, reservationId, executionCompleted, measuredUsage, failure);
+    } finally {
+      logRunSummary(runId, execution, runStart, measuredUsage);
     }
+  }
+
+  /** Deja en el log la duración total de la corrida, sus llamadas y sus casos, al terminar
+   * con éxito o con falla. Sin prompts ni respuestas.
+   * @param runId corrida que terminó
+   * @param execution datos de la corrida, o nulo si no se pudieron cargar
+   * @param runStart instante en que empezó la ejecución
+   * @param measuredUsage llamadas hechas por la corrida */
+  private void logRunSummary(UUID runId, CalibrationRunExecution execution, Instant runStart,
+      CalibrationUsage measuredUsage) {
+    int cases = execution == null ? 0 : execution.content().cases().size();
+    LOG.info("Corrida de calibración {} terminada en {} ms: {} llamadas al proveedor, {} casos",
+        runId, Duration.between(runStart, clock.instant()).toMillis(), measuredUsage.invocations(), cases);
   }
 
   /** Cierra la corrida con el código que corresponde al permiso informado por Cursos.
@@ -295,19 +328,25 @@ public class RealCalibrationExecutor {
     int completed = 0;
     String fingerprint = null;
     List<CalibrationMetrics.CaseScores> all = new ArrayList<>();
+    List<CaseFailure> failed = new ArrayList<>();
     String profileHash = profileHash(execution);
     for (var item : execution.content().cases()) {
       String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt());
       RepeatedScores<Dimension> repeated = repeatCase(runId, completed + 1, total, execution,
           credential, prompt, settings, measuredUsage, text -> parseScores(text, profileHash));
-      if (repeated.fingerprint() != null) {
-        fingerprint = repeated.fingerprint();
+      if (repeated.failed()) {
+        failed.add(caseFailed(runId, completed + 1, total, repeated.failure()));
+      } else {
+        if (repeated.fingerprint() != null) {
+          fingerprint = repeated.fingerprint();
+        }
+        Map<Dimension, Integer> model = repeated.median();
+        runs.saveCase(runId, item, model, execution.scoring().weights());
+        all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
       }
-      Map<Dimension, Integer> model = repeated.median();
-      runs.saveCase(runId, item, model, execution.scoring().weights());
-      all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
+    failIfCasesUnresolved(runId, total, failed);
     var metrics = CalibrationMetrics.assess(all, execution.scoring().weights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
     publisher.completeAndPublish(runId, execution.courseId(), metrics,
@@ -333,7 +372,7 @@ public class RealCalibrationExecutor {
         execution.run().deployment().id(),
         credential,
         new CalibrationProviderInvocation(execution.run().deployment().modelId(), prompt,
-            settings.settings(), Duration.ofSeconds(EVALUATION_TIMEOUT_SECONDS))));
+            settings.settings(), callTimeout)));
   }
 
   // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
@@ -358,6 +397,7 @@ public class RealCalibrationExecutor {
             .orElseGet(List::of);
     List<Map<String, Integer>> allHuman = new ArrayList<>();
     List<Map<String, Integer>> allModel = new ArrayList<>();
+    List<CaseFailure> failed = new ArrayList<>();
     for (var item : execution.content().cases()) {
       String prompt =
           promptModular(execution.content().rubric(), item, activeSkills, execution.content().userPrompt(),
@@ -365,15 +405,20 @@ public class RealCalibrationExecutor {
       RepeatedScores<String> repeated = repeatCase(runId, completed + 1, total, execution,
           credential, prompt, settings, measuredUsage,
           text -> parseScoresModular(text, execution.content().dimensionKeys(), profileHash));
-      if (repeated.fingerprint() != null) {
-        fingerprint = repeated.fingerprint();
+      if (repeated.failed()) {
+        failed.add(caseFailed(runId, completed + 1, total, repeated.failure()));
+      } else {
+        if (repeated.fingerprint() != null) {
+          fingerprint = repeated.fingerprint();
+        }
+        Map<String, Integer> dynamicScores = repeated.median();
+        runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights());
+        allHuman.add(item.dynamicHumanScores());
+        allModel.add(dynamicScores);
       }
-      Map<String, Integer> dynamicScores = repeated.median();
-      runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights());
-      allHuman.add(item.dynamicHumanScores());
-      allModel.add(dynamicScores);
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
+    failIfCasesUnresolved(runId, total, failed);
     var metrics = CalibrationMetrics.assessDynamic(
         allHuman, allModel, execution.scoring().dynamicWeights(), thresholds);
     runs.recordInference(runId, json.writeValueAsString(settings.auditView()), fingerprint);
@@ -524,8 +569,10 @@ public class RealCalibrationExecutor {
 
   /** Evalúa un caso {@code repetitions} veces con semillas distintas y devuelve la mediana por
    * clave de las repeticiones válidas. Cada llamada se registra en el uso medido y en el
-   * consumo del deployment. Una repetición mal formada se descarta con un aviso; si todas fallan,
-   * la corrida falla como una respuesta mal formada.
+   * consumo del deployment. Una repetición descartada (mal formada, o con falla del proveedor
+   * ya reintentada por el adaptador) se registra con un aviso y se sigue con la siguiente. Si
+   * todas fallan, el caso queda fallido: se devuelve su última excepción y no se lanza, para que
+   * la corrida siga con los demás casos.
    * @param runId corrida a la que pertenece el caso
    * @param caseNumber número del caso dentro de la corrida, desde 1
    * @param total cantidad de casos de la corrida
@@ -533,11 +580,11 @@ public class RealCalibrationExecutor {
    * @param credential credencial activa del deployment
    * @param prompt prompt de evaluación del caso
    * @param settings settings resueltos con la semilla base de la corrida
-   * @param measuredUsage acumulador del uso medido de la corrida
+   * @param measuredUsage acumulador del uso medido y del tope de tiempo de la corrida
    * @param parser convierte la respuesta cruda en notas por clave
    * @param <K> tipo de la clave de dimensión
-   * @return mediana de las repeticiones válidas y fingerprint de la última respuesta que lo trae
-   * @throws MalformedCaseResponseException si ninguna repetición tiene un formato válido */
+   * @return mediana de las repeticiones válidas y fingerprint de la última respuesta que lo trae,
+   *     o el caso fallido con su última excepción */
   private <K> RepeatedScores<K> repeatCase(
       UUID runId,
       int caseNumber,
@@ -552,9 +599,26 @@ public class RealCalibrationExecutor {
     String fingerprint = null;
     CalibrationProviderReply lastReply = null;
     IllegalArgumentException lastInvalid = null;
+    ProviderException lastProviderFailure = null;
+    boolean lastAttemptInvalid = false;
     for (int repetition = 0; repetition < repetitions; repetition++) {
-      var reply = invokeCase(execution, credential, prompt,
-          settingsForRepetition(execution, settings, repetition));
+      CalibrationProviderReply reply;
+      try {
+        reply = invokeWithinBudget(execution, credential, prompt,
+            settingsForRepetition(execution, settings, repetition), measuredUsage);
+      } catch (ProviderException failure) {
+        lastProviderFailure = failure;
+        lastAttemptInvalid = false;
+        LOG.warn(
+            "Repetición descartada por falla del proveedor en la corrida {}, caso {} de {}, repetición {} de {}: {}",
+            runId,
+            caseNumber,
+            total,
+            repetition + 1,
+            repetitions,
+            describeFailure(failure));
+        continue;
+      }
       measuredUsage.record(reply);
       usage.recordUsage(
           execution.run().deployment().id(), "EVALUATION", reply.inputTokens(), reply.outputTokens());
@@ -566,6 +630,7 @@ public class RealCalibrationExecutor {
         valid.add(reply.parsed(() -> parser.apply(reply.text())));
       } catch (IllegalArgumentException invalid) {
         lastInvalid = invalid;
+        lastAttemptInvalid = true;
         LOG.warn(
             "Repetición descartada por formato inválido en la corrida {}, caso {} de {}, repetición {} de {}: {}",
             runId,
@@ -576,10 +641,83 @@ public class RealCalibrationExecutor {
             ResponseShape.describe(json, reply.text()));
       }
     }
-    if (valid.isEmpty()) {
-      throw malformed(runId, caseNumber, total, lastReply.text(), lastInvalid);
+    if (!valid.isEmpty()) {
+      return new RepeatedScores<>(ScoreMedian.of(valid), fingerprint, null);
     }
-    return new RepeatedScores<>(ScoreMedian.of(valid), fingerprint);
+    // Ninguna repetición sirve: el caso queda fallido con su última excepción.
+    if (lastAttemptInvalid) {
+      return RepeatedScores.failed(malformed(runId, caseNumber, total, lastReply.text(), lastInvalid));
+    }
+    return RepeatedScores.failed(lastProviderFailure);
+  }
+
+  /** Invoca al proveedor para una repetición, salvo que el tope de tiempo de la corrida ya se
+   * haya superado: en ese caso no se llama y la repetición falla por timeout.
+   * @param execution corrida
+   * @param credential credencial activa del deployment
+   * @param prompt prompt de evaluación del caso
+   * @param settings settings de la repetición
+   * @param measuredUsage acumulador del uso y del reloj de la corrida
+   * @return respuesta del proveedor
+   * @throws ProviderException si el proveedor falla o si se superó el tope de tiempo */
+  private CalibrationProviderReply invokeWithinBudget(
+      CalibrationRunExecution execution,
+      CalibrationCredential credential,
+      String prompt,
+      CalibrationInferencePolicy.EffectiveSettings settings,
+      CalibrationUsage measuredUsage) {
+    if (measuredUsage.budgetSpent()) {
+      throw new ProviderException(FAILURE_TIME_BUDGET_EXCEEDED,
+          "La corrida superó el tope de tiempo y no se invocó más al proveedor", null,
+          ProviderFailure.of(ProviderFailureCategory.TIMEOUT));
+    }
+    measuredUsage.startInvocation();
+    return invokeCase(execution, credential, prompt, settings);
+  }
+
+  /** Caso que no tiene ninguna repetición válida.
+   * @param caseNumber número del caso, desde 1
+   * @param failure última excepción del caso */
+  private record CaseFailure(int caseNumber, RuntimeException failure) { }
+
+  /** Registra un caso fallido con su número y su última excepción, sin prompts ni respuestas.
+   * @param runId corrida a la que pertenece
+   * @param caseNumber número del caso, desde 1
+   * @param total cantidad de casos de la corrida
+   * @param failure última excepción del caso
+   * @return el caso fallido */
+  private static CaseFailure caseFailed(UUID runId, int caseNumber, int total, RuntimeException failure) {
+    LOG.warn("Caso {} de {} sin respuesta válida en la corrida {}: {}", caseNumber, total, runId,
+        describeFailure(failure));
+    return new CaseFailure(caseNumber, failure);
+  }
+
+  /** Cierra la corrida si quedó algún caso sin respuesta válida: no se calcula ni publica
+   * veredicto, y la corrida falla con la excepción del primer caso fallido, para que
+   * {@link #handleFailure} le asigne el código de siempre.
+   * @param runId corrida
+   * @param total cantidad de casos de la corrida
+   * @param failed casos sin respuesta válida, en orden
+   * @throws RuntimeException la excepción del primer caso fallido, si lo hay */
+  private static void failIfCasesUnresolved(UUID runId, int total, List<CaseFailure> failed) {
+    if (failed.isEmpty()) {
+      return;
+    }
+    LOG.warn("{} de {} casos sin respuesta válida: {}", failed.size(), total,
+        failed.stream().map(CaseFailure::caseNumber).toList());
+    throw failed.get(0).failure();
+  }
+
+  /** Describe una falla con datos seguros: código y categoría del proveedor, o el tipo de la
+   * excepción. Nunca el mensaje, la respuesta del modelo ni el prompt.
+   * @param failure falla a describir
+   * @return descripción segura para el log */
+  private static String describeFailure(RuntimeException failure) {
+    if (failure instanceof ProviderException provider) {
+      return "código=" + provider.code() + ", categoría=" + provider.metadata().category()
+          + (provider.metadata().httpStatus() == null ? "" : ", HTTP=" + provider.metadata().httpStatus());
+    }
+    return failure.getClass().getSimpleName();
   }
 
   /** Settings de una repetición: misma política y capacidades que la corrida, con la semilla
@@ -601,22 +739,68 @@ public class RealCalibrationExecutor {
     return execution.inference().seed() == null ? 0L : execution.inference().seed();
   }
 
-  /** Mediana de las repeticiones válidas de un caso y el fingerprint de la última respuesta que lo trae.
-   * @param median nota final del caso por clave
+  /** Resultado de las repeticiones de un caso: la mediana de las válidas, o la falla del caso.
+   * @param median nota final del caso por clave, o nulo si el caso falló
    * @param fingerprint fingerprint de la última respuesta que lo trae, o nulo
+   * @param failure última excepción si ninguna repetición fue válida, o nulo
    * @param <K> tipo de la clave de dimensión */
-  private record RepeatedScores<K>(Map<K, Integer> median, String fingerprint) { }
+  private record RepeatedScores<K>(Map<K, Integer> median, String fingerprint, RuntimeException failure) {
 
-  /** Respuestas recibidas, incluidas las que luego fallan al validar el formato. */
+    /** @param failure última excepción del caso
+     * @return caso sin repeticiones válidas */
+    static <K> RepeatedScores<K> failed(RuntimeException failure) {
+      return new RepeatedScores<>(null, null, failure);
+    }
+
+    /** @return true si el caso no tiene ninguna repetición válida */
+    boolean failed() {
+      return failure != null;
+    }
+  }
+
+  /** Uso medido de la corrida: llamadas al proveedor y respuestas recibidas, incluidas las que
+   * luego fallan al validar el formato, más el reloj del tope de tiempo. El reloj arranca con la
+   * primera llamada. */
   private static final class CalibrationUsage {
+    /** Reloj que mide el tope de tiempo. */
+    private final Clock clock;
+    /** Tope de tiempo de la corrida desde la primera llamada. */
+    private final Duration budget;
+    /** Instante de la primera llamada, o nulo si todavía no se llamó. */
+    private Instant startedAt;
+    /** Cantidad de llamadas iniciadas al proveedor, falladas o no. */
+    private int invocations;
     /** Cantidad de respuestas recibidas del proveedor. */
     private int calls;
     /** Tokens reportados en las respuestas. */
     private long tokens;
 
+    private CalibrationUsage(Clock clockParam, Duration budgetParam) {
+      this.clock = clockParam;
+      this.budget = budgetParam;
+    }
+
     private void record(CalibrationProviderReply reply) {
       calls++;
       tokens += (long) reply.inputTokens() + reply.outputTokens();
+    }
+
+    /** Marca el inicio de una llamada; la primera arranca el reloj del tope. */
+    private void startInvocation() {
+      if (startedAt == null) {
+        startedAt = clock.instant();
+      }
+      invocations++;
+    }
+
+    /** @return true si ya se superó el tope de tiempo desde la primera llamada */
+    private boolean budgetSpent() {
+      return startedAt != null && Duration.between(startedAt, clock.instant()).compareTo(budget) > 0;
+    }
+
+    /** @return cantidad de llamadas iniciadas al proveedor */
+    private int invocations() {
+      return invocations;
     }
 
     private GatewayBudgetPort.Usage total() {

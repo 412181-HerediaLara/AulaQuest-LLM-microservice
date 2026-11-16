@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -43,6 +44,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.gateway.BudgetReservation;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -130,6 +132,12 @@ class RealCalibrationExecutorTest {
 
   private CalibrationRunRepository.Execution execution(
       UUID runId, Long seed, String stage, UUID courseId) {
+    return execution(runId, seed, stage, courseId, List.of(aCase(), aCase()));
+  }
+
+  /** Corrida con los casos dados, para los tests que necesitan más de dos casos. */
+  private CalibrationRunRepository.Execution execution(
+      UUID runId, Long seed, String stage, UUID courseId, List<CalibrationRunRepository.Case> cases) {
     var run =
         new CalibrationRunRepository.Run(
             new CalibrationRunRepository.RunIdentity(runId, courseId, stage),
@@ -144,7 +152,7 @@ class RealCalibrationExecutorTest {
             UUID.randomUUID(), UUID.randomUUID(), "openai-compatible", "gpt-4o-mini"),
         uniformWeights(),
         "Rubrica de prueba",
-        List.of(aCase(), aCase()),
+        cases,
         seed);
   }
 
@@ -696,8 +704,9 @@ class RealCalibrationExecutorTest {
     fixture.executor().execute(fixture.runId());
 
     assertThat(classified).hasValue(false);
+    // El caso 1 falla, pero el caso 2 también se evalúa y su respuesta también se cobra: 2 llamadas, 60 tokens.
     verify(fixture.budget()).consume(fixture.reservation().reservationId(),
-        new GatewayBudgetPort.Usage(1, 30, 0.01));
+        new GatewayBudgetPort.Usage(2, 60, 0.02));
     verify(fixture.budget(), never()).release(any());
     verify(fixture.runs()).fail(eq(fixture.runId()), eq("MALFORMED_MODEL_RESPONSE"),
         org.mockito.ArgumentMatchers.contains("caso 1 de 2"));
@@ -917,12 +926,249 @@ class RealCalibrationExecutorTest {
     executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
         .execute(runId);
 
-    verify(gateway, times(3)).invoke(any(UUID.class), any(CalibrationCredential.class),
+    // El caso 1 agota sus 3 repeticiones y el caso 2 también se evalúa: un caso fallido no corta la corrida.
+    verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
         any(CalibrationProviderInvocation.class));
     verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"),
         org.mockito.ArgumentMatchers.contains("caso 1 de 2"));
     verify(runs, never()).saveCase(any(), any(CalibrationRunRepository.Case.class), any(), any());
     verify(runs).refreshStability(runId);
+  }
+
+  /** Responde en orden: un texto es una respuesta del proveedor y una excepción se lanza tal cual.
+   * Cuando se acaban, repite la última.
+   * @param gateway proveedor falso
+   * @param outcomes texto (respuesta) o {@link RuntimeException} (falla), en orden de llamadas */
+  private void scriptOutcomes(CalibrationProviderPort gateway, Object... outcomes) {
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          Object outcome = outcomes[Math.min(calls.getAndIncrement(), outcomes.length - 1)];
+          if (outcome instanceof RuntimeException failure) {
+            throw failure;
+          }
+          return new CalibrationProviderReply((String) outcome, 10, 5, "fp");
+        });
+  }
+
+  /** Falla del proveedor con un status HTTP, como la que deja pasar el adaptador tras sus reintentos.
+   * @param status status HTTP de la falla
+   * @return excepción del proveedor */
+  private static ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException providerFailure(int status) {
+    return new ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException(
+        "PROVIDER_HTTP_" + status, "redactado", null,
+        ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure.http(status));
+  }
+
+  /** Corrida de prueba con tres casos, para ver qué pasa con los casos siguientes a una falla.
+   * @return corrida preparada y lista para ejecutar */
+  private CalibrationRunRepository.Execution prepareRunWithThreeCases(
+      CalibrationRunRepository runs, ProviderCredentialRepository usage, GatewayBudgetPort budget, UUID runId) {
+    var execution = execution(runId, 42L, "COURSE", UUID.randomUUID(),
+        List.of(aCase(), aCase(), aCase()));
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(budget.reserve(any())).thenReturn(heldReservation(runId, execution.courseId()));
+    return execution;
+  }
+
+  /** Ejecutor con tiempos y reloj explícitos.
+   * @param repetitions repeticiones por caso
+   * @param timing timeout por llamada y tope de la corrida
+   * @param clock reloj que mide el tope */
+  private RealCalibrationExecutor executorWithTiming(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      GatewayBudgetPort budget,
+      int repetitions,
+      ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties timing,
+      Clock clock) {
+    CalibrationRunExecutionPort port = runPort(runs);
+    return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+            mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
+            new CalibrationRepetitionProperties(repetitions), timing, clock),
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
+  }
+
+  /** Reloj de prueba que solo avanza cuando el test lo pide. */
+  private static final class MutableClock extends Clock {
+    /** Instante actual del reloj. */
+    private Instant now = Instant.parse("2026-11-16T12:00:00Z");
+
+    /** @param by cuánto avanza el reloj */
+    void advance(Duration by) {
+      now = now.plus(by);
+    }
+
+    @Override
+    public java.time.ZoneId getZone() {
+      return java.time.ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(java.time.ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+  }
+
+  @Test
+  void aProviderFailedRepetitionIsDiscardedAndTheMedianUsesTheOtherTwo() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    // Caso 1: AUTONOMY 60, falla del proveedor y 80. La mediana de las dos válidas es 70.
+    scriptOutcomes(gateway, scoresJsonWith(60, 85), providerFailure(429), scoresJsonWith(80, 85),
+        scoresJsonWith(85, 85), scoresJsonWith(85, 85), scoresJsonWith(85, 85));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
+        .execute(runId);
+
+    var saved = org.mockito.ArgumentCaptor.forClass(Map.class);
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), saved.capture(), any());
+    assertThat(saved.getAllValues().get(0)).containsEntry(Dimension.AUTONOMY, 70);
+    // La corrida termina con juicio normal: la falla de una repetición no la invalida.
+    verify(runs).finish(eq(runId), eq(false), any(), anyInt());
+    verify(runs, never()).fail(any(), any(), any());
+    verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+  }
+
+  @Test
+  void aCaseWhoseRepetitionsAllFailAtTheProviderDoesNotStopTheNextCases() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRunWithThreeCases(runs, usage, budget, runId);
+    String ok = scoresJsonWith(85, 85);
+    // Caso 1 bien; caso 2 con 3 fallas del proveedor; caso 3 bien.
+    scriptOutcomes(gateway, ok, ok, ok, providerFailure(429), providerFailure(429), providerFailure(429),
+        ok, ok, ok);
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
+        .execute(runId);
+
+    // Los tres casos se invocaron: 3 + 3 + 3 llamadas.
+    verify(gateway, times(9)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+    // Los casos 1 y 3 se guardan; el 2 no.
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
+    // Sin veredicto: ni resultado publicado, ni finish, ni recordVerdict.
+    verify(runs, never()).finish(any(), anyBoolean(), any(), anyInt());
+    verify(runs, never()).recordVerdict(any(), any(), any());
+    verify(events, never()).publish(any(), any());
+    // La corrida falla con el mismo código que hoy da esa falla del proveedor.
+    verify(runs).fail(eq(runId), eq("PROVIDER_RATE_LIMIT"), anyString());
+    verify(runs).refreshStability(runId);
+  }
+
+  @Test
+  void aCaseWhoseRepetitionsAreAllMalformedDoesNotStopTheNextCases() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRunWithThreeCases(runs, usage, budget, runId);
+    String ok = scoresJsonWith(85, 85);
+    // Caso 1 bien; caso 2 con 3 respuestas mal formadas; caso 3 bien.
+    scriptOutcomes(gateway, ok, ok, ok, "no es json", "no es json", "no es json", ok, ok, ok);
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
+        .execute(runId);
+
+    verify(gateway, times(9)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
+    verify(runs, never()).finish(any(), anyBoolean(), any(), anyInt());
+    verify(runs, never()).recordVerdict(any(), any(), any());
+    verify(events, never()).publish(any(), any());
+    // Falla con el código de respuesta mal formada de hoy, citando el primer caso fallido.
+    verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"),
+        org.mockito.ArgumentMatchers.contains("caso 2 de 3"));
+    verify(runs).refreshStability(runId);
+  }
+
+  @Test
+  void aSpentTimeBudgetStopsInvokingTheProviderAndFailsTheRun() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRunWithThreeCases(runs, usage, budget, runId);
+    var clock = new MutableClock();
+    var timing = new ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties(30_000, 60_000L);
+    String ok = scoresJsonWith(85, 85);
+    // La primera llamada consume más que el tope de la corrida (60 s) con el reloj falso.
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          clock.advance(Duration.ofSeconds(61));
+          return new CalibrationProviderReply(ok, 10, 5, "fp");
+        });
+
+    executorWithTiming(runs, usage, gateway, budget, 1, timing, clock).execute(runId);
+
+    // Después del caso 1 no se invoca más: el caso 2 y el 3 quedan fallidos sin llamar al proveedor.
+    verify(gateway, times(1)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+    verify(runs, times(1)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), any(), any());
+    verify(runs, never()).finish(any(), anyBoolean(), any(), anyInt());
+    verify(events, never()).publish(any(), any());
+    // Código de falla de timeout del proveedor, que hoy asigna handleFailure a una falla TIMEOUT.
+    verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
+  }
+
+  @Test
+  void theConfiguredCallTimeoutReachesEachProviderInvocation() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    scriptOutcomes(gateway, scoresJsonWith(85, 85));
+    var timing = new ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties(45_000, 600_000L);
+
+    executorWithTiming(runs, usage, gateway, budget, 1, timing, new MutableClock()).execute(runId);
+
+    var invocations = org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(gateway, times(2)).invoke(any(UUID.class), any(CalibrationCredential.class), invocations.capture());
+    assertThat(invocations.getAllValues())
+        .allSatisfy(invocation -> assertThat(invocation.timeout()).isEqualTo(Duration.ofSeconds(45)));
+  }
+
+  @Test
+  void theDefaultCallTimeoutIsThirtySecondsWhenNotConfigured() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    scriptOutcomes(gateway, scoresJsonWith(85, 85));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 1)
+        .execute(runId);
+
+    var invocations = org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(gateway, times(2)).invoke(any(UUID.class), any(CalibrationCredential.class), invocations.capture());
+    assertThat(invocations.getAllValues())
+        .allSatisfy(invocation -> assertThat(invocation.timeout()).isEqualTo(Duration.ofSeconds(30)));
   }
 
   @Test

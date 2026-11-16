@@ -17,7 +17,8 @@ import org.slf4j.MDC;
 final class CalibrationQuotaReservation {
   /** Logger para fallas al liberar una reserva. */
   private static final Logger LOG = LoggerFactory.getLogger(CalibrationQuotaReservation.class);
-  /** Timeout de cada invocación al proveedor, en segundos. */
+  /** Timeout de cada invocación al proveedor, en segundos, usado para reservar tiempo. No es el timeout
+   * configurable de la llamada (`llm.calibration.call-timeout-ms`, {@code RealCalibrationExecutor}). */
   private static final int EVALUATION_TIMEOUT_SECONDS = 90;
   /** Margen adicional del lease para guardar margen de cierre y conciliación. */
   private static final int RESERVATION_LEASE_BUFFER_SECONDS = 60;
