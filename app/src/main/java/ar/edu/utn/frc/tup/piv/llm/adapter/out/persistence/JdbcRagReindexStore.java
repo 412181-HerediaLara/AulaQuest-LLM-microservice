@@ -138,4 +138,17 @@ public class JdbcRagReindexStore implements RagReindexStore {
         documentIds.toArray());
     return pending;
   }
+
+  /** {@inheritDoc}. */
+  @Override
+  public IndexSize indexSize(UUID courseCohortId) {
+    Long chunks = jdbc.queryForObject(
+        "select count(*) from llm.rag_chunks c join llm.rag_documents d on d.id = c.document_id and d.active"
+            + " where d.course_cohort_id = ? and btrim(c.content) <> ''",
+        Long.class, courseCohortId);
+    List<String> model = jdbc.queryForList(
+        "select " + PgVectorStoreAdapter.ACTIVE_EMBEDDING_MODEL + " from (select ?::uuid as course_cohort_id) d",
+        String.class, courseCohortId);
+    return new IndexSize(chunks == null ? 0L : chunks, model.isEmpty() ? null : model.get(0));
+  }
 }

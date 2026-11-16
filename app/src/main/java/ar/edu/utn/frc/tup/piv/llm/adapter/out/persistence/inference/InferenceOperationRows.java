@@ -46,7 +46,8 @@ final class InferenceOperationRows {
     var payload = payload(rs.getString("request_payload"), rs.getBigDecimal("estimated_usd"));
     var detail = new Detail(enumOf(WaitReason.class, rs.getString("waiting_reason")),
         enumOf(FailureReason.class, rs.getString("failure_reason")), rs.getString("output_raw_text"),
-        violations(rs.getString("output_schema_errors")), run(rs), rs.getString("failure_detail"));
+        violations(rs.getString("output_schema_errors")), run(rs), rs.getString("failure_detail"),
+        instant(rs, "ai_hold_until"));
     return new InferenceOperation(key, rs.getString("request_sha256"), status, payload, detail, cost(rs));
   }
 

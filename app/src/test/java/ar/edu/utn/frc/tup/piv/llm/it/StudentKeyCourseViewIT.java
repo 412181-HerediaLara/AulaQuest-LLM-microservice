@@ -142,8 +142,9 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
   @Test
   void aFunctionThatDoesNotAnswerSaysWhyAndReportsNoSource() throws Exception {
     key("openai", 1);
-    jdbc.update("insert into llm.function_mode(organization_id,function,mode,updated_by,updated_at)"
-        + " values (?,'tutor','OFF',?,now())", TestOrganization.ID, TEACHER);
+    jdbc.update("insert into llm.function_availability_policy(organization_id,function,mode,updated_by,updated_at)"
+        + " values (?,'tutor','OFF',?,now())"
+        + " on conflict (organization_id, function) do update set mode = excluded.mode", TestOrganization.ID, TEACHER);
 
     JsonNode view = call(course.toString(), 200);
 

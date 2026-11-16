@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceKey;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.ModelRun;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +16,15 @@ public interface InferenceModelPort {
    * @return si el curso tiene un modelo habilitado para el evaluador de prácticos */
   default boolean available(UUID courseCohortId) {
     return true;
+  }
+
+  /** Por dónde sale hoy la función para el curso, según la política de la
+   * organización y la key del docente. Sin política (o sin key personal) sale
+   * por la organización, como siempre.
+   * @param courseCohortId curso
+   * @return la ruta; nunca {@code null} */
+  default Route route(UUID courseCohortId) {
+    return Route.ORGANIZATION;
   }
 
   /** Solo antes de despachar: el alta no depende de esto.
@@ -59,6 +69,44 @@ public interface InferenceModelPort {
      * @param reportedParam si el costo lo informó el proveedor */
     public Reply(String textParam, boolean truncatedParam, BigDecimal costParam, boolean reportedParam) {
       this(textParam, truncatedParam, costParam, reportedParam, null);
+    }
+  }
+
+  /** Por dónde sale la función.
+   * @param kind quién sirve, o si la política retiene el trabajo
+   * @param reason motivo de la retención, solo con {@code HELD}
+   * @param holdFor cuánto retiene la política, solo con {@code HELD} */
+  record Route(Kind kind, InferenceOperation.WaitReason reason, Duration holdFor) {
+    /** Sirve el modelo de la organización. */
+    public static final Route ORGANIZATION = new Route(Kind.ORGANIZATION, null, null);
+    /** Sirve la key personal del docente. */
+    public static final Route PERSONAL = new Route(Kind.PERSONAL, null, null);
+
+    /** @param reason motivo de política
+     * @param holdFor cuánto retiene la política
+     * @return la ruta de un trabajo retenido */
+    public static Route held(InferenceOperation.WaitReason reason, Duration holdFor) {
+      return new Route(Kind.HELD, reason, holdFor);
+    }
+
+    /** @return si la política retiene el trabajo */
+    public boolean held() {
+      return kind == Kind.HELD;
+    }
+
+    /** @return si sirve la key del docente (no gasta el presupuesto de la organización) */
+    public boolean personal() {
+      return kind == Kind.PERSONAL;
+    }
+
+    /** Quién sirve. */
+    public enum Kind {
+      /** La organización. */
+      ORGANIZATION,
+      /** La key del docente. */
+      PERSONAL,
+      /** Nadie por ahora: la política retiene el trabajo. */
+      HELD
     }
   }
 }

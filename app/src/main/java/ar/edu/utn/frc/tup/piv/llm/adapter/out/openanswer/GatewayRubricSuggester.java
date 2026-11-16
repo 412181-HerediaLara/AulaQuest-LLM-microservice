@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -121,8 +122,10 @@ public final class GatewayRubricSuggester implements OpenAnswerRubricSuggesterPo
   @Override
   public RubricSuggestion suggest(String statement, String currentRubric, String referenceAnswer,
       OperationDeadline deadline) {
-    var config = configs.find(ModelFunction.GENERATOR, AiCallScope.current().courseCohortId())
-        .filter(FunctionModelConfigRepository.Config::enabled)
+    var config = FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
+            ModelFunction.GENERATOR, null, () -> configs.find(ModelFunction.GENERATOR,
+                AiCallScope.current().courseCohortId()).map(FunctionModelConfigRepository.Config::toConfiguration)))
+        .organizationConfig()
         .orElseThrow(() -> new IllegalStateException("La función generator no tiene modelo habilitado"));
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado a generator ya no existe"));

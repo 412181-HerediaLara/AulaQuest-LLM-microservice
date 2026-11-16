@@ -4,7 +4,7 @@
 > **Fecha:** 2026-11-15 · **Servicio:** `llm-service` (Tema 07)
 > **Extiende:** [`08-alcance-por-unidad-del-tutor.md`](08-alcance-por-unidad-del-tutor.md) (exclusión por
 > consulta HTTP, PR #450) y [`10-sdd-ingesta-secciones-teoricas.md`](10-sdd-ingesta-secciones-teoricas.md).
-> **Aprobado el 2026-11-15:** migración `V259` (§5), consumo del evento (§4) y las decisiones D1 a D5 de §3.
+> **Aprobado el 2026-11-15:** migración `V259`, renumerada `V266` (§5), consumo del evento (§4) y las decisiones D1 a D5 de §3.
 > **Productor:** Cursos (Tema 02), tópico `courses.events`. No requiere cambios en otros servicios.
 > **Revisado contra:** `tpi-course` `origin/develop` c4cdc79a, `tpi-roadmap` `origin/develop` 93e0f7e9 y
 > `tpi-llm` c09eabc60, los tres al 2026-11-14.
@@ -115,7 +115,7 @@ Cursos ── courses.events ──► CourseMaterialListener
 
 Al evaluarse contra `now()` en cada consulta, el corte es al segundo y no hace falta un job ni caché.
 
-## 5. Modelo de datos (migración `V259`, creada tras la aprobación del 2026-11-15)
+## 5. Modelo de datos (migración `V266`, aprobada como `V259` el 2026-11-15)
 
 Tabla `llm.rag_section_availability`:
 
@@ -129,7 +129,8 @@ Tabla `llm.rag_section_availability`:
 | `organization_id` | `UUID` | Mismo criterio que el resto de las tablas `rag_*` |
 
 Clave primaria `(course_cohort_id, course_section_id)`. Sin fila = sin restricción. `V259` era el
-siguiente número libre al 2026-11-15; reconfirmar contra `origin/develop` antes de crearla.
+siguiente número libre al 2026-11-15, pero `develop` la ocupó después (`V259__user_keys_organization.sql`) y
+llegó hasta `V265`; al integrar `develop` la migración pasó a `V266` sin cambiar su contenido.
 
 ## 6. Contratos
 
@@ -216,7 +217,7 @@ Rama `fix/disponibilidad-rag-eventos`. El §11 queda como registro del estado pr
 
 | Paso de §7 | Estado | Dónde |
 |---|---|---|
-| 1. Migración | Hecho | `V259__rag_section_availability.sql`, con los triggers `fill_organization_id` y `zz_require_organization_id` del resto de las tablas `rag_*` |
+| 1. Migración | Hecho | `V266__rag_section_availability.sql` (era `V259`, ver §5), con los triggers `fill_organization_id` y `zz_require_organization_id` del resto de las tablas `rag_*` |
 | 2. Dominio, puerto y JDBC | Hecho | `SectionAvailabilityWindow`; `MaterialSectionPort.saveAvailability` en `MaterialSectionRepository` |
 | 3. Consumo de eventos | Hecho | `SectionAvailabilityRecorder`, invocado desde `CourseMaterialListener` y `MaterialSectionRecorder` |
 | 4. Filtro SQL central | Hecho | `SectionAvailabilityFilter` en los seis adaptadores, detrás del flag |
@@ -237,6 +238,10 @@ Diferencias con el diseño de §4:
 - **La unidad cierra a sus secciones:** un material queda cerrado si su sección **o** su unidad están fuera de
   ventana.
 - **La ventana se guarda siempre**, aunque el flag esté apagado: al encenderlo los datos ya están.
+- **Un fallo de base al guardar la ventana de `COURSE_MATERIAL_PUBLISHED` frena el mensaje entero.** El listener
+  corre en una transacción y en Postgres un error la deja abortada, así que ingerir igual no es posible sin un
+  savepoint. El error sube y `CourseMaterialKafkaConfiguration` reintenta o descarta el mensaje, como con el resto
+  de los fallos de base del listener.
 
 Paso 5, por qué no se hizo: `StudentMaterialScope` (chat del agente) evalúa las fechas sin flag. Con el flag de
 eventos apagado por defecto, y sin la carga inicial de Cursos, quitar esa evaluación dejaría sin corte por fechas
@@ -250,7 +255,8 @@ eventos viejos ni borraba la fila con ambos extremos nulos (§4); el corte resta
 generador (`putWindow`, `closedDocumentsByWindow`, `AvailabilityRecorder`), sin la unidad ni la bienvenida, el
 agente y los listados. Sus cuatro casos de `AvailabilityRecorderTest` quedaron cubiertos por
 `CourseMaterialListenerAvailabilityTest`. Se conservó su etiqueta de dead-letter. **Quien haya aplicado esa
-`V259` en una base local tiene que recrearla**: el archivo cambió y Flyway rechaza el checksum.
+`V259` en una base local tiene que recrearla**: el archivo cambió y Flyway rechaza el checksum. Lo mismo vale
+para la `V259__rag_section_availability.sql` de esta rama, que ahora es `V266`: choca con la `V259` de `develop`.
 
 Corregido por [`19-sdd-correcciones-revision-disponibilidad-rag.md`](19-sdd-correcciones-revision-disponibilidad-rag.md) (D3): la baja
 deja una fila sin límites en vez de borrarla, de modo que un reenvío más viejo no la reabre.

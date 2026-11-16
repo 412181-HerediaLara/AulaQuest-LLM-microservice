@@ -25,18 +25,21 @@ public final class PersonalOpenAnswerAttempt {
 
   /** @param <T> evaluación del corrector
    * @param ownGraderModel si el curso tiene un modelo propio del corrector
+   * @param chosen key personal que el resolver elige para un uso
    * @param grader invocación con la key de {@code open_answer_grader}
    * @param evaluator invocación con la key del evaluador
    * @return la evaluación con la key del docente, o vacío para seguir con el sistema */
-  public <T> Optional<T> attempt(boolean ownGraderModel, Function<ModelCandidate, T> grader,
-      Function<ModelCandidate, T> evaluator) {
+  public <T> Optional<T> attempt(boolean ownGraderModel, Function<PersonalKeyUse, Optional<ModelCandidate>> chosen,
+      Function<ModelCandidate, T> grader, Function<ModelCandidate, T> evaluator) {
     if (keys == null) {
       return Optional.empty();
     }
-    var personal = keys.attempt(PersonalKeyUse.OPEN_ANSWER_GRADER, grader::apply);
+    var personal = chosen.apply(PersonalKeyUse.OPEN_ANSWER_GRADER)
+        .flatMap(candidate -> keys.attempt(candidate, PersonalKeyUse.OPEN_ANSWER_GRADER, grader::apply));
     if (personal.isPresent() || ownGraderModel) {
       return personal;
     }
-    return keys.attempt(PersonalKeyUse.EVALUATOR, evaluator::apply);
+    return chosen.apply(PersonalKeyUse.EVALUATOR)
+        .flatMap(candidate -> keys.attempt(candidate, PersonalKeyUse.EVALUATOR, evaluator::apply));
   }
 }

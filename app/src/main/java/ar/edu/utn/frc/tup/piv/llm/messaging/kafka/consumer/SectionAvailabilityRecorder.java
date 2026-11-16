@@ -8,7 +8,6 @@ import java.time.format.DateTimeParseException;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataAccessException;
 
 /** Guarda la ventana de disponibilidad de cada sección de Cursos (SDD 18), que
  * llega por {@code COURSE_SECTION_AVAILABILITY_CHANGED} y, junto al material,
@@ -58,12 +57,12 @@ final class SectionAvailabilityRecorder {
     return null;
   }
 
-  /** Toma la ventana que acompaña a un material publicado, con
-   * {@code published_at} como marca de tiempo. Sin sección o sin ningún
-   * extremo no guarda nada: la baja de una ventana llega solo por su evento.
-   * Una ventana inválida se ignora sin frenar la ingesta del material.
+  /** Toma la ventana de un material publicado, con {@code published_at} como
+   * marca de tiempo; sin sección o sin extremos no guarda nada. Una ventana
+   * inválida se ignora; un fallo al guardarla frena el mensaje entero.
    * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
-   * @param courseCohortId cohorte ya validada */
+   * @param courseCohortId cohorte ya validada
+   * @throws org.springframework.dao.DataAccessException si no se pudo guardar */
   void published(JsonNode payload, String courseCohortId) {
     UUID section = uuid(payload, "course_section_id");
     Instant publishedAt = instant(payload, "published_at");
@@ -77,14 +76,11 @@ final class SectionAvailabilityRecorder {
       LOG.warn("Ventana de disponibilidad inválida en el material, se ignora [sectionId={}]", section);
       return;
     }
-    try {
-      save(window);
-    } catch (DataAccessException storeFailure) {
-      // La ventana es accesoria: el material se ingesta igual y la ventana
-      // llega luego por su evento. Se loguea la clase, nunca el mensaje.
-      LOG.warn("No se pudo guardar la ventana de disponibilidad del material, se ingesta igual"
-          + " [sectionId={}, causa={}]", section, storeFailure.getClass().getSimpleName());
-    }
+    // Sin try/catch a propósito: el listener corre en una transacción y en
+    // Postgres un error la deja abortada, así que capturarlo acá no salvaría
+    // la ingesta. El fallo sube y el error handler reintenta o descarta el
+    // mensaje entero, sin material con su ventana a medio guardar.
+    save(window);
   }
 
   /** Nombres, nunca valores, de los campos obligatorios que faltan o no son válidos.

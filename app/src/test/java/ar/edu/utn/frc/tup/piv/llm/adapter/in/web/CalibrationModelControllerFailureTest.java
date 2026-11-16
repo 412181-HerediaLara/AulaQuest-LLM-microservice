@@ -51,7 +51,7 @@ class CalibrationModelControllerFailureTest {
 
   @Test
   void aFailureReadingTheChoicesIsA503WithoutLeakingTheCause() throws Exception {
-    when(choices.choices(COURSE)).thenThrow(new CalibrationDependencyUnavailableException(COURSE));
+    when(choices.choices(COURSE, ACTOR.delegatedUserId())).thenThrow(new CalibrationDependencyUnavailableException(COURSE));
 
     mvc.perform(get("/api/llm/courses/{id}/calibration-models", COURSE))
         .andExpect(status().isServiceUnavailable())

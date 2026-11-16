@@ -130,9 +130,9 @@ Los PR van apilados: cada uno parte del anterior de su cadena. Al mergear uno, e
 | 11 | #472 | L10 | `GET /courses/{id}/ai-functions`, solo lectura |
 | 12 | #473 | L11 | Listener de membresía docente y reconciliador nocturno |
 | 13 | #477 | L9 | Términos fail closed, tope por período, reemplazo con confirmación y desactivación por rol y por ADMIN. Después de #460 |
-| 14 | #479 | L12 | M5 (V230): prácticos retenidos (`AcceptInference` en WAITING, recibo, vencimiento). Después de #579 |
-| 15 | #482 | L13 | M5 (V233): evaluador retenido, despertador, vencimiento y `unavailable_reason`. Después de #579 |
-| 16 | #480 | L15 | Calibración pagada por el docente (V231) |
+| 14 | #479 | L12 | M5 (V240): prácticos retenidos (`AcceptInference` en WAITING, recibo, vencimiento). Después de #579 |
+| 15 | #482 | L13 | M5 (V243): evaluador retenido, despertador, vencimiento y `unavailable_reason`. Después de #579 |
+| 16 | #480 | L15 | Calibración pagada por el docente (V241) |
 | 17 | #481 | L14 | Embedding por función y curso, índice ligado al modelo, RAG léxico degradado, validación de 768 dimensiones |
 | 18 | #484 | L16 | Adaptador y disparadores de los 10 avisos. Después de tpi-notifications #427 |
 
@@ -158,14 +158,14 @@ Los PR van apilados: cada uno parte del anterior de su cadena. Al mergear uno, e
 
 ### Migraciones finales
 
-- tpi-llm: M1 = V226, M2 = V227, M3 = V228, M4 = V229, M5 = V230 (prácticos) + V233 (evaluador); calibración = V231.
+- tpi-llm (inventario vigente): M1 = V245, M2 = V246, M3 = migración posterior (diferida a follow-up), M4 = V247, M5 = V248 (prácticos) + V250 (evaluador); calibración = V249.
 - tpi-notifications: V137.
 - tpi-practical-challenge: V183.
 
 ### Orden de despliegue obligatorio
 
 1. Front con el mapeo de errores (#2551) antes de la fase 2 de tpi-llm.
-2. M1 (V226) verificada en el entorno antes de M3 (#470).
+2. M1 (V236) verificada en el entorno antes de M3 (#470).
 3. tpi-practical-challenge #579 antes de tpi-llm #479 y #482.
 4. tpi-notifications #427 antes de tpi-llm #484.
 5. tpi-llm #460 antes de #477 (términos v1).
@@ -173,7 +173,7 @@ Los PR van apilados: cada uno parte del anterior de su cadena. Al mergear uno, e
 ### Correcciones bloqueantes agregadas durante la ejecución
 
 - **C20:** P1 guarda `waiting_reason` y `ai_hold_until` en el ledger (V183), porque la recuperación solo ve esa fila.
-- **C21:** M1 pasa de V221 a V226 y L1 integra `develop` con merge, porque #454 y los PR #455 y #457 ocupaban esos números.
+- **C21:** M1 pasa de V221 a V236 y L1 integra `develop` con merge, porque #454 y los PR #455 y #457 ocupaban esos números.
 - **C22:** con M3, el alta de una key USER exige la organización del pedido, para no devolver un 500 por el CHECK nuevo.
 - **C23:** la calibración con `TEACHER_KEY` exige `accept_terms_version`, y la promoción asigna el evaluador del curso antes de crear la activación.
 - **C24:** las 5 claves i18n del reindexado y de la dimensión de embeddings entran en el PR de F7 y no en F1, para no reescribir ramas publicadas.

@@ -162,7 +162,38 @@ channels:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
       parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }
       globalConfigurationChanged: { $ref: '#/components/messages/ParameterValueEvent' }
+  notifications.events:
+    address: notifications.events
+    x-topic-status: available
+    description: >
+      Avisos in-app a docentes y admins (ADR-032, adenda de modos por función §6). Tópico de Notificaciones
+      (Tema 11): llm-service solo publica, un evento por destinatario con `recipient_user_id`
+      (RecipientPolicy.RECIPIENT_USER); la campana los lee de ahí. NO usa `notification-events`, el tópico viejo
+      de Telegram. Message Key = `recipient_user_id`. event_id determinístico: hash del tipo, el destinatario y
+      el hecho, así un hecho repetido no se vuelve a escribir. Los payloads van en snake_case, no llevan datos
+      de alumnos y traen variables ya redactadas; `course_name` es opcional y hoy no se manda (llm-service no
+      guarda el nombre del curso): la plantilla dice "tu curso". Las plantillas, solo en español, las crea
+      tpi-notifications en V137 (PR #427): no desplegar la publicación hasta que esté en el entorno.
+    messages:
+      aiTeacherKeySuspended: { $ref: '#/components/messages/AiTeacherKeySuspended' }
+      aiTeacherKeyNoBalance: { $ref: '#/components/messages/AiTeacherKeyNoBalance' }
+      aiTeacherKeyReplaced: { $ref: '#/components/messages/AiTeacherKeyReplaced' }
+      aiTeacherKeyAutoDeactivated: { $ref: '#/components/messages/AiTeacherKeyAutoDeactivated' }
+      aiFallbackUsed: { $ref: '#/components/messages/AiFallbackUsed' }
+      aiFallbackCapReached: { $ref: '#/components/messages/AiFallbackCapReached' }
+      aiFunctionModeChangeScheduled: { $ref: '#/components/messages/AiFunctionModeChangeScheduled' }
+      aiFunctionModeChanged: { $ref: '#/components/messages/AiFunctionModeChanged' }
+      aiFunctionReturnedToOrganization: { $ref: '#/components/messages/AiFunctionReturnedToOrganization' }
+      aiGradingMovedToManual: { $ref: '#/components/messages/AiGradingMovedToManual' }
 operations:
+  publishTeacherNotices:
+    action: send
+    channel: { $ref: '#/channels/notifications.events' }
+    x-implementation-status: implemented
+    x-message-key: recipient_user_id
+    description: >
+      Los diez avisos in-app de la adenda §6, escritos en el outbox por TeacherNoticeOutboxAdapter. Un evento por
+      destinatario; event_id determinístico.
   consumeAttemptClosed:
     action: receive
     channel: { $ref: '#/channels/llm.events' }
@@ -509,6 +540,36 @@ components:
     MaterialIndexingFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/MaterialIndexingFailedEvent' }
+    AiTeacherKeySuspended:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiTeacherKeySuspendedEvent' }
+    AiTeacherKeyNoBalance:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiTeacherKeyNoBalanceEvent' }
+    AiTeacherKeyReplaced:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiTeacherKeyReplacedEvent' }
+    AiTeacherKeyAutoDeactivated:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiTeacherKeyAutoDeactivatedEvent' }
+    AiFallbackUsed:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiFallbackUsedEvent' }
+    AiFallbackCapReached:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiFallbackCapReachedEvent' }
+    AiFunctionModeChangeScheduled:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiFunctionModeChangeScheduledEvent' }
+    AiFunctionModeChanged:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiFunctionModeChangedEvent' }
+    AiFunctionReturnedToOrganization:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiFunctionReturnedToOrganizationEvent' }
+    AiGradingMovedToManual:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/AiGradingMovedToManualEvent' }
   schemas:
     MessageHeaders:
       type: object
@@ -1665,6 +1726,164 @@ components:
                 course_cohort_id: { type: string, format: uuid }
                 retired_by: { type: string, format: uuid }
                 retired_at: { type: string, format: date-time, pattern: 'Z$' }
+    AiTeacherKeySuspendedEvent:
+      description: >
+        §6.1. Key del docente suspendida por fallas seguidas (REPEATED_FAILURES). Un evento por activación habilitada que usa la key; va al dueño.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_TEACHER_KEY_SUSPENDED }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                suspended_until_label: { type: string, description: "Fin de la suspensión, ya formateado ('dd/MM a las HH:mm', hora de Argentina). Si falta la plantilla dice 'hasta que la pruebes de nuevo'." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiTeacherKeyNoBalanceEvent:
+      description: >
+        §6.2. Key del docente sin saldo (PROVIDER_ECONOMIC_QUOTA). Va al dueño, uno por activación habilitada que usa la key.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_TEACHER_KEY_NO_BALANCE }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiTeacherKeyReplacedEvent:
+      description: >
+        §6.3. Otro docente reemplazó la activación. Va al dueño de la activación reemplazada; no dice quién reemplazó. Quien se reemplaza a sí mismo no recibe aviso.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_TEACHER_KEY_REPLACED }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiTeacherKeyAutoDeactivatedEvent:
+      description: >
+        §6.4. Baja automática de la activación (se quitó la key o el modelo; salida o cambio de rol del docente). Va al dueño.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_TEACHER_KEY_AUTO_DEACTIVATED }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name, reason_label]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                reason_label: { type: string, description: "Motivo ya redactado: 'dejaste el curso', 'cambió tu rol en el curso' o 'se quitó el modelo de la key'." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiFallbackUsedEvent:
+      description: >
+        §6.5. Se usó la key de la organización como respaldo. Como máximo un evento por curso, función y día (hora de Argentina). Va al dueño de la activación de la función en el curso.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_FALLBACK_USED }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name, date_label]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                date_label: { type: string, description: "Día del uso, 'dd/MM/yyyy'." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiFallbackCapReachedEvent:
+      description: >
+        §6.6. Se alcanzó el tope de respaldo del período. Un evento por curso, función y período. Va al dueño de la activación de la función en el curso.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_FALLBACK_CAP_REACHED }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name, cap_amount_usd, cap_period_label]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                cap_amount_usd: { type: string, description: "Monto del tope en USD, con dos decimales." }
+                cap_period_label: { type: string, description: "'este mes', 'esta semana' o 'este curso'." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiFunctionModeChangeScheduledEvent:
+      description: >
+        §6.7. Cambio de modo programado a TEACHER_KEY_ONLY u OFF. Va a los dueños de las activaciones de la función en la organización (también las desactivadas) y al ADMIN que lo pidió, sin repetir a nadie.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_FUNCTION_MODE_CHANGE_SCHEDULED }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name, new_mode_label, effective_date_label]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                new_mode_label: { type: string, description: "'solo con key del docente' o 'apagada'." }
+                effective_date_label: { type: string, description: "Fecha efectiva, 'dd/MM/yyyy'." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiFunctionModeChangedEvent:
+      description: >
+        §6.8. Cambio de modo aplicado. Mismos destinatarios que el programado.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_FUNCTION_MODE_CHANGED }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name, new_mode_label]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                new_mode_label: { type: string, description: "Modo nuevo, ya redactado ('solo con key del docente', 'apagada' o 'con la key de la organización')." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiFunctionReturnedToOrganizationEvent:
+      description: >
+        §6.9. La función volvió a ORGANIZATION. Va a los dueños de las keys de docente habilitadas de esa función; sus keys siguen con prioridad.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_FUNCTION_RETURNED_TO_ORGANIZATION }
+            payload:
+              type: object
+              required: [recipient_user_id, function_name]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                function_name: { type: string, description: "Nombre de la función, ya redactado." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
+    AiGradingMovedToManualEvent:
+      description: >
+        §6.10. Correcciones que pasan a manual por vencer la retención sin IA. Un evento por curso y pasada del vencimiento. Va al dueño de la activación de la función en el curso o, si no hay una habilitada, al de la última desactivada. No lleva function_name.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { const: AI_GRADING_MOVED_TO_MANUAL }
+            payload:
+              type: object
+              required: [recipient_user_id, pending_count]
+              properties:
+                recipient_user_id: { type: string, format: uuid, description: "Destinatario." }
+                pending_count: { type: integer, minimum: 1, description: "Cantidad de correcciones que pasan a manual." }
+                course_name: { type: string, description: "Opcional. No se manda hoy: la plantilla usa 'tu curso'." }
     VerificationResultEvent:
       description: >
         Resultado aditivo de una verificación periódica reportada por F7, encolado al invocar

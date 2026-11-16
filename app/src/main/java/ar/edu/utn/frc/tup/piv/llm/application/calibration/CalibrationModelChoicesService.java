@@ -26,6 +26,14 @@ public class CalibrationModelChoicesService {
    *     repeats and in order: the course evaluator, the evaluator in use, the
    *     candidates */
   public Choices choices(UUID courseId) {
+    return choices(courseId, null);
+  }
+
+  /** @param courseId course scope
+   * @param teacher teacher who asks, or {@code null}; her personal keys' models
+   *     are offered last, to calibrate paid by her own key
+   * @return the same as {@link #choices(UUID)} plus the teacher's own key models */
+  public Choices choices(UUID courseId, UUID teacher) {
     UUID preferred = CalibrationModelDefault.of(runs, courseId)
         .map(DeploymentTarget::id).orElse(null);
     List<Candidate> candidates = runs.candidates();
@@ -35,6 +43,10 @@ public class CalibrationModelChoicesService {
     runs.activeEvaluator(courseId)
         .ifPresent(target -> add(items, target.id(), Source.PLATFORM_ACTIVE, candidates));
     candidates.forEach(candidate -> items.putIfAbsent(candidate.id(), Model.from(candidate, Source.CANDIDATE)));
+    if (teacher != null) {
+      runs.personalKeyModels(teacher)
+          .forEach(personal -> items.putIfAbsent(personal.id(), Model.from(personal, Source.PERSONAL_KEY)));
+    }
     return new Choices(preferred, List.copyOf(items.values()));
   }
 
@@ -60,7 +72,9 @@ public class CalibrationModelChoicesService {
     /** Evaluator in use on the platform. */
     PLATFORM_ACTIVE,
     /** Live candidate. */
-    CANDIDATE
+    CANDIDATE,
+    /** Model of one of the asking teacher's personal keys (she pays the run). */
+    PERSONAL_KEY
   }
 
   /** @param defaultDeploymentId model used when the teacher picks none, or null

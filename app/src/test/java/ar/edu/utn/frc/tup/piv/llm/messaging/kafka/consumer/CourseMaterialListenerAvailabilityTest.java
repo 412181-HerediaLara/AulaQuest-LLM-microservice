@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -247,14 +248,20 @@ class CourseMaterialListenerAvailabilityTest {
   }
 
   @Test
-  void aStoreFailureWhileSavingTheWindowOfAPublishedMaterialDoesNotStopItsIngestion() {
-    when(sections.saveAvailability(any()))
-        .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("sin organización"));
+  void aStoreFailureWhileSavingTheWindowOfAPublishedMaterialStopsTheWholeMessage() {
+    // En Postgres el error deja la transacción del listener abortada: ingerir
+    // igual fallaría en el siguiente insert. El fallo sube al error handler.
+    org.springframework.dao.DataAccessResourceFailureException storeFailure =
+        new org.springframework.dao.DataAccessResourceFailureException("sin organización");
+    when(sections.saveAvailability(any())).thenThrow(storeFailure);
+    String message = published("\"course_section_id\":\"" + section + "\",\"available_from\":\"" + FROM
+        + "\",\"available_until\":\"" + UNTIL + "\",");
 
-    listener.onMessage(published("\"course_section_id\":\"" + section + "\",\"available_from\":\"" + FROM
-        + "\",\"available_until\":\"" + UNTIL + "\","), cohort.toString(), headers());
+    assertThatThrownBy(
+            () -> listener.onMessage(message, cohort.toString(), headers()))
+        .isSameAs(storeFailure);
 
-    verify(ingestion).enqueue(eq(cohort), any());
+    verify(ingestion, never()).enqueue(any(), any());
     verifyNoInteractions(deadLetters);
   }
 
