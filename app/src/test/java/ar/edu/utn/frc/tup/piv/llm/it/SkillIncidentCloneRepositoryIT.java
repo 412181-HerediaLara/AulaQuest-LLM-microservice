@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SkillIncidentCloneRepository;
+import ar.edu.utn.frc.tup.piv.llm.support.SkillFixtures;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SkillIncidentCloneRepository.AuditContext;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.SkillIncidentCloneRepository.CloneLink;
 import java.util.List;
@@ -196,7 +197,6 @@ class SkillIncidentCloneRepositoryIT extends AbstractIntegrationIT {
            and ar.skill_key like 'it-clone-%'
         """);
     jdbc.update("delete from llm.evaluator_skill_artifacts where skill_key like 'it-clone-%'");
-    jdbc.update("delete from llm.evaluator_skills where skill_key like 'it-clone-%'");
   }
 
   private int auditsFor(UUID incident) {
@@ -222,12 +222,8 @@ class SkillIncidentCloneRepositoryIT extends AbstractIntegrationIT {
 
   private UUID newVersion(UUID source) {
     String skillKey = "it-clone-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
-    jdbc.update("insert into llm.evaluator_skills"
-        + " (skill_key,name,description,tool_type,system_instruction,enabled_by_default)"
-        + " values (?,?,?,?,?,false)", skillKey, "IT clone", "IT clone", "STATIC_ANALYSIS", "# it");
     UUID artifact = UUID.randomUUID();
-    jdbc.update("insert into llm.evaluator_skill_artifacts"
-        + " (artifact_id,skill_key,artifact_type) values (?,?,'MARKDOWN')", artifact, skillKey);
+    SkillFixtures.insertArtifact(jdbc, artifact, skillKey, "IT clone", "IT clone", null);
     UUID version = UUID.randomUUID();
     jdbc.update("insert into llm.evaluator_skill_versions"
         + " (skill_version_id,artifact_id,version_number,content_markdown,content_hash,state,"

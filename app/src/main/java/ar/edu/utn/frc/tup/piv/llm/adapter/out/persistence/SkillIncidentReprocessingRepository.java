@@ -54,8 +54,7 @@ public class SkillIncidentReprocessingRepository implements SkillIncidentReproce
         .query(
             "select v.state from llm.evaluator_skill_versions v"
                 + " join llm.evaluator_skill_artifacts a on a.artifact_id = v.artifact_id"
-                + " join llm.evaluator_skills s on s.skill_key = a.skill_key"
-                + " where v.skill_version_id = ? and (s.organization_id = ? or s.organization_id is null)",
+                + " where v.skill_version_id = ? and (a.organization_id = ? or a.organization_id is null)",
             (rs, row) -> new SkillVersionSnapshot(rs.getString("state")),
             skillVersionId, organizations.organizationFilter())
         .stream()

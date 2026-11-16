@@ -8,8 +8,8 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEA
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository.EvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
@@ -54,7 +54,7 @@ public class EvaluatorSkillsController {
   /**
    * Catálogo de skills del evaluador y su activación por curso.
    */
-  private final EvaluatorSkillRepository repository;
+  private final EvaluatorSkillCatalogRepository repository;
 
   /**
    * Cambia las skills activas y expira la calibración del curso si cambian.
@@ -83,7 +83,7 @@ public class EvaluatorSkillsController {
    * @param courseAuthorizationParam resolución de membresía en Courses.
    * @param resourceAuthorizationParam política compartida de membresía. */
   public EvaluatorSkillsController(
-      EvaluatorSkillRepository repositoryParam,
+      EvaluatorSkillCatalogRepository repositoryParam,
       EvaluatorSkillsService skillsServiceParam,
       GoldenSetAuthorization authorizationParam,
       CourseAuthorization courseAuthorizationParam,
@@ -111,7 +111,7 @@ public class EvaluatorSkillsController {
         .map(
             s ->
                 new EvaluatorSkillResponse(
-                    s.skillKey(), s.name(), s.description(), s.toolType(), s.enabledByDefault()))
+                    s.skillKey(), s.name(), s.description(), s.toolType(), false))
         .toList();
   }
 
@@ -133,7 +133,7 @@ public class EvaluatorSkillsController {
       skills = repository.listCatalog();
     }
     return skills.stream()
-        .map(s -> toResponse(s, s.enabledByDefault(), userId))
+        .map(s -> toResponse(s, false, userId))
         .toList();
   }
 
@@ -354,7 +354,7 @@ public class EvaluatorSkillsController {
   }
 
   private EvaluatorSkillResponse toCourseResponse(
-      EvaluatorSkillRepository.CourseSkillView s, UUID userId) {
+      EvaluatorSkillCatalogRepository.CourseSkillView s, UUID userId) {
     return new EvaluatorSkillResponse(
         s.skillKey(),
         s.name(),

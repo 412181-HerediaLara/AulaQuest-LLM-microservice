@@ -166,8 +166,11 @@ class FlywayUpgradePostgresTest {
       assertThat(organizationOf(jdbc, "golden_set_families", "id", golden)).isEqualTo(EXISTING_DATA_ORGANIZATION);
       assertThat(jdbc.queryForList("select organization_id from llm.institutional_calibration_profiles",
           UUID.class)).containsExactly(EXISTING_DATA_ORGANIZATION);
-      assertThat(organizationOf(jdbc, "evaluator_skills", "skill_key", "code_quality")).isNull();
-      assertThat(organizationOf(jdbc, "evaluator_skills", "skill_key", "propia"))
+      // V269 retira llm.evaluator_skills: tras migrar a la última versión sus filas viven en
+      // llm.evaluator_skill_artifacts, con la misma organización.
+      String skillTable = target != null ? "evaluator_skills" : "evaluator_skill_artifacts";
+      assertThat(organizationOf(jdbc, skillTable, "skill_key", "code_quality")).isNull();
+      assertThat(organizationOf(jdbc, skillTable, "skill_key", "propia"))
           .isEqualTo(EXISTING_DATA_ORGANIZATION);
       assertThat(organizationOf(jdbc, "evaluator_skill_catalog_tags", "normalized_name", "central")).isNull();
       assertThat(organizationOf(jdbc, "evaluator_skill_catalog_tags", "normalized_name", "propia"))

@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.VersionedSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.support.SkillFixtures;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillUsagePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillCatalogPort;
@@ -80,9 +81,8 @@ class VersionedSkillsIT extends AbstractIntegrationIT {
             + "where a.skill_key='code_quality' and v.version_number=1", UUID.class);
     UUID userId = UUID.randomUUID();
     String expectedVisibility = jdbc.queryForObject(
-        "select s.visibility from llm.evaluator_skill_versions v "
+        "select a.visibility from llm.evaluator_skill_versions v "
             + "join llm.evaluator_skill_artifacts a on a.artifact_id=v.artifact_id "
-            + "join llm.evaluator_skills s on s.skill_key=a.skill_key "
             + "where v.skill_version_id=?", String.class, versionId);
     try {
       repository.addFavorite(userId, versionId, false, "req-favorite", "trace-favorite");
@@ -102,7 +102,6 @@ class VersionedSkillsIT extends AbstractIntegrationIT {
     UUID versionId = jdbc.queryForObject(
         "select v.skill_version_id from llm.evaluator_skill_versions v "
             + "join llm.evaluator_skill_artifacts a on a.artifact_id=v.artifact_id "
-            + "join llm.evaluator_skills s on s.skill_key=a.skill_key "
             + "where a.skill_key='test_runner' and v.version_number=1", UUID.class);
     UUID userId = UUID.randomUUID();
     UUID courseId = UUID.randomUUID();
@@ -158,7 +157,7 @@ class VersionedSkillsIT extends AbstractIntegrationIT {
           clone.skillVersionId());
       jdbc.update("delete from llm.evaluator_skill_artifacts where artifact_id=?",
           clone.artifactId());
-      jdbc.update("delete from llm.evaluator_skills where skill_key=?", targetKey);
+      SkillFixtures.deleteSkill(jdbc, targetKey);
     }
   }
 

@@ -9,7 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.PublishedEvaluationRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.RubricVersionRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.DeferredRetryAttempt;
@@ -41,7 +41,7 @@ class AttemptEvaluationCourseBudgetTest {
   private static final String REASON = "COURSE_BUDGET_EXHAUSTED";
   /** Sin skills: el prompt queda igual que antes de la US #7638. */
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillRepository.class), 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillCatalogRepository.class), 500, 2000);
 
   private final ObjectMapper mapper = new ObjectMapper();
   private final ClosedAttempt attempt =
