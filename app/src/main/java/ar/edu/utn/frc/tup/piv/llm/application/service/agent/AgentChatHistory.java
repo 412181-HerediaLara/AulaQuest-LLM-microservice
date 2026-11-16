@@ -12,6 +12,34 @@ final class AgentChatHistory {
 
   private AgentChatHistory() { }
 
+  /** @param chats historial guardado
+   * @param owner cohorte y alumno
+   * @param conversationId conversación, o {@code null} la de por defecto
+   * @param limit tope de mensajes
+   * @return los últimos mensajes de esa conversación */
+  static List<AgentChatPort.Message> recent(AgentChatPort chats, Owner owner,
+      UUID conversationId, int limit) {
+    return conversationId == null
+        ? chats.recent(owner.courseCohortId(), owner.learnerId(), limit)
+        : chats.recent(owner.courseCohortId(), owner.learnerId(), conversationId, limit);
+  }
+
+  /** @param chats historial guardado
+   * @param owner cohorte y alumno
+   * @param conversationId conversación, o {@code null} la de por defecto
+   * @param turn turno a guardar
+   * @return el turno guardado */
+  static AgentChatPort.Turn save(AgentChatPort chats, Owner owner,
+      UUID conversationId, AgentChatPort.NewTurn turn) {
+    return conversationId == null
+        ? chats.save(owner.courseCohortId(), owner.learnerId(), turn)
+        : chats.save(owner.courseCohortId(), owner.learnerId(), conversationId, turn);
+  }
+
+  /** @param courseCohortId cohorte
+   * @param learnerId alumno */
+  record Owner(UUID courseCohortId, UUID learnerId) { }
+
   /** @param messages turnos guardados
    * @param documents documentos y fuentes propias visibles
    * @return los turnos que no citan material oculto */

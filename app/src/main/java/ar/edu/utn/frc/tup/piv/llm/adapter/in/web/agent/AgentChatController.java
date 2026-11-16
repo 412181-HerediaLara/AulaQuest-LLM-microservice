@@ -81,7 +81,7 @@ public class AgentChatController {
     CallerIdentity student = student(courseId);
     boolean available = available(courseId);
     return new ChatView(available, chat.remainingQuestions(student.delegatedUserId()),
-        chat.history(courseId, student).stream().map(MessageView::of).toList());
+        chat.history(courseId, student, null).stream().map(MessageView::of).toList());
   }
 
   /** @param courseId curso

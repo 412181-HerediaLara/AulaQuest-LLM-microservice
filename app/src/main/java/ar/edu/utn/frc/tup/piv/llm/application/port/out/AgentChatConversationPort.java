@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Conversaciones del cuaderno del alumno, por curso (V267). La conversación por defecto es
- * implícita: no tiene fila y agrupa los mensajes sin {@code conversation_id}. */
+/** Conversaciones del cuaderno del alumno, por curso (V267). La de por
+ * defecto es implícita: no tiene fila ni {@code conversation_id}. */
 public interface AgentChatConversationPort {
 
   /** @param id conversación

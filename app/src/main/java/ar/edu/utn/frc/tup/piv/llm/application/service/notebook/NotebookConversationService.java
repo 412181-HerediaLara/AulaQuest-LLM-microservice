@@ -9,10 +9,9 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** Conversaciones del cuaderno del alumno: separar por tema evita que una conversación
- * contamine a otra, porque el modelo lee solo los últimos mensajes de la que está abierta. La
- * de por defecto es implícita y no se gestiona acá. Una conversación ajena se trata como
- * inexistente. */
+/** Conversaciones del cuaderno del alumno: el modelo lee solo las de la
+ * conversación abierta. La de por defecto es implícita. Una ajena se
+ * trata como inexistente. */
 @Service
 public class NotebookConversationService {
   /** Persistencia de las conversaciones. */

@@ -11,10 +11,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** {@link NotebookReindexPort} sobre {@code notebook_sources} y sus fragmentos (V266). */
+/** {@link NotebookReindexPort} sobre las fuentes propias (V266). */
 @Repository
 public class JdbcNotebookReindex implements NotebookReindexPort {
-  /** Fuente lista, con vector de otro modelo que el activo en su cohorte; {@code d} es la fuente. */
+  /** Fuente lista con vector de otro modelo que el activo; d es la fuente. */
   private static final String STALE = " from llm.notebook_sources d where d.state = 'READY'"
       + " and d.embedding_model is distinct from " + PgVectorStoreAdapter.ACTIVE_EMBEDDING_MODEL
       + " and " + PgVectorStoreAdapter.ACTIVE_EMBEDDING_MODEL + " is not null"

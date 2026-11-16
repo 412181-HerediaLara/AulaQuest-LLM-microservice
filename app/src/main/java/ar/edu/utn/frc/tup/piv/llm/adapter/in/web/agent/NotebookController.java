@@ -36,6 +36,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/notebook")
 public class NotebookController {
+  /** Permiso de lectura del chat del agente. */
+  private static final String CONVERSATION_READ = "llm.conversation.read";
   /** Permiso de escritura del chat del agente. */
   private static final String CONVERSATION_WRITE = "llm.conversation.write";
   /** Largo máximo del nombre de una etiqueta. */
@@ -77,7 +79,7 @@ public class NotebookController {
   /** @param courseId cohorte
    * @return si el cuaderno responde, las preguntas que le quedan hoy y sus límites */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping
   public InfoView info(@PathVariable UUID courseId) {
     CallerIdentity student = access.requireHumanStudent(courseId);
@@ -90,7 +92,7 @@ public class NotebookController {
   /** @param courseId cohorte
    * @return las fuentes del material que el alumno tiene disponible y puede elegir */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/sources")
   public SourcesView sources(@PathVariable UUID courseId) {
     CallerIdentity student = access.requireHumanStudent(courseId);
@@ -132,9 +134,10 @@ public class NotebookController {
 
   /** @param courseId cohorte
    * @param conversationId conversación, o sin el parámetro la de por defecto
-   * @return los últimos mensajes de la conversación, con las preguntas que le quedan hoy */
+   * @return los últimos mensajes de la conversación y las preguntas que
+   *     le quedan hoy */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/messages")
   public AgentChatController.ChatView messages(@PathVariable UUID courseId,
       @RequestParam(value = "conversation_id", required = false) UUID conversationId) {
@@ -146,10 +149,10 @@ public class NotebookController {
   }
 
   /** @param courseId cohorte
-   * @return conversaciones del alumno, la de actividad más reciente primero; la de por defecto
-   *     no figura: es la que se usa sin {@code conversation_id} */
+   * @return conversaciones del alumno, la más reciente primero; la de por
+   *     defecto no figura */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/conversations")
   public List<ConversationView> listConversations(@PathVariable UUID courseId) {
     CallerIdentity student = access.requireHumanStudent(courseId);
@@ -203,7 +206,7 @@ public class NotebookController {
   /** @param courseId cohorte
    * @return listado de etiquetas del cuaderno */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+      value = CONVERSATION_READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/labels")
   public List<LabelView> listLabels(@PathVariable UUID courseId) {
     CallerIdentity student = access.requireHumanStudent(courseId);

@@ -69,6 +69,7 @@ class AgentChatServiceTest {
     when(chats.turn(any(), any(), any())).thenReturn(Optional.empty());
     when(chats.recent(any(), any(), anyInt())).thenReturn(List.of());
     when(chats.save(any(), any(), any())).thenAnswer(call -> saved(call.getArgument(2)));
+    when(chats.save(any(), any(), any(), any())).thenAnswer(call -> saved(call.getArgument(3)));
     service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
         new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, null), 1000L);
   }
@@ -259,7 +260,7 @@ class AgentChatServiceTest {
   @Test
   void theHistoryReadsTheLastMessagesOfTheStudentInTheCourse() {
     scope(Set.of());
-    service.history(COURSE, ACTOR);
+    service.history(COURSE, ACTOR, null);
     verify(chats).recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT);
   }
 
@@ -273,7 +274,7 @@ class AgentChatServiceTest {
         new AgentChatPort.MessageDetails("material", List.of(new AgentChatPort.Citation(DOC, "doc", 1, "secret"))), OffsetDateTime.now(CLOCK), key);
     when(chats.recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT)).thenReturn(List.of(question, reply));
     when(chats.recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES)).thenReturn(List.of(question, reply));
-    assertThat(service.history(COURSE, ACTOR)).isEmpty();
+    assertThat(service.history(COURSE, ACTOR, null)).isEmpty();
     modelSays("[SMALL_TALK] Hola");
     service.ask(COURSE, ACTOR, "hola", null, null);
     ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
@@ -462,7 +463,7 @@ class AgentChatServiceTest {
     modelSays("[MATERIAL] Según tu resumen, una pila es LIFO.");
 
     var turn = service.ask(COURSE, ACTOR,
-        new AgentChatService.Ask("¿qué es una pila?", null, List.of(ownSource), true), UUID.randomUUID());
+        new AgentChatService.Ask("¿qué es una pila?", null, List.of(ownSource), true, null), UUID.randomUUID());
 
     assertThat(turn.reply().kind()).isEqualTo("material");
     assertThat(turn.reply().citations()).singleElement().satisfies(citation -> {
@@ -480,7 +481,7 @@ class AgentChatServiceTest {
     when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of());
 
     assertThatThrownBy(() -> service.ask(COURSE, ACTOR,
-        new AgentChatService.Ask("hola", null, List.of(UUID.randomUUID()), true), UUID.randomUUID()))
+        new AgentChatService.Ask("hola", null, List.of(UUID.randomUUID()), true, null), UUID.randomUUID()))
         .isInstanceOfSatisfying(CodedException.class,
             error -> assertThat(error.code()).isEqualTo(CatalogCodes.LLM_AGENT_CHAT_NO_SOURCES));
 
@@ -502,7 +503,7 @@ class AgentChatServiceTest {
         UUID.randomUUID());
     when(chats.recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT)).thenReturn(List.of(turn));
 
-    assertThat(service.history(COURSE, ACTOR)).containsExactly(turn);
+    assertThat(service.history(COURSE, ACTOR, null)).containsExactly(turn);
   }
 
   @Test
@@ -524,7 +525,8 @@ class AgentChatServiceTest {
     service.ask(COURSE, ACTOR, new AgentChatService.Ask("¿Qué es una pila?", null, List.of(), false, conversation),
         UUID.randomUUID());
 
-    assertThat(savedTurn().getValue().conversationId()).isEqualTo(conversation);
+    verify(chats).save(eq(COURSE), eq(STUDENT), eq(conversation), any(AgentChatPort.NewTurn.class));
+    verify(chats, never()).save(any(), any(), any(AgentChatPort.NewTurn.class));
     verify(chats).recent(COURSE, STUDENT, conversation, AgentChatService.CONTEXT_MESSAGES);
     verify(chats, never()).recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES);
   }
@@ -547,6 +549,7 @@ class AgentChatServiceTest {
 
     service.ask(COURSE, ACTOR, "¿Qué es una pila?", null, UUID.randomUUID());
 
-    assertThat(savedTurn().getValue().conversationId()).isNull();
+    savedTurn();
+    verify(chats, never()).save(any(), any(), any(), any());
   }
 }

@@ -116,28 +116,15 @@ public class AgentChatService {
 
   /** @param courseCohortId cohorte
    * @param student alumno
-   * @return los últimos mensajes del alumno con el agente en ese curso */
-  public List<AgentChatPort.Message> history(UUID courseCohortId, CallerIdentity student) {
-    return history(courseCohortId, student, null);
-  }
-
-  /** @param courseCohortId cohorte
-   * @param student alumno
-   * @param conversationId conversación del cuaderno, o {@code null} para la de por defecto
-   * @return los últimos mensajes del alumno con el agente en esa conversación */
+   * @param conversationId conversación; {@code null}, la de por defecto
+   * @return los últimos mensajes del alumno en esa conversación */
   public List<AgentChatPort.Message> history(UUID courseCohortId, CallerIdentity student, UUID conversationId) {
     var scope = materials.scope(courseCohortId, student);
-    return AgentChatHistory.visible(recent(courseCohortId, student, conversationId, HISTORY_LIMIT),
+    var owner = new AgentChatHistory.Owner(courseCohortId, student.delegatedUserId());
+    return AgentChatHistory.visible(AgentChatHistory.recent(chats, owner, conversationId, HISTORY_LIMIT),
         visibleDocuments(courseCohortId, student, scope.documents()));
   }
 
-  // La conversación por defecto sigue por el camino de siempre.
-  private List<AgentChatPort.Message> recent(UUID courseCohortId, CallerIdentity student, UUID conversationId,
-      int limit) {
-    return conversationId == null
-        ? chats.recent(courseCohortId, student.delegatedUserId(), limit)
-        : chats.recent(courseCohortId, student.delegatedUserId(), conversationId, limit);
-  }
 
   /** @param courseCohortId cohorte
    * @param student alumno
@@ -176,7 +163,7 @@ public class AgentChatService {
    * @param documentIds fuentes elegidas, o {@code null} para todas
    * @param ownSourceIds fuentes propias elegidas, o vacía para todas
    * @param notebook responder como el cuaderno: estricto con las fuentes
-   * @param conversationId conversación del cuaderno, o {@code null} para la de por defecto */
+   * @param conversationId conversación; {@code null}, la de por defecto */
   public record Ask(String text, List<UUID> documentIds, List<UUID> ownSourceIds, boolean notebook,
       UUID conversationId) {
     /** Constructor de compatibilidad sin fuentes propias.
@@ -185,16 +172,6 @@ public class AgentChatService {
      * @param notebookParam modo cuaderno */
     public Ask(String textParam, List<UUID> documentIdsParam, boolean notebookParam) {
       this(textParam, documentIdsParam, List.of(), notebookParam, null);
-    }
-
-    /** Constructor de compatibilidad sin conversación: la de por defecto.
-     * @param textParam texto
-     * @param documentIdsParam fuentes elegidas
-     * @param ownSourceIdsParam fuentes propias elegidas
-     * @param notebookParam modo cuaderno */
-    public Ask(String textParam, List<UUID> documentIdsParam, List<UUID> ownSourceIdsParam,
-        boolean notebookParam) {
-      this(textParam, documentIdsParam, ownSourceIdsParam, notebookParam, null);
     }
   }
 
@@ -244,8 +221,8 @@ public class AgentChatService {
         () -> AiCallScope.with(attribution, () -> answer(courseCohortId, student, text,
             new Chosen(selection, finalOwnSources, notebook, ask.conversationId()))));
     var answer = new AgentChatPort.Answer(reply.text(), reply.kind(), reply.citations(), OffsetDateTime.now(clock));
-    return chats.save(courseCohortId, learner, new AgentChatPort.NewTurn(key, text, askedAt, answer,
-        student.requestId(), student.traceparent(), ask.conversationId()));
+    return AgentChatHistory.save(chats, new AgentChatHistory.Owner(courseCohortId, learner), ask.conversationId(),
+        new AgentChatPort.NewTurn(key, text, askedAt, answer, student.requestId(), student.traceparent()));
   }
 
   private void guard(String text, UUID learner) {
@@ -264,7 +241,7 @@ public class AgentChatService {
   /** @param selection fuentes del curso elegidas
    * @param ownSources fuentes propias elegidas
    * @param notebook si responde como el cuaderno del alumno
-   * @param conversationId conversación del cuaderno, o {@code null} para la de por defecto */
+   * @param conversationId conversación; {@code null}, la de por defecto */
   private record Chosen(AgentChatSources.Selection selection, Set<UUID> ownSources, boolean notebook,
       UUID conversationId) { }
 
@@ -340,7 +317,8 @@ public class AgentChatService {
 
   private List<MentionContext.PriorMessage> priorMessages(UUID courseCohortId,
       CallerIdentity student, UUID conversationId, Set<UUID> documents) {
-    return AgentChatHistory.prior(recent(courseCohortId, student, conversationId, CONTEXT_MESSAGES),
+    var owner = new AgentChatHistory.Owner(courseCohortId, student.delegatedUserId());
+    return AgentChatHistory.prior(AgentChatHistory.recent(chats, owner, conversationId, CONTEXT_MESSAGES),
         visibleDocuments(courseCohortId, student, documents));
   }
 

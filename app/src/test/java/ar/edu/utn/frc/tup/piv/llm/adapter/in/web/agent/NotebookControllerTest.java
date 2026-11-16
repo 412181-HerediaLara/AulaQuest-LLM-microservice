@@ -172,7 +172,7 @@ class NotebookControllerTest {
     signIn();
     UUID key = UUID.randomUUID();
     UUID doc = UUID.randomUUID();
-    when(chat.ask(eq(COURSE), any(), eq(new AgentChatService.Ask("¿Qué es una cola?", List.of(doc), null, true)), eq(key)))
+    when(chat.ask(eq(COURSE), any(), eq(new AgentChatService.Ask("¿Qué es una cola?", List.of(doc), null, true, null)), eq(key)))
         .thenReturn(new AgentChatPort.Turn(message(AgentChatPort.STUDENT, "¿Qué es una cola?", null),
             message(AgentChatPort.AGENT, "Es FIFO.", "material")));
 
@@ -186,7 +186,7 @@ class NotebookControllerTest {
   @Test
   void withoutAKeyItAsksWithAllTheSources() {
     signIn();
-    when(chat.ask(eq(COURSE), any(), eq(new AgentChatService.Ask("hola", null, null, true)), isNull()))
+    when(chat.ask(eq(COURSE), any(), eq(new AgentChatService.Ask("hola", null, null, true, null)), isNull()))
         .thenReturn(new AgentChatPort.Turn(message(AgentChatPort.STUDENT, "hola", null),
             message(AgentChatPort.AGENT, "Hola", "small_talk")));
 
@@ -243,7 +243,7 @@ class NotebookControllerTest {
     UUID key = UUID.randomUUID();
     UUID doc = UUID.randomUUID();
     UUID ownSource = UUID.randomUUID();
-    var ask = new AgentChatService.Ask("¿Qué es una cola?", List.of(doc), List.of(ownSource), true);
+    var ask = new AgentChatService.Ask("¿Qué es una cola?", List.of(doc), List.of(ownSource), true, null);
     when(chat.ask(eq(COURSE), any(), eq(ask), eq(key)))
         .thenReturn(new AgentChatPort.Turn(message(AgentChatPort.STUDENT, "¿Qué es una cola?", null),
             message(AgentChatPort.AGENT, "Es FIFO.", "material")));

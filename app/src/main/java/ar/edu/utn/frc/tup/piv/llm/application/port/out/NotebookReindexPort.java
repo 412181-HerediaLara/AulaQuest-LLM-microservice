@@ -22,15 +22,15 @@ public interface NotebookReindexPort {
     }
   }
 
-  /** @param lease cuánto vale el reclamo; también es la espera antes de reintentar un fallo
-   * @return la próxima fuente lista con vector de otro modelo, si la hay */
+  /** @param lease vigencia del reclamo, y espera antes de reintentar
+   * @return la próxima fuente con vector de otro modelo, si la hay */
   Optional<Stale> claimStale(Duration lease);
 
   /** Reemplaza los vectores de la fuente y la deja con el modelo nuevo.
    * @param sourceId fuente
    * @param token marca del reclamo
-   * @param vectors un vector por fragmento, en el mismo orden que {@link Stale#contents()}
+   * @param vectors un vector por fragmento, en el orden del texto
    * @param model modelo que los generó
-   * @return {@code false} si la fuente se borró o el reclamo ya no es de quien llama */
+   * @return {@code false} si la fuente cambió o el reclamo ya no es suyo */
   boolean replaceVectors(UUID sourceId, UUID token, List<float[]> vectors, String model);
 }

@@ -22,9 +22,10 @@ public interface AgentChatPort {
 
   /** @param courseCohortId cohorte
    * @param learnerId alumno
-   * @param conversationId conversación del cuaderno, o {@code null} para la de por defecto
+   * @param conversationId conversación del cuaderno
    * @param limit tope de mensajes
-   * @return los últimos mensajes de esa conversación, del más viejo al más nuevo */
+   * @return los últimos mensajes de esa conversación, del más viejo al
+   *     más nuevo */
   List<Message> recent(UUID courseCohortId, UUID learnerId, UUID conversationId, int limit);
 
   /** @param courseCohortId cohorte
@@ -40,6 +41,14 @@ public interface AgentChatPort {
    * @param turn turno a guardar
    * @return el turno guardado */
   Turn save(UUID courseCohortId, UUID learnerId, NewTurn turn);
+
+  /** Guarda el turno en una conversación del cuaderno.
+   * @param courseCohortId cohorte
+   * @param learnerId alumno
+   * @param conversationId conversación del cuaderno
+   * @param turn turno a guardar
+   * @return el turno guardado */
+  Turn save(UUID courseCohortId, UUID learnerId, UUID conversationId, NewTurn turn);
 
   /** @param documentId documento citado
    * @param documentName nombre del documento
@@ -104,25 +113,12 @@ public interface AgentChatPort {
    * @param askedAt cuándo preguntó
    * @param answer respuesta del agente
    * @param requestId X-Request-Id del pedido
-   * @param traceparent contexto W3C del pedido
-   * @param conversationId conversación del cuaderno, o {@code null} para la de por defecto */
+   * @param traceparent contexto W3C del pedido */
   record NewTurn(UUID requestKey, String question, OffsetDateTime askedAt, Answer answer, String requestId,
-      String traceparent, UUID conversationId) {
+      String traceparent) {
     /** Exige la clave del turno. */
     public NewTurn {
       Objects.requireNonNull(requestKey, "requestKey es obligatoria");
-    }
-
-    /** Turno de la conversación por defecto.
-     * @param requestKeyParam Idempotency-Key del turno
-     * @param questionParam texto del alumno
-     * @param askedAtParam cuándo preguntó
-     * @param answerParam respuesta del agente
-     * @param requestIdParam X-Request-Id del pedido
-     * @param traceparentParam contexto W3C del pedido */
-    public NewTurn(UUID requestKeyParam, String questionParam, OffsetDateTime askedAtParam, Answer answerParam,
-        String requestIdParam, String traceparentParam) {
-      this(requestKeyParam, questionParam, askedAtParam, answerParam, requestIdParam, traceparentParam, null);
     }
   }
 }

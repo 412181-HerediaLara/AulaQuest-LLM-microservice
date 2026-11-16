@@ -25,10 +25,17 @@ class AgentChatConversationsIT extends AbstractIntegrationIT {
   private final UUID course = UUID.randomUUID();
   private final UUID student = UUID.randomUUID();
 
-  private AgentChatPort.NewTurn turn(String question, int minute, UUID conversation) {
+  private AgentChatPort.NewTurn turn(String question, int minute) {
     return new AgentChatPort.NewTurn(UUID.randomUUID(), question, T0.plusMinutes(minute),
-        new AgentChatPort.Answer("re: " + question, "material", List.of(), T0.plusMinutes(minute)), "req", null,
-        conversation);
+        new AgentChatPort.Answer("re: " + question, "material", List.of(), T0.plusMinutes(minute)), "req", null);
+  }
+
+  private void save(String question, int minute, UUID conversation) {
+    if (conversation == null) {
+      chats.save(course, student, turn(question, minute));
+    } else {
+      chats.save(course, student, conversation, turn(question, minute));
+    }
   }
 
   private List<String> contents(UUID conversation) {
@@ -39,9 +46,9 @@ class AgentChatConversationsIT extends AbstractIntegrationIT {
   void eachConversationKeepsItsOwnHistoryAndTheDefaultOneIsUntouched() {
     var parcial = conversations.create(course, student, "Parcial 1");
     var final_ = conversations.create(course, student, "Final");
-    chats.save(course, student, turn("por defecto", 0, null));
-    chats.save(course, student, turn("del parcial", 1, parcial.id()));
-    chats.save(course, student, turn("del final", 2, final_.id()));
+    save("por defecto", 0, null);
+    save("del parcial", 1, parcial.id());
+    save("del final", 2, final_.id());
 
     assertThat(contents(parcial.id())).containsExactly("del parcial", "re: del parcial");
     assertThat(contents(final_.id())).containsExactly("del final", "re: del final");
@@ -58,9 +65,9 @@ class AgentChatConversationsIT extends AbstractIntegrationIT {
         .containsExactly(second.id(), first.id());
 
     // Un turno posterior a la creación de ambas: el reloj real, no el de las fixtures.
-    chats.save(course, student, new AgentChatPort.NewTurn(UUID.randomUUID(), "hola", OffsetDateTime.now().plusHours(1),
-        new AgentChatPort.Answer("re: hola", "material", List.of(), OffsetDateTime.now().plusHours(1)), "req", null,
-        first.id()));
+    chats.save(course, student, first.id(), new AgentChatPort.NewTurn(UUID.randomUUID(), "hola",
+        OffsetDateTime.now().plusHours(1),
+        new AgentChatPort.Answer("re: hola", "material", List.of(), OffsetDateTime.now().plusHours(1)), "req", null));
 
     assertThat(conversations.list(course, student)).extracting(AgentChatConversationPort.Conversation::id)
         .containsExactly(first.id(), second.id());
@@ -95,8 +102,8 @@ class AgentChatConversationsIT extends AbstractIntegrationIT {
   @Test
   void deletingAConversationDeletesItsMessagesButNotTheOthers() {
     var doomed = conversations.create(course, student, "A borrar");
-    chats.save(course, student, turn("se va", 1, doomed.id()));
-    chats.save(course, student, turn("se queda", 2, null));
+    save("se va", 1, doomed.id());
+    save("se queda", 2, null);
 
     assertThat(conversations.delete(doomed.id(), course, student)).isTrue();
 

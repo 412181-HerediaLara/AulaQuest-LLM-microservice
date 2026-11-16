@@ -11,7 +11,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** {@link AgentChatConversationPort} sobre {@code llm.agent_chat_conversations} (V267). */
+/** {@link AgentChatConversationPort} sobre las conversaciones (V267). */
 @Repository
 public class JdbcAgentChatConversations implements AgentChatConversationPort {
   /** Columnas que se leen de una conversación. */

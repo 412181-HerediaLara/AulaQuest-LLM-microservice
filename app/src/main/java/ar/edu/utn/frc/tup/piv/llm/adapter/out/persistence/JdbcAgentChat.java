@@ -109,17 +109,23 @@ public class JdbcAgentChat implements AgentChatPort {
   /** {@inheritDoc} */
   @Override
   public Turn save(UUID courseCohortId, UUID learnerId, NewTurn turn) {
+    return save(courseCohortId, learnerId, null, turn);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Turn save(UUID courseCohortId, UUID learnerId, UUID conversationId, NewTurn turn) {
     AgentChatPort.Answer answer = turn.answer();
     String citations = citationsJson(answer.citations());
     UUID organization = organizations.organizationForWrite();
     try {
       transactions.executeWithoutResult(status -> {
         jdbc.update(INSERT, organization, courseCohortId, learnerId, STUDENT, turn.question(), null, "[]",
-            turn.requestKey(), turn.requestId(), turn.traceparent(), turn.askedAt(), turn.conversationId());
+            turn.requestKey(), turn.requestId(), turn.traceparent(), turn.askedAt(), conversationId);
         jdbc.update(INSERT, organization, courseCohortId, learnerId, AGENT, answer.text(), answer.kind(), citations,
-            turn.requestKey(), turn.requestId(), turn.traceparent(), answer.at(), turn.conversationId());
-        if (turn.conversationId() != null) {
-          jdbc.update(TOUCH_CONVERSATION, answer.at(), turn.conversationId());
+            turn.requestKey(), turn.requestId(), turn.traceparent(), answer.at(), conversationId);
+        if (conversationId != null) {
+          jdbc.update(TOUCH_CONVERSATION, answer.at(), conversationId);
         }
       });
     } catch (DuplicateKeyException repeated) {
