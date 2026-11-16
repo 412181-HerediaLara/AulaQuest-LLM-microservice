@@ -21,7 +21,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatSources;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookLabel;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceState;
@@ -29,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -50,6 +53,7 @@ class NotebookControllerTest {
   private final AgentEnablementPort enablementPort = mock(AgentEnablementPort.class);
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
   private final NotebookSourceService own = mock(NotebookSourceService.class);
+  private final NotebookLabelService labels = mock(NotebookLabelService.class);
   private NotebookController controller;
 
   @BeforeEach
@@ -63,7 +67,7 @@ class NotebookControllerTest {
   private NotebookController controller(boolean notebook, boolean agentChat) {
     var settings = new NotebookSettings(notebook, agentChat, 10, 20L * 1024 * 1024);
     var access = new NotebookAccess(courses, new AgentEnablementService(enablementPort, "all"), guard, settings);
-    return new NotebookController(chat, access, settings, own);
+    return new NotebookController(chat, access, settings, own, labels);
   }
 
   @AfterEach
@@ -165,7 +169,7 @@ class NotebookControllerTest {
     signIn();
     UUID key = UUID.randomUUID();
     UUID doc = UUID.randomUUID();
-    when(chat.ask(eq(COURSE), any(), eq(new AgentChatService.Ask("¿Qué es una cola?", List.of(doc), true)), eq(key)))
+    when(chat.ask(eq(COURSE), any(), eq(new AgentChatService.Ask("¿Qué es una cola?", List.of(doc), null, true)), eq(key)))
         .thenReturn(new AgentChatPort.Turn(message(AgentChatPort.STUDENT, "¿Qué es una cola?", null),
             message(AgentChatPort.AGENT, "Es FIFO.", "material")));
 
@@ -179,7 +183,7 @@ class NotebookControllerTest {
   @Test
   void withoutAKeyItAsksWithAllTheSources() {
     signIn();
-    when(chat.ask(eq(COURSE), any(), eq(new AgentChatService.Ask("hola", null, true)), isNull()))
+    when(chat.ask(eq(COURSE), any(), eq(new AgentChatService.Ask("hola", null, null, true)), isNull()))
         .thenReturn(new AgentChatPort.Turn(message(AgentChatPort.STUDENT, "hola", null),
             message(AgentChatPort.AGENT, "Hola", "small_talk")));
 
@@ -209,6 +213,60 @@ class NotebookControllerTest {
 
     verify(chat, never()).sources(any(), any());
     verify(chat, never()).ask(any(), any(), any(AgentChatService.Ask.class), any());
+  }
+
+  @Test
+  void theOwnSourcesCarryTheirLabelsAndTheNotebookListsThem() {
+    signIn();
+    var ready = new NotebookSource(UUID.randomUUID(), COURSE, STUDENT, NotebookSourceKind.FILE, "x.pdf", null,
+        NotebookSourceState.READY, null, AT);
+    var label = new NotebookLabel(UUID.randomUUID(), COURSE, STUDENT, "parcial", "#f00", AT);
+    when(own.list(eq(COURSE), any())).thenReturn(List.of(ready));
+    when(labels.labelNamesBySources(eq(COURSE), any(), eq(List.of(ready.id()))))
+        .thenReturn(Map.of(ready.id(), List.of("parcial")));
+    when(labels.list(eq(COURSE), any())).thenReturn(List.of(label));
+
+    var sources = controller.sources(COURSE);
+
+    assertThat(sources.items()).hasSize(1);
+    assertThat(sources.items().get(0).labels()).containsExactly("parcial");
+    assertThat(sources.labels()).extracting(NotebookController.LabelView::name).containsExactly("parcial");
+    assertThat(sources.labels().get(0).color()).isEqualTo("#f00");
+  }
+
+  @Test
+  void askingSendsTheChosenOwnSourcesToTheNotebook() {
+    signIn();
+    UUID key = UUID.randomUUID();
+    UUID doc = UUID.randomUUID();
+    UUID ownSource = UUID.randomUUID();
+    var ask = new AgentChatService.Ask("¿Qué es una cola?", List.of(doc), List.of(ownSource), true);
+    when(chat.ask(eq(COURSE), any(), eq(ask), eq(key)))
+        .thenReturn(new AgentChatPort.Turn(message(AgentChatPort.STUDENT, "¿Qué es una cola?", null),
+            message(AgentChatPort.AGENT, "Es FIFO.", "material")));
+
+    var turn = controller.ask(COURSE, key,
+        new AgentChatController.Question("¿Qué es una cola?", List.of(doc), List.of(ownSource)));
+
+    assertThat(turn.reply().text()).isEqualTo("Es FIFO.");
+  }
+
+  @Test
+  void labelsAreCreatedUpdatedAndDeleted() {
+    signIn();
+    var label = new NotebookLabel(UUID.randomUUID(), COURSE, STUDENT, "parcial", "#f00", AT);
+    var renamed = new NotebookLabel(label.id(), COURSE, STUDENT, "final", "#0f0", AT);
+    when(labels.create(eq(COURSE), any(), eq("parcial"), eq("#f00"))).thenReturn(label);
+    when(labels.update(eq(COURSE), any(), eq(label.id()), eq("final"), eq("#0f0"))).thenReturn(renamed);
+
+    assertThat(controller.createLabel(COURSE,
+            new NotebookController.CreateLabelRequest("parcial", "#f00")).getBody().name()).isEqualTo("parcial");
+    assertThat(controller.updateLabel(COURSE, label.id(),
+            new NotebookController.UpdateLabelRequest("final", "#0f0")).name()).isEqualTo("final");
+    assertThat(controller.deleteLabel(COURSE, label.id()).getStatusCode())
+        .isEqualTo(org.springframework.http.HttpStatus.NO_CONTENT);
+
+    verify(labels).delete(eq(COURSE), any(), eq(label.id()));
   }
 
   @Test

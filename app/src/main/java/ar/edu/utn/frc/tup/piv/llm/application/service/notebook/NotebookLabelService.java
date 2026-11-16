@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class NotebookLabelService {
 
+  /** Persistencia de las etiquetas del alumno. */
   private final NotebookLabelPort labels;
 
   /** @param labelsParam puerto de persistencia de etiquetas */

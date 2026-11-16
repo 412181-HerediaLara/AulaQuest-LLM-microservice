@@ -21,6 +21,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.IndividualBudgetInvocation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
 import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
@@ -37,6 +38,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.ObjectProvider;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -435,6 +437,72 @@ class AgentChatServiceTest {
     assertThat(turn.reply().content()).endsWith(AgentReply.OUTSIDE_MATERIAL_NOTICE);
     verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), eq(AgentPromptBuilder.CHAT_SYSTEM_PROMPT),
         anyString(), any(), eq(ACTOR));
+  }
+
+  @SuppressWarnings("unchecked")
+  private AgentChatService notebookService(NotebookRuntime runtime) {
+    ObjectProvider<NotebookRuntime> provider = mock(ObjectProvider.class);
+    when(provider.getIfAvailable()).thenReturn(runtime);
+    return new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, null), 1000L,
+        provider);
+  }
+
+  @Test
+  void theNotebookAsksItsOwnSourcesAndCitesThemAsOwn() {
+    scope(Set.of());
+    UUID ownSource = UUID.randomUUID();
+    var runtime = mock(NotebookRuntime.class);
+    var service = notebookService(runtime);
+    when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of(ownSource));
+    var ownChunk = DocumentChunk.nuevo(COURSE, ownSource, "mi-resumen.pdf", 1, 0, "Mi resumen.")
+        .conSimilitud(0.9);
+    when(runtime.retrieve(COURSE, ACTOR, "¿qué es una pila?", Set.of(), Set.of(ownSource)))
+        .thenReturn(new NotebookRuntime.Retrieved(List.of(ownChunk), List.of()));
+    modelSays("[MATERIAL] Según tu resumen, una pila es LIFO.");
+
+    var turn = service.ask(COURSE, ACTOR,
+        new AgentChatService.Ask("¿qué es una pila?", null, List.of(ownSource), true), UUID.randomUUID());
+
+    assertThat(turn.reply().kind()).isEqualTo("material");
+    assertThat(turn.reply().citations()).singleElement().satisfies(citation -> {
+      assertThat(citation.documentId()).isEqualTo(ownSource);
+      assertThat(citation.origin()).isEqualTo("own");
+    });
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
+  }
+
+  @Test
+  void aNotebookQuestionWithoutAnyReadyChosenSourceDoesNotStartNorCharge() {
+    scope(Set.of());
+    var runtime = mock(NotebookRuntime.class);
+    var service = notebookService(runtime);
+    when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of());
+
+    assertThatThrownBy(() -> service.ask(COURSE, ACTOR,
+        new AgentChatService.Ask("hola", null, List.of(UUID.randomUUID()), true), UUID.randomUUID()))
+        .isInstanceOfSatisfying(CodedException.class,
+            error -> assertThat(error.code()).isEqualTo(CatalogCodes.LLM_AGENT_CHAT_NO_SOURCES));
+
+    assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
+    verify(runtime, never()).retrieve(any(), any(), any(), any(), any());
+    verify(chats, never()).save(any(), any(), any());
+  }
+
+  @Test
+  void historyKeepsTheTurnsThatCiteTheStudentsOwnSources() {
+    scope(Set.of());
+    UUID ownSource = UUID.randomUUID();
+    var runtime = mock(NotebookRuntime.class);
+    var service = notebookService(runtime);
+    when(runtime.readySourceIds(COURSE, ACTOR)).thenReturn(Set.of(ownSource));
+    var citation = new AgentChatPort.Citation(ownSource, "mi-resumen.pdf", 1, "Mi resumen.", "own");
+    var turn = new AgentChatPort.Message(UUID.randomUUID(), AgentChatPort.AGENT, "respuesta",
+        new AgentChatPort.MessageDetails("material", List.of(citation)), OffsetDateTime.now(CLOCK),
+        UUID.randomUUID());
+    when(chats.recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT)).thenReturn(List.of(turn));
+
+    assertThat(service.history(COURSE, ACTOR)).containsExactly(turn);
   }
 
   @Test

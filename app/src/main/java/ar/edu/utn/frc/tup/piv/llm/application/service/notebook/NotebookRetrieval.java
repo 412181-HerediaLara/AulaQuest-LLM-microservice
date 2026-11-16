@@ -26,9 +26,17 @@ import org.springframework.stereotype.Service;
 @Service
 public class NotebookRetrieval {
 
+  /** Plazo de la vectorización de la pregunta. */
   private static final Duration TIMEOUT = Duration.ofSeconds(15);
+  /** Múltiplo de candidatos que se piden por cada fragmento que se quiere. */
+  private static final int CANDIDATE_FACTOR = 3;
+  /** Mínimo de candidatos que se piden al corpus. */
+  private static final int MIN_CANDIDATES = 10;
+  /** Consulta sobre el material del curso. */
   private final RagQueryService courseQuery;
+  /** Búsqueda sobre las fuentes propias del alumno. */
   private final NotebookChunkSearchPort ownSearch;
+  /** Vectorización de la pregunta. */
   private final EmbeddingInvocationService embeddings;
 
   /** @param courseQueryParam consulta sobre el material del curso
@@ -112,6 +120,6 @@ public class NotebookRetrieval {
   }
 
   private static int candidateLimit(int topK) {
-    return Math.max(topK * 3, 10);
+    return Math.max(topK * CANDIDATE_FACTOR, MIN_CANDIDATES);
   }
 }

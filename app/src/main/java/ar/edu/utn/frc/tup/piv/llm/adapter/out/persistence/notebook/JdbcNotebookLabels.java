@@ -21,10 +21,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class JdbcNotebookLabels implements NotebookLabelPort {
 
+  /** Columnas que se devuelven de una etiqueta. */
   private static final String COLUMNS = "id, course_cohort_id, learner_id, name, color, created_at";
+  /** Filtro obligatorio de dueño de la etiqueta. */
   private static final String OWNER = " where organization_id = ? and course_cohort_id = ? and learner_id = ?";
 
+  /** Plantilla JDBC del módulo. */
   private final JdbcTemplate jdbc;
+  /** Organización activa, que acota cada consulta. */
   private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC

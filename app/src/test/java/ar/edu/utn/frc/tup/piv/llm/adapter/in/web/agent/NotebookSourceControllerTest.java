@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentEnablementPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
@@ -25,6 +26,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceState;
 import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -47,6 +49,7 @@ class NotebookSourceControllerTest {
   private final AgentEnablementPort enablementPort = mock(AgentEnablementPort.class);
   private final CourseAiGuard guard = mock(CourseAiGuard.class);
   private final NotebookSourceService sources = mock(NotebookSourceService.class);
+  private final NotebookLabelService labels = mock(NotebookLabelService.class);
   private NotebookSourceController controller;
 
   @BeforeEach
@@ -68,7 +71,7 @@ class NotebookSourceControllerTest {
   private NotebookSourceController controller(boolean enabled) {
     var access = new NotebookAccess(courses, new AgentEnablementService(enablementPort, "all"), guard,
         new NotebookSettings(enabled, true, 10, 1000));
-    return new NotebookSourceController(access, sources);
+    return new NotebookSourceController(access, sources, labels);
   }
 
   private static NotebookSource source(NotebookSourceState state) {
@@ -112,11 +115,27 @@ class NotebookSourceControllerTest {
     when(sources.rename(eq(COURSE), any(CallerIdentity.class), eq(done.id()), eq("Resumen"))).thenReturn(done);
     when(sources.retry(eq(COURSE), any(CallerIdentity.class), eq(queued.id()))).thenReturn(queued);
 
-    assertThat(controller.rename(COURSE, done.id(), new NotebookSourceController.RenameRequest("Resumen")).state())
-        .isEqualTo("ready");
+    assertThat(controller.rename(COURSE, done.id(), new NotebookSourceController.UpdateSourceRequest("Resumen"))
+        .state()).isEqualTo("ready");
     assertThat(controller.retry(COURSE, queued.id()).getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
     assertThat(controller.delete(COURSE, done.id()).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     verify(sources).delete(eq(COURSE), any(CallerIdentity.class), eq(done.id()));
+  }
+
+  @Test
+  void renamingWithLabelsAssignsThemAndShowsTheNames() {
+    var done = source(NotebookSourceState.READY);
+    UUID labelId = UUID.randomUUID();
+    when(sources.get(eq(COURSE), any(CallerIdentity.class), eq(done.id()))).thenReturn(done);
+    when(labels.labelNamesBySources(eq(COURSE), any(), eq(List.of(done.id()))))
+        .thenReturn(Map.of(done.id(), List.of("parcial")));
+
+    var view = controller.rename(COURSE, done.id(),
+        new NotebookSourceController.UpdateSourceRequest(null, List.of(labelId)));
+
+    assertThat(view.labels()).containsExactly("parcial");
+    verify(labels).assign(eq(COURSE), any(CallerIdentity.class), eq(done.id()), eq(List.of(labelId)));
+    verify(sources, never()).rename(any(), any(), any(), any());
   }
 
   @Test

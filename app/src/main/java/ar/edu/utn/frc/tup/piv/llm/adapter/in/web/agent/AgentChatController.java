@@ -41,6 +41,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/chat")
 public class AgentChatController {
+  /** Fuentes propias que acepta el cuaderno en una pregunta. */
+  private static final int MAX_OWN_SOURCES = 10;
   /** Chat del agente. */
   private final AgentChatService chat;
   /** Alumno activo del curso. */
@@ -144,14 +146,14 @@ public class AgentChatController {
           message = "document_ids admite hasta " + AgentMentionLimits.CHAT_MAX_SOURCES + " fuentes")
       List<@NotNull UUID> documentIds,
       @JsonProperty("own_source_ids")
-      @Size(max = 10, message = "own_source_ids admite hasta 10 fuentes")
+      @Size(max = MAX_OWN_SOURCES, message = "own_source_ids admite hasta " + MAX_OWN_SOURCES + " fuentes")
       List<@NotNull UUID> ownSourceIds) {
 
     /** Constructor sin fuentes propias, para compatibilidad.
-     * @param text texto
-     * @param documentIds documentos */
-    public Question(String text, List<UUID> documentIds) {
-      this(text, documentIds, null);
+     * @param textParam texto
+     * @param documentIdsParam documentos */
+    public Question(String textParam, List<UUID> documentIdsParam) {
+      this(textParam, documentIdsParam, null);
     }
   }
 

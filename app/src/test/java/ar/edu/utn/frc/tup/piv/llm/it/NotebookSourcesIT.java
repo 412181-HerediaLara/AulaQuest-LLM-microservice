@@ -25,6 +25,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentEnablementService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.NotebookIngestionWorker;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
@@ -61,6 +62,7 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   @Autowired CourseAiGuard guard;
   @Autowired GatewayBudget budget;
   @Autowired NotebookSourceService sources;
+  @Autowired NotebookLabelService labels;
   @Autowired NotebookIngestionQueuePort queue;
   @Autowired DocumentExtractionPort documents;
   @Autowired TextChunker chunker;
@@ -81,8 +83,8 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
     when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
     var notebook = new NotebookSettings(true, true, 10, 20L * 1024 * 1024);
     var access = new NotebookAccess(courses, new AgentEnablementService(settings, "all"), guard, notebook);
-    mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access, notebook, sources),
-            new NotebookSourceController(access, sources))
+    mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access, notebook, sources, labels),
+            new NotebookSourceController(access, sources, labels))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")
         .build();
@@ -187,6 +189,47 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
 
     assertThat(sources.deleteCohort(course)).isEqualTo(1);
     assertThat(sources.deleteCohort(course)).isZero();
+  }
+
+  @Test
+  void aLabelIsCreatedAssignedListedAndDeleted() throws Exception {
+    String id = upload("pilas.txt", TEXT).get("id").asText();
+    worker.processNext();
+    String labels = "/api/llm/courses/" + course + "/agent/notebook/labels";
+
+    String created = mvc.perform(post(labels).contentType("application/json")
+            .content("{\"name\":\"parcial\",\"color\":\"#f00\"}"))
+        .andExpect(status().isCreated()).andExpect(jsonPath("$.name").value("parcial"))
+        .andReturn().getResponse().getContentAsString();
+    String labelId = json.readTree(created).get("id").asText();
+
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(base() + "/" + id)
+            .contentType("application/json").content("{\"label_ids\":[\"" + labelId + "\"]}"))
+        .andExpect(status().isOk()).andExpect(jsonPath("$.labels[0]").value("parcial"));
+    mvc.perform(get(base() + "/" + id)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.labels[0]").value("parcial"));
+    mvc.perform(get(base())).andExpect(status().isOk())
+        .andExpect(jsonPath("$.labels[0].name").value("parcial"));
+
+    mvc.perform(delete(labels + "/" + labelId)).andExpect(status().isNoContent());
+    mvc.perform(get(base() + "/" + id)).andExpect(status().isOk()).andExpect(jsonPath("$.labels").isEmpty());
+  }
+
+  @Test
+  void aLabelOfAnotherStudentIsNotVisibleNorAssignable() throws Exception {
+    String id = upload("pilas.txt", TEXT).get("id").asText();
+    worker.processNext();
+    String labels = "/api/llm/courses/" + course + "/agent/notebook/labels";
+    String created = mvc.perform(post(labels).contentType("application/json")
+            .content("{\"name\":\"privada\"}"))
+        .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+    String labelId = json.readTree(created).get("id").asText();
+
+    signIn(other);
+    mvc.perform(get(labels)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+    mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch(base() + "/" + id)
+            .contentType("application/json").content("{\"label_ids\":[\"" + labelId + "\"]}"))
+        .andExpect(status().isNotFound());
   }
 
   @Test

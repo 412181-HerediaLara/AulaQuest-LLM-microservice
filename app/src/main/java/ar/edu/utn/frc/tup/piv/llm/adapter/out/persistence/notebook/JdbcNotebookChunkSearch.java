@@ -16,7 +16,9 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class JdbcNotebookChunkSearch implements NotebookChunkSearchPort {
 
+  /** Plantilla JDBC del módulo. */
   private final JdbcTemplate jdbc;
+  /** Organización activa, que acota cada consulta. */
   private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC

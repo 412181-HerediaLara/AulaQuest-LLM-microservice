@@ -7,6 +7,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STU
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
@@ -31,6 +32,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/agent/notebook")
 public class NotebookController {
+  /** Largo máximo del nombre de una etiqueta. */
+  private static final int MAX_LABEL_NAME_CHARS = 60;
+  /** Largo máximo del color de una etiqueta. */
+  private static final int MAX_LABEL_COLOR_CHARS = 16;
   /** Respuestas, fuentes y cuota del agente. */
   private final AgentChatService chat;
   /** Quién puede abrir el cuaderno y dónde. */
@@ -40,7 +45,7 @@ public class NotebookController {
   /** Fuentes propias del alumno. */
   private final NotebookSourceService own;
   /** Gestión de etiquetas. */
-  private final ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService labels;
+  private final NotebookLabelService labels;
 
   /** @param chatParam respuestas, fuentes y cuota del agente
    * @param accessParam quién puede abrir el cuaderno y dónde
@@ -48,8 +53,7 @@ public class NotebookController {
    * @param ownParam fuentes propias del alumno
    * @param labelsParam etiquetas del cuaderno */
   public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
-      NotebookSettings settingsParam, NotebookSourceService ownParam,
-      ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService labelsParam) {
+      NotebookSettings settingsParam, NotebookSourceService ownParam, NotebookLabelService labelsParam) {
     this.chat = chatParam;
     this.access = accessParam;
     this.settings = settingsParam;
@@ -170,14 +174,14 @@ public class NotebookController {
   /** @param name nombre de la etiqueta
    * @param color color opcional */
   public record CreateLabelRequest(
-      @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 60) String name,
-      @jakarta.validation.constraints.Size(max = 16) String color) { }
+      @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = MAX_LABEL_NAME_CHARS) String name,
+      @jakarta.validation.constraints.Size(max = MAX_LABEL_COLOR_CHARS) String color) { }
 
   /** @param name nuevo nombre
    * @param color nuevo color */
   public record UpdateLabelRequest(
-      @jakarta.validation.constraints.Size(max = 60) String name,
-      @jakarta.validation.constraints.Size(max = 16) String color) { }
+      @jakarta.validation.constraints.Size(max = MAX_LABEL_NAME_CHARS) String name,
+      @jakarta.validation.constraints.Size(max = MAX_LABEL_COLOR_CHARS) String color) { }
 
   /** @param available si el cuaderno responde en el curso
    * @param remainingQuestions preguntas que le quedan hoy al alumno

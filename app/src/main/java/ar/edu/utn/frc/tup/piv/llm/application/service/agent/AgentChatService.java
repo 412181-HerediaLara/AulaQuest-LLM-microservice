@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RagQueryGuardrail;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.LogicalInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.MultidomainBudgetGate;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRuntime;
 import ar.edu.utn.frc.tup.piv.llm.configuration.MultidomainBudgetSettings.Flow;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -30,6 +31,7 @@ import java.util.stream.Collectors;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -77,12 +79,8 @@ public class AgentChatService {
   private final InputGuard inputGuard = new InputGuard();
   /** Función del agente: la propia si está configurada, si no la del tutor. */
   private final AgentModelSelection modelSelection;
-  /** Búsqueda combinada para el cuaderno del alumno. */
-  private final org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRetrieval> notebookRetrieval;
-  /** Fuentes propias del alumno. */
-  private final org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService> ownSources;
-  /** Política de respaldo para el cuaderno. */
-  private final org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort> supportPolicies;
+  /** Búsqueda combinada y fuentes propias del cuaderno, si está desplegado. */
+  private final ObjectProvider<NotebookRuntime> notebookProvider;
 
   /** @param quota cuota diaria por alumno
    * @param budget cobro de créditos del alumno, si el curso lo activa
@@ -99,16 +97,12 @@ public class AgentChatService {
    * @param chatsParam historial del chat
    * @param limitsParam cuota, créditos, guardarraíles y reloj
    * @param modelTimeoutMs plazo de cada llamada al modelo
-   * @param notebookRetrievalParam búsqueda combinada del cuaderno
-   * @param ownSourcesParam fuentes propias del alumno
-   * @param supportPoliciesParam política de respaldo */
+   * @param notebookParam cuaderno del alumno, si está desplegado */
   @Autowired
   public AgentChatService(AgentChatSources sourcesParam, TutorRagContextPort ragContextParam,
       ModelInvocationService modelsParam, AgentChatPort chatsParam, Limits limitsParam,
       @Value("${llm.agent.chat.invocation-timeout-ms:20000}") long modelTimeoutMs,
-      org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookRetrieval> notebookRetrievalParam,
-      org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService> ownSourcesParam,
-      org.springframework.beans.factory.ObjectProvider<ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportPolicyPort> supportPoliciesParam) {
+      ObjectProvider<NotebookRuntime> notebookParam) {
     this.materials = sourcesParam;
     this.ragContext = ragContextParam;
     this.models = modelsParam;
@@ -117,9 +111,7 @@ public class AgentChatService {
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
     this.clock = limitsParam.clock();
     this.modelSelection = limitsParam.selection() != null ? limitsParam.selection() : course -> ModelFunction.TUTOR;
-    this.notebookRetrieval = notebookRetrievalParam;
-    this.ownSources = ownSourcesParam;
-    this.supportPolicies = supportPoliciesParam;
+    this.notebookProvider = notebookParam;
   }
 
   /** Constructor sin dependencias del cuaderno para tests y compatibilidad.
@@ -132,8 +124,7 @@ public class AgentChatService {
   public AgentChatService(AgentChatSources sourcesParam, TutorRagContextPort ragContextParam,
       ModelInvocationService modelsParam, AgentChatPort chatsParam, Limits limitsParam,
       long modelTimeoutMs) {
-    this(sourcesParam, ragContextParam, modelsParam, chatsParam, limitsParam, modelTimeoutMs,
-        null, null, null);
+    this(sourcesParam, ragContextParam, modelsParam, chatsParam, limitsParam, modelTimeoutMs, null);
   }
 
   /** @param courseCohortId cohorte
@@ -142,9 +133,7 @@ public class AgentChatService {
   public List<AgentChatPort.Message> history(UUID courseCohortId, CallerIdentity student) {
     var scope = materials.scope(courseCohortId, student);
     java.util.Set<UUID> visibleDocs = new java.util.HashSet<>(scope.documents());
-    if (ownSources != null && ownSources.getIfAvailable() != null) {
-      visibleDocs.addAll(ownSources.getIfAvailable().readySourceIds(courseCohortId, student));
-    }
+    visibleDocs.addAll(readyOwnSources(courseCohortId, student));
     return visible(chats.recent(courseCohortId, student.delegatedUserId(), HISTORY_LIMIT), visibleDocs);
   }
 
@@ -223,8 +212,7 @@ public class AgentChatService {
     Set<UUID> chosenOwnSources = Set.of();
     AgentChatSources.Selection selection;
     if (notebook) {
-      Set<UUID> readyOwn = ownSources != null && ownSources.getIfAvailable() != null
-          ? ownSources.getIfAvailable().readySourceIds(courseCohortId, student) : Set.of();
+      Set<UUID> readyOwn = readyOwnSources(courseCohortId, student);
       if (!ownSourceIds.isEmpty()) {
         chosenOwnSources = readyOwn.stream().filter(ownSourceIds::contains).collect(Collectors.toSet());
       } else if (documentIds == null) {
@@ -286,11 +274,9 @@ public class AgentChatService {
       AgentChatSources.Selection selection, Set<UUID> ownSourcesSet, boolean notebook) {
     List<DocumentChunk> evidence = List.of();
     List<DocumentChunk> nearby = List.of();
-    if (notebook && notebookRetrieval != null && notebookRetrieval.getIfAvailable() != null) {
-      var policy = supportPolicies != null && supportPolicies.getIfAvailable() != null
-          ? supportPolicies.getIfAvailable().current() : new SupportPolicy(0.65, 3, 0.70, 0.05, 1);
-      var retrieved = notebookRetrieval.getIfAvailable().retrieve(
-          courseCohortId, student, text, selection.documents(), ownSourcesSet, policy);
+    NotebookRuntime runtime = notebookRuntime();
+    if (notebook && runtime != null) {
+      var retrieved = runtime.retrieve(courseCohortId, student, text, selection.documents(), ownSourcesSet);
       evidence = retrieved.evidence();
       nearby = retrieved.nearby();
     } else if (!selection.documents().isEmpty()) {
@@ -352,12 +338,19 @@ public class AgentChatService {
   private List<MentionContext.PriorMessage> priorMessages(UUID courseCohortId, CallerIdentity student,
       Set<UUID> documents) {
     Set<UUID> visibleDocs = new java.util.HashSet<>(documents);
-    if (ownSources != null && ownSources.getIfAvailable() != null) {
-      visibleDocs.addAll(ownSources.getIfAvailable().readySourceIds(courseCohortId, student));
-    }
+    visibleDocs.addAll(readyOwnSources(courseCohortId, student));
     return visible(chats.recent(courseCohortId, student.delegatedUserId(), CONTEXT_MESSAGES), visibleDocs).stream()
         .map(message -> new MentionContext.PriorMessage(message.role(), message.content()))
         .toList();
+  }
+
+  private NotebookRuntime notebookRuntime() {
+    return notebookProvider == null ? null : notebookProvider.getIfAvailable();
+  }
+
+  private Set<UUID> readyOwnSources(UUID courseCohortId, CallerIdentity student) {
+    NotebookRuntime runtime = notebookRuntime();
+    return runtime == null ? Set.of() : runtime.readySourceIds(courseCohortId, student);
   }
 
   private List<AgentChatPort.Message> visible(List<AgentChatPort.Message> messages, Set<UUID> documents) {
