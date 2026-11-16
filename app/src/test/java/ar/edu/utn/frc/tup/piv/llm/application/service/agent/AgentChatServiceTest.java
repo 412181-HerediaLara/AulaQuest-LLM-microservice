@@ -511,4 +511,42 @@ class AgentChatServiceTest {
     quota.setLimit(QuotaRegistry.FUNCTION_AGENT_CHAT, STUDENT.toString(), 55);
     assertThat(service.dailyQuota(STUDENT)).isEqualTo(55);
   }
+
+  @Test
+  void aQuestionInAConversationReadsAndSavesThatConversationOnly() {
+    scope(Set.of(DOC));
+    UUID conversation = UUID.randomUUID();
+    when(ragContext.contextFor(eq(COURSE), anyString(), any())).thenReturn(new TutorRagContextPort.RagContext(
+        List.of(), List.of(), new SupportAssessment.Supported(List.of(chunk("Una pila es LIFO.")))));
+    modelSays("[MATERIAL] Una pila saca primero lo último que entró.");
+    when(chats.recent(COURSE, STUDENT, conversation, AgentChatService.CONTEXT_MESSAGES)).thenReturn(List.of());
+
+    service.ask(COURSE, ACTOR, new AgentChatService.Ask("¿Qué es una pila?", null, List.of(), false, conversation),
+        UUID.randomUUID());
+
+    assertThat(savedTurn().getValue().conversationId()).isEqualTo(conversation);
+    verify(chats).recent(COURSE, STUDENT, conversation, AgentChatService.CONTEXT_MESSAGES);
+    verify(chats, never()).recent(COURSE, STUDENT, AgentChatService.CONTEXT_MESSAGES);
+  }
+
+  @Test
+  void theHistoryOfAConversationIsItsOwnLastMessages() {
+    scope(Set.of(DOC));
+    UUID conversation = UUID.randomUUID();
+
+    service.history(COURSE, ACTOR, conversation);
+
+    verify(chats).recent(COURSE, STUDENT, conversation, AgentChatService.HISTORY_LIMIT);
+    verify(chats, never()).recent(COURSE, STUDENT, AgentChatService.HISTORY_LIMIT);
+  }
+
+  @Test
+  void aQuestionWithoutAConversationStaysInTheDefaultOne() {
+    scope(Set.of());
+    modelSays("[MATERIAL] Respuesta.");
+
+    service.ask(COURSE, ACTOR, "¿Qué es una pila?", null, UUID.randomUUID());
+
+    assertThat(savedTurn().getValue().conversationId()).isNull();
+  }
 }

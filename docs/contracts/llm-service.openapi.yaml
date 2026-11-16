@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.85.0
+  version: 4.86.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.86.0 (cuaderno del alumno, F5: varias conversaciones)
+
+    Aditiva. El alumno puede tener varias conversaciones en el cuaderno de un curso, para que el tema de una no contamine a otra (el modelo lee solo los últimos mensajes de la conversación). Nuevas rutas bajo `/courses/{courseId}/agent/notebook`: `GET`/`POST /conversations`, `PATCH`/`DELETE /conversations/{conversationId}` y `GET /messages` (historial, con `conversation_id` opcional). `POST /messages` acepta `conversation_id` opcional. Sin `conversation_id` se usa la conversación por defecto, que es implícita: contiene todos los mensajes anteriores y los de la burbuja, y no figura en el listado. Borrar una conversación borra sus mensajes. Una conversación ajena o inexistente responde 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (código compartido con las fuentes). Migración V267. También se documentan en `AgentChatQuestion` los campos `own_source_ids` (desde 4.85.0) y `conversation_id`, que la burbuja ignora.
 
     ## Cambios de la 4.85.0 (cuaderno del alumno, F3: recuperación combinada, citas y etiquetas)
 
@@ -1925,6 +1929,13 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: The sources and labels of the notebook, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSources'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/messages:
+    get:
+      summary: 'History of a conversation of the notebook'
+      description: 'Only the active student of the course, for themselves. Last messages of the conversation, oldest first, with the questions left today. Without conversation_id it is the default conversation (the same as GET .../agent/chat). A conversation of another student or that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND.'
+      operationId: listNotebookMessages
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversation_id, in: query, required: false, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The conversation, content: {application/json: {schema: {$ref: '#/components/schemas/AgentChat'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
     post:
       summary: 'Ask the course agent from the notebook'
       description: 'Same body, Idempotency-Key, quota, credits and history as POST .../agent/chat/messages, answered as the notebook: strict with the chosen sources (a course topic they do not cover is not answered with general knowledge, the reply says so) and with a teaching tone. 422 LLM_AGENT_CHAT_NO_SOURCES when no chosen source is available; 429 LLM_QUOTA_EXCEEDED and LLM_AI_BALANCE_EXHAUSTED as in the chat; 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course.'
@@ -2013,6 +2024,38 @@ paths:
       operationId: deleteNotebookLabel
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: labelId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations:
+    get:
+      summary: 'List the conversations of the student in the notebook'
+      description: 'Only the active student of the course, for themselves. Most recent activity first. The default conversation (the one used without conversation_id) is not listed.'
+      operationId: listNotebookConversations
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: List of conversations, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/NotebookConversation'}}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: 'Start a conversation in the notebook'
+      description: 'Only the active student of the course, for themselves.'
+      operationId: createNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversationRequest'}}}}
+      responses: {'201': {description: Created conversation, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations/{conversationId}:
+    patch:
+      summary: 'Rename a conversation of the notebook'
+      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: renameNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversationRequest'}}}}
+      responses: {'200': {description: Renamed conversation, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookConversation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Delete a conversation of the notebook with its messages'
+      description: 'Only the owner. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: deleteNotebookConversation
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
@@ -11080,6 +11123,8 @@ components:
       properties:
         text: {type: string, minLength: 1, maxLength: 2000}
         document_ids: {type: array, maxItems: 1000, items: {type: string, format: uuid}, description: 'Sources the agent searches, from GET .../agent/chat/materials. Without it, all the available material (omit it for every source, do not list them); empty or with no available source, 422 LLM_AGENT_CHAT_NO_SOURCES. Since 4.64.0'}
+        own_source_ids: {type: array, maxItems: 10, items: {type: string, format: uuid}, description: 'Own sources of the student the notebook searches (only POST .../agent/notebook/messages; the bubble ignores it). Since 4.85.0'}
+        conversation_id: {type: string, format: uuid, description: 'Conversation of the notebook; without it, the default one. The bubble ignores it. Since 4.86.0'}
     NotebookInfo:
       type: object
       required: [available, remaining_questions, daily_quota, limits]
@@ -11119,6 +11164,19 @@ components:
       properties:
         message: {type: string, description: 'What happened, in plain language for the student'}
         retryable: {type: boolean}
+    NotebookConversationRequest:
+      type: object
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 120}
+    NotebookConversation:
+      type: object
+      required: [id, title, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        title: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time, description: 'Last turn of the conversation'}
     NotebookLabel:
       type: object
       required: [id, name]

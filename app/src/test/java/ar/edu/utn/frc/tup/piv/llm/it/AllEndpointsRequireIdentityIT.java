@@ -126,7 +126,9 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // 402: suma las 13 rutas del cuaderno del alumno (info, fuentes del curso, preguntas,
   // las 6 de fuentes propias y las 4 de etiquetas), revisadas: llevan @RequirePermission y el 503
   // de la guarda en el contrato.
-  private static final int INVENTARIO_ESPERADO = 402;
+  // 408: suma las 5 rutas de conversaciones del cuaderno (F5: historial, y listar, crear, renombrar y
+  // borrar conversaciones), revisadas: llevan @RequirePermission y el 503 de la guarda en el contrato.
+  private static final int INVENTARIO_ESPERADO = 408;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

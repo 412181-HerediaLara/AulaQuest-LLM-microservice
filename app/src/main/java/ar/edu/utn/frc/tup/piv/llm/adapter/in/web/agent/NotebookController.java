@@ -7,12 +7,15 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STU
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.NotebookSettings;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AgentChatConversationPort.Conversation;
+import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookLabelService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookSourceService;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.Valid;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -36,6 +40,8 @@ public class NotebookController {
   private static final String CONVERSATION_WRITE = "llm.conversation.write";
   /** Largo máximo del nombre de una etiqueta. */
   private static final int MAX_LABEL_NAME_CHARS = 60;
+  /** Largo máximo del título de una conversación. */
+  private static final int MAX_CONVERSATION_TITLE_CHARS = 120;
   /** Largo máximo del color de una etiqueta. */
   private static final int MAX_LABEL_COLOR_CHARS = 16;
   /** Respuestas, fuentes y cuota del agente. */
@@ -48,19 +54,24 @@ public class NotebookController {
   private final NotebookSourceService own;
   /** Gestión de etiquetas. */
   private final NotebookLabelService labels;
+  /** Conversaciones del alumno en el cuaderno. */
+  private final NotebookConversationService conversations;
 
   /** @param chatParam respuestas, fuentes y cuota del agente
    * @param accessParam quién puede abrir el cuaderno y dónde
    * @param settingsParam límites del cuaderno
    * @param ownParam fuentes propias del alumno
-   * @param labelsParam etiquetas del cuaderno */
+   * @param labelsParam etiquetas del cuaderno
+   * @param conversationsParam conversaciones del cuaderno */
   public NotebookController(AgentChatService chatParam, NotebookAccess accessParam,
-      NotebookSettings settingsParam, NotebookSourceService ownParam, NotebookLabelService labelsParam) {
+      NotebookSettings settingsParam, NotebookSourceService ownParam, NotebookLabelService labelsParam,
+      NotebookConversationService conversationsParam) {
     this.chat = chatParam;
     this.access = accessParam;
     this.settings = settingsParam;
     this.own = ownParam;
     this.labels = labelsParam;
+    this.conversations = conversationsParam;
   }
 
   /** @param courseId cohorte
@@ -69,7 +80,7 @@ public class NotebookController {
       value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping
   public InfoView info(@PathVariable UUID courseId) {
-    CallerIdentity student = access.student(courseId);
+    CallerIdentity student = access.requireHumanStudent(courseId);
     UUID learner = student.delegatedUserId();
     var types = List.copyOf(NotebookUploads.acceptedTypes());
     return new InfoView(access.available(courseId), chat.remainingQuestions(learner), chat.dailyQuota(learner),
@@ -82,7 +93,7 @@ public class NotebookController {
       value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/sources")
   public SourcesView sources(@PathVariable UUID courseId) {
-    CallerIdentity student = access.student(courseId);
+    CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var items = new java.util.ArrayList<SourceView>(chat.sources(courseId, student).stream()
         .map(source -> new SourceView(source.id(), source.name(), "course", source.kind(), source.unit(),
@@ -109,12 +120,84 @@ public class NotebookController {
   public AgentChatController.TurnView ask(@PathVariable UUID courseId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
       @Valid @RequestBody AgentChatController.Question request) {
-    CallerIdentity student = access.student(courseId);
+    CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
-    var ask = new AgentChatService.Ask(request.text(), request.documentIds(), request.ownSourceIds(), true);
+    conversations.requireOwned(courseId, student, request.conversationId());
+    var ask = new AgentChatService.Ask(request.text(), request.documentIds(), request.ownSourceIds(), true,
+        request.conversationId());
     var turn = chat.ask(courseId, student, ask, idempotencyKey);
     return new AgentChatController.TurnView(
         AgentChatController.MessageView.of(turn.question()), AgentChatController.MessageView.of(turn.reply()));
+  }
+
+  /** @param courseId cohorte
+   * @param conversationId conversación, o sin el parámetro la de por defecto
+   * @return los últimos mensajes de la conversación, con las preguntas que le quedan hoy */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @GetMapping("/messages")
+  public AgentChatController.ChatView messages(@PathVariable UUID courseId,
+      @RequestParam(value = "conversation_id", required = false) UUID conversationId) {
+    CallerIdentity student = access.requireHumanStudent(courseId);
+    access.requireAvailable(courseId);
+    conversations.requireOwned(courseId, student, conversationId);
+    return new AgentChatController.ChatView(true, chat.remainingQuestions(student.delegatedUserId()),
+        chat.history(courseId, student, conversationId).stream().map(AgentChatController.MessageView::of).toList());
+  }
+
+  /** @param courseId cohorte
+   * @return conversaciones del alumno, la de actividad más reciente primero; la de por defecto
+   *     no figura: es la que se usa sin {@code conversation_id} */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @GetMapping("/conversations")
+  public List<ConversationView> listConversations(@PathVariable UUID courseId) {
+    CallerIdentity student = access.requireHumanStudent(courseId);
+    access.requireAvailable(courseId);
+    return conversations.list(courseId, student).stream().map(ConversationView::of).toList();
+  }
+
+  /** @param courseId cohorte
+   * @param request título de la conversación
+   * @return conversación creada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @PostMapping("/conversations")
+  public org.springframework.http.ResponseEntity<ConversationView> createConversation(
+      @PathVariable UUID courseId, @Valid @RequestBody ConversationRequest request) {
+    CallerIdentity student = access.requireHumanStudent(courseId);
+    access.requireAvailable(courseId);
+    var created = conversations.create(courseId, student, request.title());
+    return org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
+        .body(ConversationView.of(created));
+  }
+
+  /** @param courseId cohorte
+   * @param conversationId conversación
+   * @param request título nuevo
+   * @return conversación renombrada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @org.springframework.web.bind.annotation.PatchMapping("/conversations/{conversationId}")
+  public ConversationView renameConversation(@PathVariable UUID courseId, @PathVariable UUID conversationId,
+      @Valid @RequestBody ConversationRequest request) {
+    CallerIdentity student = access.requireHumanStudent(courseId);
+    access.requireAvailable(courseId);
+    return ConversationView.of(conversations.rename(courseId, student, conversationId, request.title()));
+  }
+
+  /** @param courseId cohorte
+   * @param conversationId conversación
+   * @return 204 sin contenido */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = CONVERSATION_WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
+  @org.springframework.web.bind.annotation.DeleteMapping("/conversations/{conversationId}")
+  public org.springframework.http.ResponseEntity<Void> deleteConversation(@PathVariable UUID courseId,
+      @PathVariable UUID conversationId) {
+    CallerIdentity student = access.requireHumanStudent(courseId);
+    access.requireAvailable(courseId);
+    conversations.delete(courseId, student, conversationId);
+    return org.springframework.http.ResponseEntity.noContent().build();
   }
 
   /** @param courseId cohorte
@@ -123,7 +206,7 @@ public class NotebookController {
       value = "llm.conversation.read", legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/labels")
   public List<LabelView> listLabels(@PathVariable UUID courseId) {
-    CallerIdentity student = access.student(courseId);
+    CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     return labels.list(courseId, student).stream()
         .map(l -> new LabelView(l.id(), l.name(), l.color())).toList();
@@ -137,7 +220,7 @@ public class NotebookController {
   @PostMapping("/labels")
   public org.springframework.http.ResponseEntity<LabelView> createLabel(@PathVariable UUID courseId,
       @Valid @RequestBody CreateLabelRequest request) {
-    CallerIdentity student = access.student(courseId);
+    CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var label = labels.create(courseId, student, request.name(), request.color());
     return org.springframework.http.ResponseEntity.status(org.springframework.http.HttpStatus.CREATED)
@@ -153,7 +236,7 @@ public class NotebookController {
   @org.springframework.web.bind.annotation.PatchMapping("/labels/{labelId}")
   public LabelView updateLabel(@PathVariable UUID courseId, @PathVariable UUID labelId,
       @Valid @RequestBody UpdateLabelRequest request) {
-    CallerIdentity student = access.student(courseId);
+    CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var label = labels.update(courseId, student, labelId, request.name(), request.color());
     return new LabelView(label.id(), label.name(), label.color());
@@ -167,10 +250,27 @@ public class NotebookController {
   @org.springframework.web.bind.annotation.DeleteMapping("/labels/{labelId}")
   public org.springframework.http.ResponseEntity<Void> deleteLabel(@PathVariable UUID courseId,
       @PathVariable UUID labelId) {
-    CallerIdentity student = access.student(courseId);
+    CallerIdentity student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     labels.delete(courseId, student, labelId);
     return org.springframework.http.ResponseEntity.noContent().build();
+  }
+
+  /** @param title título de la conversación */
+  public record ConversationRequest(
+      @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = MAX_CONVERSATION_TITLE_CHARS)
+      String title) { }
+
+  /** @param id conversación
+   * @param title título que ve el alumno
+   * @param createdAt cuándo se creó
+   * @param updatedAt cuándo tuvo su último turno */
+  public record ConversationView(UUID id, String title, @JsonProperty("created_at") OffsetDateTime createdAt,
+      @JsonProperty("updated_at") OffsetDateTime updatedAt) {
+    static ConversationView of(Conversation conversation) {
+      return new ConversationView(conversation.id(), conversation.title(), conversation.createdAt(),
+          conversation.updatedAt());
+    }
   }
 
   /** @param name nombre de la etiqueta

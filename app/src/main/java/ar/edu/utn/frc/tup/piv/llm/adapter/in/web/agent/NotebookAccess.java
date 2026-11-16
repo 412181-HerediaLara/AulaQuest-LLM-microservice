@@ -39,8 +39,8 @@ public class NotebookAccess {
   }
 
   /** @param courseId curso
-   * @return el alumno autenticado, si es un alumno activo del curso */
-  public CallerIdentity student(UUID courseId) {
+   * @return el alumno autenticado, si es una persona y un alumno activo del curso */
+  public CallerIdentity requireHumanStudent(UUID courseId) {
     GatewayUserSupport.requireHumanAccount();
     return students.require(courseId, HumanPrincipalSupport.requireUser());
   }

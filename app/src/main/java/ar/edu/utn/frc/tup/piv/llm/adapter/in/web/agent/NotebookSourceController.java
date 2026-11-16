@@ -65,7 +65,7 @@ public class NotebookSourceController {
   @PostMapping("/files")
   public ResponseEntity<NotebookController.SourceView> addFile(@PathVariable UUID courseId,
       @RequestParam("file") MultipartFile file) throws IOException {
-    var student = access.student(courseId);
+    var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var source = sources.addFile(courseId, student, file.getOriginalFilename(), file.getBytes());
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(NotebookController.SourceView.ofOwn(source));
@@ -79,7 +79,7 @@ public class NotebookSourceController {
   @PostMapping("/links")
   public ResponseEntity<NotebookController.SourceView> addLink(@PathVariable UUID courseId,
       @Valid @RequestBody LinkRequest request) {
-    var student = access.student(courseId);
+    var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var source = sources.addLink(courseId, student, request.url());
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(NotebookController.SourceView.ofOwn(source));
@@ -92,7 +92,7 @@ public class NotebookSourceController {
       value = READ, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @GetMapping("/{sourceId}")
   public NotebookController.SourceView get(@PathVariable UUID courseId, @PathVariable UUID sourceId) {
-    var student = access.student(courseId);
+    var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var source = sources.get(courseId, student, sourceId);
     var labelNames = labels.labelNamesBySources(courseId, student, java.util.List.of(sourceId))
@@ -109,7 +109,7 @@ public class NotebookSourceController {
   @PatchMapping("/{sourceId}")
   public NotebookController.SourceView rename(@PathVariable UUID courseId, @PathVariable UUID sourceId,
       @Valid @RequestBody UpdateSourceRequest request) {
-    var student = access.student(courseId);
+    var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var source = sources.get(courseId, student, sourceId);
     if (request.name() != null && !request.name().isBlank()) {
@@ -131,7 +131,7 @@ public class NotebookSourceController {
   @PostMapping("/{sourceId}/retry")
   public ResponseEntity<NotebookController.SourceView> retry(@PathVariable UUID courseId,
       @PathVariable UUID sourceId) {
-    var student = access.student(courseId);
+    var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     var source = sources.retry(courseId, student, sourceId);
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(NotebookController.SourceView.ofOwn(source));
@@ -144,7 +144,7 @@ public class NotebookSourceController {
       value = WRITE, legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE})
   @DeleteMapping("/{sourceId}")
   public ResponseEntity<Void> delete(@PathVariable UUID courseId, @PathVariable UUID sourceId) {
-    var student = access.student(courseId);
+    var student = access.requireHumanStudent(courseId);
     access.requireAvailable(courseId);
     sources.delete(courseId, student, sourceId);
     return ResponseEntity.noContent().build();

@@ -58,6 +58,7 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
   private static final String TEXT = "Una pila es una estructura de datos LIFO: el último en entrar es el primero en salir. ".repeat(20);
 
   @Autowired AgentChatService chat;
+  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.notebook.NotebookConversationService conversations;
   @Autowired CourseAgentSettingsRepository settings;
   @Autowired CourseAiGuard guard;
   @Autowired GatewayBudget budget;
@@ -83,7 +84,7 @@ class NotebookSourcesIT extends AbstractIntegrationIT {
     when(courses.require(eq(course), any())).thenAnswer(call -> call.getArgument(1));
     var notebook = new NotebookSettings(true, true, 10, 20L * 1024 * 1024);
     var access = new NotebookAccess(courses, new AgentEnablementService(settings, "all"), guard, notebook);
-    mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access, notebook, sources, labels),
+    mvc = MockMvcBuilders.standaloneSetup(new NotebookController(chat, access, notebook, sources, labels, conversations),
             new NotebookSourceController(access, sources, labels))
         .setControllerAdvice(new ApiExceptionHandler())
         .addPlaceholderValue("app.api.private-path", "/api/llm")

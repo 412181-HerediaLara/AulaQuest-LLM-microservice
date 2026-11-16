@@ -135,7 +135,8 @@ public class AgentChatController {
   /** @param text pregunta del alumno
    * @param documentIds fuentes en las que se basa el agente; sin el campo,
    *     todo el material disponible
-   * @param ownSourceIds fuentes propias del alumno en el cuaderno */
+   * @param ownSourceIds fuentes propias del alumno en el cuaderno
+   * @param conversationId conversación del cuaderno; la burbuja la ignora */
   public record Question(
       @NotBlank(message = "text es obligatorio")
       @Size(max = AgentMentionLimits.CHAT_QUESTION_MAX_CHARS,
@@ -147,13 +148,22 @@ public class AgentChatController {
       List<@NotNull UUID> documentIds,
       @JsonProperty("own_source_ids")
       @Size(max = MAX_OWN_SOURCES, message = "own_source_ids admite hasta " + MAX_OWN_SOURCES + " fuentes")
-      List<@NotNull UUID> ownSourceIds) {
+      List<@NotNull UUID> ownSourceIds,
+      @JsonProperty("conversation_id") UUID conversationId) {
 
     /** Constructor sin fuentes propias, para compatibilidad.
      * @param textParam texto
      * @param documentIdsParam documentos */
     public Question(String textParam, List<UUID> documentIdsParam) {
-      this(textParam, documentIdsParam, null);
+      this(textParam, documentIdsParam, null, null);
+    }
+
+    /** Constructor sin conversación: la de por defecto.
+     * @param textParam texto
+     * @param documentIdsParam documentos
+     * @param ownSourceIdsParam fuentes propias */
+    public Question(String textParam, List<UUID> documentIdsParam, List<UUID> ownSourceIdsParam) {
+      this(textParam, documentIdsParam, ownSourceIdsParam, null);
     }
   }
 
