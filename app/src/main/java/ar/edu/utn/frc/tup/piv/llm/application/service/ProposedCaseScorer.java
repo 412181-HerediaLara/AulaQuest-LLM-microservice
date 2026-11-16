@@ -24,10 +24,10 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Puntúa un caso propuesto como lo hará la calibración del curso: mismo
- * modelo, prompt, ajustes de inferencia y contrato de respuesta, para que la
- * nota sugerida sea la que el modelo pondría después. El docente puede
- * corregirla. */
+/** Hace el ensayo de un caso propuesto: puntúa como lo hará la calibración del
+ * curso (mismo modelo, prompt, ajustes de inferencia y contrato de respuesta),
+ * para comparar la nota del modelo con la referencia del caso. El resultado es
+ * solo un ensayo: nunca reemplaza ni completa la referencia del docente. */
 @Component
 public class ProposedCaseScorer {
   /** Espera máxima por caso. */
@@ -74,7 +74,7 @@ public class ProposedCaseScorer {
    * @param challengeStatement enunciado del desafío
    * @param transcript conversación a puntuar
    * @param teacherPrompt instrucciones del docente para evaluar
-   * @return nota entera de 0 a 100 por clave de la rúbrica
+   * @return ensayo: nota entera de 0 a 100 por clave de la rúbrica, que el modelo del curso pondría
    * @throws InvalidAuthoringOutputException si la respuesta es inválida */
   public Map<String, Integer> score(
       List<RubricDimensionSpec> dimensions, String challengeStatement,

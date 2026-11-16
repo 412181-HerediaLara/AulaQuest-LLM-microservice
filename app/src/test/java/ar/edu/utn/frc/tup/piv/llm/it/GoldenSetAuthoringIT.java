@@ -157,7 +157,11 @@ class GoldenSetAuthoringIT extends AbstractIntegrationIT {
     assertThat(cases).hasSize(3);
     assertThat(proposal.path("result").has("dimensions")).isFalse();
     assertThat(proposal.path("result").path("provenance").path("origin").asText()).isEqualTo("AI_ASSISTED");
-    assertThat(cases.get(0).path("reference_scores").path("autonomia").asInt()).isBetween(0, 100);
+    assertThat(cases.get(0).path("reference_scores").path("autonomia").asInt()).isBetween(15, 95);
+    // El ensayo del evaluador va aparte de la referencia y no la reemplaza.
+    assertThat(cases.get(0).path("rehearsal_scores").path("autonomia").asInt()).isBetween(0, 100);
+    assertThat(proposal.path("result").path("provenance").path("generator_version").asText())
+        .isEqualTo("golden-case-v4");
     // La propuesta pasa por el AI Gateway: queda registrada en el consumo del curso.
     assertThat(loggedCalls(course)).isGreaterThan(logged);
 
