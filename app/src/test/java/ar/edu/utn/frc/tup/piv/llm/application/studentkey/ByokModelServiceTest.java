@@ -86,6 +86,25 @@ class ByokModelServiceTest {
   }
 
   @Test
+  void collidingAndReservedIdentifiersAreRejected() {
+    UUID other = UUID.randomUUID();
+    when(port.list(ORG)).thenReturn(List.of(
+        model(GROQ, "api-foo-bar-com", "https://api.foo-bar.com/v1"),
+        model(other, "api-foo-bar-com", "https://api.foo.bar.com/v1")));
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, true, false, null, null, null),
+        new Mark(other, true, false, null, null, null)), ADMIN)).isInstanceOf(CodedException.class);
+    when(port.list(ORG)).thenReturn(List.of(model(other, "openai", "https://openai/v1")));
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(other, true, false, null, null, null)), ADMIN))
+        .isInstanceOf(CodedException.class);
+    verify(port, never()).replace(any(), any(), any(), any());
+  }
+
+  private static ByokModel model(UUID id, String provider, String url) {
+    return new ByokModel(id, provider, "model", "model", true, false,
+        new Origin("openai-compatible", url, provider), Policy.defaults(RetentionClass.UNKNOWN));
+  }
+
+  @Test
   void aRepeatedModelOrAnUnknownProbeModeIsRejected() {
     assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, true, true, null, null, null), new Mark(GROQ, true, false, null, null, null)), ADMIN))
         .isInstanceOf(CodedException.class);

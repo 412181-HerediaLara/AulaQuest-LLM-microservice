@@ -14,6 +14,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Component;
  * permitida de identificadores. También guarda la versión del consentimiento. */
 @Component
 public class StudentKeyCatalog {
+  private static final Logger LOG = LoggerFactory.getLogger(StudentKeyCatalog.class);
   /** URL de OpenAI que fija el servidor; el alumno no la elige. */
   public static final String OPENAI_BASE_URL = "https://api.openai.com/v1";
   /** Largo mínimo de una key de formato desconocido. */
@@ -86,8 +89,20 @@ public class StudentKeyCatalog {
         .filter(model -> model.origin().baseUrl() == null
             || StudentEndpointRules.acceptable(model.origin().baseUrl(), insecure))
         .forEach(model -> byProvider.computeIfAbsent(model.provider(), key -> new ArrayList<>()).add(model));
-    return byProvider.values().stream().map(StudentKeyCatalog::providerOf)
+    return byProvider.values().stream().filter(StudentKeyCatalog::unambiguous).map(StudentKeyCatalog::providerOf)
         .sorted(Comparator.comparingInt(StudentKeyCatalog::rank).thenComparing(StudentKeyProvider::id)).toList();
+  }
+
+  private static boolean unambiguous(List<ByokModel> group) {
+    ByokModel first = group.get(0);
+    boolean valid = group.stream().noneMatch(model -> ByokProviderId.reservedForAnother(model.provider(),
+        model.origin().providerKey(), model.origin().baseUrl()))
+        && group.stream().map(model -> ByokProviderId.destinationHost(model.origin().providerKey(),
+            model.origin().baseUrl())).distinct().count() == 1;
+    if (!valid) {
+      LOG.warn("Proveedor BYOK ambiguo excluido: {}", first.provider());
+    }
+    return valid;
   }
 
   /** @return versión vigente del consentimiento */

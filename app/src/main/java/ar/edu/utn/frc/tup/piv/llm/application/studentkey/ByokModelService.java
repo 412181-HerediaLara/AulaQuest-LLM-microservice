@@ -67,8 +67,9 @@ public class ByokModelService {
     if (!current.keySet().containsAll(ids)) {
       throw invalid("El modelo no existe, es de otra organización o de un proveedor que la configuración no admite.");
     }
-    models.replace(organization, marks.stream().map(mark -> complete(mark, current.get(mark.deploymentId()))).toList(),
-        actor, clock.instant());
+    List<Mark> completed = marks.stream().map(mark -> complete(mark, current.get(mark.deploymentId()))).toList();
+    validateDestinations(completed, current);
+    models.replace(organization, completed, actor, clock.instant());
     return allowed(organization);
   }
 
@@ -82,6 +83,24 @@ public class ByokModelService {
     boolean accepted = mark.acceptedForAssistedLevels() != null ? mark.acceptedForAssistedLevels()
         : current.policy().acceptedForAssistedLevels();
     return new Mark(mark.deploymentId(), mark.tutorEnabled(), mark.codeAgentEnabled(), retention, accepted, probe);
+  }
+
+  private static void validateDestinations(List<Mark> marks, Map<UUID, ByokModel> current) {
+    Map<String, String> hosts = new HashMap<>();
+    for (Mark mark : marks) {
+      ByokModel model = current.get(mark.deploymentId());
+      String protocol = model.origin().providerKey();
+      String url = model.origin().baseUrl();
+      String host = ByokProviderId.destinationHost(protocol, url);
+      if (mark.tutorEnabled() || mark.codeAgentEnabled()) {
+        String previous = hosts.putIfAbsent(model.provider(), host);
+        if (ByokProviderId.reservedForAnother(model.provider(), protocol, url)
+            || (previous != null && !previous.equals(host))) {
+          throw CatalogCodes.unprocessable("El identificador del proveedor corresponde a otro destino.", MODELS_FIELD,
+              CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("deployment_id", mark.deploymentId()));
+        }
+      }
+    }
   }
 
   private List<ByokModel> allowed(UUID organization) {

@@ -72,6 +72,30 @@ public final class ByokProviderId {
     return head + "-" + hash(raw);
   }
 
+  /** @param providerKey deployment protocol
+   * @param baseUrl deployment URL
+   * @return destination host, including fixed-provider hosts */
+  public static String destinationHost(String providerKey, String baseUrl) {
+    return switch (providerKey) {
+      case GEMINI -> "generativelanguage.googleapis.com";
+      case ANTHROPIC -> "api.anthropic.com";
+      default -> host(baseUrl);
+    };
+  }
+
+  /** @param id public identifier
+   * @param providerKey deployment protocol
+   * @param baseUrl deployment URL
+   * @return whether a reserved identifier belongs to this provider */
+  public static boolean reservedForAnother(String id, String providerKey, String baseUrl) {
+    return switch (id) {
+      case "openai" -> !OPENAI_COMPATIBLE.equals(providerKey) || !RetentionClass.OPENAI_HOST.equals(host(baseUrl));
+      case GEMINI -> !GEMINI.equals(providerKey);
+      case ANTHROPIC -> !ANTHROPIC.equals(providerKey);
+      default -> false;
+    };
+  }
+
   /** @param providerKey protocolo del despliegue
    * @param baseUrl URL base del despliegue, o {@code null}
    * @return el nombre para mostrar */

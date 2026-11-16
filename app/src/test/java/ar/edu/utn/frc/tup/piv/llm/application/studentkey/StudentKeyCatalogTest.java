@@ -17,6 +17,16 @@ class StudentKeyCatalogTest {
   }
 
   @Test
+  void ambiguousAndImproperReservedIdsAreNeverOffered() {
+    var models = FakeByokModels.openAiAndGemini()
+        .with("api-foo-bar-com", "openai-compatible", "https://api.foo-bar.com/v1", RetentionClass.UNKNOWN)
+        .with("api-foo-bar-com", "openai-compatible", "https://api.foo.bar.com/v1", RetentionClass.UNKNOWN)
+        .with("anthropic", "openai-compatible", "https://anthropic/v1", RetentionClass.UNKNOWN);
+    assertThat(catalog("openai,gemini,anthropic,api-foo-bar-com", models).admittedIds(ORG))
+        .containsExactly("openai", "gemini");
+  }
+
+  @Test
   void explicitConfigurationAdmitsOpenAiAndGeminiWithTheFixedOpenAiUrl() {
     var catalog = catalog("openai,gemini", FakeByokModels.openAiAndGemini());
 
