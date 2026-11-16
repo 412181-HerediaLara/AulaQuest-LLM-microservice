@@ -73,7 +73,7 @@ llm:
   # antes de reintentarse.
   student-keys:
     admitted-providers: ${LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai}
-    allowed-hosts: ${LLM_STUDENT_KEYS_ALLOWED_HOSTS:api.openai.com,generativelanguage.googleapis.com}
+    allowed-hosts: ${LLM_STUDENT_KEYS_ALLOWED_HOSTS:api.openai.com,generativelanguage.googleapis.com,chatgpt.com}
     suspend-after-failures: ${LLM_STUDENT_KEYS_SUSPEND_AFTER_FAILURES:5}
     limits:
       connection-tests-per-hour: ${LLM_STUDENT_KEYS_CONNECTION_TESTS_PER_HOUR:10}

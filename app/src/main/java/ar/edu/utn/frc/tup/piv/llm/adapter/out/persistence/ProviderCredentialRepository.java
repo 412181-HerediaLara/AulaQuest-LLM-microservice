@@ -423,7 +423,10 @@ public class ProviderCredentialRepository implements ProviderCredentialPort {
    * @return deployment sin considerar el archivado de calibración para el runtime
    *     TUTOR */
   public Optional<Deployment> runtimeDeployment(UUID id) {
-    return jdbc.query(deploymentSql() + " where d.id=?", (rs, row) -> deploymentRow(rs), id)
+    // Un modelo de Codex del catálogo no tiene credencial del sistema: se
+    // invoca con la del alumno, así que el join no puede exigirla.
+    String sql = deploymentSql().replace(" join llm.provider_credentials c", " left join llm.provider_credentials c");
+    return jdbc.query(sql + " where d.id=?", (rs, row) -> deploymentRow(rs), id)
         .stream().findFirst();
   }
 

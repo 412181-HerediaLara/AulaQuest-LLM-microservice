@@ -27,8 +27,12 @@ class StudentEndpointPolicy {
   private static final String GEMINI_PROTOCOL = "gemini";
   /** Host único de Gemini. */
   private static final String GEMINI_HOST = "generativelanguage.googleapis.com";
+  /** Protocolo de la cuenta de ChatGPT del alumno. */
+  private static final String CODEX_PROTOCOL = "chatgpt-codex";
+  /** Único esquema admitido para la URL de Codex. */
+  private static final String HTTPS = "https";
   /** Hosts de salida por defecto de la key de un alumno. */
-  static final String DEFAULT_HOSTS = "api.openai.com,generativelanguage.googleapis.com";
+  static final String DEFAULT_HOSTS = "api.openai.com,generativelanguage.googleapis.com,chatgpt.com";
 
   /** Hosts permitidos. */
   private Set<String> allowed;
@@ -65,8 +69,27 @@ class StudentEndpointPolicy {
           && StudentKeyCatalog.OPENAI_BASE_URL.equals(configuration.get("baseUrl"));
       return fixed ? URI.create(StudentKeyCatalog.OPENAI_BASE_URL).getHost().toLowerCase(Locale.ROOT) : null;
     }
+    if (CODEX_PROTOCOL.equals(protocol)) {
+      return codexHost(configuration);
+    }
     return GEMINI_PROTOCOL.equals(protocol) && (configuration == null || configuration.isEmpty())
         ? GEMINI_HOST : null;
+  }
+
+  // La URL de Codex viene de la configuración del servicio; la lista permitida
+  // sigue decidiendo si ese host puede recibir la cuenta del alumno.
+  private static String codexHost(Map<String, String> configuration) {
+    String baseUrl = configuration == null ? null : configuration.get("baseUrl");
+    if (baseUrl == null) {
+      return null;
+    }
+    try {
+      URI uri = URI.create(baseUrl);
+      return HTTPS.equals(uri.getScheme()) && uri.getHost() != null
+          ? uri.getHost().toLowerCase(Locale.ROOT) : null;
+    } catch (IllegalArgumentException invalid) {
+      return null;
+    }
   }
 
   private static Set<String> hostsOf(String hosts) {
