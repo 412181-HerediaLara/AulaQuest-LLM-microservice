@@ -99,9 +99,6 @@ public class ModelDeploymentController {
             .toList());
   }
 
-  /** @param items modelos habilitados. */
-  public record ModelDeploymentPage(List<ModelDeploymentResponse> items) { }
-
   /** @param items modelos que se pueden elegir en el curso, con su tipo y su key */
   public record CourseModelDeploymentPage(List<CourseModelDeploymentResponse> items) { }
 

@@ -33,18 +33,6 @@ public final class CalibrationProfileDtos {
       @JsonProperty("evaluator_availability") String evaluatorAvailability,
       @JsonProperty("effective_calibration_run_id") UUID effectiveCalibrationRunId) { }
 
-  /** Aggregate deferred evaluation counters without student details.
-   * @param pendingCount pending evaluation count
-   * @param exhaustedCount exhausted evaluation count
-   * @param oldestPendingAt oldest pending timestamp
-   * @param updatedAt summary timestamp
-   */
-  public record DeferredSummaryResponse(
-      @JsonProperty("pending_count") long pendingCount,
-      @JsonProperty("retry_exhausted_count") long exhaustedCount,
-      @JsonProperty("oldest_pending_at") Instant oldestPendingAt,
-      @JsonProperty("updated_at") Instant updatedAt) { }
-
   /** Minimal workflow operation receipt.
    * @param id operation identifier
    * @param state current operation state
