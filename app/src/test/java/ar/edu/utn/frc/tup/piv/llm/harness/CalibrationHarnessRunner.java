@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.worker.CalibrationRunWorker;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
+import ar.edu.utn.frc.tup.piv.llm.harness.HarnessCheckpoint.ReferenceRecord;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessCheckpoint.RunRecord;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.GoldenKind;
 import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.Provider;
@@ -18,13 +19,10 @@ import ar.edu.utn.frc.tup.piv.llm.harness.HarnessSettings.Variant;
 import ar.edu.utn.frc.tup.piv.llm.it.AbstractIntegrationIT;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ModelDescriptor;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderCapabilities;
-import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -73,20 +71,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
    */
   static final String VERDICT_CODE = "PAR14_NOT_MET";
 
-  /** Golden set del docente de los fixtures, igual que {@code GoldenSetFlowIT.CASE}. */
-  static final String CASE =
-      """
-      {"transcript":[{"role":"STUDENT","content":"¿Cómo calculo la complejidad de una búsqueda binaria?"}],
-       "challengeContext":{"statement":"Explicar complejidad logarítmica","expectedKeyPoints":["mitad","O(log n)"]},
-       "author":"Docente","reference_scores":{"AUTONOMY":85,"CLARITY":90,"PROGRESSION":88,"COMPLIANCE":92,"EFFICIENCY":85},
-       "score_justifications":{"AUTONOMY":"resolvió solo"}}""";
-
-  static final List<String> DIMENSIONS =
-      List.of("AUTONOMY", "CLARITY", "PROGRESSION", "COMPLIANCE", "EFFICIENCY");
-  private static final int CASE_COUNT = 3;
   private static final Duration RUN_TIMEOUT = Duration.ofMinutes(10);
-  private static final UUID RUBRIC_TEMPLATE =
-      UUID.fromString("10000000-0000-0000-0000-000000000002");
   private static final ProviderCapabilities CALIBRATION_CAPABILITIES =
       new ProviderCapabilities(true, true, true, true, true, true, false, false, false);
 
@@ -97,8 +82,17 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   /** Permiso de calibración de Cursos: no está levantado en tests, así que se resuelve como ALLOWED. */
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
 
-  /** Golden set publicado de una corrida. */
-  private record Setup(UUID course, String goldenSetId, String rubricId) { }
+  /** Borrador creado desde el bundle y corrida lanzada desde él. */
+  private record Launched(UUID course, String draftId, String runId) { }
+
+  /** Corte ordenado de la tanda: el mensaje va al reporte. */
+  private static final class StopTanda extends Exception {
+    private static final long serialVersionUID = 1L;
+
+    StopTanda(String message) {
+      super(message);
+    }
+  }
 
   @BeforeEach
   void permitirCalibracion() {
@@ -110,9 +104,6 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     HarnessSettings settings = HarnessSettings.fromSystemProperties();
     Files.createDirectories(settings.reportDir());
     HarnessCheckpoint checkpoint = HarnessCheckpoint.load(settings.checkpoint());
-    List<List<Map<String, Integer>>> priors = settings.golden() == GoldenKind.NOISE
-        ? priorRunsByCase(loadPriors(settings.priors()))
-        : null;
 
     String secrets;
     String baseUrl;
@@ -127,33 +118,43 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       baseUrl = OPENCODE_BASE_URL;
     } else {
       fake = new HarnessFakeProvider(settings.seed(), settings.fake());
+      for (String name : settings.sets()) {
+        ObjectNode set = HarnessGoldenSets.load(name);
+        List<String> snippets = HarnessGoldenSets.snippets(set);
+        List<Map<String, Integer>> truth = HarnessGoldenSets.teacherScores(set);
+        for (int i = 0; i < snippets.size(); i++) {
+          fake.register(snippets.get(i), truth.get(i));
+        }
+      }
       secrets = "{\"apiKey\":\"sk-harness-fake\"}";
       baseUrl = fake.baseUrl();
     }
 
+    Context ctx = new Context(settings, secrets, baseUrl, fake);
     String stop = null;
     try {
-      outer:
       for (Variant variant : settings.variants()) {
+        if (settings.golden() == GoldenKind.NOISE) {
+          ensureReferences(ctx, checkpoint, variant);
+        }
         String key = keyOf(settings, variant);
         while (checkpoint.countFor(key) < settings.runs()) {
-          if (checkpoint.totalCalls() >= settings.maxCalls()) {
-            stop = "Corte por tope de llamadas: " + checkpoint.totalCalls() + " de " + settings.maxCalls()
-                + ". Checkpoint guardado; reanudá con un tope mayor o una tanda nueva.";
-            break outer;
-          }
-          RunRecord record = runOnce(settings, variant, key, checkpoint.countFor(key) + 1,
-              secrets, baseUrl, fake, priors);
+          requireBudget(settings, checkpoint);
+          int index = checkpoint.countFor(key) + 1;
+          String setName = settings.sets().get((index - 1) % settings.sets().size());
+          RunRecord record = runOnce(ctx, checkpoint, variant, key, index, setName);
           checkpoint.add(record);
-          LOG.info("Corrida {} de {} [{}]: {} ({} llamadas, {} ms)", record.index(), settings.runs(),
-              variant.label(), record.category(), record.calls(), record.durationMs());
+          LOG.info("Corrida {} de {} [{} · {}]: {} ({} llamadas, {} ms) {}", record.index(), settings.runs(),
+              variant.label(), setName, record.category(), record.calls(), record.durationMs(),
+              record.promptCheck());
           if (checkpoint.trailingRateLimits() >= 2) {
-            stop = "Corte por 429 sostenido: los reintentos se agotaron en 2 corridas seguidas. "
-                + "Checkpoint guardado; reanudá más tarde con el mismo comando.";
-            break outer;
+            throw new StopTanda("Corte por 429 sostenido: los reintentos se agotaron en 2 corridas seguidas. "
+                + "Checkpoint guardado; reanudá más tarde con el mismo comando.");
           }
         }
       }
+    } catch (StopTanda corte) {
+      stop = corte.getMessage();
     } finally {
       if (fake != null) {
         fake.close();
@@ -165,9 +166,102 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     }
   }
 
-  private RunRecord runOnce(HarnessSettings settings, Variant variant, String key, int index,
-      String secrets, String baseUrl, HarnessFakeProvider fake,
-      List<List<Map<String, Integer>>> priors) {
+  /** Datos fijos de una tanda. */
+  private record Context(HarnessSettings settings, String secrets, String baseUrl, HarnessFakeProvider fake) { }
+
+  /** Corta si el tope de llamadas (medidas y de referencia) ya se alcanzó. */
+  private static void requireBudget(HarnessSettings settings, HarnessCheckpoint checkpoint) throws StopTanda {
+    if (checkpoint.totalCalls() >= settings.maxCalls()) {
+      throw new StopTanda("Corte por tope de llamadas: " + checkpoint.totalCalls() + " de "
+          + settings.maxCalls() + " (con las de referencia). Checkpoint guardado; reanudá con un tope "
+          + "mayor o una tanda nueva.");
+    }
+  }
+
+  // ---------- Corridas de referencia del set de ruido ----------
+
+  /**
+   * Antes de medir una variante, para cada set hace K corridas de referencia con el mismo modelo y la
+   * misma variante. Cada una queda en el checkpoint, así que al reanudar no se recalculan. Esas
+   * corridas no entran en la medición, pero sus llamadas cuentan en el tope.
+   */
+  private void ensureReferences(Context ctx, HarnessCheckpoint checkpoint, Variant variant)
+      throws Exception {
+    HarnessSettings settings = ctx.settings();
+    for (String setName : settings.sets()) {
+      String refKey = referenceKey(settings, variant, setName);
+      int caseCount = HarnessGoldenSets.load(setName).get("golden_cases").size();
+      int rateLimited = 0;
+      while (validReferences(checkpoint, refKey, caseCount) < settings.referenceRuns()) {
+        List<ReferenceRecord> stored = checkpoint.referencesFor(refKey);
+        if (stored.size() >= 2 * settings.referenceRuns()) {
+          throw new StopTanda("No se pudieron armar las " + settings.referenceRuns()
+              + " corridas de referencia de " + setName + " [" + variant.label() + "]: " + stored.size()
+              + " intentos, solo " + validReferences(checkpoint, refKey, caseCount)
+              + " completos. Revisá el proveedor y reanudá.");
+        }
+        requireBudget(settings, checkpoint);
+        ReferenceRecord reference = runReference(ctx, variant, refKey, stored.size() + 1, setName);
+        checkpoint.addReference(reference);
+        LOG.info("Referencia {} de {} [{} · {}]: {} ({} llamadas)", stored.size() + 1,
+            settings.referenceRuns(), variant.label(), setName,
+            reference.cases().size() == caseCount ? "completa" : "incompleta", reference.calls());
+        rateLimited = reference.cases().isEmpty() ? rateLimited + 1 : 0;
+        if (rateLimited >= 2) {
+          throw new StopTanda("Corte por referencias incompletas seguidas en " + setName
+              + " (probable 429 sostenido). Checkpoint guardado; reanudá más tarde.");
+        }
+      }
+    }
+  }
+
+  private static int validReferences(HarnessCheckpoint checkpoint, String refKey, int caseCount) {
+    return (int) checkpoint.referencesFor(refKey).stream().filter(r -> r.cases().size() == caseCount).count();
+  }
+
+  private ReferenceRecord runReference(Context ctx, Variant variant, String refKey, int index, String setName) {
+    Instant start = Instant.now();
+    List<Map<String, Integer>> cases = List.of();
+    try {
+      ObjectNode bundle = HarnessGoldenSets.bundle(HarnessGoldenSets.load(setName), variant.skills(), null);
+      Launched launched = launch(ctx, bundle);
+      JsonNode run = awaitTerminal(launched);
+      cases = caseScores(launched.runId());
+      LOG.info("Referencia {} [{}]: corrida {}", index, setName, run.path("state").asText());
+    } catch (Exception failure) {
+      LOG.error("Corrida de referencia {} falló por excepción", refKey, failure);
+    }
+    CallStats stats = callsSince(ctx.settings().model(), start);
+    return new ReferenceRecord(refKey, index, stats.calls(), stats.tokens(), cases, Instant.now().toString());
+  }
+
+  /** Notas del modelo por caso de una corrida, en el orden del set; vacío si no están todas. */
+  private List<Map<String, Integer>> caseScores(String runId) throws IOException {
+    List<String> rows = jdbc.query(
+        "select r.model_scores::text from llm.calibration_case_results r"
+            + " join llm.golden_set_cases c on c.id = r.golden_set_case_id"
+            + " where r.calibration_run_id = ?::uuid order by c.case_order",
+        (rs, rowNum) -> rs.getString(1), runId);
+    List<Map<String, Integer>> scores = new ArrayList<>();
+    for (String row : rows) {
+      scores.add(json.readValue(row, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Integer>>() { }));
+    }
+    return scores;
+  }
+
+  private static List<List<Map<String, Integer>>> referencesByCase(
+      HarnessCheckpoint checkpoint, String refKey, int caseCount) {
+    List<List<Map<String, Integer>>> runs = checkpoint.referencesFor(refKey).stream()
+        .filter(r -> r.cases().size() == caseCount).map(ReferenceRecord::cases).toList();
+    return HarnessGoldenSets.byCase(runs, caseCount);
+  }
+
+  // ---------- Una corrida medida ----------
+
+  private RunRecord runOnce(Context ctx, HarnessCheckpoint checkpoint, Variant variant, String key,
+      int index, String setName) {
+    HarnessSettings settings = ctx.settings();
+    HarnessFakeProvider fake = ctx.fake();
     Instant start = Instant.now();
     long startNanos = System.nanoTime();
     int mark = fake == null ? 0 : fake.finishReasonMark();
@@ -175,15 +269,18 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     String category;
     String failureCode = null;
     String extract;
+    String promptCheck = "";
     try {
-      releaseEvaluatorLeftovers();
-      seedEvaluatorBudgetPolicy();
-      drainCalibrationQueue();
-      activateEvaluator(settings.model(), baseUrl, secrets, fake != null);
-      Setup setup = publishGoldenAndRubric(noise, priors);
-      String runId = enqueue(setup);
-      dispatchStabilityGroup();
-      JsonNode run = awaitTerminal(setup, runId);
+      ObjectNode base = HarnessGoldenSets.load(setName);
+      List<List<Map<String, Integer>>> references = noise
+          ? referencesByCase(checkpoint, referenceKey(settings, variant, setName),
+              base.get("golden_cases").size())
+          : null;
+      Launched launched = launch(ctx, HarnessGoldenSets.bundle(base, variant.skills(), references));
+      JsonNode run = awaitTerminal(launched);
+      if (fake != null) {
+        promptCheck = verifySkillsInPrompt(fake, mark, variant);
+      }
       String state = run.path("state").asText();
       String code = run.hasNonNull("failure_code") ? run.get("failure_code").asText() : null;
       String verdict = "mae=" + run.path("mae_final").asText("?")
@@ -207,14 +304,53 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       // Un error del propio arnés no es falla del sistema: se registra aparte y no entra en las tasas.
       category = "HARNESS_ERROR";
       failureCode = failure.getClass().getSimpleName();
-      extract = "excepción del arnés (" + failureCode + "), ver log";
+      extract = "excepción del arnés (" + failureCode + "): " + truncate(String.valueOf(failure.getMessage()));
       LOG.error("Corrida del arnés {} falló por excepción", key, failure);
     }
     long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
     CallStats stats = callsSince(settings.model(), start);
     String finishReason = fake != null ? fake.finishReasonsSince(mark) : stats.outcomes();
     return new RunRecord(key, index, category, failureCode, durationMs, stats.calls(), stats.tokens(),
-        finishReason, extract, settings.golden() == GoldenKind.NOISE, Instant.now().toString());
+        finishReason, extract, noise, Instant.now().toString(), setName, promptCheck);
+  }
+
+  /**
+   * Con el proveedor falso comprueba que el prompt recibido contiene la skill del arnés si y solo si
+   * la variante es skills=si. Así la variante no es solo una etiqueta.
+   */
+  private static String verifySkillsInPrompt(HarnessFakeProvider fake, int mark, Variant variant) {
+    int[] counts = fake.skillPromptsSince(mark);
+    String check = "skills " + counts[0] + "/" + counts[1];
+    if (counts[1] > 0 && variant.skills() && counts[0] != counts[1]) {
+      throw new IllegalStateException("variante skills=si pero solo " + check + " pedidos llevaron la skill");
+    }
+    if (!variant.skills() && counts[0] != 0) {
+      throw new IllegalStateException("variante skills=no pero " + check + " pedidos llevaron la skill");
+    }
+    return check;
+  }
+
+  /** Prepara el evaluador y lanza una corrida desde el borrador que crea el bundle. */
+  private Launched launch(Context ctx, ObjectNode bundle) throws Exception {
+    releaseEvaluatorLeftovers();
+    seedEvaluatorBudgetPolicy();
+    drainCalibrationQueue();
+    activateEvaluator(ctx.settings().model(), ctx.baseUrl(), ctx.secrets(), ctx.fake() != null);
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    String base = "/api/llm/courses/" + course;
+    String draftId = body(mvc.perform(asHumanTeacher(post(base + "/calibration-bundles"), course)
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .header("X-Request-Id", "harness-" + UUID.randomUUID())
+            .content(json.writeValueAsString(bundle)))
+        .andExpect(status().isCreated())).path("draft_id").asText();
+    String runId = body(mvc.perform(asHumanTeacher(post(base + "/calibration-drafts/" + draftId + "/runs"), course)
+            .header("Idempotency-Key", UUID.randomUUID().toString())
+            .header("X-Request-Id", "harness-run-" + UUID.randomUUID()))
+        .andExpect(status().isAccepted())).path("id").asText();
+    Launched launched = new Launched(course, draftId, runId);
+    dispatchStabilityGroup();
+    return launched;
   }
 
   /** Llamadas de calibración del modelo desde {@code start}. Están en {@code llm.ai_call_log}, no en el
@@ -231,112 +367,16 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
   /** Conteo de llamadas de una corrida. */
   private record CallStats(long calls, long tokens, String outcomes) { }
 
-  // ---------- Golden set y rúbrica ----------
-
-  private Setup publishGoldenAndRubric(boolean noise, List<List<Map<String, Integer>>> priors)
-      throws Exception {
-    List<String> cases = noise ? noiseCases(priors) : repeated(CASE, CASE_COUNT);
-    UUID course = UUID.randomUUID();
-    ownCourse(course);
-    String golden = "/api/llm/courses/" + course + "/golden-sets";
-    String goldenSetId =
-        body(mvc.perform(asHumanTeacher(post(golden), course).content("{\"name\":\"HARNESS\"}"))
-                .andExpect(status().isCreated()))
-            .path("id")
-            .asText();
-    for (String caseJson : cases) {
-      mvc.perform(asHumanTeacher(post(golden + "/" + goldenSetId + "/cases"), course).content(caseJson))
-          .andExpect(status().isCreated());
-    }
-    mvc.perform(asHumanTeacher(post(golden + "/" + goldenSetId + "/publish"), course))
-        .andExpect(status().isOk());
-    String rubricId =
-        body(mvc.perform(
-                    asHumanTeacher(post("/api/llm/courses/" + course + "/rubrics"), course)
-                        .content("{\"template_version_id\":\"" + RUBRIC_TEMPLATE + "\",\"name\":\"HARNESS\"}"))
-                .andExpect(status().isCreated()))
-            .path("id")
-            .asText();
-    mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/rubrics/" + rubricId + "/publish"), course))
-        .andExpect(status().isNoContent());
-    return new Setup(course, goldenSetId, rubricId);
-  }
-
-  /**
-   * Arma el set de ruido: la referencia de cada caso es la mediana de sus corridas previas, marcada
-   * {@code MODEL_ACCEPTED}. Cualquier rechazo sobre este set es un falso negativo por ruido.
-   */
-  private List<String> noiseCases(List<List<Map<String, Integer>>> priors) throws IOException {
-    ObjectNode bundle = json.createObjectNode();
-    ArrayNode dimensions = bundle.putArray("dimensions");
-    DIMENSIONS.forEach(dimension -> dimensions.addObject().put("key", dimension));
-    ArrayNode golden = bundle.putArray("golden_cases");
-    for (int i = 0; i < CASE_COUNT; i++) {
-      golden.add(json.readTree(CASE));
-    }
-    ObjectNode built = NoiseGoldenSetBuilder.build(bundle, priors);
-    List<String> cases = new ArrayList<>();
-    for (JsonNode caseNode : built.get("golden_cases")) {
-      cases.add(json.writeValueAsString(caseNode));
-    }
-    return cases;
-  }
-
-  private List<List<Map<String, Integer>>> loadPriors(Path file) throws IOException {
-    if (!Files.exists(file)) {
-      throw new IllegalStateException("Falta el archivo de corridas previas " + file
-          + " (harness.priors). El set de ruido necesita 3 corridas previas del mismo modelo.");
-    }
-    List<List<Map<String, Integer>>> runs =
-        json.readValue(file.toFile(), new TypeReference<List<List<Map<String, Integer>>>>() { });
-    if (runs.isEmpty()) {
-      throw new IllegalStateException("El archivo de corridas previas " + file + " está vacío");
-    }
-    return runs;
-  }
-
-  /** Transpone corridas × casos a casos × corridas, como lo pide el builder. */
-  private static List<List<Map<String, Integer>>> priorRunsByCase(List<List<Map<String, Integer>>> runs) {
-    List<List<Map<String, Integer>>> byCase = new ArrayList<>();
-    for (int i = 0; i < CASE_COUNT; i++) {
-      List<Map<String, Integer>> perRun = new ArrayList<>();
-      for (List<Map<String, Integer>> run : runs) {
-        perRun.add(run.get(i));
-      }
-      byCase.add(perRun);
-    }
-    return byCase;
-  }
-
-  private static List<String> repeated(String value, int times) {
-    List<String> out = new ArrayList<>();
-    for (int i = 0; i < times; i++) {
-      out.add(value);
-    }
-    return out;
-  }
-
   // ---------- Camino de calibración ----------
 
-  private String enqueue(Setup setup) throws Exception {
-    String payload = "{\"rubric_version_id\":\"" + setup.rubricId()
-        + "\",\"golden_set_version_id\":\"" + setup.goldenSetId() + "\"}";
-    return body(mvc.perform(
-                asHumanTeacher(post("/api/llm/courses/" + setup.course() + "/calibrations"), setup.course())
-                    .header("Idempotency-Key", UUID.randomUUID().toString())
-                    .content(payload))
-            .andExpect(status().isAccepted()))
-        .path("id")
-        .asText();
-  }
-
-  private JsonNode run(Setup setup, String runId) throws Exception {
+  private JsonNode run(Launched setup, String runId) throws Exception {
     return body(mvc.perform(
             asHumanTeacher(get("/api/llm/courses/" + setup.course() + "/calibrations/" + runId), setup.course()))
         .andExpect(status().isOk()));
   }
 
-  private JsonNode awaitTerminal(Setup setup, String runId) throws Exception {
+  private JsonNode awaitTerminal(Launched setup) throws Exception {
+    String runId = setup.runId();
     long deadline = System.nanoTime() + RUN_TIMEOUT.toNanos();
     JsonNode run = run(setup, runId);
     while (!isTerminal(run.path("state").asText()) && System.nanoTime() < deadline) {
@@ -407,12 +447,23 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
     var deployment = credentials.createCandidate(credential.id(), model, 3);
     credentials.markChatVerified(deployment.id());
     credentials.activate(deployment.id());
+    // Lanzar desde el borrador exige un objetivo de calibración con límites certificados.
+    jdbc.update("update llm.model_deployments set calibration_target = true,"
+            + " capabilities = capabilities || cast(? as jsonb) where id = ?",
+        "{\"kind\":\"chat\",\"context_window_tokens\":131072,\"tokenizer_id\":\"utf8-codepoint/4\","
+            + "\"snapshot_version\":\"deployment-capabilities/1\",\"signature\":\"sha256:" + "0".repeat(64)
+            + "\",\"observed_at\":\"2026-10-22T05:30:00Z\"}",
+        deployment.id());
   }
 
   // ---------- Tanda, checkpoint y reporte ----------
 
   private static String keyOf(HarnessSettings settings, Variant variant) {
     return prefixOf(settings) + variant.label();
+  }
+
+  private static String referenceKey(HarnessSettings settings, Variant variant, String setName) {
+    return settings.provider() + "#" + settings.model() + "#" + variant.label() + "#" + setName;
   }
 
   private static String prefixOf(HarnessSettings settings) {
@@ -436,7 +487,17 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
           + "No es una medición de la meta.\n\n");
     }
     header.append("Modelo: ").append(settings.model()).append(" · proveedor: ")
-        .append(settings.provider()).append(" · golden: ").append(settings.golden()).append("\n\n");
+        .append(settings.provider()).append(" · golden: ").append(settings.golden())
+        .append(" · sets: ").append(String.join(", ", settings.sets())).append("\n\n");
+    long referenceRuns = checkpoint.references().stream()
+        .filter(r -> r.key().startsWith(settings.provider() + "#" + settings.model() + "#")).count();
+    long referenceCalls = checkpoint.references().stream()
+        .filter(r -> r.key().startsWith(settings.provider() + "#" + settings.model() + "#"))
+        .mapToLong(ReferenceRecord::calls).sum();
+    header.append("Corridas de referencia (no medidas): ").append(referenceRuns).append(" con ")
+        .append(referenceCalls).append(" llamadas. Llamadas totales del checkpoint (con referencias): ")
+        .append(checkpoint.totalCalls()).append(" de un tope de ").append(settings.maxCalls())
+        .append(".\n\n");
     if (stop != null) {
       header.append("Tanda interrumpida. ").append(stop).append("\n\n");
     }

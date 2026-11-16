@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -28,6 +29,9 @@ final class HarnessFakeProvider implements AutoCloseable {
   static final Map<String, Integer> REFERENCE_SCORES =
       Map.of("autonomy", 85, "clarity", 90, "progression", 88, "compliance", 92, "efficiency", 85);
 
+  /** Marca única dentro del Markdown de la skill del arnés: si está en el prompt, la skill llegó. */
+  static final String SKILL_TOKEN = "HARNESS-SKILL-MARK-7F3A";
+
   private static final Pattern PROFILE_HASH_PATTERN = Pattern.compile("profileHash.*?([a-f0-9]{64})");
   private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -35,6 +39,8 @@ final class HarnessFakeProvider implements AutoCloseable {
   private final Random random;
   private final HarnessSettings.FakeBehavior behavior;
   private final List<String> finishReasons = new ArrayList<>();
+  private final List<Boolean> skillFlags = new ArrayList<>();
+  private final Map<String, Map<String, Integer>> truths = new LinkedHashMap<>();
   private int requests;
 
   HarnessFakeProvider(long seed, HarnessSettings.FakeBehavior behavior) throws IOException {
@@ -48,6 +54,28 @@ final class HarnessFakeProvider implements AutoCloseable {
   /** @return URL base OpenAI-compatible del proveedor falso */
   String baseUrl() {
     return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+  }
+
+  /**
+   * Registra la nota "verdadera" de un caso: el proveedor falso responde esa nota más ruido cuando
+   * el prompt contiene el texto dado.
+   *
+   * @param snippet texto del caso que aparece en el prompt (por ejemplo, su primer mensaje)
+   * @param scores nota por clave de dimensión
+   */
+  synchronized void register(String snippet, Map<String, Integer> scores) {
+    truths.put(snippet, Map.copyOf(scores));
+  }
+
+  /**
+   * Cuántos pedidos desde la marca llevaban la skill del arnés en el prompt.
+   *
+   * @param from marca devuelta por {@link #finishReasonMark()}
+   * @return par {con skill, total} de pedidos desde la marca
+   */
+  synchronized int[] skillPromptsSince(int from) {
+    List<Boolean> flags = skillFlags.subList(Math.min(from, skillFlags.size()), skillFlags.size());
+    return new int[] {(int) flags.stream().filter(Boolean::booleanValue).count(), flags.size()};
   }
 
   /** @return cantidad de pedidos recibidos hasta ahora */
@@ -76,7 +104,9 @@ final class HarnessFakeProvider implements AutoCloseable {
 
   private synchronized void chat(HttpExchange exchange) throws IOException {
     requests++;
-    String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+    String raw = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+    String request = promptText(raw);
+    skillFlags.add(request.contains(SKILL_TOKEN));
     int roll = random.nextInt(100);
     int rateLimit = behavior.rateLimitPercent();
     int empty = rateLimit + behavior.emptyPercent();
@@ -109,12 +139,28 @@ final class HarnessFakeProvider implements AutoCloseable {
     envelope.put("schemaVersion", "1.0");
     envelope.put("profileHash", profileHash);
     var scores = envelope.putArray("scores");
-    for (Map.Entry<String, Integer> reference : REFERENCE_SCORES.entrySet()) {
+    Map<String, Integer> truth = truths.entrySet().stream()
+        .filter(entry -> request.contains(entry.getKey()))
+        .map(Map.Entry::getValue).findFirst().orElse(REFERENCE_SCORES);
+    for (Map.Entry<String, Integer> reference : truth.entrySet()) {
       int noise = behavior.noise();
       int score = reference.getValue() + random.nextInt(2 * noise + 1) - noise;
       scores.addObject().put("unitId", reference.getKey()).put("score", Math.max(0, Math.min(100, score)));
     }
     return envelope.toString();
+  }
+
+  /** Texto de todos los mensajes del pedido, ya sin el escapado JSON. */
+  private static String promptText(String raw) {
+    try {
+      StringBuilder text = new StringBuilder();
+      for (var message : JSON.readTree(raw).path("messages")) {
+        text.append(message.path("content").asText("")).append('\n');
+      }
+      return text.toString();
+    } catch (IOException notJson) {
+      return raw;
+    }
   }
 
   private static void respond(HttpExchange exchange, int status, String body) throws IOException {
