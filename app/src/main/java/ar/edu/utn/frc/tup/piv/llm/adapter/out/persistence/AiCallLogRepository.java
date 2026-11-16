@@ -1,13 +1,16 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiCallEntry;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCallEntry;
 import ar.edu.utn.frc.tup.piv.llm.application.model.AiDailyUsage;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AiCallLogPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -37,14 +40,22 @@ public class AiCallLogRepository implements AiCallLogPort {
           + " (select scope from llm.provider_credentials where id = ?)), "
           + ORGANIZATION_OF_CALL.formatted("?", "?", "?") + ", ?, ?)";
 
+  /** Solo las funciones de {@code ModelFunction}: cualquier otra function_key (por
+   * ejemplo {@code CALIBRATION}) no tiene tope y no debe llegar a {@code valueOf}. */
+  private static final String MODEL_FUNCTIONS =
+      Arrays.stream(ModelFunction.values())
+          .map(function -> "'" + function.name() + "'")
+          .collect(Collectors.joining(", "));
+
   /** Reconstruye topes de plataforma: conserva el hecho físico personal/local,
    * pero no lo incorpora al presupuesto del sistema. Sin atribución conocida
-   * no se inventa una exención. */
+   * no se inventa una exención. Las filas de calibración no cuentan para topes. */
   private static final String USAGE_SINCE_SQL =
       "select l.organization_id, function_key, count(*) as calls,"
           + " coalesce(sum(cost_usd), 0) as cost_usd,"
           + " coalesce(sum(coalesce(input_tokens::bigint, 0) + coalesce(output_tokens, 0)), 0) as tokens"
           + " from llm.ai_call_log l where occurred_at >= ?"
+          + " and function_key in (" + MODEL_FUNCTIONS + ")"
           + " and (outcome in ('OK','VALID') or cost_usd > 0)"
           + " and (credential_scope is null or credential_scope not in ('USER', 'STUDENT'))"
           + " and not exists (select 1 from llm.provider_credentials c"
@@ -92,6 +103,42 @@ public class AiCallLogRepository implements AiCallLogPort {
         call.credentialId(),
         call.organizationId(),
         measure.cachedTokens(),
+        attribution.routingReason());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void saveCalibration(CalibrationCallEntry entry) {
+    var attribution = entry.attribution();
+    var measure = entry.measure();
+    // Calibración: sin alumno (user_id nulo), sin key registrada en la fila y con
+    // function_key fija. El orden de parámetros coincide con INSERT_SQL.
+    jdbc.update(
+        INSERT_SQL,
+        UUID.randomUUID(),
+        Timestamp.from(entry.occurredAt()),
+        CalibrationCallEntry.FUNCTION_KEY,
+        entry.provider(),
+        entry.model(),
+        attribution.domain().wire(),
+        attribution.courseCohortId(),
+        null,
+        null,
+        measure.inputTokens(),
+        measure.outputTokens(),
+        entry.costUsdOrZero(),
+        measure.latencyMs(),
+        measure.outcome(),
+        measure.attempts(),
+        entry.trace().requestId(),
+        entry.trace().traceparent(),
+        null,
+        null,
+        null,
+        attribution.courseCohortId(),
+        null,
+        entry.organizationId(),
+        null,
         attribution.routingReason());
   }
 

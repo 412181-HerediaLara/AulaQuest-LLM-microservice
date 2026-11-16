@@ -8,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.CalibrationCallRecorder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalAccounting;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy.GatewayPhysicalScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
@@ -24,7 +25,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Adapts the internal provider gateway and registry for calibration. */
+/** Adapts the internal provider gateway and registry for calibration.
+ *
+ * <p>Registro de llamadas: sin observación física, cada llamada lógica (con sus reintentos,
+ * también si falla) queda en {@code ai_call_log} como {@code CALIBRATION}, sin alumno y fuera de
+ * topes, presupuestos y cuotas. Con la observación física activa, cada intento ya deja su fila
+ * {@code EVALUATOR}, así que no se registra la lógica para no contar dos veces. */
 @Component
 public final class CalibrationProviderAdapter implements CalibrationProviderPort {
   /** Longest single wait between retries. */
@@ -53,6 +59,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   private final GatewayPhysicalAccounting physical;
   /** Guarda de IA por curso; nula en compatibilidad. */
   private final CourseAiGuard guard;
+  /** Registro de la llamada lógica en ai_call_log; nulo en pruebas y compatibilidad. */
+  private final CalibrationCallRecorder recorder;
   /** Si la guarda por curso está activa. */
   private boolean enforce = true;
 
@@ -90,7 +98,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       GatewayPhysicalAccounting physicalParam) {
     this(gatewayParam, registryParam, credentialsParam,
         new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam,
-        null);
+        null, null);
   }
 
   @Autowired
@@ -99,10 +107,10 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       @Value("${llm.calibrations.rate-limit.max-retries:3}") int maxRetriesParam,
       @Value("${llm.calibrations.rate-limit.first-wait-ms:2000}") long firstWaitMsParam,
       GatewayPhysicalAccounting physicalParam,
-      CourseAiGuard guardParam) {
+      CourseAiGuard guardParam, CalibrationCallRecorder recorderParam) {
     this(gatewayParam, registryParam, credentialsParam,
         new Retries(maxRetriesParam, Duration.ofMillis(firstWaitMsParam)), Thread::sleep, physicalParam,
-        guardParam);
+        guardParam, recorderParam);
   }
 
   /** @param gatewayParam provider boundary
@@ -113,7 +121,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
       CourseAiGuard guardParam) {
     this(gatewayParam, registryParam, credentialsParam,
-        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam);
+        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam, null);
   }
 
   /** @param gatewayParam provider boundary
@@ -125,7 +133,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
       ProviderRegistry registryParam, ProviderCredentialPort credentialsParam,
       CourseAiGuard guardParam, boolean enforceParam) {
     this(gatewayParam, registryParam, credentialsParam,
-        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam);
+        new Retries(DEFAULT_RETRIES, DEFAULT_FIRST_WAIT), Thread::sleep, null, guardParam, null);
     this.enforce = enforceParam;
   }
 
@@ -136,17 +144,18 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
    * @param pauseParam how to wait */
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam) {
-    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, null, null);
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, null, null, null);
   }
 
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam, GatewayPhysicalAccounting physicalParam) {
-    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, physicalParam, null);
+    this(gatewayParam, registryParam, credentialsParam, retries, pauseParam, physicalParam, null, null);
   }
 
   CalibrationProviderAdapter(ProviderInvocationGateway gatewayParam, ProviderRegistry registryParam,
       ProviderCredentialPort credentialsParam, Retries retries, Pause pauseParam,
-      GatewayPhysicalAccounting physicalParam, CourseAiGuard guardParam) {
+      GatewayPhysicalAccounting physicalParam, CourseAiGuard guardParam,
+      CalibrationCallRecorder recorderParam) {
     this.gateway = gatewayParam;
     this.registry = registryParam;
     this.credentials = credentialsParam;
@@ -155,6 +164,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     this.pause = pauseParam;
     this.physical = physicalParam;
     this.guard = guardParam;
+    this.recorder = recorderParam;
   }
 
   @Override
@@ -170,9 +180,46 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         .orElseGet(() -> rebuilt(credential));
     var request = new ProviderInvocation(invocation.modelId(), invocation.prompt(), invocation.settings(),
         invocation.timeout());
-    return physical == null || !physical.enabled()
-        ? invokeWithRetries(deploymentId, persistenceCredential, request)
-        : GatewayPhysicalScope.operation(() -> invokeWithRetries(deploymentId, persistenceCredential, request));
+    boolean observed = physical != null && physical.enabled();
+    // Sin observación física la llamada lógica se registra en ai_call_log como CALIBRATION.
+    // Con observación, cada intento ya deja su fila física EVALUATOR: no se duplica.
+    if (!observed && recorder != null) {
+      return invokeLogged(deploymentId, credential.identity().providerKey(), persistenceCredential, request);
+    }
+    return observed
+        ? GatewayPhysicalScope.operation(
+            () -> invokeWithRetries(deploymentId, persistenceCredential, request, new Tally()))
+        : invokeWithRetries(deploymentId, persistenceCredential, request, new Tally());
+  }
+
+  // Registra la llamada lógica completa, con sus reintentos, también si termina en falla.
+  private CalibrationProviderReply invokeLogged(UUID deploymentId, String providerKey,
+      ProviderCredentialPort.Credential credential, ProviderInvocation request) {
+    long started = System.nanoTime();
+    Tally tally = new Tally();
+    try {
+      var reply = invokeWithRetries(deploymentId, credential, request, tally);
+      recordCall(providerKey, request.modelId(), reply.inputTokens(), reply.outputTokens(), started,
+          "OK", tally.attempts);
+      return reply;
+    } catch (RuntimeException failure) {
+      recordCall(providerKey, request.modelId(), 0, 0, started, outcomeOf(failure), tally.attempts);
+      throw failure;
+    }
+  }
+
+  private void recordCall(String providerKey, String modelId, int inputTokens, int outputTokens,
+      long started, String outcome, int attempts) {
+    recorder.record(providerKey, modelId, inputTokens, outputTokens,
+        Duration.ofNanos(System.nanoTime() - started).toMillis(), outcome, attempts);
+  }
+
+  // Solo la categoría de la falla: nunca su mensaje, cuerpo ni prompt.
+  private static String outcomeOf(RuntimeException failure) {
+    if (failure instanceof ProviderException provider && provider.category() != null) {
+      return provider.category().name();
+    }
+    return "FAILED";
   }
 
   /** Corta la invocación si Cursos retiró el permiso de calibración durante la
@@ -196,8 +243,9 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
   // treats it as malformed. Each attempt goes through invokeAttempt and keeps its
   // own physical record.
   private CalibrationProviderReply invokeWithRetries(UUID deploymentId, ProviderCredentialPort.Credential credential,
-      ProviderInvocation request) {
+      ProviderInvocation request, Tally tally) {
     for (int attempt = 0; ; attempt++) {
+      tally.attempts = attempt + 1;
       try {
         var reply = invokeAttempt(deploymentId, credential, request);
         if (!blank(reply.text()) || attempt >= maxRetries
@@ -211,6 +259,12 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         }
       }
     }
+  }
+
+  /** Intentos hechos por una llamada lógica, incluido el primero. */
+  private static final class Tally {
+    /** Intentos hechos hasta ahora. */
+    private int attempts;
   }
 
   private static boolean blank(String text) {

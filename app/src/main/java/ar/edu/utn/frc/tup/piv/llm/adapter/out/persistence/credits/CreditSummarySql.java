@@ -48,6 +48,7 @@ final class CreditSummarySql {
   /** Estadística propia por asistencia, conservada para STUDENT. */
   static final String USAGE = "select " + MEASURES + """
       from llm.ai_call_log where course_cohort_id=:course and user_id=:student
+        and function_key<>'CALIBRATION'
         and domain in ('tutor','agent','rag','personalized_challenge')
         and occurred_at>=:from and occurred_at<:until
       """;

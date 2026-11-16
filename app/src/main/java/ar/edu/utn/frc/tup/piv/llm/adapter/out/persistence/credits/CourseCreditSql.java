@@ -22,6 +22,7 @@ final class CourseCreditSql {
         union all select student_id,created_at from llm.gateway_economic_accounts
           where course_cohort_id=:course and kind='STUDENT'
         union all select user_id,occurred_at from llm.ai_call_log where course_cohort_id=:course and user_id is not null
+          and function_key<>'CALIBRATION'
           and (credential_scope is null or credential_scope not in ('USER','STUDENT'))
       ) candidates group by student_id
       """;
