@@ -113,6 +113,18 @@ class CopilotSessionFlowIT extends AbstractIntegrationIT {
     assertThat(edited.session().revision()).isEqualTo(revision + 1);
     revision = edited.session().revision();
 
+    // Los niveles bajo, medio y alto de cada dimensión son obligatorios para salir de CRITERIA. Van en un
+    // parche aparte: set_levels valida la clave contra las dimensiones ya guardadas del borrador.
+    ArrayNode levelsPatch = mapper.createArrayNode();
+    for (String key : List.of("claridad", "autonomia")) {
+      var levels = levelsPatch.addObject().put("op", "set_levels").put("key", key);
+      for (String level : List.of("low", "medium", "high")) {
+        levels.putObject(level).put("behavior", "Conducta " + level).put("example", "Ejemplo " + level);
+      }
+    }
+    revision = sessions.patchDraft(ref, new DraftCommand(revision, levelsPatch, UUID.randomUUID()))
+        .session().revision();
+
     // Etapas: SCOPE → FOCUS → CRITERIA → SKILLS → CASES (cada una exige la anterior completa).
     for (String stage : List.of("FOCUS", "CRITERIA", "SKILLS", "CASES")) {
       var moved = sessions.changeStage(ref, stage, revision);

@@ -111,12 +111,14 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // + 2 rutas: GET y PUT /admin/byok-models, las marcas BYOK por modelo y función.
   // + 1 ruta: GET /courses/{courseId}/student-key-policy/provider-impact, el aviso al quitar un proveedor.
   // + 1 ruta: GET /me/assistant-key/courses, qué key usa cada curso del alumno.
+  // + 12 rutas del copiloto de calibración (/courses/{courseId}/calibration-copilot/**). El resto del salto
+  //   hasta 416 (26 rutas) ya se descubría sin contar antes del copiloto.
   // 333: inventario de controladores de producción. El descubrimiento filtra
   // los @RestController de src/test (target/test-classes), que se colaban según
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 378;
+  private static final int INVENTARIO_ESPERADO = 416;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
