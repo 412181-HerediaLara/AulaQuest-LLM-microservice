@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.24.0
+  version: 9.25.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -97,6 +97,7 @@ channels:
       agentMentionResolved: { $ref: '#/components/messages/AgentMentionResolved' }
       authoringChangeSetReady: { $ref: '#/components/messages/AuthoringChangeSetReady' }
       authoringChangeSetFailed: { $ref: '#/components/messages/AuthoringChangeSetFailed' }
+      inferenceStatusChanged: { $ref: '#/components/messages/InferenceStatusChanged' }
       parameterCatalogDeclared: { $ref: '#/components/messages/ParameterCatalogDeclared' }
   courses.events:
     address: courses.events
@@ -275,6 +276,18 @@ operations:
       HTTP. Es solo una notificación: no lleva el ChangeSet, que se lee una vez con
       GET .../practical-change-set-requests/{id}/change-set. Se encola en la misma transacción que el cambio de
       estado, con la organización del curso en el sobre y el header.
+  publishInferenceStatus:
+    action: send
+    channel: { $ref: '#/channels/llm.events' }
+    x-implementation-status: implemented
+    x-message-key: inference_id
+    description: >
+      Avisa a quien pidió una inferencia (hoy practical-challenge-service, purpose PRACTICAL_GRADER) que llegó a
+      un estado terminal, para que no consulte por HTTP. Es solo una notificación: no lleva la salida del modelo,
+      que se lee con GET /api/llm/v1/courses/{course_cohort_id}/inferences/{inference_id}. Se encola después de
+      guardar el estado; si no se pudo encolar, el estado no cambia y el GET sigue siendo la fuente de verdad, así
+      que el consumidor conserva una consulta lenta de respaldo. Sale solo con
+      llm.inference.practical.events.enabled=true (apagado por defecto).
   consumeModelChanged:
     action: receive
     channel: { $ref: '#/channels/administration.events' }
@@ -522,6 +535,9 @@ components:
     AuthoringChangeSetFailed:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/AuthoringChangeSetFailedEvent' }
+    InferenceStatusChanged:
+      headers: { $ref: '#/components/schemas/MessageHeaders' }
+      payload: { $ref: '#/components/schemas/InferenceStatusEvent' }
     CourseMaterialPublished:
       headers: { $ref: '#/components/schemas/MessageHeaders' }
       payload: { $ref: '#/components/schemas/CourseMaterialPublishedEvent' }
@@ -1370,6 +1386,28 @@ components:
                 challenge_id: { type: string, format: uuid }
                 status: { const: FAILED }
                 failure_code: { type: string }
+    InferenceStatusEvent:
+      description: >
+        Una inferencia llegó a un estado terminal. Sale una vez por inference_id y estado terminal; event_type es
+        INFERENCE_ más el estado. No lleva la salida ni el costo: el consumidor los lee por HTTP. Un consumidor
+        ignora un inference_id que no conoce o un caller_service que no es el suyo. failure_code viaja solo con
+        FAILED y es el mismo código de failure.code del GET. external_reference es la referencia opaca que el
+        llamador envió al pedir la inferencia, si envió una.
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - type: object
+          properties:
+            event_type: { type: string, enum: [INFERENCE_COMPLETED, INFERENCE_FAILED, INFERENCE_CANCELLED] }
+            payload:
+              type: object
+              required: [inference_id, course_cohort_id, caller_service, status]
+              properties:
+                inference_id: { type: string, format: uuid, description: 'Igual a la Message Key.' }
+                course_cohort_id: { type: string, format: uuid }
+                caller_service: { type: string }
+                status: { type: string, enum: [COMPLETED, FAILED, CANCELLED] }
+                failure_code: { type: string, description: 'Solo con FAILED.' }
+                external_reference: { type: string }
     AgentMentionResolvedEvent:
       description: >
         Resultado de una mención al agente. Sale siempre, una vez por request_id, también cuando no hay respuesta:
@@ -1964,11 +2002,16 @@ components:
 
 # Historial de versiones
 
-# - **v9.24.0 (2026-11-15):** disponibilidad del material del RAG por eventos (SDD 18). `courses.events` suma el
+# - **v9.25.0 (2026-11-15):** disponibilidad del material del RAG por eventos (SDD 18). `courses.events` suma el
 #   consumo de `COURSE_SECTION_AVAILABILITY_CHANGED` (`CourseSectionAvailabilityChangedEvent`, operación
 #   `consumeCourseSectionAvailabilityChanged`), que Cursos ya publicaba, y `CourseMaterialPublishedEvent` declara
 #   los opcionales `available_from` y `available_until`. Cambio aditivo y compatible hacia atrás: no se pide nada
 #   a Cursos y ningún evento existente cambia.
+# - **v9.24.0 (2026-11-13):** `llm.events` suma `INFERENCE_COMPLETED`, `INFERENCE_FAILED` e `INFERENCE_CANCELLED`,
+#   que avisan a quien pidió una inferencia (Desafíos Prácticos) que llegó a un estado terminal, para que deje de
+#   consultar su estado por HTTP. Mensaje `InferenceStatusChanged`, esquema `InferenceStatusEvent` y operación
+#   `publishInferenceStatus` son nuevos y aditivos: no cambia ningún evento ni endpoint existente. El evento no
+#   lleva la salida (se lee con el GET). Detrás de `llm.inference.practical.events.enabled`, apagado por defecto.
 # - **v9.23.0 (2026-11-05):** se espeja el contrato bilateral v1.9.0 de ingesta de materiales.
 #   `CourseMaterialPublishedEvent` suma `source_type = SECTION` con `section_content` inline (`format`: HTML o
 #   MARKDOWN, `text` hasta 100.000 caracteres) sin requerir `object`, `url`, `content_hash`, `size_bytes` ni

@@ -9,6 +9,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseFunctionPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.CourseFunctionPolicyException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -91,5 +93,51 @@ class FunctionPolicyActivationWorkerTest {
     worker.applyDue();
 
     verify(history).append(any(FunctionPolicyHistoryEntry.class));
+  }
+
+  @Test
+  void applyingACourseChangeWakesHeldJobs() {
+    var courses = mock(CourseFunctionPolicyPort.class);
+    var wakeup = mock(AiHoldWakeup.class);
+    worker.setCoursePolicies(courses);
+    worker.setWakeup(wakeup);
+    UUID org = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    Instant due = Instant.parse("2026-11-09T00:00:00Z");
+    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF, false, null, null,
+        72, new PendingModeChange(FunctionMode.TEACHER_KEY_ONLY, due, org, due), 1, org, due);
+    var exception = new CourseFunctionPolicyException(org, course, ModelFunction.TUTOR, policy, true, false,
+        null, null, null);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(policies.lockNextDue(any())).thenReturn(Optional.empty());
+    when(courses.lockNextDue(any())).thenReturn(Optional.of(exception)).thenReturn(Optional.empty());
+    when(courses.applyPending(any())).thenReturn(exception);
+    worker.applyDue();
+    verify(wakeup).review();
+  }
+
+  @Test
+  void applyingRemovalNotifiesTheCurrentOrganizationMode() {
+    var courses = mock(CourseFunctionPolicyPort.class);
+    var notices = mock(TeacherNoticePort.class);
+    worker.setCoursePolicies(courses);
+    worker.setNotices(notices);
+    UUID org = UUID.randomUUID();
+    UUID course = UUID.randomUUID();
+    Instant due = Instant.parse("2026-11-09T00:00:00Z");
+    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.ORGANIZATION,
+        false, null, null, 72, new PendingModeChange(FunctionMode.TEACHER_KEY_ONLY, due, org, due), 1, org, due);
+    var exception = new CourseFunctionPolicyException(org, course, ModelFunction.TUTOR, policy, true, true,
+        null, null, null);
+    var organization = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF,
+        false, null, null, 72, null, 1, org, due);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(policies.lockNextDue(any())).thenReturn(Optional.empty());
+    when(policies.find(org, ModelFunction.TUTOR)).thenReturn(Optional.of(organization));
+    when(courses.lockNextDue(any())).thenReturn(Optional.of(exception)).thenReturn(Optional.empty());
+    when(courses.applyPending(any())).thenReturn(exception);
+    worker.applyDue();
+    verify(notices).courseModeChanged(new TeacherNoticePort.CourseModeChange(org, course, ModelFunction.TUTOR,
+        FunctionMode.OFF, 1, null));
   }
 }

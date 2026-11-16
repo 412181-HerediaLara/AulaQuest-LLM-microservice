@@ -132,6 +132,14 @@ services:
       # (404). Encendido necesita un modelo asignado a practical_grader y que el Gateway dé a
       # practical-challenge-service el scope llm.inference.invoke. Plazos y topes: defaults de application.yml.
       LLM_INFERENCE_PRACTICAL_ENABLED: "${LLM_INFERENCE_PRACTICAL_ENABLED:-false}"
+      # Inferencias de prácticos a la vez. 1 = en serie, como siempre; con 2 o más corren en hilos propios.
+      LLM_INFERENCE_PRACTICAL_CONCURRENCY: "${LLM_INFERENCE_PRACTICAL_CONCURRENCY:-1}"
+      # Pausa de la fila de prácticos ante un 429 del proveedor (p. ej. PT15S). PT0S = apagada, como siempre.
+      LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_BASE: "${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_BASE:-PT0S}"
+      # Aviso por llm.events del estado terminal de cada inferencia de prácticos. Apagado no se encola nada.
+      LLM_INFERENCE_PRACTICAL_EVENTS_ENABLED: "${LLM_INFERENCE_PRACTICAL_EVENTS_ENABLED:-false}"
+      # Ventana de reintento de prácticos (25 min) desde el primer fallo del proveedor y no desde la aceptación.
+      LLM_INFERENCE_PRACTICAL_RETRY_WINDOW_FROM_FIRST_FAILURE: "${LLM_INFERENCE_PRACTICAL_RETRY_WINDOW_FROM_FIRST_FAILURE:-false}"
       # Plazo de la llamada al modelo (ms): pasado, el intento se difiere y se reintenta solo.
       LLM_EVALUATION_TIMEOUT_MS: "${LLM_EVALUATION_TIMEOUT_MS:-8000}"
       # Tope de tokens de salida del evaluador: los modelos de razonamiento (gpt-oss) necesitan más

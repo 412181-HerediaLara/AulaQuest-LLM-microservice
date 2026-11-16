@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderId;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -34,7 +35,8 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
  * coincide con lo que el turno siguiente usa; las keys que se saltean y por qué; el modelo del
  * docente para cada función; y que una compuerta que rechaza no toca ninguna key. */
 @org.springframework.context.annotation.Import(StudentKeyAssistantIT.FixedStudentEndpointServedByWireMock.class)
-@org.springframework.test.context.TestPropertySource(properties = "llm.student-keys.admitted-providers=openai,gemini")
+@org.springframework.test.context.TestPropertySource(properties = {"llm.student-keys.admitted-providers=",
+    "llm.student-keys.allow-insecure-http=true"})
 class StudentKeyChainIT extends AbstractIntegrationIT {
   private static final String STEPS = "/api/llm/assistant/steps";
   private static final String PRIMARY_SECRET = "sk-primary-RAWSECRET-0123456789abcdef";
@@ -53,6 +55,7 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
   private final UUID student = UUID.randomUUID();
   private final UUID attempt = UUID.randomUUID();
   private final UUID systemCredential = UUID.randomUUID();
+  private final UUID openaiDeploymentCredential = UUID.randomUUID();
   private final UUID primaryCredential = UUID.randomUUID();
   private final UUID backupCredential = UUID.randomUUID();
   private final UUID systemDeployment = UUID.randomUUID();
@@ -86,19 +89,24 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
         + " values (?,?,'openai-compatible',?,?::jsonb,?,?,'sk-s...6677',?,'ACTIVE')", TestOrganization.ID,
         systemCredential, "Sistema " + systemCredential, providerConfiguration(), system.value(), system.nonce(),
         TEACHER);
+    jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
+        + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
+        + " values (?,?,'openai-compatible',?,?::jsonb,?,?,'sk-s...6677',?,'ACTIVE')", TestOrganization.ID,
+        openaiDeploymentCredential, "OpenAI " + openaiDeploymentCredential, fixedStudentConfiguration(),
+        system.value(), system.nonce(), TEACHER);
     deployment(systemDeployment, "sys-model");
-    deployment(openaiCode, "openai-model");
+    deployment(openaiCode, "openai-model", openaiDeploymentCredential);
     deployment(geminiCode, "gemini-model");
-    deployment(openaiTutor, "openai-tutor-model");
+    deployment(openaiTutor, "openai-tutor-model", openaiDeploymentCredential);
     for (String function : List.of("tutor", "code_agent")) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?)", course, function, systemDeployment);
     }
     studentKey(primaryCredential, "openai", 1, PRIMARY_SECRET, PRIMARY_MASK);
-    studentKey(backupCredential, "gemini", 2, BACKUP_SECRET, BACKUP_MASK);
+    studentKey(backupCredential, backupProvider(), 2, BACKUP_SECRET, BACKUP_MASK);
     policy(THEN);
     pin("openai", "code_agent", openaiCode, "openai-model");
-    pin("gemini", "code_agent", geminiCode, "gemini-model");
+    pin(backupProvider(), "code_agent", geminiCode, "gemini-model");
     pin("openai", "tutor", openaiTutor, "openai-tutor-model");
     enable(openaiCode, false, true);
     enable(geminiCode, false, true);
@@ -121,14 +129,14 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
         openaiTutor);
     jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?, ?)", systemDeployment, openaiCode,
         geminiCode, openaiTutor, classifierDeployment);
-    jdbc.update("delete from llm.provider_credentials where id in (?, ?, ?)", systemCredential, primaryCredential,
-        backupCredential);
+    jdbc.update("delete from llm.provider_credentials where id in (?, ?, ?, ?)", systemCredential,
+        openaiDeploymentCredential, primaryCredential, backupCredential);
     jdbc.update("delete from llm.course_organizations where course_id = ?", course);
   }
 
   // Fixtures
 
-  // Una key de alumno solo sale a la dirección fija del catálogo; el proveedor simulado la atiende (ver el IT de la key).
+  // El adaptador de prueba redirige la dirección fija de OpenAI al proveedor simulado.
   private String fixedStudentConfiguration() throws Exception {
     return json.writeValueAsString(Map.of("baseUrl", ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog.OPENAI_BASE_URL));
   }
@@ -137,10 +145,18 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
     return json.writeValueAsString(Map.of("baseUrl", PROVIDER.baseUrl() + "/v1"));
   }
 
+  private String backupProvider() {
+    return ByokProviderId.of("openai-compatible", PROVIDER.baseUrl() + "/v1");
+  }
+
   private void deployment(UUID id, String model) {
+    deployment(id, model, systemCredential);
+  }
+
+  private void deployment(UUID id, String model, UUID credential) {
     jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,"
         + "model_version,capabilities,evaluator_state) values (?,?,'openai-compatible','1',?,'1','{}'::jsonb,"
-        + "'CANDIDATE')", id, systemCredential, model);
+        + "'CANDIDATE')", id, credential, model);
   }
 
   private void studentKey(UUID credential, String provider, int priority, String secret, String mask)
@@ -149,7 +165,8 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
         + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,"
         + "owner_user_id) values (?,?,'openai-compatible',?,?::jsonb,?,?,?,?,'ACTIVE','STUDENT',?)",
-        TestOrganization.ID, credential, "Asistente " + provider, fixedStudentConfiguration(), encrypted.value(),
+        TestOrganization.ID, credential, "Asistente " + provider,
+        "openai".equals(provider) ? fixedStudentConfiguration() : providerConfiguration(), encrypted.value(),
         encrypted.nonce(), mask, student, student);
     jdbc.update("insert into llm.student_assistant_key(id,organization_id,student_id,provider,credential_id,"
         + "status,consent_version,consent_accepted_at,created_at,priority)"
@@ -192,9 +209,11 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
   }
 
   private void enable(UUID deployment, boolean tutor, boolean codeAgent) {
+    // El ADMIN acepta el modelo para ASISTIDO y AGENTE, incluso con retención desconocida.
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,?,?,?,now())", TestOrganization.ID, deployment, tutor, codeAgent,
-        TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,?,?,?,now(),true,?,now())", TestOrganization.ID, deployment, tutor, codeAgent,
+        TEACHER, TEACHER);
   }
 
   private void chat(String secret, int status, String content) throws Exception {
@@ -359,14 +378,14 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
     assertThat(routingReasons()).contains("STUDENT_FALLBACK");
     assertThat(turnRow("turn-3").get("skipped_keys")).isNotNull();
     assertThat(keyRow("openai")).containsEntry("status", "FAILING");
-    assertThat(keyRow("gemini")).containsEntry("status", "FAILING");
+    assertThat(keyRow(backupProvider())).containsEntry("status", "FAILING");
   }
 
   @Test
   void bothKeysFailedWithTheStrictModeCutTheAssistantAndSayNone() throws Exception {
     policy(ONLY);
     pin("openai", "code_agent", openaiCode, "openai-model");
-    pin("gemini", "code_agent", geminiCode, "gemini-model");
+    pin(backupProvider(), "code_agent", geminiCode, "gemini-model");
     fails(PRIMARY_SECRET, 401);
     fails(BACKUP_SECRET, 401);
 
@@ -397,7 +416,8 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
   void aGenericFailureOfTheOnlyKeyOfTheStrictModeIsRetriedBecauseTheKeyIsStillActive() throws Exception {
     policy(ONLY);
     pin("openai", "code_agent", openaiCode, "openai-model");
-    jdbc.update("delete from llm.student_assistant_key where student_id = ? and provider = 'gemini'", student);
+    jdbc.update("delete from llm.student_assistant_key where student_id = ? and provider = ?", student,
+        backupProvider());
     fails(PRIMARY_SECRET, 503);
 
     JsonNode failure = ask("turn-1", ONLY, 424);
@@ -499,7 +519,7 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
   @Test
   void aProviderAdmittedForTheCodeAgentButNotForTheTutorIsSkippedOnlyForTheSocraticLevel() throws Exception {
     unpin("openai", "tutor");
-    unpin("gemini", "tutor");
+    unpin(backupProvider(), "tutor");
     healthyClassifier();
 
     JsonNode socratic = step(body("SOCRATIC_TUTOR", "turn-1", THEN), 200);
@@ -542,12 +562,12 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
     jdbc.update("update llm.course_student_key_model set position = 5 where course_cohort_id = ?"
         + " and provider = 'openai'", course);
     jdbc.update("update llm.course_student_key_model set position = 0 where course_cohort_id = ?"
-        + " and provider = 'gemini'", course);
+        + " and provider = ?", course, backupProvider());
     assertThat(ask("turn-1", THEN, 200).get("model").asText()).isEqualTo("openai-model");
 
     jdbc.update("update llm.student_assistant_key set priority = priority + 10 where student_id = ?", student);
-    jdbc.update("update llm.student_assistant_key set priority = 1 where student_id = ? and provider = 'gemini'",
-        student);
+    jdbc.update("update llm.student_assistant_key set priority = 1 where student_id = ? and provider = ?",
+        student, backupProvider());
     jdbc.update("update llm.student_assistant_key set priority = 2 where student_id = ? and provider = 'openai'",
         student);
 
@@ -585,7 +605,7 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
 
     assertThat(response.getStatus()).isEqualTo(409);
     assertThat(keyRow("openai")).containsEntry("status", "ACTIVE").containsEntry("consecutive_failures", 0);
-    assertThat(keyRow("gemini")).containsEntry("status", "ACTIVE").containsEntry("consecutive_failures", 0);
+    assertThat(keyRow(backupProvider())).containsEntry("status", "ACTIVE").containsEntry("consecutive_failures", 0);
     assertThat(jdbc.queryForObject("select count(*) from llm.assistant_turn_credential where student_id = ?",
         Integer.class, student)).isZero();
     assertThat(PROVIDER.getAllServeEvents()).isEmpty();

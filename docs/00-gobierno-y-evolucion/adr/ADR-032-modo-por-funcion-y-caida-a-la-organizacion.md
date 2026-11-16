@@ -118,6 +118,14 @@ ADR-029 queda vigente salvo en los puntos siguientes. Cada enmienda dice qué ca
 - Créditos comprados en Mercado.
 - Avisos fuera de in-app (correo, Telegram y similares).
 
+## Enmienda del 2026-11-13 (excepciones por curso)
+
+El alcance incorpora excepciones por curso porque el ADMIN necesita poder elegir en qué cursos rige una política de función distinta de la regla general de su organización. La regla de la organización sigue siendo el default; cada excepción reemplaza la política completa para esa función y ese curso, sin herencia campo por campo. AGENT hereda el modo efectivo de TUTOR en el curso, y TUTOR y AGENT dependen del MODERATOR efectivo de ese mismo curso.
+
+Solo el ADMIN crea, cambia y quita excepciones en esta fase. Quitar una excepción es un cambio de modo hacia la política de la organización, con motivo, vigencia y aviso según las reglas existentes; se conserva la fila inactiva. Una baja programada mantiene activa la excepción hasta su fecha efectiva (`pending_removal=true`), y un PUT que la modifique cancela esa baja (propuesto). Los conflictos de versión usan `CONFLICT` (409). La organización del curso se toma de `llm.course_organizations`; si no hay fila se usa la organización por defecto. Si no coincide con la organización del request, se responde `LLM_COURSE_COHORT_NOT_FOUND` (404); tpi-llm no consulta tpi-courses para comprobar existencia y acepta el curso cuando la regla de organización coincide. GET y DELETE responden el mismo 404 si no hay excepción activa; history conserva el historial después de la baja y responde 404 solo si no existe fila ni historial. Para una excepción MODERATOR se confirma el impacto sobre TUTOR y AGENT del curso con la misma validación del PUT organizacional. La política organizacional no modifica ni incluye en impacto o avisos a los cursos con excepción activa. La API, las validaciones, el aislamiento del curso por organización, el conteo `course_exceptions` y el historial propuesto quedan detallados en la [adenda de contrato](../../../contracts/adendas/modos-por-funcion.md#18-excepciones-por-curso). La forma propuesta para consultar historial es `/function-policies/{function}/courses/{courseId}/history`.
+
+Las mismas excepciones pueden aplicarse o quitarse en lote de 1 a 200 cursos con atomicidad, versiones por curso, motivo común e historial por curso; el cálculo de impacto admite el mismo conjunto y devuelve totales y desglose por curso.
+
 ## Consecuencias
 
 - Cada organización configura sus funciones sin despliegue. Los cambios a TEACHER_KEY_ONLY u OFF tienen vigencia con aviso previo.
