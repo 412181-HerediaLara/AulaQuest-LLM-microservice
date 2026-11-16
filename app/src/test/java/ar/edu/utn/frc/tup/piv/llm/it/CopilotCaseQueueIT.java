@@ -75,6 +75,9 @@ class CopilotCaseQueueIT extends AbstractIntegrationIT {
   @AfterEach
   void noCalibrationTarget() {
     jdbc.update("update llm.model_deployments set calibration_target=false where calibration_target");
+    // La asignación del copiloto se siembra con commit en la base compartida: se quita para no afectar otros IT.
+    jdbc.update("delete from llm.function_model_config where organization_id = ? and function = 'calibration_copilot'",
+        TestOrganization.ID);
   }
 
   @Test
