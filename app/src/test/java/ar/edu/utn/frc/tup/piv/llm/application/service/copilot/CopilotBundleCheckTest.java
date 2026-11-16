@@ -1,0 +1,93 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.copilot;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchOp;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchFixtures;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** Validación del borrador del copiloto con el validador del bundle v2. */
+class CopilotBundleCheckTest {
+
+  @Test
+  void completeDraftPassesTheBundleValidator() {
+    var result = CopilotBundleCheck.check(CopilotPatchFixtures.completeDraft());
+
+    assertThat(result.valid()).isTrue();
+    assertThat(result.errors()).isEmpty();
+  }
+
+  @Test
+  void draftBuiltOnlyWithTheApplierPassesTheBundleValidator() {
+    ObjectNode draft = CopilotPatchFixtures.casesWithoutNotes();
+    var dimensions = CopilotPatchApplier.apply(draft, CopilotDraftMeta.empty(), List.of(
+        new CopilotPatchOp.UpsertDimension("claridad", "Claridad", BigDecimal.valueOf(40), "Explica el problema"),
+        new CopilotPatchOp.UpsertDimension("autonomia", "Autonomía", BigDecimal.valueOf(60), "Intenta antes")),
+        CopilotPatchAuthor.COPILOT, null, 1);
+    assertThat(dimensions.valid()).isTrue();
+
+    List<CopilotPatchOp> notes = new ArrayList<>();
+    for (int c = 0; c < 3; c++) {
+      notes.add(new CopilotPatchOp.SetCaseNote(c, "claridad", 30 + c * 20));
+      notes.add(new CopilotPatchOp.SetCaseNote(c, "autonomia", 70 - c * 20));
+    }
+    var withNotes = CopilotPatchApplier.apply(dimensions.bundleDraft(), dimensions.draftMeta(), notes,
+        CopilotPatchAuthor.TEACHER, null, 2);
+    assertThat(withNotes.valid()).isTrue();
+
+    var result = CopilotBundleCheck.check(withNotes.bundleDraft());
+
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.valid()).isTrue();
+  }
+
+  @Test
+  void skillMarkdownOf4000CharactersAppliesAndTheCompleteDraftPassesTheBundleValidator() {
+    var applied = CopilotPatchApplier.apply(CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(), List.of(
+        new CopilotPatchOp.AttachSkillMarkdown("Pauta de mensajes", "m".repeat(4000))),
+        CopilotPatchAuthor.COPILOT, null, 1);
+
+    assertThat(applied.valid()).isTrue();
+    assertThat(CopilotBundleCheck.check(applied.bundleDraft()).errors()).isEmpty();
+    assertThat(CopilotBundleCheck.check(applied.bundleDraft()).valid()).isTrue();
+  }
+
+  @Test
+  void partialDraftWithoutCasesIsReportedWithItsPath() {
+    ObjectNode partial = CopilotPatchFixtures.completeDraft();
+    partial.remove("golden_cases");
+
+    var result = CopilotBundleCheck.check(partial);
+
+    assertThat(result.valid()).isFalse();
+    assertThat(result.errors()).anyMatch(v -> v.path().contains("golden_cases"));
+  }
+
+  @Test
+  void caseMissingADimensionNoteIsReported() {
+    ObjectNode draft = CopilotPatchFixtures.completeDraft();
+    ((ObjectNode) draft.get("golden_cases").get(0).get("reference_scores")).remove("autonomia");
+
+    var result = CopilotBundleCheck.check(draft);
+
+    assertThat(result.valid()).isFalse();
+    assertThat(result.errors()).isNotEmpty();
+  }
+
+  @Test
+  void zeroWeightsAreFlaggedByTheBundleValidatorEvenThoughTheParserAdmitsThem() {
+    ObjectNode draft = CopilotPatchFixtures.completeDraft();
+    ((ObjectNode) draft.get("dimensions").get(0)).put("weight", 0);
+
+    var result = CopilotBundleCheck.check(draft);
+
+    assertThat(result.valid()).isFalse();
+  }
+}
