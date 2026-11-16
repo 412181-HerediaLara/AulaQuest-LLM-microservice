@@ -86,6 +86,15 @@ class ByokModelServiceTest {
   }
 
   @Test
+  void forcedNoStoreIsRejectedForOtherHosts() {
+    assertThatThrownBy(() -> service.replace(List.of(new Mark(GROQ, true, false,
+        RetentionClass.FORCED_NO_STORE, false, null)), ADMIN))
+        .isInstanceOfSatisfying(CodedException.class, failure -> assertThat(failure.errors())
+            .extracting(error -> error.get("field")).contains("retention_class"));
+    verify(port, never()).replace(any(), any(), any(), any());
+  }
+
+  @Test
   void collidingAndReservedIdentifiersAreRejected() {
     UUID other = UUID.randomUUID();
     when(port.list(ORG)).thenReturn(List.of(
