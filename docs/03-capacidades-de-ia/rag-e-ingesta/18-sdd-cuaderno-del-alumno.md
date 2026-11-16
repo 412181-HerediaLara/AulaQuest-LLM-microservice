@@ -8,10 +8,11 @@
 
 - **Capacidad:** Agente del curso / RAG. Extiende el chat 1 a 1 del agente (OpenAPI 4.64.0).
 - **Rama:** `feature/notebook-del-alumno` → PR contra `develop`.
-- **Estado:** diseño aprobado. **F1, F2 y F3 implementadas en esta rama**; F4 (página del
-  cuaderno) y F5–F6 pendientes. Las migraciones de §7.2 y F5 y el contrato de §6 fueron
-  **aprobados por la dueña del servicio el 2026-11-16** (AGENTS.md §3). Cualquier tabla, columna
-  o ruta fuera de lo descripto acá vuelve a requerir aprobación.
+- **Estado:** diseño aprobado. **F1, F2, F3 y F5 (backend) implementadas en esta rama**; F4 (página del
+  cuaderno, y el selector de conversaciones de F5) vive en el frontend y F6 queda pendiente de la prueba
+  de punta a punta. Las migraciones de §7.2 y F5 y el contrato de §6 fueron **aprobados por la dueña del
+  servicio el 2026-11-16** (AGENTS.md §3). Cualquier tabla, columna o ruta fuera de lo descripto acá vuelve a
+  requerir aprobación.
 - **Contrato base:** OpenAPI 4.82.0 (F1 lo lleva a 4.83.0). Última migración en `develop`: V265.
 
 ## 2. Decisiones tomadas (2026-11-16)
@@ -136,9 +137,9 @@ Cambios aditivos en lo existente:
   cuota, cobro e historial que el chat). Reemplaza la idea inicial de un `mode: "notebook"` en
   `POST .../agent/chat/messages`: así la burbuja no cambia en nada y el cuaderno se enciende y
   apaga por separado. F3 le suma `own_source_ids` (hasta 10).
-- El historial del cuaderno es el del chat: se lee con `GET .../agent/chat`.
+- El historial del cuaderno se lee con `GET .../agent/notebook/messages` (comparte mensajes, cuota y cobro con el chat; `GET .../agent/chat` sigue devolviendo la conversación por defecto).
 - Las citas suman `origin` (`course` | `own`).
-- F5 suma `conversation_id` y las rutas de conversaciones.
+- F5 suma `conversation_id` y las rutas `/conversations` (OpenAPI 4.86.0).
 
 Códigos nuevos: `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` (409), `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (404,
 también para fuentes de otro alumno), `LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE` (409),
@@ -239,7 +240,7 @@ el alumno. El detalle técnico va solo al log.
 ### 7.7 Configuración
 
 `llm.agent.notebook.enabled` (apagado por defecto), `llm.agent.notebook.max-own-sources=10`,
-`llm.agent.notebook.max-file-bytes=20971520`, `llm.agent.notebook.worker-delay-ms` (F2) y
+`llm.agent.notebook.max-file-bytes=20971520`, `llm.agent.notebook.worker-delay-ms` (F2), `llm.agent.notebook.reindex-delay-ms=30000` (F3) y
 `llm.agent.chat.daily-quota=40`. El cuaderno solo responde si también está encendido el chat.
 
 ### 7.8 Borrado al cerrar la cohorte
@@ -288,7 +289,7 @@ el menú del alumno. La burbuja se oculta en esta ruta.
 | `notebook-citation` | `ui/` | Chip numerado con popover: fuente y fragmento |
 | `notebook.service`, `notebook.models`, `notebook.state` | `data-access/` | HTTP con `httpResource`, mutaciones, estado con signals |
 
-- Reutiliza `agent-chat.service` para preguntar, `groupSourcesByUnit` y los avisos existentes.
+- Pregunta con `NotebookService.ask` (`POST .../agent/notebook/messages`, §6); no toca `agent-chat.service`. Reutiliza los modelos de mensaje, `groupSourcesByUnit` y los avisos existentes.
 - Mientras haya fuentes en `QUEUED` o `RUNNING`, el panel reconsulta `GET /sources` cada pocos
   segundos y se detiene al quedar todas en estado final.
 - Pantallas angostas: el panel de fuentes pasa a un drawer.
@@ -298,7 +299,7 @@ el menú del alumno. La burbuja se oculta en esta ruta.
 ### 8.1 SDD de frontend (detalle)
 
 **Repo y rama:** `2026-PIV-TPI-FE`, `feature/course-notebook` → PR (borrador) contra `develop`. Código,
-comentarios y nombres en inglés; textos al usuario por i18n en `es.json` y `en.json`.
+comentarios y nombres en inglés; textos al usuario por i18n en `es.json`, `en.json` y `pt.json` (las claves del cuaderno van en los tres; el FE verifica si un test exige paridad).
 
 **Reglas que aplican** (`AGENTS.md` del FE): standalone, `inject()`, signals `readonly`, OnPush, control
 flow nativo, sin `NgModule`; componentes solo de `@2026-p4-fe/ui`; CSS propio con tokens `--tpi-*`;
@@ -328,13 +329,13 @@ features/courses/
   (`queued` | `running` | `ready` | `failed`), `labels`, `failure` (`message`, `retryable`) y
   `chunkCount`. Solo las propias tienen `state`, `labels` y `failure`.
 - `NotebookLabel`: `id`, `name`, `color`.
-- `NotebookCitation`: `sourceId`, `sourceName`, `origin`, `pageNumber`, `excerpt`.
+- Citas: se extiende el `AgentCitation` compartido de `shared/agent` con `origin?: 'course' | 'own'` (aditivo, la burbuja lo ignora). El backend manda un único `CitationView` (`document_id`, `document_name`, `page_number`, `excerpt`, `origin`); `origin` viene siempre, `course` por defecto. Una cita `own` puede apuntar a una fuente ya borrada: el historial la conserva.
 - Constantes: `NOTEBOOK_MAX_OWN_SOURCES = 10`, `NOTEBOOK_MAX_FILE_BYTES = 20 * 1024 * 1024`.
 - Los límites reales vienen de `GET /`; las constantes son el valor por defecto mientras carga.
 
 **Servicio.** Todas las rutas bajo `/llm/courses/{cohortId}/agent/notebook`, con `SKIP_ERROR_TOAST`.
 `info()` y `sources()` son `httpResource`; la subida usa `FormData` con `Idempotency-Key`; preguntar
-reutiliza `AgentChatService.ask` agregando `mode: 'notebook'` y `ownSourceIds`.
+es `NotebookService.ask` contra `POST .../agent/notebook/messages` (`text`, `document_ids`, `own_source_ids`, y `conversation_id` desde F5); no hay `mode: 'notebook'`. El historial se lee con `GET .../agent/notebook/messages` (con `conversation_id` opcional desde F5).
 
 **Estado (`NotebookState`).** Señales: fuentes del curso y propias, selección, etiqueta activa,
 borrador, mensajes, `sending`, `failure`. Reglas puras y testeadas:
@@ -366,11 +367,11 @@ teclado (botón) y se cierra con Escape; en pantallas angostas el panel es un `G
 
 **Pruebas (Vitest).** Estado (reglas arriba), mapeo de errores, validación de subida, servicio
 (rutas, cabeceras, cuerpo `document_ids`/`own_source_ids`), componentes (checkbox, estados, citas,
-avisos) y diccionarios `es`/`en`. Mock server con el contrato de §6 para trabajar antes de F2.
+avisos) y diccionarios `es`/`en`/`pt`. Mock server con el contrato de §6 para trabajar antes de F2.
 
 **Orden de implementación FE:** 1) modelos, servicio y estado con pruebas; 2) página, ruta y panel con
 las fuentes del curso (necesita F1); 3) chat con citas; 4) subida, estados y etiquetas (necesita F2);
-5) conversaciones (necesita F5).
+5) conversaciones (necesita F5; contrato en OpenAPI 4.86.0).
 
 ## 9. Fases
 
@@ -417,8 +418,10 @@ Notas de implementación (2026-11-16):
 - Cobertura: `NotebookRetrievalTest`, `NotebookRuntimeTest`, `NotebookLabelServiceTest`,
   `JdbcNotebookLabelsTest`, `JdbcNotebookChunkSearchTest`, `NotebookRetrievalIT` y los casos de
   etiquetas y aislamiento en `NotebookSourcesIT`.
-- Pendiente de F3: marcar para reindexar las fuentes propias cuyo `embedding_model` cambió; hoy la
-  búsqueda las excluye (`s.embedding_model = ?`) pero no genera el trabajo de reindexado.
+- Reindexado: la búsqueda excluye las fuentes cuyo `embedding_model` no es el activo y
+  `NotebookReindexWorker` las vuelve a vectorizar desde el texto de sus fragmentos (los bytes del archivo ya no
+  existen). Reclama con `claim_token` y `claimed_until` de la propia fuente y, si falla, deja vencer el reclamo
+  (5 min) en lugar de reintentar en cada vuelta. Cobertura: `NotebookReindexWorkerTest` y `NotebookReindexIT`.
 
 ### F4 — Página del cuaderno (FE)
 
@@ -426,12 +429,27 @@ Notas de implementación (2026-11-16):
 - **Pruebas:** Vitest de estado y componentes; flujo feliz y errores (subida rechazada, fuente
   fallida, cuota, saldo, servidor caído) contra el mock server; `npm run verify`.
 
-### F5 — Varias conversaciones (BE + FE, con migración)
+### F5 — Varias conversaciones (BE + FE, con migración) · BE implementado
 
-- Tabla `agent_chat_conversations` y `conversation_id` opcional en `agent_chat_messages`; los
-  mensajes existentes quedan en la conversación por defecto. Rutas para listar, crear, renombrar
-  y borrar.
+- Tabla `agent_chat_conversations` (V267) y `conversation_id` opcional en `agent_chat_messages`; los
+  mensajes existentes quedan en la conversación por defecto (la implícita, sin `conversation_id`, que
+  no figura en el listado). Rutas `GET`/`POST /conversations`, `PATCH`/`DELETE /conversations/{id}`,
+  `conversation_id` en `POST /messages` y `GET /messages?conversation_id=`. Contrato publicado en
+  OpenAPI 4.86.0. Una conversación ajena o inexistente responde 404.
 - FE: selector de conversaciones y «Nueva conversación».
+
+Notas de implementación BE (2026-11-16):
+
+- V267: `llm.agent_chat_conversations` y `conversation_id` opcional en `agent_chat_messages` (`ON DELETE CASCADE`).
+  La conversación por defecto es implícita (`conversation_id` NULL): no tiene fila, no figura en el listado y es la
+  que usa la burbuja. No hace falta renombrar ni migrar los mensajes existentes.
+- Rutas: `GET`/`POST /conversations`, `PATCH`/`DELETE /conversations/{conversationId}` y `GET /messages` con
+  `conversation_id` opcional; `POST /messages` acepta `conversation_id`. Una conversación ajena responde 404
+  `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (no se sumó un código).
+- Cada turno actualiza `updated_at` de su conversación, que ordena el listado.
+- Cobertura: `NotebookConversationServiceTest`, `NotebookControllerTest`, `AgentChatServiceTest` y
+  `AgentChatConversationsIT` (historial por conversación, aislamiento entre alumnos y cascada al borrar).
+- Sin tope de conversaciones por alumno: el SDD no lo definió.
 
 ### F6 — Cierre
 
@@ -439,7 +457,7 @@ Notas de implementación (2026-11-16):
 - Gate completo: `git diff --check`, `./mvnw clean compile`, `./mvnw verify`, `./mvnw jacoco:report`
   (cobertura ≥ 90 %, Checkstyle y PMD sin tocar reglas).
 - Registro en `docs/registro/`, entrada en el README de esta carpeta y activación de
-  `llm.notebook.enabled` por entorno.
+  `llm.agent.notebook.enabled` por entorno.
 
 Dependencias: F1 → F4 puede empezar con mocks; F2 → F3; F5 es independiente de F2–F3.
 
