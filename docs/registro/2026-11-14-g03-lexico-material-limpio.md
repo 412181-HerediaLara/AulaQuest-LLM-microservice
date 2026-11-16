@@ -25,9 +25,10 @@ como en producción, aparecen dos causas en el material, independientes de la pr
 
 1. **Una palabra de la pregunta trae material de otro tema.** El índice `spanish` de Postgres no descarta "hace" ni
    "cuál"/"cuáles". En "¿Qué hace Asynchronous UpDownCounter?", `hace` (raíz `hac`) coincide con cada "hacer" de una
-   clase grabada de instalación de Angular de la misma cohorte. `ts_rank_cd` no pondera por rareza, así que esa clase
-   sale primera y sus palabras pasan a ser los términos clave: *dentro, hacer, voy, trabajar, instalar, carpeta,
-   aquí*. Es la misma lista de "Faltan" que vio el equipo en AulaQuest.
+   clase grabada de la misma cohorte (en AulaQuest, un tutorial de Python de 547 fragmentos; en la reproducción
+   local, una clase de instalación de Angular). `ts_rank_cd` no pondera por rareza, así que esa clase sale primera y
+   sus palabras pasan a ser los términos clave: *dentro, hacer, voy, trabajar, instalar, carpeta, aquí*. Es la misma
+   lista de "Faltan" que vio el equipo en AulaQuest.
 2. **El encabezado de cada página se vuelve término clave.** Cada página del apunte empieza con "Programación IV –
    Back End Material de Estudio - U4 Pág. N". Esa línea está en 24 de los 63 fragmentos del documento, y sus palabras
    (*programación, back, end, material, estudio*) quedan entre las más frecuentes. En "Four Golden Signals", 6 de los
@@ -91,7 +92,7 @@ esperado de cada una es una propuesta que tiene que revisar el docente.
 **Apunte real de la cátedra** (corrida local con `-Dopen-answer.material-pdf=<ruta>`, extraído con Tika; el PDF no
 está en el repo), solo en su cohorte: 7/14 en las tres variantes, sin incorrectas como correctas. Solo, el apunte no
 cambia: las dos causas aparecen cuando la cohorte mezcla el apunte con otro material, como en AulaQuest (los "Faltan"
-del equipo eran palabras de la clase de Angular). Ese es el caso del apunte sintético.
+del equipo eran palabras del video de Python de la misma cohorte). Ese es el caso del apunte sintético.
 
 ## Lo que queda
 
@@ -100,11 +101,31 @@ del equipo eran palabras de la clase de Angular). Ese es el caso del apunte sint
   (*registro, mensajes, sistema*) le ganan a las que responden (*trace, debug, latencia, saturación*). El paso
   siguiente es elegir los términos por su rareza dentro del documento, o de la parte del fragmento que trata la
   pregunta, midiendo antes que no aparezcan incorrectas como correctas.
-- En el apunte real, la lista de las Four Golden Signals parece estar en una imagen ("imagen extraída de internet"):
-  ningún corrector léxico la puede leer.
+- En "¿Cuáles son las Four Golden Signals?" la búsqueda trae los fragmentos que nombran las señales, no los que
+  las listan (ver la confirmación en el servidor). Lo resuelve el mismo paso siguiente: elegir el pasaje o los
+  términos por rareza.
 - Los parafraseos con otras palabras ("latency" por "latencia") siguen bajos: es el límite de comparar palabras.
-- Falta confirmar con consultas de solo lectura en el servidor de AulaQuest que los fragmentos de producción son los
-  de la reproducción. En dos preguntas, el puntaje que vio el equipo no coincide con el local.
+
+## Confirmación en el servidor (2026-11-16)
+
+Consultas de solo lectura (`default_transaction_read_only=on`) sobre la base del `llm-service` en AulaQuest, en la
+cohorte del apunte. No se leyeron datos de alumnos.
+
+- **La cohorte mezcla el apunte con otro tema.** Además del apunte (`TUP_4C_PIV_BE_TEO_U4_Observability.pdf`, 95
+  fragmentos) hay un video activo de 547 fragmentos: un tutorial de Python de más de 10 horas.
+- **Hoy el video le gana al apunte por una palabra vacía.** En "¿Qué hace Asynchronous UpDownCounter?", con todas las
+  palabras, los tres fragmentos que trae la búsqueda son del video (`ts_rank_cd` 2,8, por "hace"). Sin las palabras
+  vacías salen los fragmentos 44 y 45 del apunte, y ninguno del video. Es el caso de "copio el PDF y da 0".
+- **El encabezado de página está en su propia línea** en 24 de los 95 fragmentos, por encima del umbral de la
+  limpieza (19). En otros 9 quedó pegado al texto de la misma línea y no se limpia; con 24 de 33 fuera, sus
+  palabras dejan de estar entre las más frecuentes.
+- **En las otras tres preguntas la búsqueda ya traía el apunte**, y sin las palabras vacías trae los mismos
+  fragmentos. Ahí el límite es qué términos se eligen, no qué documento sale.
+- **Los 95 fragmentos no son el apunte duplicado.** Los textos son todos distintos: del 0 al 64 es el texto de las
+  páginas 1 a 26, y del 65 al 94 son las tablas y diagramas de esas mismas páginas (`page_type` TABLE o DIAGRAM),
+  que la ingesta extrae aparte. Por eso la reproducción local, solo con texto, tenía 63.
+- **La lista de las Four Golden Signals está como texto**, en el fragmento 17 (página 9) y en la tabla del 82 (página
+  8). La búsqueda trae el 13, el 79 y el 65 (página 7), que nombran las señales pero no las listan.
 
 ## Regla vigente
 
