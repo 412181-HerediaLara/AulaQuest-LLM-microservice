@@ -54,7 +54,7 @@ public class CalibrationPackageController {
   }
 
   /**
-   * Paquete del curso, o del desafío si se indica {@code challengeId}.
+   * Paquete del curso, o del desafío si se indica {@code challenge_id}.
    *
    * @param courseId curso
    * @param challengeId desafío del curso (opcional)
@@ -68,7 +68,7 @@ public class CalibrationPackageController {
   @GetMapping("${app.api.private-path}/courses/{courseId}/calibration-package")
   public ResponseEntity<byte[]> courseCalibrationPackage(
       @PathVariable UUID courseId,
-      @RequestParam(value = "challengeId", required = false) UUID challengeId,
+      @RequestParam(value = "challenge_id", required = false) UUID challengeId,
       @RequestHeader(REQUEST_ID_HEADER) String requestId,
       @RequestHeader(value = TRACEPARENT_HEADER, required = false) String traceparent) {
     authorization.requireCourseTeacher(courseId, HumanPrincipalSupport.requireUser());

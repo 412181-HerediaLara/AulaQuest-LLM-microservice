@@ -108,6 +108,9 @@ llm:
     # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
     # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
     repetitions: ${LLM_CALIBRATION_REPETITIONS:3}
+    # Un caso es inestable si en alguna dimensión la diferencia entre la mayor y la menor nota de sus
+    # repeticiones válidas supera este valor, en puntos. Rango permitido: 1 a 100.
+    unstable-spread: ${LLM_CALIBRATION_UNSTABLE_SPREAD:15}
     # Timeout de cada llamada al proveedor durante una calibración, en milisegundos. Rango: 1000 a 120000.
     call-timeout-ms: ${LLM_CALIBRATION_CALL_TIMEOUT_MS:30000}
     # Tope de tiempo de toda la corrida, desde la primera llamada, en milisegundos. Es una red contra

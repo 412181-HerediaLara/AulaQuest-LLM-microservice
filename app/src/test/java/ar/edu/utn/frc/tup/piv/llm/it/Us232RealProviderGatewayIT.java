@@ -317,7 +317,7 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
             .path("id")
             .asText();
     mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/rubrics/" + rubricId + "/publish"), course))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
     return new Setup(course, goldenSetId, rubricId);
   }
 

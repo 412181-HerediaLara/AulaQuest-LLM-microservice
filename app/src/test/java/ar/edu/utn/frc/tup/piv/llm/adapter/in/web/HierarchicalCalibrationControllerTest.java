@@ -97,7 +97,7 @@ class HierarchicalCalibrationControllerTest {
     when(metrics.findDimensions(course, run))
         .thenReturn(List.of(new DimensionMetric(run, caseId, "PROGRESSION",
             java.math.BigDecimal.valueOf(90), java.math.BigDecimal.valueOf(60),
-            java.math.BigDecimal.valueOf(30), java.math.BigDecimal.TEN)));
+            java.math.BigDecimal.valueOf(30), java.math.BigDecimal.TEN, true)));
 
     var response = controller.metrics(course, run);
 

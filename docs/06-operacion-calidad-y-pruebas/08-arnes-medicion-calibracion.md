@@ -1,0 +1,110 @@
+# Arnés de medición de calibración (WS-J)
+
+Estado: **arnés listo para las tandas reales y verificado con el proveedor falso** (variante skills real, anclas obligatorias, referencias de ruido automáticas, 4 sets, checkpoint con referencias). Están el IT `CalibrationHarnessRunner` (cola real, `CalibrationRunWorker`, `RealCalibrationExecutor`), el checkpoint reanudable y el reporte. **Pendiente:** ninguna corrida real hecha todavía.
+
+## Qué mide
+
+- Meta: como mucho 1 % de calibraciones fallidas. Se demuestra con **≥ 299 corridas sin falla** (cota superior de Clopper-Pearson al 95 %). Ver `HarnessStatistics`.
+- Cuenta como falla: falla técnica (timeout, 429, JSON inválido, `finish_reason`, tope de tiempo) y falso negativo por ruido (un set de ruido puro que termina rechazado).
+- No cuenta: el rechazo legítimo, cuando el modelo discrepa del docente en sets TEACHER.
+
+## Código (solo `src/test`, no cambia producción)
+
+| Clase | Rol |
+|---|---|
+| `harness/HarnessStatistics` | Cota superior, mínimo de corridas |
+| `harness/NoiseGoldenSetBuilder` | Set de ruido puro: referencia = mediana de corridas previas, `score_source = MODEL_ACCEPTED` |
+| `harness/HarnessReportWriter` | Reporte Markdown por variante (no escribe archivos) |
+
+## Golden sets
+
+- 4 sets en `app/src/test/resources/harness/set-*.json`: `course-recursion` y `course-normalizacion` (curso), `challenge-busqueda-binaria` y `challenge-pila` (desafío). Salen de los bundles de ejemplo y de `agent-runs` (`app/src/test/resources/bundle/`).
+- **Cinco casos por set.** La decisión D5 pedía de 5 a 8, pero el producto limita el bundle y el golden set a 3–5 casos (`RubricBundle.MAX_CASES = 5`, `CourseGoldenSetService.MAX_CASES = 5`); 5 es el máximo posible sin tocar producción.
+- **Anclas obligatorias (decisión del usuario).** Todas las dimensiones de todos los sets llevan los tres niveles (conducta, ejemplo y nota de referencia). No hay variante sin anclas; `harness.variant` rechaza `anclas=no`. `HarnessGoldenSetsTest` lo verifica.
+- Cada corrida crea el borrador con `POST /calibration-bundles` y lo lanza con `POST /calibration-drafts/{id}/runs`, el camino real del docente. Las corridas medidas rotan los sets (la corrida i usa el set `(i-1) mod 4`).
+- Sets de ruido puro (`harness.golden=noise`, por defecto): antes de medir una variante, para cada set el arnés hace **K=3 corridas de referencia** (`harness.referenceRuns`) con el mismo modelo y la misma variante. La nota de referencia de cada caso y dimensión es la **mediana** de esas corridas, con `score_source = MODEL_ACCEPTED` (`NoiseGoldenSetBuilder`). Esas corridas no cuentan en la medición, pero **sus llamadas cuentan en el tope**. Se guardan en el checkpoint (`references`) y al reanudar no se recalculan. Miden falso negativo por ruido, no sesgo.
+- Si una referencia queda incompleta (falla técnica), se reintenta hasta 2·K intentos por set y variante; pasado eso, la tanda corta con un mensaje.
+- Sets TEACHER (`harness.golden=teacher`): conservan las notas del docente del bundle; sirven para el acuerdo real con el docente.
+
+## Variante skills
+
+- `skills=si`: el bundle lleva una skill en línea (`harness/skill-tutoria-socratica.md`, unos 2.100 caracteres de Markdown) que queda adjunta al borrador y viaja en el prompt de evaluación.
+- `skills=no`: el bundle no lleva ninguna skill.
+- No es una etiqueta: con el proveedor falso el arnés cuenta, por corrida, cuántos pedidos recibidos llevaban la marca de la skill (`HARNESS-SKILL-MARK-7F3A`) y falla la corrida (`HARNESS_ERROR`) si con `skills=si` no llegan todos o con `skills=no` llega alguno. El resultado queda en el checkpoint (`promptCheck`, por ejemplo `skills 15/15` o `skills 0/15`).
+
+## Credencial
+
+- Variable de entorno `OPENCODE_API_KEY` (nombre del catálogo de opencode). Nunca se imprime ni se commitea.
+- Hoy la key local está en `~/.local/share/opencode/auth.json` (entrada `opencode-go`). No se lee desde el arnés.
+- El arnés la guarda cifrada con `LLM_CREDENTIALS_MASTER_KEY`, solo con perfil `test`.
+
+## Cómo correrlo
+
+- IT gateado: `-Dharness=true`. Su nombre (`CalibrationHarnessRunner`) no entra en los patrones `*IT` ni `*Test`, así que `mvn verify` no lo levanta.
+- Parámetros (`-D`): `harness.model`, `harness.variant` (`all` = skills=si y skills=no, o `skills=si;skills=no`), `harness.runs` (corridas por variante hasta completar), `harness.maxCalls`, `harness.provider` (`fake|real`), `harness.golden` (`noise|teacher`), `harness.checkpoint`, `harness.sets`, `harness.referenceRuns`, `harness.reportDir`.
+- Tandas de 30 a 45 min bajo `~/.local/bin/tpi-limited`, reanudables con checkpoint en `~/wt/ws-j/.harness/checkpoint.json` (ignorado por git). Nunca en `/tmp`. Reanudar es volver a lanzar con el mismo checkpoint: cada variante sigue desde su última corrida.
+- Un 429 sostenido (los reintentos agotados en 2 corridas seguidas) detiene la tanda, deja el checkpoint y escribe el motivo en el reporte.
+- Estado de una corrida: `PASSED`, `FAILED_VERDICT` (la run termina `FAILED` con `PAR14_NOT_MET`) o `FAILED_TECHNICAL` (`FAILED` con cualquier otro código). Un `FAILED_VERDICT` sobre set de ruido cuenta como falso negativo.
+- Las llamadas se cuentan desde `llm.ai_call_log` (el usage log en memoria del gateway no ve el camino de calibración).
+- Prueba con el proveedor falso: `-Dharness.provider=fake`, con `harness.fake.noise`, `harness.fake.rateLimit`, `harness.fake.empty` y `harness.fake.length` (porcentajes) para forzar fallas.
+- Con `provider=real` la credencial sale de `OPENCODE_API_KEY` y el endpoint es `https://opencode.ai/inference/go/openai/v1` con header `x-opencode-session`.
+
+**Sin verificar contra el servicio vivo:** la URL y el header `x-opencode-session` de `provider=real` vienen de la documentación del contrato.
+
+## Presupuesto de llamadas
+
+- Llamadas por corrida = 5 casos × 3 repeticiones = **15** (los reintentos por 429 u otras fallas suman).
+- Cada (modelo, variante) cuesta 12 corridas de referencia (4 sets × K=3) = **180 llamadas** antes de medir.
+- Un solo checkpoint (`~/wt/ws-j/.harness/checkpoint.json`, el de por defecto) para todas las tandas: el tope `-Dharness.maxCalls=9000` es **global** y cuenta las llamadas de referencia. La clave de cada tanda es proveedor, modelo, golden y variante, así que la final reanuda sobre las corridas del screening.
+- Cuota de OpenCode Go compartida con qa-kit.
+
+| Tanda | Cuenta | Llamadas |
+|---|---|---|
+| 1. Screening (3 modelos, skills=si) | 3 × (180 + 20 × 15) | 1.440 |
+| 2. Ganadora sin skills | 180 + 20 × 15 | 480 |
+| 3. Final de 300 (280 nuevas) | 280 × 15 | 4.200 |
+| Total con final de 300 | | 6.120 |
+| Total con final de 475 (455 nuevas) | 455 × 15 | 8.745 |
+
+Con 475 el total llega a 8.745 de 9.000 y deja unos 250 de margen (17 corridas) para reintentos. Si el tope se alcanza, la tanda corta, deja el checkpoint y lo dice en el reporte.
+
+## Plan de tandas (comandos exactos)
+
+Antes de todo: `export OPENCODE_API_KEY=...` en la shell (no pegar el valor en chats ni commits). Todas bajo `tpi-limited`; si la cola dice `waiting for...` se espera, y con código 75 se reintenta. Cada tanda es reanudable: se vuelve a lanzar el mismo comando. El reporte va a `Compartido-Mac/analisis-calibracion/harness-medicion-<fecha>.md`.
+
+**1. Screening: 3 modelos con skills, 20 corridas medidas por modelo**
+
+```
+cd /home/rcoleman/wt/ws-j
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=deepseek-v4.1-flash -Dharness.variant='skills=si' -Dharness.runs=20 -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=qwen3.8-flash -Dharness.variant='skills=si' -Dharness.runs=20 -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=qwen3.8-max -Dharness.variant='skills=si' -Dharness.runs=20 -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+**2. Ganadora sin skills, 20 corridas** (reemplazar `<ganadora>` por el modelo elegido en el paso 1):
+
+```
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=<ganadora> -Dharness.variant='skills=no' -Dharness.runs=20 -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+**3. Final de 300** con la variante que quedó mejor entre skills=si y skills=no (`<variante>` = `skills=si` o `skills=no`). Reanuda sobre las 20 del screening de esa clave y completa hasta 300:
+
+```
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=<ganadora> -Dharness.variant='<variante>' -Dharness.runs=300 -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+```
+
+Si aparece una falla externa (un corte del proveedor que no es del sistema), se extiende a 475 relanzando el mismo comando con `-Dharness.runs=475`.
+
+**Cómo se elige el modelo (paso 1 y paso 2):** menor tasa de falla (fallas técnicas más falsos negativos; columna "Cota sup. total" y conteo del reporte). Si empatan, menor p95 de duración, que además debe quedar por debajo del tope de 3 minutos; un p50 sobre el tope descarta al modelo aunque tenga 0 fallas.
+
+**Verificación previa con el proveedor falso** (no gasta cuota): mismo comando con `-Dharness.provider=fake`, sin `-Dharness.model` ni credencial, y `-Dharness.checkpoint=` y `-Dharness.reportDir=` apuntando a una carpeta de prueba.
+
+## Reporte
+
+- Archivo: `Compartido-Mac/analisis-calibracion/harness-medicion-<fecha>.md`, generado con `HarnessReportWriter`.
+- Columnas: fallas técnicas por causa, falsos negativos, cota superior, duración p50/p95 contra 3 min, llamadas, tokens.
+
+## Qué queda manual
+
+- Las tandas con la key, la elección del modelo y la decisión del umbral.
+- No hay corrida nocturna en CI: el secreto no va a CI.

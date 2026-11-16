@@ -28,6 +28,8 @@ AdminRubricAuthoringController.promptPreview	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.externalTemplate	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.externalValidation	llm.rubric-template.write	ADMIN
 AdminRubricAuthoringController.confirm	llm.rubric-template.write	ADMIN
+AdminRubricAuthoringController.validateBundle	llm.rubric-template.write	ADMIN
+AdminRubricAuthoringController.createBundle	llm.rubric-template.write	ADMIN
 AgentChatController.ask	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 AgentChatController.get	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 AgentChatController.materials	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
@@ -62,6 +64,11 @@ CalibrationPackageController.platformCalibrationPackage	llm.calibration-admin.re
 CalibrationRunController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationRunController.get	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationRunController.list	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationScoreCorrectionController.acceptAllModelScores	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationScoreCorrectionController.acceptCaseModelScores	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationScoreCorrectionController.correctReferenceScores	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationScoreCorrectionController.reVerdict	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CalibrationScoreCorrectionController.retryCase	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationVerificationController.getVerification	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationVerificationController.reactivateHistoricalCalibration	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationVerificationController.triggerManualVerification	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -143,6 +150,8 @@ CourseRubricPackController.nextVersion	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PRO
 CourseRubricPackController.publish	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.retire	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.update	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseCalibrationBundleController.validate	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
+CourseCalibrationBundleController.create	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseStudentKeyPolicyController.delete	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseStudentKeyPolicyController.get	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER
 CourseStudentKeyPolicyController.providerImpact	llm.student-key-policy.manage	ADMIN,DOCENTE,GESTOR,PROFESSOR,TEACHER

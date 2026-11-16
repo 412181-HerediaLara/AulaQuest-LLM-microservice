@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.util.List;
@@ -21,6 +22,7 @@ public record CalibrationMetricsResponse(
       @JsonProperty("model_score") BigDecimal modelScore,
       @JsonProperty("absolute_error") BigDecimal absoluteError,
       BigDecimal threshold,
-      String dimension) {
+      String dimension,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Boolean unstable) {
   }
 }

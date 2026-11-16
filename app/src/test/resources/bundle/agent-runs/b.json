@@ -35,7 +35,24 @@
       "key": "aplicacion",
       "name": "Aplicación",
       "weight": 40,
-      "description": "Aplica la normalización a un esquema concreto y justifica cada descomposición."
+      "description": "Aplica la normalización a un esquema concreto y justifica cada descomposición.",
+      "levels": {
+        "low": {
+          "behavior": "Propone descomposiciones sin aplicar la normalización al esquema.",
+          "example": "Separo la tabla en dos y listo, ya está normalizada.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Aplica la normalización, pero no justifica cada descomposición.",
+          "example": "Separé Clientes y Pedidos, aunque no sé bien por qué ese corte.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Descompone el esquema y justifica cada paso con la dependencia que lo motiva.",
+          "example": "Separo ciudad porque código postal determina ciudad; esa dependencia no tiene como clave a id_cliente.",
+          "reference_score": 90
+        }
+      }
     }
   ],
   "golden_cases": [

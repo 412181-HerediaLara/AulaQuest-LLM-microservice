@@ -42,13 +42,47 @@
       "key": "claridad",
       "name": "Claridad",
       "weight": 30,
-      "description": "Formula preguntas precisas y acotadas."
+      "description": "Formula preguntas precisas y acotadas.",
+      "levels": {
+        "low": {
+          "behavior": "Hace preguntas vagas que no dicen qué no entiende.",
+          "example": "No me sale, ¿qué hago?",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Nombra el tema, pero no con precisión.",
+          "example": "Tengo dudas sobre cómo sigue la función cuando se llama a sí misma.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Acota la duda con precisión y dice qué ya sabe.",
+          "example": "Sé que el caso base es n=0; no entiendo por qué la llamada con n-1 termina.",
+          "reference_score": 90
+        }
+      }
     },
     {
       "key": "precision_tecnica",
       "name": "Precisión técnica",
       "weight": 20,
-      "description": "Usa correctamente los términos de recursión."
+      "description": "Usa correctamente los términos de recursión.",
+      "levels": {
+        "low": {
+          "behavior": "Confunde los términos básicos de recursión.",
+          "example": "¿El caso base es lo mismo que la función que se llama sola?",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Usa los términos básicos, con algún error de concepto.",
+          "example": "El caso base es cuando la función deja de llamarse, ¿verdad?",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Usa los términos con precisión y sin errores de concepto.",
+          "example": "El caso base corta la recursión y el paso recursivo reduce el problema hacia él.",
+          "reference_score": 90
+        }
+      }
     }
   ],
   "golden_cases": [

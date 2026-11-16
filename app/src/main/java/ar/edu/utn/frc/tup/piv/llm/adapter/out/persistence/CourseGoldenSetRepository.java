@@ -116,8 +116,8 @@ values (?, ?, 1, ?, ?)
         """
 insert into llm.golden_set_cases
   (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
-   author, reference_scores, score_justifications)
-select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications
+   author, reference_scores, score_justifications, score_sources)
+select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications, score_sources
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         versionId,
@@ -546,9 +546,9 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
         jdbc.update(
             """
 insert into llm.golden_set_cases (id, golden_set_version_id, case_order, transcript, challenge_context,
-  safe_metadata, author, reference_scores, score_justifications)
+  safe_metadata, author, reference_scores, score_justifications, score_sources)
 select ?, v.id, coalesce((select max(case_order) + 1 from llm.golden_set_cases where golden_set_version_id = v.id), 0),
-  cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, cast(? as jsonb), cast(? as jsonb)
+  cast(? as jsonb), cast(? as jsonb), cast(? as jsonb), ?, cast(? as jsonb), cast(? as jsonb), cast(? as jsonb)
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
 """,
@@ -559,6 +559,7 @@ where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
             input.author(),
             input.referenceScores().toString(),
             jsonObject(input.scoreJustifications()),
+            jsonObject(input.scoreSources()),
             versionId,
             courseId);
     return inserted == 0
@@ -579,7 +580,8 @@ where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
         jdbc.update(
             """
 update llm.golden_set_cases c set transcript = cast(? as jsonb), challenge_context = cast(? as jsonb),
-  safe_metadata = cast(? as jsonb), author = ?, reference_scores = cast(? as jsonb), score_justifications = cast(? as jsonb)
+  safe_metadata = cast(? as jsonb), author = ?, reference_scores = cast(? as jsonb), score_justifications = cast(? as jsonb),
+  score_sources = coalesce(cast(? as jsonb), c.score_sources)
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DRAFT'
   and f.scope = 'COURSE' and f.course_id = ?
@@ -590,6 +592,7 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
             input.author(),
             input.referenceScores().toString(),
             jsonObject(input.scoreJustifications()),
+            input.scoreSources() == null ? null : input.scoreSources().toString(),
             caseId,
             versionId,
             courseId);
@@ -782,8 +785,8 @@ values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]),
         """
 insert into llm.golden_set_cases
   (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
-   author, reference_scores, score_justifications)
-select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications
+   author, reference_scores, score_justifications, score_sources)
+select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications, score_sources
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         newVersionId,

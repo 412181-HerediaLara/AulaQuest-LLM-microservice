@@ -204,6 +204,10 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
     assertThat(proposal.path("id").asText()).isEqualTo(accepted.path("id").asText());
     mvc.perform(asHumanTeacher(post(base), c).content(PROPOSAL_BODY))
         .andExpect(status().isAccepted());
+    // Sin dimensions la propuesta se rechaza.
+    mvc.perform(asHumanTeacher(post(base), c).content("{\"count\":2}"))
+        .andExpect(status().isBadRequest());
+    mvc.perform(asHumanTeacher(post(base), c)).andExpect(status().isBadRequest());
 
     mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/eligible-interactions"), c))
         .andExpect(status().isOk());

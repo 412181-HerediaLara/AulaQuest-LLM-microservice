@@ -53,8 +53,9 @@ class CourseRubricPackServiceTest {
   void rejectsDuplicateKeysAndIncompleteAnchorsInDrafts() {
     var service = service(mock(CourseRubricPackPort.class), mock(GoldenSetRubricPackPort.class));
     var duplicate = dimension("argumentacion", BigDecimal.valueOf(50));
+    // Niveles a medias (falta el alto): inválidos. Sin ningún nivel, en cambio, son válidos (bundle v2).
     var incomplete = new RubricDraftService.DimensionCustomInput("evidencia", "Evidencia",
-        "Criterio", null, BigDecimal.valueOf(50));
+        "Criterio", partialAnchors(), BigDecimal.valueOf(50));
 
     var duplicateKey = assertThrows(CodedException.class, () -> service.create(courseId,
         new CourseRubricPackService.PackInput("Pack", List.of(duplicate, duplicate)), actor));
@@ -104,14 +105,26 @@ class CourseRubricPackServiceTest {
     assertCoded(weights, "LLM_RUBRIC_WEIGHTS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY,
         Map.of("expectedSum", 100));
 
-    var withoutAnchors = new RubricDraftService.DimensionCustomInput("evidencia", "Evidencia",
-        "Criterio", null, BigDecimal.valueOf(100));
-    when(repository.find(courseId, versionId)).thenReturn(Optional.of(pack("DRAFT",
-        List.of(withoutAnchors))));
+    var partial = new RubricDraftService.DimensionCustomInput("evidencia", "Evidencia",
+        "Criterio", partialAnchors(), BigDecimal.valueOf(100));
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(pack("DRAFT", List.of(partial))));
     var anchors = assertThrows(CodedException.class,
         () -> service.publish(courseId, versionId, goldenSetId, actor));
     assertCoded(anchors, "LLM_RUBRIC_ANCHORS_INVALID", HttpStatus.UNPROCESSABLE_ENTITY,
         Map.of("dimensionKey", "evidencia"));
+
+    // Sin niveles la dimensión es válida para publicar: la falla no es de anclas.
+    var noLevels = new RubricDraftService.DimensionCustomInput("evidencia", "Evidencia",
+        "Criterio", RubricDraftService.Anchors.none(), BigDecimal.valueOf(100));
+    when(repository.find(courseId, versionId)).thenReturn(Optional.of(pack("DRAFT", List.of(noLevels))));
+    var notAnchors = assertThrows(CodedException.class,
+        () -> service.publish(courseId, versionId, goldenSetId, actor));
+    org.junit.jupiter.api.Assertions.assertNotEquals("LLM_RUBRIC_ANCHORS_INVALID", notAnchors.code());
+  }
+
+  private static RubricDraftService.Anchors partialAnchors() {
+    var anchor = new RubricDraftService.Anchor("Conducta observable", 20, "Ejemplo");
+    return new RubricDraftService.Anchors(anchor, null, anchor);
   }
 
   @Test
@@ -348,7 +361,8 @@ class CourseRubricPackServiceTest {
 
   private CourseRubricPackService service(CourseRubricPackPort repository,
       GoldenSetRubricPackPort goldenSets) {
-    return new CourseRubricPackService(repository, mock(RubricPackAuditPort.class), goldenSets);
+    return new CourseRubricPackService(repository, mock(RubricPackAuditPort.class), goldenSets,
+        mock(CalibrationExpirationService.class));
   }
 
   private RubricDraftService.DimensionCustomInput dimension(String key, BigDecimal weight) {

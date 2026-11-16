@@ -223,7 +223,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
             .path("id")
             .asText();
     mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/rubrics/" + rid + "/publish"), c))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
     return new Setup(c, gid, rid);
   }
 
@@ -664,7 +664,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
             .path("id")
             .asText();
     mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/rubrics/" + rid + "/publish"), c))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
 
     String reqBody = "{\"rubric_version_id\":\"" + rid + "\",\"golden_set_version_id\":\"" + gid + "\"}";
     mvc.perform(
@@ -678,7 +678,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void expirationByNewRubricKeepsHistoryAndRejectsEvaluations() throws Exception {
+  void newRubricVersionKeepsTheActiveCalibrationAndAsksForRecalibration() throws Exception {
     provider(200, PERFECT);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
@@ -721,12 +721,16 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                 .andExpect(status().isCreated()))
             .path("id")
             .asText();
-    mvc.perform(asHumanTeacher(post(base + "/rubrics/" + newRid + "/publish"), s.course()))
-        .andExpect(status().isNoContent());
+    var published =
+        body(mvc.perform(asHumanTeacher(post(base + "/rubrics/" + newRid + "/publish"), s.course()))
+            .andExpect(status().isOk()));
+    assertThat(published.path("recalibration_required").asBoolean()).isTrue();
+    assertThat(published.path("message").asText()).isNotBlank();
 
+    // Publicar no expira la calibración vigente: sigue gobernando hasta que una recalibración se apruebe.
     var run = run(s, runId);
-    assertThat(run.path("state").asText()).isEqualTo("EXPIRED");
-    assertThat(run.path("expiration_reason").asText()).isEqualTo("NEW_RUBRIC_VERSION");
+    assertThat(run.path("state").asText()).isEqualTo("PASSED");
+    assertThat(run.path("expiration_reason").isNull() || run.path("expiration_reason").isMissingNode()).isTrue();
     assertThat(run.path("mae_final").isNull()).isFalse();
 
     workflow.queue(UUID.randomUUID(), challenge, UUID.randomUUID());
@@ -735,7 +739,8 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
             "select count(*) from llm.pending_evaluations where assignment_challenge_id=?",
             Integer.class,
             challenge);
-    assertThat(pending2).isOne();
+    // Sigue vigente y sin pendientes: la evaluación no se encola para recalibrar.
+    assertThat(pending2).isZero();
   }
 
   /**

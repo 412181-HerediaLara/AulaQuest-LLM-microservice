@@ -120,7 +120,10 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // POST /courses/{courseId}/calibration-runs/{runId}/activation-previews, POST /courses/{courseId}/calibration-activations,
   // POST /admin/calibration-activations/{activationId}/verifications, GET /courses/{courseId}/calibration-runs/{runId},
   // POST /courses/{courseId}/calibration-runs/{runId}/cancellation y POST /courses/{courseId}/calibrations/{runId}/cancellation.
-  private static final int INVENTARIO_ESPERADO = 397;
+  // + 5 rutas de corrección de puntajes de una corrida terminada (CalibrationScoreCorrectionController):
+  //   PATCH .../cases/{caseId}/reference-scores, POST .../cases/{caseId}:accept-model-scores,
+  //   POST .../{runId}:accept-model-scores, POST .../cases/{caseId}:retry y POST .../{runId}:re-verdict.
+  private static final int INVENTARIO_ESPERADO = 408;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(

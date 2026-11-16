@@ -137,7 +137,25 @@ public class RubricDraftService {
 
   public record Anchor(String behavior, Integer referenceScore, String example) { }
 
-  public record Anchors(Anchor low, Anchor medium, Anchor high) { }
+  /**
+   * Niveles de una dimensión. Una dimensión sin niveles se guarda con los tres en {@code null}: el
+   * bundle v2 permite dimensiones sin anclas y el prompt las omite.
+   *
+   * @param low nivel bajo
+   * @param medium nivel medio
+   * @param high nivel alto
+   */
+  public record Anchors(Anchor low, Anchor medium, Anchor high) {
+    /** @return los tres niveles ausentes: la dimensión no tiene anclas cargadas */
+    public static Anchors none() {
+      return new Anchors(null, null, null);
+    }
+
+    /** @return {@code true} si la dimensión no tiene ninguno de sus tres niveles */
+    public boolean absent() {
+      return low == null && medium == null && high == null;
+    }
+  }
 
   public record DimensionInput(
       Dimension key, String label, String criterion, Anchors anchors, BigDecimal weight) { }

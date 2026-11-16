@@ -14,7 +14,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Bundles escritos por un agente siguiendo el paquete del docente, sin tocarlos a mano: cada uno debe pasar el
- * validador único sin errores. Los avisos se permiten y se registran.
+ * validador único sin errores y cada dimensión debe traer los tres niveles (bajo, medio y alto). Los avisos se
+ * permiten y se registran.
  */
 class AgentProducedBundlesTest {
 
@@ -31,6 +32,12 @@ class AgentProducedBundlesTest {
     LOG.info("Caso {}: avisos del validador {}", caso, result.warnings());
     assertThat(result.errors()).as("caso %s", caso).isEmpty();
     assertThat(result.valid()).as("caso %s", caso).isTrue();
+    assertThat(result.v2().dimensions()).as("caso %s", caso).allSatisfy(d -> {
+      assertThat(d.anchors()).as("niveles de %s", d.key()).isNotNull();
+      assertThat(d.anchors().low()).as("nivel bajo de %s", d.key()).isNotNull();
+      assertThat(d.anchors().medium()).as("nivel medio de %s", d.key()).isNotNull();
+      assertThat(d.anchors().high()).as("nivel alto de %s", d.key()).isNotNull();
+    });
   }
 
   private static String read(String path) {

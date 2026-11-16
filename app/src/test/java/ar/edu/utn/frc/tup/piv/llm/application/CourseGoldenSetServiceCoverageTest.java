@@ -237,6 +237,34 @@ class CourseGoldenSetServiceCoverageTest {
   }
 
   @Test
+  void publishForCalibrationPublishesWithoutExpiringTheActiveCalibration() {
+    var repository = mock(CourseGoldenSetRepository.class);
+    var audit = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository.class);
+    var expirations = mock(CalibrationExpirationService.class);
+    var service = new CourseGoldenSetService(repository, audit, expirations);
+    UUID course = UUID.randomUUID(), version = UUID.randomUUID(), family = UUID.randomUUID();
+    var detail = new GoldenSetDetail(version, family, "name", 1, "DRAFT", null, List.of());
+    when(repository.countCases(version)).thenReturn(3);
+    when(repository.findDetail(course, version)).thenReturn(Optional.of(detail));
+    when(repository.publishDraft(course, version)).thenReturn(true);
+
+    service.publishForCalibration(course, version, actor);
+
+    verify(expirations, org.mockito.Mockito.never()).expireByGoldenSet(any());
+    verify(repository).publishDraft(course, version);
+    verify(audit)
+        .record(
+            eq("golden_set.published"), eq("golden-set-version"), eq(version), eq(actor), any());
+    // Después del lanzamiento, una publicación normal tampoco expira: solo avisa.
+    when(expirations.goldenSetPublished(family))
+        .thenReturn(new CalibrationExpirationService.RecalibrationNotice(true));
+    var notice = service.publish(course, version, actor);
+    assertThat(notice.required()).isTrue();
+    verify(expirations, org.mockito.Mockito.never()).expireByGoldenSet(any());
+    verify(expirations).goldenSetPublished(family);
+  }
+
+  @Test
   void publishesWithAuditAndExpirationCollaborators() {
     var repository = mock(CourseGoldenSetRepository.class);
     var audit = mock(ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.AuditRepository.class);
@@ -248,7 +276,8 @@ class CourseGoldenSetServiceCoverageTest {
     when(repository.findDetail(course, version)).thenReturn(Optional.of(detail));
     when(repository.publishDraft(course, version)).thenReturn(true);
     service.publish(course, version, actor);
-    verify(expirations).expireByGoldenSet(family);
+    verify(expirations, org.mockito.Mockito.never()).expireByGoldenSet(any());
+    verify(expirations).goldenSetPublished(family);
     verify(audit)
         .record(
             eq("golden_set.published"), eq("golden-set-version"), eq(version), eq(actor), any());

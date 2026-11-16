@@ -1,0 +1,237 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort.ReusedCase;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationScoreCorrectionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationScoreCorrectionPort.CaseRef;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationScoreCorrectionPort.RunRef;
+import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationScoreCorrectionService.ConfirmationRequiredException;
+import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Reglas de la corrección de puntajes: estados, confirmación mayor a 20,
+ * procedencia, reintento solo de casos fallidos o inestables e idempotencia. */
+class CalibrationScoreCorrectionServiceTest {
+  private CalibrationScoreCorrectionPort corrections;
+  private CourseGoldenSetService goldenSets;
+  private AuditRecordPort audit;
+  private CalibrationScoreCorrectionService service;
+  private final ObjectMapper json = new ObjectMapper();
+  private final UUID courseId = UUID.randomUUID();
+  private final UUID runId = UUID.randomUUID();
+  private final UUID golden = UUID.randomUUID();
+  private final UUID caseId = UUID.randomUUID();
+  private final UUID actorId = UUID.randomUUID();
+  private final CallerIdentity actor = new CallerIdentity("svc", actorId, "req-1", null);
+
+  @BeforeEach
+  void setUp() {
+    corrections = mock(CalibrationScoreCorrectionPort.class);
+    goldenSets = mock(CourseGoldenSetService.class);
+    audit = mock(AuditRecordPort.class);
+    service = new CalibrationScoreCorrectionService(corrections, goldenSets, audit, json,
+        new ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties(3));
+  }
+
+  @Test
+  void rejectsRunThatIsStillRunning() {
+    when(corrections.findRun(courseId, runId)).thenReturn(Optional.of(run("RUNNING", "COURSE", golden)));
+
+    var failure = assertThrows(CalibrationConflictException.class,
+        () -> service.reVerdict(courseId, runId, null, actor));
+
+    assertEquals("CALIBRATION_RUN_NOT_FINISHED", failure.code());
+    verify(corrections, never()).createDerivedRun(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void rejectsPlatformStageRuns() {
+    when(corrections.findRun(courseId, runId)).thenReturn(Optional.of(run("PASSED", "PLATFORM", golden)));
+
+    var failure = assertThrows(CalibrationConflictException.class,
+        () -> service.reVerdict(courseId, runId, null, actor));
+
+    assertEquals("CALIBRATION_STAGE_NOT_SUPPORTED", failure.code());
+  }
+
+  @Test
+  void reportsMissingRunAsNotFound() {
+    when(corrections.findRun(courseId, runId)).thenReturn(Optional.empty());
+
+    assertThrows(ResourceNotFoundException.class, () -> service.reVerdict(courseId, runId, null, actor));
+  }
+
+  @Test
+  void requiresConfirmationWhenAReferenceMovesMoreThanTwentyPoints() {
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+
+    var failure = assertThrows(ConfirmationRequiredException.class,
+        () -> service.correctReferenceScores(courseId, runId, caseId, Map.of("A", 25, "B", 62), false,
+            null, actor));
+
+    assertEquals(1, failure.differences().size());
+    assertEquals("A", failure.differences().get(0).dimension());
+    assertEquals(25, failure.differences().get(0).difference());
+    verifyNoInteractions(goldenSets);
+    verify(corrections, never()).createDerivedRun(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void correctionWithConfirmationCreatesNewGoldenVersionAndDerivedRun() {
+    UUID next = UUID.randomUUID();
+    UUID nextCase = UUID.randomUUID();
+    UUID derived = UUID.randomUUID();
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.cases(golden)).thenReturn(List.of(caseRef(caseId, 1, Map.of("A", 50, "B", 60))));
+    when(corrections.cases(next)).thenReturn(List.of(caseRef(nextCase, 1, Map.of("A", 50, "B", 60))));
+    when(goldenSets.createNextVersion(eq(courseId), eq(golden), eq(actor))).thenReturn(version(next));
+    when(corrections.createDerivedRun(eq(courseId), eq(runId), eq(next), isNull(), any(), eq(actorId)))
+        .thenReturn(derived);
+    when(corrections.findRun(courseId, derived)).thenReturn(Optional.of(runFor(derived, "QUEUED", "COURSE", next)));
+
+    var result = service.correctReferenceScores(courseId, runId, caseId, Map.of("A", 30, "B", 60), true,
+        null, actor);
+
+    assertEquals(derived, result.runId());
+    assertEquals(runId, result.parentRunId());
+    assertEquals(next, result.goldenSetVersionId());
+    verify(goldenSets).updateCase(eq(courseId), eq(next), eq(nextCase), any(), eq(actor));
+    verify(goldenSets).publishForCalibration(courseId, next, actor);
+    verify(corrections).repointOpenDrafts(courseId, golden, next);
+    verify(audit).record(eq("calibration.score_corrected"), any(), eq(derived), eq(actor), any());
+  }
+
+  @Test
+  void acceptingModelScoresOfUnevaluatedCaseIsAConflict() {
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.savedOutput(runId, caseId)).thenReturn(Optional.empty());
+
+    var failure = assertThrows(CalibrationConflictException.class,
+        () -> service.acceptModelScores(courseId, runId, caseId, false, null, actor));
+
+    assertEquals("CALIBRATION_CASE_NOT_EVALUATED", failure.code());
+  }
+
+  @Test
+  void acceptingAllWithoutAnyOutputIsAConflict() {
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.cases(golden)).thenReturn(List.of(caseRef(caseId, 1, Map.of("A", 50, "B", 60))));
+    when(corrections.savedOutput(runId, caseId)).thenReturn(Optional.empty());
+
+    var failure = assertThrows(CalibrationConflictException.class,
+        () -> service.acceptModelScores(courseId, runId, null, false, null, actor));
+
+    assertEquals("CALIBRATION_NOTHING_TO_ACCEPT", failure.code());
+  }
+
+  @Test
+  void retryRejectsCaseThatSucceededStably() {
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.savedOutput(runId, caseId)).thenReturn(Optional.of(
+        new ReusedCase(Map.of("A", 50, "B", 60), List.of(Map.of("A", 50, "B", 60), Map.of("A", 52, "B", 61)))));
+    when(corrections.cases(golden)).thenReturn(List.of(caseRef(caseId, 1, Map.of("A", 50, "B", 60))));
+
+    var failure = assertThrows(CalibrationConflictException.class,
+        () -> service.retryCase(courseId, runId, caseId, null, actor));
+
+    assertEquals("CALIBRATION_CASE_NOT_RETRIABLE", failure.code());
+  }
+
+  @Test
+  void retryOfFailedCaseReusesGoldenVersionAndReevaluatesOnlyThatCase() {
+    UUID derived = UUID.randomUUID();
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.savedOutput(runId, caseId)).thenReturn(Optional.empty());
+    when(corrections.cases(golden)).thenReturn(List.of(caseRef(caseId, 2, Map.of("A", 50, "B", 60))));
+    when(corrections.createDerivedRun(eq(courseId), eq(runId), eq(golden), eq(List.of(2)), any(), eq(actorId)))
+        .thenReturn(derived);
+    when(corrections.findRun(courseId, derived)).thenReturn(Optional.of(runFor(derived, "QUEUED", "COURSE", golden)));
+    when(corrections.casesToReevaluate(derived)).thenReturn(1);
+
+    var result = service.retryCase(courseId, runId, caseId, null, actor);
+
+    assertEquals(1, result.casesToReevaluate());
+    assertEquals(golden, result.goldenSetVersionId());
+    verify(goldenSets, never()).createNextVersion(any(), any(), any());
+  }
+
+  @Test
+  void reVerdictWithSameKeyReturnsExistingDerivedRunWithoutCreatingAnother() {
+    UUID existing = UUID.randomUUID();
+    UUID key = UUID.randomUUID();
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.derivedRunForKey(courseId, key)).thenReturn(Optional.of(existing));
+    when(corrections.findRun(courseId, existing)).thenReturn(Optional.of(runFor(existing, "QUEUED", "COURSE", golden)));
+
+    var result = service.reVerdict(courseId, runId, key, actor);
+
+    assertEquals(existing, result.runId());
+    verify(corrections, never()).createDerivedRun(any(), any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void reVerdictWithoutChangesKeepsGoldenVersionAndNeverTouchesGoldenSets() {
+    UUID derived = UUID.randomUUID();
+    stubFinishedRun(Map.of("A", 50, "B", 60));
+    when(corrections.createDerivedRun(eq(courseId), eq(runId), eq(golden), isNull(), any(), eq(actorId)))
+        .thenReturn(derived);
+    when(corrections.findRun(courseId, derived)).thenReturn(Optional.of(runFor(derived, "QUEUED", "COURSE", golden)));
+
+    service.reVerdict(courseId, runId, null, actor);
+
+    verifyNoInteractions(goldenSets);
+    verify(corrections, never()).repointOpenDrafts(any(), any(), any());
+  }
+
+  private void stubFinishedRun(Map<String, Integer> reference) {
+    when(corrections.findRun(courseId, runId)).thenReturn(Optional.of(run("PASSED", "COURSE", golden)));
+    when(corrections.cases(golden)).thenReturn(List.of(caseRef(caseId, 1, reference)));
+    when(corrections.findRun(eq(courseId), any())).thenAnswer(invocation -> {
+      UUID id = invocation.getArgument(1);
+      return id.equals(runId) ? Optional.of(run("PASSED", "COURSE", golden))
+          : Optional.of(runFor(id, "QUEUED", "COURSE", golden));
+    });
+  }
+
+  private RunRef run(String state, String stage, UUID goldenVersion) {
+    return runFor(runId, state, stage, goldenVersion);
+  }
+
+  private RunRef runFor(UUID id, String state, String stage, UUID goldenVersion) {
+    return new RunRef(id, state, stage, goldenVersion, UUID.randomUUID(), UUID.randomUUID(), null, 7L, null);
+  }
+
+  private CaseRef caseRef(UUID id, int order, Map<String, Integer> reference) {
+    Map<String, String> sources = new java.util.LinkedHashMap<>();
+    reference.keySet().forEach(dimension -> sources.put(dimension, "TEACHER"));
+    return new CaseRef(id, order, json.createObjectNode(), json.createObjectNode(), json.createObjectNode(),
+        "autor", reference, json.createObjectNode(), sources);
+  }
+
+  private CourseGoldenSetVersion version(UUID id) {
+    return new CourseGoldenSetVersion(id, UUID.randomUUID(), 2, "DRAFT", golden, null, List.of());
+  }
+}

@@ -50,6 +50,7 @@ class RubricControllerTest {
     HttpHeaders headers = new HttpHeaders();
     CallerIdentity actor = new CallerIdentity("admin-service", UUID.randomUUID(), "request", null);
     when(identityAuthorization.requirePermittedUserOrService()).thenReturn(actor);
+    when(publication.publish(courseId, versionId, actor)).thenReturn(new ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService.RecalibrationNotice(false));
 
     controller.publish(courseId, versionId);
 

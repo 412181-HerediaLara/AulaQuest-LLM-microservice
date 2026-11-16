@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationMetric;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /** Persistence boundary for auditable subcriterion metrics. */
@@ -39,12 +40,14 @@ public interface CalibrationMetricsPort {
    * @param dimension clave de la dimensión
    * @param humanScore score docente
    * @param modelScore score del modelo
-   * @param absoluteError diferencia absoluta entre ambos */
+   * @param absoluteError diferencia absoluta entre ambos
+   * @param repetitions notas por dimensión de las repeticiones válidas del caso; nulo si no se guardaron */
   record DimensionError(
       UUID runId,
       UUID caseId,
       String dimension,
       BigDecimal humanScore,
       BigDecimal modelScore,
-      BigDecimal absoluteError) { }
+      BigDecimal absoluteError,
+      List<Map<String, Integer>> repetitions) { }
 }

@@ -123,18 +123,20 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
     var a = seed(orgA, null);
     var b = seed(orgB, null);
 
-    int foreign = status(orgA, b.run());
-    int missing = status(orgA, UUID.randomUUID());
+    int foreign = status(orgA, b.course(), b.run());
+    int missing = status(orgA, UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(foreign).isEqualTo(missing);
-    assertThat(status(orgA, a.run())).isNotEqualTo(foreign);
+    assertThat(status(orgA, a.course(), a.run())).isNotEqualTo(foreign);
   }
 
-  private int status(UUID organization, UUID activation) throws Exception {
+  /** La verificación manual por activación se retiró (I-6): la consulta canónica de la corrida es la ruta del
+   * curso, que debe responder igual a una corrida de otra organización que a una inexistente. */
+  private int status(UUID organization, UUID course, UUID run) throws Exception {
     return mvc.perform(asHumanAdminOf(organization, org.springframework.test.web.servlet.request
-            .MockMvcRequestBuilders.post("/api/llm/admin/calibration-activations/" + activation + "/verifications")
-            .header("Idempotency-Key", UUID.randomUUID().toString()).header("X-Request-Id", "it-" + activation)
-            .content("{\"reason\":\"Revisión manual\"}"))).andReturn().getResponse().getStatus();
+            .MockMvcRequestBuilders.get("/api/llm/courses/" + course + "/calibrations/" + run)
+            .header("X-Request-Id", "it-" + run)))
+        .andReturn().getResponse().getStatus();
   }
 
   private int recalibrationsOf(UUID course, UUID deployment) {

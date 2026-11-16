@@ -1,0 +1,185 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationScoreCorrectionPort;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Repository;
+
+/** Persiste la corrección de puntajes: lectura de la corrida original, de sus
+ * casos y salidas guardadas, creación de la corrida derivada y apuntado de los
+ * borradores abiertos al golden set nuevo. */
+@Repository
+public class CalibrationScoreCorrectionRepository implements CalibrationScoreCorrectionPort {
+  /** Plantilla JDBC del datasource propio del servicio. */
+  private final JdbcTemplate jdbc;
+  /** Serializador JSON para leer las columnas jsonb. */
+  private final ObjectMapper json;
+
+  /** @param jdbcParam plantilla JDBC del datasource propio del servicio
+   * @param jsonParam serializador JSON */
+  public CalibrationScoreCorrectionRepository(JdbcTemplate jdbcParam, ObjectMapper jsonParam) {
+    this.jdbc = jdbcParam;
+    this.json = jsonParam;
+  }
+
+  @Override
+  public Optional<RunRef> findRun(UUID courseId, UUID runId) {
+    return jdbc.query(
+        """
+select id, state::text as state, stage, golden_set_version_id, rubric_version_id, model_deployment_id,
+  profile_snapshot_id, calibration_seed, calibration_draft_id
+from llm.calibration_runs where course_id = ? and id = ?
+""",
+        (rs, row) -> new RunRef(rs.getObject("id", UUID.class), rs.getString("state"), rs.getString("stage"),
+            rs.getObject("golden_set_version_id", UUID.class), rs.getObject("rubric_version_id", UUID.class),
+            rs.getObject("model_deployment_id", UUID.class), rs.getObject("profile_snapshot_id", UUID.class),
+            rs.getObject("calibration_seed", Long.class), rs.getObject("calibration_draft_id", UUID.class)),
+        courseId, runId).stream().findFirst();
+  }
+
+  @Override
+  public List<CaseRef> cases(UUID versionId) {
+    return jdbc.query(
+        """
+select id, case_order, transcript::text as transcript, challenge_context::text as challenge_context,
+  safe_metadata::text as safe_metadata, author, reference_scores::text as reference_scores,
+  score_justifications::text as score_justifications, score_sources::text as score_sources
+from llm.golden_set_cases where golden_set_version_id = ? order by case_order
+""",
+        (rs, row) -> new CaseRef(rs.getObject("id", UUID.class), rs.getInt("case_order"),
+            parse(rs.getString("transcript")), parse(rs.getString("challenge_context")),
+            parse(rs.getString("safe_metadata")), rs.getString("author"),
+            readScores(rs.getString("reference_scores")), parse(rs.getString("score_justifications")),
+            readStrings(rs.getString("score_sources"))),
+        versionId);
+  }
+
+  @Override
+  public Optional<CalibrationRunExecutionPort.ReusedCase> savedOutput(UUID runId, UUID goldenCaseId) {
+    return jdbc.query(
+        """
+select model_scores::text as model_scores, repetition_scores::text as repetition_scores
+from llm.calibration_case_results where calibration_run_id = ? and golden_set_case_id = ?
+""",
+        (rs, row) -> new CalibrationRunExecutionPort.ReusedCase(readScores(rs.getString("model_scores")),
+            readRepetitions(rs.getString("repetition_scores"))),
+        runId, goldenCaseId).stream().findFirst();
+  }
+
+  @Override
+  public UUID createDerivedRun(UUID courseId, UUID parentRunId, UUID goldenSetVersionId,
+      List<Integer> rerunCaseOrders, UUID idempotencyKey, UUID actorId) {
+    UUID id = UUID.randomUUID();
+    int inserted = jdbc.update(
+        """
+insert into llm.calibration_runs(id, course_id, rubric_version_id, golden_set_version_id, model_deployment_id,
+  reason, created_by_user_id, idempotency_key, stage, calibration_seed, parent_run_id, rerun_case_orders,
+  profile_snapshot_id)
+select ?, p.course_id, p.rubric_version_id, ?, p.model_deployment_id, 'SCORE_CORRECTION', ?, ?, p.stage,
+  p.calibration_seed, p.id, cast(? as integer[]), p.profile_snapshot_id
+from llm.calibration_runs p where p.id = ? and p.course_id = ?
+""",
+        id, goldenSetVersionId, actorId, idempotencyKey, toIntArray(rerunCaseOrders), parentRunId, courseId);
+    if (inserted != 1) {
+      throw new IllegalStateException("La corrida original no pertenece al curso");
+    }
+    return id;
+  }
+
+  @Override
+  public Optional<UUID> derivedRunForKey(UUID courseId, UUID idempotencyKey) {
+    return jdbc.query("select id from llm.calibration_runs where course_id = ? and idempotency_key = ?",
+        (rs, row) -> rs.getObject("id", UUID.class), courseId, idempotencyKey).stream().findFirst();
+  }
+
+  @Override
+  public int casesToReevaluate(UUID derivedRunId) {
+    Integer count = jdbc.queryForObject(
+        """
+select count(*) from llm.calibration_runs d
+join llm.golden_set_cases gd on gd.golden_set_version_id = d.golden_set_version_id
+where d.id = ? and not exists (
+  select 1 from llm.calibration_runs p
+  join llm.golden_set_cases gp on gp.golden_set_version_id = p.golden_set_version_id and gp.case_order = gd.case_order
+  join llm.calibration_case_results r on r.calibration_run_id = p.id and r.golden_set_case_id = gp.id
+  where p.id = d.parent_run_id and (d.rerun_case_orders is null or not (gd.case_order = any(d.rerun_case_orders))))
+""",
+        Integer.class, derivedRunId);
+    return count == null ? 0 : count;
+  }
+
+  @Override
+  public boolean usesModelAcceptedReferences(UUID goldenSetVersionId) {
+    Boolean found = jdbc.queryForObject(
+        "select exists(select 1 from llm.golden_set_cases where golden_set_version_id = ?"
+            + " and score_sources::text like '%MODEL_ACCEPTED%')",
+        Boolean.class, goldenSetVersionId);
+    return Boolean.TRUE.equals(found);
+  }
+
+  @Override
+  public void repointOpenDrafts(UUID courseId, UUID fromVersionId, UUID toVersionId) {
+    jdbc.update(
+        """
+update llm.calibration_draft_resources r set resource_id = ?, resource_version_id = ?
+where r.resource_kind = 'GOLDEN_SET' and r.resource_id = ?
+  and r.draft_id in (select d.draft_id from llm.calibration_drafts d where d.course_id = ? and d.state = 'DRAFT')
+""",
+        toVersionId, toVersionId, fromVersionId, courseId);
+  }
+
+  private String toIntArray(List<Integer> values) {
+    if (values == null) {
+      return null;
+    }
+    StringBuilder array = new StringBuilder("{");
+    for (int i = 0; i < values.size(); i++) {
+      if (i > 0) {
+        array.append(',');
+      }
+      array.append(values.get(i));
+    }
+    return array.append('}').toString();
+  }
+
+  private JsonNode parse(String value) {
+    try {
+      return value == null ? json.nullNode() : json.readTree(value);
+    } catch (JsonProcessingException failure) {
+      throw new IllegalStateException("JSON inválido en el golden set", failure);
+    }
+  }
+
+  private Map<String, Integer> readScores(String value) {
+    Map<String, Integer> scores = new LinkedHashMap<>();
+    Iterator<Map.Entry<String, JsonNode>> fields = parse(value).fields();
+    fields.forEachRemaining(field -> scores.put(field.getKey(), field.getValue().asInt()));
+    return scores;
+  }
+
+  private Map<String, String> readStrings(String value) {
+    Map<String, String> sources = new LinkedHashMap<>();
+    Iterator<Map.Entry<String, JsonNode>> fields = parse(value).fields();
+    fields.forEachRemaining(field -> sources.put(field.getKey(), field.getValue().asText()));
+    return sources;
+  }
+
+  private List<Map<String, Integer>> readRepetitions(String value) {
+    if (value == null) {
+      return null;
+    }
+    List<Map<String, Integer>> repetitions = new ArrayList<>();
+    parse(value).forEach(node -> repetitions.add(readScores(node.toString())));
+    return repetitions;
+  }
+}

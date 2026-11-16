@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationDraftRun;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLaunchPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
@@ -24,6 +25,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
@@ -54,6 +56,8 @@ public class CalibrationDraftService {
   /** Versioned skill and effective profile snapshot orchestration. */
   private final ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
       skillProfileSnapshots;
+  /** Publica al lanzar la rúbrica y el golden set del borrador, sin expirar la calibración vigente. */
+  private final CalibrationLaunchPort launches;
 
   @org.springframework.beans.factory.annotation.Autowired
   CalibrationDraftService(
@@ -64,7 +68,8 @@ public class CalibrationDraftService {
       CalibrationBudgetService budgetParam,
       CalibrationDraftRunPort runDispatcherParam,
       ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
-          skillProfileSnapshotsParam) {
+          skillProfileSnapshotsParam,
+      CalibrationLaunchPort launchesParam) {
     this.authorization = authorizationParam;
     this.drafts = draftsParam;
     this.audit = auditParam;
@@ -72,6 +77,7 @@ public class CalibrationDraftService {
     this.budget = budgetParam;
     this.runDispatcher = runDispatcherParam;
     this.skillProfileSnapshots = skillProfileSnapshotsParam;
+    this.launches = launchesParam;
   }
 
   /** @param authorizationParam resource authorization
@@ -85,7 +91,7 @@ public class CalibrationDraftService {
       SkillManagementUseCase skillsParam, CalibrationBudgetService budgetParam,
       CalibrationDraftRunPort runDispatcherParam) {
     this(authorizationParam, draftsParam, auditParam, skillsParam, budgetParam,
-        runDispatcherParam, null);
+        runDispatcherParam, null, null);
   }
 
   /** Creates a private skill and appends its version to an editable draft.
@@ -191,7 +197,45 @@ public class CalibrationDraftService {
     return created;
   }
 
-  /** @param draftId draft identifier
+  /**
+   * Borrador que creó un pedido de bundle con esa clave de idempotencia.
+   *
+   * @param courseId curso del pedido
+   * @param idempotencyKey clave del pedido
+   * @param actor docente que repite el pedido
+   * @return identificador del borrador, o vacío si la clave no creó ninguno
+   */
+  public Optional<UUID> findIdByCreationKey(UUID courseId, UUID idempotencyKey, CallerIdentity actor) {
+    authorization.requireCourseMutation(courseId, actor);
+    return drafts.findIdByCreationKey(courseId, idempotencyKey);
+  }
+
+  /**
+   * Huella del cuerpo del pedido que creó el borrador con esa clave.
+   *
+   * @param courseId curso del pedido
+   * @param idempotencyKey clave del pedido
+   * @param actor docente que repite el pedido
+   * @return huella del pedido original, o vacío si la clave no creó ninguno
+   */
+  public Optional<String> findCreationRequestHash(UUID courseId, UUID idempotencyKey, CallerIdentity actor) {
+    authorization.requireCourseMutation(courseId, actor);
+    return drafts.findCreationRequestHash(courseId, idempotencyKey);
+  }
+
+  /**
+   * Une un borrador recién creado con la clave del pedido que lo creó y con la huella de su cuerpo.
+   *
+   * @param draftId borrador creado en la misma transacción
+   * @param idempotencyKey clave del pedido
+   * @param requestHash huella SHA-256 del cuerpo del pedido
+   */
+  public void bindCreationKey(UUID draftId, UUID idempotencyKey, String requestHash) {
+    drafts.bindCreationKey(draftId, idempotencyKey, requestHash);
+  }
+
+  /**
+   * @param draftId draft identifier
    * @param expectedRevision submitted revision
    * @param baseline safe JSON baseline
    * @param selection replacement selections
@@ -339,6 +383,9 @@ public class CalibrationDraftService {
     var existing = runDispatcher.find(courseId, draftId);
     if (existing.isPresent()) {
       return existing.get();
+    }
+    if (launches != null) {
+      launches.publishDraftVersions(courseId, selection.rubricVersionId(), selection.goldenSetVersionId(), actor);
     }
     CalibrationDraftRun run = runDispatcher.create(courseId, draftId,
         new RunTarget(

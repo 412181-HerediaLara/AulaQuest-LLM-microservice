@@ -25,3 +25,6 @@ Nota de mi lado: los tres casos son LOW, MEDIUM y HIGH en todas las dimensiones;
 
 ## Resultado
 Ver `c.json`. Generado en el primer intento. Lo que el validador debería avisar: `WEIGHTS_NORMALIZED`.
+
+## Cambio de regla (B3d)
+Cuando se corrió este caso, las 4 dimensiones quedaron sin niveles, lo que la regla de entonces permitía. Desde la regla vigente, los tres niveles son obligatorios. Se **completaron** los niveles de `eleccion_patron`, `justificacion`, `costos_alternativas` y `nombres` en `c.json` (bajo 25, medio 60, alto 90, con conducta y ejemplo coherentes con cada dimensión). Los pesos y las notas de los casos no cambiaron.

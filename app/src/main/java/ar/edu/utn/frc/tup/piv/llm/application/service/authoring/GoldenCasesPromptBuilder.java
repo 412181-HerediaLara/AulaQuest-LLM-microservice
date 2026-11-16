@@ -43,6 +43,9 @@ final class GoldenCasesPromptBuilder {
     if (!levels) {
       return head;
     }
+    if (dimension.anchors() == null || dimension.anchors().absent()) {
+      return head + ": " + cut(dimension.criterion(), MAX_CRITERION);
+    }
     return head + ": " + cut(dimension.criterion(), MAX_CRITERION)
         + "\n    Bajo (" + dimension.anchors().low().referenceScore() + "): " + behavior(dimension.anchors().low())
         + "\n    Medio (" + dimension.anchors().medium().referenceScore() + "): "

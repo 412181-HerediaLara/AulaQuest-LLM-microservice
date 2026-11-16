@@ -147,6 +147,7 @@ public class HierarchicalCalibrationController {
             m.modelScore(),
             m.absoluteError(),
             m.threshold(),
+            null,
             null))
         .toList();
     var dimensionItems = metricsService.findDimensions(courseCohorteId, runId).stream()
@@ -158,7 +159,8 @@ public class HierarchicalCalibrationController {
             m.modelScore(),
             m.absoluteError(),
             m.threshold(),
-            m.dimension()))
+            m.dimension(),
+            m.unstable()))
         .toList();
     return new CalibrationMetricsResponse(
         runId, java.util.stream.Stream.concat(metricItems.stream(), dimensionItems.stream()).toList());

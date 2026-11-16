@@ -1,0 +1,173 @@
+package ar.edu.utn.frc.tup.piv.llm.harness;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Proveedor FALSO OpenAI-compatible para verificar el arnés sin llamar a nadie (WS-J).
+ *
+ * <p>Devuelve la nota de referencia más ruido uniforme (±{@code noise}) por dimensión. Además, en una
+ * fracción de pedidos responde 429 (el gateway lo reintenta), con contenido vacío o con {@code
+ * finish_reason} {@code length}. Las fracciones vienen de {@link HarnessSettings.FakeBehavior}. Es
+ * determinista con la semilla dada.
+ */
+final class HarnessFakeProvider implements AutoCloseable {
+
+  /** Notas de referencia del docente de los fixtures (mismas que {@code Us232RealProviderGatewayIT}). */
+  static final Map<String, Integer> REFERENCE_SCORES =
+      Map.of("autonomy", 85, "clarity", 90, "progression", 88, "compliance", 92, "efficiency", 85);
+
+  /** Marca única dentro del Markdown de la skill del arnés: si está en el prompt, la skill llegó. */
+  static final String SKILL_TOKEN = "HARNESS-SKILL-MARK-7F3A";
+
+  private static final Pattern PROFILE_HASH_PATTERN = Pattern.compile("profileHash.*?([a-f0-9]{64})");
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  private final HttpServer server;
+  private final Random random;
+  private final HarnessSettings.FakeBehavior behavior;
+  private final List<String> finishReasons = new ArrayList<>();
+  private final List<Boolean> skillFlags = new ArrayList<>();
+  private final Map<String, Map<String, Integer>> truths = new LinkedHashMap<>();
+  private int requests;
+
+  HarnessFakeProvider(long seed, HarnessSettings.FakeBehavior behavior) throws IOException {
+    this.random = new Random(seed);
+    this.behavior = behavior;
+    this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    this.server.createContext("/v1/chat/completions", this::chat);
+    this.server.start();
+  }
+
+  /** @return URL base OpenAI-compatible del proveedor falso */
+  String baseUrl() {
+    return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+  }
+
+  /**
+   * Registra la nota "verdadera" de un caso: el proveedor falso responde esa nota más ruido cuando
+   * el prompt contiene el texto dado.
+   *
+   * @param snippet texto del caso que aparece en el prompt (por ejemplo, su primer mensaje)
+   * @param scores nota por clave de dimensión
+   */
+  synchronized void register(String snippet, Map<String, Integer> scores) {
+    truths.put(snippet, Map.copyOf(scores));
+  }
+
+  /**
+   * Cuántos pedidos desde la marca llevaban la skill del arnés en el prompt.
+   *
+   * @param from marca devuelta por {@link #finishReasonMark()}
+   * @return par {con skill, total} de pedidos desde la marca
+   */
+  synchronized int[] skillPromptsSince(int from) {
+    List<Boolean> flags = skillFlags.subList(Math.min(from, skillFlags.size()), skillFlags.size());
+    return new int[] {(int) flags.stream().filter(Boolean::booleanValue).count(), flags.size()};
+  }
+
+  /** @return cantidad de pedidos recibidos hasta ahora */
+  synchronized int requests() {
+    return requests;
+  }
+
+  /**
+   * @param from índice de inicio dentro de la lista de finish_reason ya recibidos
+   * @return finish_reason recibidos desde ese índice, distintos y separados por coma
+   */
+  synchronized String finishReasonsSince(int from) {
+    return finishReasons.subList(Math.min(from, finishReasons.size()), finishReasons.size())
+        .stream().distinct().reduce((a, b) -> a + "," + b).orElse("");
+  }
+
+  /** @return cantidad de finish_reason registrados, para usar como marca */
+  synchronized int finishReasonMark() {
+    return finishReasons.size();
+  }
+
+  @Override
+  public void close() {
+    server.stop(0);
+  }
+
+  private synchronized void chat(HttpExchange exchange) throws IOException {
+    requests++;
+    String raw = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+    String request = promptText(raw);
+    skillFlags.add(request.contains(SKILL_TOKEN));
+    int roll = random.nextInt(100);
+    int rateLimit = behavior.rateLimitPercent();
+    int empty = rateLimit + behavior.emptyPercent();
+    if (roll < rateLimit) {
+      respond(exchange, 429, "{\"error\":{\"message\":\"rate limited (fake)\"}}");
+      finishReasons.add("rate_limit");
+      return;
+    }
+    String content;
+    String finishReason = "stop";
+    if (roll < empty) {
+      content = "";
+    } else {
+      content = evaluatorEnvelope(request);
+      if (roll < empty + behavior.lengthPercent()) {
+        finishReason = "length";
+      }
+    }
+    finishReasons.add(finishReason);
+    String body = """
+        {"choices":[{"message":{"content":%s},"finish_reason":"%s"}],"usage":{"prompt_tokens":120,"completion_tokens":60}}
+        """.formatted(JSON.writeValueAsString(content), finishReason);
+    respond(exchange, 200, body);
+  }
+
+  private String evaluatorEnvelope(String request) throws IOException {
+    Matcher matcher = PROFILE_HASH_PATTERN.matcher(request);
+    String profileHash = matcher.find() ? matcher.group(1) : "invalid-profile-hash";
+    ObjectNode envelope = JSON.createObjectNode();
+    envelope.put("schemaVersion", "1.0");
+    envelope.put("profileHash", profileHash);
+    var scores = envelope.putArray("scores");
+    Map<String, Integer> truth = truths.entrySet().stream()
+        .filter(entry -> request.contains(entry.getKey()))
+        .map(Map.Entry::getValue).findFirst().orElse(REFERENCE_SCORES);
+    for (Map.Entry<String, Integer> reference : truth.entrySet()) {
+      int noise = behavior.noise();
+      int score = reference.getValue() + random.nextInt(2 * noise + 1) - noise;
+      scores.addObject().put("unitId", reference.getKey()).put("score", Math.max(0, Math.min(100, score)));
+    }
+    return envelope.toString();
+  }
+
+  /** Texto de todos los mensajes del pedido, ya sin el escapado JSON. */
+  private static String promptText(String raw) {
+    try {
+      StringBuilder text = new StringBuilder();
+      for (var message : JSON.readTree(raw).path("messages")) {
+        text.append(message.path("content").asText("")).append('\n');
+      }
+      return text.toString();
+    } catch (IOException notJson) {
+      return raw;
+    }
+  }
+
+  private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    exchange.getResponseHeaders().add("Content-Type", "application/json");
+    exchange.sendResponseHeaders(status, bytes.length);
+    exchange.getResponseBody().write(bytes);
+    exchange.close();
+  }
+}
