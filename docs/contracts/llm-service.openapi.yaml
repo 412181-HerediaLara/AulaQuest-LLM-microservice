@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.83.0
+  version: 4.83.1
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
@@ -7386,15 +7386,24 @@ components:
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/FunctionPolicy'}}
     CourseFunctionPolicy:
-      allOf:
-        - {$ref: '#/components/schemas/FunctionPolicy'}
-        - type: object
-          required: [course_id, pending_removal, active]
-          properties:
-            course_id: {type: string, format: uuid}
-            course_name: {type: string, nullable: true}
-            pending_removal: {type: boolean}
-            active: {type: boolean}
+      type: object
+      required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, course_id, pending_removal, active]
+      properties:
+        function: {type: string}
+        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true}
+        fallback_to_organization: {type: boolean}
+        fallback_cap_usd: {type: number, nullable: true}
+        fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
+        ai_hold_hours: {type: integer, minimum: 1}
+        pending_mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true}
+        pending_effective_at: {type: string, format: date-time, nullable: true}
+        version: {type: integer, minimum: 0}
+        updated_by: {type: string, format: uuid, nullable: true}
+        updated_at: {type: string, format: date-time, nullable: true}
+        course_id: {type: string, format: uuid}
+        course_name: {type: string, nullable: true}
+        pending_removal: {type: boolean}
+        active: {type: boolean}
     CourseFunctionPolicyList:
       type: object
       required: [items]

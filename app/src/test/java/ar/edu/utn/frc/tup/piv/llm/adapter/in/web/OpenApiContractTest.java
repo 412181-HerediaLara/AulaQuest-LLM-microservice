@@ -108,7 +108,7 @@ class OpenApiContractTest {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.83.0");
+    assertThat(info.get("version")).isEqualTo("4.83.1");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.81.0");
   }
 
