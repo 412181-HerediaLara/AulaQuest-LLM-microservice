@@ -453,6 +453,13 @@ Notas de implementación BE (2026-11-16):
 
 ### F6 — Cierre
 
+Estado (2026-11-16): hecho el registro en `docs/registro/`, la entrada en el README de la carpeta y el
+paso de `LLM_NOTEBOOK_ENABLED` en `compose.yaml` y `compose.server.yaml` (apagado por defecto: encender
+el cuaderno en un entorno es poner la variable en su `.env`). El gate completo pasó sobre F1, F2, F3 y F5.
+**Pendiente:** la prueba de punta a punta con un curso real. El laboratorio base no trae un mock de Cursos
+(`LLM_COURSES_BASE_URL` apunta al host), así que hace falta un entorno con Cursos y un alumno activo; no se
+hizo y no hay evidencia de ella. Se repite el gate al integrar F4.
+
 - Prueba de punta a punta en el laboratorio local con un curso real.
 - Gate completo: `git diff --check`, `./mvnw clean compile`, `./mvnw verify`, `./mvnw jacoco:report`
   (cobertura ≥ 90 %, Checkstyle y PMD sin tocar reglas).
