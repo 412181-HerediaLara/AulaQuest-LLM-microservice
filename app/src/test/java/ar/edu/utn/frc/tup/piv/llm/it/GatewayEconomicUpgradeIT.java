@@ -65,7 +65,7 @@ class GatewayEconomicUpgradeIT {
       assertEquals(expected, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expected.size(), combined.migrate().migrationsExecuted);
       combined.validate();
-      assertEquals("269", combined.info().current().getVersion().toString());
+      assertEquals("270", combined.info().current().getVersion().toString());
       // V204 los crea NOT VALID, V206 construye el índice y V207 valida los CHECK.
       assertEquals(List.of(true, true), jdbc.queryForList("select convalidated from pg_constraint"
           + " where conname in ('student_ai_allocation_source_check','student_ai_allocation_actor')"
@@ -186,7 +186,7 @@ class GatewayEconomicUpgradeIT {
           "175", "176", "177", "178", "179", "180", "181", "182", "183", "184", "185",
           "186", "187", "188", "189", "190", "191", "192", "193", "194", "195", "196", "197", "198", "199", "200",
           "201", "202", "203", "204", "205", "206", "207", "208", "209", "210", "211", "212", "213", "214", "215", "217", "218", "219", "220", "221", "222", "223", "225",
-          "234", "235", "236", "244", "248", "249", "250", "251", "252", "253", "254", "255", "256", "258", "259", "264", "268", "269");
+          "234", "235", "236", "244", "248", "249", "250", "251", "252", "253", "254", "255", "256", "258", "259", "264", "268", "269", "270");
       assertEquals(expectedVersions, Arrays.stream(combined.info().pending()).map(info -> info.getVersion().toString()).toList());
       assertEquals(expectedVersions.size(), combined.migrate().migrationsExecuted);
       combined.validate();

@@ -1067,10 +1067,15 @@ paths:
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/publish:
     post:
       summary: Publish Golden Set Version
+      description: >
+        Publica la versión como la vigente. No expira la calibración vigente del curso: si esa calibración usa la
+        familia del Golden Set, la respuesta trae `recalibration_required: true` y un `message`, y la evaluación sigue con
+        la calibración actual hasta recalibrar (`POST /courses/{courseId}/calibration-drafts/{draftId}/runs`). La
+        calibración vigente se reemplaza solo cuando la corrida nueva se aprueba y se activa.
       operationId: publishGoldenSetVersion
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/GoldenSetVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'200': {$ref: '#/components/responses/GoldenSetVersion'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'200': {description: Golden Set publicado, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetPublication'}}}}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/{goldenSetVersionId}/next-version:
     post:
       summary: Create the next editable version of a Golden Set
@@ -9049,6 +9054,7 @@ components:
     CalibrationBundleIssue: {type: object, required: [path, message], properties: {path: {type: string, description: 'JSON pointer al campo, por ejemplo /dimensions/0/weight'}, message: {type: string}}}
     CalibrationBundleValidation: {type: object, required: [valid, errors, warnings], properties: {valid: {type: boolean}, errors: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
     RubricPublication: {type: object, required: [recalibration_required], description: 'Resultado de publicar una rúbrica del curso. No expira la calibración vigente.', properties: {recalibration_required: {type: boolean, description: 'true si la calibración vigente usa la familia y hace falta recalibrar'}, message: {type: string, description: 'Solo viene con recalibration_required true'}}}
+    GoldenSetPublication: {type: object, required: [recalibration_required], description: 'Resultado de publicar un Golden Set del curso. No expira la calibración vigente.', properties: {recalibration_required: {type: boolean, description: 'true si la calibración vigente usa la familia y hace falta recalibrar'}, message: {type: string, description: 'Solo viene con recalibration_required true'}}}
     RubricPackPublication: {type: object, required: [recalibration_required], description: 'Pack publicado (campos de RubricPack) más el aviso de recalibración. No expira la calibración vigente.', properties: {recalibration_required: {type: boolean}, message: {type: string, description: 'Solo viene con recalibration_required true'}}}
     AdminCalibrationBundleCreated: {type: object, required: [rubric_template_id, golden_set_id, warnings], properties: {rubric_template_id: {type: string, format: uuid}, golden_set_id: {type: string, format: uuid}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
     CalibrationBundleCreated: {type: object, required: [draft_id, rubric_version_id, golden_set_version_id, skill_version_ids, warnings], properties: {draft_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, skill_version_ids: {type: array, items: {type: string, format: uuid}}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}

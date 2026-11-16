@@ -255,9 +255,13 @@ class CourseGoldenSetServiceCoverageTest {
     verify(audit)
         .record(
             eq("golden_set.published"), eq("golden-set-version"), eq(version), eq(actor), any());
-    // Después del lanzamiento, una publicación normal vuelve a expirar.
-    service.publish(course, version, actor);
-    verify(expirations).expireByGoldenSet(family);
+    // Después del lanzamiento, una publicación normal tampoco expira: solo avisa.
+    when(expirations.goldenSetPublished(family))
+        .thenReturn(new CalibrationExpirationService.RecalibrationNotice(true));
+    var notice = service.publish(course, version, actor);
+    assertThat(notice.required()).isTrue();
+    verify(expirations, org.mockito.Mockito.never()).expireByGoldenSet(any());
+    verify(expirations).goldenSetPublished(family);
   }
 
   @Test
@@ -272,7 +276,8 @@ class CourseGoldenSetServiceCoverageTest {
     when(repository.findDetail(course, version)).thenReturn(Optional.of(detail));
     when(repository.publishDraft(course, version)).thenReturn(true);
     service.publish(course, version, actor);
-    verify(expirations).expireByGoldenSet(family);
+    verify(expirations, org.mockito.Mockito.never()).expireByGoldenSet(any());
+    verify(expirations).goldenSetPublished(family);
     verify(audit)
         .record(
             eq("golden_set.published"), eq("golden-set-version"), eq(version), eq(actor), any());

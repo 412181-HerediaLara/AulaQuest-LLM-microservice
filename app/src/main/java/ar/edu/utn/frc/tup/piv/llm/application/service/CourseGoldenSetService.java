@@ -232,9 +232,11 @@ public class CourseGoldenSetService {
    * @param actor docente que publica
    * @throws GoldenSetSizeException si no tiene entre tres y cinco casos
    * @throws ResourceNotFoundException si el golden set no existe
+   * @return aviso de recalibración; publicar no expira la calibración vigente
    * @throws CodedException si ya no es un borrador */
   @Transactional
-  public void publish(UUID courseId, UUID versionId, CallerIdentity actor) {
+  public CalibrationExpirationService.RecalibrationNotice publish(
+      UUID courseId, UUID versionId, CallerIdentity actor) {
     int cases = goldenSets.countCases(versionId);
     if (cases < MIN_CASES_TO_PUBLISH || cases > MAX_CASES) {
       throw new GoldenSetSizeException(
@@ -247,9 +249,6 @@ public class CourseGoldenSetService {
     if (!goldenSets.publishDraft(courseId, versionId)) {
       throw notDraft("El Golden Set no existe en el curso o ya no es un borrador");
     }
-    if (expirations != null && !LAUNCHING.get()) {
-      expirations.expireByGoldenSet(version.familyId());
-    }
     if (audit != null) {
       audit.record(
           "golden_set.published",
@@ -258,6 +257,10 @@ public class CourseGoldenSetService {
           actor,
           AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
     }
+    if (expirations == null || LAUNCHING.get()) {
+      return new CalibrationExpirationService.RecalibrationNotice(false);
+    }
+    return expirations.goldenSetPublished(version.familyId());
   }
 
   /** Publica el Golden Set con el que se lanza una calibración desde un borrador. No expira la calibración vigente:

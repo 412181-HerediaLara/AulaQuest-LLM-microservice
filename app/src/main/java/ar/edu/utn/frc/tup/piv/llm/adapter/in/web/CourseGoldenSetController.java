@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.GoldenSetPublicationResponse;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.ADMIN_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.GESTOR_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PROFESSOR_ROLE;
@@ -279,19 +280,19 @@ public class CourseGoldenSetController {
   /** Publica una versión del golden set del curso como la vigente.
    * @param courseId curso propietario del golden set.
    * @param versionId versión a publicar.
-   * @return 200 OK. */
+   * @return 200 con el aviso de recalibración; no expira la calibración vigente. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_GOLDEN_SET_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{versionId}/publish")
-  public ResponseEntity<Void> publish(
+  public ResponseEntity<GoldenSetPublicationResponse> publish(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
     var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
-    service.publish(courseId, versionId, actor);
-    return ResponseEntity.ok().build();
+    var notice = service.publish(courseId, versionId, actor);
+    return ResponseEntity.ok(GoldenSetPublicationResponse.from(notice));
   }
 
   // Con Idempotency-Key, repetir el pedido (un reintento del front tras perder
