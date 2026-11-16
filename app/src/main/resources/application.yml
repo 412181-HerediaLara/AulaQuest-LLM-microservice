@@ -275,6 +275,10 @@ llm:
     retry-backoff-base: ${LLM_AUTHORING_RETRY_BACKOFF_BASE:PT1S}
     retry-backoff-max: ${LLM_AUTHORING_RETRY_BACKOFF_MAX:PT30S}
     retry-jitter: ${LLM_AUTHORING_RETRY_JITTER:true}
+  # Copiloto de calibración (CALIBRATION_COPILOT): tope de tokens de salida por turno. Provisional:
+  # se ajusta con la medición de K0. Sin asignación de modelo por defecto.
+  calibration-copilot:
+    max-output-tokens: ${LLM_CALIBRATION_COPILOT_MAX_OUTPUT_TOKENS:2000}
   gateway:
     # Corte automático de la key personal de un docente (D5, ADR-029): N fallas seguidas la suspenden
     # un rato, duplicando la espera hasta el máximo. Aplica siempre a las keys personales; el
@@ -324,6 +328,10 @@ llm:
         social-moderation-batch:
           max-calls: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_CALLS:5000}
           max-cost-usd: ${LLM_GATEWAY_BUDGET_SOCIAL_MODERATION_BATCH_MAX_COST_USD:5}
+        # Copiloto de calibración (CALIBRATION_COPILOT): presupuesto propio. Provisional, a ajustar con K0.
+        calibration-copilot:
+          max-calls: ${LLM_GATEWAY_BUDGET_CALIBRATION_COPILOT_MAX_CALLS:500}
+          max-cost-usd: ${LLM_GATEWAY_BUDGET_CALIBRATION_COPILOT_MAX_COST_USD:5}
         # LLM-EP12-H02 · T5 y #240: corrector de preguntas abiertas, aparte del evaluador y del RAG.
         # Cuenta sus dos embeddings y el juez (hasta 3 llamadas por corrección): 6000 llamadas son unas
         # 2000 correcciones con juez. Agotado, cae al resultado sin IA con needs_review.

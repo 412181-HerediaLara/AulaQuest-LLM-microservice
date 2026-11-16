@@ -32,7 +32,7 @@ public class CourseModelAssignmentService {
   static final List<ModelFunction> COURSE_FUNCTIONS = List.of(ModelFunction.TUTOR, ModelFunction.MODERATOR,
       ModelFunction.EVALUATOR, ModelFunction.EMBEDDING, ModelFunction.PRACTICAL_GRADER,
       ModelFunction.AUTHORING, ModelFunction.OPEN_ANSWER_GRADER, ModelFunction.GENERATOR,
-      ModelFunction.AGENT, ModelFunction.CODE_AGENT);
+      ModelFunction.AGENT, ModelFunction.CODE_AGENT, ModelFunction.CALIBRATION_COPILOT);
 
   /** Param con el modelo que originó la falla. */
   private static final String DEPLOYMENT_ID = "deploymentId";

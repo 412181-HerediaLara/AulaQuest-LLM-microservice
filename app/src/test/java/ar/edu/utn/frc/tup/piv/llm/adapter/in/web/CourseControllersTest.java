@@ -145,7 +145,8 @@ class CourseControllersTest {
     var coded = assertCoded(error, "VALIDATION_ERROR", HttpStatus.UNPROCESSABLE_ENTITY);
     assertThat(coded.errors()).containsExactly(Map.of("field", field, "code", "VALIDATION_INVALID_VALUE",
         "params", Map.of("allowed", List.of("TUTOR", "EVALUATOR", "MODERATOR", "GENERATOR", "AUTHORING", "EMBEDDING",
-            "SOCIAL_MODERATION", "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT", "CODE_AGENT"))));
+            "SOCIAL_MODERATION", "OPEN_ANSWER_GRADER", "PRACTICAL_GRADER", "AGENT", "CODE_AGENT",
+            "CALIBRATION_COPILOT"))));
   }
 
   @Test

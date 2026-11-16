@@ -1,5 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.ai;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.function.Consumer;
 
@@ -12,6 +15,8 @@ import java.util.function.Consumer;
 public final class ModelResponseSchema {
   /** Largo máximo aceptado para una respuesta de prosa del tutor. */
   private static final int MAX_LENGTH = 4000;
+  /** Lector JSON del turno del copiloto de calibración. */
+  private static final ObjectMapper JSON = new ObjectMapper();
   /** Claves de las cinco dimensiones institucionales, usadas por defecto. */
   private static final List<String> SCORE_KEYS =
       List.of("autonomy", "clarity", "compliance", "efficiency", "progression");
@@ -72,6 +77,7 @@ public final class ModelResponseSchema {
       case TUTOR, MODERATOR, AGENT, CODE_AGENT -> validateProse(text);
       case EVALUATOR -> evaluatorValidation.accept(text);
       case AUTHORING -> validateAuthoring(text);
+      case CALIBRATION_COPILOT -> validateCopilot(text);
       default ->
           throw new UnsupportedOperationException(
               "La función " + function + " todavía no tiene adaptador ni schema definido");
@@ -83,6 +89,36 @@ public final class ModelResponseSchema {
   private static void validateAuthoring(String text) {
     if (text == null || text.isBlank()) {
       throw new InvalidModelResponseException("The model response was empty");
+    }
+  }
+
+  // Turno del copiloto: objeto JSON con "message" (texto), "patch" y
+  // "quick_options" (arreglos) y "stage_suggestion" (texto o null). El parche
+  // completo se valida después, en su propio caso de uso; acá solo la forma.
+  private static void validateCopilot(String text) {
+    if (text == null || text.isBlank()) {
+      throw new InvalidModelResponseException("La respuesta del modelo llegó vacía");
+    }
+    JsonNode root;
+    try {
+      root = JSON.readTree(text);
+    } catch (JsonProcessingException malformed) {
+      throw new InvalidModelResponseException("La respuesta del copiloto no es JSON válido");
+    }
+    if (root == null || !root.isObject()) {
+      throw new InvalidModelResponseException("La respuesta del copiloto debe ser un objeto JSON");
+    }
+    if (!root.path("message").isTextual()) {
+      throw new InvalidModelResponseException("La respuesta del copiloto no trae \"message\" de texto");
+    }
+    if (!root.path("patch").isArray() || !root.path("quick_options").isArray()) {
+      throw new InvalidModelResponseException(
+          "La respuesta del copiloto debe traer \"patch\" y \"quick_options\" como arreglos");
+    }
+    JsonNode stage = root.get("stage_suggestion");
+    if (stage != null && !stage.isNull() && !stage.isTextual()) {
+      throw new InvalidModelResponseException(
+          "\"stage_suggestion\" debe ser texto o null");
     }
   }
 
