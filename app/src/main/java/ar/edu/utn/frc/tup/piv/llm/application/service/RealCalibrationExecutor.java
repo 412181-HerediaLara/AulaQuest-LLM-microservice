@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Cali
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationDeviations;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ScoreMedian;
 import ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -86,6 +88,8 @@ public class RealCalibrationExecutor {
   private final CourseAiGuard guard;
   /** Umbrales de calibración (`llm.calibration.verdict`) con los que se decide si la corrida aprueba. */
   private final CalibrationThresholds limits;
+  /** Repeticiones por caso (`llm.calibration.repetitions`): cada caso se evalúa así de veces y se usa la mediana. */
+  private final int repetitions;
 
   @Autowired
   RealCalibrationExecutor(
@@ -106,6 +110,8 @@ public class RealCalibrationExecutor {
     this.limits = Objects.requireNonNull(dependencies.limits(), "limits es obligatorio");
     this.json = Objects.requireNonNull(dependencies.json(), "json es obligatorio");
     this.policy = Objects.requireNonNull(dependencies.policy(), "policy es obligatorio");
+    this.repetitions = Objects.requireNonNull(dependencies.repetitions(), "repetitions es obligatorio")
+        .repetitions();
     this.quota = new CalibrationQuotaReservation(
         Objects.requireNonNull(dependencies.budget(), "budget es obligatorio"), runsParam,
         this.publisher);
@@ -156,13 +162,15 @@ public class RealCalibrationExecutor {
           policy.resolve(
               provider.capabilitiesFor(
                   execution.run().deployment().providerKey(), execution.run().deployment().modelId()),
-              execution.inference().seed() == null ? 0L : execution.inference().seed());
+              seedOf(execution));
 
       // Los umbrales son una precondición para poder juzgar la corrida. Resolverlos
       // antes de reservar o invocar evita gastar en una corrida sin veredicto.
       var thresholds = thresholdsOf(execution);
       if (quota != null) {
-        CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), execution.content().cases().size());
+        // La cuota se reserva por llamadas al proveedor: cada caso se invoca `repetitions` veces.
+        int calls = execution.content().cases().size() * repetitions;
+        CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), calls);
         if (!attempt.proceed()) {
           return;
         }
@@ -289,22 +297,14 @@ public class RealCalibrationExecutor {
     List<CalibrationMetrics.CaseScores> all = new ArrayList<>();
     String profileHash = profileHash(execution);
     for (var item : execution.content().cases()) {
-      var reply = invokeCase(execution, credential,
-          prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt()),
-          settings);
-      measuredUsage.record(reply);
-      Map<Dimension, Integer> model;
-      try {
-        model = reply.parsed(() -> parseScores(reply.text(), profileHash));
-      } catch (IllegalArgumentException invalid) {
-        throw malformed(runId, completed + 1, total, reply.text(), invalid);
+      String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt());
+      RepeatedScores<Dimension> repeated = repeatCase(runId, completed + 1, total, execution,
+          credential, prompt, settings, measuredUsage, text -> parseScores(text, profileHash));
+      if (repeated.fingerprint() != null) {
+        fingerprint = repeated.fingerprint();
       }
-      if (reply.providerFingerprint() != null) {
-        fingerprint = reply.providerFingerprint();
-      }
+      Map<Dimension, Integer> model = repeated.median();
       runs.saveCase(runId, item, model, execution.scoring().weights());
-      usage.recordUsage(
-          execution.run().deployment().id(), "EVALUATION", reply.inputTokens(), reply.outputTokens());
       all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
     }
@@ -362,20 +362,14 @@ public class RealCalibrationExecutor {
       String prompt =
           promptModular(execution.content().rubric(), item, activeSkills, execution.content().userPrompt(),
               effectiveProfile);
-      var reply = invokeCase(execution, credential, prompt, settings);
-      measuredUsage.record(reply);
-      Map<String, Integer> dynamicScores;
-      try {
-        dynamicScores = reply.parsed(() -> parseScoresModular(reply.text(), execution.content().dimensionKeys(), profileHash));
-      } catch (IllegalArgumentException invalid) {
-        throw malformed(runId, completed + 1, total, reply.text(), invalid);
+      RepeatedScores<String> repeated = repeatCase(runId, completed + 1, total, execution,
+          credential, prompt, settings, measuredUsage,
+          text -> parseScoresModular(text, execution.content().dimensionKeys(), profileHash));
+      if (repeated.fingerprint() != null) {
+        fingerprint = repeated.fingerprint();
       }
-      if (reply.providerFingerprint() != null) {
-        fingerprint = reply.providerFingerprint();
-      }
+      Map<String, Integer> dynamicScores = repeated.median();
       runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights());
-      usage.recordUsage(
-          execution.run().deployment().id(), "EVALUATION", reply.inputTokens(), reply.outputTokens());
       allHuman.add(item.dynamicHumanScores());
       allModel.add(dynamicScores);
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
@@ -527,6 +521,91 @@ public class RealCalibrationExecutor {
         ? prompts.parseScoresModular(value, dimensionKeys)
         : prompts.parseScoresModularWithServerHash(value, dimensionKeys, profileHash);
   }
+
+  /** Evalúa un caso {@code repetitions} veces con semillas distintas y devuelve la mediana por
+   * clave de las repeticiones válidas. Cada llamada se registra en el uso medido y en el
+   * consumo del deployment. Una repetición mal formada se descarta con un aviso; si todas fallan,
+   * la corrida falla como una respuesta mal formada.
+   * @param runId corrida a la que pertenece el caso
+   * @param caseNumber número del caso dentro de la corrida, desde 1
+   * @param total cantidad de casos de la corrida
+   * @param execution datos de la corrida
+   * @param credential credencial activa del deployment
+   * @param prompt prompt de evaluación del caso
+   * @param settings settings resueltos con la semilla base de la corrida
+   * @param measuredUsage acumulador del uso medido de la corrida
+   * @param parser convierte la respuesta cruda en notas por clave
+   * @param <K> tipo de la clave de dimensión
+   * @return mediana de las repeticiones válidas y fingerprint de la última respuesta que lo trae
+   * @throws MalformedCaseResponseException si ninguna repetición tiene un formato válido */
+  private <K> RepeatedScores<K> repeatCase(
+      UUID runId,
+      int caseNumber,
+      int total,
+      CalibrationRunExecution execution,
+      CalibrationCredential credential,
+      String prompt,
+      CalibrationInferencePolicy.EffectiveSettings settings,
+      CalibrationUsage measuredUsage,
+      Function<String, Map<K, Integer>> parser) {
+    List<Map<K, Integer>> valid = new ArrayList<>(repetitions);
+    String fingerprint = null;
+    CalibrationProviderReply lastReply = null;
+    IllegalArgumentException lastInvalid = null;
+    for (int repetition = 0; repetition < repetitions; repetition++) {
+      var reply = invokeCase(execution, credential, prompt,
+          settingsForRepetition(execution, settings, repetition));
+      measuredUsage.record(reply);
+      usage.recordUsage(
+          execution.run().deployment().id(), "EVALUATION", reply.inputTokens(), reply.outputTokens());
+      if (reply.providerFingerprint() != null) {
+        fingerprint = reply.providerFingerprint();
+      }
+      lastReply = reply;
+      try {
+        valid.add(reply.parsed(() -> parser.apply(reply.text())));
+      } catch (IllegalArgumentException invalid) {
+        lastInvalid = invalid;
+        LOG.warn(
+            "Repetición descartada por formato inválido en la corrida {}, caso {} de {}, repetición {} de {}: {}",
+            runId,
+            caseNumber,
+            total,
+            repetition + 1,
+            repetitions,
+            ResponseShape.describe(json, reply.text()));
+      }
+    }
+    if (valid.isEmpty()) {
+      throw malformed(runId, caseNumber, total, lastReply.text(), lastInvalid);
+    }
+    return new RepeatedScores<>(ScoreMedian.of(valid), fingerprint);
+  }
+
+  /** Settings de una repetición: misma política y capacidades que la corrida, con la semilla
+   * base más el número de repetición, así cada llamada es distinta y reproducible.
+   * @param execution corrida, de la que sale la semilla base
+   * @param settings settings resueltos con la semilla base
+   * @param repetition número de repetición, desde 0
+   * @return settings con la semilla de esa repetición */
+  private CalibrationInferencePolicy.EffectiveSettings settingsForRepetition(
+      CalibrationRunExecution execution,
+      CalibrationInferencePolicy.EffectiveSettings settings,
+      int repetition) {
+    return policy.resolve(settings.capabilities(), seedOf(execution) + repetition);
+  }
+
+  /** @param execution corrida
+   * @return semilla base de la corrida, o 0 si no tiene */
+  private static long seedOf(CalibrationRunExecution execution) {
+    return execution.inference().seed() == null ? 0L : execution.inference().seed();
+  }
+
+  /** Mediana de las repeticiones válidas de un caso y el fingerprint de la última respuesta que lo trae.
+   * @param median nota final del caso por clave
+   * @param fingerprint fingerprint de la última respuesta que lo trae, o nulo
+   * @param <K> tipo de la clave de dimensión */
+  private record RepeatedScores<K>(Map<K, Integer> median, String fingerprint) { }
 
   /** Respuestas recibidas, incluidas las que luego fallan al validar el formato. */
   private static final class CalibrationUsage {

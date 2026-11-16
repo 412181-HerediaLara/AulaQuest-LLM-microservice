@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
 import java.math.BigDecimal;
@@ -169,7 +170,7 @@ class RealCalibrationExecutorTest {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), budgetFor(UUID.randomUUID()), configuredThresholds()),
+            mock(CalibrationEvaluatorSkillsPort.class), budgetFor(UUID.randomUUID()), configuredThresholds(), new CalibrationRepetitionProperties(1)),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion, guard);
   }
 
@@ -189,15 +190,29 @@ class RealCalibrationExecutorTest {
         budgetFor(UUID.randomUUID()));
   }
 
+  /** Ejecutor con una sola llamada por caso: los tests que no tratan de repeticiones usan esta fábrica. */
   private RealCalibrationExecutor executor(
       CalibrationRunRepository runs,
       ProviderCredentialRepository usage,
       CalibrationProviderPort gateway,
       CalibrationEvaluatorSkillsPort skills,
       GatewayBudgetPort budget) {
+    return executorWithRepetitions(runs, usage, gateway, skills, budget, 1);
+  }
+
+  /** Ejecutor con {@code repetitions} llamadas por caso, para los tests de repeticiones.
+   * @param repetitions repeticiones por caso (llm.calibration.repetitions) */
+  private RealCalibrationExecutor executorWithRepetitions(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      CalibrationEvaluatorSkillsPort skills,
+      GatewayBudgetPort budget,
+      int repetitions) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048), skills, budget, configuredThresholds()),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048), skills, budget,
+            configuredThresholds(), new CalibrationRepetitionProperties(repetitions)),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
   }
 
@@ -343,13 +358,13 @@ class RealCalibrationExecutorTest {
 
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), null,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), configuredThresholds()), publisher,
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), configuredThresholds(), new CalibrationRepetitionProperties(1)), publisher,
         promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("provider es obligatorio");
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), null, configuredThresholds()), publisher, promotion))
+            mock(CalibrationEvaluatorSkillsPort.class), null, configuredThresholds(), new CalibrationRepetitionProperties(1)), publisher, promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("budget es obligatorio");
   }
@@ -362,7 +377,7 @@ class RealCalibrationExecutorTest {
     assertThatThrownBy(() -> new RealCalibrationExecutor(port,
         credentialPort(mock(ProviderCredentialRepository.class)), provider(),
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), configuredThresholds()), publisher, null))
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), configuredThresholds(), new CalibrationRepetitionProperties(1)), publisher, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("promotion es obligatorio");
   }
@@ -809,6 +824,170 @@ class RealCalibrationExecutorTest {
     verify(runs).refreshStability(runId);
   }
 
+  /** Deja lista una corrida de curso: ejecución, credencial activa y reserva de cuota.
+   * @return la ejecución preparada */
+  private CalibrationRunRepository.Execution prepareRun(
+      CalibrationRunRepository runs, ProviderCredentialRepository usage, GatewayBudgetPort budget, UUID runId) {
+    var execution = execution(runId, 42L);
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(budget.reserve(any())).thenReturn(heldReservation(runId, execution.courseId()));
+    return execution;
+  }
+
+  /** Responde las respuestas dadas en orden, una por llamada; cuando se acaban repite la última.
+   * @param gateway proveedor falso
+   * @param replies texto de cada respuesta, en el orden de las llamadas */
+  private void scriptReplies(CalibrationProviderPort gateway, String... replies) {
+    var calls = new java.util.concurrent.atomic.AtomicInteger();
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenAnswer(invocation -> {
+          int index = Math.min(calls.getAndIncrement(), replies.length - 1);
+          return new CalibrationProviderReply(replies[index], 10, 5, "fp");
+        });
+  }
+
+  /** Respuesta estándar con AUTONOMY en {@code autonomy} y las demás dimensiones en {@code others}. */
+  private String scoresJsonWith(int autonomy, int others) {
+    return envelope(PROFILE_HASH,
+        unit("autonomy", autonomy), unit("clarity", others), unit("progression", others),
+        unit("compliance", others), unit("efficiency", others));
+  }
+
+  @Test
+  void aCaseSavesAndJudgesTheMedianOfItsThreeRepetitions() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    // Caso 1: AUTONOMY 60, 80 y 70. Caso 2: todo en 85.
+    scriptReplies(gateway, scoresJsonWith(60, 85), scoresJsonWith(80, 85), scoresJsonWith(70, 85),
+        scoresJsonWith(85, 85), scoresJsonWith(85, 85), scoresJsonWith(85, 85));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
+        .execute(runId);
+
+    var saved = org.mockito.ArgumentCaptor.forClass(Map.class);
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), saved.capture(), any());
+    assertThat(saved.getAllValues().get(0)).containsEntry(Dimension.AUTONOMY, 70);
+    assertThat(saved.getAllValues().get(0)).containsEntry(Dimension.CLARITY, 85);
+    // AUTONOMY 70 contra 85 humano supera el máximo por dimensión (10): el juicio usa la mediana.
+    verify(runs).finish(eq(runId), eq(false), any(), anyInt());
+    verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+  }
+
+  @Test
+  void aMalformedRepetitionIsDiscardedAndTheMedianUsesTheValidOnes() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    // Caso 1: AUTONOMY 60, respuesta malformada y 80. La mediana de las dos válidas es 70.
+    scriptReplies(gateway, scoresJsonWith(60, 85), "no es json", scoresJsonWith(80, 85),
+        scoresJsonWith(85, 85), scoresJsonWith(85, 85), scoresJsonWith(85, 85));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
+        .execute(runId);
+
+    var saved = org.mockito.ArgumentCaptor.forClass(Map.class);
+    verify(runs, times(2)).saveCase(eq(runId), any(CalibrationRunRepository.Case.class), saved.capture(), any());
+    assertThat(saved.getAllValues().get(0)).containsEntry(Dimension.AUTONOMY, 70);
+    // Las seis llamadas se registran en el consumo, también la malformada: se cobró igual.
+    verify(usage, times(6)).recordUsage(any(UUID.class), eq("EVALUATION"), eq(10), eq(5));
+    verify(runs, never()).fail(any(), any(), any());
+  }
+
+  @Test
+  void aCaseWhoseRepetitionsAreAllMalformedFailsTheRunAsBefore() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    scriptReplies(gateway, "no es json");
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
+        .execute(runId);
+
+    verify(gateway, times(3)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+    verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"),
+        org.mockito.ArgumentMatchers.contains("caso 1 de 2"));
+    verify(runs, never()).saveCase(any(), any(CalibrationRunRepository.Case.class), any(), any());
+    verify(runs).refreshStability(runId);
+  }
+
+  @Test
+  void eachRepetitionOfACaseUsesTheRunSeedPlusItsIndex() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    scriptReplies(gateway, scoresJsonWith(85, 85));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
+        .execute(runId);
+
+    var sent = org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(gateway, times(6)).invoke(any(UUID.class), any(CalibrationCredential.class), sent.capture());
+    // Semilla base 42 del run: las tres repeticiones del primer caso llevan 42, 43 y 44.
+    assertThat(sent.getAllValues().subList(0, 3))
+        .extracting(invocation -> invocation.settings().seed())
+        .containsExactly(42L, 43L, 44L);
+  }
+
+  @Test
+  void theQuotaIsReservedForCasesTimesRepetitions() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    scriptReplies(gateway, scoresJsonWith(85, 85));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 3)
+        .execute(runId);
+
+    var reserved = org.mockito.ArgumentCaptor.forClass(GatewayBudgetPort.ReservationRequest.class);
+    verify(budget).reserve(reserved.capture());
+    // 2 casos × 3 repeticiones = 6 llamadas al proveedor.
+    assertThat(reserved.getValue().calls()).isEqualTo(6);
+  }
+
+  @Test
+  void withOneRepetitionEachCaseIsInvokedOnceWithTheRunSeed() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var budget = mock(GatewayBudgetPort.class);
+    UUID runId = UUID.randomUUID();
+    prepareRun(runs, usage, budget, runId);
+    scriptReplies(gateway, scoresJsonWith(85, 85));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class), budget, 1)
+        .execute(runId);
+
+    var sent = org.mockito.ArgumentCaptor.forClass(CalibrationProviderInvocation.class);
+    verify(gateway, times(2)).invoke(any(UUID.class), any(CalibrationCredential.class), sent.capture());
+    assertThat(sent.getAllValues())
+        .extracting(invocation -> invocation.settings().seed())
+        .containsExactly(42L, 42L);
+    var reserved = org.mockito.ArgumentCaptor.forClass(GatewayBudgetPort.ReservationRequest.class);
+    verify(budget).reserve(reserved.capture());
+    assertThat(reserved.getValue().calls()).isEqualTo(2);
+  }
+
   @Test
   void standardRunSendsTheTeacherInstructionsToTheRunModel() {
     var runs = mock(CalibrationRunRepository.class);
@@ -1159,6 +1338,94 @@ class RealCalibrationExecutorTest {
     verify(runs, org.mockito.Mockito.never()).expire(eq(runId), anyString());
   }
 
+
+  /** Rúbrica modular con claves libres y k=3: la nota dinámica guardada y juzgada es la mediana. */
+  @Test
+  void aModularCaseSavesAndJudgesTheMedianOfItsThreeRepetitions() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    UUID runId = UUID.randomUUID();
+    UUID courseId = UUID.randomUUID();
+    var c = modularCase();
+    prepareModularRun(runs, usage, runId, courseId, c);
+    // code_quality: 60, 80 y 70 en las tres repeticiones; test_runner fijo en 90.
+    scriptReplies(gateway, modularScores(60), modularScores(80), modularScores(70));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class),
+        budgetFor(courseId), 3).execute(runId);
+
+    verify(gateway, times(3)).invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class));
+    verify(runs).saveCaseModular(eq(runId), eq(c),
+        eq(Map.of("code_quality", 70, "test_runner", 90)), eq(MODULAR_WEIGHTS));
+    // Humano 70/90 contra la mediana 70/90: el juicio pasa; con 60 u 80 no habría pasado.
+    verify(runs).finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt());
+    verify(runs, never()).fail(any(), any(), any());
+  }
+
+  /** Rúbrica modular con k=3 y una repetición malformada: se descarta y la mediana usa las otras dos. */
+  @Test
+  void aMalformedModularRepetitionIsDiscardedAndTheMedianUsesTheOtherTwo() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    UUID runId = UUID.randomUUID();
+    UUID courseId = UUID.randomUUID();
+    var c = modularCase();
+    prepareModularRun(runs, usage, runId, courseId, c);
+    // code_quality: 60, respuesta malformada y 80. La mediana de las dos válidas es 70.
+    scriptReplies(gateway, modularScores(60), "no es json", modularScores(80));
+
+    executorWithRepetitions(runs, usage, gateway, mock(CalibrationEvaluatorSkillsPort.class),
+        budgetFor(courseId), 3).execute(runId);
+
+    verify(runs).saveCaseModular(eq(runId), eq(c),
+        eq(Map.of("code_quality", 70, "test_runner", 90)), eq(MODULAR_WEIGHTS));
+    verify(runs).finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt());
+    verify(runs, never()).fail(any(), any(), any());
+    // Las tres llamadas se cobran, también la malformada.
+    verify(usage, times(3)).recordUsage(any(UUID.class), eq("EVALUATION"), eq(10), eq(5));
+  }
+
+  private static final String MODULAR_PROFILE_HASH =
+      ar.edu.utn.frc.tup.piv.llm.domain.evaluation.ProfileHash.sha256("Rúbrica modular\ngpt-4o-mini");
+
+  private static final Map<String, java.math.BigDecimal> MODULAR_WEIGHTS = Map.of(
+      "code_quality", new java.math.BigDecimal("60"), "test_runner", new java.math.BigDecimal("40"));
+
+  /** Respuesta modular con code_quality en {@code codeQuality} y test_runner en 90. */
+  private String modularScores(int codeQuality) {
+    return envelope(MODULAR_PROFILE_HASH, unit("code_quality", codeQuality), unit("test_runner", 90));
+  }
+
+  /** Caso modular con notas humanas code_quality 70 y test_runner 90. */
+  private CalibrationRunRepository.Case modularCase() {
+    return new CalibrationRunRepository.Case(UUID.randomUUID(), json.createArrayNode(),
+        json.createObjectNode(), Map.of(), Map.of("code_quality", 70, "test_runner", 90));
+  }
+
+  /** Deja la corrida modular de un solo caso lista para ejecutar, con credencial activa. */
+  private void prepareModularRun(CalibrationRunRepository runs, ProviderCredentialRepository usage,
+      UUID runId, UUID courseId, CalibrationRunRepository.Case c) {
+    UUID deploymentId = UUID.randomUUID();
+    UUID credentialId = UUID.randomUUID();
+    CalibrationRunRepository.Run run = new CalibrationRunRepository.Run(
+        new CalibrationRunRepository.RunIdentity(runId, courseId, "COURSE"),
+        new CalibrationRunRepository.RunProgress("RUNNING", 0),
+        new CalibrationRunRepository.RunTargets(UUID.randomUUID(), UUID.randomUUID(), deploymentId),
+        new CalibrationRunRepository.RunMetrics(null, null),
+        new CalibrationRunRepository.RunAudit("MANUAL", java.time.Instant.now(), null, null, null, null));
+    CalibrationRunRepository.Deployment deployment = new CalibrationRunRepository.Deployment(
+        deploymentId, credentialId, "openai-compatible", "gpt-4o-mini");
+    when(usage.get(credentialId)).thenReturn(Optional.of(activeCredential(credentialId)));
+    when(runs.execution(runId)).thenReturn(new CalibrationRunRepository.Execution(
+        new CalibrationRunRepository.ExecutionSubject(run, deployment),
+        new CalibrationRunRepository.ExecutionRubric("Rúbrica modular", "MODULAR_CUSTOM",
+            "Enfocarse en buenas prácticas de clean code", List.of("code_quality", "test_runner")),
+        new CalibrationRunRepository.ExecutionScoring(Map.of(), MODULAR_WEIGHTS),
+        new CalibrationRunRepository.ExecutionSample(List.of(c), 0L)));
+  }
 
   @Test
   void execute_modularRun_whenTheCourseChangedItsSkillsDuringTheRun_expiresIt() {

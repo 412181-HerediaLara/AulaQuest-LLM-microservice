@@ -50,16 +50,16 @@ final class CalibrationQuotaReservation {
     this.publisher = publisherParam;
   }
 
-  /** @param cases cantidad de casos de la corrida
+  /** @param calls cantidad de llamadas al proveedor (casos × repeticiones)
    * @return costo preventivo total, en USD */
-  static double costOf(int cases) {
-    return RESERVED_COST_USD_PER_CASE * cases;
+  static double costOf(int calls) {
+    return RESERVED_COST_USD_PER_CASE * calls;
   }
 
   /** Intenta reservar cuota; si se rechaza, cierra la corrida con su motivo.
    * @param runId corrida a ejecutar
    * @param courseId curso/cohorte propietario de la reserva
-   * @param caseCount cantidad de casos que ejecutará la corrida
+   * @param caseCount cantidad de llamadas al proveedor que ejecutará la corrida (casos × repeticiones)
    * @return si puede avanzar y la reserva obtenida, si la hubo */
   Attempt reserve(UUID runId, UUID courseId, int caseCount) {
     // V72/V76 budgets are keyed by course-cohort. PLATFORM has no cohort,

@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
 import java.math.BigDecimal;
@@ -80,7 +81,7 @@ class RealCalibrationExecutorAiDisabledTest {
   private RealCalibrationExecutor createExecutor(CourseAiGuard guard, UUID courseId) {
     var dependencies = new CalibrationExecutorDependencies(
         json, new CalibrationInferencePolicy(2048), skills, budget,
-        configuredThresholds(courseId));
+        configuredThresholds(courseId), new CalibrationRepetitionProperties(1));
     return new RealCalibrationExecutor(
         runs, usage, provider, dependencies, publisher, promotion, guard);
   }
@@ -230,7 +231,7 @@ class RealCalibrationExecutorAiDisabledTest {
 
     var dependencies = new CalibrationExecutorDependencies(
         json, new CalibrationInferencePolicy(2048), skills, budget,
-        configuredThresholds(courseId));
+        configuredThresholds(courseId), new CalibrationRepetitionProperties(1));
     // Usa constructor de 6 argumentos
     var executor = new RealCalibrationExecutor(
         runs, usage, provider, dependencies, publisher, promotion);
