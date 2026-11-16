@@ -44,16 +44,22 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
   /** Invoca al proveedor seleccionado. */
   private final ProviderInvocationGateway gateway;
 
+  /** Esfuerzo de razonamiento del copiloto de calibración, y de ninguna otra función. */
+  private final CopilotReasoningEffort copilotEffort;
+
   /** @param deploymentsParam deployed models and credentials.
    * @param gatewayParam provider invocation gateway.
    * @param capsParam output-token caps per function.
-   * @param runtimePropertiesParam runtime properties. */
+   * @param runtimePropertiesParam runtime properties.
+   * @param copilotEffortParam reasoning effort of the calibration copilot. */
   @org.springframework.beans.factory.annotation.Autowired
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
       OutputTokenCaps capsParam,
-      ProviderRuntimeProperties runtimePropertiesParam) {
+      ProviderRuntimeProperties runtimePropertiesParam,
+      CopilotReasoningEffort copilotEffortParam) {
+    this.copilotEffort = copilotEffortParam;
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
     this.caps = capsParam;
@@ -75,7 +81,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     this(deploymentsParam, gatewayParam,
         new OutputTokenCaps(evaluatorTokensParam, generatorTokensParam, authoringTokensParam,
             DEFAULT_AGENT_MAX_OUTPUT_TOKENS, DEFAULT_COPILOT_MAX_OUTPUT_TOKENS),
-        new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS));
+        new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS),
+        CopilotReasoningEffort.unset());
   }
 
   /** Invoca el deployment que ya resolvió la capa de aplicación.
@@ -135,7 +142,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
     var settings = new InferenceSettings(
         "runtime-v2", null, null, null, null, structuredJson,
         outputTokens(request.function(), invocation.maxOutputTokens(), invocation.outputCapOverride()),
-        request.function() == ModelFunction.MODERATOR ? "low" : null);
+        reasoningEffort(request.function(), modelId));
     ProviderInvocation providerInvocation = withRoles(request,
         new ProviderInvocation(modelId, prompt, settings, timeout, remaining, request.providerRetriesAllowed()));
     if (request.decision() != null && DecisionModels.isDecision(modelId)) {
@@ -144,6 +151,16 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
           question.state(), question.key(), question.instructions(), question.criteria()));
     }
     return providerInvocation.withSessionId(ProviderSessionScope.current());
+  }
+
+  // El moderador pide "low" solo a gpt-oss, como siempre; el copiloto, el valor
+  // de su propiedad. Cualquier otra función o modelo no manda nada.
+  private String reasoningEffort(ModelFunction function, String modelId) {
+    return switch (function) {
+      case MODERATOR -> modelId != null && modelId.contains("gpt-oss") ? "low" : null;
+      case CALIBRATION_COPILOT -> copilotEffort.value();
+      default -> null;
+    };
   }
 
   // Native roles only where they are meant: a request with a conversation

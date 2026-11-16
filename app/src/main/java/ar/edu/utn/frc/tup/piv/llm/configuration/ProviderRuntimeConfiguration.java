@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.CopilotReasoningEffort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.OutputTokenCaps;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -31,5 +32,15 @@ public class ProviderRuntimeConfiguration {
       @Value("${llm.agent.max-output-tokens:1024}") int agent,
       @Value("${llm.calibration-copilot.max-output-tokens:2000}") int copilot) {
     return new OutputTokenCaps(evaluator, generator, authoring, agent, copilot);
+  }
+
+  /**
+   * @param effort esfuerzo pedido (none, low, medium, high) o vacío
+   * @return el esfuerzo de razonamiento del copiloto, validado al arrancar
+   */
+  @Bean
+  public CopilotReasoningEffort copilotReasoningEffort(
+      @Value("${llm.calibration-copilot.reasoning-effort:none}") String effort) {
+    return new CopilotReasoningEffort(effort);
   }
 }
