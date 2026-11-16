@@ -13,7 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Cola de lectura de las fuentes propias (V266): {@code SKIP LOCKED}. */
+/** Cola de lectura de las fuentes propias (V271): {@code SKIP LOCKED}. */
 @Repository
 public class JdbcNotebookIngestionQueue implements NotebookIngestionQueuePort {
   /** Acceso JDBC a la base propia del servicio. */

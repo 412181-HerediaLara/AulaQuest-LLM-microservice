@@ -14,7 +14,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Fuentes propias del cuaderno en PostgreSQL (V266). */
+/** Fuentes propias del cuaderno en PostgreSQL (V271). */
 @Repository
 public class JdbcNotebookSources implements NotebookSourcePort {
   /** Columnas de una fuente. */

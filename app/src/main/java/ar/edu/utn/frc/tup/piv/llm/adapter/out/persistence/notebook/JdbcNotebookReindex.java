@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** {@link NotebookReindexPort} sobre las fuentes propias (V266). */
+/** {@link NotebookReindexPort} sobre las fuentes propias (V271). */
 @Repository
 public class JdbcNotebookReindex implements NotebookReindexPort {
   /** Fuente lista con vector de otro modelo que el activo; d es la fuente. */

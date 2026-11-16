@@ -14,7 +14,7 @@
   servicio el 2026-11-16** (AGENTS.md §3). Cualquier tabla, columna o ruta fuera de lo descripto acá vuelve a
   requerir aprobación.
 - **Contrato base:** OpenAPI 4.82.0 (F1 lo lleva a 4.83.0; F7 a 4.87.0). Última migración en `develop`: V265.
-- **F7 (notas propias):** migración V268 y contrato 4.87.0 aprobados por la dueña del servicio el 2026-11-16.
+- **F7 (notas propias):** migración V273 y contrato 4.87.0 aprobados por la dueña del servicio el 2026-11-16.
 
 ## 2. Decisiones tomadas (2026-11-16)
 
@@ -434,7 +434,7 @@ Notas de implementación (2026-11-16):
 
 ### F5 — Varias conversaciones (BE + FE, con migración) · BE implementado
 
-- Tabla `agent_chat_conversations` (V267) y `conversation_id` opcional en `agent_chat_messages`; los
+- Tabla `agent_chat_conversations` (V272) y `conversation_id` opcional en `agent_chat_messages`; los
   mensajes existentes quedan en la conversación por defecto (la implícita, sin `conversation_id`, que
   no figura en el listado). Rutas `GET`/`POST /conversations`, `PATCH`/`DELETE /conversations/{id}`,
   `conversation_id` en `POST /messages` y `GET /messages?conversation_id=`. Contrato publicado en
@@ -443,7 +443,7 @@ Notas de implementación (2026-11-16):
 
 Notas de implementación BE (2026-11-16):
 
-- V267: `llm.agent_chat_conversations` y `conversation_id` opcional en `agent_chat_messages` (`ON DELETE CASCADE`).
+- V272: `llm.agent_chat_conversations` y `conversation_id` opcional en `agent_chat_messages` (`ON DELETE CASCADE`).
   La conversación por defecto es implícita (`conversation_id` NULL): no tiene fila, no figura en el listado y es la
   que usa la burbuja. No hace falta renombrar ni migrar los mensajes existentes.
 - Rutas: `GET`/`POST /conversations`, `PATCH`/`DELETE /conversations/{conversationId}` y `GET /messages` con
@@ -454,7 +454,7 @@ Notas de implementación BE (2026-11-16):
   `AgentChatConversationsIT` (historial por conversación, aislamiento entre alumnos y cascada al borrar).
 - Sin tope de conversaciones por alumno: el SDD no lo definió.
 
-### F7 — Notas propias del alumno (BE, con migración V268) · BE implementado
+### F7 — Notas propias del alumno (BE, con migración V273) · BE implementado
 
 El alumno escribe una nota en un editor del cuaderno (título, formato y texto) y la usa como fuente propia. Antes
 de F7 ya podía subir `.txt`, `.md` y `.html` como archivo, pero no escribirlos ni reabrirlos.
@@ -469,7 +469,7 @@ de F7 ya podía subir `.txt`, `.md` y `.html` como archivo, pero no escribirlos 
 | N6 | Entre 100 caracteres (`NotebookUploads.MIN_TEXT_CHARS`) y 100.000 (`llm.agent.notebook.max-note-chars`) |
 | N7 | Dos ediciones simultáneas: gana la última (el único editor es el dueño) |
 
-**Migración V268.** Amplía el `CHECK` de `notebook_sources.kind` con `NOTE` y crea `llm.notebook_note_texts`
+**Migración V273.** Amplía el `CHECK` de `notebook_sources.kind` con `NOTE` y crea `llm.notebook_note_texts`
 (`source_id` PK/FK con `ON DELETE CASCADE`, `format`, `body`, `updated_at`). La tabla hereda organización, curso y
 alumno de su fuente (`TableOrganizationCoverageIT`): toda lectura pasa por el filtro de dueño de `notebook_sources`.
 

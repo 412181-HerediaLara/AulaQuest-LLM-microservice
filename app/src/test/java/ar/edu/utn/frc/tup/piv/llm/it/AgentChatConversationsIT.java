@@ -13,7 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
-/** Conversaciones del cuaderno (V267) con Postgres real: cada una guarda su propio historial, la de
+/** Conversaciones del cuaderno (V272) con Postgres real: cada una guarda su propio historial, la de
  * por defecto sigue siendo la de los mensajes sin conversación y ninguna se ve entre alumnos. */
 @DisplayName("Conversaciones del cuaderno del alumno")
 class AgentChatConversationsIT extends AbstractIntegrationIT {

@@ -17,7 +17,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Adaptador JDBC para etiquetas de fuentes del cuaderno en PostgreSQL (V266). */
+/** Adaptador JDBC para etiquetas de fuentes del cuaderno en PostgreSQL (V271). */
 @Repository
 public class JdbcNotebookLabels implements NotebookLabelPort {
 

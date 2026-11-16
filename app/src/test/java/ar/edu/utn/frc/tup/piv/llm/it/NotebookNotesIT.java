@@ -48,7 +48,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-/** Notas propias del cuaderno de punta a punta con Postgres real (V268): se
+/** Notas propias del cuaderno de punta a punta con Postgres real (V273): se
  * escriben, el worker las lee, se reabren, se corrigen sin dejar nada de la
  * versión anterior, son privadas de cada alumno y se borran con su texto. */
 @DisplayName("Notas propias del cuaderno del alumno")

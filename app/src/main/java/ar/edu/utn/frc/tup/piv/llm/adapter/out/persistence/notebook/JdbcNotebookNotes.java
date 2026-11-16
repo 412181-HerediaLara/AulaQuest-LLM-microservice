@@ -13,7 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Notas propias del cuaderno en PostgreSQL (V268). El texto vive en
+/** Notas propias del cuaderno en PostgreSQL (V273). El texto vive en
  * {@code notebook_note_texts}, que hereda el dueño de {@code notebook_sources}:
  * toda lectura pasa por el filtro de organización, curso y alumno de la fuente. */
 @Repository

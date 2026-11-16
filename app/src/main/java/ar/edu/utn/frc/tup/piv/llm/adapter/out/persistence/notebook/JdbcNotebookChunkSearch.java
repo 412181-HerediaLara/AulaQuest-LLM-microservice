@@ -13,7 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 /** Búsqueda vectorial sobre las fuentes propias del alumno en PostgreSQL
- * con pgvector (V266). */
+ * con pgvector (V271). */
 @Repository
 public class JdbcNotebookChunkSearch implements NotebookChunkSearchPort {
 

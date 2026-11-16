@@ -50,7 +50,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-/** Fuentes propias del cuaderno de punta a punta con Postgres real (V266):
+/** Fuentes propias del cuaderno de punta a punta con Postgres real (V271):
  * se suman, el worker las lee, el alumno ve su estado y un motivo claro si
  * fallan, son privadas de cada alumno y se borran con el curso. */
 @DisplayName("Fuentes propias del cuaderno del alumno")
