@@ -82,7 +82,7 @@ class CalibrationPackageIT extends AbstractIntegrationIT {
     UUID course = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
 
-    mvc.perform(withRequestId(asHumanTeacher(get(coursePackage(course) + "?challengeId=" + challenge), course)))
+    mvc.perform(withRequestId(asHumanTeacher(get(coursePackage(course) + "?challenge_id=" + challenge), course)))
         .andExpect(status().isOk())
         .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.containsString(
             "calibracion-desafio-" + challenge)));

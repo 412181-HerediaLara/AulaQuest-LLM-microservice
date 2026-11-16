@@ -5987,7 +5987,7 @@ paths:
       security: [{gatewayUser: []}]
       parameters:
         - {$ref: '#/components/parameters/CourseId'}
-        - {name: challengeId, in: query, required: false, description: "Challenge of the course; without it the package is for the whole course", schema: {type: string, format: uuid}}
+        - {name: challenge_id, in: query, required: false, description: "Challenge of the course; without it the package is for the whole course", schema: {type: string, format: uuid}}
         - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
         - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
       responses:
@@ -6000,6 +6000,7 @@ paths:
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '404': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
   /admin/calibration-package:
     get:
       tags: [Administration]
