@@ -6,7 +6,6 @@ import org.springframework.stereotype.Component;
 /** Armado simplificado de rúbrica ({@code llm.evaluation.rubric-authoring.*}):
  * validación previa, bloqueo, casos por defecto y tope del JSON pegado. */
 @Component
-@DetailedPromptEnabled
 @ConfigurationProperties(prefix = "llm.evaluation.rubric-authoring")
 public class RubricAuthoringProperties {
   /** Validaciones previas insuficientes seguidas que bloquean, por defecto. */

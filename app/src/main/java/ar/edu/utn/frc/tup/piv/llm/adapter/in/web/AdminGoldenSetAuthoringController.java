@@ -13,7 +13,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDt
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos.PromptPreviewResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCasesAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiBudget;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
@@ -35,7 +34,6 @@ import org.springframework.web.server.ResponseStatusException;
  * La plantilla sale de la ruta. Se confirman con golden-set-confirmations.
  * Solo ADMIN; cada admin ve solo sus propuestas. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/admin/rubric-templates/{versionId}/golden-set-authoring")
 public class AdminGoldenSetAuthoringController {
   /** Cabecera de idempotencia. */

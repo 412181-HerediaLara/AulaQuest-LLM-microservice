@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
  * del pack del curso o, con el alcance de plataforma, de la plantilla
  * institucional. */
 @Component
-@DetailedPromptEnabled
 public class GoldenCasesPackSource {
   /** Packs de rúbrica del curso. */
   private final CourseRubricPackService packs;

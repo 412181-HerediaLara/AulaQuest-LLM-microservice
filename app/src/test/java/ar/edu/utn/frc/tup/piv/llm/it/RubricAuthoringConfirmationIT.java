@@ -23,15 +23,11 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** Armado simplificado de rúbrica contra Postgres real: modo C de ida y vuelta,
  * confirmación que publica todo y encola la calibración, idempotencia y
  * rollback total si la calibración no se puede lanzar. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class RubricAuthoringConfirmationIT extends AbstractIntegrationIT {
   private static final String DIMS = """
       [{"key":"autonomia","name":"Autonomía","weight":60,"description":"Razona antes de pedir"},

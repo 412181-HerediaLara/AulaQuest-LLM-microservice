@@ -28,7 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
  * plataforma, que pasa por el mismo AI Gateway y la guarda de IA del curso.
  * Un trabajo activo por persona y curso. */
 @Service
-@DetailedPromptEnabled
 public class GoldenCasesAuthoringService {
   /** Trabajo de la propuesta: el del golden set asistido. */
   private static final AuthoringJobKind KIND = AuthoringJobKind.GOLDEN_SET_PROPOSAL;

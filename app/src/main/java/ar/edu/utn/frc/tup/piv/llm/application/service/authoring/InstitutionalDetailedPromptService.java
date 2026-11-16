@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service;
 /** Lectura del prompt de una plantilla institucional: el aprobado o, si no lo
  * tiene, el user prompt con que se guardó. */
 @Service
-@DetailedPromptEnabled
 public class InstitutionalDetailedPromptService {
   /** Plantillas institucionales. */
   private final InstitutionalRubricPort rubrics;

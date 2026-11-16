@@ -20,7 +20,6 @@ import org.springframework.stereotype.Service;
  * la plantilla JSON solo de casos y valida lo que pega el docente con las
  * mismas reglas que el armado completo, sin guardar nada ni gastar IA. */
 @Service
-@DetailedPromptEnabled
 public class ExternalGoldenCasesService {
   /** Versión del texto de instrucciones. */
   public static final String INSTRUCTIONS_VERSION = "golden-cases-external-instructions-v1";

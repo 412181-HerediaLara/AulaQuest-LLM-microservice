@@ -15,7 +15,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RubricAuthoringPermissions;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenSetConfirmationService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -32,7 +31,6 @@ import org.springframework.web.bind.annotation.RestController;
 /** Casos de prueba nuevos para una rúbrica publicada del curso, que se
  * calibran enseguida. Solo personas docentes del curso. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubric-packs/{versionId}/golden-set-confirmations")
 public class CourseGoldenSetConfirmationController {
   /** Cabecera de idempotencia. */

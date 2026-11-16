@@ -25,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
  * corrida con el modelo candidato. El perfil institucional pasa a ese par
  * recién cuando la corrida termina bien. */
 @Service
-@DetailedPromptEnabled
 public class InstitutionalAuthoringService {
   /** Número de la primera versión de una plantilla. */
   private static final int FIRST_VERSION = 1;

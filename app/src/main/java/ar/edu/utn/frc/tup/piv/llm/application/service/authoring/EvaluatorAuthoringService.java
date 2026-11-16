@@ -23,7 +23,6 @@ import org.springframework.stereotype.Service;
  * 3 s. La entrada ya llega validada; un curso sin IA se rechaza acá, sin gasto.
  */
 @Service
-@DetailedPromptEnabled
 public class EvaluatorAuthoringService {
 
   /** Cola y guardado de los trabajos. */

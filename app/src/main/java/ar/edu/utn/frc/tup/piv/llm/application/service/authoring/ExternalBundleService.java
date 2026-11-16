@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 /** Modo C: arma el texto y la plantilla JSON reducida para la IA externa del
  * docente y valida lo que pega, sin guardar nada ni gastar IA nuestra. */
 @Service
-@DetailedPromptEnabled
 public class ExternalBundleService {
   /** Versión del texto de instrucciones. */
   public static final String INSTRUCTIONS_VERSION = "external-instructions-v1";

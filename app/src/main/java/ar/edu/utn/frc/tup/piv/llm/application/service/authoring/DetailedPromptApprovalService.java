@@ -22,7 +22,6 @@ import org.springframework.stereotype.Service;
  * del borrador del asistente que cita; quién y cuándo, también.
  */
 @Service
-@DetailedPromptEnabled
 public class DetailedPromptApprovalService {
   /** Tipo de recurso de los conflictos de borrador. */
   private static final String RUBRIC = "rubric";

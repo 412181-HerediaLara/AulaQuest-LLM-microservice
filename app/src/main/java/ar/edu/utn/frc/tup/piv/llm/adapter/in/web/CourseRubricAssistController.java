@@ -18,7 +18,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateCh
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricAssistService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilder;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
@@ -42,7 +41,6 @@ import org.springframework.web.server.ResponseStatusException;
  * niveles y golden set (202 + consulta) y el estado del bloqueo. Solo
  * personas docentes del curso; cada una ve solo sus trabajos. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubric-authoring")
 public class CourseRubricAssistController {
   /** Cabecera de idempotencia. */

@@ -15,7 +15,6 @@ import org.springframework.stereotype.Component;
 /** Arma el prompt detallado del evaluador del tutor a partir del prompt del
  * docente y su rúbrica 1..N. Solo propone: no guarda ni activa nada. */
 @Component
-@DetailedPromptEnabled
 public class PromptDraftTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
   public static final String GENERATOR_VERSION = "prompt-draft-v2";

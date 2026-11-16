@@ -23,7 +23,6 @@ import org.springframework.transaction.annotation.Transactional;
  * rúbrica (nueva o versión siguiente), aprueba el user prompt si hay y lanza la
  * calibración, todo en una transacción. Si algo falla no queda nada a medias. */
 @Service
-@DetailedPromptEnabled
 public class RubricBundleConfirmationService {
   /** Línea de base mínima del borrador de calibración: la selección va aparte. */
   static final String BASELINE = "{\"source\":\"rubric-authoring\"}";
@@ -122,7 +121,6 @@ public class RubricBundleConfirmationService {
    * @param aiGuard guarda de IA
    * @param locks bloqueo de pedidos asistidos */
   @org.springframework.stereotype.Component
-  @DetailedPromptEnabled
   public record Guards(CourseAiGuard aiGuard, AuthoringLockService locks) { }
 
   static Checked check(Confirmation request) {

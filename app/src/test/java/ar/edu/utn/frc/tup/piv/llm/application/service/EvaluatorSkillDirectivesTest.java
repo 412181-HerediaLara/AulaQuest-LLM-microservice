@@ -22,19 +22,11 @@ class EvaluatorSkillDirectivesTest {
   private final UUID course = UUID.randomUUID();
 
   private EvaluatorSkillDirectives enabled(int perSkill, int total) {
-    return new EvaluatorSkillDirectives(repository, true, perSkill, total);
+    return new EvaluatorSkillDirectives(repository, perSkill, total);
   }
 
   private static EvaluatorSkillDirective skill(String key, String instruction) {
     return new EvaluatorSkillDirective(key, "Skill " + key, instruction);
-  }
-
-  @Test
-  void withTheSwitchOffNothingIsAddedAndTheCatalogIsNotRead() {
-    var directives = new EvaluatorSkillDirectives(repository, false, 500, 2000);
-
-    assertThat(directives.resolve(course)).isEqualTo(Resolved.NONE);
-    verify(repository, never()).findActiveDirectives(any());
   }
 
   @Test

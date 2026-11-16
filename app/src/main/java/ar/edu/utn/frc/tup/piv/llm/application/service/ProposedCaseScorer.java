@@ -9,7 +9,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
@@ -30,7 +29,6 @@ import org.springframework.stereotype.Component;
  * nota sugerida sea la que el modelo pondría después. El docente puede
  * corregirla. */
 @Component
-@DetailedPromptEnabled
 public class ProposedCaseScorer {
   /** Espera máxima por caso. */
   private static final Duration TIMEOUT = Duration.ofSeconds(60);

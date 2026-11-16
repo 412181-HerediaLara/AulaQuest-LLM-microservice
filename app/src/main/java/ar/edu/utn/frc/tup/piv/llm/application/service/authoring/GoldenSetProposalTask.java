@@ -19,7 +19,6 @@ import org.springframework.stereotype.Component;
  * y alta. El generador escribe la conversación y la evidencia por dimensión;
  * la nota sugerida la pone el evaluador del curso. Solo propone. */
 @Component
-@DetailedPromptEnabled
 public class GoldenSetProposalTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
   public static final String GENERATOR_VERSION = "golden-case-v3";

@@ -16,9 +16,6 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 /** Two organizations author institutional content on the same deployment: neither sees nor
  * changes the other's rubric templates, golden sets or institutional profile, both read the
  * catalog, and editing the catalog creates a row of one's own. */
-@org.springframework.test.context.TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
   /** Plantilla de catálogo sembrada por V14. */
   private static final UUID CATALOG_TEMPLATE = UUID.fromString("10000000-0000-0000-0000-000000000002");

@@ -12,7 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Directivas de las skills activas del curso que entran en el prompt del
- * evaluador de intentos (US #7638). Apagado, sin curso o sin skills, no
+ * evaluador de intentos (US #7638). Sin curso o sin skills, no
  * agrega nada: el prompt queda igual. Solo lee; un fallo degrada a ninguna. */
 @Component
 public class EvaluatorSkillDirectives {
@@ -26,24 +26,19 @@ public class EvaluatorSkillDirectives {
 
   /** Catálogo y activación de skills por curso. */
   private final EvaluatorSkillDirectivePort skills;
-  /** Si las skills entran en la evaluación de intentos. */
-  private final boolean enabled;
   /** Tope de caracteres de la instrucción de una skill. */
   private final int maxCharsPerSkill;
   /** Tope de caracteres de todas las instrucciones juntas. */
   private final int maxTotalChars;
 
   /** @param skillsParam catálogo y activación de skills por curso
-   * @param enabledParam si las skills entran en la evaluación de intentos
    * @param maxCharsPerSkillParam tope de caracteres por instrucción
    * @param maxTotalCharsParam tope de caracteres de todas las instrucciones */
   public EvaluatorSkillDirectives(
       EvaluatorSkillDirectivePort skillsParam,
-      @Value("${llm.evaluation.skills.enabled:false}") boolean enabledParam,
-      @Value("${llm.evaluation.skills.max-chars-per-skill:500}") int maxCharsPerSkillParam,
-      @Value("${llm.evaluation.skills.max-total-chars:2000}") int maxTotalCharsParam) {
+      @Value("${llm.evaluation.skills.max-chars-per-skill:4000}") int maxCharsPerSkillParam,
+      @Value("${llm.evaluation.skills.max-total-chars:12000}") int maxTotalCharsParam) {
     this.skills = skillsParam;
-    this.enabled = enabledParam;
     this.maxCharsPerSkill = maxCharsPerSkillParam;
     this.maxTotalChars = maxTotalCharsParam;
   }
@@ -51,7 +46,7 @@ public class EvaluatorSkillDirectives {
   /** @param courseCohortId curso/cohorte del intento evaluado
    * @return las directivas que entran, ordenadas por clave; vacías si no hay */
   public Resolved resolve(UUID courseCohortId) {
-    if (!enabled || courseCohortId == null) {
+    if (courseCohortId == null) {
       return Resolved.NONE;
     }
     List<EvaluatorSkillDirective> active;

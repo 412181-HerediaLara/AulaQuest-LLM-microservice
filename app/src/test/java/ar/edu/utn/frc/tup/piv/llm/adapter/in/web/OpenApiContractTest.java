@@ -221,7 +221,6 @@ class OpenApiContractTest {
                     "app.api.private-path", "/api/llm",
                     "llm.generator.jobs.enabled", "true",
                     "llm.open-answer.enabled", "true",
-                    "llm.evaluation.detailed-prompt.enabled", "true",
                     "llm.inference.practical.enabled", "true")));
     ClassPathScanningCandidateComponentProvider scanner =
         new ClassPathScanningCandidateComponentProvider(false);

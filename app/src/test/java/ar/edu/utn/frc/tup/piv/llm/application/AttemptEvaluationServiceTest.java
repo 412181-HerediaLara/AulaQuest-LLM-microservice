@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationServiceTestFactory;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -61,7 +62,7 @@ import org.mockito.ArgumentCaptor;
 class AttemptEvaluationServiceTest {
   /** Sin skills: el prompt queda igual que antes de la US #7638. */
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), 500, 2000);
   private final ObjectMapper mapper = new ObjectMapper();
   private final UUID rubricVersionId = UUID.randomUUID();
   private final ClosedAttempt attempt =
@@ -93,11 +94,11 @@ class AttemptEvaluationServiceTest {
           availability);
   private final AttemptEvaluationService service =
       new AttemptEvaluationService(
-          new PromptSources(rubrics, NO_SKILLS),
+          new PromptSources(rubrics, NO_SKILLS, mock(CalibratedRubricPort.class)),
           models,
           published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true, 40),
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), 40),
           outcomes);
 
   @Test
@@ -336,11 +337,11 @@ class AttemptEvaluationServiceTest {
     when(configs.findConfiguration(ModelFunction.EVALUATOR)).thenReturn(Optional.of(cfg1));
     var withFake =
         new AttemptEvaluationService(
-            new PromptSources(rubrics, NO_SKILLS),
+            new PromptSources(rubrics, NO_SKILLS, mock(CalibratedRubricPort.class)),
             ModelInvocationServiceTestFactory.create(configs, deployments, new FakeModelAdapter()),
             published,
           mapper,
-          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), true, 40),
+          new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), 40),
           outcomes);
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
 
@@ -803,39 +804,13 @@ class AttemptEvaluationServiceTest {
     verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_CALCULATED"), any(), any());
   }
 
-  private AttemptEvaluationService serviceWithModularRubricsDisabled() {
-    return new AttemptEvaluationService(
-        new PromptSources(rubrics, NO_SKILLS),
-        models,
-        published,
-        mapper,
-        new EvaluationConfig(rubricVersionId, Duration.ofMillis(1000), Duration.ofMinutes(30), false, 40),
-        outcomes);
-  }
-
   @Test
-  void withModularRubricsDisabledAModularRubricIsDeferredAndNoScoreIsPublished() {
-    when(rubrics.rubricKindOf(rubricVersionId)).thenReturn("MODULAR_CUSTOM");
-    when(rubrics.effectiveDimensions(rubricVersionId))
-        .thenReturn(List.of(
-            new DimensionCustomInput("design", "Diseño", "a", null, BigDecimal.valueOf(60)),
-            new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(40))));
-
-    serviceWithModularRubricsDisabled().evaluate(attempt);
-
-    assertThat(deferred().reason()).isEqualTo("RUBRIC_UNAVAILABLE");
-    verify(models, never()).invoke(any(), anyString(), anyString(), any(), any());
-    verify(events, never()).enqueueForCourse(any(), anyString(), eq("SCORE_CALCULATED"), any(), any());
-    verify(published, never()).publish(any(ar.edu.utn.frc.tup.piv.llm.application.model.PublishedEvaluation.class), any(ar.edu.utn.frc.tup.piv.llm.application.model.EvaluationExplanation.class));
-  }
-
-  @Test
-  void withModularRubricsDisabledTheInstitutionalRubricStillPublishesItsFiveKeys() {
+  void theInstitutionalRubricPublishesItsFiveKeys() {
     when(rubrics.weightsAndPrompts(rubricVersionId)).thenReturn(fullRubric());
     when(models.invoke(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult(withExplanation("{\"autonomy\":80,\"clarity\":60,\"progression\":40,\"compliance\":100,\"efficiency\":20}"), "fake", "fake-evaluator-v1"));
 
-    serviceWithModularRubricsDisabled().evaluate(attempt);
+    service.evaluate(attempt);
 
     var payload = ArgumentCaptor.forClass(Object.class);
     verify(events).enqueueForCourse(eq(KafkaTopics.LLM_EVENTS), anyString(), eq("SCORE_CALCULATED"), payload.capture(), any());

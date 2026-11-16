@@ -415,8 +415,7 @@ llm:
     trusted-service: ${LLM_REQUIRED_RESOURCES_TRUSTED_SERVICE:course-service}
   evaluation:
     # Evaluación de intentos cerrados (ATTEMPT_CLOSED → SCORE_*, ambos en llm.events).
-    # Rúbrica por defecto: la plantilla institucional sembrada (V14). Con
-    # rubric-from-calibration.enabled=false siempre; encendido, solo si no hay calibración vigente.
+    # Rúbrica por defecto: la plantilla institucional sembrada (V14), solo si no hay calibración vigente.
     rubric-version-id: ${LLM_EVALUATION_RUBRIC_VERSION_ID:10000000-0000-0000-0000-000000000002}
     timeout-ms: ${LLM_EVALUATION_TIMEOUT_MS:8000}
     retry-after-minutes: ${LLM_EVALUATION_RETRY_AFTER_MINUTES:30}
@@ -455,15 +454,9 @@ llm:
     # Un curso con intentos esperando el dato de Cursos que pasa a sin IA se cierra (y su
     # transcripción se purga, sin vuelta atrás) solo si sigue sin IA al menos este tiempo.
     no-ai-confirmation-minutes: ${LLM_EVALUATION_NO_AI_CONFIRMATION_MINUTES:10}
-    # US #368: evaluar con rúbricas modulares de N dimensiones. Apagado hasta que Tema 05 acepte
-    # `dimensions` como mapa libre; mientras tanto una rúbrica modular se difiere (RUBRIC_UNAVAILABLE)
-    # y SCORE_CALCULATED sigue saliendo con las 5 claves institucionales.
-    modular-rubrics:
-      enabled: ${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:false}
     # Asistente del evaluador del tutor: prompt detallado a partir del prompt del docente y la
-    # rúbrica 1..N, y golden set asistido con notas sugeridas por la IA. Apagado: sin rutas ni worker.
+    # rúbrica 1..N, y golden set asistido con notas sugeridas por la IA. Cada cuánto el worker toma trabajos.
     detailed-prompt:
-      enabled: ${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:false}
       poll-delay-ms: ${LLM_EVALUATION_DETAILED_PROMPT_POLL_DELAY_MS:2000}
     # Armado simplificado de rúbrica (modos A y C): validación previa, bloqueo y límites.
     rubric-authoring:
@@ -475,24 +468,20 @@ llm:
       preflight-ttl-minutes: ${LLM_RUBRIC_AUTHORING_PREFLIGHT_TTL_MINUTES:30}
       default-case-count: ${LLM_RUBRIC_AUTHORING_DEFAULT_CASE_COUNT:3}
       max-paste-chars: ${LLM_RUBRIC_AUTHORING_MAX_PASTE_CHARS:100000}
-    # La rúbrica sale de la calibración vigente (del desafío o, si no hay, del curso): la del
-    # docente se usa solo si la calibró. Sin calibración, o si la calibrada es modular con
-    # modular-rubrics apagado, se usa rubric-version-id (la institucional). Apagado: siempre esa.
-    rubric-from-calibration:
-      enabled: ${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:false}
     # US #4993: una justificación que reproduce al menos esta cantidad de caracteres seguidos de un
     # criterio o ancla de la rúbrica se trata como fuga y el intento se difiere (INVALID_MODEL_RESPONSE).
     # Si `llm.evaluator.justification.leaks` sube por citas legítimas, se sube este valor.
     output-guard:
       min-leak-chars: ${LLM_EVALUATION_OUTPUT_GUARD_MIN_LEAK_CHARS:40}
     # US #7638: las directivas de las skills activas del curso entran en el prompt de sistema del
-    # evaluador de intentos. Apagado hasta decidir el encendido: cambia la nota. Topes en code points:
-    # max-chars-per-skill mide la instrucción; max-total-chars, la sección entera (encabezado y
-    # nombres incluidos). Una directiva que no entra se omite entera (WARN con la clave).
+    # evaluador de intentos: el docente elige o carga skills al calibrar y esas mismas gobiernan la
+    # nota. Topes en code points: max-chars-per-skill mide la instrucción; max-total-chars, la sección
+    # entera (encabezado y nombres incluidos). Una directiva que no entra se omite entera (WARN con la
+    # clave). 4000 / 12000 (~3000 tokens como máximo): pendiente de medir su efecto en ruido y latencia
+    # con el arnés de calibración.
     skills:
-      enabled: ${LLM_EVALUATION_SKILLS_ENABLED:false}
-      max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:500}
-      max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:2000}
+      max-chars-per-skill: ${LLM_EVALUATION_SKILLS_MAX_CHARS_PER_SKILL:4000}
+      max-total-chars: ${LLM_EVALUATION_SKILLS_MAX_TOTAL_CHARS:12000}
   # Inferencia para Desafíos Prácticos (contrato 0.2.0, purpose PRACTICAL_GRADER). Apagado: sin
   # rutas, beans ni worker (404). Plazos, topes y cotas son configuración, no contrato.
   inference:

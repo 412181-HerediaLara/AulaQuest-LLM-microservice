@@ -32,17 +32,17 @@ class EvaluatorSkillDirectivesIT extends AbstractIntegrationIT {
   @Autowired EvaluatorSkillRepository repository;
 
   private EvaluatorSkillDirectives enabled() {
-    return new EvaluatorSkillDirectives(repository, true, 500, 2000);
+    return new EvaluatorSkillDirectives(repository, 500, 2000);
   }
 
   @Test
-  void aCourseWithoutOverridesGetsTheSkillsEnabledByDefault() {
+  void aCourseWithoutOverridesGetsNoSkillsBecauseNoneIsEnabledByDefault() {
+    // V259 pone enabled_by_default=false en las skills sembradas en V42: sin fila explícita en
+    // course_evaluator_skills, el curso no recibe directivas.
     var resolved = enabled().resolve(UUID.randomUUID());
 
-    assertThat(resolved.instructions())
-        .containsExactly(
-            "Analiza la claridad de nombres, descomposición de métodos y ausencia de duplicaciones.",
-            "Verifica si la solución incluye casos de prueba unitarios, límites y verificación de excepciones.");
+    assertThat(resolved.instructions()).isEmpty();
+    assertThat(resolved.section()).isEmpty();
   }
 
   @Test

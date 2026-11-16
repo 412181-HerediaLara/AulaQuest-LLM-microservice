@@ -18,16 +18,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** Lo que pide el front simple de calibración, contra Postgres real: rúbrica a
  * mano, versión siguiente de una rúbrica, nombres y contenidos repetidos, y
  * casos de prueba nuevos para una rúbrica publicada. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
   @Autowired CalibrationRunWorker worker;

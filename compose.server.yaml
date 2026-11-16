@@ -113,18 +113,11 @@ services:
       # LLM_KAFKA_ENABLED=true y un modelo asignado a EVALUATOR (sin él, SCORE_DEFERRED/EVALUATOR_UNAVAILABLE).
       # Solo llegan al contenedor las variables listadas acá: todas arrancan apagadas, igual que el default
       # del servicio. La compuerta de calibración NO se enciende hasta que el PendingEvaluationWorker evalúe
-      # lo encolado (#7804): encendida, los intentos quedan sin nota. Las rúbricas modulares exigen la
-      # conformidad de Tema 05 (solo acepta las 5 claves institucionales). La rúbrica desde calibración usa la
-      # calibrada del curso y, sin calibración, la institucional: cambia rubric_version_id de SCORE_CALCULATED.
+      # lo encolado (#7804): encendida, los intentos quedan sin nota. La rúbrica y el prompt del docente salen
+      # de la calibración vigente del desafío o del curso (sin ella, la institucional); las skills, de las
+      # activas del curso.
       LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED: "${LLM_EVALUATIONS_CALIBRATION_GATE_ENABLED:-false}"
-      LLM_EVALUATION_MODULAR_RUBRICS_ENABLED: "${LLM_EVALUATION_MODULAR_RUBRICS_ENABLED:-false}"
-      LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED: "${LLM_EVALUATION_RUBRIC_FROM_CALIBRATION_ENABLED:-false}"
       LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED: "${LLM_EVALUATION_SCORE_CORRECTED_EVENT_ENABLED:-false}"
-      LLM_EVALUATION_SKILLS_ENABLED: "${LLM_EVALUATION_SKILLS_ENABLED:-false}"
-      # Asistente del docente: prompt detallado y golden set asistido (sus borradores usan el modelo de
-      # GENERATOR). Encendido, la nota real también suma el prompt aprobado de la versión de rúbrica aplicada:
-      # cambia la nota de las versiones que lo tengan. Apagado, sus rutas responden 404 y el prompt no cambia.
-      LLM_EVALUATION_DETAILED_PROMPT_ENABLED: "${LLM_EVALUATION_DETAILED_PROMPT_ENABLED:-false}"
       # Corrección de prácticos por inferencia (contrato 0.2.0, PRACTICAL_GRADER). Apagado: sin rutas ni worker
       # (404). Encendido necesita un modelo asignado a practical_grader y que el Gateway dé a
       # practical-challenge-service el scope llm.inference.invoke. Plazos y topes: defaults de application.yml.

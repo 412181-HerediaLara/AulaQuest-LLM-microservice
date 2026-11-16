@@ -11,6 +11,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.AttemptEvaluationService.PromptSources;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.DeferredEvaluationPort;
@@ -53,7 +54,7 @@ import org.slf4j.LoggerFactory;
 class EvaluatorOutputGuardTest {
   /** Sin skills: el prompt queda igual que antes de la US #7638. */
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), 500, 2000);
   private static final String CRITERION =
       "El alumno razona por sí mismo antes de pedir ayuda y explica qué intentó en cada paso";
   private static final String ANCHOR_BEHAVIOR =
@@ -89,12 +90,13 @@ class EvaluatorOutputGuardTest {
 
   private EvaluationConfig evaluationConfig(int minLeakChars) {
     return new EvaluationConfig(
-        rubricVersionId, Duration.ofSeconds(1), Duration.ofMinutes(30), true, minLeakChars);
+        rubricVersionId, Duration.ofSeconds(1), Duration.ofMinutes(30), minLeakChars);
   }
 
   private AttemptEvaluationService serviceWith(EvaluationConfig config) {
     return new AttemptEvaluationService(
-        new PromptSources(rubrics, NO_SKILLS), models, published, mapper, config, outcomes);
+        new PromptSources(rubrics, NO_SKILLS, mock(CalibratedRubricPort.class)),
+        models, published, mapper, config, outcomes);
   }
 
   @BeforeEach
@@ -267,7 +269,7 @@ class EvaluatorOutputGuardTest {
   @Test
   void theConfigurationBeanCarriesTheThreshold() {
     var fromBean =
-        new AttemptEvaluationServiceConfig().attemptEvaluationConfig(rubricVersionId, 8000, 30, false, 55);
+        new AttemptEvaluationServiceConfig().attemptEvaluationConfig(rubricVersionId, 8000, 30, 55);
 
     assertThat(fromBean.minLeakChars()).isEqualTo(55);
   }

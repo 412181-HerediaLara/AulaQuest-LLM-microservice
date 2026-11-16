@@ -28,7 +28,6 @@ import org.springframework.stereotype.Service;
  * curso sin IA o sin presupuesto falla enseguida; nunca se inventa salida.
  */
 @Service
-@DetailedPromptEnabled
 public class AuthoringJobRunner {
   /** Curso sin IA. */
   public static final String AI_DISABLED = "AI_DISABLED";

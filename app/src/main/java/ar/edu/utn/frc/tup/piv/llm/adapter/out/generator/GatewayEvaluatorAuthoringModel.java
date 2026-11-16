@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentReposit
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AuthoringModelScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
@@ -34,7 +33,6 @@ import org.springframework.stereotype.Component;
  * si tiene uno, si no el global.
  */
 @Component
-@DetailedPromptEnabled
 public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPort {
   /** Espera máxima por llamada. */
   static final Duration TIMEOUT = Duration.ofSeconds(60);

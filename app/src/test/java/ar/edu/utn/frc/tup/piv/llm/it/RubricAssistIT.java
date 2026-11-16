@@ -18,14 +18,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** Modo A de punta a punta contra Postgres real (V198) y el proveedor fake:
  * validación previa, propuesta, confirmación, un trabajo activo y bloqueo. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class RubricAssistIT extends AbstractIntegrationIT {
   private static final String DIMS = """
       [{"key":"autonomia","name":"Autonomía","weight":60,"description":"Razona y prueba antes de pedir ayuda"},

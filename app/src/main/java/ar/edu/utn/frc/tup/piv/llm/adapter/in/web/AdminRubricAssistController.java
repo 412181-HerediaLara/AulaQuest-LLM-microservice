@@ -12,7 +12,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateCh
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationModelChoicesService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricAssistService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.UserPromptBuilder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.platform.PlatformAiBudget;
@@ -38,7 +37,6 @@ import org.springframework.web.server.ResponseStatusException;
  * a cargo del presupuesto de IA de la plataforma. Solo ADMIN; cada admin ve
  * solo sus trabajos. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/admin/rubric-authoring")
 public class AdminRubricAssistController {
   /** Cabecera de idempotencia. */

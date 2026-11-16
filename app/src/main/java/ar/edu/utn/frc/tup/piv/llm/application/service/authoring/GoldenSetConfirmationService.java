@@ -24,7 +24,6 @@ import org.springframework.transaction.annotation.Transactional;
  * para sus claves, lo publica y lanza la calibración en una transacción. Los
  * casos vienen a mano, de la IA de la plataforma o de una IA externa. */
 @Service
-@DetailedPromptEnabled
 public class GoldenSetConfirmationService {
   /** Línea de base del borrador: la operación distingue la clave de la de un bundle. */
   static final String BASELINE = "{\"source\":\"rubric-authoring\",\"operation\":\"golden-set\"}";

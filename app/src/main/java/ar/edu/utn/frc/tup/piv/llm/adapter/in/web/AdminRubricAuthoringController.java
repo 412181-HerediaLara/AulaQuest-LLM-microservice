@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.AuthoringLockService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.ExternalBundleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricBundleConfirmationService;
@@ -38,7 +37,6 @@ import org.springframework.web.bind.annotation.RestController;
  * del curso, sin curso. La confirmación publica plantilla y golden set,
  * configura el perfil institucional y lanza su corrida. Solo ADMIN. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/admin/rubric-authoring")
 public class AdminRubricAuthoringController {
   /** Permiso de estas rutas. */

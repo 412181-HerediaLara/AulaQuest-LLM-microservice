@@ -19,7 +19,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDt
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.GoldenCasesAuthoringService;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -38,7 +37,6 @@ import org.springframework.web.server.ResponseStatusException;
  * docente no la reenvía. Se confirman con el endpoint de golden-set-confirmations.
  * Solo personas docentes del curso. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring")
 public class CourseGoldenSetAuthoringController {
   /** Cabecera de idempotencia. */

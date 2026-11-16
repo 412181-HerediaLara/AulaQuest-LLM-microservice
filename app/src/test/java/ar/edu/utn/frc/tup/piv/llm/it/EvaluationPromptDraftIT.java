@@ -17,14 +17,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** Prompt detallado de punta a punta: 202, worker con el proveedor fake por el
  * AI Gateway, resultado consultable y entrada borrada al terminar. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class EvaluationPromptDraftIT extends AbstractIntegrationIT {
   private static final String BODY = """
       {"teacher_prompt":"Evaluá si el alumno razona antes de pedir código.",

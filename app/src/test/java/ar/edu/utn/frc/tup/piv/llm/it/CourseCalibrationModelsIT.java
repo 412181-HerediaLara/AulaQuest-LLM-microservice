@@ -20,14 +20,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** Modelos para calibrar un curso: el que tiene asignado aunque no sea candidato global. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 @Import(TestCourseOwnershipConfiguration.class)
 class CourseCalibrationModelsIT extends AbstractIntegrationIT {
   private static final String MODELS = "/api/llm/courses/{course}/calibration-models";

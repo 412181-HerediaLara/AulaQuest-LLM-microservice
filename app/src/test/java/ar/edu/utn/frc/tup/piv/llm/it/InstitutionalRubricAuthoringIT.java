@@ -21,13 +21,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** La plantilla institucional que arma el admin y la oferta que ven los cursos, contra Postgres real. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 class InstitutionalRubricAuthoringIT extends AbstractIntegrationIT {
   private static final String ADMIN = "/api/llm/admin/rubric-authoring";
   private static final String TEMPLATES = "/api/llm/admin/rubric-templates";

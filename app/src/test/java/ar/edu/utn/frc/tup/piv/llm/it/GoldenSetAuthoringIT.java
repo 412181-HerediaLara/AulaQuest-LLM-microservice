@@ -20,16 +20,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
-import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** Casos de prueba nuevos para una rúbrica publicada, de punta a punta contra
  * Postgres real: prompt con la rúbrica cargada, IA externa validada, propuesta
  * con la IA de la plataforma y confirmación con cada origen. */
-@TestPropertySource(properties = {
-    "llm.evaluation.detailed-prompt.enabled=true",
-    "llm.evaluation.detailed-prompt.poll-delay-ms=3600000"})
 @Import(TestCourseOwnershipConfiguration.class)
 class GoldenSetAuthoringIT extends AbstractIntegrationIT {
   private static final String PROMPT = "Quiero casos de prueba para la rúbrica de mi curso de Programación IV, "

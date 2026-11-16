@@ -35,7 +35,6 @@ import org.springframework.stereotype.Component;
  * de cada caso las pone el evaluador del curso, el mismo que la calibración
  * mide después. Todo pasa por el mismo validador que la confirmación. */
 @Component
-@DetailedPromptEnabled
 public class RubricBundleTask implements AuthoringTask {
   /** Versión de las plantillas; viaja en la procedencia del bundle. */
   public static final String GENERATOR_VERSION = "rubric-bundle-v3";

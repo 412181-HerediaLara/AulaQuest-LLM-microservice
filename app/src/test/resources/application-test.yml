@@ -80,6 +80,10 @@ llm:
   evaluation:
     pending:
       trusted-service: courses-service
+    # El worker del asistente del docente (prompt detallado y golden set asistido) existe en todos
+    # los contextos; sus ITs lo invocan a mano y uno de fondo competiría por los mismos trabajos.
+    detailed-prompt:
+      poll-delay-ms: 3600000
   # La vista por usuario sale apagada en produccion hasta firmar la decision de privacidad; los ITs
   # la prueban encendida.
   consumption:

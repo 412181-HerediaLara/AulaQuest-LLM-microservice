@@ -1,7 +1,7 @@
 # Prompt detallado y golden set asistido del evaluador del tutor
 
-Fecha: 2026-10-22. Todo queda detrás de `llm.evaluation.detailed-prompt.enabled`, que por defecto está en
-`false`: con el flag apagado no hay rutas ni worker. Registro de la decisión:
+Fecha: 2026-10-22. Siempre disponible: el interruptor `llm.evaluation.detailed-prompt.enabled` se retiró
+(2026-11-16) porque producción ya corría encendida. Registro de la decisión:
 [`2026-10-22-g03-evaluador-tutor-prompt-golden-set`](../../registro/2026-10-22-g03-evaluador-tutor-prompt-golden-set.md).
 
 ## Flujo del docente

@@ -51,7 +51,7 @@ import org.mockito.ArgumentCaptor;
  * no hay, curso) y sin calibración se usa la institucional configurada. */
 class AttemptEvaluationFromCalibrationTest {
   private static final EvaluatorSkillDirectives NO_SKILLS =
-      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), false, 500, 2000);
+      new EvaluatorSkillDirectives(mock(EvaluatorSkillDirectivePort.class), 500, 2000);
   private final ObjectMapper mapper = new ObjectMapper();
   /** Rúbrica de la config: encendido el interruptor, solo sin calibración. */
   private final UUID configuredVersion = UUID.randomUUID();
@@ -95,14 +95,14 @@ class AttemptEvaluationFromCalibrationTest {
                 new DimensionCustomInput("tests", "Testing", "b", null, BigDecimal.valueOf(40))));
   }
 
-  private AttemptEvaluationService service(boolean fromCalibration, boolean modular) {
+  private AttemptEvaluationService service() {
     return new AttemptEvaluationService(
-        new PromptSources(rubrics, NO_SKILLS, fromCalibration ? calibrated : null),
+        new PromptSources(rubrics, NO_SKILLS, calibrated),
         models,
         published,
         mapper,
         new EvaluationConfig(
-            configuredVersion, Duration.ofSeconds(1), Duration.ofMinutes(30), modular, 40),
+            configuredVersion, Duration.ofSeconds(1), Duration.ofMinutes(30), 40),
         outcomes);
   }
 
@@ -122,7 +122,7 @@ class AttemptEvaluationFromCalibrationTest {
         .thenReturn(Optional.of(calibratedVersion));
     modelAnswersTwoDimensions();
 
-    var outcome = service(true, true).evaluate(attempt);
+    var outcome = service().evaluate(attempt);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     var payload = ArgumentCaptor.forClass(Object.class);
@@ -150,7 +150,7 @@ class AttemptEvaluationFromCalibrationTest {
         .thenReturn(Optional.of(calibratedVersion));
     modelAnswersTwoDimensions();
 
-    var outcome = service(true, true).evaluate(noChallenge);
+    var outcome = service().evaluate(noChallenge);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     verify(calibrated).rubricVersionOf(null, attempt.courseCohortId());
@@ -178,7 +178,7 @@ class AttemptEvaluationFromCalibrationTest {
     configuredRubricHasTwoDimensions();
     modelAnswersTwoDimensions();
 
-    var outcome = service(true, true).evaluate(attempt);
+    var outcome = service().evaluate(attempt);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(scoreCalculated().rubricVersionId()).isEqualTo(configuredVersion);
@@ -186,24 +186,9 @@ class AttemptEvaluationFromCalibrationTest {
     verify(deferredQueue, never()).enqueue(any(), anyString(), any());
   }
 
-  @Test
-  void aModularCalibratedRubricWithTheModularFlagOffFallsBackToTheConfiguredRubric() {
-    when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.of(calibratedVersion));
-    configuredRubricHasTwoDimensions();
-    modelAnswersTwoDimensions();
-
-    var outcome = service(true, false).evaluate(attempt);
-
-    assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
-    var score = scoreCalculated();
-    assertThat(score.rubricVersionId()).isEqualTo(configuredVersion);
-    assertThat(score.rubricKind()).isEqualTo(RubricKind.DEFAULT_INSTITUTIONAL);
-    verify(rubrics, never()).effectiveDimensions(calibratedVersion);
-    verify(deferredQueue, never()).enqueue(any(), anyString(), any());
-  }
 
   @Test
-  void aCalibratedTeacherRubricWithTheInstitutionalKeysIsUsedWithTheModularFlagOff() {
+  void aCalibratedTeacherRubricWithTheInstitutionalKeysIsUsed() {
     UUID teacherVersion = UUID.randomUUID();
     when(rubrics.rubricKindOf(teacherVersion)).thenReturn("DEFAULT_INSTITUTIONAL");
     when(rubrics.effectiveDimensions(teacherVersion))
@@ -214,22 +199,10 @@ class AttemptEvaluationFromCalibrationTest {
     when(calibrated.rubricVersionOf(any(), any())).thenReturn(Optional.of(teacherVersion));
     modelAnswersTwoDimensions();
 
-    var outcome = service(true, false).evaluate(attempt);
+    var outcome = service().evaluate(attempt);
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     assertThat(scoreCalculated().rubricVersionId()).isEqualTo(teacherVersion);
     verify(rubrics, never()).effectiveDimensions(configuredVersion);
-  }
-
-  @Test
-  void withTheSwitchOffTheConfiguredRubricIsUsedAndTheCalibrationIsNotConsulted() {
-    when(rubrics.weightsAndPrompts(configuredVersion)).thenReturn(List.of());
-    when(rubrics.effectiveDimensions(configuredVersion)).thenReturn(List.of());
-
-    var outcome = service(false, true).evaluate(attempt);
-
-    assertThat(outcome).isEqualTo(EvaluationOutcome.DEFERRED);
-    verify(calibrated, never()).rubricVersionOf(any(), any());
-    verify(rubrics).rubricKindOf(configuredVersion);
   }
 }

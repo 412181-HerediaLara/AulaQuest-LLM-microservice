@@ -12,7 +12,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricRules;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.DetailedPromptEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
@@ -33,7 +32,6 @@ import org.springframework.web.server.ResponseStatusException;
 /** Prompt detallado del evaluador del tutor: el docente lo pide (202) y lo
  * consulta por id. Solo propone; nada se activa sin su aprobación. */
 @RestController
-@DetailedPromptEnabled
 @RequestMapping("${app.api.private-path}/courses/{courseId}/evaluation-prompt-drafts")
 public class EvaluationPromptDraftController {
   /** Scope de servicio que acepta el contrato de estas rutas. */

@@ -86,8 +86,7 @@ class AdminRouteOrganizationCoverageTest {
     env.getPropertySources().addFirst(new MapPropertySource("test", Map.of(
         "app.api.private-path", "/api/llm",
         "app.api.public-path", "/api/llm/public",
-        "llm.generator.jobs.enabled", "true",
-        "llm.evaluation.detailed-prompt.enabled", "true")));
+        "llm.generator.jobs.enabled", "true")));
     var scanner = new ClassPathScanningCandidateComponentProvider(false);
     scanner.setEnvironment(env);
     scanner.addIncludeFilter(new AnnotationTypeFilter(RestController.class));
