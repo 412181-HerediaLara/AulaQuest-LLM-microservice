@@ -35,6 +35,17 @@ public interface FunctionPolicyPort {
     return Optional.empty();
   }
 
+  /** Resolves a course exception at the supplied time.
+   * @param organizationId organization
+   * @param courseId course
+   * @param function function
+   * @param now resolution time
+   * @return effective course exception, if any */
+  default Optional<FunctionAvailabilityPolicy> findCourseAt(
+      UUID organizationId, UUID courseId, ModelFunction function, Instant now) {
+    return findCourse(organizationId, courseId, function);
+  }
+
   /** Cuenta excepciones activas de una función.
    * @param organizationId organización
    * @param function función

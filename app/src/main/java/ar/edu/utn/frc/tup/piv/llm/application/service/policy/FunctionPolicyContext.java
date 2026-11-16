@@ -226,7 +226,7 @@ public class FunctionPolicyContext {
    * @return excepción activa, política de organización o default */
   public FunctionAvailabilityPolicy policy(UUID organization, UUID course, ModelFunction function) {
     if (organization != null && course != null) {
-      var coursePolicy = policies.findCourse(organization, course, function);
+      var coursePolicy = policies.findCourseAt(organization, course, function, now());
       if (coursePolicy.isPresent()) {
         return coursePolicy.get();
       }

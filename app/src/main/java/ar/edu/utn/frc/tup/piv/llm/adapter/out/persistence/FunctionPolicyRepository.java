@@ -74,6 +74,17 @@ public class FunctionPolicyRepository implements FunctionPolicyPort {
 
   /** {@inheritDoc} */
   @Override
+  public Optional<FunctionAvailabilityPolicy> findCourseAt(
+      UUID organizationId, UUID courseId, ModelFunction function, Instant now) {
+    assertScope(organizationId);
+    return jdbc.query(SELECT_COLUMNS + COLUMNS + " from llm.course_function_policy"
+        + " where organization_id=? and course_cohort_id=? and function=? and active"
+        + " and not (pending_removal and pending_effective_at<=?)",
+        (rs, n) -> map(rs), organizationId, courseId, key(function), Timestamp.from(now)).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public int countCourseExceptions(UUID organizationId, ModelFunction function) {
     assertScope(organizationId);
     Integer count = jdbc.queryForObject(SELECT_COLUMNS + "count(*) from llm.course_function_policy"

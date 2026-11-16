@@ -160,7 +160,7 @@ class FunctionPolicyContextTest {
     var coursePolicy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF,
         false, null, null, 48, null, 1, null, NOW);
     when(policies.find(org, ModelFunction.TUTOR)).thenReturn(Optional.of(organizationPolicy));
-    when(policies.findCourse(org, course, ModelFunction.TUTOR)).thenReturn(Optional.of(coursePolicy));
+    when(policies.findCourseAt(org, course, ModelFunction.TUTOR, NOW)).thenReturn(Optional.of(coursePolicy));
     var withPolicies = new FunctionPolicyContext(policies, mock(PersonalKeyOrganization.class), spend,
         mock(ModelDeploymentPort.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
@@ -191,7 +191,7 @@ class FunctionPolicyContextTest {
           false, null, null, 48, null, 1, null, NOW);
       when(policies.find(org, ModelFunction.TUTOR)).thenReturn(scenario.organizationRow()
           ? Optional.of(organizationPolicy) : Optional.empty());
-      when(policies.findCourse(org, course, ModelFunction.TUTOR)).thenReturn(scenario.courseRow()
+      when(policies.findCourseAt(org, course, ModelFunction.TUTOR, NOW)).thenReturn(scenario.courseRow()
           ? Optional.of(coursePolicy) : Optional.empty());
       var context = new FunctionPolicyContext(policies, mock(PersonalKeyOrganization.class), spend,
           mock(ModelDeploymentPort.class), Clock.fixed(NOW, ZoneOffset.UTC));

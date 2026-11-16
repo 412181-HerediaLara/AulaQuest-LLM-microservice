@@ -115,8 +115,14 @@ class FunctionPolicyActivationWorkerIT extends AbstractIntegrationIT {
           true, null, null, 72, null, 0, ADMIN, NOW);
       CourseFunctionPolicyException saved = coursePolicies.save(course, initial, 0);
       coursePolicies.schedule(new CourseFunctionPolicyPort.Schedule(course, saved.policy(),
-          new PendingModeChange(FunctionMode.OFF, NOW.minus(1, ChronoUnit.MINUTES), ADMIN,
+          new PendingModeChange(FunctionMode.ORGANIZATION, NOW.minus(1, ChronoUnit.MINUTES), ADMIN,
               NOW.minus(2, ChronoUnit.MINUTES)), true, saved.policy().version()));
+      history.append(new FunctionPolicyHistoryEntry(org, ModelFunction.TUTOR, PolicyHistoryAction.SCHEDULED,
+          FunctionMode.TEACHER_KEY_ONLY, FunctionMode.ORGANIZATION, true, null, null, 72,
+          NOW.minus(1, ChronoUnit.MINUTES), ADMIN, "requested reason", null, course));
+      assertThat(policies.findCourseAt(org, course, ModelFunction.TUTOR, NOW.minus(2, ChronoUnit.MINUTES)))
+          .isPresent();
+      assertThat(policies.findCourseAt(org, course, ModelFunction.TUTOR, NOW)).isEmpty();
     }
 
     worker.applyDue();
@@ -126,12 +132,18 @@ class FunctionPolicyActivationWorkerIT extends AbstractIntegrationIT {
       removed = coursePolicies.findAny(org, course, ModelFunction.TUTOR).orElseThrow();
     }
     assertThat(removed.active()).isFalse();
-    assertThat(removed.policy().mode()).isEqualTo(FunctionMode.OFF);
+    assertThat(removed.policy().mode()).isEqualTo(FunctionMode.ORGANIZATION);
     assertThat(removed.pendingRemoval()).isFalse();
     assertThat(removed.policy().version()).isEqualTo(3);
     assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy_history"
         + " where organization_id=? and course_cohort_id=? and function='tutor' and action='REMOVED'",
         Integer.class, org, course)).isEqualTo(1);
+    try (var ignored = organizationScope.bindOrganization(org)) {
+      assertThat(history.listCourse(org, ModelFunction.TUTOR, course)).last().satisfies(entry -> {
+        assertThat(entry.newMode()).isEqualTo(FunctionMode.OFF);
+        assertThat(entry.reason()).isEqualTo("requested reason");
+      });
+    }
   }
 
   @Test

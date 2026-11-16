@@ -170,16 +170,27 @@ public class FunctionPolicyActivationWorker {
     FunctionAvailabilityPolicy current = exception.policy();
     try (var ignored = organizations.bindOrganization(exception.organizationId())) {
       var pending = current.pending();
+      FunctionMode appliedMode = exception.pendingRemoval()
+          ? policies.find(exception.organizationId(), exception.function())
+              .orElseGet(() -> FunctionAvailabilityPolicy.defaultFor(exception.organizationId(), exception.function()))
+              .effectiveAt(now).orElse(FunctionMode.ORGANIZATION)
+          : pending.mode();
+      String reason = exception.pendingRemoval()
+          ? history.listCourse(exception.organizationId(), exception.function(), exception.courseCohortId()).reversed()
+              .stream().filter(entry -> entry.action() == PolicyHistoryAction.SCHEDULED
+                  && pending.effectiveAt().equals(entry.effectiveAt()))
+              .map(FunctionPolicyHistoryEntry::reason).findFirst().orElse("Baja programada aplicada")
+          : APPLIED_REASON;
       var applied = coursePolicies.applyPending(new CourseFunctionPolicyPort.Apply(exception.courseCohortId(),
           exception.organizationId(), exception.function(), current.version()));
       history.append(new FunctionPolicyHistoryEntry(exception.organizationId(), exception.function(),
           exception.pendingRemoval() ? PolicyHistoryAction.REMOVED : PolicyHistoryAction.APPLIED,
-          current.mode(), pending.mode(), current.fallbackToOrganization(), current.fallbackCapUsd(),
+          current.mode(), appliedMode, current.fallbackToOrganization(), current.fallbackCapUsd(),
           current.fallbackCapPeriod(), current.aiHoldHours(), pending.effectiveAt(), pending.requestedBy(),
-          exception.pendingRemoval() ? "Baja programada aplicada" : APPLIED_REASON, null, exception.courseCohortId()));
+          reason, null, exception.courseCohortId()));
       if (notices != null) {
         notices.courseModeChanged(new TeacherNoticePort.CourseModeChange(exception.organizationId(),
-            exception.courseCohortId(), exception.function(), pending.mode(), applied.policy().version(), null));
+            exception.courseCohortId(), exception.function(), appliedMode, applied.policy().version(), null));
       }
     }
     return true;
