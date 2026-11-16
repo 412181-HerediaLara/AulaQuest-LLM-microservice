@@ -3,8 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyImpactPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-
-
+import java.util.Locale;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -48,7 +47,7 @@ public class FunctionPolicyImpactRepository implements FunctionPolicyImpactPort 
     return count("select count(*) from llm.course_organizations o where o.organization_id=?"
         + " and not exists (select 1 from llm.course_function_policy p where p.organization_id=o.organization_id"
         + " and p.course_cohort_id=o.course_id and p.function=? and p.active)", organizationId,
-        function.name().toLowerCase(java.util.Locale.ROOT));
+        function.name().toLowerCase(Locale.ROOT));
   }
 
   /** {@inheritDoc} */
@@ -57,7 +56,7 @@ public class FunctionPolicyImpactRepository implements FunctionPolicyImpactPort 
     assertScope(organizationId);
     String[] functions = PolicyActivationFunctions.forPolicy(function);
     return count("select count(distinct a.course_cohort_id)" + ACTIVATIONS_FROM, organizationId,
-        functions[0], functions[1], function.name().toLowerCase(java.util.Locale.ROOT));
+        functions[0], functions[1], function.name().toLowerCase(Locale.ROOT));
   }
 
   /** {@inheritDoc} */
@@ -66,7 +65,7 @@ public class FunctionPolicyImpactRepository implements FunctionPolicyImpactPort 
     assertScope(organizationId);
     String[] functions = PolicyActivationFunctions.forPolicy(function);
     return count("select count(*)" + ACTIVATIONS_FROM, organizationId,
-        functions[0], functions[1], function.name().toLowerCase(java.util.Locale.ROOT));
+        functions[0], functions[1], function.name().toLowerCase(Locale.ROOT));
   }
 
   /** {@inheritDoc} */
