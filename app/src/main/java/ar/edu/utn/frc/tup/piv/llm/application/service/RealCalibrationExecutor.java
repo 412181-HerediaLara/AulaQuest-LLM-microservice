@@ -567,13 +567,14 @@ public class RealCalibrationExecutor {
       } catch (IllegalArgumentException invalid) {
         lastInvalid = invalid;
         LOG.warn(
-            "Repetición descartada por formato inválido en la corrida {}, caso {} de {}, repetición {} de {}: {}",
+            "Repetición descartada por formato inválido en la corrida {}, caso {} de {}, repetición {} de {}: {}; {}",
             runId,
             caseNumber,
             total,
             repetition + 1,
             repetitions,
-            ResponseShape.describe(json, reply.text()));
+            ResponseShape.describe(json, reply.text()),
+            reply.diagnostic());
       }
     }
     if (valid.isEmpty()) {

@@ -23,7 +23,8 @@ public class CalibrationInferencePolicy {
   }
 
   /** Arma settings de inferencia activando cada parámetro solo si el
-   * proveedor lo soporta según sus {@code capabilities}.
+   * proveedor lo soporta según sus {@code capabilities}. La salida JSON
+   * estructurada se pide solo si el modelo la admite; si no, queda en false.
    * @param capabilities capacidades declaradas del proveedor/modelo
    * @param seed semilla determinística, usada solo si el proveedor la soporta
    * @return settings efectivos junto con las capacidades que los originaron */
@@ -35,7 +36,7 @@ public class CalibrationInferencePolicy {
             capabilities.inference().topP() ? 1d : null,
             null,
             capabilities.inference().seed() ? seed : null,
-            false,
+            capabilities.features() != null && capabilities.features().structuredJson(),
             maxOutputTokens);
     return new EffectiveSettings(settings, capabilities);
   }
