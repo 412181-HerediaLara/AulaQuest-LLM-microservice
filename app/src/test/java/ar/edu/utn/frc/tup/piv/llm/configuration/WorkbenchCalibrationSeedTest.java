@@ -10,8 +10,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository.EvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.RubricVersion;
@@ -33,7 +33,7 @@ class WorkbenchCalibrationSeedTest {
     var rubrics = mock(RubricDraftService.class);
     var publication = mock(RubricPublicationService.class);
     var goldenSets = mock(CourseGoldenSetService.class);
-    var skills = mock(EvaluatorSkillRepository.class);
+    var skills = mock(EvaluatorSkillCatalogRepository.class);
     var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
     when(rubrics.list(COURSE)).thenReturn(List.of());
     when(rubrics.createFromTemplate(eq(COURSE), eq(TEMPLATE), anyString(), any()))
@@ -73,7 +73,7 @@ class WorkbenchCalibrationSeedTest {
     var rubrics = mock(RubricDraftService.class);
     var publication = mock(RubricPublicationService.class);
     var goldenSets = mock(CourseGoldenSetService.class);
-    var skills = mock(EvaluatorSkillRepository.class);
+    var skills = mock(EvaluatorSkillCatalogRepository.class);
     var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
     when(rubrics.list(COURSE))
         .thenReturn(List.of(versionOf("Exigente"), versionOf("Normal"), versionOf("Permisiva")));
@@ -100,7 +100,7 @@ class WorkbenchCalibrationSeedTest {
     var rubrics = mock(RubricDraftService.class);
     var publication = mock(RubricPublicationService.class);
     var goldenSets = mock(CourseGoldenSetService.class);
-    var skills = mock(EvaluatorSkillRepository.class);
+    var skills = mock(EvaluatorSkillCatalogRepository.class);
     var seed = new WorkbenchCalibrationSeed(rubrics, publication, goldenSets, new ObjectMapper(), skills);
     when(rubrics.list(COURSE))
         .thenReturn(List.of(versionOf("Exigente"), versionOf("Normal"), versionOf("Permisiva")));
@@ -111,8 +111,8 @@ class WorkbenchCalibrationSeedTest {
                 viewOf("Golden Set · Distribución equilibrada"),
                 viewOf("Golden Set · Predominio regular")));
 
-    var skill1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc 1", "PROMPT", "inst 1", true);
-    var skill2 = new EvaluatorSkill("skill-2", "Skill 2", "Desc 2", "PROMPT", "inst 2", false);
+    var skill1 = new EvaluatorSkill("skill-1", "Skill 1", "Desc 1", "PROMPT", "inst 1", null, 1, "PUBLIC", "AVAILABLE", null, "", 0, null, null, false);
+    var skill2 = new EvaluatorSkill("skill-2", "Skill 2", "Desc 2", "PROMPT", "inst 2", null, 1, "PUBLIC", "AVAILABLE", null, "", 0, null, null, false);
     when(skills.listCatalog()).thenReturn(List.of(skill1, skill2));
 
     seed.run(null);

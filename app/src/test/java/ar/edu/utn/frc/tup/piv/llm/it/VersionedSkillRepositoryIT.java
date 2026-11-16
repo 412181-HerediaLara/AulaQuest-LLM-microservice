@@ -390,7 +390,6 @@ class VersionedSkillRepositoryIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.evaluator_skill_versions where skill_version_id in ("
         + versions + ")");
     jdbc.update("delete from llm.evaluator_skill_artifacts where skill_key like '" + PREFIX + "%'");
-    jdbc.update("delete from llm.evaluator_skills where skill_key like '" + PREFIX + "%'");
     jdbc.update("delete from llm.evaluator_skill_catalog_tags where normalized_name like '"
         + PREFIX + "%'");
   }

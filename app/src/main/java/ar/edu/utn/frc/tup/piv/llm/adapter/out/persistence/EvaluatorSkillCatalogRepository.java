@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
-import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.ActiveEvaluatorSkill;
@@ -9,6 +8,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluatorSkillDirective;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorCourseSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,10 +30,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Persistencia de las skills de evaluador habilitadas por curso y su catálogo. */
+/**
+ * Catálogo de skills del evaluador y sus adjuntos por curso, sobre el
+ * versionado: artefacto (clave y metadatos), versiones inmutables y adjuntos.
+ * La evaluación, la calibración y el catálogo leen de acá; no hay otra fuente.
+ */
 @Repository
-public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
+public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectivePort,
     CalibrationEvaluatorSkillsPort, EvaluatorCourseSkillsPort {
+
+  /** Columna skill_key compartida en mapeos JDBC. */
+  private static final String COLUMN_SKILL_KEY = "skill_key";
 
   /** Estado disponible predeterminado. */
   private static final String STATE_AVAILABLE = "AVAILABLE";
@@ -41,86 +48,118 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
   /** Visibilidad pública predeterminada. */
   private static final String VISIBILITY_PUBLIC = "PUBLIC";
 
-  /** Estado HTTP histórico de las fallas de clonación por entrada inválida. */
+  /** Estado HTTP de las fallas de clonación por entrada inválida. */
   private static final int HTTP_UNPROCESSABLE = 422;
 
-  /** Estado HTTP histórico de la clonación sin versión de origen. */
+  /** Estado HTTP de la clonación sin versión de origen. */
   private static final int HTTP_CONFLICT = 409;
 
-  /** Columna skill_key compartida en mapeos JDBC. */
-  private static final String COLUMN_SKILL_KEY = "skill_key";
   /** Largo de la clave que se conserva al agregar el sufijo (la columna admite 64). */
   private static final int HIDDEN_STEM_LENGTH = 56;
+
   /** Largo del sufijo aleatorio de una clave que otra organización ya tiene. */
   private static final int HIDDEN_SUFFIX_LENGTH = 6;
 
-  /**
-   * Skills que un curso puede ver: las de catálogo y las de su organización
-   *     (parámetro: el curso).
-   */
+  /** Columnas del catálogo: metadatos del artefacto y versión más reciente. */
+  private static final String CATALOG_COLUMNS = """
+        a.skill_key, a.name, a.description, a.tool_type, v.content_markdown as system_instruction,
+        a.author_id, v.version_number as version, a.visibility, v.state, v.published_at,
+        v.content_hash, a.execution_order, a.cloned_from_skill_key, a.cloned_from_version,
+        a.is_audit_flagged
+      """;
+
+  /** Artefacto unido a su versión más reciente. */
+  private static final String CATALOG_FROM = """
+      from llm.evaluator_skill_artifacts a
+      join llm.evaluator_skill_versions v on v.artifact_id = a.artifact_id
+       and v.version_number = (select max(v2.version_number) from llm.evaluator_skill_versions v2
+                               where v2.artifact_id = a.artifact_id)
+      """;
+
+  /** Skills que un curso puede ver: las de catálogo y las de su organización
+   * (parámetro: el curso). */
   private static final String COURSE_SKILL_SCOPE = """
-        (s.organization_id is null or s.organization_id =
+        (a.organization_id is null or a.organization_id =
           (select o.organization_id from llm.course_organizations o where o.course_id = ?))
+      """;
+
+  /** Adjunto activo de curso (sin challenge) del artefacto (parámetro: el curso). */
+  private static final String ATTACHED_TO_COURSE = """
+      exists (select 1 from llm.evaluator_skill_attachments att
+              join llm.evaluator_skill_versions av on av.skill_version_id = att.skill_version_id
+              where av.artifact_id = a.artifact_id and att.course_id = ?
+                and att.challenge_id is null and att.is_active = true)
+      """;
+
+  /** Cualquier adjunto de curso del artefacto, activo o no (parámetro: el curso). */
+  private static final String ATTACHED_TO_COURSE_ANY = """
+      exists (select 1 from llm.evaluator_skill_attachments att
+              join llm.evaluator_skill_versions av on av.skill_version_id = att.skill_version_id
+              where av.artifact_id = a.artifact_id and att.course_id = ?
+                and att.challenge_id is null)
+      """;
+
+  /** Versión publicada que se adjunta: la AVAILABLE más reciente, o la más reciente si no hay. */
+  private static final String LATEST_PUBLISHED = """
+      join lateral (select v.skill_version_id from llm.evaluator_skill_versions v
+                    where v.artifact_id = a.artifact_id
+                    order by (v.state = 'AVAILABLE') desc, v.version_number desc,
+                             v.skill_version_id desc
+                    limit 1) latest on true
       """;
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
 
-  /** Shared content policy applied before legacy clone persistence. */
+  /** Política compartida de contenido clonado. */
   private final SkillMarkdownSanitizer sanitizer;
 
-  /**
-   * Organización de la llamada: ve sus skills y las de catálogo, escribe solo
-   *     las suyas.
-   */
+  /** Organización de la llamada: ve sus skills y las de catálogo, escribe solo las suyas. */
   private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
    * @param sanitizerParam política compartida para validar contenido clonado.
    * @param organizationsParam organización de la llamada */
-  public EvaluatorSkillRepository(JdbcTemplate jdbcParam, SkillMarkdownSanitizer sanitizerParam,
+  public EvaluatorSkillCatalogRepository(JdbcTemplate jdbcParam, SkillMarkdownSanitizer sanitizerParam,
       OrganizationScopeContext organizationsParam) {
     this.jdbc = jdbcParam;
     this.sanitizer = sanitizerParam;
     this.organizations = organizationsParam;
   }
 
-  /** Lista el catálogo de skills públicas o por defecto del evaluador.
-   * @return el catálogo ordenado por clave. */
+  /** Lista el catálogo de skills públicas o de catálogo.
+   * @return el catálogo ordenado por orden de ejecución y clave. */
   public List<EvaluatorSkill> listCatalog() {
     return jdbc.query(
-        """
-        select skill_key, name, description, tool_type, system_instruction, enabled_by_default,
-               author_id, version, visibility, state, published_at, content_hash, execution_order,
-               cloned_from_skill_key, cloned_from_version, is_audit_flagged
-        from llm.evaluator_skills
-        where visibility = 'PUBLIC' and (organization_id = ? or organization_id is null)
-        order by execution_order asc, skill_key asc
+        "select " + CATALOG_COLUMNS + CATALOG_FROM + """
+        where a.visibility = 'PUBLIC' and (a.organization_id = ? or a.organization_id is null)
+        order by a.execution_order asc, a.skill_key asc
         """,
         (rs, row) -> mapSkill(rs), organizations.organizationFilter());
   }
 
-  /** Lista el catálogo con visibilidad según el llamador y filtro opcional.
+  /** Lista el catálogo con visibilidad según el llamador y filtro opcional por etiqueta.
    * @param callerUserId usuario llamador (puede ser null).
    * @param tag etiqueta opcional de filtro.
    * @return las skills visibles para el usuario. */
   public List<EvaluatorSkill> listCatalog(UUID callerUserId, String tag) {
-    String sql =
-        """
-        select distinct s.skill_key, s.name, s.description, s.tool_type, s.system_instruction,
-               s.enabled_by_default, s.author_id, s.version, s.visibility, s.state, s.published_at,
-               s.content_hash, s.execution_order, s.cloned_from_skill_key, s.cloned_from_version,
-               s.is_audit_flagged
-        from llm.evaluator_skills s
-        left join llm.evaluator_skill_tags t on t.skill_key = s.skill_key
-        where (s.visibility = 'PUBLIC' or s.author_id = ?)
-          and (s.organization_id = ? or s.organization_id is null)
-        """
-        + (tag != null && !tag.isBlank() ? " and lower(t.tag) = lower(?)" : "")
-        + " order by s.execution_order asc, s.skill_key asc";
-
+    boolean filtered = tag != null && !tag.isBlank();
+    String tagFilter = filtered
+        ? """
+          and exists (select 1 from llm.evaluator_skill_version_tags vt
+                      join llm.evaluator_skill_catalog_tags t on t.tag_id = vt.tag_id
+                      where vt.skill_version_id = v.skill_version_id
+                        and t.normalized_name = lower(trim(?)))
+          """
+        : "";
+    String sql = "select distinct " + CATALOG_COLUMNS + CATALOG_FROM + """
+        where (a.visibility = 'PUBLIC' or a.author_id = ?)
+          and (a.organization_id = ? or a.organization_id is null)
+        """ + tagFilter + """
+        order by a.execution_order asc, a.skill_key asc
+        """;
     UUID organization = organizations.organizationFilter();
-    if (tag != null && !tag.isBlank()) {
+    if (filtered) {
       return jdbc.query(sql, (rs, row) -> mapSkill(rs), callerUserId, organization, tag.trim());
     }
     return jdbc.query(sql, (rs, row) -> mapSkill(rs), callerUserId, organization);
@@ -128,117 +167,108 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
 
   /** Busca una skill por su clave canónica.
    * @param skillKey clave a buscar.
-   * @return la skill si existe. */
+   * @return la skill si existe y es accesible para la organización. */
   public Optional<EvaluatorSkill> findByKey(String skillKey) {
     return jdbc.query(
-        """
-        select skill_key, name, description, tool_type, system_instruction, enabled_by_default,
-               author_id, version, visibility, state, published_at, content_hash, execution_order,
-               cloned_from_skill_key, cloned_from_version, is_audit_flagged
-        from llm.evaluator_skills
-        where skill_key = ? and (organization_id = ? or organization_id is null)
+        "select " + CATALOG_COLUMNS + CATALOG_FROM + """
+        where a.skill_key = ? and (a.organization_id = ? or a.organization_id is null)
         """,
         (rs, row) -> mapSkill(rs),
         skillKey, organizations.organizationFilter()).stream().findFirst();
   }
 
-  /** Obtiene instrucción del sistema de una skill validando visibilidad.
+  /** Obtiene la instrucción de la versión más reciente validando visibilidad.
    * @param skillKey clave de la skill.
    * @param callerUserId id del docente que solicita la lectura.
    * @return la instrucción si existe y es accesible. */
   public Optional<String> getSystemInstruction(String skillKey, UUID callerUserId) {
     return jdbc.query(
-        """
-        select system_instruction
-        from llm.evaluator_skills
-        where skill_key = ? and (visibility = 'PUBLIC' or author_id = ?)
-          and (organization_id = ? or organization_id is null)
+        "select v.content_markdown " + CATALOG_FROM + """
+        where a.skill_key = ? and (a.visibility = 'PUBLIC' or a.author_id = ?)
+          and (a.organization_id = ? or a.organization_id is null)
         """,
-        (rs, row) -> rs.getString("system_instruction"),
+        (rs, row) -> rs.getString("content_markdown"),
         skillKey,
         callerUserId,
         organizations.organizationFilter()).stream().findFirst();
   }
 
-  /** Lista las skills del catálogo con su estado de activación efectivo en el curso.
+  /** Lista las skills del catálogo visibles para el curso con su estado de adjunto.
    * @param courseId curso a consultar.
    * @return las skills con su estado de activación, ordenadas por orden y clave. */
   public List<CourseSkillView> findCourseSkills(UUID courseId) {
     return jdbc.query(
-        """
-        select s.skill_key, s.name, s.description, s.tool_type, s.system_instruction,
-               coalesce(c.is_active, s.enabled_by_default) as is_active,
-               s.author_id, s.version, s.visibility, s.state, s.published_at, s.content_hash,
-               s.execution_order
-        from llm.evaluator_skills s
-        left join llm.course_evaluator_skills c on c.skill_key = s.skill_key and c.course_id = ?
-        where (s.visibility = 'PUBLIC' or c.skill_key is not null) and
-        """ + COURSE_SKILL_SCOPE + """
-        order by s.execution_order asc, s.skill_key asc
+        "select " + CATALOG_COLUMNS + ", " + ATTACHED_TO_COURSE + " as is_active "
+            + CATALOG_FROM + """
+        where (a.visibility = 'PUBLIC' or\s""" + ATTACHED_TO_COURSE_ANY + """
+        ) and\s""" + COURSE_SKILL_SCOPE + """
+        order by a.execution_order asc, a.skill_key asc
         """,
         (rs, row) -> mapCourseSkill(rs),
-        courseId, courseId);
+        courseId, courseId, courseId);
   }
 
-  /** Lista las skills efectivamente activas para el curso.
+  /** Adjuntos activos del curso con la versión fijada en cada uno.
    * @param courseId curso a consultar.
-   * @return las skills activas del curso. */
-  public List<EvaluatorSkill> findActiveByCourse(UUID courseId) {
-    return jdbc.query(
-        """
-        select s.skill_key, s.name, s.description, s.tool_type, s.system_instruction, s.enabled_by_default,
-               s.author_id, s.version, s.visibility, s.state, s.published_at, s.content_hash,
-               s.execution_order, s.cloned_from_skill_key, s.cloned_from_version, s.is_audit_flagged
-        from llm.evaluator_skills s
-        left join llm.course_evaluator_skills c on c.skill_key = s.skill_key and c.course_id = ?
-        where coalesce(c.is_active, s.enabled_by_default) = true and
-        """ + COURSE_SKILL_SCOPE + """
-        order by s.execution_order asc, s.skill_key asc
+   * @return las skills activas del curso en orden de ejecución. */
+  public List<AttachedSkill> findAttachedSkills(UUID courseId) {
+    return jdbc.query("""
+        select a.skill_key, a.name, v.content_markdown, v.skill_version_id, att.execution_order
+        from llm.evaluator_skill_attachments att
+        join llm.evaluator_skill_versions v on v.skill_version_id = att.skill_version_id
+        join llm.evaluator_skill_artifacts a on a.artifact_id = v.artifact_id
+        where att.course_id = ? and att.challenge_id is null and att.is_active = true
+          and\s""" + COURSE_SKILL_SCOPE + """
+        order by att.execution_order asc, a.skill_key asc
         """,
-        (rs, row) -> mapSkill(rs),
+        (rs, row) -> new AttachedSkill(
+            rs.getString(COLUMN_SKILL_KEY),
+            rs.getString("name"),
+            rs.getString("content_markdown"),
+            rs.getObject("skill_version_id", UUID.class),
+            rs.getInt("execution_order")),
         courseId, courseId);
   }
 
-  /** Reads active skill details required by the application service.
-   * @param courseId course to inspect
-   * @return active skills ordered by configured order
-   */
-  @Override
-  public List<ActiveEvaluatorSkill> findActiveSkills(UUID courseId) {
-    return findActiveByCourse(courseId).stream()
-        .map(skill -> new ActiveEvaluatorSkill(skill.skillKey(), skill.systemInstruction()))
-        .toList();
-  }
-
-  /** Finds sanitized active directives for prompt construction.
-   * @param courseId owning course
-   * @return active directives in configured order */
+  /** {@inheritDoc} */
   @Override
   public List<EvaluatorSkillDirective> findActiveDirectives(UUID courseId) {
-    return findActiveByCourse(courseId).stream()
+    return findAttachedSkills(courseId).stream()
         .map(skill -> new EvaluatorSkillDirective(
             skill.skillKey(), skill.name(), skill.systemInstruction()))
         .toList();
   }
 
-  /** Lista solo las claves de las skills activas del curso.
-   * @param courseId curso a consultar.
-   * @return las claves de las skills activas del curso. */
-  public List<String> findActiveSkillKeysByCourse(UUID courseId) {
-    return findActiveByCourse(courseId).stream().map(EvaluatorSkill::skillKey).toList();
+  /** {@inheritDoc} */
+  @Override
+  public List<ActiveEvaluatorSkill> findActiveSkills(UUID courseId) {
+    return findAttachedSkills(courseId).stream()
+        .map(skill -> new ActiveEvaluatorSkill(skill.skillKey(), skill.systemInstruction()))
+        .toList();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public List<CalibrationEvaluatorSkill> findActiveCalibrationSkills(UUID courseId) {
+    return findAttachedSkills(courseId).stream()
+        .map(skill -> new CalibrationEvaluatorSkill(
+            skill.skillKey(), skill.name(), skill.systemInstruction()))
+        .toList();
   }
 
   /** Guarda la versión del conjunto de skills con la que corre una corrida.
    * @param runId corrida de calibración.
    * @param version huella del conjunto de skills activas del curso. */
-  public void saveRunSkillsVersion(UUID runId, String version) {
+  @Override
+  public void saveCalibrationSkillsVersion(UUID runId, String version) {
     jdbc.update("update llm.calibration_runs set skills_version = ? where id = ?", version, runId);
   }
 
   /** Lee la versión de skills con la que corrió una corrida.
    * @param runId corrida de calibración.
    * @return la versión, o vacío si no se registró. */
-  public Optional<String> findRunSkillsVersion(UUID runId) {
+  @Override
+  public Optional<String> findCalibrationSkillsVersion(UUID runId) {
     List<String> found =
         jdbc.query(
             "select skills_version from llm.calibration_runs where id = ?",
@@ -247,9 +277,8 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     return found.isEmpty() ? Optional.empty() : Optional.ofNullable(found.get(0));
   }
 
-  /** Toma un lock de transacción sobre las skills del curso, para que dos
-   * cambios del mismo curso no se mezclen. La clave lleva prefijo para no
-   * chocar con otros locks. Se libera al cerrar la transacción.
+  /** Toma un lock de transacción sobre las skills del curso, para que dos cambios del
+   * mismo curso no se mezclen. Se libera al cerrar la transacción.
    * @param courseId curso cuyas skills se van a cambiar. */
   @Override
   public void lockCourse(UUID courseId) {
@@ -258,19 +287,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         "llm:evaluator-skills:" + courseId);
   }
 
-  /** Indica si el curso ya tiene una selección explícita de skills.
-   * @param courseId curso a consultar
-   * @return true cuando existe una configuración, aunque todas estén inactivas
-   */
-  public boolean hasCourseSkillAssignments(UUID courseId) {
-    Boolean assigned = jdbc.queryForObject(
-        "select exists (select 1 from llm.course_evaluator_skills where course_id = ?)",
-        Boolean.class, courseId);
-    return Boolean.TRUE.equals(assigned);
-  }
-
-  /** Reemplaza el estado de activación de todas las skills del catálogo para el
-   * curso.
+  /** Reemplaza los adjuntos del curso con las skills de catálogo públicas.
    * @param courseId curso a actualizar.
    * @param activeKeys claves de las skills que deben quedar activas. */
   @Transactional
@@ -278,88 +295,123 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     updateCourseSkills(courseId, activeKeys, null);
   }
 
-  /** Replaces activation for public skills and private skills owned by the caller.
-   * @param courseId course to update
-   * @param activeKeys keys to activate
-   * @param callerUserId identity whose private skills may be activated
-   */
+  /** {@inheritDoc} */
+  @Override
+  public void lockCalibrationSkills(UUID courseId) {
+    lockCourse(courseId);
+  }
+
+  /** Indica si el curso ya tiene una selección explícita de skills.
+   * @param courseId curso a consultar
+   * @return true cuando existe algún adjunto de curso, aunque todos estén inactivos */
+  public boolean hasCourseSkillAssignments(UUID courseId) {
+    Boolean assigned = jdbc.queryForObject(
+        "select exists (select 1 from llm.evaluator_skill_attachments"
+            + " where course_id = ? and challenge_id is null)",
+        Boolean.class, courseId);
+    return Boolean.TRUE.equals(assigned);
+  }
+
+  /** Reemplaza el estado de adjunto de todas las skills del catálogo visibles para el
+   * llamador. Una skill activa queda adjunta a su última versión publicada, salvo que
+   * el curso ya la tenga adjunta: así se conserva la versión ya fijada. Una inactiva
+   * pierde sus adjuntos activos.
+   * @param courseId curso a actualizar.
+   * @param activeKeys claves de las skills que deben quedar activas.
+   * @param callerUserId identidad cuyas skills privadas pueden activarse, o null. */
   @Transactional
   @Override
   public void updateCourseSkills(UUID courseId, Collection<String> activeKeys, UUID callerUserId) {
     var catalog = callerUserId == null ? listCatalog() : listCatalog(callerUserId, null);
     Set<String> activeSet = activeKeys != null ? new HashSet<>(activeKeys) : Set.of();
     for (var skill : catalog) {
-      boolean active = activeSet.contains(skill.skillKey());
-      jdbc.update(
-          """
-          insert into llm.course_evaluator_skills (course_id, skill_key, is_active, updated_at)
-          values (?, ?, ?, now())
-          on conflict (course_id, skill_key) do update set is_active = excluded.is_active, updated_at = now()
-          """,
-          courseId,
-          skill.skillKey(),
-          active);
+      if (activeSet.contains(skill.skillKey())) {
+        attach(courseId, skill.skillKey());
+      } else {
+        detach(courseId, skill.skillKey());
+      }
     }
   }
 
-  /** Guarda o actualiza una skill calculando hash si no está presente.
-   * @param skill skill a persistir. */
-  @Transactional
-  public void saveSkill(EvaluatorSkill skill) {
-    String hash = (skill.contentHash() != null && !skill.contentHash().isBlank())
-        ? skill.contentHash()
-        : computeSha256(skill.systemInstruction());
-    int saved = jdbc.update(
-        """
-        insert into llm.evaluator_skills (
-          skill_key, name, description, tool_type, system_instruction, enabled_by_default,
-          author_id, version, visibility, state, published_at, content_hash, execution_order,
-          cloned_from_skill_key, cloned_from_version, is_audit_flagged, organization_id
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        on conflict (skill_key) do update set
-          name = excluded.name,
-          description = excluded.description,
-          tool_type = excluded.tool_type,
-          system_instruction = excluded.system_instruction,
-          enabled_by_default = excluded.enabled_by_default,
-          author_id = excluded.author_id,
-          version = excluded.version,
-          visibility = excluded.visibility,
-          state = excluded.state,
-          published_at = excluded.published_at,
-          content_hash = excluded.content_hash,
-          execution_order = excluded.execution_order,
-          cloned_from_skill_key = excluded.cloned_from_skill_key,
-          cloned_from_version = excluded.cloned_from_version,
-          is_audit_flagged = excluded.is_audit_flagged
-        where llm.evaluator_skills.organization_id = excluded.organization_id
+  private void attach(UUID courseId, String skillKey) {
+    jdbc.update("""
+        insert into llm.evaluator_skill_attachments
+          (course_id, challenge_id, skill_version_id, is_active, execution_order, attached_at)
+        select ?, null, latest.skill_version_id, true, a.execution_order, now()
+        from llm.evaluator_skill_artifacts a
+        """ + LATEST_PUBLISHED + """
+        where a.skill_key = ?
+          and not exists (select 1 from llm.evaluator_skill_attachments att
+                          join llm.evaluator_skill_versions av
+                            on av.skill_version_id = att.skill_version_id
+                          where av.artifact_id = a.artifact_id and att.course_id = ?
+                            and att.challenge_id is null and att.is_active = true)
         """,
-        skill.skillKey(),
-        skill.name(),
-        skill.description(),
-        skill.toolType(),
-        skill.systemInstruction(),
-        skill.enabledByDefault(),
-        skill.authorId(),
-        skill.version(),
-        skill.visibility(),
-        skill.state(),
-        skill.publishedAt() != null ? Timestamp.from(skill.publishedAt()) : Timestamp.from(Instant.now()),
-        hash,
-        skill.executionOrder(),
-        skill.clonedFromSkillKey(),
-        skill.clonedFromVersion(),
-        skill.isAuditFlagged(),
-        organizations.organizationForWrite());
-    if (saved == 0) {
-      // La clave es de otra organización o del catálogo: no se pisa.
+        courseId, skillKey, courseId);
+  }
+
+  private void detach(UUID courseId, String skillKey) {
+    jdbc.update("""
+        update llm.evaluator_skill_attachments att
+           set is_active = false, detached_at = now()
+         where att.course_id = ? and att.challenge_id is null and att.is_active = true
+           and att.skill_version_id in (select v.skill_version_id
+                                        from llm.evaluator_skill_versions v
+                                        join llm.evaluator_skill_artifacts a
+                                          on a.artifact_id = v.artifact_id
+                                        where a.skill_key = ?)
+        """, courseId, skillKey);
+    // Una skill visible sin ningún adjunto queda registrada como inactiva, como antes.
+    jdbc.update("""
+        insert into llm.evaluator_skill_attachments
+          (course_id, challenge_id, skill_version_id, is_active, execution_order, attached_at,
+           detached_at)
+        select ?, null, latest.skill_version_id, false, a.execution_order, now(), now()
+        from llm.evaluator_skill_artifacts a
+        """ + LATEST_PUBLISHED + """
+        where a.skill_key = ? and not\s""" + ATTACHED_TO_COURSE_ANY,
+        courseId, skillKey, courseId);
+  }
+
+  /** Crea una skill nueva en la organización de la llamada: artefacto y versión 1.
+   * @param skill skill a crear; su clave debe estar libre en todo el servicio.
+   * @return la skill creada. */
+  @Transactional
+  public EvaluatorSkill createSkill(EvaluatorSkill skill) {
+    if (keyInUseAnywhere(skill.skillKey())) {
       throw new CodedException(CatalogCodes.CONFLICT, "La clave de skill ya existe");
     }
+    UUID artifactId = UUID.randomUUID();
+    String hash = skill.contentHash() != null && !skill.contentHash().isBlank()
+        ? skill.contentHash()
+        : computeSha256(skill.systemInstruction());
+    jdbc.update(
+        """
+        insert into llm.evaluator_skill_artifacts (artifact_id, skill_key, artifact_type, name,
+          description, tool_type, visibility, author_id, organization_id, is_audit_flagged,
+          cloned_from_skill_key, cloned_from_version, execution_order)
+        values (?, ?, 'MARKDOWN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        artifactId, skill.skillKey(), skill.name(), skill.description(), skill.toolType(),
+        skill.visibility(), skill.authorId(), organizations.organizationForWrite(),
+        skill.isAuditFlagged(), skill.clonedFromSkillKey(), skill.clonedFromVersion(),
+        skill.executionOrder());
+    jdbc.update(
+        """
+        insert into llm.evaluator_skill_versions (skill_version_id, artifact_id, version_number,
+          content_markdown, content_hash, state, created_by_user_id, published_at)
+        values (?, ?, 1, ?, ?, ?, ?, ?)
+        """,
+        UUID.randomUUID(), artifactId, skill.systemInstruction(), hash, skill.state(),
+        skill.authorId(),
+        Timestamp.from(skill.publishedAt() != null ? skill.publishedAt() : Instant.now()));
+    return findByKey(skill.skillKey()).orElseThrow();
   }
 
   private boolean keyInUseAnywhere(String skillKey) {
     return Boolean.TRUE.equals(jdbc.queryForObject(
-        "select exists(select 1 from llm.evaluator_skills where skill_key = ?)", Boolean.class, skillKey));
+        "select exists(select 1 from llm.evaluator_skill_artifacts where skill_key = ?)",
+        Boolean.class, skillKey));
   }
 
   private String hiddenKey(String base) {
@@ -397,29 +449,10 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
           Map.of("targetKey", targetKey));
     }
 
-    // La clave es única en todo el servicio: si la tiene otra organización no
-    // se avisa, se usa una libre.
+    // La clave es única en todo el servicio: si la tiene otra organización no se avisa,
+    // se usa una libre.
     String cloneKey = keyInUseAnywhere(targetKey) ? hiddenKey(targetKey) : targetKey;
     var sanitized = sanitizer.sanitize(origin.systemInstruction());
-    EvaluatorSkill clone = new EvaluatorSkill(
-        cloneKey,
-        targetName != null && !targetName.isBlank() ? targetName : origin.name() + " (Copia)",
-        origin.description(),
-        origin.toolType(),
-        sanitized.markdown(),
-        false,
-        targetAuthorId,
-        1,
-        "PRIVATE",
-        STATE_AVAILABLE,
-        Instant.now(),
-        sanitized.contentHash(),
-        origin.executionOrder(),
-        originKey,
-        origin.version(),
-        false);
-
-    saveSkill(clone);
     UUID sourceVersionId = jdbc.query("select v.skill_version_id from llm.evaluator_skill_artifacts a "
         + "join llm.evaluator_skill_versions v on v.artifact_id=a.artifact_id "
         + "where a.skill_key=? order by v.version_number desc,v.skill_version_id desc limit 1",
@@ -429,12 +462,19 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
             "SKILL_SOURCE_VERSION_NOT_FOUND",
             Map.of("skillKey", originKey)).withHttpStatus(HTTP_CONFLICT));
     UUID targetArtifactId = UUID.randomUUID();
-    jdbc.update("insert into llm.evaluator_skill_artifacts (artifact_id,skill_key,artifact_type) "
-        + "values (?,?,'MARKDOWN')", targetArtifactId, cloneKey);
+    jdbc.update("insert into llm.evaluator_skill_artifacts (artifact_id, skill_key, artifact_type,"
+        + " name, description, tool_type, visibility, author_id, organization_id, is_audit_flagged,"
+        + " cloned_from_skill_key, cloned_from_version, execution_order)"
+        + " values (?, ?, 'MARKDOWN', ?, ?, ?, 'PRIVATE', ?, ?, false, ?, ?, ?)",
+        targetArtifactId, cloneKey,
+        targetName != null && !targetName.isBlank() ? targetName : origin.name() + " (Copia)",
+        origin.description(), origin.toolType(), targetAuthorId, organizations.organizationForWrite(),
+        originKey, origin.version(), origin.executionOrder());
     UUID targetVersionId = UUID.randomUUID();
     jdbc.update("insert into llm.evaluator_skill_versions (skill_version_id,artifact_id,version_number,"
-        + "content_markdown,content_hash,state,created_by_user_id,created_at,source_skill_version_id) "
-        + "values (?,?,1,?,?,?, ?,now(),?)", targetVersionId, targetArtifactId, sanitized.markdown(),
+        + "content_markdown,content_hash,state,created_by_user_id,created_at,published_at,"
+        + "source_skill_version_id) values (?,?,1,?,?,?, ?,now(),now(),?)",
+        targetVersionId, targetArtifactId, sanitized.markdown(),
         sanitized.contentHash(), STATE_AVAILABLE, targetAuthorId, sourceVersionId);
     jdbc.update("insert into llm.evaluator_skill_catalog_courses "
         + "(skill_version_id,course_id,execution_order,created_by_user_id) "
@@ -447,7 +487,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     jdbc.update("insert into llm.evaluator_skill_clone_audits (origin_skill_version_id,"
         + "clone_skill_version_id,origin_incident_id,flagged,actor_user_id) values (?,?,null,true,?)",
         sourceVersionId, targetVersionId, targetAuthorId);
-    return clone;
+    return findByKey(cloneKey).orElseThrow();
   }
 
   /** Registra o actualiza una skill como favorita fijada a la versión dada.
@@ -517,15 +557,15 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
   public List<SkillFavoriteView> findFavorites(UUID userId) {
     return jdbc.query(
         """
-        select f.user_id, a.skill_key, v.version_number as fav_version, s.name, s.description,
-               s.version as current_version,
-               (s.visibility = 'PUBLIC' or s.author_id = f.user_id) as is_available
+        select f.user_id, a.skill_key, v.version_number as fav_version, a.name, a.description,
+               (select max(v2.version_number) from llm.evaluator_skill_versions v2
+                 where v2.artifact_id = a.artifact_id) as current_version,
+               (a.visibility = 'PUBLIC' or a.author_id = f.user_id) as is_available
         from llm.evaluator_skill_version_favorites f
         join llm.evaluator_skill_versions v on v.skill_version_id=f.skill_version_id
         join llm.evaluator_skill_artifacts a on a.artifact_id=v.artifact_id
-        join llm.evaluator_skills s on s.skill_key=a.skill_key
         where f.user_id = ?
-        order by s.name asc
+        order by a.name asc
         """,
         (rs, row) -> {
           int favVer = rs.getInt("fav_version");
@@ -543,36 +583,7 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         userId);
   }
 
-  /** Asocia una etiqueta a una skill.
-   * @param skillKey clave de la skill.
-   * @param tag etiqueta.
-   * @param tagType CENTRAL o CUSTOM. */
-  @Transactional
-  public void addTag(String skillKey, String tag, String tagType) {
-    // La etiqueta es de la organización que la escribe, sea CENTRAL o no: el catálogo
-    // (sin organización, M5) es de solo lectura.
-    UUID owner = organizations.organizationForWrite();
-    jdbc.update(
-        """
-        insert into llm.evaluator_skill_catalog_tags (normalized_name, display_name, tag_type, organization_id)
-        values (lower(trim(?)), trim(?), ?::llm.skill_tag_type, ?)
-        on conflict (organization_id, normalized_name) do nothing
-        """,
-        tag.trim(),
-        tag.trim(),
-        tagType,
-        owner);
-    jdbc.update("insert into llm.evaluator_skill_version_tags (skill_version_id, tag_id) "
-        + "select v.skill_version_id,t.tag_id from llm.evaluator_skill_artifacts a "
-        + "join llm.evaluator_skill_versions v on v.artifact_id=a.artifact_id "
-        + "join llm.evaluator_skill_catalog_tags t on t.normalized_name=lower(trim(?)) "
-        + "and t.organization_id is not distinct from ? "
-        + "where a.skill_key=? and v.version_number=(select max(v2.version_number) "
-        + "from llm.evaluator_skill_versions v2 where v2.artifact_id=a.artifact_id) "
-        + "on conflict (skill_version_id,tag_id) do nothing", tag.trim(), owner, skillKey);
-  }
-
-  /** Lista las etiquetas asociadas a una skill.
+  /** Lista las etiquetas asociadas a la versión más reciente de una skill.
    * @param skillKey clave de la skill.
    * @return lista de etiquetas. */
   public List<String> findTags(String skillKey) {
@@ -599,53 +610,16 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         join llm.evaluator_skill_version_tags vt on vt.tag_id=t.tag_id
         join llm.evaluator_skill_versions v on v.skill_version_id=vt.skill_version_id
         join llm.evaluator_skill_artifacts a on a.artifact_id=v.artifact_id
-        join llm.evaluator_skills s on s.skill_key=a.skill_key
-        where (t.tag_type = 'CENTRAL' or s.visibility = 'PUBLIC' or s.author_id = ?)
+        where (t.tag_type = 'CENTRAL' or a.visibility = 'PUBLIC' or a.author_id = ?)
           and (t.organization_id = ? or t.organization_id is null)
-          and (s.organization_id = ? or s.organization_id is null)
+          and (a.organization_id = ? or a.organization_id is null)
         order by t.display_name asc
         """,
         (rs, row) -> rs.getString("display_name"),
         callerUserId, organizations.organizationFilter(), organizations.organizationFilter());
   }
 
-  /** Cuenta cuántos cursos tienen esta skill activa.
-   * @param skillKey clave de la skill.
-   * @return cantidad de cursos. */
-  public int countCourseUsages(String skillKey) {
-    Integer count = jdbc.queryForObject(
-        "select count(*) from llm.course_evaluator_skills where skill_key = ? and is_active = true",
-        Integer.class,
-        skillKey);
-    return count != null ? count : 0;
-  }
-
-  /** Marca o desmarca una skill con bandera de auditoría (D-122).
-   * @param skillKey clave de la skill.
-   * @param flagged true si requiere auditoría. */
-  @Transactional
-  public void setAuditFlag(String skillKey, boolean flagged) {
-    jdbc.update("update llm.evaluator_skills set is_audit_flagged = ? where skill_key = ?", flagged, skillKey);
-  }
-
-  /** Encuentra clones creados a partir de una skill origen dada.
-   * @param originKey clave origen.
-   * @return lista de skills clonadas. */
-  public List<EvaluatorSkill> findClones(String originKey) {
-    return jdbc.query(
-        """
-        select skill_key, name, description, tool_type, system_instruction, enabled_by_default,
-               author_id, version, visibility, state, published_at, content_hash, execution_order,
-               cloned_from_skill_key, cloned_from_version, is_audit_flagged
-        from llm.evaluator_skills
-        where cloned_from_skill_key = ?
-        order by skill_key asc
-        """,
-        (rs, row) -> mapSkill(rs),
-        originKey);
-  }
-
-  /** Verifica que todas las claves dadas existan en el catálogo de skills.
+  /** Verifica que todas las claves dadas existan en el catálogo visible.
    * @param keys claves a verificar, o {@code null}/vacío.
    * @return true si todas existen (o si {@code keys} es nulo/vacío) */
   public boolean allKeysExist(Collection<String> keys) {
@@ -690,7 +664,6 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
         rs.getString("description"),
         rs.getString("tool_type"),
         rs.getString("system_instruction"),
-        rs.getBoolean("enabled_by_default"),
         rs.getObject("author_id", UUID.class),
         version,
         visibility,
@@ -704,37 +677,21 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
   }
 
   private CourseSkillView mapCourseSkill(ResultSet rs) throws SQLException {
-    Timestamp pub = rs.getTimestamp("published_at");
-    int version = rs.getInt("version");
-    if (version <= 0) {
-      version = 1;
-    }
-    String visibility = rs.getString("visibility");
-    if (visibility == null || visibility.isBlank()) {
-      visibility = VISIBILITY_PUBLIC;
-    }
-    String state = rs.getString("state");
-    if (state == null || state.isBlank()) {
-      state = STATE_AVAILABLE;
-    }
-    String contentHash = rs.getString("content_hash");
-    if (contentHash == null) {
-      contentHash = "";
-    }
+    EvaluatorSkill skill = mapSkill(rs);
     return new CourseSkillView(
-        rs.getString(COLUMN_SKILL_KEY),
-        rs.getString("name"),
-        rs.getString("description"),
-        rs.getString("tool_type"),
-        rs.getString("system_instruction"),
+        skill.skillKey(),
+        skill.name(),
+        skill.description(),
+        skill.toolType(),
+        skill.systemInstruction(),
         rs.getBoolean("is_active"),
-        rs.getObject("author_id", UUID.class),
-        version,
-        visibility,
-        state,
-        pub != null ? pub.toInstant() : null,
-        contentHash,
-        rs.getInt("execution_order"));
+        skill.authorId(),
+        skill.version(),
+        skill.visibility(),
+        skill.state(),
+        skill.publishedAt(),
+        skill.contentHash(),
+        skill.executionOrder());
   }
 
   private static CodedException legacyUnprocessable(
@@ -758,41 +715,28 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
     }
   }
 
-  /** {@inheritDoc} */
-  @Override
-  public List<CalibrationEvaluatorSkill> findActiveCalibrationSkills(UUID courseId) {
-    return findActiveByCourse(courseId).stream()
-        .map(skill -> new CalibrationEvaluatorSkill(
-            skill.skillKey(), skill.name(), skill.systemInstruction()))
-        .toList();
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public void saveCalibrationSkillsVersion(UUID runId, String version) {
-    saveRunSkillsVersion(runId, version);
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public Optional<String> findCalibrationSkillsVersion(UUID runId) {
-    return findRunSkillsVersion(runId);
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  public void lockCalibrationSkills(UUID courseId) {
-    lockCourse(courseId);
-  }
-
-  // Skill del evaluador con metadatos y versionado.
+  /** Skill del evaluador con metadatos y versión más reciente.
+   * @param skillKey clave de la skill.
+   * @param name nombre visible.
+   * @param description descripción.
+   * @param toolType tipo de herramienta.
+   * @param systemInstruction instrucción de la versión más reciente.
+   * @param authorId autor.
+   * @param version número de la versión más reciente.
+   * @param visibility visibilidad.
+   * @param state estado de la versión.
+   * @param publishedAt publicación de la versión.
+   * @param contentHash hash de la versión.
+   * @param executionOrder orden de ejecución en el catálogo.
+   * @param clonedFromSkillKey clave de origen si es clon.
+   * @param clonedFromVersion versión de origen si es clon.
+   * @param isAuditFlagged bandera de auditoría. */
   public record EvaluatorSkill(
       String skillKey,
       String name,
       String description,
       String toolType,
       String systemInstruction,
-      boolean enabledByDefault,
       UUID authorId,
       int version,
       String visibility,
@@ -802,42 +746,35 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
       int executionOrder,
       String clonedFromSkillKey,
       Integer clonedFromVersion,
-      boolean isAuditFlagged) {
+      boolean isAuditFlagged) { }
 
-    /** @param paramSkillKey clave de la skill.
-     * @param paramName nombre visible.
-     * @param paramDescription descripción.
-     * @param paramToolType tipo de herramienta.
-     * @param paramSystemInstruction instrucción de sistema.
-     * @param paramEnabledByDefault activo por defecto. */
-    public EvaluatorSkill(
-        String paramSkillKey,
-        String paramName,
-        String paramDescription,
-        String paramToolType,
-        String paramSystemInstruction,
-        boolean paramEnabledByDefault) {
-      this(
-          paramSkillKey,
-          paramName,
-          paramDescription,
-          paramToolType,
-          paramSystemInstruction,
-          paramEnabledByDefault,
-          null,
-          1,
-          VISIBILITY_PUBLIC,
-          STATE_AVAILABLE,
-          null,
-          "",
-          0,
-          null,
-          null,
-          false);
-    }
-  }
+  /** Skill adjunta a un curso con la versión exacta fijada en el adjunto.
+   * @param skillKey clave de la skill.
+   * @param name nombre visible.
+   * @param systemInstruction contenido de la versión adjunta.
+   * @param skillVersionId versión adjunta.
+   * @param executionOrder orden de ejecución del adjunto. */
+  public record AttachedSkill(
+      String skillKey,
+      String name,
+      String systemInstruction,
+      UUID skillVersionId,
+      int executionOrder) { }
 
-  // Skill del evaluador con su estado de activación en un curso.
+  /** Skill del catálogo con su estado de adjunto en un curso.
+   * @param skillKey clave de la skill.
+   * @param name nombre visible.
+   * @param description descripción.
+   * @param toolType tipo de herramienta.
+   * @param systemInstruction instrucción de la versión más reciente.
+   * @param isActive adjunta y activa en el curso.
+   * @param authorId autor.
+   * @param version número de la versión más reciente.
+   * @param visibility visibilidad.
+   * @param state estado de la versión.
+   * @param publishedAt publicación de la versión.
+   * @param contentHash hash de la versión.
+   * @param executionOrder orden de ejecución. */
   public record CourseSkillView(
       String skillKey,
       String name,
@@ -851,39 +788,17 @@ public class EvaluatorSkillRepository implements EvaluatorSkillDirectivePort,
       String state,
       Instant publishedAt,
       String contentHash,
-      int executionOrder) {
+      int executionOrder) { }
 
-    /** @param paramSkillKey clave de la skill.
-     * @param paramName nombre visible.
-     * @param paramDescription descripción.
-     * @param paramToolType tipo de herramienta.
-     * @param paramSystemInstruction instrucción de sistema.
-     * @param paramIsActive activo en curso. */
-    public CourseSkillView(
-        String paramSkillKey,
-        String paramName,
-        String paramDescription,
-        String paramToolType,
-        String paramSystemInstruction,
-        boolean paramIsActive) {
-      this(
-          paramSkillKey,
-          paramName,
-          paramDescription,
-          paramToolType,
-          paramSystemInstruction,
-          paramIsActive,
-          null,
-          1,
-          VISIBILITY_PUBLIC,
-          STATE_AVAILABLE,
-          null,
-          "",
-          0);
-    }
-  }
-
-  // Skill marcada como favorita por un usuario.
+  /** Skill marcada como favorita por un usuario.
+   * @param userId usuario.
+   * @param skillKey clave de la skill.
+   * @param version versión fijada por el favorito.
+   * @param name nombre visible.
+   * @param description descripción.
+   * @param currentSkillVersion versión más reciente.
+   * @param isVersionMatching si la versión fijada es la más reciente.
+   * @param isAvailable si sigue siendo visible para el usuario. */
   public record SkillFavoriteView(
       UUID userId,
       String skillKey,
