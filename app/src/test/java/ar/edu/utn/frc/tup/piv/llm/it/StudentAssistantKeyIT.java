@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentEndpointCheckPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.ConnectionResult;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService;
@@ -52,6 +53,7 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
 
   @MockitoSpyBean private ProviderCredentialAdminService connection;
   @MockitoSpyBean private StudentAssistantKeyPort keys;
+  @MockitoSpyBean private StudentEndpointCheckPort endpoints;
   @org.springframework.beans.factory.annotation.Autowired private StudentAssistantKeyService service;
   @org.springframework.beans.factory.annotation.Autowired private OrganizationScopeContext organizations;
 
@@ -103,6 +105,17 @@ class StudentAssistantKeyIT extends AbstractIntegrationIT {
   private int storedRows() {
     return jdbc.queryForObject("select count(*) from llm.student_assistant_key where student_id in (?, ?)",
         Integer.class, ana, beto);
+  }
+
+  @Test
+  void rejectedDestinationFailsBeforeTheProbeOrSave() throws Exception {
+    doThrow(new ProviderException("STUDENT_ENDPOINT_NOT_ALLOWED", "denied", null,
+        ProviderFailure.of(ProviderFailureCategory.INVALID_CONFIGURATION)))
+        .when(endpoints).requireStudentEndpoint(eq("openai-compatible"), anyMap());
+    JsonNode problem = call(ana, put(ROUTE + "/openai").content(save(RAW_KEY, CONSENT, true)), 424);
+    assertThat(problem.get("reason").asText()).isEqualTo("STUDENT_KEY_FAILED");
+    org.mockito.Mockito.verify(connection, org.mockito.Mockito.never()).testConnection(any(), anyMap(), anyMap());
+    assertThat(storedRows()).isZero();
   }
 
   @Test
