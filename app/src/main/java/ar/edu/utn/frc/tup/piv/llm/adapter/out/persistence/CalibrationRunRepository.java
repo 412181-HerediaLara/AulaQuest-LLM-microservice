@@ -818,7 +818,17 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
       ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase item,
       Map<Dimension, Integer> scores, Map<Dimension, Integer> weights) {
     saveCase(runId, new Case(item.id(), item.transcript(), item.challengeContext(),
-        item.humanScores(), item.dynamicHumanScores()), scores, weights);
+        item.humanScores(), item.dynamicHumanScores()), scores, weights, null);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void saveCase(UUID runId,
+      ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase item,
+      Map<Dimension, Integer> scores, Map<Dimension, Integer> weights,
+      List<Map<String, Integer>> repetitions) {
+    saveCase(runId, new Case(item.id(), item.transcript(), item.challengeContext(),
+        item.humanScores(), item.dynamicHumanScores()), scores, weights, repetitions);
   }
 
   /** {@inheritDoc} */
@@ -827,7 +837,65 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
       ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase item,
       Map<String, Integer> scores, Map<String, BigDecimal> weights) {
     saveCaseModular(runId, new Case(item.id(), item.transcript(), item.challengeContext(),
-        item.humanScores(), item.dynamicHumanScores()), scores, weights);
+        item.humanScores(), item.dynamicHumanScores()), scores, weights, null);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public void saveCaseModular(UUID runId,
+      ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase item,
+      Map<String, Integer> scores, Map<String, BigDecimal> weights,
+      List<Map<String, Integer>> repetitions) {
+    saveCaseModular(runId, new Case(item.id(), item.transcript(), item.challengeContext(),
+        item.humanScores(), item.dynamicHumanScores()), scores, weights, repetitions);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort.ReusedCase>
+      loadReusedCases(UUID runId) {
+    List<ReusableRow> rows = jdbc.query(
+        """
+select gd.id as derived_case_id, r.model_scores::text as model_scores,
+  r.repetition_scores::text as repetition_scores
+from llm.calibration_runs d
+join llm.calibration_runs p on p.id = d.parent_run_id
+join llm.golden_set_cases gd on gd.golden_set_version_id = d.golden_set_version_id
+join llm.golden_set_cases gp on gp.golden_set_version_id = p.golden_set_version_id and gp.case_order = gd.case_order
+join llm.calibration_case_results r on r.calibration_run_id = p.id and r.golden_set_case_id = gp.id
+where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.rerun_case_orders)))
+""",
+        (rs, row) -> new ReusableRow(rs.getObject("derived_case_id", UUID.class),
+            rs.getString("model_scores"), rs.getString("repetition_scores")),
+        runId);
+    Map<UUID, ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort.ReusedCase> reused =
+        new java.util.LinkedHashMap<>();
+    for (ReusableRow row : rows) {
+      reused.put(row.caseId(), new ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort
+          .ReusedCase(readScores(row.modelScores()), readRepetitions(row.repetitionScores())));
+    }
+    return Map.copyOf(reused);
+  }
+
+  /** Fila reutilizable de una corrida original.
+   * @param caseId caso de la corrida derivada
+   * @param modelScores medianas guardadas, en JSON
+   * @param repetitionScores repeticiones guardadas, en JSON o nulo */
+  private record ReusableRow(UUID caseId, String modelScores, String repetitionScores) { }
+
+  private Map<String, Integer> readScores(String value) {
+    Map<String, Integer> scores = new java.util.LinkedHashMap<>();
+    parse(value).fields().forEachRemaining(field -> scores.put(field.getKey(), field.getValue().asInt()));
+    return scores;
+  }
+
+  private List<Map<String, Integer>> readRepetitions(String value) {
+    if (value == null) {
+      return null;
+    }
+    List<Map<String, Integer>> repetitions = new java.util.ArrayList<>();
+    parse(value).forEach(node -> repetitions.add(readScores(node.toString())));
+    return repetitions;
   }
 
   /** Guarda el resultado de evaluar un caso (rúbrica estándar) contra
@@ -835,9 +903,11 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por dimensión.
-   * @param weights pesos de cada dimensión. */
+   * @param weights pesos de cada dimensión.
+   * @param repetitions repeticiones válidas, o nulo si no se guardan. */
   public void saveCase(
-      UUID run, Case c, Map<Dimension, Integer> model, Map<Dimension, Integer> weights) {
+      UUID run, Case c, Map<Dimension, Integer> model, Map<Dimension, Integer> weights,
+      List<Map<String, Integer>> repetitions) {
     BigDecimal human = finalScore(c.humanScores(), weights);
     BigDecimal calculated = finalScore(model, weights);
     Map<Dimension, Integer> errors = new EnumMap<>(Dimension.class);
@@ -847,8 +917,9 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     jdbc.update(
         INSERT_INTO
             + " llm.calibration_case_results(calibration_run_id,golden_set_case_id,model_scores,"
-            + "human_final_score,model_final_score,dimension_errors,final_error,output_artifact)"
-            + " values(?,?,cast(? as jsonb),?,?,cast(? as jsonb),?,cast(? as jsonb)) on"
+            + "human_final_score,model_final_score,dimension_errors,final_error,output_artifact,"
+            + "repetition_scores)"
+            + " values(?,?,cast(? as jsonb),?,?,cast(? as jsonb),?,cast(? as jsonb),cast(? as jsonb)) on"
             + " conflict(calibration_run_id,golden_set_case_id) do nothing",
         run,
         c.id(),
@@ -857,7 +928,44 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         calculated,
         write(scoresNode(errors)),
         human.subtract(calculated).abs(),
-        write(scoresNode(model)));
+        write(scoresNode(model)),
+        repetitionsJson(repetitions));
+  }
+
+  /** Guarda el resultado de un caso sin repeticiones (corridas anteriores a V271).
+   * @param run corrida a la que pertenece el resultado.
+   * @param c caso evaluado.
+   * @param model puntajes asignados por el modelo, por dimensión.
+   * @param weights pesos de cada dimensión. */
+  public void saveCase(
+      UUID run, Case c, Map<Dimension, Integer> model, Map<Dimension, Integer> weights) {
+    saveCase(run, c, model, weights, null);
+  }
+
+  /** Guarda el resultado de un caso modular sin repeticiones (corridas anteriores a V271).
+   * @param run corrida a la que pertenece el resultado.
+   * @param c caso evaluado.
+   * @param model puntajes asignados por el modelo, por clave de dimensión.
+   * @param weights pesos de cada dimensión custom. */
+  public void saveCaseModular(
+      UUID run, Case c, Map<String, Integer> model, Map<String, BigDecimal> weights) {
+    saveCaseModular(run, c, model, weights, null);
+  }
+
+  /** Serializa las repeticiones de un caso como arreglo JSON.
+   * @param repetitions repeticiones por clave, o nulo
+   * @return el arreglo en JSON, o nulo si no hay repeticiones que guardar */
+  private String repetitionsJson(List<Map<String, Integer>> repetitions) {
+    if (repetitions == null) {
+      return null;
+    }
+    var array = json.createArrayNode();
+    for (Map<String, Integer> repetition : repetitions) {
+      var node = json.createObjectNode();
+      repetition.forEach(node::put);
+      array.add(node);
+    }
+    return write(array);
   }
 
   /** Guarda el resultado de evaluar un caso (rúbrica modular custom) contra el
@@ -867,7 +975,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param model puntajes asignados por el modelo, por clave de dimensión
    * @param weights pesos de cada dimensión custom. */
   public void saveCaseModular(
-      UUID run, Case c, Map<String, Integer> model, Map<String, BigDecimal> weights) {
+      UUID run, Case c, Map<String, Integer> model, Map<String, BigDecimal> weights,
+      List<Map<String, Integer>> repetitions) {
     BigDecimal human = finalScoreModular(c.dynamicHumanScores(), weights);
     BigDecimal calculated = finalScoreModular(model, weights);
     Map<String, Integer> errors = new java.util.LinkedHashMap<>();
@@ -883,8 +992,9 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     jdbc.update(
         INSERT_INTO
             + " llm.calibration_case_results(calibration_run_id,golden_set_case_id,model_scores,"
-            + "human_final_score,model_final_score,dimension_errors,final_error,output_artifact)"
-            + " values(?,?,cast(? as jsonb),?,?,cast(? as jsonb),?,cast(? as jsonb)) on"
+            + "human_final_score,model_final_score,dimension_errors,final_error,output_artifact,"
+            + "repetition_scores)"
+            + " values(?,?,cast(? as jsonb),?,?,cast(? as jsonb),?,cast(? as jsonb),cast(? as jsonb)) on"
             + " conflict(calibration_run_id,golden_set_case_id) do nothing",
         run,
         c.id(),
@@ -893,7 +1003,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         calculated,
         write(errorsNode),
         human.subtract(calculated).abs(),
-        write(modelNode));
+        write(modelNode),
+        repetitionsJson(repetitions));
   }
 
   /** Actualiza el porcentaje de avance de una corrida en ejecución.

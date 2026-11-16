@@ -179,8 +179,12 @@ public class RealCalibrationExecutor {
     boolean executionCompleted = false;
     Instant runStart = clock.instant();
     var measuredUsage = new CalibrationUsage(clock, timeBudget);
+    Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused = Map.of();
     try {
       execution = runs.loadExecution(runId);
+      // Una corrida derivada reutiliza las salidas guardadas de su original; solo
+      // los casos que no se reutilizan llaman al proveedor (y consumen cupo).
+      reused = runs.loadReusedCases(runId);
       if (execution.content().cases().isEmpty()) {
         throw new IllegalStateException("El Golden Set publicado no contiene casos");
       }
@@ -206,9 +210,10 @@ public class RealCalibrationExecutor {
       // Los umbrales son una precondición para poder juzgar la corrida. Resolverlos
       // antes de reservar o invocar evita gastar en una corrida sin veredicto.
       var thresholds = thresholdsOf(execution);
-      if (quota != null) {
-        // La cuota se reserva por llamadas al proveedor: cada caso se invoca `repetitions` veces.
-        int calls = execution.content().cases().size() * repetitions;
+      // La cuota se reserva por llamadas al proveedor: cada caso se invoca `repetitions` veces.
+      // Sin llamadas (corrección de notas o re-veredicto) no hay nada que reservar.
+      int calls = (execution.content().cases().size() - reusedCount(execution, reused)) * repetitions;
+      if (quota != null && calls > 0) {
         CalibrationQuotaReservation.Attempt attempt = quota.reserve(runId, execution.courseId(), calls);
         if (!attempt.proceed()) {
           return;
@@ -216,7 +221,8 @@ public class RealCalibrationExecutor {
         reservationId = attempt.reservationId();
       }
 
-      boolean passed = executeRubric(runId, execution, credential, settings, thresholds, measuredUsage);
+      boolean passed =
+          executeRubric(runId, execution, credential, settings, thresholds, measuredUsage, reused);
       executionCompleted = true;
       // El gasto ya ocurrió: se liquida antes de promover, así una promoción
       // que falla no deja la reserva tomada ni el consumo sin registrar. Una
@@ -328,13 +334,14 @@ public class RealCalibrationExecutor {
       CalibrationCredential credential,
       CalibrationInferencePolicy.EffectiveSettings settings,
       CalibrationMetrics.Thresholds thresholds,
-      CalibrationUsage measuredUsage)
+      CalibrationUsage measuredUsage,
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     if (execution.content().rubricKind() == null
         || "DEFAULT_INSTITUTIONAL".equalsIgnoreCase(execution.content().rubricKind())) {
-      return executeStandardRubric(runId, execution, credential, settings, thresholds, measuredUsage);
+      return executeStandardRubric(runId, execution, credential, settings, thresholds, measuredUsage, reused);
     }
-    return executeModularRubric(runId, execution, credential, settings, thresholds, measuredUsage);
+    return executeModularRubric(runId, execution, credential, settings, thresholds, measuredUsage, reused);
   }
 
   // Usa umbrales fijos y conserva respuestas para conciliar el consumo.
@@ -344,7 +351,8 @@ public class RealCalibrationExecutor {
       CalibrationCredential credential,
       CalibrationInferencePolicy.EffectiveSettings settings,
       CalibrationMetrics.Thresholds thresholds,
-      CalibrationUsage measuredUsage)
+      CalibrationUsage measuredUsage,
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     int total = execution.content().cases().size();
     int completed = 0;
@@ -353,9 +361,15 @@ public class RealCalibrationExecutor {
     List<CaseFailure> failed = new ArrayList<>();
     String profileHash = profileHash(execution);
     for (var item : execution.content().cases()) {
-      String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt());
-      RepeatedScores<Dimension> repeated = repeatCase(new CaseSlot(runId, completed + 1, total), execution,
-          credential, prompt, settings, measuredUsage, text -> parseScores(text, profileHash));
+      CalibrationRunExecutionPort.ReusedCase reusedCase = reused.get(item.id());
+      RepeatedScores<Dimension> repeated;
+      if (reusedCase != null) {
+        repeated = RepeatedScores.reused(dimensionScores(reusedCase.median()), reusedCase.repetitions());
+      } else {
+        String prompt = prompts.prompt(execution.content().rubric(), item, execution.content().userPrompt());
+        repeated = repeatCase(new CaseSlot(runId, completed + 1, total), execution,
+            credential, prompt, settings, measuredUsage, text -> parseScores(text, profileHash));
+      }
       if (repeated.failed()) {
         failed.add(caseFailed(runId, completed + 1, total, repeated.failure()));
       } else {
@@ -363,7 +377,7 @@ public class RealCalibrationExecutor {
           fingerprint = repeated.fingerprint();
         }
         Map<Dimension, Integer> model = repeated.median();
-        runs.saveCase(runId, item, model, execution.scoring().weights());
+        runs.saveCase(runId, item, model, execution.scoring().weights(), repeated.repetitions());
         all.add(new CalibrationMetrics.CaseScores(item.humanScores(), model));
       }
       runs.progress(runId, ++completed * PROGRESS_SCALE / total);
@@ -403,7 +417,8 @@ public class RealCalibrationExecutor {
       CalibrationCredential credential,
       CalibrationInferencePolicy.EffectiveSettings settings,
       CalibrationMetrics.Thresholds thresholds,
-      CalibrationUsage measuredUsage)
+      CalibrationUsage measuredUsage,
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused)
       throws com.fasterxml.jackson.core.JsonProcessingException {
     int total = execution.content().cases().size();
     int completed = 0;
@@ -420,12 +435,18 @@ public class RealCalibrationExecutor {
     List<Map<String, Integer>> allModel = new ArrayList<>();
     List<CaseFailure> failed = new ArrayList<>();
     for (var item : execution.content().cases()) {
-      String prompt =
-          promptModular(execution.content().rubric(), item, activeSkills, execution.content().userPrompt(),
-              effectiveProfile);
-      RepeatedScores<String> repeated = repeatCase(new CaseSlot(runId, completed + 1, total), execution,
-          credential, prompt, settings, measuredUsage,
-          text -> parseScoresModular(text, execution.content().dimensionKeys(), profileHash));
+      CalibrationRunExecutionPort.ReusedCase reusedCase = reused.get(item.id());
+      RepeatedScores<String> repeated;
+      if (reusedCase != null) {
+        repeated = RepeatedScores.reused(reusedCase.median(), reusedCase.repetitions());
+      } else {
+        String prompt =
+            promptModular(execution.content().rubric(), item, activeSkills, execution.content().userPrompt(),
+                effectiveProfile);
+        repeated = repeatCase(new CaseSlot(runId, completed + 1, total), execution,
+            credential, prompt, settings, measuredUsage,
+            text -> parseScoresModular(text, execution.content().dimensionKeys(), profileHash));
+      }
       if (repeated.failed()) {
         failed.add(caseFailed(runId, completed + 1, total, repeated.failure()));
       } else {
@@ -433,7 +454,8 @@ public class RealCalibrationExecutor {
           fingerprint = repeated.fingerprint();
         }
         Map<String, Integer> dynamicScores = repeated.median();
-        runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights());
+        runs.saveCaseModular(runId, item, dynamicScores, execution.scoring().dynamicWeights(),
+            repeated.repetitions());
         allHuman.add(item.dynamicHumanScores());
         allModel.add(dynamicScores);
       }
@@ -493,6 +515,38 @@ public class RealCalibrationExecutor {
 
   private static String modelIdOf(CalibrationRunExecution execution) {
     return execution == null ? null : execution.run().deployment().modelId();
+  }
+
+  /** Cuenta los casos de la corrida que se reutilizan de la original.
+   * @param execution datos de la corrida
+   * @param reused casos reutilizables por id de caso
+   * @return cantidad de casos sin llamada al proveedor */
+  private static int reusedCount(CalibrationRunExecution execution,
+      Map<UUID, CalibrationRunExecutionPort.ReusedCase> reused) {
+    return (int) execution.content().cases().stream().filter(item -> reused.containsKey(item.id())).count();
+  }
+
+  /** @param named notas por nombre de dimensión, como se guardan
+   * @return notas por dimensión */
+  private static Map<Dimension, Integer> dimensionScores(Map<String, Integer> named) {
+    Map<Dimension, Integer> scores = new java.util.EnumMap<>(Dimension.class);
+    named.forEach((name, score) -> scores.put(Dimension.valueOf(name), score));
+    return scores;
+  }
+
+  /** Pasa las repeticiones a claves de texto, tal como se guardan.
+   * @param repetitions repeticiones válidas por clave
+   * @param <K> tipo de la clave de dimensión
+   * @return repeticiones con la clave como texto */
+  private static <K> List<Map<String, Integer>> keyNames(List<Map<K, Integer>> repetitions) {
+    List<Map<String, Integer>> named = new ArrayList<>(repetitions.size());
+    for (Map<K, Integer> repetition : repetitions) {
+      Map<String, Integer> byName = new java.util.LinkedHashMap<>();
+      repetition.forEach((key, score) ->
+          byName.put(key instanceof Dimension dimension ? dimension.name() : String.valueOf(key), score));
+      named.add(byName);
+    }
+    return named;
   }
 
   private static Map<String, Integer> named(Map<Dimension, Integer> scores) {
@@ -686,7 +740,7 @@ public class RealCalibrationExecutor {
       }
     }
     if (!valid.isEmpty()) {
-      return new RepeatedScores<>(ScoreMedian.of(valid), fingerprint, null);
+      return new RepeatedScores<>(ScoreMedian.of(valid), fingerprint, null, keyNames(valid));
     }
     // Ninguna repetición sirve: el caso queda fallido con su última excepción.
     if (lastAttemptInvalid) {
@@ -800,13 +854,23 @@ public class RealCalibrationExecutor {
    * @param fingerprint fingerprint de la última respuesta que lo trae, o nulo
    * @param failure última excepción si ninguna repetición fue válida, o nulo
    * @param <K> tipo de la clave de dimensión */
-  private record RepeatedScores<K>(Map<K, Integer> median, String fingerprint, RuntimeException failure) {
+  private record RepeatedScores<K>(Map<K, Integer> median, String fingerprint, RuntimeException failure,
+      List<Map<String, Integer>> repetitions) {
 
     /** @param failure última excepción del caso
      * @param <K> tipo de la clave de dimensión
      * @return caso sin repeticiones válidas */
     static <K> RepeatedScores<K> failed(RuntimeException failure) {
-      return new RepeatedScores<>(null, null, failure);
+      return new RepeatedScores<>(null, null, failure, List.of());
+    }
+
+    /** Caso reutilizado de la corrida original: no hubo llamadas al proveedor.
+     * @param median notas finales del modelo
+     * @param repetitions repeticiones guardadas, o nulo si la original no las tiene
+     * @param <K> tipo de la clave de dimensión
+     * @return caso con sus notas ya guardadas */
+    static <K> RepeatedScores<K> reused(Map<K, Integer> median, List<Map<String, Integer>> repetitions) {
+      return new RepeatedScores<>(median, null, null, repetitions);
     }
 
     /** @return true si el caso no tiene ninguna repetición válida */

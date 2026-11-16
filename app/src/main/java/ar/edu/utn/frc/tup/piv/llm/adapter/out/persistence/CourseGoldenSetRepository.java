@@ -580,7 +580,8 @@ where v.id = ? and v.state = 'DRAFT' and f.scope = 'COURSE' and f.course_id = ?
         jdbc.update(
             """
 update llm.golden_set_cases c set transcript = cast(? as jsonb), challenge_context = cast(? as jsonb),
-  safe_metadata = cast(? as jsonb), author = ?, reference_scores = cast(? as jsonb), score_justifications = cast(? as jsonb)
+  safe_metadata = cast(? as jsonb), author = ?, reference_scores = cast(? as jsonb), score_justifications = cast(? as jsonb),
+  score_sources = coalesce(cast(? as jsonb), c.score_sources)
 from llm.golden_set_versions v join llm.golden_set_families f on f.id = v.family_id
 where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DRAFT'
   and f.scope = 'COURSE' and f.course_id = ?
@@ -591,6 +592,7 @@ where c.id = ? and c.golden_set_version_id = v.id and v.id = ? and v.state = 'DR
             input.author(),
             input.referenceScores().toString(),
             jsonObject(input.scoreJustifications()),
+            input.scoreSources() == null ? null : input.scoreSources().toString(),
             caseId,
             versionId,
             courseId);

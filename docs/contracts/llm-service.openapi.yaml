@@ -1609,6 +1609,82 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
       requestBody: {$ref: '#/components/requestBodies/ActivationInput'}
       responses: {'200': {$ref: '#/components/responses/ActiveCalibration'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/calibrations/{runId}/cases/{caseId}/reference-scores:
+    patch:
+      summary: Corregir la nota de referencia de un caso (sin llamadas al modelo)
+      description: >
+        Crea una corrida derivada (`parent_run_id` = la original, que no cambia) con una versión nueva del Golden Set:
+        clon de la de la corrida, con la nota corregida (procedencia `TEACHER`) y publicada sin expirar la calibración
+        vigente. La derivada reutiliza las salidas guardadas; no llama al modelo. Solo corridas terminadas (`PASSED` o
+        `FAILED`) del curso. Si alguna dimensión cambia más de 20 puntos y no viene `confirm: true`, responde 409 con
+        la lista `differences`.
+      operationId: correctCalibrationReferenceScores
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionReferenceInput'}}}
+      responses:
+        '201': {description: Corrida derivada creada, content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionRun'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {description: 'Corrida no terminada (`CALIBRATION_RUN_NOT_FINISHED`) o cambio mayor a 20 sin confirmar (`confirmation_required` con `differences`)', content: {application/problem+json: {schema: {type: object}}}}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
+  /courses/{courseId}/calibrations/{runId}/cases/{caseId}:accept-model-scores:
+    post:
+      summary: Aceptar las notas del modelo como referencia de un caso (sin llamadas al modelo)
+      description: >
+        Guarda como nota de referencia la mediana del modelo para el caso, con procedencia `MODEL_ACCEPTED`. La corrida
+        derivada queda marcada `sin_referencia_humana_independiente: true`. Mismas reglas de confirmación que la
+        corrección manual.
+      operationId: acceptCalibrationCaseModelScores
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionConfirm'}}}}
+      responses:
+        '201': {description: Corrida derivada creada, content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionRun'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {description: 'Caso sin salida guardada (`CALIBRATION_CASE_NOT_EVALUATED`), corrida no terminada o cambio mayor a 20 sin confirmar', content: {application/problem+json: {schema: {type: object}}}}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
+  /courses/{courseId}/calibrations/{runId}:accept-model-scores:
+    post:
+      summary: Aceptar las notas del modelo como referencia de todos los casos evaluados (sin llamadas al modelo)
+      operationId: acceptAllCalibrationModelScores
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionConfirm'}}}}
+      responses:
+        '201': {description: Corrida derivada creada, content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionRun'}}}}
+        '409': {description: 'Sin casos con salida del modelo (`CALIBRATION_NOTHING_TO_ACCEPT`) o cambio mayor a 20 sin confirmar', content: {application/problem+json: {schema: {type: object}}}}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
+  /courses/{courseId}/calibrations/{runId}/cases/{caseId}:retry:
+    post:
+      summary: Volver a evaluar un caso que falló o quedó inestable (solo ese caso, 3 repeticiones)
+      description: >
+        Consume cupo solo por las llamadas de ese caso (3 repeticiones). Los demás casos se reutilizan de la original.
+        Responde 202: la derivada queda encolada.
+      operationId: retryCalibrationCase
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {name: caseId, in: path, required: true, schema: {type: string, format: uuid}}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '202': {description: Corrida derivada encolada, content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionRun'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {description: 'El caso no falló ni quedó inestable (`CALIBRATION_CASE_NOT_RETRIABLE`) o la corrida no terminó', content: {application/problem+json: {schema: {type: object}}}}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
+  /courses/{courseId}/calibrations/{runId}:re-verdict:
+    post:
+      summary: Volver a juzgar la corrida con las salidas guardadas (sin llamadas al modelo)
+      description: >
+        Crea una corrida derivada que aplica el veredicto D con las salidas guardadas. Si aprueba, se activa sola como
+        cualquier corrida aprobada.
+      operationId: reVerdictCalibration
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      responses:
+        '201': {description: Corrida derivada creada, content: {application/json: {schema: {$ref: '#/components/schemas/ScoreCorrectionRun'}}}}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {description: 'La corrida no terminó (`CALIBRATION_RUN_NOT_FINISHED`)', content: {application/problem+json: {schema: {type: object}}}}
+        '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}
   /courses/{courseId}/active-calibration:
     get:
       summary: Get Active Calibration
@@ -9009,6 +9085,28 @@ components:
       type: object
       required: [case_id, model_scores, human_final_score, model_final_score, dimension_errors, final_error]
       properties: {case_id: {type: string, format: uuid}, model_scores: {$ref: '#/components/schemas/Dimensions'}, human_final_score: {type: number}, model_final_score: {type: number}, dimension_errors: {$ref: '#/components/schemas/Dimensions'}, final_error: {type: number}}
+    ScoreCorrectionReferenceInput:
+      type: object
+      required: [reference_scores]
+      properties:
+        reference_scores: {type: object, additionalProperties: {type: integer, minimum: 0, maximum: 100}}
+        confirm: {type: boolean, default: false, description: 'Confirma cambios mayores a 20 puntos en alguna dimensión.'}
+    ScoreCorrectionConfirm:
+      type: object
+      properties:
+        confirm: {type: boolean, default: false, description: 'Confirma cambios mayores a 20 puntos en alguna dimensión.'}
+    ScoreCorrectionRun:
+      type: object
+      description: Corrida derivada de una corrección de puntajes. Siempre apunta a la original con `parent_run_id`.
+      required: [run_id, parent_run_id, state, golden_set_version_id, cases_to_reevaluate, sin_referencia_humana_independiente]
+      properties:
+        run_id: {type: string, format: uuid}
+        parent_run_id: {type: string, format: uuid}
+        state: {type: string}
+        golden_set_version_id: {type: string, format: uuid}
+        cases_to_reevaluate: {type: integer, minimum: 0, description: 'Casos que la derivada evalúa con el proveedor (3 repeticiones cada uno).'}
+        sin_referencia_humana_independiente: {type: boolean, description: 'true si alguna nota de referencia viene de MODEL_ACCEPTED.'}
+
     CalibrationRun:
       type: object
       required: [id, state]
