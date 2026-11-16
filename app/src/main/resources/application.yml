@@ -279,6 +279,16 @@ llm:
   # se ajusta con la medición de K0. Sin asignación de modelo por defecto.
   calibration-copilot:
     max-output-tokens: ${LLM_CALIBRATION_COPILOT_MAX_OUTPUT_TOKENS:2000}
+  # Copiloto de calibración: topes del prompt y del contexto de cada turno (diseno-copiloto-k1.md §7 y §8).
+  copilot:
+    history-turns: ${LLM_COPILOT_HISTORY_TURNS:12}
+    max-turn-chars: ${LLM_COPILOT_MAX_TURN_CHARS:1000}
+    max-draft-chars: ${LLM_COPILOT_MAX_DRAFT_CHARS:12000}
+    context:
+      max-total-chars: ${LLM_COPILOT_CONTEXT_MAX_TOTAL_CHARS:6000}
+      max-fragment-chars: ${LLM_COPILOT_CONTEXT_MAX_FRAGMENT_CHARS:1200}
+      top-k: ${LLM_COPILOT_CONTEXT_TOP_K:5}
+      max-statement-chars: ${LLM_COPILOT_CONTEXT_MAX_STATEMENT_CHARS:4000}
   gateway:
     # Corte automático de la key personal de un docente (D5, ADR-029): N fallas seguidas la suspenden
     # un rato, duplicando la espera hasta el máximo. Aplica siempre a las keys personales; el

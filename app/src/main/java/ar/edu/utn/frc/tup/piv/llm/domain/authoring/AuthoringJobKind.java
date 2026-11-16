@@ -9,5 +9,7 @@ public enum AuthoringJobKind {
   /** Validación previa barata: si el user prompt alcanza para generar. */
   RUBRIC_PREFLIGHT,
   /** Niveles de la rúbrica y casos de golden set de una sola vez (modo A). */
-  RUBRIC_BUNDLE_PROPOSAL
+  RUBRIC_BUNDLE_PROPOSAL,
+  /** Un turno del copiloto de calibración: el modelo propone el parche del borrador. */
+  COPILOT_TURN
 }

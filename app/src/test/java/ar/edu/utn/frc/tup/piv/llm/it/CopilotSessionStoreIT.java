@@ -199,6 +199,55 @@ class CopilotSessionStoreIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aFailedTurnIsRequeuedWithTheSameIdAndNewJobOnlyWhileItIsFailed() {
+    UUID org = UUID.randomUUID();
+    UUID course = newCourse();
+    CopilotSession session = store.createOrGetActive(newSession(org, course, UUID.randomUUID(), null)).session();
+    CopilotTurn turn = store.addTeacherTurn(org, course, session.id(),
+        teacherTurn(org, course, "clave-1", CopilotTurnKind.MESSAGE)).orElseThrow().turn();
+    UUID firstJob = UUID.randomUUID();
+    jdbc.update("update llm.calibration_copilot_turns set job_id = ? where id = ?", firstJob, turn.id());
+    store.markRunning(turn.id(), "VALIDATING", JsonNodeFactory.instance.objectNode().put("current", 2));
+    store.markFailed(turn.id(), "COPILOT_INVALID_RESPONSE");
+    assertThat(store.hasInFlightTurn(session.id())).isFalse();
+
+    UUID secondJob = UUID.randomUUID();
+    assertThat(store.requeueFailedTurn(org, course, session.id(), turn.id(), secondJob)).isTrue();
+
+    var requeued = store.findTurn(org, course, session.id(), turn.id()).orElseThrow();
+    assertThat(requeued.status()).isEqualTo(CopilotTurnStatus.PENDING);
+    assertThat(requeued.errorCode()).isNull();
+    assertThat(requeued.phase()).isNull();
+    assertThat(requeued.progress()).isNull();
+    assertThat(requeued.jobId()).isEqualTo(secondJob);
+    assertThat(requeued.idempotencyKey()).isEqualTo("clave-1");
+    assertThat(store.hasInFlightTurn(session.id())).isTrue();
+    // El reintento no suma revisión ni mensajes: la sesión sigue igual.
+    var unchanged = store.find(org, course, session.id()).orElseThrow();
+    assertThat(unchanged.revision()).isZero();
+    assertThat(unchanged.turnCount()).isZero();
+    // Un turno que ya no está FAILED no se vuelve a encolar.
+    assertThat(store.requeueFailedTurn(org, course, session.id(), turn.id(), UUID.randomUUID())).isFalse();
+    assertThat(store.findTurn(org, course, session.id(), turn.id()).orElseThrow().jobId()).isEqualTo(secondJob);
+  }
+
+  @Test
+  void aTurnOfAnotherOrganizationOrCourseIsNotRequeued() {
+    UUID org = UUID.randomUUID();
+    UUID course = newCourse();
+    CopilotSession session = store.createOrGetActive(newSession(org, course, UUID.randomUUID(), null)).session();
+    CopilotTurn turn = store.addTeacherTurn(org, course, session.id(),
+        teacherTurn(org, course, null, CopilotTurnKind.MESSAGE)).orElseThrow().turn();
+    store.markFailed(turn.id(), "COPILOT_PROVIDER_UNAVAILABLE");
+
+    assertThat(store.requeueFailedTurn(UUID.randomUUID(), course, session.id(), turn.id(), UUID.randomUUID()))
+        .isFalse();
+    assertThat(store.requeueFailedTurn(org, newCourse(), session.id(), turn.id(), UUID.randomUUID())).isFalse();
+    assertThat(store.findTurn(org, course, session.id(), turn.id()).orElseThrow().status())
+        .isEqualTo(CopilotTurnStatus.FAILED);
+  }
+
+  @Test
   void aTurnResultIsAppliedWithTheCurrentRevisionAndOnlyMessagesConsumeTheLimit() {
     UUID org = UUID.randomUUID();
     UUID course = newCourse();

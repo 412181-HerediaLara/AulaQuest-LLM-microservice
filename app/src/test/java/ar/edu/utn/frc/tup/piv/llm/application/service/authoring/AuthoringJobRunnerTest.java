@@ -12,7 +12,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
@@ -23,6 +25,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +46,7 @@ class AuthoringJobRunnerTest {
 
   AuthoringJobRunnerTest() {
     when(task.kind()).thenReturn(AuthoringJobKind.PROMPT_DRAFT);
+    when(task.domain()).thenReturn(AiCallDomain.GENERATOR);
     runner = new AuthoringJobRunner(store, List.of(task), ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows());
   }
 
@@ -176,5 +181,29 @@ class AuthoringJobRunnerTest {
 
     assertThat(marked.get()).isTrue();
     assertThat(AiCallScope.isCalibrationAuthoring()).isFalse();
+  }
+
+  @Test
+  void aCopilotTurnIsAttributedToTheCalibrationCopilotAndTheGeneratorTasksKeepTheirs() {
+    var copilot = mock(AuthoringTask.class);
+    when(copilot.kind()).thenReturn(AuthoringJobKind.COPILOT_TURN);
+    when(copilot.domain()).thenReturn(AiCallDomain.CALIBRATION_COPILOT);
+    var copilotRunner = new AuthoringJobRunner(store, List.of(copilot), TestOrganization.rows());
+    var job = new AuthoringJob(ID, new AuthoringJob.Owner(COURSE, TEACHER), AuthoringJobKind.COPILOT_TURN,
+        AuthoringJobStatus.RUNNING, 1, new AuthoringJob.Payload("{\"in\":1}", null, null));
+    when(store.claimNext(AuthoringJobRunner.LEASE, AuthoringJobRunner.MAX_ATTEMPTS))
+        .thenReturn(Optional.of(new AuthoringJobStore.Claimed(job, new AuthoringJobStore.Trace("req", "tp"))));
+    var seen = new AtomicReference<AiCallDomain>();
+    when(copilot.run("{\"in\":1}")).thenAnswer(inv -> {
+      seen.set(AiCallScope.current().domain());
+      return "{\"status\":\"SUCCEEDED\"}";
+    });
+    when(store.complete(ID, 1, "{\"status\":\"SUCCEEDED\"}")).thenReturn(true);
+
+    copilotRunner.runNext();
+
+    assertThat(seen.get()).isEqualTo(AiCallDomain.CALIBRATION_COPILOT);
+    var prompt = new PromptDraftTask(mock(EvaluatorAuthoringModelPort.class), new ObjectMapper());
+    assertThat(prompt.domain()).isEqualTo(AiCallDomain.GENERATOR);
   }
 }
