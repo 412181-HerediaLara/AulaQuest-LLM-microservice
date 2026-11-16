@@ -1,6 +1,5 @@
 package ar.edu.utn.frc.tup.piv.llm.messaging.kafka.consumer;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.ParameterCache;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.EventEnvelope;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaTopics;
@@ -33,25 +32,22 @@ public class ParameterEventListener implements ConsumerSeekAware {
   /** Únicos eventos de administración que nos interesan. */
   private static final Set<String> EVENTS = Set.of(
       "PARAMETER_DEFINITION_CREATED", "GLOBAL_CONFIGURATION_CHANGED");
+  /** Clave del parámetro de umbrales de calibración en Backoffice. Ya no se aplica: los
+   * umbrales son de llm-service (`llm.calibration.verdict`). */
+  private static final String CALIBRATION_THRESHOLDS_KEY = "PAR-14";
   /** Logger de esta clase. */
   private static final Logger LOG =
       LoggerFactory.getLogger(ParameterEventListener.class);
 
   /** Valores vigentes de los parámetros. */
   private final ParameterCache cache;
-  /** Umbrales de calibración (PAR-14). */
-  private final Par14Thresholds par14;
   /** Parser del envelope. */
   private final ObjectMapper mapper;
 
   /** @param cacheParam caché de valores
-   * @param par14Param umbrales de calibración (PAR-14)
    * @param mapperParam parser del envelope */
-  public ParameterEventListener(ParameterCache cacheParam,
-      Par14Thresholds par14Param,
-      ObjectMapper mapperParam) {
+  public ParameterEventListener(ParameterCache cacheParam, ObjectMapper mapperParam) {
     cache = cacheParam;
-    par14 = par14Param;
     mapper = mapperParam;
   }
 
@@ -91,11 +87,11 @@ public class ParameterEventListener implements ConsumerSeekAware {
       }
       String key = payload.get("param_key").asText();
       long version = versionOf(envelope, payload);
-      if (Par14Thresholds.KEY.equals(key)) {
-        if (!par14.update(organizationId, value, version)) {
-          LOG.debug("PAR-14 ignorado (versión vieja o valor inválido)");
-        }
-      } else if (!cache.update(organizationId, key, value.asText(), version)) {
+      if (CALIBRATION_THRESHOLDS_KEY.equals(key)) {
+        LOG.debug("Umbrales de calibración de Backoffice descartados: se usa llm.calibration.verdict");
+        return;
+      }
+      if (!cache.update(organizationId, key, value.asText(), version)) {
         LOG.debug("Parámetro ignorado (ajeno o versión vieja) [{}]", key);
       }
     } catch (Exception malformed) {

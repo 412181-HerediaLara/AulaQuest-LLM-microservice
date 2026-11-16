@@ -9,7 +9,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
@@ -36,13 +37,13 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Los escenarios de `LLM-S03-H01` que hasta esta historia estaban marcados "no demostrable hoy":
- * una calibración corrida de punta a punta termina PASSED o FAILED según PAR-14, y un error de
+ * una calibración corrida de punta a punta termina PASSED o FAILED según sus umbrales, y un error de
  * invocación no deja el run colgado en RUNNING.
  */
 class CalibrationEvaluationRunnerTest {
   private final ObjectMapper mapper = new ObjectMapper();
   private final ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext scope = new ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext();
-  private final Par14Thresholds limits = new Par14Thresholds(null, null, scope);
+  private CalibrationThresholds limits = thresholds("5", 10, 10);
   private ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.Binding boundOrganization;
   private final UUID runId = UUID.randomUUID();
   private final UUID rubricVersionId = UUID.randomUUID();
@@ -51,35 +52,12 @@ class CalibrationEvaluationRunnerTest {
   @BeforeEach
   void publishEffectivePlatformThresholds() throws Exception {
     boundOrganization = scope.bindOrganization(TestOrganization.ID);
-    limits.update(TestOrganization.ID, mapper.readTree("{\"average\":5,\"dimension\":10}"), 0L);
+    limits = thresholds("5", 10, 10);
   }
 
   @org.junit.jupiter.api.AfterEach
   void unbindInstitutionalOrganization() {
     boundOrganization.close();
-  }
-
-  @Test
-  void unavailablePlatformThresholdsFailBeforeEitherKindEvaluatesCases() {
-    for (String kind : List.of("STANDARD", "MODULAR_CUSTOM")) {
-      var runs = mock(CalibrationRunProgressPort.class);
-      var run = mock(CalibrationRun.class);
-      when(runs.findById(runId)).thenReturn(Optional.of(run));
-      var rubrics = mock(EffectiveRubricConfigurationPort.class);
-      when(rubrics.rubricKindOf(any())).thenReturn(kind);
-      var results = mock(CalibrationCaseResultPort.class);
-      var models = mock(ModelInvocationService.class);
-      var workflow = mock(CalibrationWorkflowService.class);
-      var runner = new CalibrationEvaluationRunner(
-          new CalibrationEvaluationRunner.Repositories(runs, results, rubrics, mock(GoldenSetCasesPort.class)),
-          models, workflow, mapper, 8000, new Par14Thresholds());
-
-      runner.run(runId);
-
-      verify(workflow).finish(runId, false);
-      verify(models, never()).invokeEvaluator(any(), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class));
-      verify(results, never()).record(any());
-    }
   }
 
   @Test
@@ -126,8 +104,8 @@ class CalibrationEvaluationRunnerTest {
   }
 
   @Test
-  void aStricterPar14MakesTheSameCloseRunFail() throws Exception {
-    limits.update(TestOrganization.ID, mapper.readTree("{\"average\":0.5,\"dimension\":0}"), 1);
+  void aStricterThresholdMakesTheSameCloseRunFail() {
+    limits = thresholds("0.5", 0, 0);
     var models = mock(ModelInvocationService.class);
     when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
         .thenAnswer(invocation -> new ModelInvocationResult(
@@ -140,8 +118,8 @@ class CalibrationEvaluationRunnerTest {
   }
 
   @Test
-  void aLooserPar14MakesTheSameFarRunPass() throws Exception {
-    limits.update(TestOrganization.ID, mapper.readTree("{\"average\":100,\"dimension\":100}"), 1);
+  void aLooserThresholdMakesTheSameFarRunPass() throws Exception {
+    limits = thresholds("100", 100, 100);
     var models = mock(ModelInvocationService.class);
     when(models.invokeEvaluator(eq(ModelFunction.EVALUATOR), anyString(), anyString(), any(), any(EvaluatorInvocationOptions.class)))
         .thenAnswer(invocation -> new ModelInvocationResult(
@@ -212,7 +190,7 @@ class CalibrationEvaluationRunnerTest {
             workflow,
             mapper,
             1000,
-            new Par14Thresholds());
+            thresholds("5", 10, 10));
 
     runner.run(runId);
 
@@ -358,8 +336,7 @@ class CalibrationEvaluationRunnerTest {
         mapper.readTree("{\"argumentacion\":70,\"evidencia\":70}"));
     when(goldenSets.casesOf(goldenSetVersionId)).thenReturn(List.of(testCase));
 
-    var platformLimits = new Par14Thresholds(null, null, scope);
-    platformLimits.update(TestOrganization.ID, mapper.readTree("{\"average\":5,\"dimension\":10}"), 0L);
+    var platformLimits = thresholds("5", 10, 10);
     var runner = new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(
                 runs,
@@ -383,5 +360,10 @@ class CalibrationEvaluationRunnerTest {
     return "{\"schemaVersion\":\"1.0\",\"profileHash\":\"" + hash
         + "\",\"scores\":[{\"unitId\":\"argumentacion\",\"score\":70},"
         + "{\"unitId\":\"evidencia\",\"score\":70}]}";
+  }
+
+  private static CalibrationThresholds thresholds(String average, int caseFinal, int dimension) {
+    return new CalibrationThresholds(
+        new CalibrationVerdictProperties(new java.math.BigDecimal(average), caseFinal, dimension));
   }
 }

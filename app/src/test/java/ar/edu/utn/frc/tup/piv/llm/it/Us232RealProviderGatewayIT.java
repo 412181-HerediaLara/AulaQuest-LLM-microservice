@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -282,10 +283,9 @@ class Us232RealProviderGatewayIT extends AbstractIntegrationIT {
             mapper.readTree("{\"challenge\":\"synthetic\"}"),
             mapper.readTree("{\"autonomy\":80,\"clarity\":80,\"progression\":80,\"compliance\":80,\"efficiency\":80}"))));
     var workflow = org.mockito.Mockito.mock(CalibrationWorkflowService.class);
-    // Sin PAR-14 publicado por Backoffice la corrida falla: el runner no inventa umbrales.
-    var limits = new Par14Thresholds(null, null, organizationScope);
-    limits.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID,
-        mapper.createObjectNode().put("average", 3.5).put("dimension", 8), 1L);
+    // Umbrales de calibración de la prueba (llm.calibration.verdict), sin lectura externa.
+    var limits = new CalibrationThresholds(
+        new CalibrationVerdictProperties(new java.math.BigDecimal("3.5"), 10, 8));
     var runner =
         new CalibrationEvaluationRunner(
             new CalibrationEvaluationRunner.Repositories(

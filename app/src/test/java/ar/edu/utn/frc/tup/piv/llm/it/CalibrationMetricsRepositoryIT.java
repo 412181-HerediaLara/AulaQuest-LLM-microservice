@@ -20,11 +20,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.context.TestPropertySource;
 
+@TestPropertySource(properties = {"llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8"})
 class CalibrationMetricsRepositoryIT extends AbstractIntegrationIT {
   @Autowired CalibrationMetricsRepository metrics;
   @Autowired CalibrationHierarchyRepository hierarchy;
-  @Autowired ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds par14;
 
   @Test
   void recordsAndReadsMetricsFromTheV51Table() {
@@ -222,12 +223,6 @@ class CalibrationMetricsRepositoryIT extends AbstractIntegrationIT {
       // El curso del fixture es propio de la organización de test: el gate del curso y las filas
       // de rúbrica y de corrida heredan esa organización desde el registro.
       ownCourse(courseId);
-      // PAR-14 de la organización de test, como lo publica Backoffice: sin umbral la métrica responde 503.
-      // La versión crece en cada fixture para que la lectura quede vigente.
-      par14.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID,
-          new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
-              .put("average", 3.5).put("dimension", 8),
-          System.currentTimeMillis());
       UUID rubricFamily = UUID.randomUUID();
       UUID goldenFamily = UUID.randomUUID();
       UUID adapterId = UUID.randomUUID();

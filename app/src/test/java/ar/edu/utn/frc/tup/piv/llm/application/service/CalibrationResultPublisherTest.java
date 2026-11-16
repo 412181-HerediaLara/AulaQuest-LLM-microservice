@@ -29,7 +29,7 @@ class CalibrationResultPublisherTest {
   void closesTheRunAndPublishesTheOutcomeForACourseRun() {
     UUID runId = UUID.randomUUID();
     UUID course = UUID.randomUUID();
-    var metrics = new CalibrationMetrics.Result(new BigDecimal("2.4"), 3, true);
+    var metrics = new CalibrationMetrics.Result(new BigDecimal("2.4"), 3, BigDecimal.ZERO, true);
     when(runs.finish(runId, true, new BigDecimal("2.4"), 3)).thenReturn(true);
 
     publisher.completeAndPublish(runId, course, metrics, Map.of("clarity", BigDecimal.ONE));
@@ -46,7 +46,7 @@ class CalibrationResultPublisherTest {
   @Test
   void closesPlatformRunsWithoutPublishing() {
     UUID runId = UUID.randomUUID();
-    var metrics = new CalibrationMetrics.Result(new BigDecimal("9.0"), 12, false);
+    var metrics = new CalibrationMetrics.Result(new BigDecimal("9.0"), 12, BigDecimal.ZERO, false);
 
     publisher.completeAndPublish(runId, null, metrics, Map.of());
 
@@ -85,7 +85,7 @@ class CalibrationResultPublisherTest {
   @Test
   void doesNotAnnounceAResultForARunThatWasNoLongerRunning() {
     UUID runId = UUID.randomUUID();
-    var metrics = new CalibrationMetrics.Result(new BigDecimal("2.4"), 3, true);
+    var metrics = new CalibrationMetrics.Result(new BigDecimal("2.4"), 3, BigDecimal.ZERO, true);
     // Cancelada mientras corría: el cierre no actualiza ninguna fila.
     when(runs.finish(runId, true, new BigDecimal("2.4"), 3)).thenReturn(false);
 

@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleFixtures;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository;
@@ -19,16 +18,18 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** Lo que pide el front simple de calibración, contra Postgres real: rúbrica a
  * mano, versión siguiente de una rúbrica, nombres y contenidos repetidos, y
  * casos de prueba nuevos para una rúbrica publicada. */
+@TestPropertySource(properties = {
+    "llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8"})
 class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
   @Autowired CalibrationRunWorker worker;
   @Autowired CalibrationRunRepository runs;
-  @Autowired Par14Thresholds par14;
 
   /** Courses no está levantado: el permiso de calibración se resuelve como ALLOWED. */
   @BeforeEach
@@ -318,9 +319,6 @@ class CalibrationManualAndVersionsIT extends AbstractIntegrationIT {
    * fake no acierta los puntajes de esta rúbrica: PAR14_NOT_MET prueba que la corrida llegó a medirse. */
   @Test
   void aManualRubricWithoutPromptIsEvaluatedToTheEnd() throws Exception {
-    var limits = BundleFixtures.MAPPER.createObjectNode().put("average", 3.5).put("dimension", 8);
-    par14.update(null, limits, System.currentTimeMillis());
-    par14.update(TestOrganization.ID, limits, System.currentTimeMillis());
     jdbc.update("delete from llm.gateway_budget_policies where function_key = 'EVALUATOR'");
     jdbc.update("insert into llm.gateway_budget_policies (organization_id, policy_id, function_key, period_kind, max_calls, max_tokens,"
         + " max_cost_usd, reason) values ('a0000000-0000-4000-8000-000000000001'::uuid, ?, 'EVALUATOR', 'UTC_DAY', 100000, 100000000, 100000.0, 'Calibration IT')",
