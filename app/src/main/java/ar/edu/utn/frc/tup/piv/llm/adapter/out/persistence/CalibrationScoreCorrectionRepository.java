@@ -19,7 +19,9 @@ import org.springframework.stereotype.Repository;
  * casos y salidas guardadas, creación de la corrida derivada y apuntado de los
  * borradores abiertos al golden set nuevo. */
 @Repository
-public class CalibrationScoreCorrectionRepository implements CalibrationScoreCorrectionPort {
+public final class CalibrationScoreCorrectionRepository implements CalibrationScoreCorrectionPort {
+  /** Filas que inserta la corrida derivada. */
+  private static final int EXPECTED_INSERT_COUNT = 1;
   /** Plantilla JDBC del datasource propio del servicio. */
   private final JdbcTemplate jdbc;
   /** Serializador JSON para leer las columnas jsonb. */
@@ -40,10 +42,12 @@ select id, state::text as state, stage, golden_set_version_id, rubric_version_id
   profile_snapshot_id, calibration_seed, calibration_draft_id
 from llm.calibration_runs where course_id = ? and id = ?
 """,
-        (rs, row) -> new RunRef(rs.getObject("id", UUID.class), rs.getString("state"), rs.getString("stage"),
-            rs.getObject("golden_set_version_id", UUID.class), rs.getObject("rubric_version_id", UUID.class),
-            rs.getObject("model_deployment_id", UUID.class), rs.getObject("profile_snapshot_id", UUID.class),
-            rs.getObject("calibration_seed", Long.class), rs.getObject("calibration_draft_id", UUID.class)),
+        (rs, row) -> new RunRef(
+            new RunMeta(rs.getObject("id", UUID.class), rs.getString("state"), rs.getString("stage"),
+                rs.getObject("calibration_seed", Long.class), rs.getObject("calibration_draft_id", UUID.class)),
+            new RunTargets(rs.getObject("golden_set_version_id", UUID.class),
+                rs.getObject("rubric_version_id", UUID.class), rs.getObject("model_deployment_id", UUID.class),
+                rs.getObject("profile_snapshot_id", UUID.class))),
         courseId, runId).stream().findFirst();
   }
 
@@ -57,10 +61,10 @@ select id, case_order, transcript::text as transcript, challenge_context::text a
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         (rs, row) -> new CaseRef(rs.getObject("id", UUID.class), rs.getInt("case_order"),
-            parse(rs.getString("transcript")), parse(rs.getString("challenge_context")),
-            parse(rs.getString("safe_metadata")), rs.getString("author"),
-            readScores(rs.getString("reference_scores")), parse(rs.getString("score_justifications")),
-            readStrings(rs.getString("score_sources"))),
+            new CaseContent(parse(rs.getString("transcript")), parse(rs.getString("challenge_context")),
+                parse(rs.getString("safe_metadata")), rs.getString("author")),
+            new CaseScores(readScores(rs.getString("reference_scores")),
+                parse(rs.getString("score_justifications")), readStrings(rs.getString("score_sources")))),
         versionId);
   }
 
@@ -77,8 +81,7 @@ from llm.calibration_case_results where calibration_run_id = ? and golden_set_ca
   }
 
   @Override
-  public UUID createDerivedRun(UUID courseId, UUID parentRunId, UUID goldenSetVersionId,
-      List<Integer> rerunCaseOrders, UUID idempotencyKey, UUID actorId) {
+  public UUID createDerivedRun(DerivedRunRequest request) {
     UUID id = UUID.randomUUID();
     int inserted = jdbc.update(
         """
@@ -89,8 +92,9 @@ select ?, p.course_id, p.rubric_version_id, ?, p.model_deployment_id, 'SCORE_COR
   p.calibration_seed, p.id, cast(? as integer[]), p.profile_snapshot_id
 from llm.calibration_runs p where p.id = ? and p.course_id = ?
 """,
-        id, goldenSetVersionId, actorId, idempotencyKey, toIntArray(rerunCaseOrders), parentRunId, courseId);
-    if (inserted != 1) {
+        id, request.goldenSetVersionId(), request.actorId(), request.idempotencyKey(),
+        toIntArray(request.rerunCaseOrders()), request.parentRunId(), request.courseId());
+    if (inserted != EXPECTED_INSERT_COUNT) {
       throw new IllegalStateException("La corrida original no pertenece al curso");
     }
     return id;
@@ -175,11 +179,10 @@ where r.resource_kind = 'GOLDEN_SET' and r.resource_id = ?
   }
 
   private List<Map<String, Integer>> readRepetitions(String value) {
-    if (value == null) {
-      return null;
-    }
     List<Map<String, Integer>> repetitions = new ArrayList<>();
-    parse(value).forEach(node -> repetitions.add(readScores(node.toString())));
-    return repetitions;
+    if (value != null) {
+      parse(value).forEach(node -> repetitions.add(readScores(node.toString())));
+    }
+    return value == null ? null : repetitions;
   }
 }

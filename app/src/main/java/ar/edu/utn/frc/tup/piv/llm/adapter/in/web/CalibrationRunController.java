@@ -263,16 +263,6 @@ public class CalibrationRunController {
     return actor;
   }
 
-  private CallerIdentity authorizeHumanMutation(UUID courseId) {
-    var actor = authorization.requirePermittedUser();
-    if (resourceAuthorization != null) {
-      resourceAuthorization.requireCourseMutation(courseId, actor);
-    } else {
-      courseAuthorization.requireCourseMutation(courseId, actor);
-    }
-    return actor;
-  }
-
   static CalibrationRunResponse toRunResponse(CalibrationRunView run) {
     return new CalibrationRunResponse(
         run.id(),

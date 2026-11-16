@@ -36,13 +36,12 @@ public class EvaluatorSkillsService {
     return replaceCourseSkills(courseId, activeKeys, null);
   }
 
-  /** Replaces course skills visible to the acting teacher. La calibración vigente
-   * no se expira: si el conjunto cambió y hay una vigente, el resultado indica
-   * que hace falta recalibrar.
+  /** Replaces course skills visible to the acting teacher. La calibración
+   * vigente no se expira: el resultado indica si hay que recalibrar.
    * @param courseId course to update
    * @param activeKeys keys to activate
    * @param callerUserId acting teacher, or null for public-only callers
-   * @return el cambio: si el conjunto cambió y si hay que recalibrar
+   * @return el cambio: si cambió el conjunto y si hay que recalibrar
    */
   @Transactional
   public SkillsChange replaceCourseSkills(
@@ -56,7 +55,7 @@ public class EvaluatorSkillsService {
 
   /** Resultado de cambiar las skills de un curso.
    * @param changed true si el conjunto de skills activas cambió
-   * @param recalibrationRequired true si hay una calibración vigente que debe recalibrarse */
+   * @param recalibrationRequired true si hay que recalibrar la vigente */
   public record SkillsChange(boolean changed, boolean recalibrationRequired) { }
 
   private EvaluatorSkillSetVersion versionOf(UUID courseId) {

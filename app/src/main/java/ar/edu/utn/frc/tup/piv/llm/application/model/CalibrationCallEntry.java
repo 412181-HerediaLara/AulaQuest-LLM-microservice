@@ -5,17 +5,12 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Llamada lógica de calibración a persistir en {@code llm.ai_call_log} con
- * function_key {@code CALIBRATION}. Solo metadatos: nunca prompt, respuesta ni
- * secretos. Nunca cuenta para topes, presupuestos ni cuotas; sí para los
- * reportes de consumo.
- * @param occurredAt instante de finalización, en UTC
- * @param provider proveedor usado
- * @param model modelo usado
- * @param attribution dominio y curso; el usuario siempre es nulo en calibración
- * @param organizationId organización del contexto, o {@code null}
- * @param measure tokens, costo, latencia, resultado e intentos
- * @param trace identificadores de trazabilidad */
+// Llamada de calibración a persistir en {@code llm.ai_call_log} (function_key
+// {@code CALIBRATION}). Solo metadatos; no cuenta para topes ni cuotas.
+// @param occurredAt fin en UTC @param provider proveedor @param model modelo
+// @param attribution dominio y curso; el usuario siempre es nulo
+// @param organizationId organización del contexto, o {@code null}
+// @param measure tokens, costo, latencia e intentos @param trace trazabilidad
 public record CalibrationCallEntry(
     Instant occurredAt,
     String provider,

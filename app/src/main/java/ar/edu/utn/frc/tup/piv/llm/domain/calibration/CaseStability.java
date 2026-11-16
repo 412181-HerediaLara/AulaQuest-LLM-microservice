@@ -9,23 +9,31 @@ import java.util.Map;
 public final class CaseStability {
   private CaseStability() { }
 
-  /** Un caso es inestable si en alguna dimensión la diferencia entre la nota
-   * máxima y la mínima de sus repeticiones válidas supera el umbral.
-   * @param repetitions notas por dimensión de cada repetición válida; nulo si no hay guardadas
+  /** Inestable si en alguna dimensión máxima y mínima superan el umbral.
+   * @param repetitions notas por dimensión de cada repetición; nulo si no hay
    * @param spread dispersión máxima tolerada, en puntos
-   * @return true si alguna dimensión supera la dispersión; false sin repeticiones o con una sola */
+   * @return true si alguna dimensión supera la dispersión; false con menos
+   *     de dos repeticiones */
   public static boolean isUnstable(List<Map<String, Integer>> repetitions, int spread) {
     if (repetitions == null || repetitions.size() < 2) {
       return false;
     }
     Map<String, int[]> bounds = new HashMap<>();
     for (Map<String, Integer> repetition : repetitions) {
-      repetition.forEach((dimension, score) -> {
-        int[] range = bounds.computeIfAbsent(dimension, key -> new int[] {Integer.MAX_VALUE, Integer.MIN_VALUE});
-        range[0] = Math.min(range[0], score);
-        range[1] = Math.max(range[1], score);
-      });
+      accumulate(bounds, repetition);
     }
     return bounds.values().stream().anyMatch(range -> range[1] - range[0] > spread);
+  }
+
+  private static void accumulate(Map<String, int[]> bounds, Map<String, Integer> repetition) {
+    repetition.forEach((dimension, score) -> {
+      int[] range = bounds.computeIfAbsent(dimension, key -> emptyRange());
+      range[0] = Math.min(range[0], score);
+      range[1] = Math.max(range[1], score);
+    });
+  }
+
+  private static int[] emptyRange() {
+    return new int[] {Integer.MAX_VALUE, Integer.MIN_VALUE};
   }
 }

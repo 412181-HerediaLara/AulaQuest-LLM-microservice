@@ -253,15 +253,12 @@ public class CalibrationDraftController {
         .body(new SkillUploadResponse(result.skillVersionId(), result.revision()));
   }
 
-  /**
-   * Reemplaza la selección de skills del borrador por las indicadas, por clave
-   * (se toma la última versión disponible) o por versión exacta. Con revisión
-   * vieja responde 409; si el conjunto excede los topes, 422.
-   * @param courseId curso dueño del borrador.
-   * @param draftId borrador editable.
-   * @param request revisión esperada y skills elegidas.
-   * @param headers idempotencia y correlación del pedido.
-   * @return el borrador con su selección actualizada. */
+  /** Reemplaza la selección de skills del borrador.
+   * @param courseId curso dueño
+   * @param draftId borrador editable
+   * @param request revisión esperada y skills
+   * @param headers idempotencia y correlación
+   * @return borrador actualizado */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
           legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,

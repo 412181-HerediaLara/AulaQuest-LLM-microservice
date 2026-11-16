@@ -74,8 +74,7 @@ public class ProposedCaseScorer {
    * @param challengeStatement enunciado del desafío
    * @param transcript conversación a puntuar
    * @param teacherPrompt instrucciones del docente para evaluar
-   * @return ensayo: nota entera de 0 a 100 por clave de la rúbrica, que el
-   *     modelo del curso pondría
+   * @return ensayo: nota de 0 a 100 por clave que pondría el modelo del curso
    * @throws InvalidAuthoringOutputException si la respuesta es inválida */
   public Map<String, Integer> score(
       List<RubricDimensionSpec> dimensions, String challengeStatement,

@@ -4,14 +4,11 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-/** Repeticiones por caso de una corrida de calibración
- * (`llm.calibration.repetitions`). Cada caso se evalúa N veces con semillas
- * distintas y el veredicto usa la mediana por dimensión; cada repetición cuesta
- * una llamada al proveedor.
- * @param repetitions cantidad de evaluaciones por caso, entre 1 y 5
- * @param unstableSpread diferencia máxima, en puntos, entre las repeticiones de una
- *     dimensión antes de marcar el caso como inestable
- *     (`llm.calibration.unstable-spread`), entre 1 y 100 */
+/** Repeticiones por caso de calibración (`llm.calibration.repetitions`);
+ * el veredicto usa la mediana por dimensión y cada una cuesta una llamada.
+ * @param repetitions evaluaciones por caso, entre 1 y 5
+ * @param unstableSpread diferencia máxima en puntos entre repeticiones de
+ *     una dimensión antes de marcar inestable, entre 1 y 100 */
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationRepetitionProperties(
     @DefaultValue("3") int repetitions, @DefaultValue("15") int unstableSpread) {
@@ -29,9 +26,9 @@ public record CalibrationRepetitionProperties(
   private static final int DEFAULT_SPREAD = 15;
 
   /** Con la dispersión por defecto.
-   * @param repetitions cantidad de evaluaciones por caso, entre 1 y 5 */
-  public CalibrationRepetitionProperties(int repetitions) {
-    this(repetitions, DEFAULT_SPREAD);
+   * @param repetitionCount cantidad de evaluaciones por caso, entre 1 y 5 */
+  public CalibrationRepetitionProperties(int repetitionCount) {
+    this(repetitionCount, DEFAULT_SPREAD);
   }
 
   /** Rechaza repeticiones fuera de 1-5 o una dispersión fuera de 1-100.

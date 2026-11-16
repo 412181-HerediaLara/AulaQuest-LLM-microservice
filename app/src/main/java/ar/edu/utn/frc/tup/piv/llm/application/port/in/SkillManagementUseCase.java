@@ -153,24 +153,6 @@ public interface SkillManagementUseCase {
       SkillState state,
       UUID courseId,
       boolean recalibrationRequired) {
-    /** Proyección sin aviso de recalibración.
-     * @param skillVersionId versión
-     * @param artifactId familia
-     * @param skillKey clave de compatibilidad
-     * @param name nombre
-     * @param description descripción
-     * @param version número de versión
-     * @param contentMarkdown contenido
-     * @param contentHash huella del contenido
-     * @param state estado
-     * @param courseId curso/cohorte */
-    public Result(
-        UUID skillVersionId, UUID artifactId, String skillKey, String name, String description,
-        int version, String contentMarkdown, String contentHash, SkillState state, UUID courseId) {
-      this(skillVersionId, artifactId, skillKey, name, description, version, contentMarkdown,
-          contentHash, state, courseId, false);
-    }
-
     /** @param value true si la versión exige recalibrar la calibración vigente
      * @return la misma proyección con el aviso indicado */
     public Result withRecalibrationRequired(boolean value) {

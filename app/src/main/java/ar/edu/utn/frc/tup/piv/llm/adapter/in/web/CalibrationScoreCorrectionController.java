@@ -35,6 +35,8 @@ import org.springframework.web.bind.annotation.RestController;
 public class CalibrationScoreCorrectionController {
   /** Scope de servicio que acepta el contrato de estas rutas. */
   private static final String SERVICE_SCOPE = "llm.golden-set.manage";
+  /** Encabezado de idempotencia de las operaciones de corrección. */
+  private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
   /** Permiso de escritura de calibraciones. */
   private static final String WRITE_PERMISSION = "llm.calibration.write";
   /** Ruta base de las calibraciones del curso, para el encabezado Location. */
@@ -68,13 +70,12 @@ public class CalibrationScoreCorrectionController {
    * @param confirm true si el docente confirma cambios mayores a 20 puntos */
   public record ConfirmRequest(boolean confirm) { }
 
-  /** Corrida derivada creada por una operación de corrección.
-   * @param runId id de la derivada
+  /** @param runId id de la corrida derivada creada por una corrección
    * @param parentRunId id de la corrida original
    * @param state estado inicial de la derivada
    * @param goldenSetVersionId versión del golden set que usa la derivada
    * @param casesToReevaluate casos que la derivada evaluará con el proveedor
-   * @param sinReferenciaHumanaIndependiente true si alguna nota viene de MODEL_ACCEPTED */
+   * @param sinReferenciaHumanaIndependiente true si una nota es MODEL_ACCEPTED */
   public record ScoreCorrectionRunResponse(
       @JsonProperty("run_id") UUID runId,
       @JsonProperty("parent_run_id") UUID parentRunId,
@@ -89,13 +90,12 @@ public class CalibrationScoreCorrectionController {
     }
   }
 
-  /** Corrige la nota de referencia de un caso; 0 llamadas al modelo.
-   * @param courseId curso dueño
+  /** @param courseId curso dueño
    * @param runId corrida original
    * @param caseId caso del golden set de la corrida
    * @param body notas nuevas y confirmación
    * @param idempotencyKey clave opcional para no duplicar la derivada
-   * @return 201 con la corrida derivada */
+   * @return 201 con la derivada; corrige la nota de un caso, 0 llamadas */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = WRITE_PERMISSION,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
@@ -106,21 +106,20 @@ public class CalibrationScoreCorrectionController {
       @PathVariable UUID runId,
       @PathVariable UUID caseId,
       @RequestBody ReferenceScoresRequest body,
-      @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey) {
+      @RequestHeader(value = IDEMPOTENCY_HEADER, required = false) UUID idempotencyKey) {
     var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var derived = service.correctReferenceScores(courseId, runId, caseId, body.referenceScores(),
-        body.confirm(), idempotencyKey, actor);
+        new CalibrationScoreCorrectionService.Submission(body.confirm(), idempotencyKey, actor));
     return created(courseId, derived);
   }
 
-  /** Acepta las notas del modelo como referencia de un caso; 0 llamadas.
-   * @param courseId curso dueño
+  /** @param courseId curso dueño
    * @param runId corrida original
    * @param caseId caso a aceptar
    * @param body confirmación opcional
    * @param idempotencyKey clave opcional
-   * @return 201 con la corrida derivada */
+   * @return 201 con la derivada; acepta las notas del modelo de un caso */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = WRITE_PERMISSION,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
@@ -131,19 +130,20 @@ public class CalibrationScoreCorrectionController {
       @PathVariable UUID runId,
       @PathVariable UUID caseId,
       @RequestBody(required = false) ConfirmRequest body,
-      @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey) {
+      @RequestHeader(value = IDEMPOTENCY_HEADER, required = false) UUID idempotencyKey) {
     var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
-    var derived = service.acceptModelScores(courseId, runId, caseId, confirmed(body), idempotencyKey, actor);
+    var derived = service.acceptModelScores(courseId, runId, caseId,
+        new CalibrationScoreCorrectionService.Submission(confirmed(body), idempotencyKey, actor));
     return created(courseId, derived);
   }
 
-  /** Acepta las notas del modelo como referencia de todos los casos evaluados; 0 llamadas.
+  /** Acepta las notas del modelo como referencia de todos los casos.
    * @param courseId curso dueño
    * @param runId corrida original
    * @param body confirmación opcional
    * @param idempotencyKey clave opcional
-   * @return 201 con la corrida derivada */
+   * @return 201 con la corrida derivada; 0 llamadas al modelo */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = WRITE_PERMISSION,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
@@ -153,15 +153,15 @@ public class CalibrationScoreCorrectionController {
       @PathVariable UUID courseId,
       @PathVariable UUID runId,
       @RequestBody(required = false) ConfirmRequest body,
-      @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey) {
+      @RequestHeader(value = IDEMPOTENCY_HEADER, required = false) UUID idempotencyKey) {
     var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
-    var derived = service.acceptModelScores(courseId, runId, null, confirmed(body), idempotencyKey, actor);
+    var derived = service.acceptModelScores(courseId, runId, null,
+        new CalibrationScoreCorrectionService.Submission(confirmed(body), idempotencyKey, actor));
     return created(courseId, derived);
   }
 
-  /** Vuelve a evaluar un caso que falló o quedó inestable: solo ese caso, con sus
-   * 3 repeticiones contra el proveedor.
+  /** Reevalúa un caso fallido o inestable, con sus 3 repeticiones.
    * @param courseId curso dueño
    * @param runId corrida original
    * @param caseId caso a reintentar
@@ -176,7 +176,7 @@ public class CalibrationScoreCorrectionController {
       @PathVariable UUID courseId,
       @PathVariable UUID runId,
       @PathVariable UUID caseId,
-      @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey) {
+      @RequestHeader(value = IDEMPOTENCY_HEADER, required = false) UUID idempotencyKey) {
     var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     var derived = service.retryCase(courseId, runId, caseId, idempotencyKey, actor);
@@ -198,13 +198,13 @@ public class CalibrationScoreCorrectionController {
   public ResponseEntity<ScoreCorrectionRunResponse> reVerdict(
       @PathVariable UUID courseId,
       @PathVariable UUID runId,
-      @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey) {
+      @RequestHeader(value = IDEMPOTENCY_HEADER, required = false) UUID idempotencyKey) {
     var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
     return created(courseId, service.reVerdict(courseId, runId, idempotencyKey, actor));
   }
 
-  /** Responde 409 con la lista de notas que cambian más de 20 puntos sin confirmación.
+  /** Responde 409 con las notas que cambian más de 20 puntos sin confirmar.
    * @param failure cambios que exigen confirmación
    * @return problema RFC 7807 con las diferencias */
   @ExceptionHandler(CalibrationScoreCorrectionService.ConfirmationRequiredException.class)

@@ -18,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RubricAuthoringPermissions;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.BundleSkillSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationBundleDraftService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
@@ -44,7 +45,8 @@ class CourseCalibrationBundleControllerTest {
       new CourseCalibrationBundleController(auth, courses, permissions, drafts);
   /** Sin colaboradores: validar no los usa. */
   private final CourseCalibrationBundleController validating = new CourseCalibrationBundleController(auth,
-      courses, permissions, new CalibrationBundleDraftService(null, null, null, null, null, null, null));
+      courses, permissions, new CalibrationBundleDraftService(null, null, null, null, null,
+          new BundleSkillSupport(null, null)));
 
   CourseCalibrationBundleControllerTest() {
     when(auth.requirePermittedUser()).thenReturn(ACTOR);

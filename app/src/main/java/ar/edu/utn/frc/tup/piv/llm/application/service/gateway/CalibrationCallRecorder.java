@@ -40,34 +40,37 @@ public class CalibrationCallRecorder {
     this.organizations = organizationsParam;
   }
 
-  /** Registra una llamada lógica de calibración terminada. Toma la atribución
-   * del hilo actual, sin alumno, y nunca lanza: es observabilidad.
-   * @param provider proveedor usado
-   * @param model modelo usado
+  /** Resultado de una llamada lógica de calibración.
    * @param inputTokens tokens de entrada; cero si no hay medición
    * @param outputTokens tokens de salida; cero si no hay medición
-   * @param latencyMs latencia total de la llamada lógica, con sus reintentos
+   * @param latencyMs latencia total de la llamada lógica, con reintentos
    * @param outcome resultado: {@code OK} o la categoría de la falla
    * @param attempts intentos hechos, incluido el primero */
-  public void record(String provider, String model, int inputTokens, int outputTokens,
-      long latencyMs, String outcome, int attempts) {
+  public record Result(int inputTokens, int outputTokens, long latencyMs, String outcome, int attempts) { }
+
+  /** Registra una llamada lógica terminada, sin alumno; nunca lanza.
+   * @param provider proveedor usado
+   * @param model modelo usado
+   * @param result tokens, latencia, resultado e intentos de la llamada */
+  public void record(String provider, String model, Result result) {
     try {
       var scope = AiCallScope.current();
       // Calibración nunca atribuye alumno: user_id queda nulo siempre.
       var attribution = new AiCallAttribution(scope.domain(), scope.courseCohortId(), null,
           scope.routingReason());
-      BigDecimal cost = usage.costOf(provider, model, inputTokens, outputTokens);
+      BigDecimal cost = usage.costOf(provider, model, result.inputTokens(), result.outputTokens());
       writer.writeCalibration(new CalibrationCallEntry(
           Instant.now(),
           provider,
           model,
           attribution,
           organizations == null ? null : organizations.organizationId().orElse(null),
-          new AiCallEntry.Measure(inputTokens, outputTokens, cost, latencyMs, outcome, attempts),
+          new AiCallEntry.Measure(result.inputTokens(), result.outputTokens(), cost, result.latencyMs(),
+              result.outcome(), result.attempts()),
           new AiCallEntry.Trace(MDC.get(TraceContext.REQUEST_ID_MDC_KEY),
               MDC.get(TraceContext.TRACEPARENT_MDC_KEY))));
     } catch (RuntimeException failure) {
-      LOG.warn("No se pudo preparar el registro de la llamada de calibración outcome={}", outcome, failure);
+      LOG.warn("No se pudo preparar el registro de la llamada de calibración outcome={}", result.outcome(), failure);
     }
   }
 

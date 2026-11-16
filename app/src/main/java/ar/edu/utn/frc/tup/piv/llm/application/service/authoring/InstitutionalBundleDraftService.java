@@ -17,8 +17,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Admin: un bundle (v1 o v2) crea la plantilla institucional y el Golden Set de plataforma, ambos en borrador, sin
- * borrador de calibración ni corrida. Publicarlos y calibrarlos queda para las rutas de plantillas y de Golden Set.
+ * Admin: un bundle (v1 o v2) crea la plantilla institucional y el Golden
+ * Set de plataforma, ambos en borrador, sin calibración ni corrida.
+ * Publicarlos y calibrarlos queda para las rutas de plantillas y golden set.
  */
 @Service
 public class InstitutionalBundleDraftService {
@@ -47,7 +48,8 @@ public class InstitutionalBundleDraftService {
   }
 
   /**
-   * Crea la plantilla y el golden set en borrador, en una transacción. Un bundle inválido no crea nada.
+   * Crea plantilla y golden set en borrador, en una transacción.
+   * Un bundle inválido no crea nada.
    *
    * @param bundle bundle en JSON, v1 o v2
    * @param actor admin, con su traza

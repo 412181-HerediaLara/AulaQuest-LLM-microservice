@@ -48,12 +48,11 @@ public class EvaluatorSkillDirectives {
     return resolve(courseCohortId, null);
   }
 
-  /** Las skills son las de la calibración vigente (la del desafío si tiene una
-   * activa, si no la del curso), con las versiones de su foto. Sin calibración
-   * vigente con foto, usa los adjuntos actuales del curso.
+  /** Skills de la calibración vigente (la del desafío si tiene una activa, si
+   * no la del curso); sin foto vigente, los adjuntos actuales del curso.
    * @param courseCohortId curso/cohorte del intento evaluado
    * @param challengeId desafío del intento; null si es de curso
-   * @return las directivas que entran, ordenadas por orden de ejecución; vacías si no hay */
+   * @return las directivas que entran, por orden de ejecución; vacías si no hay */
   public Resolved resolve(UUID courseCohortId, UUID challengeId) {
     if (courseCohortId == null) {
       return Resolved.NONE;
@@ -74,10 +73,20 @@ public class EvaluatorSkillDirectives {
     return withinLimits(courseCohortId, active);
   }
 
-  /** Topes en code points. El total mide la sección entera tal como entra al
-   * prompt. Una skill que no entra se omite entera: cortada puede cambiar de
-   * sentido. La omisión es solo defensa para datos anteriores a la regla de
-   * alta, que la rechaza al subir o adjuntar.
+  private static SkillPromptSection.Entry entryOf(EvaluatorSkillDirective skill, String markdown) {
+    return new SkillPromptSection.Entry(skill.name(), markdown);
+  }
+
+  private boolean exceedsLimits(List<SkillPromptSection.Entry> included, SkillPromptSection.Entry entry) {
+    List<SkillPromptSection.Entry> candidate = new ArrayList<>(included);
+    candidate.add(entry);
+    return SkillPromptSection.codePoints(entry.markdown()) > maxCharsPerSkill
+        || SkillPromptSection.sectionChars(candidate) > maxTotalChars;
+  }
+
+  /** Topes en code points sobre la sección entera del prompt. Una skill que
+   * no entra se omite entera (cortada cambia de sentido): defensa para datos
+   * anteriores a la regla de alta.
    * @param courseCohortId curso/cohorte, solo para el aviso de omitidas
    * @param active skills activas del curso, ordenadas por clave
    * @return las directivas que entran; vacías si no entra ninguna */
@@ -89,11 +98,8 @@ public class EvaluatorSkillDirectives {
       if (markdown.isEmpty()) {
         continue;
       }
-      SkillPromptSection.Entry entry = new SkillPromptSection.Entry(skill.name(), markdown);
-      List<SkillPromptSection.Entry> candidate = new ArrayList<>(included);
-      candidate.add(entry);
-      if (SkillPromptSection.codePoints(markdown) > maxCharsPerSkill
-          || SkillPromptSection.sectionChars(candidate) > maxTotalChars) {
+      SkillPromptSection.Entry entry = entryOf(skill, markdown);
+      if (exceedsLimits(included, entry)) {
         omitted.add(skill.skillKey());
         continue;
       }

@@ -86,7 +86,7 @@ final class RubricBundleV2CasesReader {
   private static List<ProposedGoldenCase.Turn> transcript(BundleIssues issues, JsonNode node, String path) {
     JsonNode items = issues.array(path, node, MIN_TURNS, MAX_TURNS, "turnos");
     if (items == null) {
-      return null;
+      return List.of();
     }
     int before = issues.errorCount();
     List<ProposedGoldenCase.Turn> turns = new ArrayList<>();
@@ -112,12 +112,12 @@ final class RubricBundleV2CasesReader {
       }
     }
     if (issues.errorCount() > before) {
-      return null;
+      return List.of();
     }
     if (!roles.containsAll(ROLES)) {
       issues.error(path, BundleCasesReader.ROLES_MISSING,
           "La conversación necesita al menos un turno STUDENT y uno TUTOR");
-      return null;
+      return List.of();
     }
     return turns;
   }

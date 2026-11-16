@@ -6,8 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -64,7 +64,7 @@ class CalibrationScoreCorrectionServiceTest {
         () -> service.reVerdict(courseId, runId, null, actor));
 
     assertEquals("CALIBRATION_RUN_NOT_FINISHED", failure.code());
-    verify(corrections, never()).createDerivedRun(any(), any(), any(), any(), any(), any());
+    verify(corrections, never()).createDerivedRun(any());
   }
 
   @Test
@@ -89,14 +89,14 @@ class CalibrationScoreCorrectionServiceTest {
     stubFinishedRun(Map.of("A", 50, "B", 60));
 
     var failure = assertThrows(ConfirmationRequiredException.class,
-        () -> service.correctReferenceScores(courseId, runId, caseId, Map.of("A", 25, "B", 62), false,
-            null, actor));
+        () -> service.correctReferenceScores(courseId, runId, caseId, Map.of("A", 25, "B", 62),
+            new CalibrationScoreCorrectionService.Submission(false, null, actor)));
 
     assertEquals(1, failure.differences().size());
     assertEquals("A", failure.differences().get(0).dimension());
     assertEquals(25, failure.differences().get(0).difference());
     verifyNoInteractions(goldenSets);
-    verify(corrections, never()).createDerivedRun(any(), any(), any(), any(), any(), any());
+    verify(corrections, never()).createDerivedRun(any());
   }
 
   @Test
@@ -108,12 +108,12 @@ class CalibrationScoreCorrectionServiceTest {
     when(corrections.cases(golden)).thenReturn(List.of(caseRef(caseId, 1, Map.of("A", 50, "B", 60))));
     when(corrections.cases(next)).thenReturn(List.of(caseRef(nextCase, 1, Map.of("A", 50, "B", 60))));
     when(goldenSets.createNextVersion(eq(courseId), eq(golden), eq(actor))).thenReturn(version(next));
-    when(corrections.createDerivedRun(eq(courseId), eq(runId), eq(next), isNull(), any(), eq(actorId)))
+    when(corrections.createDerivedRun(derivedRequest(runId, next, null)))
         .thenReturn(derived);
     when(corrections.findRun(courseId, derived)).thenReturn(Optional.of(runFor(derived, "QUEUED", "COURSE", next)));
 
-    var result = service.correctReferenceScores(courseId, runId, caseId, Map.of("A", 30, "B", 60), true,
-        null, actor);
+    var result = service.correctReferenceScores(courseId, runId, caseId, Map.of("A", 30, "B", 60),
+        new CalibrationScoreCorrectionService.Submission(true, null, actor));
 
     assertEquals(derived, result.runId());
     assertEquals(runId, result.parentRunId());
@@ -130,7 +130,8 @@ class CalibrationScoreCorrectionServiceTest {
     when(corrections.savedOutput(runId, caseId)).thenReturn(Optional.empty());
 
     var failure = assertThrows(CalibrationConflictException.class,
-        () -> service.acceptModelScores(courseId, runId, caseId, false, null, actor));
+        () -> service.acceptModelScores(courseId, runId, caseId,
+            new CalibrationScoreCorrectionService.Submission(false, null, actor)));
 
     assertEquals("CALIBRATION_CASE_NOT_EVALUATED", failure.code());
   }
@@ -142,7 +143,8 @@ class CalibrationScoreCorrectionServiceTest {
     when(corrections.savedOutput(runId, caseId)).thenReturn(Optional.empty());
 
     var failure = assertThrows(CalibrationConflictException.class,
-        () -> service.acceptModelScores(courseId, runId, null, false, null, actor));
+        () -> service.acceptModelScores(courseId, runId, null,
+            new CalibrationScoreCorrectionService.Submission(false, null, actor)));
 
     assertEquals("CALIBRATION_NOTHING_TO_ACCEPT", failure.code());
   }
@@ -166,7 +168,7 @@ class CalibrationScoreCorrectionServiceTest {
     stubFinishedRun(Map.of("A", 50, "B", 60));
     when(corrections.savedOutput(runId, caseId)).thenReturn(Optional.empty());
     when(corrections.cases(golden)).thenReturn(List.of(caseRef(caseId, 2, Map.of("A", 50, "B", 60))));
-    when(corrections.createDerivedRun(eq(courseId), eq(runId), eq(golden), eq(List.of(2)), any(), eq(actorId)))
+    when(corrections.createDerivedRun(derivedRequest(runId, golden, List.of(2))))
         .thenReturn(derived);
     when(corrections.findRun(courseId, derived)).thenReturn(Optional.of(runFor(derived, "QUEUED", "COURSE", golden)));
     when(corrections.casesToReevaluate(derived)).thenReturn(1);
@@ -189,14 +191,14 @@ class CalibrationScoreCorrectionServiceTest {
     var result = service.reVerdict(courseId, runId, key, actor);
 
     assertEquals(existing, result.runId());
-    verify(corrections, never()).createDerivedRun(any(), any(), any(), any(), any(), any());
+    verify(corrections, never()).createDerivedRun(any());
   }
 
   @Test
   void reVerdictWithoutChangesKeepsGoldenVersionAndNeverTouchesGoldenSets() {
     UUID derived = UUID.randomUUID();
     stubFinishedRun(Map.of("A", 50, "B", 60));
-    when(corrections.createDerivedRun(eq(courseId), eq(runId), eq(golden), isNull(), any(), eq(actorId)))
+    when(corrections.createDerivedRun(derivedRequest(runId, golden, null)))
         .thenReturn(derived);
     when(corrections.findRun(courseId, derived)).thenReturn(Optional.of(runFor(derived, "QUEUED", "COURSE", golden)));
 
@@ -221,14 +223,25 @@ class CalibrationScoreCorrectionServiceTest {
   }
 
   private RunRef runFor(UUID id, String state, String stage, UUID goldenVersion) {
-    return new RunRef(id, state, stage, goldenVersion, UUID.randomUUID(), UUID.randomUUID(), null, 7L, null);
+    return new RunRef(new CalibrationScoreCorrectionPort.RunMeta(id, state, stage, 7L, null),
+        new CalibrationScoreCorrectionPort.RunTargets(goldenVersion, UUID.randomUUID(), UUID.randomUUID(), null));
+  }
+
+  private CalibrationScoreCorrectionPort.DerivedRunRequest derivedRequest(UUID parent, UUID goldenVersion,
+      List<Integer> rerunOrders) {
+    return argThat(request -> request != null && courseId.equals(request.courseId())
+        && parent.equals(request.parentRunId()) && goldenVersion.equals(request.goldenSetVersionId())
+        && java.util.Objects.equals(rerunOrders, request.rerunCaseOrders())
+        && actorId.equals(request.actorId()));
   }
 
   private CaseRef caseRef(UUID id, int order, Map<String, Integer> reference) {
     Map<String, String> sources = new java.util.LinkedHashMap<>();
     reference.keySet().forEach(dimension -> sources.put(dimension, "TEACHER"));
-    return new CaseRef(id, order, json.createObjectNode(), json.createObjectNode(), json.createObjectNode(),
-        "autor", reference, json.createObjectNode(), sources);
+    return new CaseRef(id, order,
+        new CalibrationScoreCorrectionPort.CaseContent(json.createObjectNode(), json.createObjectNode(),
+            json.createObjectNode(), "autor"),
+        new CalibrationScoreCorrectionPort.CaseScores(reference, json.createObjectNode(), sources));
   }
 
   private CourseGoldenSetVersion version(UUID id) {

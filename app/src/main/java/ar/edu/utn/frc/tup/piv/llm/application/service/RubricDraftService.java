@@ -138,8 +138,8 @@ public class RubricDraftService {
   public record Anchor(String behavior, Integer referenceScore, String example) { }
 
   /**
-   * Niveles de una dimensión. Una dimensión sin niveles se guarda con los tres en {@code null}: el
-   * bundle v2 permite dimensiones sin anclas y el prompt las omite.
+   * Niveles de una dimensión. Sin niveles se guarda con los tres en
+   * {@code null}: el bundle v2 permite dimensiones sin anclas.
    *
    * @param low nivel bajo
    * @param medium nivel medio

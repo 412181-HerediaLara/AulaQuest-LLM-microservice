@@ -31,7 +31,7 @@ public final class UntrustedText {
   /** Tag that wraps the files and metadata the assistant receives from the
    * student's workspace. */
   public static final String CONTEXT_TAG = "contexto_alumno";
-  /** Etiqueta de cada skill del curso en el prompt del evaluador y de calibración. */
+  /** Etiqueta de cada skill del curso en el prompt del evaluador. */
   public static final String SKILL_TAG = "habilidad";
 
   /** Coincide con la apertura o cierre de cualquiera de nuestras propias
@@ -84,7 +84,7 @@ public final class UntrustedText {
   /** @param text mensaje del alumno a envolver
    * @return el texto envuelto en {@link #STUDENT_TAG}, ya neutralizado */
   public static String studentMessage(String text) {
-    return "<" + STUDENT_TAG + ">\n" + neutralize(text) + "\n</" + STUDENT_TAG + ">";
+    return wrap(STUDENT_TAG, text);
   }
 
   /** Prompt detallado del docente tal como entra al prompt del evaluador y de
@@ -93,7 +93,7 @@ public final class UntrustedText {
    * @param text prompt del docente; puede ser null
    * @return el texto delimitado y neutralizado */
   public static String teacherPrompt(String text) {
-    return "<" + TEACHER_PROMPT_TAG + ">\n" + neutralize(text) + "\n</" + TEACHER_PROMPT_TAG + ">";
+    return wrap(TEACHER_PROMPT_TAG, text);
   }
 
   /** Workspace context sent along an assistant request: untrusted, size-capped.
@@ -111,7 +111,7 @@ public final class UntrustedText {
    * @param text transcripción serializada a envolver
    * @return el texto envuelto en {@link #TRANSCRIPT_TAG}, ya neutralizado */
   public static String transcript(String text) {
-    return "<" + TRANSCRIPT_TAG + ">\n" + neutralize(text) + "\n</" + TRANSCRIPT_TAG + ">";
+    return wrap(TRANSCRIPT_TAG, text);
   }
 
   /** Material del curso recuperado para el tutor. Lo sube un docente, pero es
@@ -119,7 +119,7 @@ public final class UntrustedText {
    * @param fragments fragmentos del material, en orden de relevancia
    * @return los fragmentos envueltos en {@link #MATERIAL_TAG}, ya neutralizados */
   public static String courseMaterial(List<String> fragments) {
-    StringBuilder out = new StringBuilder("<").append(MATERIAL_TAG).append(">\n");
+    StringBuilder out = new StringBuilder("<").append(MATERIAL_TAG).append('>').append(NEWLINE);
     for (String fragment : fragments) {
       out.append(neutralize(fragment)).append("\n---\n");
     }
@@ -133,14 +133,11 @@ public final class UntrustedText {
    * @return el turno envuelto en la etiqueta {@link #TURN_TAG} */
   public static String historyTurn(String rol, String content) {
     String safeRole = ("alumno".equals(rol) || "tutor".equals(rol)) ? rol : "otro";
-    return "<"
-        + TURN_TAG
-        + " rol=\""
-        + safeRole
-        + "\">\n"
-        + neutralize(content)
-        + "\n</"
-        + TURN_TAG
-        + ">";
+    return "<" + TURN_TAG + " rol=\"" + safeRole + "\">" + NEWLINE + neutralize(content) + NEWLINE + "</"
+        + TURN_TAG + ">";
+  }
+
+  private static String wrap(String tag, String text) {
+    return "<" + tag + ">" + NEWLINE + neutralize(text) + NEWLINE + "</" + tag + ">";
   }
 }

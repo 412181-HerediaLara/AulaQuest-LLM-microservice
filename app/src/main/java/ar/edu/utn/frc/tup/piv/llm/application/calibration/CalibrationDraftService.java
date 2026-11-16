@@ -56,7 +56,7 @@ public class CalibrationDraftService {
   /** Versioned skill and effective profile snapshot orchestration. */
   private final ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
       skillProfileSnapshots;
-  /** Publica al lanzar la rúbrica y el golden set del borrador, sin expirar la calibración vigente. */
+  /** Publica al lanzar la rúbrica y el golden set, sin expirar la vigente. */
   private final CalibrationLaunchPort launches;
 
   @org.springframework.beans.factory.annotation.Autowired
@@ -67,17 +67,15 @@ public class CalibrationDraftService {
       SkillManagementUseCase skillsParam,
       CalibrationBudgetService budgetParam,
       CalibrationDraftRunPort runDispatcherParam,
-      ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
-          skillProfileSnapshotsParam,
-      CalibrationLaunchPort launchesParam) {
+      CalibrationLaunchSupport launchSupportParam) {
     this.authorization = authorizationParam;
     this.drafts = draftsParam;
     this.audit = auditParam;
     this.skills = skillsParam;
     this.budget = budgetParam;
     this.runDispatcher = runDispatcherParam;
-    this.skillProfileSnapshots = skillProfileSnapshotsParam;
-    this.launches = launchesParam;
+    this.skillProfileSnapshots = launchSupportParam.skillProfileSnapshots();
+    this.launches = launchSupportParam.launches();
   }
 
   /** @param authorizationParam resource authorization
@@ -91,7 +89,7 @@ public class CalibrationDraftService {
       SkillManagementUseCase skillsParam, CalibrationBudgetService budgetParam,
       CalibrationDraftRunPort runDispatcherParam) {
     this(authorizationParam, draftsParam, auditParam, skillsParam, budgetParam,
-        runDispatcherParam, null, null);
+        runDispatcherParam, new CalibrationLaunchSupport(null, null));
   }
 
   /** Creates a private skill and appends its version to an editable draft.
@@ -224,7 +222,8 @@ public class CalibrationDraftService {
   }
 
   /**
-   * Une un borrador recién creado con la clave del pedido que lo creó y con la huella de su cuerpo.
+   * Une un borrador recién creado con la clave del pedido que lo creó y
+   * con la huella de su cuerpo.
    *
    * @param draftId borrador creado en la misma transacción
    * @param idempotencyKey clave del pedido
@@ -258,10 +257,7 @@ public class CalibrationDraftService {
     return updated;
   }
 
-  /** Reemplaza la selección de skills del borrador. Cada skill llega por clave
-   * (se toma su última versión disponible) o por versión exacta. Los topes de
-   * skills se validan aquí: 422 si el conjunto los excede.
-   * @param courseId curso dueño del borrador
+  /** @param courseId curso dueño del borrador
    * @param draftId borrador editable
    * @param expectedRevision revisión que conoce el cliente
    * @param refs skills a elegir

@@ -99,7 +99,7 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
                 and att.challenge_id is null)
       """;
 
-  /** Versión publicada que se adjunta: la AVAILABLE más reciente, o la más reciente si no hay. */
+  /** Versión que se adjunta: la AVAILABLE más reciente, o la más reciente. */
   private static final String LATEST_PUBLISHED = """
       join lateral (select v.skill_version_id from llm.evaluator_skill_versions v
                     where v.artifact_id = a.artifact_id
@@ -114,7 +114,7 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
   /** Política compartida de contenido clonado. */
   private final SkillMarkdownSanitizer sanitizer;
 
-  /** Organización de la llamada: ve sus skills y las de catálogo, escribe solo las suyas. */
+  /** Organización de la llamada: lee suyas y de catálogo, escribe suyas. */
   private final OrganizationScopeContext organizations;
 
   /** @param jdbcParam plantilla JDBC del datasource propio del servicio.
@@ -138,7 +138,7 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
         (rs, row) -> mapSkill(rs), organizations.organizationFilter());
   }
 
-  /** Lista el catálogo con visibilidad según el llamador y filtro opcional por etiqueta.
+  /** Lista el catálogo según la visibilidad del llamador y la etiqueta.
    * @param callerUserId usuario llamador (puede ser null).
    * @param tag etiqueta opcional de filtro.
    * @return las skills visibles para el usuario. */
@@ -251,7 +251,7 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
         runId));
   }
 
-  /** Corrida vigente con foto: la del desafío si tiene una activa, si no la del curso.
+  /** Corrida vigente con foto: la del desafío si hay, o la del curso.
    * @param courseId curso del intento
    * @param challengeId desafío del intento, o null
    * @return la corrida, o vacío si no hay calibración vigente con foto */
@@ -393,10 +393,8 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
     return Boolean.TRUE.equals(assigned);
   }
 
-  /** Reemplaza el estado de adjunto de todas las skills del catálogo visibles para el
-   * llamador. Una skill activa queda adjunta a su última versión publicada, salvo que
-   * el curso ya la tenga adjunta: así se conserva la versión ya fijada. Una inactiva
-   * pierde sus adjuntos activos.
+  /** Reemplaza el adjunto de las skills visibles: la activa queda en su última
+   * versión salvo que el curso ya la tenga (se conserva); la inactiva lo pierde.
    * @param courseId curso a actualizar.
    * @param activeKeys claves de las skills que deben quedar activas.
    * @param callerUserId identidad cuyas skills privadas pueden activarse, o null. */
@@ -530,8 +528,8 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
           Map.of("targetKey", targetKey));
     }
 
-    // La clave es única en todo el servicio: si la tiene otra organización no se avisa,
-    // se usa una libre.
+    // La clave es única en el servicio: si la tiene otra organización
+    // no se avisa y se usa una libre.
     String cloneKey = keyInUseAnywhere(targetKey) ? hiddenKey(targetKey) : targetKey;
     var sanitized = sanitizer.sanitize(origin.systemInstruction());
     UUID sourceVersionId = jdbc.query("select v.skill_version_id from llm.evaluator_skill_artifacts a "
@@ -796,22 +794,12 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
     }
   }
 
-  /** Skill del evaluador con metadatos y versión más reciente.
-   * @param skillKey clave de la skill.
-   * @param name nombre visible.
-   * @param description descripción.
-   * @param toolType tipo de herramienta.
-   * @param systemInstruction instrucción de la versión más reciente.
-   * @param authorId autor.
-   * @param version número de la versión más reciente.
-   * @param visibility visibilidad.
-   * @param state estado de la versión.
-   * @param publishedAt publicación de la versión.
-   * @param contentHash hash de la versión.
-   * @param executionOrder orden de ejecución en el catálogo.
-   * @param clonedFromSkillKey clave de origen si es clon.
-   * @param clonedFromVersion versión de origen si es clon.
-   * @param isAuditFlagged bandera de auditoría. */
+  // Skill del evaluador. @param skillKey clave @param name nombre
+  // @param description detalle @param toolType herramienta @param authorId autor
+  // @param systemInstruction instrucción @param version versión
+  // @param visibility alcance @param state estado @param publishedAt fecha
+  // @param contentHash hash @param executionOrder orden @param isAuditFlagged m
+  // @param clonedFromSkillKey origen @param clonedFromVersion versión origen
   public record EvaluatorSkill(
       String skillKey,
       String name,
@@ -842,20 +830,12 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
       UUID skillVersionId,
       int executionOrder) { }
 
-  /** Skill del catálogo con su estado de adjunto en un curso.
-   * @param skillKey clave de la skill.
-   * @param name nombre visible.
-   * @param description descripción.
-   * @param toolType tipo de herramienta.
-   * @param systemInstruction instrucción de la versión más reciente.
-   * @param isActive adjunta y activa en el curso.
-   * @param authorId autor.
-   * @param version número de la versión más reciente.
-   * @param visibility visibilidad.
-   * @param state estado de la versión.
-   * @param publishedAt publicación de la versión.
-   * @param contentHash hash de la versión.
-   * @param executionOrder orden de ejecución. */
+  // Skill del catálogo con su estado de adjunto en un curso.
+  // @param skillKey clave @param name nombre @param description detalle
+  // @param toolType herramienta @param systemInstruction instrucción
+  // @param isActive activa @param authorId autor @param version versión
+  // @param visibility alcance @param state estado @param publishedAt fecha
+  // @param contentHash hash @param executionOrder orden
   public record CourseSkillView(
       String skillKey,
       String name,
@@ -871,15 +851,11 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
       String contentHash,
       int executionOrder) { }
 
-  /** Skill marcada como favorita por un usuario.
-   * @param userId usuario.
-   * @param skillKey clave de la skill.
-   * @param version versión fijada por el favorito.
-   * @param name nombre visible.
-   * @param description descripción.
-   * @param currentSkillVersion versión más reciente.
-   * @param isVersionMatching si la versión fijada es la más reciente.
-   * @param isAvailable si sigue siendo visible para el usuario. */
+  // Skill marcada como favorita por un usuario.
+  // @param userId usuario @param skillKey clave @param version versión fijada
+  // @param name nombre @param description descripción
+  // @param currentSkillVersion versión actual
+  // @param isVersionMatching fijada es la actual @param isAvailable visible
   public record SkillFavoriteView(
       UUID userId,
       String skillKey,

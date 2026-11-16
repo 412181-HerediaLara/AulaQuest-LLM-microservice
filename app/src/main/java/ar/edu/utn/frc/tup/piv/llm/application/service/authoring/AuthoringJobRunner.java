@@ -68,7 +68,7 @@ public class AuthoringJobRunner {
   /** @return si había un trabajo para correr */
   public boolean runNext() {
     var claimed = store.claimNext(LEASE, MAX_ATTEMPTS);
-    claimed.ifPresent(this::processInItsOrganization);
+    claimed.ifPresent(item -> processInItsOrganization(item));
     return claimed.isPresent();
   }
 

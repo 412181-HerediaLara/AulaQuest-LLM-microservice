@@ -16,7 +16,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.RubricAuthoringPermiss
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationBundleDraftService;
-import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.RubricBundleValidator;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
@@ -31,8 +30,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Bundle v1 o v2 del docente: validar sin guardar, y crear el borrador completo (rúbrica, golden set, skills y
- * calibración) como borrador. Solo personas docentes del curso con escritura; un token de servicio no entra.
+ * Bundle v1 o v2 del docente: validar sin guardar, o crear el borrador
+ * completo (rúbrica, golden set, skills y calibración). Solo docentes del
+ * curso con escritura; un token de servicio no entra.
  */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}")
@@ -66,15 +66,12 @@ public class CourseCalibrationBundleController {
     this.drafts = draftsParam;
   }
 
-  /**
-   * Valida el bundle sin guardar nada. Un bundle inválido responde 200 con {@code valid=false}.
-   *
+  /** Valida el bundle sin guardar.
    * @param courseId curso
    * @param requestId X-Request-Id
    * @param traceparent traza W3C
-   * @param bundle bundle en JSON, v1 o v2
-   * @return errores y avisos con su ruta
-   */
+   * @param bundle bundle JSON, v1 o v2
+   * @return errores y avisos */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.rubric.write",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
@@ -87,17 +84,12 @@ public class CourseCalibrationBundleController {
     return ResponseEntity.ok(ValidationResponse.from(drafts.validate(bundle)));
   }
 
-  /**
-   * Crea, como borrador y en una transacción, la rúbrica, el golden set, las skills y el borrador de calibración.
-   * La misma clave devuelve lo ya creado.
-   *
-   * @param courseId curso
+  /** @param courseId curso
    * @param idempotencyKey clave del pedido
    * @param requestId X-Request-Id
    * @param traceparent traza W3C
-   * @param bundle bundle en JSON, v1 o v2
-   * @return 201 con los ids creados y los avisos; 422 si el bundle es inválido
-   */
+   * @param bundle bundle JSON, v1 o v2
+   * @return 201 con los ids y avisos */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = "llm.calibration.write",
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})

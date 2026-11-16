@@ -138,8 +138,7 @@ public class CourseRubricPackService {
   }
 
   /**
-   * Publica un borrador que cumple las invariantes modulares. No expira la calibración vigente: si usa esta
-   * familia, la respuesta avisa que hace falta recalibrar.
+   * Publica un borrador válido; no expira la calibración vigente, avisa.
    * @param courseId curso propietario
    * @param versionId versión a publicar
    * @param goldenSetVersionId Golden Set de referencia
@@ -267,7 +266,7 @@ public class CourseRubricPackService {
     }
   }
 
-  /** Una dimensión sin niveles es válida; una con niveles a medias, no. */
+  // Una dimensión sin niveles es válida; una con niveles a medias, no.
   private static boolean incomplete(RubricDraftService.Anchors anchors) {
     if (anchors == null || anchors.absent()) {
       return false;

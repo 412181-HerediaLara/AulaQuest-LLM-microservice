@@ -4,17 +4,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/** Un caso propuesto por la IA, en borrador hasta que el docente lo cargue.
- * @param targetLevel pista del nivel del caso: LOW, MEDIUM o HIGH
- * @param transcript conversación alumno↔tutor
- * @param referenceScores nota de referencia por dimensión, de 0 a 100; con
- *     procedencia {@link #TARGET_SOURCE} es el vector objetivo con el que se
- *     generó el caso
- * @param scoreJustifications por qué cada nota, por dimensión
- * @param rehearsalScores ensayo del evaluador por dimensión, de 0 a 100:
- *     comparación, nunca referencia; vacío si no se puntuó
- * @param referenceSource de dónde sale la referencia, o {@code null} si la
- *     cargó el docente */
+// Un caso propuesto por la IA, en borrador hasta que el docente lo cargue.
+// @param targetLevel nivel: LOW, MEDIUM o HIGH
+// @param transcript conversación alumno↔tutor
+// @param referenceScores nota por dimensión, 0-100 (objetivo si TARGET_SOURCE)
+// @param scoreJustifications por qué cada nota @param rehearsalScores ensayo
+// @param referenceSource origen de la referencia, o null si es docente
 public record ProposedGoldenCase(String targetLevel, List<Turn> transcript, Map<String, Integer> referenceScores,
     Map<String, String> scoreJustifications, Map<String, Integer> rehearsalScores, String referenceSource) {
   /** Procedencia de la referencia cuando es el vector objetivo y no lo decide

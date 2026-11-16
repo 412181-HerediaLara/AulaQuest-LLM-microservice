@@ -54,7 +54,7 @@ public interface CalibrationDraftPort {
    */
   Optional<String> findCreationRequestHash(UUID courseId, UUID idempotencyKey);
 
-  /** Guarda la clave y la huella del cuerpo con los que se creó el borrador desde un bundle.
+  /** Guarda la clave y la huella del cuerpo con los que se creó el borrador.
    * @param draftId borrador recién creado
    * @param idempotencyKey clave del pedido
    * @param requestHash huella SHA-256 del cuerpo del pedido

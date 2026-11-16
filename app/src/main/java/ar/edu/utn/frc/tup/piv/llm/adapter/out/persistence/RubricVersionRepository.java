@@ -1133,8 +1133,8 @@ from llm.rubric_version_v2 v where v.id = ?
             where v.family_id = f.id and (%s))
         """.formatted(RUN_IN_USE), actorId, courseId, versionId) == 1;
     if (retired) {
-      // Casos preparados para esta rúbrica que ninguna rúbrica vigente usa: una versión
-      // sin rúbrica de preparación (independiente) mantiene viva a su familia.
+      // Casos preparados para esta rúbrica que ninguna rúbrica vigente usa:
+      // una versión sin rúbrica de preparación mantiene viva a su familia.
       jdbc.update(
           """
           update llm.golden_set_families g set deleted_at = now(), deleted_by_user_id = ?
@@ -1266,7 +1266,10 @@ from llm.rubric_version_v2 v where v.id = ?
         .orElse("");
   }
 
-  /** Una dimensión sin anclas se guarda como objeto con niveles nulos, porque la columna no admite JSON null. */
+  /** Una dimensión sin anclas se guarda como objeto con niveles nulos: la
+   * columna no admite JSON null.
+   * @param anchors anclas de la dimensión, o nulo
+   * @return las anclas, o anclas vacías si eran nulas */
   private static Anchors anchorsOrNone(Anchors anchors) {
     return anchors == null ? Anchors.none() : anchors;
   }

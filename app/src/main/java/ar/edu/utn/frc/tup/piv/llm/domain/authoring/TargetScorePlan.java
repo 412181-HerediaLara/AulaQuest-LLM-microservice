@@ -32,32 +32,33 @@ public final class TargetScorePlan {
   /** @param keys claves de la rúbrica, en orden; no vacías, sin repetir
    * @param count cantidad de casos, al menos 1
    * @param seed semilla; la misma da los mismos vectores
-   * @return {@code count} vectores, cada uno con una nota de 0 a 100 por clave,
-   *     en orden de claves
-   * @throws IllegalArgumentException si las claves o la cantidad no sirven, o
-   *     si no hay tantos vectores distintos */
+   * @return {@code count} vectores con una nota de 0 a 100 por clave
+   * @throws IllegalArgumentException si las claves o la cantidad no sirven,
+   *     o si no hay tantos vectores distintos */
   public static List<Map<String, Integer>> plan(List<String> keys, int count, long seed) {
     requireKeys(keys);
-    if (count < 1) {
+    if (count <= 0) {
       throw new IllegalArgumentException("count must be at least 1");
     }
     requireCapacity(keys.size(), count);
     Random random = new Random(seed);
     List<List<Integer>> bandsByKey = new ArrayList<>(keys.size());
-    for (int key = 0; key < keys.size(); key++) {
-      bandsByKey.add(balancedBands(count, random));
-    }
+    keys.forEach(unused -> bandsByKey.add(balancedBands(count, random)));
     Set<List<Integer>> seen = new HashSet<>();
     List<Map<String, Integer>> plan = new ArrayList<>(count);
     for (int index = 0; index < count; index++) {
       List<Integer> vector = distinctVector(bandsByKey, index, random, seen);
-      Map<String, Integer> scores = new LinkedHashMap<>();
-      for (int key = 0; key < keys.size(); key++) {
-        scores.put(keys.get(key), vector.get(key));
-      }
-      plan.add(Collections.unmodifiableMap(scores));
+      plan.add(scoresOf(keys, vector));
     }
     return List.copyOf(plan);
+  }
+
+  private static Map<String, Integer> scoresOf(List<String> keys, List<Integer> vector) {
+    Map<String, Integer> scores = new LinkedHashMap<>();
+    for (int key = 0; key < keys.size(); key++) {
+      scores.put(keys.get(key), vector.get(key));
+    }
+    return Collections.unmodifiableMap(scores);
   }
 
   /** @param scores puntajes de un vector objetivo
@@ -74,7 +75,8 @@ public final class TargetScorePlan {
     return mean >= HIGH_MEAN ? "HIGH" : "MEDIUM";
   }
 
-  // Cada dimensión reparte sus bandas en partes iguales entre los casos y en orden aleatorio.
+  // Cada dimensión reparte sus bandas en partes iguales entre los casos
+  // y en orden aleatorio.
   private static List<Integer> balancedBands(int count, Random random) {
     List<Integer> bands = new ArrayList<>(count);
     for (int index = 0; index < count; index++) {
@@ -84,20 +86,26 @@ public final class TargetScorePlan {
     return bands;
   }
 
-  // Elige un valor dentro de la banda de cada dimensión y repite si el vector ya salió.
+  // Elige un valor dentro de la banda de cada dimensión y repite si el
+  // vector ya salió.
   private static List<Integer> distinctVector(List<List<Integer>> bandsByKey, int index, Random random,
       Set<List<Integer>> seen) {
     for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
-      List<Integer> vector = new ArrayList<>(bandsByKey.size());
-      for (List<Integer> bands : bandsByKey) {
-        int[] band = BANDS[bands.get(index)];
-        vector.add(band[0] + random.nextInt(BAND_SIZE));
-      }
+      List<Integer> vector = candidateVector(bandsByKey, index, random);
       if (seen.add(vector)) {
         return vector;
       }
     }
     throw new IllegalStateException("No se pudo armar un vector objetivo distinto");
+  }
+
+  private static List<Integer> candidateVector(List<List<Integer>> bandsByKey, int index, Random random) {
+    List<Integer> vector = new ArrayList<>(bandsByKey.size());
+    for (List<Integer> bands : bandsByKey) {
+      int[] band = BANDS[bands.get(index)];
+      vector.add(band[0] + random.nextInt(BAND_SIZE));
+    }
+    return vector;
   }
 
   private static void requireKeys(List<String> keys) {
@@ -112,7 +120,8 @@ public final class TargetScorePlan {
     }
   }
 
-  // Cada dimensión tiene BAND_SIZE * bandas valores; con eso se cuentan los vectores posibles.
+  // Cada dimensión tiene BAND_SIZE * bandas valores; con eso se cuentan
+  // los vectores posibles.
   private static void requireCapacity(int keyCount, int count) {
     BigInteger distinct = BigInteger.valueOf((long) BAND_SIZE * BANDS.length).pow(keyCount);
     if (BigInteger.valueOf(count).compareTo(distinct) > 0) {

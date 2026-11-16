@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationScoreCorrectionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CaseStability;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -16,19 +15,16 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Corrige los puntajes de una corrida terminada sin volver a pagar todo.
- *
- * <p>Cada operación crea una corrida derivada que apunta a la original
- * ({@code parent_run_id}); la original nunca cambia. Las correcciones de notas
- * crean una versión nueva del golden set (clon de la de la corrida, publicada sin
- * expirar la calibración vigente); las operaciones sin cambio de notas reusan la
- * versión de la original. La derivada copia las salidas guardadas y solo llama al
- * proveedor para los casos que hay que volver a evaluar. */
+/**
+ * Corrige los puntajes de una corrida terminada sin volver a pagar todo.
+ * Cada operación crea una corrida derivada ({@code parent_run_id}); si
+ * cambian notas, clona el golden set sin expirar la calibración. Solo
+ * llama al proveedor para los casos que hay que volver a evaluar.
+ */
 @Service
 public class CalibrationScoreCorrectionService {
   /** Diferencia por dimensión que exige confirmación explícita. */
@@ -68,13 +64,11 @@ public class CalibrationScoreCorrectionService {
     this.repetitionProperties = repetitionPropertiesParam;
   }
 
-  /** Corrida derivada creada por una operación.
-   * @param runId derivada
-   * @param parentRunId original
-   * @param state estado inicial de la derivada
-   * @param goldenSetVersionId versión del golden set que usa la derivada
-   * @param casesToReevaluate casos que la derivada evaluará con el proveedor
-   * @param sinReferenciaHumanaIndependiente true si alguna nota viene de MODEL_ACCEPTED */
+  // Corrida derivada creada por una operación.
+  // @param runId derivada @param parentRunId original
+  // @param state estado inicial @param goldenSetVersionId versión del golden
+  // @param casesToReevaluate casos que se evalúan con el proveedor
+  // @param sinReferenciaHumanaIndependiente hay modelo
   public record Derived(UUID runId, UUID parentRunId, String state, UUID goldenSetVersionId,
       int casesToReevaluate, boolean sinReferenciaHumanaIndependiente) { }
 
@@ -92,17 +86,17 @@ public class CalibrationScoreCorrectionService {
     /** Versión de serialización. */
     private static final long serialVersionUID = 1L;
     /** Diferencias que exigen confirmación. */
-    private final transient List<ScoreDifference> differences;
+    private final transient List<ScoreDifference> differenceList;
 
     /** @param differencesParam diferencias que exigen confirmación */
     public ConfirmationRequiredException(List<ScoreDifference> differencesParam) {
       super("Hay notas que cambian más de " + CONFIRMATION_THRESHOLD + " puntos; confirmá el cambio");
-      this.differences = List.copyOf(differencesParam);
+      this.differenceList = List.copyOf(differencesParam);
     }
 
     /** @return diferencias que exigen confirmación */
     public List<ScoreDifference> differences() {
-      return differences;
+      return differenceList;
     }
   }
 
@@ -112,18 +106,24 @@ public class CalibrationScoreCorrectionService {
    * @param sources procedencia por dimensión */
   private record CaseChange(int order, Map<String, Integer> scores, Map<String, String> sources) { }
 
-  /** Corrige la nota de referencia de un caso (0 llamadas al modelo).
-   * @param courseId curso dueño
-   * @param runId corrida original, terminada
-   * @param caseId caso del golden set de la corrida
-   * @param referenceScores notas nuevas por dimensión
-   * @param confirm true si el docente confirmó cambios mayores a 20
+  /** Datos comunes de un pedido de corrección.
+   * @param confirm true si se confirmaron cambios mayores
    * @param idempotencyKey clave de idempotencia, o nulo
-   * @param actor docente
+   * @param actor docente que corrige */
+  public record Submission(boolean confirm, UUID idempotencyKey, CallerIdentity actor) { }
+
+  /** @param courseId curso dueño
+   * @param runId corrida original terminada
+   * @param caseId caso del golden set
+   * @param referenceScores notas nuevas
+   * @param submission confirmación, clave de idempotencia y docente
    * @return la corrida derivada */
   @Transactional
   public Derived correctReferenceScores(UUID courseId, UUID runId, UUID caseId,
-      Map<String, Integer> referenceScores, boolean confirm, UUID idempotencyKey, CallerIdentity actor) {
+      Map<String, Integer> referenceScores, Submission submission) {
+    final boolean confirm = submission.confirm();
+    final UUID idempotencyKey = submission.idempotencyKey();
+    final CallerIdentity actor = submission.actor();
     var source = terminalCourseRun(courseId, runId);
     var current = caseOf(source, caseId);
     if (referenceScores == null || referenceScores.isEmpty()) {
@@ -142,17 +142,17 @@ public class CalibrationScoreCorrectionService {
         null, idempotencyKey, actor);
   }
 
-  /** Acepta las notas del modelo como referencia, en un caso o en todos (0 llamadas).
+  /** Acepta las notas del modelo como referencia (0 llamadas).
    * @param courseId curso dueño
-   * @param runId corrida original, terminada
-   * @param caseIdOrNull caso puntual, o nulo para todos los evaluados
-   * @param confirm true si el docente confirmó cambios mayores a 20
-   * @param idempotencyKey clave de idempotencia, o nulo
-   * @param actor docente
+   * @param runId corrida original terminada
+   * @param caseIdOrNull caso puntual, o nulo para todos
+   * @param submission confirmación, clave de idempotencia y docente
    * @return la corrida derivada */
   @Transactional
-  public Derived acceptModelScores(UUID courseId, UUID runId, UUID caseIdOrNull, boolean confirm,
-      UUID idempotencyKey, CallerIdentity actor) {
+  public Derived acceptModelScores(UUID courseId, UUID runId, UUID caseIdOrNull, Submission submission) {
+    final boolean confirm = submission.confirm();
+    final UUID idempotencyKey = submission.idempotencyKey();
+    final CallerIdentity actor = submission.actor();
     var source = terminalCourseRun(courseId, runId);
     List<CaseRefView> targets = caseIdOrNull == null
         ? corrections.cases(source.goldenSetVersionId()).stream().map(CaseRefView::of).toList()
@@ -170,9 +170,7 @@ public class CalibrationScoreCorrectionService {
       }
       Map<String, Integer> model = saved.get().median();
       differences.addAll(differences(target.ref(), model));
-      Map<String, String> sources = new LinkedHashMap<>();
-      model.keySet().forEach(dimension -> sources.put(dimension, MODEL_ACCEPTED));
-      changes.add(new CaseChange(target.ref().order(), model, sources));
+      changes.add(new CaseChange(target.ref().order(), model, acceptedSources(model)));
     }
     if (changes.isEmpty()) {
       throw new CalibrationConflictException("CALIBRATION_NOTHING_TO_ACCEPT",
@@ -182,10 +180,8 @@ public class CalibrationScoreCorrectionService {
     return derive(courseId, source, changes, null, idempotencyKey, actor);
   }
 
-  /** Vuelve a evaluar un caso que falló o quedó inestable (solo ese caso: 3
-   * repeticiones contra el proveedor).
-   * @param courseId curso dueño
-   * @param runId corrida original, terminada
+  /** @param courseId curso dueño
+   * @param runId corrida original terminada
    * @param caseId caso a reintentar
    * @param idempotencyKey clave de idempotencia, o nulo
    * @param actor docente
@@ -204,10 +200,9 @@ public class CalibrationScoreCorrectionService {
     return derive(courseId, source, List.of(), List.of(current.order()), idempotencyKey, actor);
   }
 
-  /** Vuelve a juzgar la corrida con las salidas guardadas (0 llamadas), por
-   * ejemplo después de cambiar los umbrales.
+  /** Vuelve a juzgar la corrida con las salidas guardadas.
    * @param courseId curso dueño
-   * @param runId corrida original, terminada
+   * @param runId corrida original terminada
    * @param idempotencyKey clave de idempotencia, o nulo
    * @param actor docente
    * @return la corrida derivada */
@@ -217,15 +212,7 @@ public class CalibrationScoreCorrectionService {
     return derive(courseId, source, List.of(), null, idempotencyKey, actor);
   }
 
-  /** Crea la derivada: si hay cambios de notas, primero una versión nueva del golden
-   * set, editada y publicada sin expirar la calibración vigente.
-   * @param courseId curso dueño
-   * @param source corrida original
-   * @param changes cambios de notas por orden de caso; vacío si no cambia el golden
-   * @param rerunOrders órdenes de caso a volver a evaluar, o nulo
-   * @param idempotencyKey clave de idempotencia, o nulo
-   * @param actor docente
-   * @return la derivada */
+  // Crea la derivada; con cambios de notas, antes un golden set nuevo.
   private Derived derive(UUID courseId, CalibrationScoreCorrectionPort.RunRef source,
       List<CaseChange> changes, List<Integer> rerunOrders, UUID idempotencyKey, CallerIdentity actor) {
     UUID key = idempotencyKey == null ? UUID.randomUUID() : idempotencyKey;
@@ -238,22 +225,33 @@ public class CalibrationScoreCorrectionService {
       CourseGoldenSetVersion next = goldenSets.createNextVersion(courseId, source.goldenSetVersionId(), actor);
       var nextCases = corrections.cases(next.id());
       for (CaseChange change : changes) {
-        var target = nextCases.stream().filter(item -> item.order() == change.order()).findFirst()
-            .orElseThrow(() -> new IllegalStateException("La versión nueva no tiene el caso " + change.order()));
-        goldenSets.updateCase(courseId, next.id(), target.id(), new GoldenSetCaseInput(target.transcript(),
-            target.challengeContext(), target.metadata(), target.author(),
-            json.valueToTree(change.scores()), target.scoreJustifications(),
-            json.valueToTree(change.sources())), actor);
+        applyChange(courseId, next.id(), nextCases, change, actor);
       }
       goldenSets.publishForCalibration(courseId, next.id(), actor);
       corrections.repointOpenDrafts(courseId, source.goldenSetVersionId(), next.id());
       goldenVersionId = next.id();
     }
-    UUID runId = corrections.createDerivedRun(courseId, source.id(), goldenVersionId, rerunOrders, key,
-        actor.delegatedUserId());
+    UUID runId = corrections.createDerivedRun(new CalibrationScoreCorrectionPort.DerivedRunRequest(courseId,
+        source.id(), goldenVersionId, rerunOrders, key, actor.delegatedUserId()));
     audit.record("calibration.score_corrected", "calibration-run", runId, actor,
         "{\"parentRunId\":\"" + source.id() + "\",\"goldenSetVersionId\":\"" + goldenVersionId + "\"}");
     return view(courseId, runId, source.id());
+  }
+
+  private void applyChange(UUID courseId, UUID versionId,
+      List<CalibrationScoreCorrectionPort.CaseRef> nextCases, CaseChange change, CallerIdentity actor) {
+    var target = nextCases.stream().filter(item -> item.order() == change.order()).findFirst()
+        .orElseThrow(() -> new IllegalStateException("La versión nueva no tiene el caso " + change.order()));
+    goldenSets.updateCase(courseId, versionId, target.id(), new GoldenSetCaseInput(target.transcript(),
+        target.challengeContext(), target.metadata(), target.author(),
+        json.valueToTree(change.scores()), target.scoreJustifications(),
+        json.valueToTree(change.sources())), actor);
+  }
+
+  private static Map<String, String> acceptedSources(Map<String, Integer> model) {
+    Map<String, String> sources = new LinkedHashMap<>();
+    model.keySet().forEach(dimension -> sources.put(dimension, MODEL_ACCEPTED));
+    return sources;
   }
 
   private Derived view(UUID courseId, UUID runId, UUID parentRunId) {

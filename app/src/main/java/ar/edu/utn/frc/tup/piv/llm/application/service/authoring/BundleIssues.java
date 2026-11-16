@@ -15,9 +15,14 @@ final class BundleIssues {
   /** Nota máxima de una dimensión o un caso. */
   private static final int MAX_SCORE = 100;
   /** Errores juntados. */
-  private final List<BundleViolation> errors = new ArrayList<>();
+  private final List<BundleViolation> errors;
   /** Avisos juntados. */
-  private final List<BundleViolation> warnings = new ArrayList<>();
+  private final List<BundleViolation> warnings;
+
+  BundleIssues() {
+    this.errors = new ArrayList<>();
+    this.warnings = new ArrayList<>();
+  }
 
   /** @param path ruta JSON pointer del campo
    * @param code código estable del error

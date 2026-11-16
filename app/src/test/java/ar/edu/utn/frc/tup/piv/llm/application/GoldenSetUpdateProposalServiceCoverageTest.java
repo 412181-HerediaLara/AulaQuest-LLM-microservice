@@ -16,8 +16,7 @@ class GoldenSetUpdateProposalServiceCoverageTest {
   void listsPendingProposalsForACourse() {
     var proposals = mock(GoldenSetUpdateProposalPort.class);
     var service =
-        new GoldenSetUpdateProposalService(
-            proposals, mock(CalibrationExpirationService.class));
+        new GoldenSetUpdateProposalService(proposals);
     UUID course = UUID.randomUUID();
     var proposal =
         new GoldenSetUpdateProposal(

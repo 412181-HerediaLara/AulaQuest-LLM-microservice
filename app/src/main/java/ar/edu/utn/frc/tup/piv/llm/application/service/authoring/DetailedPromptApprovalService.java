@@ -101,7 +101,7 @@ public class DetailedPromptApprovalService {
     }
     return jobs.find(courseId, AuthoringJobKind.PROMPT_DRAFT, draftId)
         .map(job -> job.payload().result())
-        .map(this::read);
+        .map(stored -> read(stored));
   }
 
   private PromptDraftResult read(String json) {

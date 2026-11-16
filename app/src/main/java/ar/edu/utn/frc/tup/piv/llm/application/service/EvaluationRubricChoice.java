@@ -11,7 +11,11 @@ import org.slf4j.LoggerFactory;
  * no hay, la institucional configurada. Nunca deja un intento sin rúbrica. */
 final class EvaluationRubricChoice {
   /** Logger del origen de la rúbrica de cada intento. */
-  private static final Logger LOG = LoggerFactory.getLogger(EvaluationRubricChoice.class);
+  private final Logger log;
+
+  EvaluationRubricChoice() {
+    this.log = LoggerFactory.getLogger(EvaluationRubricChoice.class);
+  }
 
   /** @param attempt intento a evaluar
    * @param calibrated rúbrica de la calibración vigente
@@ -21,12 +25,12 @@ final class EvaluationRubricChoice {
       UUID institutional) {
     var found = calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId());
     if (found.isEmpty()) {
-      LOG.info("Intento {} sin calibración vigente: rúbrica institucional {} [curso={}]",
+      log.info("Intento {} sin calibración vigente: rúbrica institucional {} [curso={}]",
           attempt.attemptId(), institutional, attempt.courseCohortId());
       return new Choice(institutional, false);
     }
     UUID version = found.get();
-    LOG.info("Intento {} con la rúbrica calibrada {} [curso={}]",
+    log.info("Intento {} con la rúbrica calibrada {} [curso={}]",
         attempt.attemptId(), version, attempt.courseCohortId());
     return new Choice(version, true);
   }
@@ -43,8 +47,7 @@ final class EvaluationRubricChoice {
         && calibrated.usesTeacherPrompt(attempt.challengeId(), attempt.courseCohortId());
   }
 
-  /** Las instrucciones docentes de la rúbrica elegida, o vacío si no
-   * corresponden.
+  /** Las instrucciones docentes de la rúbrica elegida, o vacío.
    * @param attempt intento a evaluar
    * @param calibrated calibración vigente
    * @param choice rúbrica elegida para el intento

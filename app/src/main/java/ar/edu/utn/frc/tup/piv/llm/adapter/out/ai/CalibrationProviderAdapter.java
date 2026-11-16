@@ -27,11 +27,10 @@ import org.springframework.stereotype.Component;
 
 /** Adapts the internal provider gateway and registry for calibration.
  *
- * <p>Registro de llamadas: sin observación física, cada llamada lógica (con sus
- * reintentos, también si falla) queda en {@code ai_call_log} como {@code
- * CALIBRATION}, sin alumno y fuera de topes, presupuestos y cuotas. Con la
- * observación física activa, cada intento ya deja su fila {@code EVALUATOR},
- * así que no se registra la lógica para no contar dos veces. */
+ * <p>Sin observación física, cada llamada lógica (con reintentos) queda en
+ * {@code ai_call_log} como {@code CALIBRATION}, sin alumno y fuera de topes y
+ * cuotas. Con observación física cada intento ya deja su fila
+ * {@code EVALUATOR}: no se registra la lógica para no contar dos veces. */
 @Component
 public final class CalibrationProviderAdapter implements CalibrationProviderPort {
   /** Longest single wait between retries. */
@@ -182,8 +181,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     var request = new ProviderInvocation(invocation.modelId(), invocation.prompt(), invocation.settings(),
         invocation.timeout());
     boolean observed = physical != null && physical.enabled();
-    // Sin observación física la llamada lógica se registra en ai_call_log como CALIBRATION.
-    // Con observación, cada intento ya deja su fila física EVALUATOR: no se duplica.
+    // Sin observación física la llamada lógica se registra como CALIBRATION.
+    // Con observación, cada intento ya deja su fila física EVALUATOR.
     if (!observed && recorder != null) {
       return invokeLogged(deploymentId, credential.identity().providerKey(), persistenceCredential, request);
     }
@@ -193,7 +192,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
         : invokeWithRetries(deploymentId, persistenceCredential, request, new Tally());
   }
 
-  // Registra la llamada lógica completa, con sus reintentos, también si termina en falla.
+  // Registra la llamada lógica completa, con reintentos, también si falla.
   private CalibrationProviderReply invokeLogged(UUID deploymentId, String providerKey,
       ProviderCredentialPort.Credential credential, ProviderInvocation request) {
     long started = System.nanoTime();
@@ -211,8 +210,8 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
 
   private void recordCall(String providerKey, String modelId, int inputTokens, int outputTokens,
       long started, String outcome, int attempts) {
-    recorder.record(providerKey, modelId, inputTokens, outputTokens,
-        Duration.ofNanos(System.nanoTime() - started).toMillis(), outcome, attempts);
+    recorder.record(providerKey, modelId, new CalibrationCallRecorder.Result(inputTokens, outputTokens,
+        Duration.ofNanos(System.nanoTime() - started).toMillis(), outcome, attempts));
   }
 
   // Solo la categoría de la falla: nunca su mensaje, cuerpo ni prompt.
@@ -295,7 +294,7 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     });
   }
 
-  // El motivo de fin lo informa el adaptador del proveedor; si no lo trae llega como UNKNOWN.
+  // El motivo de fin lo informa el proveedor; si no lo trae llega UNKNOWN.
   private static CalibrationProviderReply reply(ProviderReply reply, GatewayPhysicalAccounting.Session session) {
     return new CalibrationProviderReply(reply.text(), reply.inputTokens(), reply.outputTokens(), reply.providerFingerprint(),
         session == null ? null : valid -> session.finish(valid ? PhysicalEvidence.Outcome.VALID : PhysicalEvidence.Outcome.INVALID),

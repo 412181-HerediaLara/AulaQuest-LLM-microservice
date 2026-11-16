@@ -7,19 +7,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Bundle de rúbrica con esquema 2: el formato único de los tres caminos
- * (docente con su IA, copiloto de la plataforma y pegado externo). Lo que llega
- * acá ya pasó las reglas del lector; el contexto y las instrucciones son texto
- * no confiable que el evaluador debe tratar como dato.
- * @param kind curso o desafío
- * @param challengeId desafío al que pertenece; solo con {@link
- *     BundleKind#CHALLENGE}, si no {@code null}
+// Bundle de rúbrica con esquema 2: el formato único de los tres caminos
+// (docente con su IA, copiloto de la plataforma y pegado externo). Ya pasó
+// las reglas del lector; el contexto y las instrucciones son texto no
+// confiable que el evaluador debe tratar como dato.
+/** @param scope curso o desafío, con el desafío al que pertenece
  * @param context datos libres del curso o del desafío, tal cual vinieron
- * @param teacherPrompt instrucciones del docente al evaluador, o {@code null}
+ * @param teacherPrompt instrucciones del docente al evaluador, o null
  * @param skills referencias al catálogo o skills en línea, en orden
  * @param dimensions dimensiones con pesos que suman 100
  * @param goldenCases casos con nota de referencia por cada dimensión */
-public record RubricBundleV2(BundleKind kind, UUID challengeId, Map<String, String> context, String teacherPrompt,
+public record RubricBundleV2(Scope scope, Map<String, String> context, String teacherPrompt,
     List<BundleSkill> skills, List<Dimension> dimensions, List<GoldenCase> goldenCases) {
   /** Única versión que identifica este formato. */
   public static final int SCHEMA_VERSION = 2;
@@ -32,10 +30,28 @@ public record RubricBundleV2(BundleKind kind, UUID challengeId, Map<String, Stri
 
   /** Copia las colecciones; la forma ya la validó el lector. */
   public RubricBundleV2 {
-    context = context == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(context));
-    skills = skills == null ? List.of() : List.copyOf(skills);
+    context = copyContext(context);
+    skills = copySkills(skills);
     dimensions = List.copyOf(dimensions);
     goldenCases = List.copyOf(goldenCases);
+  }
+
+  private static Map<String, String> copyContext(Map<String, String> source) {
+    return source == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(source));
+  }
+
+  private static List<BundleSkill> copySkills(List<BundleSkill> source) {
+    return source == null ? List.of() : List.copyOf(source);
+  }
+
+  /** @return curso o desafío */
+  public BundleKind kind() {
+    return scope.kind();
+  }
+
+  /** @return desafío al que pertenece, o {@code null} si es de curso */
+  public UUID challengeId() {
+    return scope.challengeId();
   }
 
   /** @return las claves de las dimensiones, en orden */
@@ -52,15 +68,18 @@ public record RubricBundleV2(BundleKind kind, UUID challengeId, Map<String, Stri
    */
   public record Dimension(String key, String name, BigDecimal weight, String description, RubricAnchors anchors) { }
 
-  /** Caso de golden set del bundle v2.
-   * @param targetLevel ancla que busca cubrir, o {@code null}
-   * @param transcript conversación alumno↔tutor
-   * @param referenceScores nota de referencia por clave de dimensión, de 0 a
-   *     100
+  /** Ámbito del bundle: curso o desafío.
+   * @param kind curso o desafío
+   * @param challengeId desafío al que pertenece; solo con CHALLENGE */
+  public record Scope(BundleKind kind, UUID challengeId) { }
+
+  // Caso de golden set del bundle v2.
+  /** @param targetLevel ancla que busca cubrir, o null
+   * @param transcript conversación alumno-tutor
+   * @param referenceScores nota de referencia (0 a 100) por dimensión
    * @param scoreJustifications justificación por clave de dimensión
-   * @param scoreSources procedencia de cada nota por clave de dimensión
-   * @param challengeContext enunciado del desafío para este caso, o {@code
-   *     null} */
+   * @param scoreSources procedencia de cada nota por dimensión
+   * @param challengeContext enunciado del desafío para este caso, o null */
   public record GoldenCase(String targetLevel, List<ProposedGoldenCase.Turn> transcript,
       Map<String, Integer> referenceScores, Map<String, String> scoreJustifications,
       Map<String, ReferenceScoreSource> scoreSources, String challengeContext) { }

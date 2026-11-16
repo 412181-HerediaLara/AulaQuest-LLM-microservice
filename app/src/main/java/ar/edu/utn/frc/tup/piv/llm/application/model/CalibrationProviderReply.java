@@ -3,15 +3,13 @@ package ar.edu.utn.frc.tup.piv.llm.application.model;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Internal execution envelope; never serialize, cache or log as a value DTO.
- * @param text generated response
+// Envelope interno de ejecución: no serializar ni loguear como DTO de valor.
+/** @param text generated response
  * @param inputTokens input token count
  * @param outputTokens output token count
  * @param providerFingerprint provider fingerprint
- * @param validation internal attempt refinement, never a public response field
- * @param finishReason motivo de fin informado por el proveedor (nombre del enum
- *     {@code ProviderReply.FinishReason}, p. ej. {@code LENGTH}), o {@code
- *     null} si el adaptador no lo conoce */
+ * @param validation internal attempt refinement; never a public field
+ * @param finishReason motivo de fin del proveedor, o {@code null} */
 public record CalibrationProviderReply(
     String text, int inputTokens, int outputTokens, String providerFingerprint, Consumer<Boolean> validation,
     String finishReason) {
@@ -28,8 +26,7 @@ public record CalibrationProviderReply(
     this(textParam, inputParam, outputParam, fingerprintParam, null, null);
   }
 
-  /** Compatibility for callers that observe the attempt but do not know the
-   * finish reason.
+  /** Compatibility for callers that do not know the finish reason.
    * @param textParam response
    * @param inputParam input count
    * @param outputParam output count

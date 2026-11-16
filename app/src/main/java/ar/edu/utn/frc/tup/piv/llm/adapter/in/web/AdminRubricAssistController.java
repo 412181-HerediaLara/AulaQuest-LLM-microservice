@@ -19,7 +19,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalOwner;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAuthoringInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -151,13 +150,9 @@ public class AdminRubricAssistController {
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, NOT_FOUND));
   }
 
-  private List<UUID> candidateIds() {
-    return models.platformCandidateIds();
-  }
-
   private RubricAuthoringInput input(AssistRequest request) {
     var dimensions = RubricAuthoringDtos.drafts(request.dimensions());
-    UUID deployment = CalibrationCandidateChoice.of(this::candidateIds, request.deploymentId()).orElse(null);
+    UUID deployment = CalibrationCandidateChoice.of(models::platformCandidateIds, request.deploymentId()).orElse(null);
     try {
       int cases = UserPromptBuilder.requireCaseCount(
           request.caseCount() == null ? service.defaultCaseCount() : request.caseCount());

@@ -19,9 +19,11 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.springframework.stereotype.Service;
 
-/** Arma el paquete que el docente descarga para calibrar con su propio agente de IA: la guía (skill y versión
- * pegable), el esquema v2, los ejemplos, la guía de errores, el prompt de casos y un {@code contexto.json} con lo
- * que este servicio ya sabe del curso o desafío. Todo se arma en memoria; no llama a otros servicios. */
+/** Arma el paquete que el docente descarga para calibrar con su propio
+ * agente de IA: la guía (skill y versión pegable), el esquema v2, los
+ * ejemplos, la guía de errores, el prompt de casos y un
+ * {@code contexto.json} con lo que este servicio ya sabe del curso o
+ * desafío. Todo se arma en memoria; no llama a otros servicios. */
 @Service
 public class CalibrationPackageService {
   /** Nombre del archivo de contexto dentro del paquete. */
@@ -51,7 +53,11 @@ public class CalibrationPackageService {
   static final String NOTE_CHALLENGE_RUBRIC =
       "Es la rúbrica publicada del curso; si el desafío tiene ajustes propios, revisalos en el paso 3.";
   /** Estado de una versión de rúbrica publicada. */
-  private static final String PUBLISHED = "PUBLISHED";
+  private static final String PUBLISHED_STATE = "PUBLISHED";
+  /** Campo JSON del nombre. */
+  private static final String NAME_FIELD = "nombre";
+  /** Campo JSON de la nota. */
+  private static final String NOTE_FIELD = "nota";
   /** Nombre del paquete de plataforma, sin curso. */
   private static final String PLATFORM_NAME = "calibracion-plataforma.zip";
 
@@ -72,8 +78,9 @@ public class CalibrationPackageService {
    * @param zip contenido del archivo */
   public record CalibrationPackage(String fileName, byte[] zip) { }
 
-  /** Arma el paquete. Con {@code challengeId} es un paquete de desafío; sin él, de curso. Con {@code courseId} nulo
-   * es el paquete genérico de plataforma (kind COURSE sin curso).
+  /** Arma el paquete. Con {@code challengeId} es de desafío; sin él, de
+   * curso. Con {@code courseId} nulo es el paquete genérico de plataforma
+   * (kind COURSE sin curso).
    * @param courseId curso, o nulo para el paquete de plataforma
    * @param challengeId desafío del curso, o nulo
    * @return el paquete listo para descargar */
@@ -92,7 +99,8 @@ public class CalibrationPackageService {
 
   /** @param courseId curso, o nulo
    * @param challengeId desafío, o nulo
-   * @return el {@code contexto.json} con los datos que este servicio conoce y las notas de lo que falta */
+   * @return el {@code contexto.json} con lo que este servicio conoce y
+   *     las notas de lo que falta */
   ObjectNode context(UUID courseId, UUID challengeId) {
     ObjectNode root = mapper.createObjectNode();
     root.put("kind", challengeId == null ? "COURSE" : "CHALLENGE");
@@ -106,10 +114,10 @@ public class CalibrationPackageService {
 
   private ObjectNode course() {
     ObjectNode node = mapper.createObjectNode();
-    node.put("nombre", "");
+    node.put(NAME_FIELD, "");
     node.put("tema", "");
     node.put("nivel", "");
-    node.put("nota", NOTE_COURSE_DATA);
+    node.put(NOTE_FIELD, NOTE_COURSE_DATA);
     return node;
   }
 
@@ -118,12 +126,12 @@ public class CalibrationPackageService {
     if (challengeId == null) {
       node.putNull("titulo");
       node.putNull("enunciado");
-      node.putNull("nota");
+      node.putNull(NOTE_FIELD);
       return node;
     }
     node.put("titulo", "");
     node.put("enunciado", "");
-    node.put("nota", NOTE_STATEMENT);
+    node.put(NOTE_FIELD, NOTE_STATEMENT);
     return node;
   }
 
@@ -132,18 +140,18 @@ public class CalibrationPackageService {
     PackVersion pack = published(courseId);
     if (pack == null) {
       node.putNull("version_id");
-      node.put("nombre", "");
+      node.put(NAME_FIELD, "");
       node.set("dimensiones", mapper.createArrayNode());
-      node.put("nota", NOTE_NO_RUBRIC);
+      node.put(NOTE_FIELD, NOTE_NO_RUBRIC);
       return node;
     }
     node.put("version_id", pack.id().toString());
-    node.put("nombre", pack.name());
+    node.put(NAME_FIELD, pack.name());
     ArrayNode dimensions = node.putArray("dimensiones");
     for (DimensionCustomInput dimension : pack.dimensions()) {
       ObjectNode item = dimensions.addObject();
       item.put("clave", dimension.key());
-      item.put("nombre", dimension.label());
+      item.put(NAME_FIELD, dimension.label());
       item.put("descripcion", dimension.criterion());
       if (dimension.weight() == null) {
         item.putNull("peso");
@@ -152,20 +160,20 @@ public class CalibrationPackageService {
       }
     }
     if (challengeId == null) {
-      node.putNull("nota");
+      node.putNull(NOTE_FIELD);
     } else {
-      node.put("nota", NOTE_CHALLENGE_RUBRIC);
+      node.put(NOTE_FIELD, NOTE_CHALLENGE_RUBRIC);
     }
     return node;
   }
 
-  /** La rúbrica publicada más nueva del curso, o nulo si no hay ninguna publicada. */
+  // La rúbrica publicada más nueva del curso, o nulo si no hay ninguna.
   private PackVersion published(UUID courseId) {
     if (courseId == null) {
       return null;
     }
     return packs.list(courseId).stream()
-        .filter(pack -> PUBLISHED.equals(pack.state()))
+        .filter(pack -> PUBLISHED_STATE.equals(pack.state()))
         .max(Comparator.comparingInt(PackVersion::version))
         .orElse(null);
   }
@@ -207,13 +215,17 @@ public class CalibrationPackageService {
     ByteArrayOutputStream buffer = new ByteArrayOutputStream();
     try (ZipOutputStream zip = new ZipOutputStream(buffer, StandardCharsets.UTF_8)) {
       for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
-        zip.putNextEntry(new ZipEntry(entry.getKey()));
-        zip.write(entry.getValue());
-        zip.closeEntry();
+        writeEntry(zip, entry.getKey(), entry.getValue());
       }
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }
     return buffer.toByteArray();
+  }
+
+  private static void writeEntry(ZipOutputStream zip, String name, byte[] content) throws IOException {
+    zip.putNextEntry(new ZipEntry(name));
+    zip.write(content);
+    zip.closeEntry();
   }
 }

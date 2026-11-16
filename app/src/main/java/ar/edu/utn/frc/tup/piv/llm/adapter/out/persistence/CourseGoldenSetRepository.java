@@ -117,7 +117,8 @@ values (?, ?, 1, ?, ?)
 insert into llm.golden_set_cases
   (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
    author, reference_scores, score_justifications, score_sources)
-select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications, score_sources
+select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores,
+score_justifications, score_sources
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         versionId,
@@ -787,7 +788,8 @@ values (?, ?, ?, 'DRAFT', ?, ?, ?, cast(? as text[]),
 insert into llm.golden_set_cases
   (golden_set_version_id, case_order, review_state, transcript, challenge_context, safe_metadata,
    author, reference_scores, score_justifications, score_sources)
-select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores, score_justifications, score_sources
+select ?, case_order, review_state, transcript, challenge_context, safe_metadata, author, reference_scores,
+score_justifications, score_sources
 from llm.golden_set_cases where golden_set_version_id = ? order by case_order
 """,
         newVersionId,

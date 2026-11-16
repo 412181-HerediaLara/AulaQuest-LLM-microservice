@@ -7,12 +7,11 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
 /**
- * Pack publicado: los mismos campos de {@link RubricPackResponse} más el aviso de recalibración. Publicar no expira la
- * calibración vigente; si la usa, {@code recalibration_required} es {@code true}.
- *
+ * Pack publicado: campos de {@link RubricPackResponse} más el aviso de
+ * recalibración (publicar no expira la calibración vigente).
  * @param pack versión publicada, con sus campos planos
- * @param recalibrationRequired hace falta recalibrar para que la evaluación use la versión publicada
- * @param message aviso para el docente; solo viene cuando hace falta recalibrar
+ * @param recalibrationRequired hay que recalibrar para usar la versión
+ * @param message aviso para el docente; solo si hace falta recalibrar
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record RubricPackPublishResponse(

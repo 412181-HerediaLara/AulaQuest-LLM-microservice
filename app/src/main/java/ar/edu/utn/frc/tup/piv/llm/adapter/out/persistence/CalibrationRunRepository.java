@@ -133,9 +133,9 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @return la corrida creada o la ya existente con esa clave.
    * @throws IllegalStateException si la rúbrica o el golden set no están */
   public Run createCourse(UUID course, CalibrationTarget target, UUID key, UUID actor) {
-    var old = findKey(course, key);
-    if (old.isPresent()) {
-      return old.get();
+    Run old = findKey(course, key).orElse(null);
+    if (old != null) {
+      return old;
     }
     UUID id = UUID.randomUUID();
     int n =
@@ -166,17 +166,16 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     return byId(id).orElseThrow();
   }
 
-  /** Crea la corrida de un borrador: una sola corrida, con su semilla.
-   * @param course course owning the draft
+  /** @param course course owning the draft
    * @param draftId validated draft identifier
    * @param target rubric, golden set, and model
    * @param key idempotency key
    * @param actor enqueuing user
-   * @return the run linked to the draft (la ya existente si la hay) */
+   * @return the run of the draft, con su semilla (la existente si la hay) */
   public Run createDraftRun(UUID course, UUID draftId, CalibrationTarget target, UUID key, UUID actor) {
-    Optional<Run> existing = findByCourseAndDraft(course, draftId).or(() -> findKey(course, key));
-    if (existing.isPresent()) {
-      return existing.get();
+    Run existing = findByCourseAndDraft(course, draftId).or(() -> findKey(course, key)).orElse(null);
+    if (existing != null) {
+      return existing;
     }
     UUID id = UUID.randomUUID();
     int inserted = jdbc.update(INSERT_INTO
@@ -228,17 +227,16 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         Boolean.class, deploymentId));
   }
 
-  /** Crea la corrida de un curso: una sola corrida, con la semilla dada.
-   * @param course owning course
+  /** @param course owning course
    * @param target rubric, golden set and deployment
    * @param key idempotency key
    * @param actor enqueuing user
    * @param seed portable 32-bit seed of the run
-   * @return the run created with that key, o la ya existente */
+   * @return the run created with that key, o la existente */
   public Run createCourseRun(UUID course, CalibrationTarget target, UUID key, UUID actor, long seed) {
-    Optional<Run> existing = findKey(course, key);
-    if (existing.isPresent()) {
-      return existing.get();
+    Run existing = findKey(course, key).orElse(null);
+    if (existing != null) {
+      return existing;
     }
     UUID id = UUID.randomUUID();
     int n = jdbc.update(
@@ -303,7 +301,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @throws CodedException si no son institucionales publicados (409) */
   public Run createPlatform(CalibrationTarget target, UUID key, String requestHash, UUID actor) {
     if (key != null) {
-      var existing =
+      Run existing =
           jdbc
               .query(
                   base()
@@ -313,9 +311,10 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                   key,
                   organizations.organizationFilter())
               .stream()
-              .findFirst();
-      if (existing.isPresent()) {
-        return existing.get();
+              .findFirst()
+              .orElse(null);
+      if (existing != null) {
+        return existing;
       }
     }
     UUID id = UUID.randomUUID();
@@ -609,8 +608,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
         (rs, row) -> rs.getObject(RUBRIC_VERSION_ID, UUID.class), organization).stream().findFirst();
   }
 
-  /** Configura el perfil institucional (versiones publicadas e
-   * institucionales).
+  /** Configura el perfil institucional con versiones publicadas.
    * @param organization organización dueña del perfil
    * @param golden versión de golden set a usar
    * @param rubric versión de rúbrica a usar
@@ -683,7 +681,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                 "select rubric_kind, coalesce(detailed_prompt, user_prompt) as user_prompt"
                     + " from llm.rubric_version_v2 where id=?",
                 (rs, row) ->
-                    Map.entry(
+                    new RubricMeta(
                         rs.getString("rubric_kind") != null
                             ? rs.getString("rubric_kind")
                             : "DEFAULT_INSTITUTIONAL",
@@ -691,9 +689,9 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                 run.rubricVersionId())
             .stream()
             .findFirst()
-            .orElse(Map.entry("DEFAULT_INSTITUTIONAL", ""));
-    String rubricKind = rubricMeta.getKey();
-    String userPrompt = rubricMeta.getValue();
+            .orElse(new RubricMeta("DEFAULT_INSTITUTIONAL", ""));
+    String rubricKind = rubricMeta.kind();
+    String userPrompt = rubricMeta.prompt();
     Map<Dimension, Integer> weights = new EnumMap<>(Dimension.class);
     Map<String, BigDecimal> dynamicWeights = new java.util.LinkedHashMap<>();
     List<String> dimensionKeys = new java.util.ArrayList<>();
@@ -853,7 +851,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
 
   /** {@inheritDoc} */
   @Override
-  public Map<UUID, ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort.ReusedCase>
+  public Map<UUID, ReusedCase>
       loadReusedCases(UUID runId) {
     List<ReusableRow> rows = jdbc.query(
         """
@@ -869,13 +867,17 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
         (rs, row) -> new ReusableRow(rs.getObject("derived_case_id", UUID.class),
             rs.getString("model_scores"), rs.getString("repetition_scores")),
         runId);
-    Map<UUID, ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort.ReusedCase> reused =
+    Map<UUID, ReusedCase> reused =
         new java.util.LinkedHashMap<>();
     for (ReusableRow row : rows) {
-      reused.put(row.caseId(), new ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort
-          .ReusedCase(readScores(row.modelScores()), readRepetitions(row.repetitionScores())));
+      reused.put(row.caseId(), reusedCase(row));
     }
     return Map.copyOf(reused);
+  }
+
+  private ReusedCase reusedCase(
+      ReusableRow row) {
+    return new ReusedCase(readScores(row.modelScores()), readRepetitions(row.repetitionScores()));
   }
 
   /** Fila reutilizable de una corrida original.
@@ -884,23 +886,27 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
    * @param repetitionScores repeticiones guardadas, en JSON o nulo */
   private record ReusableRow(UUID caseId, String modelScores, String repetitionScores) { }
 
+  /** Tipo de rúbrica de una versión y las instrucciones del evaluador.
+   * @param kind tipo de rúbrica (institucional por defecto o modular)
+   * @param prompt prompt detallado aprobado o, si no, el prompt crudo */
+  private record RubricMeta(String kind, String prompt) { }
+
   private Map<String, Integer> readScores(String value) {
     Map<String, Integer> scores = new java.util.LinkedHashMap<>();
-    parse(value).fields().forEachRemaining(field -> scores.put(field.getKey(), field.getValue().asInt()));
+    JsonNode node = parse(value);
+    node.fieldNames().forEachRemaining(name -> scores.put(name, node.get(name).asInt()));
     return scores;
   }
 
   private List<Map<String, Integer>> readRepetitions(String value) {
-    if (value == null) {
-      return null;
-    }
     List<Map<String, Integer>> repetitions = new java.util.ArrayList<>();
-    parse(value).forEach(node -> repetitions.add(readScores(node.toString())));
-    return repetitions;
+    if (value != null) {
+      parse(value).forEach(node -> repetitions.add(readScores(node.toString())));
+    }
+    return value == null ? null : repetitions;
   }
 
-  /** Guarda el resultado de evaluar un caso (rúbrica estándar) contra
-   * comparándolo con el puntaje humano.
+  /** Guarda el resultado de evaluar un caso (rúbrica estándar).
    * @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por dimensión.
@@ -933,7 +939,7 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
         repetitionsJson(repetitions));
   }
 
-  /** Guarda el resultado de un caso sin repeticiones (corridas anteriores a V271).
+  /** Guarda un caso sin repeticiones (corridas anteriores a V271).
    * @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por dimensión.
@@ -943,7 +949,7 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
     saveCase(run, c, model, weights, null);
   }
 
-  /** Guarda el resultado de un caso modular sin repeticiones (corridas anteriores a V271).
+  /** Guarda un caso modular sin repeticiones (corridas previas a V271).
    * @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por clave de dimensión.
@@ -969,12 +975,12 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
     return write(array);
   }
 
-  /** Guarda el resultado de evaluar un caso (rúbrica modular custom) contra el
-   * modelo, comparándolo con el puntaje humano.
-   * @param run corrida a la que pertenece el resultado.
+  /** @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por clave de dimensión
-   * @param weights pesos de cada dimensión custom. */
+   * @param weights pesos de cada dimensión custom.
+   * @param repetitions repeticiones válidas, o nulo si no se guardan.
+   *     Guarda el caso (rúbrica modular custom) comparado con el humano. */
   public void saveCaseModular(
       UUID run, Case c, Map<String, Integer> model, Map<String, BigDecimal> weights,
       List<Map<String, Integer>> repetitions) {
@@ -1179,7 +1185,9 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
         rs.getString("provider_fingerprint"));
   }
 
-  /** Las anclas de una dimensión sin niveles no van al prompt de calibración. */
+  /** Las anclas de una dimensión sin niveles no van al prompt.
+   * @param anchors anclas en JSON
+   * @return la cláusula de anclas, o vacío si no tiene niveles */
   private String anchorsClause(String anchors) {
     try {
       JsonNode node = json.readTree(anchors);
@@ -1221,15 +1229,15 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
 
   private BigDecimal finalScoreModular(Map<String, Integer> scores, Map<String, BigDecimal> weights) {
     BigDecimal result = BigDecimal.ZERO;
-    if (weights == null || weights.isEmpty()) {
+    if (weights == null) {
       return result;
     }
-    for (var entry : weights.entrySet()) {
-      int s = scores.getOrDefault(entry.getKey(), 0);
+    for (String dimension : weights.keySet()) {
+      int s = scores.getOrDefault(dimension, 0);
       result =
           result.add(
               BigDecimal.valueOf(s)
-                  .multiply(entry.getValue())
+                  .multiply(weights.get(dimension))
                   .movePointLeft(2));
     }
     return result;
