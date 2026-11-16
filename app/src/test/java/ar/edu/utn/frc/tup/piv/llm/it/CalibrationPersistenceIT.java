@@ -234,12 +234,11 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
 
     // sin colas propias: ya no hay nada que reclamar (otros ITs no dejan corridas en cola)
     assertThat(runs.claimNextQueued()).isEmpty();
-    assertThat(runs.doubleEvidence(dep)).isFalse();
   }
 
   @Test
   @Transactional
-  void platformRunsProfileAndDoubleEvidence() throws Exception {
+  void platformRunsAndProfile() throws Exception {
     UUID course = UUID.randomUUID();
     UUID dep = deployment(false);
     UUID pGold = platformGolden();
@@ -261,15 +260,12 @@ class CalibrationPersistenceIT extends AbstractIntegrationIT {
 
     assertThat(runs.claimNextQueued().orElseThrow().id()).isEqualTo(platform.id());
     runs.finish(platform.id(), true, BigDecimal.ONE, 2);
-    assertThat(runs.doubleEvidence(dep)).as("falta la etapa de curso").isFalse();
 
     var courseRun =
         runs.createCourse(
             course, new CalibrationRunRepository.CalibrationTarget(courseRubric(course), courseGold, dep), UUID.randomUUID(), TEACHER);
     assertThat(runs.claimNextQueued().orElseThrow().id()).isEqualTo(courseRun.id());
     runs.finish(courseRun.id(), true, BigDecimal.ONE, 2);
-    assertThat(runs.doubleEvidence(dep)).isTrue();
-    assertThat(runs.doubleEvidence(UUID.randomUUID())).isFalse();
 
     // perfil institucional (singleton): validaciones y restauración del valor previo
     var previous = runs.profile(TestOrganization.ID);

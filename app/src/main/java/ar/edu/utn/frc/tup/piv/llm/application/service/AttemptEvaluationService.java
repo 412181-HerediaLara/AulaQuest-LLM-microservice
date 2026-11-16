@@ -400,13 +400,6 @@ public class AttemptEvaluationService {
     }
   }
 
-  /** Deja el intento en la cola de reintentos tras un error inesperado al
-   * evaluarlo. No publica `SCORE_DEFERRED`: el contrato no prevé ese motivo.
-   * @param attempt intento que no se pudo evaluar */
-  public void deferAfterUnexpectedFailure(ClosedAttempt attempt) {
-    write(() -> outcomes.recordUnexpectedFailure(attempt, Instant.now().plus(retryAfter)));
-  }
-
   private <T> T atomic(Supplier<T> work) {
     return EvaluationExecution.atomicOrDirect(execution, work);
   }

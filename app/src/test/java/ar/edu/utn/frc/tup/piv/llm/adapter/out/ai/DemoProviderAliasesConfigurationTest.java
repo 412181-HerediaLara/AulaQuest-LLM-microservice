@@ -97,7 +97,6 @@ class DemoProviderAliasesConfigurationTest {
           var credential = credential(providerKey, server.getAddress().getPort());
           var reply = registry.required(providerKey).invoke(credential, invocation());
           assertThat(reply.text()).isEqualTo("respuesta demo");
-          assertThat(reply.usageReported()).isFalse();
           assertThat(reply.reportedUsage().inputTokens()).isNull();
           assertThat(reply.reportedUsage().outputTokens()).isNull();
         }

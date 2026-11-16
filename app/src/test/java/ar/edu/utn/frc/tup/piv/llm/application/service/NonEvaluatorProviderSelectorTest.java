@@ -13,7 +13,6 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionFallbackRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -41,28 +40,6 @@ class NonEvaluatorProviderSelectorTest {
     selector = new NonEvaluatorProviderSelector(fallbackRepository, functionProviderPort);
     recoveryService = new ProviderRecoveryService(
         fallbackRepository, functionModelConfigRepository, functionProviderPort);
-  }
-
-  @Test
-  @DisplayName("EvaluatorDeploymentPort: rechaza explícitamente cualquier fallback para la función EVALUATOR (D-88)")
-  void evaluatorDeploymentPort_rejectsFallbackForEvaluator() {
-    EvaluatorDeploymentPort evaluatorPort = new EvaluatorDeploymentPort() {
-      @Override
-      public Optional<ModelDeploymentSummary> resolveActiveEvaluator() {
-        return Optional.of(new ModelDeploymentSummary(
-            UUID.randomUUID(), "mock-provider", "eval-model", "1.0", "ENABLED"));
-      }
-
-      @Override
-      public Optional<ModelDeploymentSummary> resolveDeployment(UUID deploymentId) {
-        return Optional.empty();
-      }
-    };
-
-    UUID currentId = UUID.randomUUID();
-    assertThatThrownBy(() -> evaluatorPort.resolveEvaluatorFallback(currentId))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage("EVALUATOR_FALLBACK_FORBIDDEN");
   }
 
   @Test

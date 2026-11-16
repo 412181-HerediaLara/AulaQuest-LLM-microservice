@@ -232,12 +232,6 @@ public class ModelInvocationService {
   public record EvaluatorInvocationOptions(
       List<String> expectedScoreKeys, String expectedProfileHash, boolean requireExplanation) { }
 
-  /** @param function model function whose deployment is required
-   * @return configured deployment identity */
-  public java.util.UUID resolveDeploymentId(ModelFunction function) {
-    return resolveEnabledDeployment(function).id();
-  }
-
   private ModelDeploymentSummary resolveEnabledDeployment(
       ModelFunction function) {
     var config = requireEnabledConfig(function);
