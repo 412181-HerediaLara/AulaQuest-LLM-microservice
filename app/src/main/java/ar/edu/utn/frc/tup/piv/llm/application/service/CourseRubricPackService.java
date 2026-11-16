@@ -47,18 +47,22 @@ public class CourseRubricPackService {
   private final RubricPackAuditPort audit;
   /** Verifica pertenencia y referencias humanas del Golden Set. */
   private final GoldenSetRubricPackPort goldenSets;
+  /** Avisa si la calibración vigente necesita recalibrar tras publicar el pack. */
+  private final CalibrationExpirationService expirations;
 
   /**
    * Construye el servicio.
    * @param rubricsParam repositorio de rúbricas
    * @param auditParam repositorio de auditoría
    * @param goldenSetsParam repositorio de Golden Sets
+   * @param expirationsParam aviso de recalibración tras publicar
    */
   public CourseRubricPackService(CourseRubricPackPort rubricsParam, RubricPackAuditPort auditParam,
-      GoldenSetRubricPackPort goldenSetsParam) {
+      GoldenSetRubricPackPort goldenSetsParam, CalibrationExpirationService expirationsParam) {
     this.rubrics = rubricsParam;
     this.audit = auditParam;
     this.goldenSets = goldenSetsParam;
+    this.expirations = expirationsParam;
   }
 
   /**
@@ -134,15 +138,16 @@ public class CourseRubricPackService {
   }
 
   /**
-   * Publica un borrador que cumple las invariantes modulares.
+   * Publica un borrador que cumple las invariantes modulares. No expira la calibración vigente: si usa esta
+   * familia, la respuesta avisa que hace falta recalibrar.
    * @param courseId curso propietario
    * @param versionId versión a publicar
    * @param goldenSetVersionId Golden Set de referencia
    * @param actor docente que realiza la acción
-   * @return versión publicada
+   * @return versión publicada y el aviso de recalibración
    */
   @Transactional
-  public PackVersion publish(UUID courseId, UUID versionId, UUID goldenSetVersionId,
+  public PublishedPack publish(UUID courseId, UUID versionId, UUID goldenSetVersionId,
       CallerIdentity actor) {
     var pack = rubrics.find(courseId, versionId)
         .orElseThrow(() -> new ResourceNotFoundException(PACK_NOT_FOUND));
@@ -163,7 +168,8 @@ public class CourseRubricPackService {
           RESOURCE_TYPE);
     }
     recordAudit("rubric_pack.published", versionId, courseId, actor);
-    return get(courseId, versionId);
+    var published = get(courseId, versionId);
+    return new PublishedPack(published, expirations.rubricPublished(published.familyId()));
   }
 
   /**
@@ -261,10 +267,12 @@ public class CourseRubricPackService {
     }
   }
 
+  /** Una dimensión sin niveles es válida; una con niveles a medias, no. */
   private static boolean incomplete(RubricDraftService.Anchors anchors) {
-    return !complete(anchors == null ? null : anchors.low())
-        || !complete(anchors == null ? null : anchors.medium())
-        || !complete(anchors == null ? null : anchors.high());
+    if (anchors == null || anchors.absent()) {
+      return false;
+    }
+    return !complete(anchors.low()) || !complete(anchors.medium()) || !complete(anchors.high());
   }
 
   private static CodedException anchorsInvalid(String dimensionKey) {
@@ -327,6 +335,14 @@ public class CourseRubricPackService {
 
   public record PackVersion(UUID id, UUID familyId, int version, String name, String state,
       long revision, List<RubricDraftService.DimensionCustomInput> dimensions) { }
+
+  /**
+   * Pack publicado con el aviso de recalibración de la calibración vigente.
+   * @param pack versión publicada
+   * @param recalibration aviso; {@code required} si hace falta recalibrar
+   */
+  public record PublishedPack(PackVersion pack,
+      CalibrationExpirationService.RecalibrationNotice recalibration) { }
 
   private static PackVersion toPackVersion(CourseRubricPackPort.PackVersion source) {
     return new PackVersion(source.id(), source.familyId(), source.version(), source.name(),

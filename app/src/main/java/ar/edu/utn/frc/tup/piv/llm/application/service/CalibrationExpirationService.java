@@ -20,6 +20,26 @@ import org.springframework.transaction.annotation.Transactional;
  * suspensión en el outbox de la misma transacción (D-165). */
 @Service
 public class CalibrationExpirationService {
+  /** Mensaje para el docente cuando una publicación deja la calibración vigente detrás de la rúbrica nueva. */
+  public static final String RECALIBRATION_MESSAGE =
+      "La rúbrica publicada cambió lo que usa la calibración vigente. La evaluación sigue con la calibración "
+          + "actual hasta recalibrar; lanzá una calibración desde el borrador para que use lo nuevo.";
+
+  /** Mensaje para el docente cuando una publicación de Golden Set deja la calibración vigente detrás del golden set nuevo. */
+  public static final String GOLDEN_SET_RECALIBRATION_MESSAGE =
+      "El Golden Set publicado cambió lo que usa la calibración vigente. La evaluación sigue con la calibración "
+          + "actual hasta recalibrar; lanzá una calibración desde el borrador para que use lo nuevo.";
+
+  /** Aviso de publicación: {@code required} indica que hace falta recalibrar y {@code message} lo explica
+   * (solo viene cuando {@code required} es {@code true}). */
+  public record RecalibrationNotice(boolean required, String message) {
+    /** Aviso de rúbrica: usa el mensaje por defecto de rúbricas.
+     * @param required si hace falta recalibrar */
+    public RecalibrationNotice(boolean required) {
+      this(required, required ? RECALIBRATION_MESSAGE : null);
+    }
+  }
+
   /** Razón de expiración/suspensión por nueva versión de rúbrica. */
   private static final String NEW_RUBRIC_VERSION = "NEW_RUBRIC_VERSION";
   /** Razón de expiración/suspensión por nueva versión de golden set. */
@@ -60,6 +80,25 @@ public class CalibrationExpirationService {
   @Transactional
   public void expireByGoldenSet(UUID goldenSetFamilyId) {
     expirations.byGoldenSetFamily(goldenSetFamilyId).forEach(id -> suspend(id, NEW_GOLDEN_SET_VERSION));
+  }
+
+  /** Publicar una versión nueva de la familia de rúbrica NO expira la calibración vigente: la deja gobernando
+   * la evaluación hasta que una recalibración se apruebe y reemplace. Solo informa si hace falta recalibrar.
+   * @param rubricFamilyId familia de la rúbrica publicada
+   * @return aviso; {@code required} si una calibración vigente usa esa familia */
+  @Transactional(readOnly = true)
+  public RecalibrationNotice rubricPublished(UUID rubricFamilyId) {
+    return new RecalibrationNotice(!expirations.byRubricFamily(rubricFamilyId).isEmpty());
+  }
+
+  /** Publicar una versión nueva de golden set NO expira la calibración vigente: la deja gobernando la evaluación
+   * hasta que una recalibración se apruebe y reemplace. Solo informa si hace falta recalibrar.
+   * @param goldenSetFamilyId familia del golden set publicado
+   * @return aviso; {@code required} si una calibración vigente usa esa familia */
+  @Transactional(readOnly = true)
+  public RecalibrationNotice goldenSetPublished(UUID goldenSetFamilyId) {
+    boolean required = !expirations.byGoldenSetFamily(goldenSetFamilyId).isEmpty();
+    return new RecalibrationNotice(required, required ? GOLDEN_SET_RECALIBRATION_MESSAGE : null);
   }
 
   /** Expira la calibración activa de un curso cuyo conjunto de skills cambió.

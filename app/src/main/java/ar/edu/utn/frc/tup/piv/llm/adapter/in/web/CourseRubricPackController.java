@@ -9,6 +9,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOC
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.goldenset.CourseGoldenSetVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricPackDeriveGoldenSetRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricPackInputRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricPackPublishResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricPackPublishRequest;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricPackResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
@@ -131,9 +132,9 @@ public class CourseRubricPackController {
       value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/{versionId}/publish")
-  public RubricPackResponse publish(@PathVariable UUID courseId, @PathVariable UUID versionId,
+  public RubricPackPublishResponse publish(@PathVariable UUID courseId, @PathVariable UUID versionId,
       @RequestBody RubricPackPublishRequest request) {
-    return RubricPackResponse.from(packs.publish(courseId, versionId,
+    return RubricPackPublishResponse.from(packs.publish(courseId, versionId,
         request.goldenSetVersionId(), authorizeMutation(courseId)));
   }
 

@@ -42,14 +42,15 @@ class PromptDraftInputTest {
   }
 
   @Test
-  void eachDimensionNeedsAValidKeyTextsAndAnchors() {
+  void eachDimensionNeedsAValidKeyAndTexts() {
     var anchors = dimension("a", 100).anchors();
     var weight = BigDecimal.TEN;
     assertThatThrownBy(() -> new RubricDimensionSpec("Mayus", "n", weight, "d", anchors)).hasMessageContaining("key");
     assertThatThrownBy(() -> new RubricDimensionSpec(null, "n", weight, "d", anchors)).hasMessageContaining("key");
     assertThatThrownBy(() -> new RubricDimensionSpec("a", null, weight, "d", anchors)).hasMessageContaining("name");
     assertThatThrownBy(() -> new RubricDimensionSpec("a", "n", weight, "", anchors)).hasMessageContaining("description");
-    assertThatThrownBy(() -> new RubricDimensionSpec("a", "n", weight, "d", null)).hasMessageContaining("anchors");
+    // Sin niveles: la dimensión es válida y guarda anclas nulas (solo bundles v2).
+    assertThat(new RubricDimensionSpec("a", "n", weight, "d", null).anchors()).isNull();
   }
 
   @Test

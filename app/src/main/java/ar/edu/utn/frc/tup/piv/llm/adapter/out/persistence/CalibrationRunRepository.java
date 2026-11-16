@@ -715,8 +715,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                 .append(rs.getBigDecimal(WEIGHT))
                 .append("): ")
                 .append(rs.getString("criterion"))
-                .append(" Anclas: ")
-                .append(rs.getString("anchors"))
+                .append(anchorsClause(rs.getString("anchors")))
                 .append('\n');
           },
           run.rubricVersionId());
@@ -735,8 +734,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                 .append(rs.getBigDecimal(WEIGHT))
                 .append("): ")
                 .append(rs.getString("criterion"))
-                .append(" Anclas: ")
-                .append(rs.getString("anchors"))
+                .append(anchorsClause(rs.getString("anchors")))
                 .append('\n');
           },
           run.rubricVersionId());
@@ -1065,6 +1063,18 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
             rs.getString("failure_detail"),
             rs.getString("expiration_reason")),
         rs.getString("provider_fingerprint"));
+  }
+
+  /** Las anclas de una dimensión sin niveles no van al prompt de calibración. */
+  private String anchorsClause(String anchors) {
+    try {
+      JsonNode node = json.readTree(anchors);
+      boolean leveled = node != null
+          && (node.hasNonNull("low") || node.hasNonNull("medium") || node.hasNonNull("high"));
+      return leveled ? " Anclas: " + anchors : "";
+    } catch (com.fasterxml.jackson.core.JsonProcessingException failure) {
+      return " Anclas: " + anchors;
+    }
   }
 
   private JsonNode parse(String s) {

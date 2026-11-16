@@ -119,7 +119,7 @@ public final class EvaluatorPrompt {
           .append(dimension.weight())
           .append("): ")
           .append(dimension.criterion());
-      if (dimension.anchors() != null) {
+      if (dimension.anchors() != null && !dimension.anchors().absent()) {
         prompt.append(" Anclas: ").append(dimension.anchors());
       }
       prompt.append('\n');

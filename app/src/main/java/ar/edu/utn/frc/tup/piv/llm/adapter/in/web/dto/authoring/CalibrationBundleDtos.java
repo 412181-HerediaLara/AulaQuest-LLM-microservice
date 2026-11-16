@@ -1,0 +1,98 @@
+package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring;
+
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationBundleDraftService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalBundleDraftService;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.List;
+import java.util.UUID;
+
+/** Cables de la validación y la creación de borradores desde un bundle. */
+public final class CalibrationBundleDtos {
+
+  private CalibrationBundleDtos() {
+  }
+
+  /**
+   * Error o aviso con la ruta JSON pointer que lo causa; pensado para pegárselo al agente del docente.
+   *
+   * @param path ruta del campo, por ejemplo {@code /dimensions/0/weight}
+   * @param message texto del problema
+   */
+  public record Issue(String path, String message) {
+
+    /**
+     * @param violation error o aviso del bundle
+     * @return el mismo problema para el cable
+     */
+    public static Issue from(BundleViolation violation) {
+      return new Issue(violation.path(), violation.message());
+    }
+  }
+
+  /**
+   * Resultado de validar: 200 aunque el bundle sea inválido.
+   *
+   * @param valid {@code true} si el bundle se puede crear
+   * @param errors errores con su ruta
+   * @param warnings avisos con su ruta
+   */
+  public record ValidationResponse(boolean valid, List<Issue> errors, List<Issue> warnings) {
+
+    /**
+     * @param validation resultado del validador
+     * @return la respuesta para el cable
+     */
+    public static ValidationResponse from(BundleValidation validation) {
+      return new ValidationResponse(validation.valid(),
+          validation.errors().stream().map(Issue::from).toList(),
+          validation.warnings().stream().map(Issue::from).toList());
+    }
+  }
+
+  /**
+   * Lo que el admin creó: plantilla institucional y golden set de plataforma, ambos en borrador.
+   *
+   * @param rubricTemplateId plantilla institucional en borrador
+   * @param goldenSetId golden set de plataforma en borrador
+   * @param warnings avisos del bundle
+   */
+  public record AdminCreatedResponse(@JsonProperty("rubric_template_id") UUID rubricTemplateId,
+      @JsonProperty("golden_set_id") UUID goldenSetId, List<Issue> warnings) {
+
+    /**
+     * @param created resultado del servicio admin
+     * @return la respuesta para el cable
+     */
+    public static AdminCreatedResponse from(InstitutionalBundleDraftService.Created created) {
+      return new AdminCreatedResponse(created.rubricTemplateId(), created.goldenSetId(),
+          created.warnings().stream().map(Issue::from).toList());
+    }
+  }
+
+  /**
+   * Lo que se creó como borrador.
+   *
+   * @param draftId borrador de calibración
+   * @param rubricVersionId versión de rúbrica en borrador
+   * @param goldenSetVersionId golden set en borrador
+   * @param skillVersionIds skills seleccionadas en el borrador
+   * @param warnings avisos del bundle
+   */
+  public record CreatedResponse(@JsonProperty("draft_id") UUID draftId,
+      @JsonProperty("rubric_version_id") UUID rubricVersionId,
+      @JsonProperty("golden_set_version_id") UUID goldenSetVersionId,
+      @JsonProperty("skill_version_ids") List<UUID> skillVersionIds,
+      List<Issue> warnings) {
+
+    /**
+     * @param created resultado del servicio
+     * @return la respuesta para el cable
+     */
+    public static CreatedResponse from(CalibrationBundleDraftService.Created created) {
+      return new CreatedResponse(created.draftId(), created.rubricVersionId(), created.goldenSetVersionId(),
+          created.skillVersionIds(), created.warnings().stream().map(Issue::from).toList());
+    }
+  }
+}

@@ -47,8 +47,9 @@ final class BundleResources {
 
   private static RubricDraftService.DimensionCustomInput dimension(RubricDimensionSpec spec) {
     return new RubricDraftService.DimensionCustomInput(spec.key(), spec.name(), spec.description(),
-        new RubricDraftService.Anchors(anchor(spec.anchors().low()), anchor(spec.anchors().medium()),
-            anchor(spec.anchors().high())), spec.weight());
+        spec.anchors() == null ? RubricDraftService.Anchors.none()
+            : new RubricDraftService.Anchors(anchor(spec.anchors().low()), anchor(spec.anchors().medium()),
+                anchor(spec.anchors().high())), spec.weight());
   }
 
   private static RubricDraftService.Anchor anchor(RubricAnchor anchor) {

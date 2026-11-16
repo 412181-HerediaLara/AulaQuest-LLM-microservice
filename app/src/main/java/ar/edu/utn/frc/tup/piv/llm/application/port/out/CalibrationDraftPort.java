@@ -40,6 +40,27 @@ public interface CalibrationDraftPort {
    */
   CalibrationDraft create(CalibrationDraft draft, ResourceSelection selection);
 
+  /** Borrador que creó el pedido con esa clave de idempotencia, si lo hubo.
+   * @param courseId curso del pedido
+   * @param idempotencyKey clave del pedido
+   * @return identificador del borrador, o vacío
+   */
+  Optional<UUID> findIdByCreationKey(UUID courseId, UUID idempotencyKey);
+
+  /** Huella del cuerpo con el que se creó el borrador con esa clave, si lo hubo.
+   * @param courseId curso del pedido
+   * @param idempotencyKey clave del pedido
+   * @return huella del pedido original, o vacío si no hay borrador con la clave
+   */
+  Optional<String> findCreationRequestHash(UUID courseId, UUID idempotencyKey);
+
+  /** Guarda la clave y la huella del cuerpo con los que se creó el borrador desde un bundle.
+   * @param draftId borrador recién creado
+   * @param idempotencyKey clave del pedido
+   * @param requestHash huella SHA-256 del cuerpo del pedido
+   */
+  void bindCreationKey(UUID draftId, UUID idempotencyKey, String requestHash);
+
   /** Replaces selections and baseline using an optimistic revision check.
    * @param draftId draft identifier
    * @param expectedRevision editor revision

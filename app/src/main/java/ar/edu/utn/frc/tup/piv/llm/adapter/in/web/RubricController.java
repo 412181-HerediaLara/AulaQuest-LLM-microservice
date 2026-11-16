@@ -7,6 +7,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricInputRequest;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricPublicationResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.rubric.RubricVersionResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -209,18 +210,17 @@ public class RubricController {
   /** Publica una versión de rúbrica del curso como la vigente.
    * @param courseId curso propietario de la rúbrica.
    * @param versionId versión a publicar.
-   * @return 204 No Content. */
+   * @return 200 con el aviso de recalibración; no expira la calibración vigente. */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = AUTHZ_PERMISSION_LLM_RUBRIC_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @PostMapping("/{versionId}/publish")
-  public ResponseEntity<Void> publish(
+  public ResponseEntity<RubricPublicationResponse> publish(
       @PathVariable UUID courseId,
       @PathVariable UUID versionId) {
     var actor = authorizeMutation(courseId);
-    publicationService.publish(courseId, versionId, actor);
-    return ResponseEntity.noContent().build();
+    return ResponseEntity.ok(RubricPublicationResponse.from(publicationService.publish(courseId, versionId, actor)));
   }
 
   private CallerIdentity authorize(

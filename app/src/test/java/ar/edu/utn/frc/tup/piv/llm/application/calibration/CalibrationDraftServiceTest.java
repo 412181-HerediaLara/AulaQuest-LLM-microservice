@@ -20,6 +20,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationLaunchPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftIdentity;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
@@ -47,6 +48,7 @@ class CalibrationDraftServiceTest {
   private SkillManagementUseCase skills;
   private CalibrationBudgetService budget;
   private CalibrationDraftRunPort runDispatcher;
+  private CalibrationLaunchPort launches;
 
   private CalibrationDraftService service;
   private ar.edu.utn.frc.tup.piv.llm.application.skill.CalibrationSkillProfileSnapshotService
@@ -87,6 +89,51 @@ class CalibrationDraftServiceTest {
     assertThat(target.getValue().deploymentId()).isEqualTo(courseModel);
     verify(budget).requireProviderCapabilities(draftId, courseModel);
     verify(runDispatcher, org.mockito.Mockito.never()).calibrationTarget();
+  }
+
+  @Test
+  void startRun_publishesTheDraftVersionsBeforeQueueingTheRun() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID courseModel = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(courseModel)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
+    when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
+        .thenReturn(new CalibrationDraftRun(UUID.randomUUID(), courseId, "COURSE", "QUEUED", 0,
+            rubricVer, goldenVer, courseModel, null, null, "DRAFT", Instant.now(), null, null, null, null));
+    when(drafts.consume(draftId, 1)).thenReturn(createDraft(CalibrationDraftState.CONSUMED, 2, "{}"));
+
+    service.startRun(courseId, draftId, UUID.randomUUID(), actor);
+
+    var order = org.mockito.Mockito.inOrder(launches, runDispatcher);
+    order.verify(launches).publishDraftVersions(courseId, rubricVer, goldenVer, actor);
+    order.verify(runDispatcher).create(eq(courseId), eq(draftId), any(), any(), eq(ownerId));
+  }
+
+  @Test
+  void startRun_aRunAlreadyQueuedForTheDraftIsReturnedWithoutPublishingAgain() {
+    CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
+    when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
+    UUID rubricVer = UUID.randomUUID();
+    UUID goldenVer = UUID.randomUUID();
+    when(drafts.findResourceSelection(draftId))
+        .thenReturn(Optional.of(new ResourceSelection(rubricVer, goldenVer, null, List.of())));
+    UUID courseModel = UUID.randomUUID();
+    when(runDispatcher.courseEvaluator(courseId))
+        .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(courseModel)));
+    when(runDispatcher.countCases(goldenVer)).thenReturn(5);
+    var queued = new CalibrationDraftRun(UUID.randomUUID(), courseId, "COURSE", "QUEUED", 0,
+        rubricVer, goldenVer, courseModel, null, null, "DRAFT", Instant.now(), null, null, null, null);
+    when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.of(queued));
+
+    assertThat(service.startRun(courseId, draftId, UUID.randomUUID(), actor)).isEqualTo(queued);
+    verifyNoInteractions(launches);
   }
 
   @Test
@@ -202,8 +249,9 @@ class CalibrationDraftServiceTest {
 
     runDispatcher = mock(CalibrationDraftRunPort.class);
 
+    launches = mock(CalibrationLaunchPort.class);
     service = new CalibrationDraftService(
-        authorization, drafts, audit, skills, budget, runDispatcher, skillProfileSnapshots);
+        authorization, drafts, audit, skills, budget, runDispatcher, skillProfileSnapshots, launches);
   }
 
   private CalibrationDraft createDraft(CalibrationDraftState state, long revision, String baseline) {
