@@ -6,7 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,7 +14,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 /**
  * IT E2E de los endpoints de evaluator-skills (US G03 / #1450-1453): catálogo, lectura y
  * actualización de skills por curso, y su consumo por el ejecutor de calibración modular vía {@link
- * EvaluatorSkillRepository#findActiveByCourse}.
+ * EvaluatorSkillCatalogRepository#findAttachedSkills}.
  *
  * <p>La semilla se define en {@code V42__evaluator_skills_schema.sql} y la neutraliza {@code
  * V259__neutralize_default_evaluator_skills.sql}: {@code code_quality} y {@code test_runner}
@@ -23,7 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
  */
 class EvaluatorSkillsHumanIT extends AbstractIntegrationIT {
 
-  @Autowired EvaluatorSkillRepository repository;
+  @Autowired EvaluatorSkillCatalogRepository repository;
 
   @Test
   void catalogListsSeededSkillsWithEnabledByDefaultState() throws Exception {
@@ -69,7 +69,8 @@ class EvaluatorSkillsHumanIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$[3].is_active").value(false));
 
     // Persistencia: el mismo set activo que consume el ejecutor modular (CA3).
-    assertThat(repository.findActiveSkillKeysByCourse(course))
+    assertThat(repository.findAttachedSkills(course).stream()
+        .map(EvaluatorSkillCatalogRepository.AttachedSkill::skillKey).toList())
         .containsExactly("architecture_linter", "student_autonomy");
   }
 

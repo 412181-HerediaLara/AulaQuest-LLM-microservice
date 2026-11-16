@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.configuration;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository;
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillRepository.EvaluatorSkill;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository;
+import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.EvaluatorSkillCatalogRepository.EvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseGoldenSetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService;
@@ -47,7 +47,7 @@ public class WorkbenchCalibrationSeed implements ApplicationRunner {
    * demo. */
   private final ObjectMapper json;
   /** Repositorio de skills del evaluador para activar catálogo en curso demo. */
-  private final EvaluatorSkillRepository skillRepository;
+  private final EvaluatorSkillCatalogRepository skillRepository;
 
   /** @param rubricsParam servicio de borradores de rúbrica
    * @param publicationParam servicio de publicación de rúbricas
@@ -59,7 +59,7 @@ public class WorkbenchCalibrationSeed implements ApplicationRunner {
       RubricPublicationService publicationParam,
       CourseGoldenSetService goldenSetsParam,
       ObjectMapper jsonParam,
-      EvaluatorSkillRepository skillRepositoryParam) {
+      EvaluatorSkillCatalogRepository skillRepositoryParam) {
     this.rubrics = rubricsParam;
     this.publication = publicationParam;
     this.goldenSets = goldenSetsParam;
