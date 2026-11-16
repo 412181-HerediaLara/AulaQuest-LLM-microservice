@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context;
 
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotDelimiter;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
