@@ -148,6 +148,15 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .content(json.writeValueAsString(impactBody))).andExpect(status().isOk())
         .andExpect(jsonPath("$.total.courses_affected").value(3))
         .andExpect(jsonPath("$.per_course.length()").value(3));
+    for (var invalid : java.util.List.of(
+        Map.of("course_ids", java.util.List.of(first)),
+        Map.of("course_ids", java.util.List.of(first), "mode", ""))) {
+      send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+          BASE + "/tutor/courses/impact").contentType(MediaType.APPLICATION_JSON)
+          .content(json.writeValueAsString(invalid))).andExpect(status().isBadRequest())
+          .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+              .contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+    }
 
     Map<String, Object> foreignBody = policyBody("OFF");
     foreignBody.put("course_ids", java.util.List.of(first, foreign));

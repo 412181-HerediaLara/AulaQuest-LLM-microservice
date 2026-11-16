@@ -319,7 +319,7 @@ public class FunctionPolicyController {
 
   private static FunctionMode parseMode(String raw) {
     try {
-      return FunctionMode.valueOf(raw.toUpperCase(Locale.ROOT));
+      return FunctionMode.valueOf(raw == null ? "" : raw.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException invalid) {
       throw invalidValue("Modo desconocido: " + raw,
           Map.of("field", "mode", "allowed", List.of(FunctionMode.values()).stream().map(Enum::name).toList()),
