@@ -5929,6 +5929,50 @@ paths:
         '200': {description: Effective institutional and provider limits, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationLimits'}}}}
         '404': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
+  /courses/{courseId}/calibration-package:
+    get:
+      tags: [Calibration]
+      summary: Download the teacher calibration package (ZIP)
+      description: >-
+        Returns a ZIP with the guide to build a calibration with the teacher's own AI agent (SKILL.md, a paste-ready
+        version, a prompt for golden cases, the bundle v2 JSON schema, two complete examples, a common-errors guide)
+        and contexto.json with what llm-service already knows about the course or challenge. Missing data comes back
+        as empty fields with a note. Same permission as reading the course calibration.
+      operationId: getCourseCalibrationPackage
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {name: challengeId, in: query, required: false, description: "Challenge of the course; without it the package is for the whole course", schema: {type: string, format: uuid}}
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
+        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
+      responses:
+        '200':
+          description: ZIP package, sent as an attachment
+          headers:
+            Content-Disposition: {schema: {type: string}}
+          content:
+            application/zip: {schema: {type: string, format: binary}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+  /admin/calibration-package:
+    get:
+      tags: [Administration]
+      summary: Download the generic platform calibration package (ZIP) as ADMIN
+      description: Same package as the course one, without course or challenge data (kind COURSE, course_id null).
+      operationId: getPlatformCalibrationPackage
+      security: [{gatewayUser: []}]
+      parameters:
+        - {name: X-Request-Id, in: header, required: true, schema: {type: string, maxLength: 128}}
+        - {name: traceparent, in: header, required: false, schema: {type: string, maxLength: 255}}
+      responses:
+        '200':
+          description: ZIP package, sent as an attachment
+          headers:
+            Content-Disposition: {schema: {type: string}}
+          content:
+            application/zip: {schema: {type: string, format: binary}}
+        '403': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/audit-events:
     get:
       tags: [Administration]

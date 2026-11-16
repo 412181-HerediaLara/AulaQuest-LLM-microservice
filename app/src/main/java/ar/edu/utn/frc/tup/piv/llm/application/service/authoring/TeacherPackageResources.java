@@ -1,0 +1,81 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+
+/** Lee los archivos fuente del paquete del docente desde el classpath y deriva la versión para pegar en un chat.
+ * La guía vive una sola vez, en {@code teacher-package/SKILL.md}: la versión pegable es esa misma guía sin el
+ * encabezado de la skill, precedida por una introducción. */
+final class TeacherPackageResources {
+  /** Carpeta de los recursos del paquete en el classpath. */
+  static final String ROOT = "/teacher-package/";
+  /** Recurso del esquema v2 que se entrega dentro del paquete. */
+  static final String SCHEMA = "/bundle/rubric-bundle-v2.schema.json";
+  /** Archivo de la skill, fuente única de la guía. */
+  static final String SKILL_FILE = "SKILL.md";
+  /** Introducción de la versión para pegar en un chat (ChatGPT u otra IA). */
+  static final String PEGABLE_INTRO = """
+      # Pegar en tu chat: armar la calibración de tu curso o desafío
+
+      Pegá todo este texto en tu chat (ChatGPT, Claude u otra IA) y seguí los pasos.
+      Si no tenés los archivos del paquete, seguí igual las mismas reglas: los archivos de referencia son opcionales.
+
+      """;
+
+  private TeacherPackageResources() {
+  }
+
+  /** @param name nombre del recurso relativo a la carpeta del paquete
+   * @return contenido en bytes UTF-8 tal cual está publicado */
+  static byte[] bytes(String name) {
+    return read(ROOT + name).getBytes(StandardCharsets.UTF_8);
+  }
+
+  /** @return el esquema v2 tal cual está en el recurso, byte a byte */
+  static byte[] schemaBytes() {
+    try (InputStream in = TeacherPackageResources.class.getResourceAsStream(SCHEMA)) {
+      if (in == null) {
+        throw new IllegalStateException("Falta el recurso " + SCHEMA);
+      }
+      return in.readAllBytes();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** @return la guía de la skill con su frontmatter (name y description) */
+  static String skill() {
+    return read(ROOT + SKILL_FILE);
+  }
+
+  /** @return la guía sin el frontmatter, la parte que se repite en la versión pegable */
+  static String skillBody() {
+    String text = skill();
+    if (!text.startsWith("---\n")) {
+      return text;
+    }
+    int end = text.indexOf("\n---\n", 4);
+    if (end < 0) {
+      throw new IllegalStateException("El frontmatter de SKILL.md no cierra");
+    }
+    return text.substring(end + "\n---\n".length());
+  }
+
+  /** @return la versión para pegar en un chat, generada desde la misma guía */
+  static String pegable() {
+    return PEGABLE_INTRO + skillBody().stripLeading();
+  }
+
+  private static String read(String path) {
+    try (InputStream in = TeacherPackageResources.class.getResourceAsStream(path)) {
+      if (in == null) {
+        throw new IllegalStateException("Falta el recurso " + path);
+      }
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+}
