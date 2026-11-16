@@ -286,6 +286,8 @@ llm:
     # Presupuesto financiero: todo apagado por defecto. Bindings de precios en configuración
     # externa autorizada; nunca se precargan tarifas, UUID de alumnos ni aperturas productivas.
     economy:
+      # Con observación activa, cada intento de calibración deja su fila física EVALUATOR; la
+      # llamada lógica CALIBRATION solo se registra cuando la observación está apagada (sin doble conteo).
       observation-enabled: ${LLM_GATEWAY_ECONOMY_OBSERVATION_ENABLED:false}
       charging-enabled: ${LLM_GATEWAY_ECONOMY_CHARGING_ENABLED:false}
       enabled-functions: ${LLM_GATEWAY_ECONOMY_ENABLED_FUNCTIONS:}
