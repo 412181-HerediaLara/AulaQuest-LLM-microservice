@@ -9096,7 +9096,7 @@ components:
       description: IDs de versión en snake_case; se aceptan alias camelCase solo para compatibilidad con clientes previos.
       properties: {version_ids: {type: array, minItems: 1, maxItems: 100, uniqueItems: true, items: {type: string, format: uuid}}}
     GoldenSetCase:
-      allOf: [{$ref: '#/components/schemas/GoldenSetCaseInput'}, {type: object, required: [id, golden_set_version_id, order, review_state], properties: {id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, order: {type: integer}, review_state: {type: string, enum: [DRAFT, REVIEWED]}}}]
+      allOf: [{$ref: '#/components/schemas/GoldenSetCaseInput'}, {type: object, required: [id, golden_set_version_id, order, review_state], properties: {id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, order: {type: integer}, review_state: {type: string, enum: [DRAFT, REVIEWED]}, score_sources: {type: object, description: 'Solo lectura, opcional. Procedencia de cada nota de reference_scores por clave de dimensión: TEACHER (la puso el docente), TARGET (salió del nivel objetivo del caso) o MODEL_ACCEPTED (el docente aceptó la nota del modelo). Se omite si la lectura no la trae. El ensayo del modelo (rehearsal_scores) no se devuelve acá: no se persiste junto al caso, vive solo en el resultado de la propuesta asistida.', additionalProperties: {type: string, enum: [TEACHER, TARGET, MODEL_ACCEPTED]}}}}]
     GoldenSetVersion:
       type: object
       required: [id, family_id, version, state, name]
@@ -9170,6 +9170,8 @@ components:
         failure_code: {type: string, description: 'Código de falla técnica si state=FAILED. Valores conocidos: AI_DISABLED (el curso no usa IA), COURSE_COHORT_NOT_FOUND (Cursos no conoce la cohorte), CALIBRATION_DEPENDENCY_UNAVAILABLE (no se pudo verificar el permiso con Cursos), entre otros.'}
         failure_detail: {type: string}
         expiration_reason: {type: string}
+        draft_id: {type: string, format: uuid, description: 'Opcional. Borrador de calibración del que salió la corrida; se omite si no se lanzó desde un borrador.'}
+        parent_run_id: {type: string, format: uuid, description: 'Opcional. Corrida original de la que deriva esta corrección de puntajes; se omite en las demás.'}
         results: {type: array, items: {$ref: '#/components/schemas/CalibrationCaseResult'}}
     ActivationPreview: {type: object, required: [preview_token, migrable_challenge_ids, locked_challenge_ids], properties: {preview_token: {type: string}, migrable_challenge_ids: {type: array, items: {type: string, format: uuid}}, locked_challenge_ids: {type: array, items: {type: string, format: uuid}}}}
     ActiveCalibration: {type: object, required: [course_id, calibration_run_id, activated_at], properties: {course_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, activated_at: {type: string, format: date-time}}}

@@ -518,7 +518,7 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
   List<GoldenSetDetail.CaseItem> caseDetails(UUID versionId) {
     return jdbc.query(
         "select id, case_order, transcript, reference_scores, challenge_context, safe_metadata,"
-            + " author, review_state, score_justifications from llm.golden_set_cases where"
+            + " author, review_state, score_justifications, score_sources from llm.golden_set_cases where"
             + " golden_set_version_id = ? order by case_order",
         (rs, row) ->
             new GoldenSetDetail.CaseItem(
@@ -530,7 +530,8 @@ order by array_position(array[%s]::uuid[], v.id), c.case_order
                 jsonNodeOrNull(rs.getString("safe_metadata")),
                 rs.getString("author"),
                 rs.getString("review_state"),
-                jsonNodeOrNull(rs.getString("score_justifications"))),
+                jsonNodeOrNull(rs.getString("score_justifications")),
+                jsonNodeOrNull(rs.getString("score_sources"))),
         versionId);
   }
 

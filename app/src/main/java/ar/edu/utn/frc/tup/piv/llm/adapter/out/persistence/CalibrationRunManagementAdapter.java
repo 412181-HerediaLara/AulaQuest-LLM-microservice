@@ -44,7 +44,9 @@ public final class CalibrationRunManagementAdapter implements CalibrationRunMana
 
   private CalibrationRunView toView(CalibrationRunRepository.Run run) {
     return new CalibrationRunView(
-        new CalibrationRunView.Identity(run.id(), run.courseId(), run.stage()),
+        new CalibrationRunView.Identity(
+            run.id(), run.courseId(), run.stage(), run.identity().draftId(),
+            run.identity().parentRunId()),
         new CalibrationRunView.Progress(run.state(), run.progress()),
         new CalibrationRunView.Targets(
             run.rubricVersionId(), run.goldenSetVersionId(), run.modelDeploymentId()),

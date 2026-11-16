@@ -19,8 +19,17 @@ public record CalibrationRunView(
 
   /** @param id run identifier
    * @param courseId owning course, or null
-   * @param stage COURSE or PLATFORM */
-  public record Identity(UUID id, UUID courseId, String stage) { }
+   * @param stage COURSE or PLATFORM
+   * @param draftId draft the run came from, or null
+   * @param parentRunId original run of a score correction, or null */
+  public record Identity(UUID id, UUID courseId, String stage, UUID draftId, UUID parentRunId) {
+    /** @param idParam run identifier
+     * @param courseIdParam owning course, or null
+     * @param stageParam COURSE or PLATFORM */
+    public Identity(UUID idParam, UUID courseIdParam, String stageParam) {
+      this(idParam, courseIdParam, stageParam, null, null);
+    }
+  }
 
   /** @param state run state
    * @param progress completion percentage */
@@ -65,6 +74,16 @@ public record CalibrationRunView(
   /** @return owning course, or null */
   public UUID courseId() {
     return identity.courseId();
+  }
+
+  /** @return draft the run came from, or null */
+  public UUID draftId() {
+    return identity.draftId();
+  }
+
+  /** @return original run of a score correction, or null */
+  public UUID parentRunId() {
+    return identity.parentRunId();
   }
 
   /** @return COURSE or PLATFORM */

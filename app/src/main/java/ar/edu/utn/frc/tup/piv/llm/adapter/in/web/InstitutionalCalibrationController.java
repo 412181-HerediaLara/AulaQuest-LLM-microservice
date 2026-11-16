@@ -258,7 +258,9 @@ public class InstitutionalCalibrationController {
         run.finishedAt(),
         run.failureCode(),
         run.failureDetail(),
-        run.expirationReason());
+        run.expirationReason(),
+        run.identity().draftId(),
+        run.identity().parentRunId());
   }
 
   private static List<CalibrationRunResponse> toRunResponses(List<Run> runs) {

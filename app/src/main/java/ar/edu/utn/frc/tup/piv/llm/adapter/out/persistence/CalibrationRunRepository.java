@@ -363,7 +363,8 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
                 + " r.id,r.course_id,r.stage::text,r.state::text,r.progress,r.rubric_version_id,"
                 + "r.golden_set_version_id,r.model_deployment_id,"
                 + "r.mae_final,r.max_individual_error,r.reason,r.created_at,r.finished_at,"
-                + "r.failure_code,r.failure_detail,r.expiration_reason,r.provider_fingerprint",
+                + "r.failure_code,r.failure_detail,r.expiration_reason,r.provider_fingerprint,"
+                + "r.calibration_draft_id,r.parent_run_id",
             (rs, row) -> row(rs))
         .stream()
         .findFirst();
@@ -1140,7 +1141,8 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
         + " r.id,r.course_id,r.stage::text,r.state::text,r.progress,r.rubric_version_id,"
         + "r.golden_set_version_id,r.model_deployment_id,"
         + "r.mae_final,r.max_individual_error,r.reason,r.created_at,r.finished_at,"
-        + "r.failure_code,r.failure_detail,r.expiration_reason,r.provider_fingerprint"
+        + "r.failure_code,r.failure_detail,r.expiration_reason,r.provider_fingerprint,"
+        + "r.calibration_draft_id,r.parent_run_id"
         + " from llm.calibration_runs r";
   }
 
@@ -1158,7 +1160,8 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
   private Run row(java.sql.ResultSet rs) throws java.sql.SQLException {
     return new Run(
         new RunIdentity(
-            rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class), rs.getString("stage")),
+            rs.getObject("id", UUID.class), rs.getObject("course_id", UUID.class), rs.getString("stage"),
+            rs.getObject("calibration_draft_id", UUID.class), rs.getObject("parent_run_id", UUID.class)),
         new RunProgress(rs.getString("state"), rs.getInt("progress")),
         new RunTargets(
             rs.getObject(RUBRIC_VERSION_ID, UUID.class),
@@ -1250,8 +1253,18 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
    * institucional) y etapa.
    * @param id id de la corrida
    * @param courseId curso propietario, o {@code null} si es institucional
-   * @param stage "COURSE" o "PLATFORM" */
-  public record RunIdentity(UUID id, UUID courseId, String stage) { }
+   * @param stage "COURSE" o "PLATFORM"
+   * @param draftId borrador del que salió la corrida, o {@code null}
+   * @param parentRunId corrida original si es una corrección de puntajes, o {@code null} */
+  public record RunIdentity(UUID id, UUID courseId, String stage, UUID draftId, UUID parentRunId) {
+    /** Identidad sin origen conocido (corrida manual no derivada).
+     * @param idParam id de la corrida
+     * @param courseIdParam curso propietario
+     * @param stageParam etapa */
+    public RunIdentity(UUID idParam, UUID courseIdParam, String stageParam) {
+      this(idParam, courseIdParam, stageParam, null, null);
+    }
+  }
 
   /** @param state estado de la corrida
    * @param progress porcentaje de avance */

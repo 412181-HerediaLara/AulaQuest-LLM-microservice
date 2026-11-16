@@ -98,6 +98,15 @@ class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
     assertThat(derived.path("parent_run_id").asText()).isEqualTo(base.runId());
     assertThat(derived.path("sin_referencia_humana_independiente").asBoolean()).isFalse();
     assertThat(derived.path("cases_to_reevaluate").asInt()).isZero();
+
+    JsonNode derivedRead = body(mvc.perform(asHumanTeacher(
+            get("/api/llm/courses/" + base.course() + "/calibrations/" + derived.path("run_id").asText()),
+            base.course())).andExpect(status().isOk()));
+    assertThat(derivedRead.path("parent_run_id").asText()).as("la derivada apunta a su original")
+        .isEqualTo(base.runId());
+    JsonNode originalRead = body(mvc.perform(asHumanTeacher(get(base.path()), base.course()))
+        .andExpect(status().isOk()));
+    assertThat(originalRead.has("parent_run_id")).as("la original no tiene padre").isFalse();
     assertThat(derived.path("golden_set_version_id").asText()).isNotEqualTo(base.goldenSetId());
 
     worker.dispatch();

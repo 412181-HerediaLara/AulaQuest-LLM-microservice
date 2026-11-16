@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -201,10 +202,39 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
             .as(result.getResponse().getContentAsString()).isEqualTo(202)));
     assertThat(run.path("state").asText()).isNotBlank();
     assertThat(run.path("rubric_version_id").asText()).isEqualTo(rubric.toString());
+    assertThat(run.path("draft_id").asText()).as("la respuesta de lanzar trae el borrador").isEqualTo(draft.toString());
+    var read = body(mvc.perform(asHumanTeacher(
+        get(path(course, "calibrations/" + run.path("id").asText())), course)).andExpect(status().isOk()));
+    assertThat(read.path("draft_id").asText()).as("la lectura de la corrida trae su borrador")
+        .isEqualTo(draft.toString());
+    assertThat(read.has("parent_run_id")).as("una corrida del borrador no deriva de otra").isFalse();
     assertThat(count("select count(*) from llm.golden_set_versions where id = ? and state = 'PUBLISHED'", golden))
         .isEqualTo(1);
     assertThat(count("select count(*) from llm.rubric_version_v2 where id = ? and state = 'PUBLISHED'", rubric))
         .isEqualTo(1);
+  }
+
+  /** La revisión por tarjetas lee la procedencia de cada nota: lo cargado por bundle vuelve en el detalle. */
+  @Test
+  void theGoldenSetDetailReturnsTheScoreSourcesLoadedByTheBundle() throws Exception {
+    UUID course = UUID.randomUUID();
+    ObjectNode root = (ObjectNode) courseV2("Rúbrica con procedencia");
+    var cases = (com.fasterxml.jackson.databind.node.ArrayNode) root.get("golden_cases");
+    assertThat(cases).as("el fixture trae casos con score_source").isNotNull();
+
+    var created = body(create(course, UUID.randomUUID(), root).andExpect(status().isCreated()));
+    UUID golden = UUID.fromString(created.path("golden_set_version_id").asText());
+
+    var detail = body(mvc.perform(asHumanTeacher(get(path(course, "golden-sets/" + golden)), course))
+        .andExpect(status().isOk()));
+    assertThat(detail.path("cases")).isNotEmpty();
+    assertThat(detail.path("cases")).hasSameSizeAs(cases);
+    for (int i = 0; i < cases.size(); i++) {
+      JsonNode item = detail.path("cases").get(i);
+      assertThat(item.path("score_sources")).as("caso " + i).isEqualTo(cases.get(i).get("score_source"));
+    }
+    assertThat(detail.path("cases").findValuesAsText("rehearsal_scores"))
+        .as("el ensayo no se persiste junto al caso").isEmpty();
   }
 
   @Test
