@@ -115,10 +115,10 @@ class FunctionPolicyActivationWorkerIT extends AbstractIntegrationIT {
           true, null, null, 72, null, 0, ADMIN, NOW);
       CourseFunctionPolicyException saved = coursePolicies.save(course, initial, 0);
       coursePolicies.schedule(new CourseFunctionPolicyPort.Schedule(course, saved.policy(),
-          new PendingModeChange(FunctionMode.ORGANIZATION, NOW.minus(1, ChronoUnit.MINUTES), ADMIN,
+          new PendingModeChange(FunctionMode.TEACHER_KEY_ONLY, NOW.minus(1, ChronoUnit.MINUTES), ADMIN,
               NOW.minus(2, ChronoUnit.MINUTES)), true, saved.policy().version()));
       history.append(new FunctionPolicyHistoryEntry(org, ModelFunction.TUTOR, PolicyHistoryAction.SCHEDULED,
-          FunctionMode.TEACHER_KEY_ONLY, FunctionMode.ORGANIZATION, true, null, null, 72,
+          FunctionMode.TEACHER_KEY_ONLY, FunctionMode.TEACHER_KEY_ONLY, true, null, null, 72,
           NOW.minus(1, ChronoUnit.MINUTES), ADMIN, "requested reason", null, course));
       assertThat(policies.findCourseAt(org, course, ModelFunction.TUTOR, NOW.minus(2, ChronoUnit.MINUTES)))
           .isPresent();
@@ -132,7 +132,7 @@ class FunctionPolicyActivationWorkerIT extends AbstractIntegrationIT {
       removed = coursePolicies.findAny(org, course, ModelFunction.TUTOR).orElseThrow();
     }
     assertThat(removed.active()).isFalse();
-    assertThat(removed.policy().mode()).isEqualTo(FunctionMode.ORGANIZATION);
+    assertThat(removed.policy().mode()).isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
     assertThat(removed.pendingRemoval()).isFalse();
     assertThat(removed.policy().version()).isEqualTo(3);
     assertThat(jdbc.queryForObject("select count(*) from llm.function_availability_policy_history"

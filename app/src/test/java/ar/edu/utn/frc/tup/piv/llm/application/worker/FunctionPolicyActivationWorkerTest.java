@@ -105,7 +105,7 @@ class FunctionPolicyActivationWorkerTest {
     UUID course = UUID.randomUUID();
     Instant due = Instant.parse("2026-11-09T00:00:00Z");
     var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF, false, null, null,
-        72, new PendingModeChange(FunctionMode.ORGANIZATION, due, org, due), 1, org, due);
+        72, new PendingModeChange(FunctionMode.TEACHER_KEY_ONLY, due, org, due), 1, org, due);
     var exception = new CourseFunctionPolicyException(org, course, ModelFunction.TUTOR, policy, true, false,
         null, null, null);
     when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
@@ -125,8 +125,8 @@ class FunctionPolicyActivationWorkerTest {
     UUID org = UUID.randomUUID();
     UUID course = UUID.randomUUID();
     Instant due = Instant.parse("2026-11-09T00:00:00Z");
-    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.TEACHER_KEY_ONLY,
-        false, null, null, 72, new PendingModeChange(FunctionMode.ORGANIZATION, due, org, due), 1, org, due);
+    var policy = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.ORGANIZATION,
+        false, null, null, 72, new PendingModeChange(FunctionMode.TEACHER_KEY_ONLY, due, org, due), 1, org, due);
     var exception = new CourseFunctionPolicyException(org, course, ModelFunction.TUTOR, policy, true, true,
         null, null, null);
     var organization = new FunctionAvailabilityPolicy(org, ModelFunction.TUTOR, FunctionMode.OFF,
