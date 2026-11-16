@@ -116,7 +116,8 @@ public class GoldenCasesAuthoringService {
    * @param versionId rúbrica publicada
    * @param proposalId trabajo
    * @param actor docente
-   * @return la propuesta, solo si es de esa persona; con los casos al terminar */
+   * @return la propuesta, solo si es de esa persona; con los casos al terminar
+   */
   public Optional<Proposal> findProposal(UUID courseId, UUID versionId, UUID proposalId, CallerIdentity actor) {
     List<String> keys = packs.published(courseId, versionId).keys();
     return authoring.find(courseId, KIND, proposalId)
@@ -128,7 +129,8 @@ public class GoldenCasesAuthoringService {
   /** @param courseId curso o alcance de plataforma
    * @param key clave del pedido, o {@code null}
    * @param actor quien pide
-   * @return si esa clave ya dejó una propuesta de esta persona: repetirla no gasta */
+   * @return si esa clave ya dejó una propuesta de esta persona: repetirla no
+   *     gasta */
   @Transactional(readOnly = true)
   public boolean isReplay(UUID courseId, UUID key, CallerIdentity actor) {
     return key != null && store.existsByKey(new AuthoringJob.Owner(courseId, actor.delegatedUserId()), KIND, key);
@@ -198,7 +200,8 @@ public class GoldenCasesAuthoringService {
   /** @param courseId curso
    * @param versionId rúbrica publicada
    * @param userPrompt user prompt aceptado
-   * @param challengeStatement enunciado del desafío, optativo (sin él, el prompt)
+   * @param challengeStatement enunciado del desafío, optativo (sin él, el
+   *     prompt)
    * @param caseCount casos a proponer, o {@code null} para el configurado
    * @param idempotencyKey clave del pedido, o {@code null} */
   public record ProposalRequest(UUID courseId, UUID versionId, String userPrompt, String challengeStatement,

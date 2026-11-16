@@ -37,7 +37,7 @@ class CalibrationProviderAdapterCallLogTest {
   private CalibrationProviderAdapter adapter(int maxRetries) {
     return new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials,
         new CalibrationProviderAdapter.Retries(maxRetries, Duration.ofMillis(1)), millis -> { },
-        null, null, recorder);
+        new CalibrationProviderAdapter.Collaborators(null, null, recorder));
   }
 
   private static CalibrationCredential copy() {

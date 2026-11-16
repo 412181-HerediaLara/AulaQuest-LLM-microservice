@@ -45,7 +45,8 @@ public class EvaluatorAuthoringService {
    * @param request curso, tipo, entrada y clave
    * @param actor quien lo pide
    * @return el trabajo encolado
-   * @throws IdempotencyKeyReusedException si la clave ya se usó con otra entrada */
+   * @throws IdempotencyKeyReusedException si la clave ya se usó con otra
+   *     entrada */
   public AuthoringJob submit(Submission request, CallerIdentity actor) {
     guard.requireCalibration(request.courseCohortId(), AiCallDomain.GENERATOR);
     String input = write(request.input());

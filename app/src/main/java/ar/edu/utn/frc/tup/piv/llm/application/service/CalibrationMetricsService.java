@@ -12,14 +12,16 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** Provides aggregate calibration evidence without exposing provider content. */
+/** Provides aggregate calibration evidence without exposing provider content.
+ */
 @Service
 public final class CalibrationMetricsService {
   /** Metrics persistence boundary. */
   private final CalibrationMetricsPort metrics;
-  /** Umbrales de calibración vigentes. El umbral con el que se juzgó cada corrida no se
-   * persiste: se muestra el vigente al consultar, que coincide salvo que la configuración
-   * de `llm.calibration.verdict` haya cambiado después de la corrida. */
+  /** Umbrales de calibración vigentes. El umbral con el que se juzgó cada
+   * corrida no se persiste: se muestra el vigente al consultar, que coincide
+   * salvo que la configuración de `llm.calibration.verdict` haya cambiado
+   * después de la corrida. */
   private final CalibrationThresholds limits;
 
   /** @param metricsParam metrics persistence
@@ -68,8 +70,8 @@ public final class CalibrationMetricsService {
   /** Reads per-dimension errors of an institutional run, whose limit is the
    * platform one. A run that is not institutional is not found.
    * @param runId institutional calibration run
-   * @return one item per case and dimension, with the platform calibration limit
-   */
+   * @return one item per case and dimension, with the platform calibration
+   *     limit */
   public List<DimensionMetric> findPlatformDimensions(UUID runId) {
     requirePlatformRun(runId);
     BigDecimal limit = BigDecimal.valueOf(limits.forInstitutionalRun().dimension());

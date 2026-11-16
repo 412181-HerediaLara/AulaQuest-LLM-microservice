@@ -59,8 +59,8 @@ public class AttemptEvaluationService {
   public static final String POLICY_VERSION = "evaluator-v2";
   /** Motivo de diferimiento: la rúbrica configurada no es válida. */
   static final String RUBRIC_UNAVAILABLE = "RUBRIC_UNAVAILABLE";
-  /** Motivo de diferimiento: la respuesta del modelo no se pudo interpretar como
-   * score válido. */
+  /** Motivo de diferimiento: la respuesta del modelo no se pudo interpretar
+   * como score válido. */
   static final String INVALID_MODEL_RESPONSE = "INVALID_MODEL_RESPONSE";
   /** Motivo de diferimiento: el modelo evaluador no estuvo disponible. */
   static final String MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE";
@@ -115,11 +115,13 @@ public class AttemptEvaluationService {
     BUDGET_PENDING,
     /** Cursos no informó si el curso usa IA: espera estacionado, sin modelo. */
     RULES_PENDING,
-    /** El curso es sin IA: no hay nota, evento ni cola; se confirma sin efectos. */
+    /** El curso es sin IA: no hay nota, evento ni cola; se confirma sin
+     * efectos. */
     SKIPPED_NO_AI
   }
 
-  /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin truncar.
+  /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin
+   * truncar.
    * @param attemptId id del intento cerrado a evaluar
    * @param courseCohortId curso/cohorte al que pertenece el intento
    * @param learnerId id del alumno que hizo el intento
@@ -233,7 +235,8 @@ public class AttemptEvaluationService {
   /** @param rubricVersionId versión de rúbrica configurada a usar
    * @param timeout timeout de invocación al modelo evaluador
    * @param retryAfter tiempo sugerido de reintento en `SCORE_DEFERRED`
-   * @param minLeakChars caracteres seguidos de la rúbrica que cuentan como fuga */
+   * @param minLeakChars caracteres seguidos de la rúbrica que cuentan como fuga
+   */
   public record EvaluationConfig(
       UUID rubricVersionId,
       Duration timeout,
@@ -301,11 +304,12 @@ public class AttemptEvaluationService {
   }
 
   /** Evalúa un intento cerrado y publica `SCORE_CALCULATED`, `SCORE_DEFERRED`
-   * o, sin evidencia, `SCORE_NOT_EVALUATED`. Reclama y finaliza en transacciones
-   * cortas con fencing; la invocación al proveedor no hereda una transacción.
+   * o, sin evidencia, `SCORE_NOT_EVALUATED`. Reclama y finaliza en
+   * transacciones cortas con fencing; la invocación al proveedor no hereda una
+   * transacción.
    * @param attempt intento cerrado a evaluar
-   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o, sin IA,
-   *     {@code SKIPPED_NO_AI} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o, sin
+   *     IA, {@code SKIPPED_NO_AI} */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
     return execution == null ? evaluateClaimed(attempt)
         : execution.initial(attempt, () -> evaluateClaimed(attempt),
@@ -334,11 +338,11 @@ public class AttemptEvaluationService {
   }
 
   /** Reintenta un intento diferido: {@link #evaluate} sin repetir la constancia
-   * del saneado, y con la calibración del desafío revalidada una vez resuelto el
-   * intento, ya con su candado tomado.
+   * del saneado, y con la calibración del desafío revalidada una vez resuelto
+   * el intento, ya con su candado tomado.
    * @param attempt intento diferido a reintentar
-   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED},
-   *     {@code CALIBRATION_PENDING} o {@code SKIPPED_NO_AI} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED}, {@code
+   *     CALIBRATION_PENDING} o {@code SKIPPED_NO_AI} */
   public EvaluationOutcome retry(ClosedAttempt attempt) {
     Instant start = Instant.now();
     // Un curso que pasó a sin IA mientras el intento esperaba ya no responde.

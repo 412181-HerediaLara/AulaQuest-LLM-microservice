@@ -44,7 +44,8 @@ final class CalibrationEvaluationPrompts {
   /** @param rubric rúbrica estándar aplicable
    * @param item caso a evaluar
    * @param userPrompt instrucciones docentes, las mismas que usa la corrección
-   * @return prompt para el proveedor; sin instrucciones queda como el estándar */
+   * @return prompt para el proveedor; sin instrucciones queda como el estándar
+   */
   String prompt(String rubric, CalibrationCase item, String userPrompt) {
     StringBuilder teacher = new StringBuilder();
     appendTeacherInstructions(teacher, userPrompt);

@@ -62,7 +62,8 @@ public class ModelInvocationService {
   /** Diagnóstico técnico sin causas, prompts, respuestas ni credenciales. */
   private static final Logger LOG = LoggerFactory.getLogger(ModelInvocationService.class);
 
-  /** Compuerta por función: modo de la organización y dependencia del moderador. */
+  /** Compuerta por función: modo de la organización y dependencia del
+   * moderador. */
   private FunctionGateCheck functionGate = FunctionGateCheck.NONE;
   /** Configuración de qué modelo atiende cada función de IA. */
   private final FunctionModelAssignmentPort configs;
@@ -77,7 +78,8 @@ public class ModelInvocationService {
   private final Optional<TutorRoutingDependencies> tutorRouting;
   /** Fallbacks for non-TUTOR functions. */
   private final Optional<FallbackInvocationExecutor> fallbackExecutor;
-  /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088, 10113). */
+  /** Key de cada llamada, elección del curso y precarga (HU 10086, 10088,
+   * 10113). */
   private final CourseKeyRouting keys;
   /** Prueba aparte de un candidato TUTOR que vuelve después de fallar. */
   private final TutorPrimaryProbe primaryProbe;
@@ -150,7 +152,8 @@ public class ModelInvocationService {
     this.personalFunction = new PersonalKeyAttempt(personalKeysParam);
   }
 
-  /** @param revisionsParam revisiones de key, para leer el breaker real del principal */
+  /** @param revisionsParam revisiones de key, para leer el breaker real del
+   * principal */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setTargetRevisions(
       ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision revisionsParam) {
@@ -435,7 +438,8 @@ public class ModelInvocationService {
    * @param deploymentId despliegue cuyo modelo fija la llamada */
   public record StudentCall(java.util.UUID credentialId, java.util.UUID deploymentId) { }
 
-  /** Credencial, despliegue y modelo reales con los que el sistema atiende un turno.
+  /** Credencial, despliegue y modelo reales con los que el sistema atiende un
+   * turno.
    * @param credentialId credencial del despliegue
    * @param deploymentId despliegue elegido
    * @param provider proveedor del despliegue
@@ -840,7 +844,8 @@ public class ModelInvocationService {
   private record CandidateFailure(
       RuntimeException exception, GatewayExecutor.FailureObservation observation) { }
 
-  /** Conserva el estado necesario para decidir el avance entre candidatos TUTOR. */
+  /** Conserva el estado necesario para decidir el avance entre candidatos
+   * TUTOR. */
   private final class TutorFailures {
     /** Función del perfil TUTOR que recorre la cadena. */
     private final ModelFunction function;
@@ -855,13 +860,11 @@ public class ModelInvocationService {
     /** Acceso asociado al último fallo de candidato. */
     private InvocationFailurePolicy.Access access;
 
-    /**
-     * Crea el acumulador para una única operación TUTOR.
+    /** Crea el acumulador para una única operación TUTOR.
      *
      * @param functionParam función del perfil TUTOR del recorrido
      * @param operationParam operación compartida por el recorrido
-     * @param trailParam auditoría del mismo recorrido
-     */
+     * @param trailParam auditoría del mismo recorrido */
     private TutorFailures(ModelFunction functionParam, TutorOperation operationParam,
         RoutingAuditTrail trailParam) {
       function = functionParam;

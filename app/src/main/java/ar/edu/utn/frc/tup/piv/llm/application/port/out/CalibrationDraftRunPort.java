@@ -68,8 +68,7 @@ public interface CalibrationDraftRunPort {
    * @param providerKey provider key
    * @param credentialName visible credential name
    * @param modelId model identifier at the provider
-   * @param candidateSlot candidate slot
-   */
+   * @param candidateSlot candidate slot */
   record Candidate(UUID id, String providerKey, String credentialName, String modelId, Integer candidateSlot) { }
 
   /** Run resource selection.

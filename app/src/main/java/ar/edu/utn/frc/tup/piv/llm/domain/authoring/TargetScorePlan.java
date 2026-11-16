@@ -32,8 +32,10 @@ public final class TargetScorePlan {
   /** @param keys claves de la rúbrica, en orden; no vacías, sin repetir
    * @param count cantidad de casos, al menos 1
    * @param seed semilla; la misma da los mismos vectores
-   * @return {@code count} vectores, cada uno con una nota de 0 a 100 por clave, en orden de claves
-   * @throws IllegalArgumentException si las claves o la cantidad no sirven, o si no hay tantos vectores distintos */
+   * @return {@code count} vectores, cada uno con una nota de 0 a 100 por clave,
+   *     en orden de claves
+   * @throws IllegalArgumentException si las claves o la cantidad no sirven, o
+   *     si no hay tantos vectores distintos */
   public static List<Map<String, Integer>> plan(List<String> keys, int count, long seed) {
     requireKeys(keys);
     if (count < 1) {
@@ -59,7 +61,8 @@ public final class TargetScorePlan {
   }
 
   /** @param scores puntajes de un vector objetivo
-   * @return LOW, MEDIUM o HIGH según el promedio: pista para la UI, no reemplaza al vector */
+   * @return LOW, MEDIUM o HIGH según el promedio: pista para la UI, no
+   *     reemplaza al vector */
   public static String levelOf(Map<String, Integer> scores) {
     if (scores.isEmpty()) {
       throw new IllegalArgumentException("scores must not be empty");

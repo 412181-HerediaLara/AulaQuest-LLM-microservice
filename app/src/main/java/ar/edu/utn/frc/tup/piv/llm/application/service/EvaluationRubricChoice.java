@@ -7,8 +7,8 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Elige la rúbrica de un intento: la calibrada del desafío o del curso y, si no
- * hay, la institucional configurada. Nunca deja un intento sin rúbrica. */
+/** Elige la rúbrica de un intento: la calibrada del desafío o del curso y, si
+ * no hay, la institucional configurada. Nunca deja un intento sin rúbrica. */
 final class EvaluationRubricChoice {
   /** Logger del origen de la rúbrica de cada intento. */
   private static final Logger LOG = LoggerFactory.getLogger(EvaluationRubricChoice.class);
@@ -43,7 +43,8 @@ final class EvaluationRubricChoice {
         && calibrated.usesTeacherPrompt(attempt.challengeId(), attempt.courseCohortId());
   }
 
-  /** Las instrucciones docentes de la rúbrica elegida, o vacío si no corresponden.
+  /** Las instrucciones docentes de la rúbrica elegida, o vacío si no
+   * corresponden.
    * @param attempt intento a evaluar
    * @param calibrated calibración vigente
    * @param choice rúbrica elegida para el intento
@@ -55,7 +56,8 @@ final class EvaluationRubricChoice {
   }
 
   /** @param version versión de rúbrica con la que evaluar
-   * @param calibrated si sale de la calibración vigente (no es la institucional) */
+   * @param calibrated si sale de la calibración vigente (no es la
+   *     institucional) */
   record Choice(UUID version, boolean calibrated) { }
 
   /** @param values explicaciones por clave

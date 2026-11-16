@@ -34,8 +34,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Armado de casos de prueba nuevos para una rúbrica publicada del curso, con
  * la IA de la plataforma o una IA externa. La rúbrica sale de la ruta: el
- * docente no la reenvía. Se confirman con el endpoint de golden-set-confirmations.
- * Solo personas docentes del curso. */
+ * docente no la reenvía. Se confirman con el endpoint de
+ * golden-set-confirmations. Solo personas docentes del curso. */
 @RestController
 @RequestMapping("${app.api.private-path}/courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring")
 public class CourseGoldenSetAuthoringController {

@@ -95,8 +95,7 @@ public class CalibrationRunController {
    * @param authorizationParam caller identity resolver
    * @param courseAuthorizationParam compatibility course authorization
    * @param deploymentsParam candidate deployment repository
-   * @param resourceAuthorizationParam centralized policy
-   */
+   * @param resourceAuthorizationParam centralized policy */
   public CalibrationRunController(
       CalibrationRunService serviceParam,
       GoldenSetAuthorization authorizationParam,
