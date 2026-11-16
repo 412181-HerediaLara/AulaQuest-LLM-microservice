@@ -1,0 +1,140 @@
+package ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch;
+
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Operación del parche que el copiloto o el docente aplican al borrador. La lista es cerrada: cualquier otra
+ * operación se rechaza al parsear (diseno-copiloto-k1.md §6, contrato-copiloto-v1.md). */
+public sealed interface CopilotPatchOp {
+
+  /** @return nombre de la operación tal como viaja en el JSON ({@code "op"}) */
+  String op();
+
+  /** Alcance del borrador: curso o desafío.
+   * @param kind {@link BundleKind#COURSE} o {@link BundleKind#CHALLENGE}
+   * @param challengeId desafío; obligatorio solo con CHALLENGE
+   * @param ownRubric si el desafío usa rúbrica propia */
+  record SetScope(BundleKind kind, UUID challengeId, boolean ownRubric) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "set_scope";
+    }
+  }
+
+  /** Alta o edición de una dimensión. Los campos nulos no cambian (en una dimensión existente); una dimensión
+   * nueva exige nombre, peso y descripción.
+   * @param key clave snake_case
+   * @param name nombre visible, o null
+   * @param weight peso 0..100, o null
+   * @param description criterio de la dimensión, o null */
+  record UpsertDimension(String key, String name, BigDecimal weight, String description) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "upsert_dimension";
+    }
+  }
+
+  /** Quita una dimensión del borrador.
+   * @param key clave de la dimensión */
+  record RemoveDimension(String key) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "remove_dimension";
+    }
+  }
+
+  /** Instrucciones del docente para el evaluador.
+   * @param text texto de las instrucciones */
+  record SetTeacherPrompt(String text) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "set_teacher_prompt";
+    }
+  }
+
+  /** Referencia a una skill del catálogo.
+   * @param key clave de la skill en el catálogo */
+  record SelectSkill(String key) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "select_skill";
+    }
+  }
+
+  /** Skill en línea escrita por el docente.
+   * @param name nombre de la skill
+   * @param markdown contenido en Markdown */
+  record AttachSkillMarkdown(String name, String markdown) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "attach_skill_markdown";
+    }
+  }
+
+  /** Pedido de generación de casos. No toca el borrador: la tarea de generación lo encola.
+   * @param cases de 1 a 5 casos, cada uno con su puntaje objetivo por dimensión */
+  record RequestCases(List<CaseRequest> cases) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "request_cases";
+    }
+  }
+
+  /** Nota de referencia de un caso. Solo la pone el docente.
+   * @param caseIndex índice del caso en golden_cases, desde 0 (0 a cantidad de casos menos 1; fuera de rango es CASE_NOT_FOUND en /patch/<i>/case)
+   * @param key clave de la dimensión
+   * @param score nota 0..100 */
+  record SetCaseNote(int caseIndex, String key, int score) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "set_case_note";
+    }
+  }
+
+  /** El docente confirma las notas de un caso.
+   * @param caseIndex índice del caso en golden_cases, desde 0 (0 a cantidad de casos menos 1; fuera de rango es CASE_NOT_FOUND en /patch/<i>/case) */
+  record ConfirmCaseNotes(int caseIndex) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "confirm_case_notes";
+    }
+  }
+
+  /** El docente saltea el ensayo de un caso.
+   * @param caseIndex índice del caso en golden_cases, desde 0 (0 a cantidad de casos menos 1; fuera de rango es CASE_NOT_FOUND en /patch/<i>/case) */
+  record SkipRehearsal(int caseIndex) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "skip_rehearsal";
+    }
+  }
+
+  /** El docente aprueba el resumen final. */
+  record ApproveSummary() implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "approve_summary";
+    }
+  }
+
+  /** Decisión sobre usar skills.
+   * @param useSkills true para usar skills, false para seguir sin ellas */
+  record SetSkillsDecision(boolean useSkills) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "set_skills_decision";
+    }
+  }
+
+  /** Un caso pedido con su puntaje objetivo por dimensión.
+   * @param targets clave de dimensión → puntaje objetivo 0..100 */
+  record CaseRequest(Map<String, Integer> targets) {
+    /** Copia defensiva de los objetivos. */
+    public CaseRequest {
+      targets = Map.copyOf(targets);
+    }
+  }
+}
