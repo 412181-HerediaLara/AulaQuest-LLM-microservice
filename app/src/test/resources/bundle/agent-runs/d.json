@@ -59,7 +59,24 @@
       "key": "casos_borde",
       "name": "Casos borde",
       "weight": 30,
-      "description": "Contempla pila vacía al desapilar, consultar el tope o agregar al arreglo sin espacio."
+      "description": "Contempla pila vacía al desapilar, consultar el tope o agregar al arreglo sin espacio.",
+      "levels": {
+        "low": {
+          "behavior": "No contempla ningún caso borde.",
+          "example": "Con que push y pop funcionen alcanza.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Contempla uno de los casos borde.",
+          "example": "Si la pila está vacía, pop tira error, aunque no lo pruebo.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Contempla desapilar vacío, consultar el tope y agregar sin espacio.",
+          "example": "Pop y tope lanzan excepción con pila vacía, y push redimensiona cuando no hay lugar.",
+          "reference_score": 90
+        }
+      }
     }
   ],
   "golden_cases": [

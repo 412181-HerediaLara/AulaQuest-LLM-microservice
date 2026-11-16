@@ -115,7 +115,7 @@
     },
     "dimension": {
       "type": "object",
-      "required": ["key", "name", "weight", "description"],
+      "required": ["key", "name", "weight", "description", "levels"],
       "properties": {
         "key": {
           "type": "string",
@@ -125,11 +125,11 @@
         "name": {"type": "string", "minLength": 1, "maxLength": 120},
         "weight": {"type": "number", "exclusiveMinimum": 0},
         "description": {"type": "string", "minLength": 1, "maxLength": 1000},
-        "levels": {"$ref": "#/$defs/levels"}
+        "levels": {"$ref": "#/$defs/levels", "description": "Obligatorio: los tres niveles, cada uno con conducta y ejemplo."}
       }
     },
     "levels": {
-      "type": ["object", "null"],
+      "type": "object",
       "required": ["low", "medium", "high"],
       "properties": {
         "low": {"$ref": "#/$defs/anchor"},
@@ -139,11 +139,16 @@
     },
     "anchor": {
       "type": "object",
-      "required": ["behavior", "example", "reference_score"],
+      "required": ["behavior", "example"],
       "properties": {
         "behavior": {"type": "string", "minLength": 1, "maxLength": 1000},
         "example": {"type": "string", "minLength": 1, "maxLength": 1000},
-        "reference_score": {"type": "integer", "minimum": 0, "maximum": 100}
+        "reference_score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Opcional. Si falta, la plataforma usa 25 (bajo), 60 (medio) o 90 (alto)."
+        }
       }
     },
     "turn": {

@@ -35,7 +35,24 @@
       "key": "razonamiento",
       "name": "Razonamiento",
       "weight": 50,
-      "description": "Explica por qué la condición o el bucle se comporta como espera."
+      "description": "Explica por qué la condición o el bucle se comporta como espera.",
+      "levels": {
+        "low": {
+          "behavior": "No explica qué controla la condición o el bucle.",
+          "example": "No sé, anda así y no sé por qué.",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Explica la condición en general, con algún hueco.",
+          "example": "La condición corta cuando el contador llega al límite, creo.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Explica qué valor tiene el bucle en cada vuelta y por qué termina.",
+          "example": "En cada vuelta i vale 1, 2, 3...; cuando i pasa de 10 la condición es falsa y el bucle termina.",
+          "reference_score": 90
+        }
+      }
     }
   ],
   "golden_cases": [

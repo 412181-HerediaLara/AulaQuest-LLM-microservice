@@ -23,3 +23,6 @@ Contexto inicial (lo que el docente pegó): curso "Programación I", tema "Estru
 
 ## Resultado
 Ver `a.json`. Generado en el primer intento, sin correcciones posteriores.
+
+## Cambio de regla (B3d)
+Cuando se corrió este caso, `razonamiento` quedó sin niveles, lo que la regla de entonces permitía. Desde la regla vigente, los tres niveles son obligatorios. Se **completaron** los niveles de `razonamiento` en `a.json` (bajo 25, medio 60, alto 90, con conducta y ejemplo coherentes con la dimensión). Las notas de los casos no cambiaron.

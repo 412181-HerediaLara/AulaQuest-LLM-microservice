@@ -24,7 +24,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 /**
  * Calibración desde el borrador contra Postgres real: lanzar publica la rúbrica y el golden set del borrador sin
  * expirar la calibración vigente; la nueva reemplaza a la vigente solo al activarse; publicar un pack avisa
- * recalibración sin expirar; bundles sin niveles; misma clave con otro cuerpo, 409; ruta admin del bundle.
+ * recalibración sin expirar; bundles sin los tres niveles, 422; misma clave con otro cuerpo, 409; ruta admin del bundle.
  */
 class CalibrationLaunchRecalibrationIT extends AbstractIntegrationIT {
   private static final String COURSES = "/api/llm/courses/";
@@ -107,7 +107,7 @@ class CalibrationLaunchRecalibrationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void aBundleWithoutLevelsIsStoredWithoutAnchorsAndLaunchesARun() throws Exception {
+  void aBundleWithoutLevelsIsRejectedWithA422AndNothingCanBeLaunched() throws Exception {
     UUID course = UUID.randomUUID();
     seedCertifiedCalibrationTarget();
     ObjectNode root = courseV2("Sin niveles");
@@ -117,11 +117,12 @@ class CalibrationLaunchRecalibrationIT extends AbstractIntegrationIT {
 
     var validation = body(mvc.perform(asHumanTeacher(post(COURSES + course + "/calibration-bundles:validate"), course)
         .content(root.toString())).andExpect(status().isOk()));
-    assertThat(validation.path("valid").asBoolean()).isTrue();
+    assertThat(validation.path("valid").asBoolean()).isFalse();
 
-    var created = body(create(course, UUID.randomUUID(), root).andExpect(status().isCreated()));
-    UUID draft = UUID.fromString(created.path("draft_id").asText());
-    body(launch(course, draft).andExpect(status().isAccepted()));
+    var rejected = body(create(course, UUID.randomUUID(), root).andExpect(status().isUnprocessableEntity()));
+    assertThat(rejected.toString()).contains("RUBRIC_BUNDLE_INVALID");
+    assertThat(jdbc.queryForObject("select count(*) from llm.calibration_drafts where course_id = ?", Integer.class,
+        course)).isZero();
   }
 
   @Test

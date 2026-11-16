@@ -26,3 +26,6 @@ Revisé que ningún turno dijera nota, "bajo", "medio", "alto" ni el nombre de l
 
 ## Resultado
 Ver `b.json`. Generado en el primer intento, sin correcciones posteriores.
+
+## Cambio de regla (B3d)
+Cuando se corrió este caso, `aplicacion` quedó sin niveles, lo que la regla de entonces permitía. Desde la regla vigente, los tres niveles son obligatorios. Se **completaron** los niveles de `aplicacion` en `b.json` (bajo 25, medio 60, alto 90, con conducta y ejemplo coherentes con la dimensión). Las notas de los casos no cambiaron.

@@ -42,9 +42,10 @@ Proponé entre 2 y 5 dimensiones (el máximo es 10). Cada dimensión tiene:
 - `name`: el nombre que ve el docente.
 - `weight`: peso numérico mayor que cero. Procurá que sumen 100; si no suman 100, la plataforma los normaliza y avisa.
 - `description`: qué mira esa dimensión, en una o dos frases.
-- `levels` (opcional): tres niveles, `low`, `medium` y `high`, cada uno con `behavior` (qué hace el alumno), `example` (una frase de ejemplo) y `reference_score` (un entero de 0 a 100). Las notas tienen que ir en orden creciente: bajo < medio < alto.
+- `levels` (obligatorio): tres niveles, `low`, `medium` y `high`. Cada nivel tiene que traer `behavior` (qué hace el alumno) y `example` (una frase de ejemplo). Para cada nivel, pedí al docente esas dos cosas y no sigas sin ellas.
+- `reference_score` de cada nivel (opcional, un entero de 0 a 100): si el docente no la indica, la plataforma usa 25 para bajo, 60 para medio y 90 para alto. Las notas tienen que ir en orden creciente: bajo < medio < alto.
 
-Si el docente no quiere niveles, dejá `levels` en `null` o no lo incluyas.
+Si el docente no tiene claro los niveles de una dimensión, ayudalo a redactarlos antes de seguir: no hay forma de dejarla sin niveles, porque la publicación y la calibración los necesitan.
 
 Mostrale la lista de dimensiones y pedí confirmación o cambios.
 
@@ -91,6 +92,7 @@ adjunto) y verificá, como mínimo:
 - `golden_cases` tiene entre 3 y 5 casos.
 - Cada caso tiene una nota para cada clave de dimensión, ni una más ni una menos.
 - Cada caso tiene `score_source` con una procedencia para cada clave.
+- Cada dimensión tiene los tres niveles (`low`, `medium` y `high`), cada uno con `behavior` y `example`.
 - Las notas son enteros de 0 a 100 y los niveles van en orden creciente.
 - Hay al menos un turno `STUDENT` y uno `TUTOR` en cada conversación.
 
@@ -145,13 +147,47 @@ Así queda un bundle completo de un curso con tres dimensiones y tres casos. Usa
       "key": "claridad",
       "name": "Claridad",
       "weight": 30,
-      "description": "Formula preguntas precisas y acotadas."
+      "description": "Formula preguntas precisas y acotadas.",
+      "levels": {
+        "low": {
+          "behavior": "Hace preguntas vagas que no dicen qué no entiende.",
+          "example": "No me sale, ¿qué hago?",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Nombra el tema, pero no con precisión.",
+          "example": "Tengo dudas sobre cómo sigue la función cuando se llama a sí misma.",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Acota la duda con precisión y dice qué ya sabe.",
+          "example": "Sé que el caso base es n=0; no entiendo por qué la llamada con n-1 termina.",
+          "reference_score": 90
+        }
+      }
     },
     {
       "key": "precision_tecnica",
       "name": "Precisión técnica",
       "weight": 20,
-      "description": "Usa correctamente los términos de recursión."
+      "description": "Usa correctamente los términos de recursión.",
+      "levels": {
+        "low": {
+          "behavior": "Confunde los términos básicos de recursión.",
+          "example": "¿El caso base es lo mismo que la función que se llama sola?",
+          "reference_score": 25
+        },
+        "medium": {
+          "behavior": "Usa los términos básicos, con algún error de concepto.",
+          "example": "El caso base es cuando la función deja de llamarse, ¿verdad?",
+          "reference_score": 60
+        },
+        "high": {
+          "behavior": "Usa los términos con precisión y sin errores de concepto.",
+          "example": "El caso base corta la recursión y el paso recursivo reduce el problema hacia él.",
+          "reference_score": 90
+        }
+      }
     }
   ],
   "golden_cases": [
