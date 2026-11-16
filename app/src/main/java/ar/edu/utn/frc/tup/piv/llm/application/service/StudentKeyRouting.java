@@ -14,7 +14,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
-import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -40,8 +39,6 @@ public class StudentKeyRouting {
   public static final String ROLE_PRIMARY = "PRIMARY";
   /** Rol de la key de respaldo. */
   public static final String ROLE_BACKUP = "BACKUP";
-  /** Profundidad máxima de la cadena de causas que se recorre. */
-  private static final int MAX_CAUSES = 16;
   /** Log. */
   private static final Logger LOG = LoggerFactory.getLogger(StudentKeyRouting.class);
   /** Keys de los alumnos. */
@@ -223,14 +220,26 @@ public class StudentKeyRouting {
     keys.touchLastUsed(choice.credentialId(), clock.instant());
   }
 
-  /** La key falló en el turno: se anota, se calcula y se guarda qué usará el
-   * turno siguiente, y el paso responde con la razón. Todo en la misma
-   * transacción y bajo el lock del turno.
+  /** Solo la falla del proveedor cuenta contra la key del alumno. Un error
+   * interno, un tope de presupuesto, el guardrail, una cancelación o la
+   * compuerta de la función no la marcan ni suman a su racha.
+   * @param failure lo que falló al llamar con la key del alumno
+   * @return si en su cadena de causas hay una falla del proveedor */
+  public static boolean providerFault(Throwable failure) {
+    return StudentKeyFailure.providerFault(failure);
+  }
+
+  /** La key falló en el turno: se anota, se guarda qué usará el turno
+   * siguiente y el paso responde con la razón, bajo el lock del turno.
    * @param choice credencial usada
-   * @param failure lo que falló
-   * @return el error 424 del paso */
+   * @param failure falla del proveedor (véase {@link #providerFault})
+   * @return el error 424 del paso
+   * @throws IllegalArgumentException si la falla no es del proveedor */
   @Transactional
   public StudentKeyException failed(CredentialChoice choice, RuntimeException failure) {
+    if (!providerFault(failure)) {
+      throw new IllegalArgumentException("Solo la falla del proveedor se anota contra la key del alumno");
+    }
     StudentKeyFailure reason = reasonOf(failure);
     ChoiceRequest origin = choice.origin();
     turns.lockTurn(origin.organizationId(), origin.studentId(), origin.attemptId(), origin.turnId());
@@ -263,14 +272,7 @@ public class StudentKeyRouting {
   }
 
   private static StudentKeyFailure reasonOf(Throwable failure) {
-    Throwable cause = failure;
-    for (int depth = 0; cause != null && depth < MAX_CAUSES; depth++) {
-      if (cause instanceof ProviderException provider) {
-        return StudentKeyFailure.of(provider);
-      }
-      cause = cause.getCause();
-    }
-    return StudentKeyFailure.STUDENT_KEY_FAILED;
+    return StudentKeyFailure.of(failure);
   }
 
   // Las condiciones 1 a 5: sin ellas no se lee ni se escribe nada.

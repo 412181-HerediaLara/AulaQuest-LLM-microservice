@@ -17,13 +17,14 @@ import ar.edu.utn.frc.tup.piv.llm.provider.spi.AiProviderAdapter;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderInvocation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderReply;
+import java.net.InetAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
-/** La key de un alumno solo sale a la URL fija del catálogo y a un host de la lista permitida. */
+/** La key de un alumno solo sale por https al host del despliegue del ADMIN, que tiene que resolver a IP públicas. */
 class ProviderInvocationGatewayStudentHostTest {
   private static final String OPENAI = "openai-compatible";
   private static final String FIXED_URL = "https://api.openai.com/v1";
@@ -49,20 +50,66 @@ class ProviderInvocationGatewayStudentHostTest {
   }
 
   @Test
-  void theFixedEndpointOfTheCatalogIsInvoked() {
+  void theEndpointOfEveryAdapterTheAdminDeployedIsInvoked() {
     assertThat(call(credential(OPENAI, Map.of("baseUrl", FIXED_URL))).text()).isEqualTo("ok");
+    assertThat(call(credential(OPENAI, Map.of("baseUrl", "https://api.groq.com/openai/v1"))).text()).isEqualTo("ok");
     assertThat(call(credential("gemini", Map.of())).text()).isEqualTo("ok");
+    assertThat(call(credential("anthropic", Map.of())).text()).isEqualTo("ok");
   }
 
   @Test
-  void aStudentCredentialWhoseUrlIsNotTheFixedOneIsNotInvoked() {
-    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://evil.example.com/v1")));
-    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://api.openai.com/v1/")));
+  void aStudentCredentialWithAnUnsafeOrUnexpectedConfigurationIsNotInvoked() {
     assertRefused(credential(OPENAI, Map.of("baseUrl", "http://api.openai.com/v1")));
     assertRefused(credential(OPENAI, Map.of()));
     assertRefused(credential(OPENAI, Map.of("baseUrl", FIXED_URL, "organization", "other")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://user:pass@api.groq.com/v1")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://api.groq.com/v1?x=1")));
     assertRefused(credential("gemini", Map.of("baseUrl", "https://evil.example.com")));
-    assertRefused(credential("anthropic", Map.of()));
+    assertRefused(credential("onnx-local", Map.of()));
+  }
+
+  @Test
+  void loopbackPrivateLinkLocalAndMetadataDestinationsAreNeverReached() {
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://localhost/v1")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://127.0.0.1/v1")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://10.1.2.3/v1")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://192.168.0.10/v1")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://169.254.169.254/latest")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://[::1]/v1")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://2130706433/v1")));
+    assertRefused(credential(OPENAI, Map.of("baseUrl", "https://metadata.internal/v1")));
+  }
+
+  @Test
+  void aHostThatResolvesToANonPublicAddressIsRefusedEvenWithAPublicLookingName() throws Exception {
+    var rebinding = new ProviderInvocationGateway(registry, secrets, null, null, null, null,
+        new StudentEndpointPolicy("", false, host -> new InetAddress[] {
+            InetAddress.getByAddress(new byte[] {8, 8, 8, 8}), InetAddress.getByAddress(new byte[] {10, 0, 0, 5})}));
+    var onlyPublic = new ProviderInvocationGateway(registry, secrets, null, null, null, null,
+        new StudentEndpointPolicy("", false, host -> new InetAddress[] {
+            InetAddress.getByAddress(new byte[] {8, 8, 8, 8})}));
+    when(registry.required(OPENAI)).thenReturn(adapter);
+    when(secrets.resolve(any())).thenReturn(Map.of("apiKey", "synthetic-private"));
+    when(adapter.invoke(any(), any())).thenReturn(new ProviderReply("ok", 1, 1, null));
+    var invocation = new ProviderInvocation("m", "p", null, Duration.ofSeconds(1));
+    var student = credential(OPENAI, Map.of("baseUrl", "https://api.groq.com/openai/v1"));
+
+    assertThatThrownBy(() -> rebinding.invoke(UUID.randomUUID(), student, invocation))
+        .isInstanceOf(ProviderException.class);
+    verify(adapter, never()).invoke(any(), any());
+    assertThat(onlyPublic.invoke(UUID.randomUUID(), student, invocation).text()).isEqualTo("ok");
+  }
+
+  @Test
+  void plainHttpAndInternalDestinationsAreOnlyAdmittedUnderTheExplicitDevelopmentProperty() {
+    var dev = new ProviderInvocationGateway(registry, secrets, null, null, null, null,
+        new StudentEndpointPolicy("", true, host -> new InetAddress[0]));
+    when(registry.required(OPENAI)).thenReturn(adapter);
+    when(secrets.resolve(any())).thenReturn(Map.of("apiKey", "synthetic-private"));
+    when(adapter.invoke(any(), any())).thenReturn(new ProviderReply("ok", 1, 1, null));
+
+    assertThat(dev.invoke(UUID.randomUUID(), credential(OPENAI, Map.of("baseUrl", "http://localhost:8089/v1")),
+        new ProviderInvocation("m", "p", null, Duration.ofSeconds(1))).text()).isEqualTo("ok");
   }
 
   @Test
@@ -77,22 +124,26 @@ class ProviderInvocationGatewayStudentHostTest {
   }
 
   @Test
-  void anEmptyAllowlistAdmitsNoHostAndCaseDoesNotMatter() {
+  void anEmptyAllowlistAddsNoRestrictionAndCaseDoesNotMatter() {
     var none = new ProviderInvocationGateway(registry, secrets, null, null, null, null);
     none.setStudentHosts(" ");
-    assertThatThrownBy(() -> none.invoke(UUID.randomUUID(), credential("gemini", Map.of()),
-        new ProviderInvocation("m", "p", null, Duration.ofSeconds(1)))).isInstanceOf(ProviderException.class);
-
-    var upper = new ProviderInvocationGateway(registry, secrets, null, null, null, null);
-    upper.setStudentHosts(" API.OPENAI.COM ,");
+    when(registry.required("gemini")).thenReturn(adapter);
     when(registry.required(OPENAI)).thenReturn(adapter);
     when(secrets.resolve(any())).thenReturn(Map.of("apiKey", "synthetic-private"));
     when(adapter.invoke(any(), any())).thenReturn(new ProviderReply("ok", 1, 1, null));
+    assertThat(none.invoke(UUID.randomUUID(), credential("gemini", Map.of()),
+        new ProviderInvocation("m", "p", null, Duration.ofSeconds(1))).text()).isEqualTo("ok");
+
+    var upper = new ProviderInvocationGateway(registry, secrets, null, null, null, null);
+    upper.setStudentHosts(" API.OPENAI.COM ,");
     assertThat(upper.invoke(UUID.randomUUID(), credential(OPENAI, Map.of("baseUrl", FIXED_URL)),
         new ProviderInvocation("m", "p", null, Duration.ofSeconds(1))).text()).isEqualTo("ok");
-    upper.setStudentHosts(null);
-    assertThatThrownBy(() -> upper.invoke(UUID.randomUUID(), credential(OPENAI, Map.of("baseUrl", FIXED_URL)),
+    assertThatThrownBy(() -> upper.invoke(UUID.randomUUID(),
+        credential(OPENAI, Map.of("baseUrl", "https://api.groq.com/openai/v1")),
         new ProviderInvocation("m", "p", null, Duration.ofSeconds(1)))).isInstanceOf(ProviderException.class);
+    upper.setStudentHosts(null);
+    assertThat(upper.invoke(UUID.randomUUID(), credential(OPENAI, Map.of("baseUrl", FIXED_URL)),
+        new ProviderInvocation("m", "p", null, Duration.ofSeconds(1))).text()).isEqualTo("ok");
   }
 
   @Test

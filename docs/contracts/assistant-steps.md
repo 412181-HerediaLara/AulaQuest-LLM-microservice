@@ -188,6 +188,13 @@ La key del alumno se usa únicamente si se cumplen **todas** estas condiciones:
    corta la key propia para el turno siguiente);
 6. el alumno tiene una key usable.
 
+**Proveedor de la key.** El proveedor no es una lista fija: son los modelos de chat que el ADMIN habilitó en
+`/admin/byok-models`, de cualquier adaptador (`openai-compatible` con su host, `gemini`, `anthropic`). Cada proveedor
+tiene un identificador estable y apto para URL: `openai` (`api.openai.com`), `gemini`, `anthropic` o, para otro servicio
+compatible, su host con lo que no sea letra o dígito pasado a guion (`api.groq.com` es `api-groq-com`; un host largo se
+corta y lleva un hash; máximo 32 caracteres). La URL de la llamada es siempre la del despliegue del ADMIN; el alumno no
+manda ninguna.
+
 **Principal y respaldo.** El alumno carga hasta una key por proveedor admitido y las ordena con
 `PUT /api/llm/me/assistant-key/order`: la primera es la principal (`priority` 1) y la segunda el respaldo (`priority`
 2). Al empezar el turno la cadena se evalúa una sola vez, en ese orden: se saltea (y se informa en `skipped_keys`) la
@@ -197,6 +204,17 @@ ADMIN para la función del nivel (`no_model_for_function`), la suspendida (`susp
 ninguna sirve, `STUDENT_THEN_SYSTEM` usa la key del sistema y `STUDENT_ONLY` responde 424. Una key suspendida (5 fallas
 seguidas por defecto) sale de la cadena hasta que el alumno la rota o la prueba con éxito.
 
+**Retención del modelo.** Cada modelo habilitado declara una `retention_class` (`FORCED_NO_STORE`,
+`NOT_VISIBLE_TO_OWNER`, `OWNER_VISIBLE_POSSIBLE`, `UNKNOWN`; por defecto `FORCED_NO_STORE` solo en `api.openai.com` y
+`UNKNOWN` en el resto). Un modelo `UNKNOWN` u `OWNER_VISIBLE_POSSIBLE` solo atiende al tutor socrático con la key del
+alumno, salvo que el ADMIN lo haya aceptado para `ASSISTED` y `AGENT` (`accepted_for_assisted_levels`, con quién y
+cuándo). Si no, la key se saltea con `skipped_keys[].reason = retention_not_allowed`: `STUDENT_THEN_SYSTEM` cae a la
+plataforma y `STUDENT_ONLY` responde 424 `STUDENT_KEY_RETENTION_NOT_ALLOWED`.
+
+**Solo la falla del proveedor cuenta contra la key.** El rechazo, la cuota, la caída o el error de transporte del
+proveedor marcan la key y suman a su racha de fallas. Un error interno, un tope de presupuesto o de plazo, el guardrail
+de la respuesta, una cancelación o la compuerta de la función no la tocan: el paso falla como fallaría sin key propia.
+
 **La credencial queda fija por turno.** El primer paso de un `turn_id` decide y lo guarda; los pasos siguientes del
 mismo turno usan lo guardado aunque la política o el estado de la key hayan cambiado. Si la key del turno ya no existe
 responde `STUDENT_KEY_REQUIRED`, y si se rotó o se borró entre dos pasos del mismo turno, `STUDENT_KEY_CHANGED`: nunca
@@ -204,14 +222,21 @@ pasa al sistema a mitad de un turno. Si las condiciones 1 a 4 no se cumplen no s
 
 La llamada usa el modelo que el curso fijó para ese proveedor y función, y la key del alumno. Solo entra a la llamada si
 el host del proveedor está en la lista permitida y con el endpoint fijo del catálogo; no usa créditos de la plataforma ni
-`IndividualBudgetInvocation`, no tiene respaldo dentro del turno y el proveedor recibe `"store": false`. Al terminar bien
-la key queda `ACTIVE` con su último uso. Gemini no está admitido por defecto
-(`llm.student-keys.admitted-providers=openai`).
+`IndividualBudgetInvocation`, no tiene respaldo dentro del turno y `api.openai.com` recibe `"store": false`. Al terminar bien
+la key queda `ACTIVE` con su último uso. `store:false` solo se manda a `api.openai.com`, donde está documentado; a los
+demás hosts no se les manda. Gemini no está admitido por defecto (`llm.student-keys.admitted-providers` vacío admite
+todos menos `gemini`; con valores es una lista permitida).
+
+**Destino de la llamada.** Solo https (http únicamente con `llm.student-keys.allow-insecure-http=true`, solo
+desarrollo y tests); se rechazan los nombres internos, las IP literales no públicas y los hosts que resuelven a loopback, redes
+privadas, link-local o metadatos (se revisa en cada llamada, sobre las direcciones que resuelve el host); las
+redirecciones no se siguen. Si se configura `llm.student-keys.allowed-hosts`, además el host tiene que estar en la lista.
 
 **Errores.** ProblemDetail 424, `code` `LLM_STUDENT_KEY`, con estos miembros de primer nivel:
 
 - `reason`: `STUDENT_KEY_REQUIRED`, `STUDENT_KEY_INVALID`, `STUDENT_KEY_QUOTA`, `STUDENT_KEY_FAILED`,
-  `STUDENT_KEY_CHANGED` o `STUDENT_KEY_SUSPENDED` (el curso exige key propia y la única usable está suspendida);
+  `STUDENT_KEY_CHANGED`, `STUDENT_KEY_SUSPENDED` (el curso exige key propia y la única usable está suspendida) o
+  `STUDENT_KEY_RETENTION_NOT_ALLOWED` (el modelo del curso no puede usarse con tu key en ese nivel);
 - `next_turn_source`: qué se usará en el turno siguiente, calculado con la misma regla que ese turno va a usar:
   `STUDENT_PRIMARY`, `STUDENT_BACKUP`, `SYSTEM` o `NONE` (el asistente queda cortado hasta que el alumno arregle su key);
 - `skipped_keys`: las keys saltadas, como arriba.
@@ -221,8 +246,16 @@ El detalle es genérico y nunca lleva texto del proveedor. Nunca es 429. Una key
 el evento `error` lleva los mismos `status` (424), `code`, `reason`, `next_turn_source` y `skipped_keys`.
 
 `GET /api/llm/assistant/student-key-mode?course_id=` (M2M, mismo guard que `/assistant/steps`: rol `MS` y scope
-`llm.assistant.step`) devuelve el modo de práctica vigente del curso para que Prácticos lo congele al abrir el intento.
-`GET /api/llm/me/assistant-key/courses?course_ids=` le dice al alumno, por curso y por nivel, qué key se usaría hoy.
+`llm.assistant.step`) devuelve el modo de práctica que rige hoy para que Prácticos lo congele al abrir el intento
+(`practice_mode`), el configurado por el docente (`configured_practice_mode`) y, por nivel, si la función admite la key
+del alumno (`levels[].byok_applicable`, con `reason`). Si la función está apagada o en `TEACHER_KEY_ONLY` en todos los
+niveles, `practice_mode` es `SYSTEM_ONLY`: ofrecer la key propia sería inútil, porque el asistente respondería 409.
+`GET /api/llm/me/assistant-key/courses?course_ids=` le dice al alumno, por curso y por nivel, qué key se usaría hoy y
+suma `byok_applicable` por nivel y `byok_available` por curso (sin key propia posible no hay `admitted_providers`).
+
+**409 de la compuerta de función.** Los códigos no cambian (`LLM_FUNCTION_DISABLED`, `LLM_FUNCTION_TEACHER_KEY_ONLY`,
+`LLM_FUNCTION_MODERATOR_UNAVAILABLE`); el `detail` explica qué pasa y quién lo arregla, y `params` trae `function`
+(`tutor` o `code_agent`) y `mode` (`OFF`, `TEACHER_KEY_ONLY` o `MODERATOR`).
 
 ## Tope de tokens por desafío
 

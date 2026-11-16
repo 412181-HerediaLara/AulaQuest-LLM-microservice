@@ -17,7 +17,37 @@ public enum StudentKeyFailure {
   /** The credential changed during the turn. */
   STUDENT_KEY_CHANGED,
   /** The credential is suspended. */
-  STUDENT_KEY_SUSPENDED;
+  STUDENT_KEY_SUSPENDED,
+  /** El modelo que el curso fijó no tiene una retención conocida para ese nivel y
+   * el ADMIN no lo aceptó: la key del alumno no puede usarse en ASISTIDO ni AGENTE. */
+  STUDENT_KEY_RETENTION_NOT_ALLOWED;
+
+  /** Profundidad máxima de la cadena de causas que se recorre. */
+  private static final int MAX_CAUSES = 16;
+
+  /** @param failure lo que falló al llamar con la key del alumno
+   * @return si en su cadena de causas hay una falla del proveedor */
+  public static boolean providerFault(Throwable failure) {
+    return providerOf(failure) != null;
+  }
+
+  /** @param failure lo que falló al llamar con la key del alumno
+   * @return la razón de la falla del proveedor que trae, o la genérica */
+  public static StudentKeyFailure of(Throwable failure) {
+    ProviderException provider = providerOf(failure);
+    return provider == null ? STUDENT_KEY_FAILED : of(provider);
+  }
+
+  private static ProviderException providerOf(Throwable failure) {
+    Throwable cause = failure;
+    for (int depth = 0; cause != null && depth < MAX_CAUSES; depth++) {
+      if (cause instanceof ProviderException provider) {
+        return provider;
+      }
+      cause = cause.getCause();
+    }
+    return null;
+  }
 
   /** @param failure falla del proveedor
    * @return la razón que corresponde */

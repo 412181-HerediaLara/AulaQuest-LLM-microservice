@@ -20,6 +20,12 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyFailure;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailure;
 import ar.edu.utn.frc.tup.piv.llm.application.service.TutorIntentClassifier;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
@@ -647,6 +653,57 @@ class AssistantStepServiceTest {
     assertThat(unreadable.completionTokens()).isEqualTo(3);
     assertThat(actual.classify("hi", Duration.ofSeconds(3)).outcome())
         .isEqualTo(TutorIntentClassifier.ClassifierOutcome.UNREADABLE);
+  }
+
+  // ---- Only a failure of the provider counts against the key of the student ----
+
+  private StudentKeyRouting studentKeyRouting(StudentKeyRouting.CredentialChoice choice) {
+    var routing = mock(StudentKeyRouting.class);
+    when(routing.choose(any())).thenReturn(choice);
+    when(routing.pinnedAttemptId(any())).thenReturn(Optional.empty());
+    return routing;
+  }
+
+  private AssistantStepService withStudentKeys(StudentKeyRouting routing) {
+    return new AssistantStepService(models,
+        new AssistantStepService.Ports(registry, idempotency, new ObjectMapper()),
+        new AssistantStepService.Gates(classifier, null, inFlight, routing, mock(FunctionGate.class)),
+        sharedSettings(), organizations, Clock.fixed(Instant.parse("2026-11-09T12:00:00Z"), ZoneOffset.UTC));
+  }
+
+  private static StudentKeyRouting.CredentialChoice studentChoice() {
+    return new StudentKeyRouting.CredentialChoice(StudentKeyRouting.Scope.STUDENT, UUID.randomUUID(), "openai",
+        "gpt", UUID.randomUUID(), "PRIMARY", List.of(), true, null);
+  }
+
+  @Test
+  void anInternalFailureWhileCallingWithTheKeyOfTheStudentDoesNotMarkTheKey() {
+    var choice = studentChoice();
+    var routing = studentKeyRouting(choice);
+    when(models.invokeAssistantWithStudentKey(any(), any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("internal bug"));
+
+    assertThatThrownBy(() -> withStudentKeys(routing).step(capped(Assistance.ASSISTED, "hola", null, false), actor))
+        .isInstanceOf(CodedException.class).isNotInstanceOf(StudentKeyException.class);
+
+    verify(routing, never()).failed(any(), any());
+    verify(routing, never()).succeeded(any());
+  }
+
+  @Test
+  void aFailureOfTheProviderWhileCallingWithTheKeyOfTheStudentIsReportedAgainstTheKey() {
+    var choice = studentChoice();
+    var routing = studentKeyRouting(choice);
+    var provider = new ProviderException("PROVIDER_HTTP_401", "x", null, ProviderFailure.http(401));
+    var rejected = StudentKeyException.inTurn(StudentKeyFailure.STUDENT_KEY_INVALID, NextTurnSource.SYSTEM, List.of());
+    when(models.invokeAssistantWithStudentKey(any(), any(), any(), any(), any()))
+        .thenThrow(new IllegalStateException("wrapped", provider));
+    when(routing.failed(eq(choice), any())).thenReturn(rejected);
+
+    assertThatThrownBy(() -> withStudentKeys(routing).step(capped(Assistance.ASSISTED, "hola", null, false), actor))
+        .isSameAs(rejected);
+
+    verify(routing).failed(eq(choice), any());
   }
 
   // ---- Admission: function gate, token cap, classifier (L12) ----
