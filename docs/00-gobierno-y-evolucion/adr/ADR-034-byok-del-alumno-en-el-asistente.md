@@ -111,3 +111,43 @@ Consecuencia de contrato: OpenAPI 4.78.0. `attempt_mode` vuelve a ser un string 
 turno siguiente podía usar el sistema se reemplazó por `next_turn_source`.
 
 Checklist manual para habilitar proveedores y modelos (Gemini, AC-59, AC-L5): [byok-habilitacion-de-proveedores-y-modelos](../../06-operacion-calidad-y-pruebas/byok-habilitacion-de-proveedores-y-modelos.md).
+
+## Enmienda 2026-11-16 — BYOK con cualquier proveedor
+
+15. **El proveedor sale de lo que el ADMIN habilitó.** Se reemplaza la lista fija (`openai`, `gemini`) por los modelos
+    de chat con credencial activa que el ADMIN marca en `/admin/byok-models`, de cualquier adaptador instalado
+    (`openai-compatible` con su host, `gemini`, `anthropic`). La URL con la que sale la key del alumno es siempre la del
+    despliegue del ADMIN: el alumno nunca la manda. La key se guarda por (organización, alumno, proveedor) y el
+    identificador del proveedor es estable y apto para URL: `openai` (`api.openai.com`), `gemini`, `anthropic` o el
+    host del servicio compatible con lo que no sea letra o dígito pasado a guion (`api-groq-com`; un host largo se corta y
+    lleva un hash; máximo 32 caracteres, como la columna). Las keys ya guardadas (`openai`, `gemini`) siguen válidas.
+    `llm.student-keys.admitted-providers` vacío admite todos menos `gemini` (apagado hasta listarlo: su retención no
+    se confirmó); con valores es una lista permitida de identificadores. Anthropic deja de estar excluido.
+16. **Retención por modelo.** Cada modelo marcado declara `retention_class` (`FORCED_NO_STORE`, `NOT_VISIBLE_TO_OWNER`,
+    `OWNER_VISIBLE_POSSIBLE`, `UNKNOWN`; por defecto `FORCED_NO_STORE` solo en `api.openai.com`) y el ADMIN puede
+    aceptarlo para `ASSISTED` y `AGENT` (`accepted_for_assisted_levels`, con quién y cuándo). Un modelo `UNKNOWN` u
+    `OWNER_VISIBLE_POSSIBLE` sin esa aceptación solo atiende al tutor socrático; en los otros niveles la key se saltea
+    (`retention_not_allowed`). `store:false` solo se manda a `api.openai.com`: a otro host no se manda, porque no hay
+    garantía de que lo respete ni de que no lo rechace. El consentimiento `byok-v1` no cambia de versión; la clase viaja
+    en `admitted_providers[].retention_class` para que el front la explique. Subir la versión del consentimiento
+    (`llm.student-keys.consent-version`) obliga a todos los alumnos a aceptarlo de nuevo y queda a criterio del
+    dueño del producto cuando se habilite el primer proveedor con retención no forzada.
+17. **Anti-SSRF.** Solo https (http con `llm.student-keys.allow-insecure-http=true`, solo desarrollo y tests); nombres
+    internos, IP literales y hosts que resuelven a loopback, redes privadas, link-local o metadatos se rechazan al
+    ofrecer el proveedor y en cada llamada, sobre las direcciones resueltas; el host de la key es el del despliegue;
+    las redirecciones no se siguen. Riesgo aceptado: el cliente HTTP del JDK vuelve a resolver al conectar; se
+    mitiga con la caché de nombres del JDK entre la verificación y la conexión, no con conexión a la IP verificada.
+18. **Prueba de la key por adaptador.** `GET /models` cuando existe; para los hosts sin `/models`, el ADMIN marca el
+    modelo con `probe_mode = CHAT_1_TOKEN` y la prueba es una inferencia de un token con ese modelo. El prefijo de la
+    key solo se valida de los proveedores conocidos (OpenAI, Anthropic, Groq, OpenRouter, DeepSeek); Gemini y los
+    demás solo validan el largo, así no se rechazan formatos nuevos (por ejemplo `AQ.` de Gemini).
+19. **Solo la falla del proveedor cuenta contra la key.** Una excepción interna, un tope de presupuesto o de plazo, el
+    guardrail, una cancelación o la compuerta de función ya no marcan la key ni suman a su racha de fallas.
+20. **No ofrecer BYOK donde no aplica.** Si la función del nivel está apagada, sin moderador o en `TEACHER_KEY_ONLY`,
+    `effective[]` y la vista del alumno marcan `byok_applicable=false` y el modo que Prácticos congela es `SYSTEM_ONLY`
+    (`GET /assistant/student-key-mode`). Los 409 de la compuerta mantienen su código y suman un `detail` explicativo y
+    `params.function` / `params.mode`. La key personal del docente para el asistente no cambia: con `TEACHER_KEY_ONLY`
+    el asistente sigue respondiendo 409.
+
+Consecuencia de contrato: OpenAPI 4.82.0 (aditivo; `provider` pasa de enum a patrón y `practice_mode` de las vistas pasa
+a ser el modo que rige) y migración V270.

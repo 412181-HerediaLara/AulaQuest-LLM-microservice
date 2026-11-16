@@ -101,15 +101,33 @@ class OpenApiContractTest {
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.80.0");
   }
 
-  // Ayuda con imágenes por paso publica la 4.81.0, la vigente.
+  // Ayuda con imágenes por paso publicó la 4.81.0.
   @Test
   @SuppressWarnings("unchecked")
   void stepImagesContractPublished481WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.81.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.81.0");
+  }
+
+  // BYOK con cualquier proveedor publica la 4.82.0, la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void byokAnyProviderContractPublished482WithItsChangeEntry() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+
+    assertThat(info.get("version")).isEqualTo("4.82.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.82.0");
+    Map<String, Object> schemas = schemas();
+    Map<String, Object> model = (Map<String, Object>) ((Map<String, Object>) schemas.get("ByokModel")).get("properties");
+    assertThat(model).containsKeys("retention_class", "accepted_for_assisted_levels", "accepted_by", "accepted_at",
+        "probe_mode", "provider_label");
+    Map<String, Object> provider = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>) schemas
+        .get("StudentAssistantKey")).get("properties")).get("provider");
+    assertThat(provider).doesNotContainKey("enum");
+    assertThat(provider.get("pattern")).isEqualTo("^[a-z0-9-]{1,32}$");
   }
 
   @Test

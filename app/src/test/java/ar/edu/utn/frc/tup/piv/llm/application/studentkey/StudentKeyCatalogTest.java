@@ -4,67 +4,128 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class StudentKeyCatalogTest {
+  private static final UUID ORG = UUID.randomUUID();
+  private static final String GROQ = "https://api.groq.com/openai/v1";
+
+  private static StudentKeyCatalog catalog(String admitted, FakeByokModels models) {
+    return new StudentKeyCatalog(admitted, "byok-v1", models, false);
+  }
+
   @Test
   void explicitConfigurationAdmitsOpenAiAndGeminiWithTheFixedOpenAiUrl() {
-    var catalog = new StudentKeyCatalog("openai,gemini", "byok-v1");
+    var catalog = catalog("openai,gemini", FakeByokModels.openAiAndGemini());
 
-    assertThat(catalog.admittedIds()).containsExactly("openai", "gemini");
+    assertThat(catalog.admittedIds(ORG)).containsExactly("openai", "gemini");
     assertThat(catalog.consentVersion()).isEqualTo("byok-v1");
-    var openai = catalog.require("openai");
+    var openai = catalog.require(ORG, "openai");
     assertThat(openai.providerKey()).isEqualTo("openai-compatible");
     assertThat(openai.configuration()).containsEntry("baseUrl", "https://api.openai.com/v1");
-    assertThat(catalog.require("gemini").providerKey()).isEqualTo("gemini");
+    assertThat(catalog.require(ORG, "gemini").providerKey()).isEqualTo("gemini");
   }
 
   @Test
-  void defaultConfigurationAdmitsOnlyOpenAi() throws Exception {
+  void theDefaultConfigurationIsEveryProviderTheAdminEnabledExceptGemini() throws Exception {
     var annotation = StudentKeyCatalog.class.getConstructors()[0].getParameters()[0]
         .getAnnotation(org.springframework.beans.factory.annotation.Value.class);
-    assertThat(annotation.value()).isEqualTo("${llm.student-keys.admitted-providers:openai}");
+    assertThat(annotation.value()).isEqualTo("${llm.student-keys.admitted-providers:}");
     try (var stream = getClass().getResourceAsStream("/application.yml")) {
       assertThat(new String(stream.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8))
-          .contains("LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:openai}");
+          .contains("LLM_STUDENT_KEYS_ADMITTED_PROVIDERS:}");
     }
-    assertThat(new StudentKeyCatalog("openai", "byok-v1").find("gemini")).isEmpty();
+    var models = FakeByokModels.openAiAndGemini()
+        .with("anthropic", "anthropic", null, RetentionClass.UNKNOWN)
+        .with("api-groq-com", "openai-compatible", GROQ, RetentionClass.UNKNOWN);
+
+    var catalog = catalog("", models);
+
+    assertThat(catalog.admittedIds(ORG)).containsExactly("openai", "anthropic", "api-groq-com");
+    assertThat(catalog.find(ORG, "gemini")).isEmpty();
   }
 
   @Test
-  void catalogContainsProviderFormatsAndHosts() {
-    var catalog = new StudentKeyCatalog("openai,gemini", "byok-v1");
-    var openai = catalog.require("openai");
-    var gemini = catalog.require("gemini");
-    assertThat(openai.keyPrefix()).isEqualTo("sk-");
-    assertThat(gemini.keyPrefix()).isEqualTo("AIza");
-    assertThat(openai.minKeyLength()).isEqualTo(20);
-    assertThat(gemini.maxKeyLength()).isEqualTo(256);
-    assertThat(openai.allowedHosts()).containsExactly("api.openai.com");
-    assertThat(gemini.allowedHosts()).containsExactly("generativelanguage.googleapis.com");
+  void aConfiguredListIsAnExactAllowlist() {
+    var models = FakeByokModels.openAiAndGemini().with("api-groq-com", "openai-compatible", GROQ,
+        RetentionClass.UNKNOWN);
+
+    assertThat(catalog("api-groq-com", models).admittedIds(ORG)).containsExactly("api-groq-com");
+    assertThat(catalog("gemini", models).admittedIds(ORG)).containsExactly("gemini");
+    assertThat(catalog(" OpenAI , gemini ", models).admittedIds(ORG)).containsExactly("openai", "gemini");
   }
 
   @Test
-  void anthropicIsNeverAdmittedEvenIfTheConfigurationListsIt() {
-    var catalog = new StudentKeyCatalog("anthropic, OpenAI ,groq", "byok-v2");
-
-    assertThat(catalog.admittedIds()).containsExactly("openai");
-    assertThat(catalog.find("anthropic")).isEmpty();
-    assertThatThrownBy(() -> catalog.require("anthropic")).isInstanceOf(ResourceNotFoundException.class);
-    assertThat(catalog.consentVersion()).isEqualTo("byok-v2");
+  void aProviderWithoutAnyModelTheAdminMarkedIsNotOffered() {
+    var unmarked = new FakeByokModels();
+    assertThat(catalog("", unmarked).admitted(ORG)).isEmpty();
+    assertThat(catalog("", unmarked).find(ORG, null)).isEmpty();
+    assertThatThrownBy(() -> catalog("", unmarked).require(ORG, "openai"))
+        .isInstanceOf(ResourceNotFoundException.class);
   }
 
   @Test
-  void aBlankConfigurationAdmitsNothing() {
-    var catalog = new StudentKeyCatalog(" ", "byok-v1");
+  void theUrlOfTheKeyIsAlwaysTheOneOfTheAdminDeploymentAndTheHostIsItsOwn() {
+    var models = new FakeByokModels().with("api-groq-com", "openai-compatible", GROQ, RetentionClass.UNKNOWN);
 
-    assertThat(catalog.admitted()).isEmpty();
-    assertThat(catalog.find(null)).isEmpty();
+    var groq = catalog("", models).require(ORG, "api-groq-com");
+
+    assertThat(groq.configuration()).containsOnlyKeys("baseUrl").containsEntry("baseUrl", GROQ);
+    assertThat(groq.allowedHosts()).containsExactly("api.groq.com");
+    assertThat(groq.label()).isEqualTo("Groq");
+    assertThat(groq.retention()).isEqualTo(RetentionClass.UNKNOWN);
+  }
+
+  @Test
+  void keyFormatIsOnlyCheckedForKnownProvidersAndNewFormatsAreNotRejected() {
+    var models = FakeByokModels.openAiAndGemini()
+        .with("anthropic", "anthropic", null, RetentionClass.UNKNOWN)
+        .with("api-mistral-ai", "openai-compatible", "https://api.mistral.ai/v1", RetentionClass.UNKNOWN);
+    var catalog = catalog("openai,gemini,anthropic,api-mistral-ai", models);
+
+    assertThat(catalog.require(ORG, "openai").keyPrefix()).isEqualTo("sk-");
+    assertThat(catalog.require(ORG, "openai").minKeyLength()).isEqualTo(20);
+    assertThat(catalog.require(ORG, "anthropic").keyPrefix()).isEqualTo("sk-ant-");
+    assertThat(catalog.require(ORG, "gemini").keyPrefix()).isEmpty();
+    assertThat(catalog.require(ORG, "api-mistral-ai").keyPrefix()).isEmpty();
+    assertThat(catalog.require(ORG, "api-mistral-ai").maxKeyLength()).isEqualTo(512);
+    assertThat(catalog.require(ORG, "gemini").allowedHosts()).containsExactly("generativelanguage.googleapis.com");
+    assertThat(catalog.require(ORG, "anthropic").allowedHosts()).containsExactly("api.anthropic.com");
+  }
+
+  @Test
+  void theProviderTakesTheLeastFavorableRetentionAndTheChatProbeOfItsModels() {
+    var chatProbe = new ByokModelPort.Policy(RetentionClass.OWNER_VISIBLE_POSSIBLE, false, null, null,
+        ByokModelPort.PROBE_CHAT_1_TOKEN);
+    var models = new FakeByokModels()
+        .with("api-groq-com", "openai-compatible", GROQ, RetentionClass.NOT_VISIBLE_TO_OWNER)
+        .with("api-groq-com", "openai-compatible", GROQ, chatProbe);
+
+    var groq = catalog("", models).require(ORG, "api-groq-com");
+
+    assertThat(groq.retention()).isEqualTo(RetentionClass.OWNER_VISIBLE_POSSIBLE);
+    assertThat(groq.probeMode()).isEqualTo(ByokModelPort.PROBE_CHAT_1_TOKEN);
+    assertThat(groq.probeModel()).isEqualTo("api-groq-com-model");
+  }
+
+  @Test
+  void aDeploymentOnAnInternalOrInsecureUrlIsNeverOffered() {
+    var models = new FakeByokModels()
+        .with("localhost", "openai-compatible", "https://localhost:8443/v1", RetentionClass.UNKNOWN)
+        .with("x", "openai-compatible", "http://api.example.com/v1", RetentionClass.UNKNOWN)
+        .with("y", "openai-compatible", "https://10.0.0.5/v1", RetentionClass.UNKNOWN)
+        .with("z", "openai-compatible", "https://169.254.169.254/latest", RetentionClass.UNKNOWN)
+        .with("w", "openai-compatible", "https://user:pass@api.example.com/v1", RetentionClass.UNKNOWN);
+
+    assertThat(catalog("", models).admitted(ORG)).isEmpty();
+    assertThat(new StudentKeyCatalog("", "byok-v1", models, true).admitted(ORG)).hasSize(4);
   }
 
   @Test
   void theSecretsCarryTheTrimmedKeyAndTheProviderNeverPrintsIt() {
-    var provider = new StudentKeyCatalog("gemini", "byok-v1").require("gemini");
+    var provider = catalog("gemini", FakeByokModels.openAiAndGemini()).require(ORG, "gemini");
 
     assertThat(provider.secrets("  abc  ")).containsEntry("apiKey", "abc");
   }

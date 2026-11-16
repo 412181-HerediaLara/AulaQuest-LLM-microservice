@@ -109,7 +109,8 @@ class StudentAssistantKeyControllerTest {
     assertThat(env.getProperty("llm.student-keys.limits.connection-tests-per-hour", Integer.class)).isEqualTo(10);
     assertThat(env.getProperty("llm.student-keys.limits.saves-per-hour", Integer.class)).isEqualTo(5);
     assertThat(env.getProperty("llm.student-keys.suspend-after-failures", Integer.class)).isEqualTo(5);
-    assertThat(env.getProperty("llm.student-keys.allowed-hosts"))
-        .isEqualTo("api.openai.com,generativelanguage.googleapis.com");
+    assertThat(env.getProperty("llm.student-keys.allowed-hosts")).isEmpty();
+    assertThat(env.getProperty("llm.student-keys.admitted-providers")).isEmpty();
+    assertThat(env.getProperty("llm.student-keys.allow-insecure-http", Boolean.class)).isFalse();
   }
 }

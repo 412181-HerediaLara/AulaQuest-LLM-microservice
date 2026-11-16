@@ -97,6 +97,25 @@ public class CourseStudentKeyPolicyService {
     return policies.find(organization, course).map(Policy::practiceMode).orElse(SYSTEM_ONLY);
   }
 
+  /** El modo que rige hoy: el configurado, salvo que ningún nivel admita la
+   * key del alumno (función apagada o en TEACHER_KEY_ONLY), en cuyo caso es
+   * SYSTEM_ONLY. Practical congela este valor al abrir el intento.
+   * @param course curso (cohorte)
+   * @return el modo de práctica que rige */
+  public String effectivePracticeMode(UUID course) {
+    UUID organization = organizations.requireOrganizationId();
+    String configured = policies.find(organization, course).map(Policy::practiceMode).orElse(SYSTEM_ONLY);
+    boolean useful = !SYSTEM_ONLY.equals(configured)
+        && effective(organization, course).stream().anyMatch(LevelState::byokApplicable);
+    return useful ? configured : SYSTEM_ONLY;
+  }
+
+  /** @param course curso (cohorte)
+   * @return el estado de los tres niveles, con si admiten la key del alumno */
+  public List<LevelState> levels(UUID course) {
+    return effective(organizations.requireOrganizationId(), course);
+  }
+
   /** Reemplaza la política del curso. Todo se valida antes de guardar.
    * @param course curso (cohorte)
    * @param change modo, evaluación pedida y modelos a fijar
@@ -104,8 +123,9 @@ public class CourseStudentKeyPolicyService {
    * @return la política guardada */
   public PolicyView replace(UUID course, Change change, UUID actor) {
     UUID organization = organizations.requireOrganizationId();
-    List<AvailableModel> available = policies.availableModels(organization, course, catalog.admittedIds());
-    List<FunctionModel> enabled = policies.availableByFunction(organization, course, catalog.admittedIds());
+    List<String> admittedIds = catalog.admittedIds(organization);
+    List<AvailableModel> available = policies.availableModels(organization, course, admittedIds);
+    List<FunctionModel> enabled = policies.availableByFunction(organization, course, admittedIds);
     validate(change, available, enabled);
     List<FunctionPin> pins = change.models().stream().map(choice -> pin(choice, available)).toList();
     List<PinnedModel> codeAgent = pins.stream()
@@ -137,7 +157,7 @@ public class CourseStudentKeyPolicyService {
     Set<UUID> inRoster = new HashSet<>(rostered);
     List<UUID> scope = studentIds.isEmpty() ? rostered : studentIds.stream().filter(inRoster::contains).toList();
     Optional<Policy> policy = policies.find(organization, course);
-    Set<String> relevant = relevantProviders(policy);
+    Set<String> relevant = relevantProviders(organization, policy);
     Map<UUID, List<KeyStatus>> byStudent = new LinkedHashMap<>();
     scope.forEach(id -> byStudent.put(id, new ArrayList<>()));
     keys.statusesOf(organization, scope).stream().filter(status -> relevant.contains(status.provider()))
@@ -155,7 +175,7 @@ public class CourseStudentKeyPolicyService {
    * @param caller quien consulta
    * @return conteo de principales y respaldos, sin identificar alumnos */
   public ProviderImpact providerImpact(UUID course, String provider, CallerIdentity caller) {
-    if (provider == null || catalog.find(provider).isEmpty()) {
+    if (provider == null || catalog.find(organizations.requireOrganizationId(), provider).isEmpty()) {
       throw invalid("El proveedor no está admitido.", "provider");
     }
     UUID organization = organizations.requireOrganizationId();
@@ -179,30 +199,33 @@ public class CourseStudentKeyPolicyService {
   private LevelState levelState(Assistance level, UUID organization, UUID course) {
     var function = level.modelFunction();
     var domain = level == Assistance.SOCRATIC_TUTOR ? AiCallDomain.TUTOR : AiCallDomain.ASSISTANT;
-    FunctionGate.Reason reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
+    FunctionGate.Reason student = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
         FunctionGate.Source.STUDENT)).reason();
+    FunctionGate.Reason reason = student;
     if (reason == FunctionGate.Reason.ALLOWED) {
       reason = gate.inspect(new FunctionGate.Request(function, organization, course, domain,
           FunctionGate.Source.SYSTEM)).reason();
     }
     boolean available = reason == FunctionGate.Reason.ALLOWED;
+    boolean byok = student == FunctionGate.Reason.ALLOWED;
     return new LevelState(level.name(), function.name().toLowerCase(java.util.Locale.ROOT), available,
-        available ? null : reason.name());
+        available ? null : reason.name(), byok);
   }
 
   private PolicyView viewOf(UUID organization, UUID course) {
-    List<AvailableModel> available = policies.availableModels(organization, course, catalog.admittedIds());
-    List<FunctionModel> enabled = policies.availableByFunction(organization, course, catalog.admittedIds());
+    List<String> admittedIds = catalog.admittedIds(organization);
+    List<AvailableModel> available = policies.availableModels(organization, course, admittedIds);
+    List<FunctionModel> enabled = policies.availableByFunction(organization, course, admittedIds);
     List<LevelState> levels = effective(organization, course);
     return policies.find(organization, course)
-        .map(policy -> new PolicyView(course, true, policy, available, catalog.admittedIds(), enabled, levels))
-        .orElseGet(() -> new PolicyView(course, false, null, available, catalog.admittedIds(), enabled, levels));
+        .map(policy -> new PolicyView(course, true, policy, available, admittedIds, enabled, levels))
+        .orElseGet(() -> new PolicyView(course, false, null, available, admittedIds, enabled, levels));
   }
 
-  private Set<String> relevantProviders(Optional<Policy> policy) {
+  private Set<String> relevantProviders(UUID organization, Optional<Policy> policy) {
     Set<String> pinned = new HashSet<>();
     policy.ifPresent(found -> found.models().forEach(model -> pinned.add(model.provider())));
-    return pinned.isEmpty() ? new HashSet<>(catalog.admittedIds()) : pinned;
+    return pinned.isEmpty() ? new HashSet<>(catalog.admittedIds(organization)) : pinned;
   }
 
   private static StudentKeyStatus statusOf(UUID student, Collection<KeyStatus> own) {
@@ -235,7 +258,7 @@ public class CourseStudentKeyPolicyService {
     if (!SYSTEM_ONLY.equals(change.practiceMode()) && change.models().isEmpty()) {
       throw invalid("Hay que fijar al menos un modelo del sistema.", MODELS_FIELD);
     }
-    choices.require(change.models());
+    choices.require(organizations.requireOrganizationId(), change.models());
     for (ModelChoice choice : change.models()) {
       FunctionPin pinned = pin(choice, available);
       boolean marked = enabled.stream().anyMatch(model -> model.deploymentId().equals(pinned.deploymentId())
@@ -301,8 +324,20 @@ public class CourseStudentKeyPolicyService {
   /** @param assistance nivel de asistencia
    * @param function función que lo sirve ({@code tutor} o {@code code_agent})
    * @param available si la función responde
-   * @param reason por qué no responde, o {@code null} */
-  public record LevelState(String assistance, String function, boolean available, String reason) { }
+   * @param reason por qué no responde, o {@code null}
+   * @param byokApplicable si la función admite la key del alumno (falso
+   *     con la función apagada, sin moderador o en TEACHER_KEY_ONLY) */
+  public record LevelState(String assistance, String function, boolean available, String reason,
+      boolean byokApplicable) {
+    /** Estado sin dato de la key del alumno: se aplica si la función responde.
+     * @param assistanceParam nivel de asistencia
+     * @param functionParam función que lo sirve
+     * @param availableParam si la función responde
+     * @param reasonParam por qué no responde, o {@code null} */
+    public LevelState(String assistanceParam, String functionParam, boolean availableParam, String reasonParam) {
+      this(assistanceParam, functionParam, availableParam, reasonParam, availableParam);
+    }
+  }
 
   // - pin: modelo fijado
   // - valid: si sigue habilitado por el ADMIN para esa función y disponible

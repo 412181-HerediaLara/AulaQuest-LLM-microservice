@@ -323,9 +323,11 @@ class StudentKeyCourseViewIT extends AbstractIntegrationIT {
   }
 
   private void enable(UUID deployment, boolean tutor, boolean codeAgent) {
+    // El ADMIN acepta el modelo para ASISTIDO y AGENTE: Gemini no tiene retención conocida.
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,?,?,?,now())", TestOrganization.ID, deployment, tutor, codeAgent,
-        TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,?,?,?,now(),true,?,now())", TestOrganization.ID, deployment, tutor, codeAgent,
+        TEACHER, TEACHER);
   }
 
   private void pin(UUID target, String provider, String function, UUID deployment, String model) {
