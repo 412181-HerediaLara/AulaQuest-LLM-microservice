@@ -96,7 +96,7 @@ class CopilotSessionStoreIT extends AbstractIntegrationIT {
     UUID course = newCourse();
     UUID owner = UUID.randomUUID();
     var first = store.createOrGetActive(newSession(org, course, owner, null)).session();
-    assertThat(store.changeStage(org, course, first.id(), 0, CopilotStage.DONE, NOW))
+    assertThat(changeStage(store, org, course, first.id(), 0, CopilotStage.DONE, NOW))
         .isInstanceOf(ApplyOutcome.Applied.class);
 
     var afterDone = store.createOrGetActive(newSession(org, course, owner, null));
@@ -284,7 +284,7 @@ class CopilotSessionStoreIT extends AbstractIntegrationIT {
     UUID org = UUID.randomUUID();
     UUID course = newCourse();
     CopilotSession session = store.createOrGetActive(newSession(org, course, UUID.randomUUID(), null)).session();
-    store.changeStage(org, course, session.id(), 0, CopilotStage.FOCUS, NOW);
+    changeStage(store, org, course, session.id(), 0, CopilotStage.FOCUS, NOW);
     CopilotTurn request = store.addTeacherTurn(org, course, session.id(),
         teacherTurn(org, course, null, CopilotTurnKind.MESSAGE)).orElseThrow().turn();
     JsonNode bundle = JsonNodeFactory.instance.objectNode().put("kind", "CHANGED");
@@ -309,7 +309,7 @@ class CopilotSessionStoreIT extends AbstractIntegrationIT {
     UUID course = newCourse();
     CopilotSession session = store.createOrGetActive(newSession(org, course, UUID.randomUUID(), null)).session();
 
-    var outcome = store.changeStage(UUID.randomUUID(), course, session.id(), 0, CopilotStage.FOCUS, NOW);
+    var outcome = changeStage(store, UUID.randomUUID(), course, session.id(), 0, CopilotStage.FOCUS, NOW);
 
     assertThat(outcome).isInstanceOf(ApplyOutcome.NotFound.class);
   }
@@ -401,5 +401,12 @@ class CopilotSessionStoreIT extends AbstractIntegrationIT {
   private static CopilotTurn copilotReply(UUID org, UUID course, CopilotTurnKind kind) {
     return new CopilotTurn(UUID.randomUUID(), UUID.randomUUID(), org, course, 0, CopilotAuthor.COPILOT, kind,
         "respuesta", null, null, null, CopilotTurnStatus.SUCCEEDED, null, null, null, null, null, null, NOW, NOW);
+  }
+
+  /** Cambia la etapa de la sesión con bloqueo optimista, sin agregar turno. */
+  private static ApplyOutcome changeStage(CopilotSessionStore store, UUID org, UUID course,
+      UUID sessionId, long revision, CopilotStage stage, Instant now) {
+    return store.applyTurnResult(new ApplyTurnResult(org, course, sessionId, revision, null, null, null, null,
+        stage, now));
   }
 }

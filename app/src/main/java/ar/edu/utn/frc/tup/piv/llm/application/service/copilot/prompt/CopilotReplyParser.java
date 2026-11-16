@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchOp;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchParser;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchViolation;
@@ -8,16 +9,18 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** Convierte el texto que devuelve el modelo en un {@link CopilotReply}, o en violaciones que no dejan aplicar
- * nada. Reglas (copiloto-prompt-v1.md §1 y §3): JSON obligatorio, con un único envoltorio {@code ```json} que se
- * quita; mensaje no vacío de hasta {@value #MAX_MESSAGE} caracteres; de 0 a {@value #MAX_QUICK_OPTIONS} opciones
- * rápidas de hasta {@value #MAX_QUICK_OPTION} caracteres; el parche pasa por {@link CopilotPatchParser}. Lo que
- * excede un tope se rechaza, no se recorta en silencio. El texto sale sin HTML, sin enlaces y sin caracteres de
- * control. Una etapa sugerida inválida se descarta con un aviso y no invalida el turno. */
+/**
+ * Convierte la respuesta del modelo en un CopilotReply, o en violaciones que no
+ * dejan aplicar nada. JSON obligatorio (se tolera un solo envoltorio de código
+ * json); mensaje, opciones y parche tienen topes que se rechazan, no se recortan.
+ * El texto sale sin HTML, sin enlaces y sin control. Una etapa sugerida inválida
+ * se descarta con aviso y no invalida el turno.
+ */
 public final class CopilotReplyParser {
 
   /** Largo máximo del mensaje para el docente, después de sanear. */
@@ -32,9 +35,12 @@ public final class CopilotReplyParser {
   /** El JSON no es un objeto. */
   public static final String NOT_OBJECT = "NOT_OBJECT";
 
+  /** Lector JSON estricto: rechaza texto después del JSON. */
   private static final ObjectMapper MAPPER = new ObjectMapper()
       .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
-  /** Envoltorio de código que se tolera, y solo ese. */
+  /** Ruta del mensaje del docente en los errores. */
+  private static final String MESSAGE_PATH = "/message";
+  /** Envoltorio de código json que se tolera. */
   private static final Pattern JSON_FENCE = Pattern.compile("\\A\\s*```json\\s*(.*?)\\s*```\\s*\\z",
       Pattern.DOTALL);
   /** Caracteres de control, salvo el salto de línea que sí puede ir en el mensaje. */
@@ -54,10 +60,14 @@ public final class CopilotReplyParser {
   private CopilotReplyParser() {
   }
 
-  /** Resultado del parseo. Si hay violaciones, {@code reply} es null y no se aplica nada.
+  /**
+   * Resultado del parseo. Si hay violaciones, {@code reply} es null y no se
+   * aplica nada.
    * @param reply respuesta validada, o null
    * @param violations motivos de rechazo, con su ruta
-   * @param warnings avisos que no invalidan el turno (por ejemplo, una etapa sugerida descartada) */
+   * @param warnings avisos que no invalidan el turno (por ejemplo, una etapa
+   * sugerida descartada)
+   */
   public record Parsed(CopilotReply reply, List<CopilotPatchViolation> violations, List<String> warnings) {
 
     /** Copias defensivas de las listas. */
@@ -72,10 +82,13 @@ public final class CopilotReplyParser {
     }
   }
 
-  /** Parsea la respuesta del modelo.
+  /**
+   * Parsea la respuesta del modelo.
    * @param raw texto tal como lo devolvió el modelo; puede ser null
-   * @param dimensionKeys claves de las dimensiones del borrador, para validar el parche
-   * @return la respuesta validada, o las violaciones */
+   * @param dimensionKeys claves de las dimensiones del borrador, para validar
+   * el parche
+   * @return la respuesta validada, o las violaciones
+   */
   public static Parsed parse(String raw, Set<String> dimensionKeys) {
     var violations = new ArrayList<CopilotPatchViolation>();
     var warnings = new ArrayList<String>();
@@ -89,7 +102,7 @@ public final class CopilotReplyParser {
     }
     String message = message(root, violations);
     List<String> quickOptions = quickOptions(root, violations);
-    String stage = stage(root, warnings);
+    CopilotStage stage = stage(root, warnings);
     List<CopilotPatchOp> ops = List.of();
     JsonNode patch = root.get("patch");
     if (patch != null && !patch.isNull()) {
@@ -126,22 +139,22 @@ public final class CopilotReplyParser {
   private static String message(JsonNode root, List<CopilotPatchViolation> violations) {
     JsonNode node = root.get("message");
     if (node == null || node.isNull()) {
-      violations.add(new CopilotPatchViolation("/message", CopilotPatchViolation.REQUIRED, "Falta el mensaje"));
+      violations.add(new CopilotPatchViolation(MESSAGE_PATH, CopilotPatchViolation.REQUIRED, "Falta el mensaje"));
       return null;
     }
     if (!node.isTextual()) {
-      violations.add(new CopilotPatchViolation("/message", CopilotPatchViolation.INVALID_TYPE,
+      violations.add(new CopilotPatchViolation(MESSAGE_PATH, CopilotPatchViolation.INVALID_TYPE,
           "El mensaje tiene que ser texto"));
       return null;
     }
     String clean = sanitize(node.asText(), true);
     if (clean.isEmpty()) {
-      violations.add(new CopilotPatchViolation("/message", CopilotPatchViolation.REQUIRED,
+      violations.add(new CopilotPatchViolation(MESSAGE_PATH, CopilotPatchViolation.REQUIRED,
           "El mensaje está vacío"));
       return null;
     }
     if (clean.length() > MAX_MESSAGE) {
-      violations.add(new CopilotPatchViolation("/message", CopilotPatchViolation.TOO_LONG,
+      violations.add(new CopilotPatchViolation(MESSAGE_PATH, CopilotPatchViolation.TOO_LONG,
           "El mensaje supera los " + MAX_MESSAGE + " caracteres"));
       return null;
     }
@@ -185,23 +198,45 @@ public final class CopilotReplyParser {
     return options;
   }
 
-  /** Una etapa sugerida que no existe se descarta con aviso; el aviso no repite el texto del modelo. */
-  private static String stage(JsonNode root, List<String> warnings) {
+  /**
+   * Una etapa sugerida que no existe se descarta con aviso; el aviso no repite
+   * el texto del modelo.
+   * @param root respuesta del modelo ya parseada
+   * @param warnings avisos del parseo, donde se anota el descarte
+   * @return la etapa sugerida, o null si no hay una válida
+   */
+  private static CopilotStage stage(JsonNode root, List<String> warnings) {
     JsonNode node = root.get("stage_suggestion");
     if (node == null || node.isNull()) {
       return null;
     }
-    if (node.isTextual() && CopilotStageNames.valid(node.asText().strip())) {
-      return node.asText().strip();
+    CopilotStage stage = node.isTextual() ? parseStage(node.asText().strip()) : null;
+    if (stage != null) {
+      return stage;
     }
     warnings.add("stage_suggestion descartada: no es una etapa válida");
     return null;
   }
 
-  /** Quita caracteres de control, enlaces, URLs y etiquetas HTML, y normaliza los espacios.
+  /**
+   * @param name nombre de la etapa tal como lo mandó el modelo
+   * @return la etapa con ese nombre, o null si no existe
+   */
+  private static CopilotStage parseStage(String name) {
+    return Arrays.stream(CopilotStage.values())
+        .filter(stage -> stage.name().equals(name))
+        .findFirst()
+        .orElse(null);
+  }
+
+  /**
+   * Quita caracteres de control, enlaces, URLs y etiquetas HTML, y normaliza
+   * los espacios.
    * @param text texto del modelo
-   * @param multiline si puede tener saltos de línea (el mensaje sí, las opciones no)
-   * @return el texto saneado, sin espacios sobrantes */
+   * @param multiline si puede tener saltos de línea (el mensaje sí, las
+   * opciones no)
+   * @return el texto saneado, sin espacios sobrantes
+   */
   static String sanitize(String text, boolean multiline) {
     String clean = multiline ? text : LINE_BREAK.matcher(text).replaceAll(" ");
     clean = CONTROL.matcher(clean).replaceAll("");

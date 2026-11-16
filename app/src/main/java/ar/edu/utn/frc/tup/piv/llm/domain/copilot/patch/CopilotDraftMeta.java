@@ -3,14 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch;
 import java.util.List;
 import java.util.Map;
 
-/** Metadatos del borrador que el copiloto guarda junto al bundle v2 parcial (columna {@code draft_meta}):
- * estado de cada caso, ensayo, decisión sobre skills, aprobación del resumen, rúbrica propia y quién editó qué.
- * Es inmutable: el aplicador devuelve una copia nueva.
- * @param caseStatus estado de cada caso, alineado por índice con {@code golden_cases}
+// Metadatos del borrador fuera del bundle v2 (columna draft_meta): casos,
+// ensayo, skills, resumen, rúbrica propia y ediciones. Es inmutable.
+/**
+ * @param caseStatus estado de cada caso, por índice de golden_cases
  * @param skillsDecision decisión sobre skills
  * @param summaryApproved si el docente aprobó el resumen
  * @param ownRubric si el desafío usa rúbrica propia
- * @param edits última edición por elemento */
+ * @param edits última edición por elemento
+ */
 public record CopilotDraftMeta(
     List<CaseStatus> caseStatus,
     SkillsDecision skillsDecision,
@@ -18,11 +19,28 @@ public record CopilotDraftMeta(
     boolean ownRubric,
     List<Edit> edits) {
 
-  /** Copia defensiva de las listas. */
-  public CopilotDraftMeta {
-    caseStatus = List.copyOf(caseStatus);
-    skillsDecision = skillsDecision == null ? SkillsDecision.PENDING : skillsDecision;
-    edits = List.copyOf(edits);
+  /**
+   * @return copia de los estados de casos
+   */
+  @Override
+  public List<CaseStatus> caseStatus() {
+    return List.copyOf(caseStatus);
+  }
+
+  /**
+   * @return la decisión, o pendiente si no se decidió
+   */
+  @Override
+  public SkillsDecision skillsDecision() {
+    return skillsDecision == null ? SkillsDecision.PENDING : skillsDecision;
+  }
+
+  /**
+   * @return copia de las ediciones
+   */
+  @Override
+  public List<Edit> edits() {
+    return List.copyOf(edits);
   }
 
   /** @return borrador vacío: sin casos, skills pendientes, resumen sin aprobar */
@@ -60,29 +78,39 @@ public record CopilotDraftMeta(
     SKIPPED
   }
 
-  /** Estado de un caso del borrador.
+  /**
+   * Estado de un caso del borrador.
    * @param index posición del caso en {@code golden_cases}, desde 0
    * @param status revisión de las notas
    * @param rehearsal estado del ensayo
-   * @param rehearsalScores notas del evaluador en el ensayo, o null si no hubo */
+   * @param rehearsalScores notas del evaluador en el ensayo, o null si no hubo
+   */
   public record CaseStatus(int index, ReviewStatus status, RehearsalState rehearsal,
       Map<String, Integer> rehearsalScores) {
 
-    /** Copia defensiva de los puntajes del ensayo. */
-    public CaseStatus {
-      rehearsalScores = rehearsalScores == null ? null : Map.copyOf(rehearsalScores);
+    /**
+     * @return copia de los puntajes del ensayo, o null si no hubo ensayo
+     */
+    @Override
+    public Map<String, Integer> rehearsalScores() {
+      return rehearsalScores == null ? null : Map.copyOf(rehearsalScores);
     }
 
-    /** @param index posición del caso
-     * @return estado inicial: por revisar, sin ensayo */
+    /**
+     * @param index posición del caso
+     * @return estado inicial: por revisar, sin ensayo
+     */
     public static CaseStatus initial(int index) {
       return new CaseStatus(index, ReviewStatus.TO_REVIEW, RehearsalState.NONE, null);
     }
   }
 
-  /** Última edición de un elemento.
-   * @param path elemento editado, por ejemplo {@code dimensions[claridad].description}
+  /**
+   * Última edición de un elemento.
+   * @param path elemento editado, por ejemplo {@code
+   * dimensions[claridad].description}
    * @param by autor de la edición
-   * @param turnNo turno en que se hizo */
+   * @param turnNo turno en que se hizo
+   */
   public record Edit(String path, CopilotPatchAuthor by, int turnNo) { }
 }

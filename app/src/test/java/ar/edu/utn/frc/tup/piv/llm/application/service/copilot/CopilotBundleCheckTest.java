@@ -30,7 +30,7 @@ class CopilotBundleCheckTest {
     var dimensions = CopilotPatchApplier.apply(draft, CopilotDraftMeta.empty(), List.of(
         new CopilotPatchOp.UpsertDimension("claridad", "Claridad", BigDecimal.valueOf(40), "Explica el problema"),
         new CopilotPatchOp.UpsertDimension("autonomia", "Autonomía", BigDecimal.valueOf(60), "Intenta antes")),
-        CopilotPatchAuthor.COPILOT, null, 1);
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, 1));
     assertThat(dimensions.valid()).isTrue();
 
     List<CopilotPatchOp> notes = new ArrayList<>();
@@ -39,7 +39,7 @@ class CopilotBundleCheckTest {
       notes.add(new CopilotPatchOp.SetCaseNote(c, "autonomia", 70 - c * 20));
     }
     var withNotes = CopilotPatchApplier.apply(dimensions.bundleDraft(), dimensions.draftMeta(), notes,
-        CopilotPatchAuthor.TEACHER, null, 2);
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.TEACHER, null, 2));
     assertThat(withNotes.valid()).isTrue();
 
     var result = CopilotBundleCheck.check(withNotes.bundleDraft());
@@ -52,7 +52,7 @@ class CopilotBundleCheckTest {
   void skillMarkdownOf4000CharactersAppliesAndTheCompleteDraftPassesTheBundleValidator() {
     var applied = CopilotPatchApplier.apply(CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(), List.of(
         new CopilotPatchOp.AttachSkillMarkdown("Pauta de mensajes", "m".repeat(4000))),
-        CopilotPatchAuthor.COPILOT, null, 1);
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, null, 1));
 
     assertThat(applied.valid()).isTrue();
     assertThat(CopilotBundleCheck.check(applied.bundleDraft()).errors()).isEmpty();

@@ -235,7 +235,7 @@ public class CopilotTurnTask implements AuthoringTask {
     List<CopilotPatchViolation> previousErrors = List.of();
     for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       store.markRunning(turn.id(), PHASE_DRAFTING, null);
-      String prompt = prompts.build(new CopilotPromptBuilder.Input(session.stage().name(), turn.focus(),
+      String prompt = prompts.build(new CopilotPromptBuilder.Input(session.stage(), turn.focus(),
           session.bundleDraft(), meta, history, context, turn.text(), previousErrors));
       ModelInvocationResult reply = model.ask(CopilotPromptBuilder.systemPrompt(), prompt, maxOutputTokens);
       if (reply == null || reply.text() == null || reply.text().isBlank()) {
@@ -250,7 +250,7 @@ public class CopilotTurnTask implements AuthoringTask {
         continue;
       }
       var applied = CopilotPatchApplier.apply(session.bundleDraft(), meta, parsed.reply().ops(),
-          CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1);
+          new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1));
       if (!applied.valid()) {
         LOG.info("Turno {} del copiloto: el parche no se aplica en el intento {} ({} errores)", turn.id(), attempt,
             applied.violations().size());
@@ -288,8 +288,8 @@ public class CopilotTurnTask implements AuthoringTask {
       return fail(turn, SESSION_CLOSED, started);
     }
     var again = CopilotPatchApplier.apply(current.get().bundleDraft(),
-        CopilotDraftJson.metaOf(current.get().draftMeta()), proposal.reply().ops(), CopilotPatchAuthor.COPILOT,
-        proposal.focus(), turn.turnNo() + 1);
+        CopilotDraftJson.metaOf(current.get().draftMeta()), proposal.reply().ops(),
+        new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, proposal.focus(), turn.turnNo() + 1));
     if (!again.valid()) {
       return fail(turn, REVISION_CONFLICT, started);
     }
@@ -323,7 +323,7 @@ public class CopilotTurnTask implements AuthoringTask {
     CopilotTurn copilot = new CopilotTurn(UUID.randomUUID(), session.id(), organization, course, 0,
         CopilotAuthor.COPILOT, CopilotTurnKind.MESSAGE, reply.message(), CopilotDraftJson.opsToJson(reply.ops()),
         quickOptions(reply.quickOptions()), turn.focus(), CopilotTurnStatus.SUCCEEDED, null, null, null,
-        reply.stageSuggestion(), null, null, now, now);
+        reply.stageSuggestion() == null ? null : reply.stageSuggestion().name(), null, null, now, now);
     return new ApplyTurnResult(organization, course, session.id(), session.revision(), turn.id(), copilot,
         applied.bundleDraft(), meta, null, now);
   }

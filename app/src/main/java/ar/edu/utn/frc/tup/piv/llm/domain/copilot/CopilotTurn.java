@@ -5,32 +5,13 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * Turno de la conversación de una sesión: un mensaje o edición del docente, o una respuesta del
- * copiloto. El número de turno lo asigna la persistencia al guardarlo; al crear un turno nuevo
- * se pasa {@code 0}.
- *
- * @param id identificador
- * @param sessionId sesión a la que pertenece
- * @param organizationId organización dueña
- * @param courseCohortId curso-cohorte
- * @param turnNo número dentro de la sesión (asignado por la persistencia)
- * @param author quién lo produjo
- * @param kind qué hizo
- * @param text texto del mensaje, o {@code null}
- * @param patch operaciones aplicadas, o {@code null}
- * @param quickOptions opciones rápidas del copiloto, o {@code null}
- * @param focus ruta del elemento que se pidió cambiar, o {@code null}
- * @param status estado
- * @param errorCode código de error si falló, o {@code null}
- * @param phase fase en curso (código), o {@code null}
- * @param progress {@code {current,total}} mientras corre, o {@code null}
- * @param stageSuggestion etapa que el copiloto sugiere, o {@code null}
- * @param jobId trabajo de la cola que lo ejecuta, o {@code null}
- * @param idempotencyKey clave de idempotencia del docente, o {@code null}
- * @param createdAt alta
- * @param updatedAt último cambio
- */
+// Turno de la conversación de una sesión: mensaje o edición del docente, o
+// respuesta del copiloto. El número de turno lo asigna la persistencia al
+// guardarlo; al crear uno nuevo se pasa 0. Componentes: id, sessionId,
+// organizationId, courseCohortId, turnNo, author, kind, text (o null), patch (o
+// null), quickOptions (o null), focus (o null), status, errorCode (o null),
+// phase (o null), progress (o null), stageSuggestion (o null), jobId (o null),
+// idempotencyKey (o null), createdAt y updatedAt.
 public record CopilotTurn(
     UUID id,
     UUID sessionId,

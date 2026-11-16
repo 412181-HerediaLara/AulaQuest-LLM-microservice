@@ -1,9 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.copilot;
 
 /**
- * Etapas de la sesión del copiloto de calibración, en orden. El código decide si una etapa está
- * completa; el modelo solo propone. {@link #DONE} (entregado) y {@link #ABANDONED} (descartado)
- * son terminales: una sesión en esas etapas no admite más turnos.
+ * Etapas de la sesión del copiloto de calibración, en orden. El código decide
+ * si una etapa está completa; el modelo solo propone. {@link #DONE} (entregado)
+ * y {@link #ABANDONED} (descartado) son terminales: una sesión en esas etapas
+ * no admite más turnos.
  */
 public enum CopilotStage {
   /** Curso o desafío definido. */

@@ -4,8 +4,8 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * Límites del copiloto (diseño K1 §8). Son los únicos lugares donde viven estos valores: el resto
- * del código los consulta desde aquí.
+ * Límites del copiloto (diseño K1 §8). Son los únicos lugares donde viven estos
+ * valores: el resto del código los consulta desde aquí.
  */
 public final class CopilotPolicy {
 

@@ -22,21 +22,11 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-/** Arma el {@link CopilotContext} de un turno (diseno-copiloto-k1.md §7). Solo lee; no escribe ni cambia ningún
- * puerto de calibración.
- * <ul>
- *   <li>Materiales: {@link MaterialRetrievalPort} sobre todos los documentos activos de la cohorte, con el enfoque
- *       del docente como consulta léxica. Si no hay material o el RAG falla, el contexto sale con
- *       {@code materialsAvailable=false} y sin excepción.</li>
- *   <li>Rúbrica vigente: {@link CalibratedRubricPort} (versión de la calibración activa o asignada al desafío) y
- *       {@link EffectiveRubricConfigurationPort#effectiveDimensions}.</li>
- *   <li>Skills: las asociaciones activas por {@link SkillVersionPort#findAttachments}, con su versión y su
- *       artefacto. No usa {@code EvaluatorSkillRepository}.</li>
- *   <li>Enunciado: solo la clave {@code context.statement} del borrador, y solo con desafío. Ninguna otra clave
- *       del contexto se lee, así que una solución que el docente pegue en otra clave no llega al modelo.</li>
- * </ul>
- * Sin {@code @Service}: {@link MaterialRetrievalPort} no tiene bean propio (lo arma {@code RagChatService}); el
- * motor del copiloto lo cablea cuando exista. */
+/**
+ * Arma el contexto de un turno (diseño K1 §7). Solo lee: materiales del RAG,
+ * rúbrica vigente, skills y enunciado (solo con desafío, sin solución).
+ * Sin {@code @Service}: el motor del copiloto lo cablea.
+ */
 public class CopilotContextAssembler {
 
   /** Registro de la clase. */
@@ -44,19 +34,27 @@ public class CopilotContextAssembler {
   /** Clave del enunciado dentro de {@code context} del bundle v2. */
   private static final String STATEMENT_KEY = "statement";
 
+  /** Recuperación de fragmentos del RAG. */
   private final MaterialRetrievalPort retrieval;
+  /** Documentos RAG activos de la cohorte. */
   private final RagActiveDocumentQueryPort documents;
+  /** Calibraciones activas del curso. */
   private final CalibratedRubricPort calibrations;
+  /** Configuración efectiva de la rúbrica. */
   private final EffectiveRubricConfigurationPort rubrics;
-  private final SkillVersionPort skills;
+  /** Versiones de skills del catálogo. */
+  private final SkillVersionPort skillVersions;
+  /** Topes del contexto. */
   private final CopilotContextLimits limits;
 
-  /** @param retrievalParam recuperación de fragmentos del RAG
+  /**
+   * @param retrievalParam recuperación de fragmentos del RAG
    * @param documentsParam documentos RAG activos de la cohorte
    * @param calibrationsParam rúbrica de la calibración vigente
    * @param rubricsParam dimensiones efectivas de una versión de rúbrica
    * @param skillsParam asociaciones y versiones de skills
-   * @param limitsParam topes de texto */
+   * @param limitsParam topes de texto
+   */
   public CopilotContextAssembler(
       MaterialRetrievalPort retrievalParam,
       RagActiveDocumentQueryPort documentsParam,
@@ -68,16 +66,18 @@ public class CopilotContextAssembler {
     this.documents = documentsParam;
     this.calibrations = calibrationsParam;
     this.rubrics = rubricsParam;
-    this.skills = skillsParam;
+    this.skillVersions = skillsParam;
     this.limits = limitsParam;
   }
 
-  /** Arma el contexto de un turno.
+  /**
+   * Arma el contexto de un turno.
    * @param courseCohortId cohorte propietaria (clave de partición)
    * @param challengeId desafío de la sesión, o null si es de curso
-   * @param teacherFocus enfoque del docente, usado como consulta del RAG; puede ser null
-   * @param bundleDraft borrador actual, del que solo se lee el enunciado
-   * @return el contexto, sin texto de prompt */
+   * @param teacherFocus enfoque del docente, consulta del RAG; puede ser null
+   * @param bundleDraft borrador; de él solo se lee el enunciado
+   * @return el contexto, sin texto de prompt
+   */
   public CopilotContext assemble(UUID courseCohortId, UUID challengeId, String teacherFocus, JsonNode bundleDraft) {
     Materials materials = materials(courseCohortId, teacherFocus);
     return new CopilotContext(
@@ -112,7 +112,8 @@ public class CopilotContextAssembler {
           .chunks();
       return excerpts(chunks == null ? List.of() : chunks);
     } catch (RuntimeException failure) {
-      // Sin material el copiloto sigue; el docente lo ve en el contexto, no como error.
+      // Sin material el copiloto sigue; el docente lo ve en el contexto, no
+      // como error.
       LOG.warn("Materiales del copiloto no disponibles: {}", failure.getClass().getSimpleName());
       return Materials.none();
     }
@@ -157,18 +158,18 @@ public class CopilotContextAssembler {
 
   private List<SkillView> skills(UUID courseCohortId, UUID challengeId) {
     var views = new ArrayList<SkillView>();
-    for (SkillAttachment attachment : skills.findAttachments(courseCohortId, challengeId)) {
+    for (SkillAttachment attachment : skillVersions.findAttachments(courseCohortId, challengeId)) {
       if (!attachment.active()) {
         continue;
       }
       UUID versionId = attachment.skillVersionId();
-      Optional<SkillArtifact> artifact = skills.findArtifactByVersion(versionId);
-      Optional<SkillVersion> version = skills.findVersion(versionId);
+      Optional<SkillArtifact> artifact = skillVersions.findArtifactByVersion(versionId);
+      Optional<SkillVersion> version = skillVersions.findVersion(versionId);
       if (artifact.isEmpty() || version.isEmpty()) {
         continue;
       }
       String key = artifact.get().skillKey();
-      String name = skills.findVersionWithMetadata(versionId)
+      String name = skillVersions.findVersionWithMetadata(versionId)
           .map(SkillVersionPort.SkillVersionWithMetadata::name)
           .orElse(null);
       String markdown = version.get().contentMarkdown();

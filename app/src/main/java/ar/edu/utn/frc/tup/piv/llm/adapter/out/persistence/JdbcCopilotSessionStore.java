@@ -25,9 +25,10 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * JDBC de las sesiones y turnos del copiloto. Toda consulta filtra por organización y curso. Las
- * operaciones que escriben varias filas van en una transacción; las que cambian una sesión
- * bloquean su fila antes de leer o asignar números de turno.
+ * JDBC de las sesiones y turnos del copiloto. Toda consulta filtra por
+ * organización y curso. Las operaciones que escriben varias filas van en una
+ * transacción; las que cambian una sesión bloquean su fila antes de leer o
+ * asignar números de turno.
  */
 @Repository
 public class JdbcCopilotSessionStore implements CopilotSessionStore {
@@ -41,11 +42,13 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
       + " author, kind, text, patch::text as patch, quick_options::text as quick_options, focus, status,"
       + " error_code, phase, progress::text as progress, stage_suggestion, job_id, idempotency_key,"
       + " created_at, updated_at";
-  /** Etapas que ya no son activas. */
+  /** Prefijo de las consultas de lectura. */
+  private static final String SELECT = "select ";
+  /** Etapas que ya no son activas, en SQL. */
   private static final String TERMINAL_STAGES = "('DONE', 'ABANDONED')";
   /** Estados de un turno que todavía no terminó. */
   private static final String IN_FLIGHT = "('PENDING', 'RUNNING')";
-  /** Sesión del curso (sin desafío) en las consultas: el nulo se compara con IS NOT DISTINCT FROM. */
+  /** Sesión del curso sin desafío; el nulo usa IS NOT DISTINCT FROM. */
   private static final String SAME_CHALLENGE = "challenge_id is not distinct from cast(? as uuid)";
 
   /** Acceso JDBC a la base propia del servicio. */
@@ -74,7 +77,7 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
         session.ownerUserId(), session.stage().name(), json(session.bundleDraft()), json(session.draftMeta()),
         session.revision(), session.turnCount(), ts(session.createdAt()), ts(session.updatedAt()),
         ts(session.expiresAt()));
-    if (inserted == 1) {
+    if (inserted != 0) {
       return new Creation(session, true);
     }
     return findActive(session.organizationId(), session.ownerUserId(), session.courseCohortId(),
@@ -87,7 +90,7 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
   @Override
   public Optional<CopilotSession> findActive(UUID organizationId, UUID ownerUserId, UUID courseCohortId,
       UUID challengeId) {
-    return first(jdbc.query("select " + SESSION_COLUMNS + " from llm.calibration_copilot_sessions"
+    return first(jdbc.query(SELECT + SESSION_COLUMNS + " from llm.calibration_copilot_sessions"
         + " where organization_id = ? and owner_user_id = ? and course_cohort_id = ? and " + SAME_CHALLENGE
         + " and stage not in " + TERMINAL_STAGES,
         (rs, row) -> mapSession(rs), organizationId, ownerUserId, courseCohortId, challengeId));
@@ -96,7 +99,7 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
   /** {@inheritDoc} */
   @Override
   public Optional<CopilotSession> find(UUID organizationId, UUID courseCohortId, UUID sessionId) {
-    return first(jdbc.query("select " + SESSION_COLUMNS + " from llm.calibration_copilot_sessions"
+    return first(jdbc.query(SELECT + SESSION_COLUMNS + " from llm.calibration_copilot_sessions"
         + " where id = ? and organization_id = ? and course_cohort_id = ?",
         (rs, row) -> mapSession(rs), sessionId, organizationId, courseCohortId));
   }
@@ -110,7 +113,7 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
       return Optional.empty();
     }
     if (turn.idempotencyKey() != null) {
-      Optional<CopilotTurn> existing = first(jdbc.query("select " + TURN_COLUMNS + " from"
+      Optional<CopilotTurn> existing = first(jdbc.query(SELECT + TURN_COLUMNS + " from"
           + " llm.calibration_copilot_turns where session_id = ? and idempotency_key = ?",
           (rs, row) -> mapTurn(rs), sessionId, turn.idempotencyKey()));
       if (existing.isPresent()) {
@@ -126,7 +129,7 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
   /** {@inheritDoc} */
   @Override
   public Optional<CopilotTurn> findTurn(UUID organizationId, UUID courseCohortId, UUID sessionId, UUID turnId) {
-    return first(jdbc.query("select " + TURN_COLUMNS + " from llm.calibration_copilot_turns"
+    return first(jdbc.query(SELECT + TURN_COLUMNS + " from llm.calibration_copilot_turns"
         + " where id = ? and session_id = ? and organization_id = ? and course_cohort_id = ?",
         (rs, row) -> mapTurn(rs), turnId, sessionId, organizationId, courseCohortId));
   }
@@ -134,7 +137,7 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
   /** {@inheritDoc} */
   @Override
   public List<CopilotTurn> recentTurns(UUID organizationId, UUID courseCohortId, UUID sessionId, int limit) {
-    List<CopilotTurn> newestFirst = jdbc.query("select " + TURN_COLUMNS + " from llm.calibration_copilot_turns"
+    List<CopilotTurn> newestFirst = jdbc.query(SELECT + TURN_COLUMNS + " from llm.calibration_copilot_turns"
         + " where session_id = ? and organization_id = ? and course_cohort_id = ?"
         + " order by turn_no desc limit ?",
         (rs, row) -> mapTurn(rs), sessionId, organizationId, courseCohortId, limit);
@@ -181,7 +184,7 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
   @Override
   @Transactional
   public ApplyOutcome applyTurnResult(ApplyTurnResult command) {
-    // Primero la sesión: el UPDATE bloquea la fila y valida la revisión antes de tocar nada más.
+    // Primero la sesión: el UPDATE bloquea la fila y valida la revisión.
     int consumes = command.appended() != null && command.appended().kind().consumesMessageLimit() ? 1 : 0;
     int updated = jdbc.update("""
         update llm.calibration_copilot_sessions set
@@ -197,9 +200,9 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
         json(command.draftMeta()), consumes, ts(command.now()), ts(CopilotPolicy.expiresAfter(command.now())),
         command.sessionId(), command.organizationId(), command.courseCohortId(), command.expectedRevision());
     if (updated == 0) {
-      return jdbc.query("select revision from llm.calibration_copilot_sessions"
+      return jdbc.<ApplyOutcome>query("select revision from llm.calibration_copilot_sessions"
           + " where id = ? and organization_id = ? and course_cohort_id = ?",
-          (rs, row) -> (ApplyOutcome) new ApplyOutcome.RevisionConflict(rs.getLong("revision")),
+          (rs, row) -> new ApplyOutcome.RevisionConflict(rs.getLong("revision")),
           command.sessionId(), command.organizationId(), command.courseCohortId())
           .stream().findFirst().orElseGet(ApplyOutcome.NotFound::new);
     }
@@ -242,23 +245,34 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
     return jdbc.update("delete from llm.calibration_copilot_sessions where expires_at < ?", ts(now));
   }
 
-  /** Bloquea la fila de la sesión para que dos escrituras no asignen el mismo número de turno.
-   * @return si la sesión existe en esa organización y curso */
+  /**
+   * Bloquea la fila de la sesión para que dos escrituras no asignen el mismo
+   * número de turno.
+   * @param organizationId organización dueña de la sesión
+   * @param courseCohortId curso-cohorte de la sesión
+   * @param sessionId sesión a bloquear
+   * @return si la sesión existe en esa organización y curso
+   */
   private boolean lockSession(UUID organizationId, UUID courseCohortId, UUID sessionId) {
     return !jdbc.queryForList("select id from llm.calibration_copilot_sessions"
         + " where id = ? and organization_id = ? and course_cohort_id = ? for update",
         UUID.class, sessionId, organizationId, courseCohortId).isEmpty();
   }
 
-  /** @param sessionId sesión
-   * @return el número del próximo turno */
+  /**
+   * @param sessionId sesión
+   * @return el número del próximo turno
+   */
   private int nextTurnNo(UUID sessionId) {
     Integer max = jdbc.queryForObject("select coalesce(max(turn_no), 0) from llm.calibration_copilot_turns"
         + " where session_id = ?", Integer.class, sessionId);
     return (max == null ? 0 : max) + 1;
   }
 
-  /** Inserta un turno ya numerado. */
+  /**
+   * Inserta un turno ya numerado.
+   * @param turn turno con su número asignado
+   */
   private void insertTurn(CopilotTurn turn) {
     jdbc.update("""
         insert into llm.calibration_copilot_turns (id, session_id, organization_id, course_cohort_id, turn_no,
@@ -271,7 +285,14 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
         turn.stageSuggestion(), turn.jobId(), turn.idempotencyKey(), ts(turn.createdAt()), ts(turn.updatedAt()));
   }
 
-  /** @return el mismo turno con su número asignado */
+  /**
+   * @param turn turno original
+   * @param sessionId sesión del turno
+   * @param organizationId organización de la sesión
+   * @param courseCohortId curso-cohorte de la sesión
+   * @param turnNo número a asignar
+   * @return el turno con ese número
+   */
   private static CopilotTurn withTurnNo(CopilotTurn turn, UUID sessionId, UUID organizationId, UUID courseCohortId,
       int turnNo) {
     return new CopilotTurn(turn.id(), sessionId, organizationId, courseCohortId, turnNo, turn.author(),
@@ -321,7 +342,11 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
         rs.getTimestamp("updated_at").toInstant());
   }
 
-  /** @return el JSON de un campo jsonb, o {@code null} si el campo no cambia */
+  /**
+   * Serializa un campo jsonb.
+   * @param node campo a serializar; puede ser nulo
+   * @return el JSON de un campo jsonb, o {@code null} si el campo no cambia
+   */
   private String json(JsonNode node) {
     if (node == null) {
       return null;
@@ -333,7 +358,11 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
     }
   }
 
-  /** @return el nodo de un campo jsonb, o {@code null} */
+  /**
+   * Lee un campo jsonb.
+   * @param text JSON guardado; puede ser nulo
+   * @return el nodo de un campo jsonb, o {@code null}
+   */
   private JsonNode parse(String text) {
     if (text == null) {
       return null;
