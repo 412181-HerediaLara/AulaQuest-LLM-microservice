@@ -395,7 +395,7 @@ class JevTutorClassifierIT extends AbstractIntegrationIT {
   private void activatePersonalModeratorKey(UUID cohort, UUID teacherId, UUID deploymentId) throws Exception {
     mvc.perform(asTeacherUser(teacherId, put("/api/llm/courses/" + cohort + "/personal-keys/moderator")
         .header("X-Teacher-Course-Ids", cohort.toString())
-        .content("{\"model_deployment_id\":\"" + deploymentId + "\"}")))
+        .content("{\"model_deployment_id\":\"" + deploymentId + "\",\"accept_terms_version\":\"v2\"}")))
         .andExpect(status().isOk());
   }
 

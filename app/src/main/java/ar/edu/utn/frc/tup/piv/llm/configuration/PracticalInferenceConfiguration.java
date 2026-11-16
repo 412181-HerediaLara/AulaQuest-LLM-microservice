@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.inference.InferenceRet
 import ar.edu.utn.frc.tup.piv.llm.application.inference.AcceptInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.CancelInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.ExecuteInference;
+import ar.edu.utn.frc.tup.piv.llm.application.inference.ExpireHeldInference;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.InferencePorts;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceEnabled;
 import ar.edu.utn.frc.tup.piv.llm.application.inference.PracticalInferenceService;
@@ -89,6 +90,14 @@ public class PracticalInferenceConfiguration {
   @Bean
   ExecuteInference executeInference(InferencePorts ports, ObjectMapper mapper, ProviderRetryWindow retryWindow) {
     return new ExecuteInference(ports, mapper, retryWindow);
+  }
+
+  /** @param operations operaciones guardadas
+   * @param budget bolsa del práctico
+   * @return vencimiento de la retención de política */
+  @Bean
+  ExpireHeldInference expireHeldInference(InferenceOperationRepository operations, InferenceBudgetPort budget) {
+    return new ExpireHeldInference(operations, budget, Clock.systemUTC());
   }
 
   /** @param operations operaciones guardadas

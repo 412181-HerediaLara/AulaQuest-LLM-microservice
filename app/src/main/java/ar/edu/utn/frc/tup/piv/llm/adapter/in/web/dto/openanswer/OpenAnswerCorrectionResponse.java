@@ -14,6 +14,8 @@ import java.util.List;
 // 4.15.0, y score, justification, prompt_version y model, solo con la IA
 // aplicada. justification es solo para el docente. criteria_scores viaja
 // solo con la IA aplicada sobre una rúbrica con criterios (4.36.0).
+// unavailable_reason viaja solo con ai_outcome UNAVAILABLE cuando lo cortó la
+// política de la organización (4.70.0).
 // rubric_score y penalty_scores, solo con la IA aplicada y penalizaciones en
 // el pedido (4.80.0); ahí score es el neto, ya descontado.
 public record OpenAnswerCorrectionResponse(
@@ -28,6 +30,7 @@ public record OpenAnswerCorrectionResponse(
     @JsonProperty("suspect_answer") boolean suspectAnswer,
     @JsonProperty("corrector_version") String correctorVersion,
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("ai_outcome") String aiOutcome,
+    @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("unavailable_reason") String unavailableReason,
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("score") Double score,
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("justification") String justification,
     @JsonInclude(JsonInclude.Include.NON_NULL) @JsonProperty("prompt_version") String promptVersion,
@@ -55,6 +58,7 @@ public record OpenAnswerCorrectionResponse(
         result.suspectAnswer(),
         result.correctorVersion(),
         result.aiOutcome() == null ? null : result.aiOutcome().name(),
+        result.unavailableReason(),
         evaluation == null ? null : evaluation.score(),
         evaluation == null ? null : evaluation.justification(),
         evaluation == null ? null : evaluation.promptVersion(),

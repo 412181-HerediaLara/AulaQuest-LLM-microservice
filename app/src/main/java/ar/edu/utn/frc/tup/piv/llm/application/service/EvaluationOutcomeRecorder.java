@@ -65,6 +65,8 @@ public class EvaluationOutcomeRecorder {
   private final EvaluationAvailabilityService availability;
   /** Avisa a una cohorte nueva que se suma a un incidente ya abierto; es opcional. */
   private DeferredEvaluationScopeNotifier scopeNotifier;
+  /** Retención de política del evaluador; sin ella nada se retiene. */
+  private EvaluatorPolicyHold policyHold;
   /** Último curso revisado entre los que esperan al motor de reglas; null
    * vuelve a empezar. Vive en memoria: con varias réplicas cada una recorre
    * por su cuenta (repite trabajo, no se equivoca: despertar es idempotente). */
@@ -125,6 +127,12 @@ public class EvaluationOutcomeRecorder {
       DeferredEvaluationScopeNotifier scopeNotifierParam) {
     this(eventsParam, deferredParam, incidentsParam, metricsParam, null, null);
     this.scopeNotifier = scopeNotifierParam;
+  }
+
+  /** @param policyHoldParam retención de política del evaluador */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setPolicyHold(EvaluatorPolicyHold policyHoldParam) {
+    this.policyHold = policyHoldParam;
   }
 
   /** Actualiza las métricas de la cola con los conteos por estado.
@@ -265,7 +273,28 @@ public class EvaluationOutcomeRecorder {
       writes.accept(() -> park(attempt, RULES_ENGINE_PENDING));
       return EvaluationOutcome.RULES_PENDING;
     }
+    if (deferToPolicy(attempt, writes)) {
+      return EvaluationOutcome.POLICY_PENDING;
+    }
     return deferToBudget(attempt, writes) ? EvaluationOutcome.BUDGET_PENDING : evaluate.get();
+  }
+
+  // La política de la organización corta el evaluador (OFF, o TEACHER_KEY_ONLY
+  // sin key usable): el intento espera con su causa y su plazo, sin publicar
+  // SCORE_DEFERRED, sin abrir un incidente del evaluador y sin gastar reintentos.
+  private boolean deferToPolicy(ClosedAttempt attempt, Consumer<Runnable> writes) {
+    var hold = policyHold == null ? Optional.<EvaluatorPolicyHold.Hold>empty()
+        : policyHold.holdFor(attempt.courseCohortId(), attempt.learnerId());
+    if (hold.isEmpty()) {
+      return false;
+    }
+    LOG.warn("Intento {} retenido por la política [causa={}]", attempt.attemptId(), hold.get().cause());
+    metrics.recordDeferred(hold.get().cause());
+    writes.accept(() -> policyHold.park(
+        new DeferredRetryAttempt(attempt.attemptId(), attempt.courseCohortId(), attempt.learnerId(),
+            attempt.challengeId(), attempt.transcript(), null),
+        hold.get()));
+    return true;
   }
 
   /** Devuelve a la cola, en orden de llegada, los intentos estacionados de los

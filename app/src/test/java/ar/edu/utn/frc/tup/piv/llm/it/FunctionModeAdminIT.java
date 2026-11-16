@@ -41,7 +41,11 @@ class FunctionModeAdminIT extends AbstractIntegrationIT {
     var updated = mvc.perform(admin(put(ROUTE + "/tutor").content("{\"mode\":\"OFF\"}")))
         .andReturn().getResponse();
     assertThat(updated.getStatus()).as(updated.getContentAsString()).isEqualTo(200);
-    assertThat(json.readTree(updated.getContentAsString()).get("mode").asText()).isEqualTo("OFF");
+    // OFF queda programado con el aviso de la política: rige ORGANIZATION hasta que venza.
+    var body = json.readTree(updated.getContentAsString());
+    assertThat(body.get("mode").asText()).isEqualTo("ORGANIZATION");
+    assertThat(body.get("pending_mode").asText()).isEqualTo("OFF");
+    assertThat(body.get("pending_effective_at").asText()).isNotBlank();
     assertThat(mvc.perform(admin(put(ROUTE + "/moderator").content("{\"mode\":\"TEACHER_KEY_ONLY\"}")))
         .andReturn().getResponse().getStatus()).isEqualTo(422);
     assertThat(mvc.perform(admin(put(ROUTE + "/unknown").content("{\"mode\":\"OFF\"}")))

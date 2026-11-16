@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseModelAssignmentPort
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.net.URI;
@@ -58,9 +59,10 @@ public class EvaluatorModelEquivalence {
   }
 
   private Optional<UUID> active(UUID course) {
-    return configs.findConfiguration(ModelFunction.EVALUATOR, course)
-        .or(() -> configs.findConfiguration(ModelFunction.EVALUATOR))
-        .filter(config -> config.enabled()).map(config -> config.modelDeploymentId());
+    return FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
+            ModelFunction.EVALUATOR, null, () -> configs.findConfiguration(ModelFunction.EVALUATOR, course)
+                .or(() -> configs.findConfiguration(ModelFunction.EVALUATOR))))
+        .organizationConfig().map(config -> config.modelDeploymentId());
   }
 
   private Optional<Identity> identity(UUID deploymentId) {
