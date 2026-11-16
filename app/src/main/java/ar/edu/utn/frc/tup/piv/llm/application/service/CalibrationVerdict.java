@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -57,45 +58,63 @@ final class CalibrationVerdict {
   }
 
   /** @param modelId modelo evaluado
-   * @param mae error medio ponderado de la corrida
-   * @param maxError mayor error individual de la corrida
-   * @param worst dónde ocurrió el mayor error, si se conoce
-   * @param limits umbrales con los que se decidió la corrida
-   * @return el mensaje para el usuario, o {@code null} si la corrida cumple PAR-14 */
-  static String explain(String modelId, BigDecimal mae, int maxError, Worst worst,
-      CalibrationMetrics.Thresholds limits) {
+   * @param mae error medio ponderado de la nota final por caso
+   * @param maxError mayor error individual de una dimensión
+   * @param maxCaseError mayor desvío de la nota final de un caso
+   * @param worst dónde ocurrió el mayor error individual, si se conoce
+   * @param limits umbrales de calibración con los que se decidió la corrida
+   * @return el mensaje para el usuario, o {@code null} si la corrida cumple los umbrales */
+  static String explain(String modelId, BigDecimal mae, int maxError, BigDecimal maxCaseError,
+      Worst worst, CalibrationMetrics.Thresholds limits) {
     boolean maeMet = mae.compareTo(limits.average()) <= 0;
+    boolean caseMet = maxCaseError.compareTo(BigDecimal.valueOf(limits.caseFinal())) <= 0;
     boolean individualMet = maxError <= limits.dimension();
-    if (maeMet && individualMet) {
+    if (maeMet && caseMet && individualMet) {
       return null;
     }
-    String average = "en promedio se desvió " + decimal(mae) + " puntos del criterio docente";
-    String maeLimit = "(máximo " + plain(limits.average()) + ")";
-    String individual =
-        "se alejó " + maxError + " puntos (máximo " + limits.dimension() + ")";
-    String reasons;
-    if (maeMet) {
-      reasons = average + ", dentro del máximo de " + plain(limits.average())
-          + ", pero" + where(worst, maxError) + individual;
-    } else if (individualMet) {
-      reasons = average + " " + maeLimit + ", aunque ningún caso se alejó más de "
-          + limits.dimension();
-    } else {
-      reasons = average + " " + maeLimit + " y" + where(worst, maxError) + individual;
+    List<String> reasons = new ArrayList<>();
+    if (!maeMet) {
+      reasons.add("en promedio se desvió " + decimal(mae) + " puntos del criterio docente (máximo "
+          + plain(limits.average()) + ")");
     }
-    String detail = model(modelId) + " no alcanzó la precisión requerida: " + reasons + "." + ADVICE;
-    return detail.length() <= MAX_DETAIL_LENGTH ? detail : detail.substring(0, MAX_DETAIL_LENGTH);
+    if (!caseMet) {
+      reasons.add("la nota final de un caso se alejó " + decimal(maxCaseError)
+          + " puntos (máximo " + limits.caseFinal() + ")");
+    }
+    if (!individualMet) {
+      reasons.add(where(worst, maxError) + "se alejó " + maxError + " puntos (máximo "
+          + limits.dimension() + ")");
+    }
+    String head = model(modelId) + " no alcanzó la precisión requerida: ";
+    String motivos = join(reasons);
+    if (head.length() + motivos.length() + 1 + ADVICE.length() <= MAX_DETAIL_LENGTH) {
+      return head + motivos + "." + ADVICE;
+    }
+    // No entra: se recorta solo la parte de los motivos, "…" reemplaza al punto y el ADVICE
+    // siempre queda completo. La cabecera y el ADVICE son fijos y acotados, así que el largo queda
+    // exactamente en MAX_DETAIL_LENGTH.
+    int room = MAX_DETAIL_LENGTH - head.length() - 1 - ADVICE.length();
+    return head + motivos.substring(0, room) + "…" + ADVICE;
+  }
+
+  private static String join(List<String> reasons) {
+    if (reasons.size() == 1) {
+      return reasons.get(0);
+    }
+    return String.join(", ", reasons.subList(0, reasons.size() - 1))
+        + " y " + reasons.get(reasons.size() - 1);
   }
 
   private static String plain(BigDecimal value) {
     return value.stripTrailingZeros().toPlainString();
   }
 
+  /** @return el sujeto del desvío individual: el caso y la dimensión si se conocen */
   private static String where(Worst worst, int maxError) {
     if (worst == null || worst.error() != maxError) {
-      return " ";
+      return "una dimensión ";
     }
-    return " en el caso " + worst.caseNumber() + ", dimensión "
+    return "en el caso " + worst.caseNumber() + ", dimensión "
         + DIMENSION_LABELS.getOrDefault(worst.dimension(), worst.dimension()) + ", ";
   }
 

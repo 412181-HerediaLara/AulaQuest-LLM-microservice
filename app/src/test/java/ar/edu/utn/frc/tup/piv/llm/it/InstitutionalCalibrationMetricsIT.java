@@ -4,24 +4,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.TestPropertySource;
 
 /** Tabla caso por caso de una corrida institucional, con el esquema de las métricas de un curso. */
+@TestPropertySource(properties = {"llm.calibration.verdict.max-mean-error=3.5", "llm.calibration.verdict.max-dimension-error=8"})
 class InstitutionalCalibrationMetricsIT extends AbstractIntegrationIT {
   private static final String METRICS = "/api/llm/admin/institutional-calibration/runs/{run}/metrics";
-
-  @Autowired Par14Thresholds par14;
-
-  @BeforeEach
-  void platformPar14() {
-    var limits = json.createObjectNode().put("average", 3.5).put("dimension", 8);
-    par14.update(null, limits, System.currentTimeMillis());
-    par14.update(ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.ID, limits, System.currentTimeMillis());
-  }
 
   /** Corrida terminada con un caso: humano 80, modelo 70 en una dimensión. */
   private UUID run(String stage) {

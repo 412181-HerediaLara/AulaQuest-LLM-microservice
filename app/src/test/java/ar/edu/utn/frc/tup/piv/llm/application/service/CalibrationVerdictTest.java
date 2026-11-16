@@ -11,21 +11,23 @@ import org.junit.jupiter.api.Test;
 class CalibrationVerdictTest {
   private static final CalibrationVerdict.Worst PROGRESSION_CASE_1 =
       new CalibrationVerdict.Worst(1, "PROGRESSION", 30);
-  private static final Thresholds TEST_THRESHOLDS = new Thresholds(new BigDecimal("5"), 10);
+  private static final Thresholds TEST_THRESHOLDS = new Thresholds(new BigDecimal("5"), 10, 10);
+  private static final BigDecimal NO_CASE_DEVIATION = BigDecimal.ZERO;
 
   private static String explain(String model, BigDecimal mae, int maxError,
       CalibrationVerdict.Worst worst) {
-    return CalibrationVerdict.explain(model, mae, maxError, worst, TEST_THRESHOLDS);
+    return CalibrationVerdict.explain(model, mae, maxError, NO_CASE_DEVIATION, worst, TEST_THRESHOLDS);
   }
 
   @Test
   void theMessageQuotesTheThresholdsThatDecidedTheRun() {
-    var limits = new Thresholds(new BigDecimal("2.5"), 7);
+    var limits = new Thresholds(new BigDecimal("2.5"), 9, 7);
 
-    String detail = CalibrationVerdict.explain("m", new BigDecimal("3"), 8, null, limits);
+    String detail = CalibrationVerdict.explain("m", new BigDecimal("3"), 8, NO_CASE_DEVIATION, null, limits);
 
     assertThat(detail).contains("(máximo 2.5)").contains("(máximo 7)");
-    assertThat(CalibrationVerdict.explain("m", new BigDecimal("2"), 7, null, limits)).isNull();
+    assertThat(CalibrationVerdict.explain("m", new BigDecimal("2"), 7, NO_CASE_DEVIATION, null, limits))
+        .isNull();
   }
 
   @Test
@@ -40,10 +42,26 @@ class CalibrationVerdictTest {
 
     assertThat(detail)
         .isEqualTo(
-            "El modelo gpt-4o-mini no alcanzó la precisión requerida: en promedio se desvió 3,9"
-                + " puntos del criterio docente, dentro del máximo de 5, pero en el caso 1,"
+            "El modelo gpt-4o-mini no alcanzó la precisión requerida: en el caso 1,"
                 + " dimensión Progresión, se alejó 30 puntos (máximo 10)."
                 + " Cambiá de modelo o mejorá la rúbrica y el Golden Set.");
+  }
+
+  @Test
+  void explainsWhenOnlyTheFinalScoreOfOneCaseFails() {
+    String detail = CalibrationVerdict.explain("m", new BigDecimal("1"), 0,
+        new BigDecimal("15.0000"), null, TEST_THRESHOLDS);
+
+    assertThat(detail)
+        .isEqualTo(
+            "El modelo m no alcanzó la precisión requerida: la nota final de un caso se alejó"
+                + " 15,0 puntos (máximo 10). Cambiá de modelo o mejorá la rúbrica y el Golden Set.");
+  }
+
+  @Test
+  void aCaseWithinItsFinalScoreLimitIsNotMentioned() {
+    assertThat(CalibrationVerdict.explain("m", new BigDecimal("1"), 10,
+        new BigDecimal("9.9999"), null, TEST_THRESHOLDS)).isNull();
   }
 
   @Test
@@ -52,7 +70,7 @@ class CalibrationVerdictTest {
 
     assertThat(detail)
         .contains("en promedio se desvió 7,3 puntos del criterio docente (máximo 5)")
-        .contains("ningún caso se alejó más de 10")
+        .doesNotContain("se alejó")
         .endsWith("Cambiá de modelo o mejorá la rúbrica y el Golden Set.");
   }
 
@@ -69,6 +87,7 @@ class CalibrationVerdictTest {
   @Test
   void omitsTheLocationWhenItIsUnknownOrDoesNotMatchTheMaximum() {
     assertThat(explain("m", new BigDecimal("1"), 30, null))
+        .contains("una dimensión se alejó 30 puntos")
         .doesNotContain("en el caso");
     assertThat(explain("m", new BigDecimal("1"), 30,
         new CalibrationVerdict.Worst(1, "CLARITY", 20)))
@@ -84,6 +103,19 @@ class CalibrationVerdictTest {
     String detail = explain("x".repeat(200), new BigDecimal("9"), 30,
         PROGRESSION_CASE_1);
     assertThat(detail).hasSizeLessThanOrEqualTo(280).endsWith("Golden Set.");
+  }
+
+  @Test
+  void theAdviceSurvivesWhenAllThreeCriteriaFailAndTheTextIsTooLong() {
+    var worst = new CalibrationVerdict.Worst(12, "D".repeat(300), 40);
+
+    String detail = CalibrationVerdict.explain("m".repeat(200), new BigDecimal("8"), 40,
+        new BigDecimal("15"), worst, TEST_THRESHOLDS);
+
+    assertThat(detail)
+        .hasSizeLessThanOrEqualTo(280)
+        .contains("en promedio se desvió 8,0 puntos", "la nota final de un caso se alejó 15,0")
+        .endsWith("… Cambiá de modelo o mejorá la rúbrica y el Golden Set.");
   }
 
   @Test
@@ -119,7 +151,8 @@ class CalibrationVerdictTest {
     var cases = List.of(
         explain("m", new BigDecimal("3.9"), 30, PROGRESSION_CASE_1),
         explain("m", new BigDecimal("7.5"), 10, null),
-        explain("m", new BigDecimal("8"), 40, PROGRESSION_CASE_1));
+        explain("m", new BigDecimal("8"), 40, PROGRESSION_CASE_1),
+        CalibrationVerdict.explain("m", BigDecimal.ONE, 0, new BigDecimal("15"), null, TEST_THRESHOLDS));
 
     assertThat(cases).allSatisfy(detail -> assertThat(detail).doesNotContain("PAR-14", "PAR14", "MAE"));
   }

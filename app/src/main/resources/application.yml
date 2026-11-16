@@ -97,6 +97,14 @@ llm:
     path-prefix: ${LLM_VAULT_PATH_PREFIX:tpi/g03/llm-providers}
   # HU 10087: las URLs de proveedor tienen que ser públicas, al guardar y al conectar (SSRF). Solo
   # se prende para desarrollo con un servidor de modelos local (Ollama, LM Studio); nunca en el server.
+  # Veredicto D de calibración: umbrales propios de llm-service (ya no se leen de Backoffice).
+  # Una corrida aprueba si el MAE de la nota final, el desvío de la nota final de cada caso y el
+  # error por dimensión están dentro de estos límites. Con repeticiones por caso, se evalúa sobre su mediana.
+  calibration:
+    verdict:
+      max-mean-error: ${LLM_CALIBRATION_VERDICT_MAX_MEAN_ERROR:5}
+      max-case-final-error: ${LLM_CALIBRATION_VERDICT_MAX_CASE_FINAL_ERROR:10}
+      max-dimension-error: ${LLM_CALIBRATION_VERDICT_MAX_DIMENSION_ERROR:20}
   # Calibración: si el proveedor responde 429 (por ejemplo, el cupo por minuto de una cuenta gratuita),
   # cada caso espera y reintenta: 15 s, 30 s y 60 s como máximo. 0 reintentos lo apaga.
   calibrations:
@@ -1089,11 +1097,6 @@ llm:
       reversed-days: ${MODERATION_RETENTION_REVERSED_DAYS:90}
       unresolved-timeout-days: ${MODERATION_RETENTION_UNRESOLVED_TIMEOUT_DAYS:90}
       cron: ${MODERATION_RETENTION_CRON:0 0 3 * * *}
-  backoffice:
-    # Valor efectivo por organización de los parámetros (PAR-14 y t07.*) por HTTP, vía el Gateway,
-    # con el scope backoffice.parameters.read. Sin variable propia usa el mismo Gateway que Cursos.
-    base-url: ${LLM_BACKOFFICE_BASE_URL:${llm.courses.base-url}}
-    token-scope: ${LLM_BACKOFFICE_TOKEN_SCOPE:backoffice.parameters.read}
   parameters:
     # Catálogo de parámetros dinámicos (#275): dónde se declara y de dónde se leen los valores.
     events-topic: ${LLM_PARAMETERS_EVENTS_TOPIC:llm.events}

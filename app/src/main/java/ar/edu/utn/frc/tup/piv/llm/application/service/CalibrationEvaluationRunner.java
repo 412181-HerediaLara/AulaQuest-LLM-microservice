@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCaseResultData;
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCaseResultPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
@@ -33,7 +33,7 @@ import org.springframework.stereotype.Component;
 /** Corre un run `RUNNING` de punta a punta (`LLM-S01-H10`/`LLM-S03-H01`):
  * invoca {@link ModelInvocationService} (función {@link
  * ModelFunction#EVALUATOR}) por caso del golden set, persiste
- * `calibration_case_results`, calcula PAR-14 con {@link
+ * `calibration_case_results`, calcula el veredicto con {@link
  * CalibrationMetrics#assess} y cierra el run con {@link
  * CalibrationWorkflowService#finish}. Antes solo llegaba a `RUNNING`. */
 @Component
@@ -65,8 +65,8 @@ public class CalibrationEvaluationRunner {
   private final CalibrationEvaluationPrompts prompts;
   /** Timeout aplicado a cada invocación del modelo evaluador. */
   private final Duration timeout;
-  /** Umbrales de PAR-14 con los que se decide si la calibración aprueba. */
-  private final Par14Thresholds limits;
+  /** Umbrales de calibración (`llm.calibration.verdict`) con los que se decide si la calibración aprueba. */
+  private final CalibrationThresholds limits;
 
   /** Repositorios de solo lectura/escritura que este runner necesita, ya
    * agrupados para no superar el máximo de parámetros del constructor.
@@ -85,14 +85,14 @@ public class CalibrationEvaluationRunner {
    * @param workflowParam servicio de flujo de calibración
    * @param mapperParam mapper Jackson de la respuesta del evaluador
    * @param timeoutMs timeout de invocación al modelo, en milisegundos
-   * @param limitsParam umbrales de PAR-14 */
+   * @param limitsParam umbrales de calibración (`llm.calibration.verdict`) */
   public CalibrationEvaluationRunner(
       Repositories repositories,
       ModelInvocationService modelsParam,
       CalibrationWorkflowService workflowParam,
       ObjectMapper mapperParam,
       @Value("${llm.calibrations.evaluation-timeout-ms:8000}") long timeoutMs,
-      Par14Thresholds limitsParam) {
+      CalibrationThresholds limitsParam) {
     this.limits = limitsParam;
     this.runs = repositories.runs();
     this.rubrics = repositories.rubrics();

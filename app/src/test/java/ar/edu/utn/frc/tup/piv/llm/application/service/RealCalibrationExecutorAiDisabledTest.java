@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
+import java.math.BigDecimal;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -70,22 +72,9 @@ class RealCalibrationExecutorAiDisabledTest {
   private final GatewayBudgetPort budget = mock(GatewayBudgetPort.class);
   private static final UUID ORG = UUID.fromString("aaaaaaaa-0000-4000-8000-00000000000a");
 
-  private Par14Thresholds configuredThresholds(UUID courseId) {
-    var owners = mock(CourseOrganizationQueryPort.class);
-    if (courseId != null) {
-      when(owners.find(courseId)).thenReturn(Optional.of(ORG));
-    }
-    var limits = new Par14Thresholds(null, owners, SCOPE);
-    try {
-      var configured = json.readTree("{\"average\":5,\"dimension\":10}");
-      limits.update(ORG, configured, 1L);
-      if (courseId != null) {
-        limits.update(ORG, configured, 1L);
-      }
-    } catch (Exception invalidFixture) {
-      throw new IllegalStateException(invalidFixture);
-    }
-    return limits;
+  private CalibrationThresholds configuredThresholds(UUID courseId) {
+    return new CalibrationThresholds(
+        new CalibrationVerdictProperties(BigDecimal.valueOf(5), 10, 10));
   }
 
   private RealCalibrationExecutor createExecutor(CourseAiGuard guard, UUID courseId) {

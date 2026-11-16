@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
+import java.math.BigDecimal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -73,18 +75,9 @@ class RealCalibrationExecutorTest {
   private final CalibratedEvaluatorPromotion promotion = mock(CalibratedEvaluatorPromotion.class);
   private static final UUID ORG = UUID.fromString("aaaaaaaa-0000-4000-8000-00000000000a");
 
-  private Par14Thresholds configuredThresholds() {
-    var owners = mock(CourseOrganizationQueryPort.class);
-    when(owners.find(any(UUID.class))).thenReturn(Optional.of(ORG));
-    var limits = new Par14Thresholds(null, owners, SCOPE);
-    try {
-      var value = json.readTree("{\"average\":5,\"dimension\":10}");
-      limits.update(ORG, value, 1L);
-      limits.update(ORG, value, 1L);
-    } catch (Exception invalidFixture) {
-      throw new IllegalStateException(invalidFixture);
-    }
-    return limits;
+  private CalibrationThresholds configuredThresholds() {
+    return new CalibrationThresholds(
+        new CalibrationVerdictProperties(BigDecimal.valueOf(5), 10, 10));
   }
 
   private Map<Dimension, Integer> uniformWeights() {
@@ -350,13 +343,13 @@ class RealCalibrationExecutorTest {
 
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), null,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), new Par14Thresholds()), publisher,
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), configuredThresholds()), publisher,
         promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("provider es obligatorio");
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), gateway,
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), null, new Par14Thresholds()), publisher, promotion))
+            mock(CalibrationEvaluatorSkillsPort.class), null, configuredThresholds()), publisher, promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("budget es obligatorio");
   }
@@ -369,7 +362,7 @@ class RealCalibrationExecutorTest {
     assertThatThrownBy(() -> new RealCalibrationExecutor(port,
         credentialPort(mock(ProviderCredentialRepository.class)), provider(),
         new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), new Par14Thresholds()), publisher, null))
+            mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), configuredThresholds()), publisher, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("promotion es obligatorio");
   }
@@ -605,34 +598,6 @@ class RealCalibrationExecutorTest {
     verify(budget).consume(eq(reservation.reservationId()), any());
     verify(budget, never()).release(any());
     verify(runs, never()).fail(any(), anyString(), anyString());
-  }
-
-  @Test
-  void missingPar14FailsBeforeReservingQuotaOrCallingTheProvider() {
-    var runs = mock(CalibrationRunRepository.class);
-    var usage = mock(ProviderCredentialRepository.class);
-    var gateway = provider();
-    var budget = mock(GatewayBudgetPort.class);
-    var owners = mock(CourseOrganizationQueryPort.class);
-    UUID runId = UUID.randomUUID();
-    var execution = execution(runId, 42L);
-    when(runs.execution(runId)).thenReturn(execution);
-    when(owners.find(execution.run().courseId())).thenReturn(Optional.of(ORG));
-    when(usage.get(execution.deployment().credentialId()))
-        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
-    var port = runPort(runs);
-    var limits = new Par14Thresholds(null, owners);
-    var executor = new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
-            mock(CalibrationEvaluatorSkillsPort.class), budget, limits),
-        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
-
-    executor.execute(runId);
-
-    verify(budget, never()).reserve(any());
-    verify(gateway, never()).invoke(any(), any(), any());
-    verify(runs).fail(eq(runId), eq("CALIBRATION_DEPENDENCY_UNAVAILABLE"),
-        org.mockito.ArgumentMatchers.contains("PAR-14"));
   }
 
   @Test

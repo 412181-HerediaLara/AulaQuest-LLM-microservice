@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
@@ -78,14 +78,14 @@ public class RealCalibrationExecutor {
   private final CalibrationEvaluationPrompts prompts;
   /** Cuota agregada del evaluador. */
   private final CalibrationQuotaReservation quota;
-  /** Cierra la corrida y publica su resultado PAR-14 en el outbox. */
+  /** Cierra la corrida y publica su resultado de calibración en el outbox. */
   private final CalibrationResultPublisher publisher;
   /** Asigna EVALUATOR al modelo que aprueba la calibración institucional. */
   private final CalibratedEvaluatorPromotion promotion;
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
   private final CourseAiGuard guard;
-  /** Umbrales de PAR-14 con los que se decide si la corrida aprueba. */
-  private final Par14Thresholds limits;
+  /** Umbrales de calibración (`llm.calibration.verdict`) con los que se decide si la corrida aprueba. */
+  private final CalibrationThresholds limits;
 
   @Autowired
   RealCalibrationExecutor(
@@ -158,7 +158,7 @@ public class RealCalibrationExecutor {
                   execution.run().deployment().providerKey(), execution.run().deployment().modelId()),
               execution.inference().seed() == null ? 0L : execution.inference().seed());
 
-      // PAR-14 es una precondición para poder juzgar la corrida. Resolverlo
+      // Los umbrales son una precondición para poder juzgar la corrida. Resolverlos
       // antes de reservar o invocar evita gastar en una corrida sin veredicto.
       var thresholds = thresholdsOf(execution);
       if (quota != null) {
@@ -424,6 +424,7 @@ public class RealCalibrationExecutor {
             modelId,
             metrics.maeFinal(),
             metrics.maxIndividualError(),
+            metrics.maxCaseFinalError(),
             CalibrationVerdict.worst(human, model),
             thresholds);
     if (detail != null) {
@@ -455,9 +456,8 @@ public class RealCalibrationExecutor {
   }
 
   /**
-   * PAR-14 de una corrida: la institucional no tiene curso y lee el de su
-   *     organización; las demás lo leen de la organización dueña de su
-   *     curso.
+   * Umbrales de calibración de una corrida (`llm.calibration.verdict`): son los mismos
+   *     para todas las corridas, pero la institucional y las de curso piden su propio método.
    * @param execution corrida ya ejecutada
    * @return los umbrales con los que se juzga la corrida
    */
@@ -470,7 +470,7 @@ public class RealCalibrationExecutor {
   /** T-658: una corrida institucional aprobada pasa a ser el modelo de
    * EVALUATOR; desaprobada, sale del target de calibración.
    * @param execution corrida ya ejecutada
-   * @param passed true si la corrida pasó los umbrales de PAR-14 */
+   * @param passed true si la corrida pasó los umbrales de calibración (`llm.calibration.verdict`) */
   private void settlePlatformOutcome(CalibrationRunExecution execution, boolean passed) {
     if (STAGE_PLATFORM.equals(execution.run().identity().stage())) {
       if (passed) {

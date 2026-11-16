@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.CalibrationInferencePolicy;
-import ar.edu.utn.frc.tup.piv.llm.application.parameter.Par14Thresholds;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -12,11 +12,11 @@ import org.springframework.stereotype.Component;
  * @param policy política de settings de inferencia
  * @param skills skills activas del curso
  * @param budget cuota del gateway para reservar el costo de la corrida
- * @param limits umbrales de PAR-14 con los que aprueba una corrida */
+ * @param limits umbrales de calibración (`llm.calibration.verdict`) con los que aprueba una corrida */
 @Component
 public record CalibrationExecutorDependencies(
     ObjectMapper json,
     CalibrationInferencePolicy policy,
     CalibrationEvaluatorSkillsPort skills,
     GatewayBudgetPort budget,
-    Par14Thresholds limits) { }
+    CalibrationThresholds limits) { }
