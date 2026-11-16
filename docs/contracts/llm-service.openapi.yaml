@@ -110,7 +110,7 @@ info:
 
     ## Cambios de la 4.59.0 (aditivo)
 
-    Nuevo `GET /admin/rubric-templates/{rubricVersionId}/detailed-prompt` (`RubricTemplateDetailedPrompt`), para que el admin vea al editar una plantilla institucional el prompt que tiene: el aprobado (`source: APPROVED`, con `origin`, `approved_by_user_id` y `approved_at`) o, si la plantilla se guardó antes de que existiera la aprobación, su `user_prompt` (`source: USER_PROMPT`, sin datos de aprobación). 404 si la plantilla no existe, no es institucional vigente o no tiene ningún prompt. Desde esta versión la confirmación institucional (`POST /admin/rubric-authoring/confirmations`) guarda además el `user_prompt` aceptado como prompt detallado aprobado (origen `GENERATED` si quedó igual a la plantilla, `EDITED` si no); las plantillas anteriores se leen por su `user_prompt`. Mismo interruptor `llm.evaluation.detailed-prompt.enabled`.
+    Nuevo `GET /admin/rubric-templates/{rubricVersionId}/detailed-prompt` (`RubricTemplateDetailedPrompt`), para que el admin vea al editar una plantilla institucional el prompt que tiene: el aprobado (`source: APPROVED`, con `origin`, `approved_by_user_id` y `approved_at`) o, si la plantilla se guardó antes de que existiera la aprobación, su `user_prompt` (`source: USER_PROMPT`, sin datos de aprobación). 404 si la plantilla no existe, no es institucional vigente o no tiene ningún prompt. Desde esta versión la confirmación institucional (`POST /admin/rubric-authoring/confirmations`) guarda además el `user_prompt` aceptado como prompt detallado aprobado (origen `GENERATED` si quedó igual a la plantilla, `EDITED` si no); las plantillas anteriores se leen por su `user_prompt`.
 
     ## Cambios de la 4.58.0 (aditivo)
 
@@ -932,7 +932,7 @@ paths:
     get:
       x-scope: ADMIN (llm.rubric-template.read).
       summary: Get the approved detailed prompt of an institutional rubric template
-      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Devuelve el prompt aprobado o, si la plantilla no lo tiene, su `user_prompt` no vacío; `source` dice cuál. Sirve para cualquier estado de la versión. 404 si la versión no es de una plantilla institucional vigente (de un curso, dada de baja o inexistente) o no tiene ningún prompt.
+      description: Devuelve el prompt aprobado o, si la plantilla no lo tiene, su `user_prompt` no vacío; `source` dice cuál. Sirve para cualquier estado de la versión. 404 si la versión no es de una plantilla institucional vigente (de un curso, dada de baja o inexistente) o no tiene ningún prompt.
       operationId: getRubricTemplateDetailedPrompt
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/RubricVersionId'}]
@@ -1257,7 +1257,7 @@ paths:
     post:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
       summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
-      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Solo personas docentes del curso con escritura. No guarda nada.
+      description: Solo personas docentes del curso con escritura. No guarda nada.
       operationId: previewRubricUserPromptInstitutional
       security: [{gatewayUser: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreviewInput'}}}}
@@ -1343,8 +1343,7 @@ paths:
         si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
         golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
         `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
-        La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
-        `llm.evaluation.modular-rubrics.enabled` siga apagado.
+        La rúbrica 1..N calibrada es la que se aplica a la evaluación de intentos reales; sin calibración rige la institucional de 5 claves.
       operationId: confirmRubricBundleInstitutional
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
@@ -1370,7 +1369,7 @@ paths:
     post:
       x-scope: ADMIN (llm.rubric-template.write)
       summary: Casos de prueba nuevos de una plantilla institucional - arma, sin IA, el user prompt con la plantilla ya cargada
-      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Mismo cuerpo y respuesta que la ruta del curso, con el alcance de plataforma. Las dimensiones, los pesos y los tres niveles salen de la plantilla institucional de la ruta; el cuerpo es opcional. 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no es una plantilla institucional publicada. No guarda nada.
+      description: Mismo cuerpo y respuesta que la ruta del curso, con el alcance de plataforma. Las dimensiones, los pesos y los tres niveles salen de la plantilla institucional de la ruta; el cuerpo es opcional. 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no es una plantilla institucional publicada. No guarda nada.
       operationId: previewGoldenCasesUserPromptInstitutional
       security: [{gatewayUser: []}]
       parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
@@ -1433,7 +1432,7 @@ paths:
   /courses/{courseId}/rubric-authoring/prompt-previews:
     post:
       summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
-      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Solo personas docentes del curso con escritura. No guarda nada.
+      description: Solo personas docentes del curso con escritura. No guarda nada.
       operationId: previewRubricUserPrompt
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
@@ -1515,8 +1514,7 @@ paths:
         si la versión no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada; su
         golden set se llama «rúbrica · vN». La versión siguiente no hereda el prompt detallado de la base: sin
         `user_prompt` queda sin prompt aprobado. Un golden set con el mismo nombre responde 409 `LLM_GOLDEN_SET_NAME_TAKEN`.
-        La rúbrica 1..N calibrada no se usa en la evaluación de intentos reales mientras
-        `llm.evaluation.modular-rubrics.enabled` siga apagado.
+        La rúbrica 1..N calibrada es la que se aplica a la evaluación de intentos reales; sin calibración rige la institucional de 5 claves.
       operationId: confirmRubricBundle
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
@@ -5593,7 +5591,7 @@ paths:
   /courses/{courseId}/rubric-packs/{versionId}/golden-set-authoring/prompt-previews:
     post:
       summary: Casos de prueba nuevos - arma, sin IA, el user prompt con la rúbrica publicada ya cargada
-      description: Detrás de `llm.evaluation.detailed-prompt.enabled`. Solo personas docentes del curso con escritura. Las dimensiones, los pesos y los tres niveles salen de la rúbrica de la ruta; el cuerpo es opcional. 404 si la rúbrica no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada. No guarda nada.
+      description: Solo personas docentes del curso con escritura. Las dimensiones, los pesos y los tres niveles salen de la rúbrica de la ruta; el cuerpo es opcional. 404 si la rúbrica no es del curso y 409 `LLM_VERSION_SOURCE_NOT_PUBLISHED` si no está publicada. No guarda nada.
       operationId: previewGoldenCasesUserPrompt
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
