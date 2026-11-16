@@ -4,11 +4,11 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 
-/** Pausa del despacho cuando el proveedor limita el uso (429). Mientras dura,
- * ninguna operación llama al proveedor: una fila entera insistiendo alarga el
- * límite. La espera crece con cada 429 seguido, hasta un tope, y vuelve al
- * inicio con la primera respuesta. Vive en memoria y es una sola para todos
- * los cursos; con base cero no pausa nunca. */
+/** Pausa del despacho cuando el proveedor limita el uso (429): mientras dura,
+ * ninguna operación lo llama. La espera crece con cada 429 seguido, hasta un
+ * tope, y vuelve al inicio con la primera respuesta de una llamada posterior
+ * al último 429. En memoria, una sola para todos los cursos; con base cero
+ * no pausa nunca. */
 public final class ProviderRateLimitPause {
   /** Tope del exponente, para que el desplazamiento no desborde. */
   private static final int MAX_DOUBLINGS = 16;
@@ -23,6 +23,8 @@ public final class ProviderRateLimitPause {
   private Instant until;
   /** 429 seguidos desde la última respuesta. */
   private int strikes;
+  /** Cuándo empezó la pausa vigente; null sin pausa. */
+  private Instant limitedAt;
 
   /** @param baseParam primera espera; cero apaga la pausa
    * @param maximumParam espera máxima
@@ -59,13 +61,25 @@ public final class ProviderRateLimitPause {
       wait = maximum;
     }
     strikes++;
-    until = clock.instant().plus(wait);
+    limitedAt = clock.instant();
+    until = limitedAt.plus(wait);
     return wait;
   }
 
-  /** El proveedor respondió: la próxima pausa vuelve a la espera inicial. */
-  public synchronized void recovered() {
+  /** @return el instante actual, para marcar el comienzo de una llamada */
+  public Instant now() {
+    return clock.instant();
+  }
+
+  /** El proveedor respondió. Una llamada que empezó antes del último 429 no
+   * dice nada de la capacidad actual: no borra la pausa ni reinicia la espera.
+   * @param callStartedAt instante en que empezó la llamada que respondió */
+  public synchronized void recovered(Instant callStartedAt) {
+    if (limitedAt != null && callStartedAt.isBefore(limitedAt)) {
+      return;
+    }
     strikes = 0;
     until = null;
+    limitedAt = null;
   }
 }

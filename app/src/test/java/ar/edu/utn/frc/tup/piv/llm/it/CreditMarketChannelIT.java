@@ -116,7 +116,7 @@ class CreditMarketChannelIT {
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
-    // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda), V257 (espera al proveedor de la inferencia) y V258 (imágenes y detalle de pasos de los manuales), que no tocan el Mercado de Créditos.
+    // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda), V258 (imágenes y detalle de pasos de los manuales) y V260 (espera al proveedor de la inferencia), que no tocan el Mercado de Créditos.
     assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(29);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }

@@ -7,7 +7,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
 /** Hilos propios de las inferencias de prácticos, con un tope de corridas a la
- * vez. Así una ráfaga no ocupa el hilo único de {@code @Scheduled}, que
+ * vez. Así una ráfaga no ocupa el hilo único del planificador, que
  * comparten el outbox y los demás workers. El lugar se reserva antes de tomar
  * la operación: nunca se reclama más de lo que puede empezar ya. */
 final class PracticalDispatchLane {

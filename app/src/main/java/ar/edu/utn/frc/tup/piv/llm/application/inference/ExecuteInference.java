@@ -100,8 +100,8 @@ public class ExecuteInference {
       return expireRetry(current);
     }
     if (pause.active()) {
-      // El proveedor está limitando el uso: se espera sin llamarlo y sin
-      // consumir la ventana de reintento, que es para fallas de esta operación.
+      // El proveedor está limitando el uso: se espera sin llamarlo. La ventana
+      // de reintento sigue corriendo durante la pausa (a lo sumo su máximo).
       return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
     }
     if (!model.ready(course)) {
@@ -148,8 +148,9 @@ public class ExecuteInference {
 
   private InferenceOperation dispatch(InferenceOperation dispatched) {
     try {
+      var callStartedAt = pause.now();
       var reply = model.invoke(dispatched.key(), dispatched.payload());
-      pause.recovered();
+      pause.recovered(callStartedAt);
       return replies.close(dispatched, dispatched.payload().outputSchema(), reply);
     } catch (InferenceProviderUnavailableException e) {
       budget.release(dispatched.key());
@@ -192,7 +193,9 @@ public class ExecuteInference {
   // comienzo de la espera para poder medir la ventana desde el primer fallo.
   private InferenceOperation providerWait(InferenceOperation current, String summary) {
     if (!windowExpired(current.key())) {
-      operations.markProviderWait(current.key());
+      if (retryWindow.fromFirstFailure()) {
+        operations.markProviderWait(current.key());
+      }
       return current.waiting(WaitReason.MODEL_UNAVAILABLE);
     }
     LOG.warn("Inferencia {} (curso-cohorte {}): el proveedor no respondió en {} min ({}); falla con PROVIDER_ERROR",

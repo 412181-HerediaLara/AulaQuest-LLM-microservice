@@ -77,9 +77,42 @@ class ProviderRateLimitPauseTest {
     now = now.plusSeconds(60);
     assertThat(pause.limited()).isEqualTo(Duration.ofSeconds(60));
 
-    pause.recovered();
+    pause.recovered(now);
     assertThat(pause.active()).isFalse();
     assertThat(pause.limited()).isEqualTo(Duration.ofSeconds(15));
+  }
+
+  @Test
+  void aCallStartedBeforeTheLimitDoesNotClearThePauseNorRestartTheWait() {
+    var inFlight = pause.now();
+    now = START.plusSeconds(1);
+    pause.limited();
+
+    pause.recovered(inFlight);
+
+    assertThat(pause.active()).isTrue();
+    now = START.plusSeconds(16);
+    assertThat(pause.limited()).isEqualTo(Duration.ofSeconds(30));
+  }
+
+  @Test
+  void aCallStartedAfterTheLimitClearsThePauseAndRestartsTheWait() {
+    pause.limited();
+    now = START.plusSeconds(2);
+    var later = pause.now();
+
+    pause.recovered(later);
+
+    assertThat(pause.active()).isFalse();
+    assertThat(pause.limited()).isEqualTo(Duration.ofSeconds(15));
+  }
+
+  @Test
+  void aSuccessfulCallWithoutAnyLimitLeavesTheStateUntouched() {
+    pause.recovered(pause.now());
+
+    assertThat(pause.active()).isFalse();
+    assertThat(ProviderRateLimitPause.off().now()).isNotNull();
   }
 
   @Test

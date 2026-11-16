@@ -512,7 +512,7 @@ llm:
       provider-retry-window: ${LLM_INFERENCE_PRACTICAL_PROVIDER_RETRY_WINDOW:PT25M}
       # Desde cuándo corre provider-retry-window. false (por defecto): desde la aceptación, como
       # siempre; una operación que hizo fila 24 min y recibe su primer 5xx falla casi enseguida. true:
-      # desde el primer fallo del proveedor de esa operación (columna provider_wait_started_at, V257).
+      # desde el primer fallo del proveedor de esa operación (columna provider_wait_started_at, V260).
       provider-retry-window-from-first-failure: ${LLM_INFERENCE_PRACTICAL_RETRY_WINDOW_FROM_FIRST_FAILURE:false}
       batch-size: ${LLM_INFERENCE_PRACTICAL_BATCH_SIZE:10}
       # Inferencias a la vez. 1 (por defecto) las corre en serie en el hilo de los workers, como
@@ -521,9 +521,9 @@ llm:
       # el comportamiento anterior.
       concurrency: ${LLM_INFERENCE_PRACTICAL_CONCURRENCY:1}
       # Pausa de toda la fila cuando el proveedor responde 429: mientras dura, ninguna inferencia lo
-      # llama ni gasta su ventana de reintento. Se duplica con cada 429 seguido hasta max y vuelve a
-      # base con la primera respuesta. PT0S (por defecto) la apaga: cada operación insiste por su
-      # cuenta cada retry-backoff, como siempre. Es una sola para todos los cursos y vive en memoria.
+      # llama; su ventana de reintento sigue corriendo (la pausa dura a lo sumo max). Se duplica con
+      # cada 429 seguido hasta max y vuelve a base con la primera respuesta de una llamada hecha después
+      # del último 429. PT0S (por defecto) la apaga: cada operación insiste por su cuenta cada retry-backoff, como siempre. Es una sola para todos los cursos y vive en memoria.
       rate-limit-pause:
         base: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_BASE:PT0S}
         max: ${LLM_INFERENCE_PRACTICAL_RATE_LIMIT_PAUSE_MAX:PT60S}
