@@ -114,6 +114,7 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
     int expectedVersion = request.expectedVersion();
     assertScope(policy.organizationId());
     if (expectedVersion == 0) {
+      try {
       jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode,"
           + "fallback_to_org,fallback_cap_usd,fallback_cap_period,ai_hold_hours,pending_mode,"
           + "pending_effective_at,pending_requested_by,pending_requested_at,pending_removal,version,updated_by,updated_at)"
@@ -122,6 +123,9 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
           name(policy.fallbackCapPeriod()), policy.aiHoldHours(), pending.mode().name(),
           Timestamp.from(pending.effectiveAt()), pending.requestedBy(), Timestamp.from(pending.requestedAt()),
           removal, pending.requestedBy());
+      } catch (DuplicateKeyException conflict) {
+        throw new FunctionPolicyConflictException(policy.organizationId(), policy.function(), 0, conflict);
+      }
     } else {
       int rows = jdbc.update("update llm.course_function_policy set mode=?,fallback_to_org=?,fallback_cap_usd=?,"
           + "fallback_cap_period=?,ai_hold_hours=?,pending_mode=?,pending_effective_at=?,pending_requested_by=?,"
