@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotTurnEnqueuer.TurnDraft;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotDraftJson;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
@@ -105,7 +106,8 @@ public class CopilotCaseService {
       CopilotCaseRequestValidator.validateRehearsal(session, index);
       String focus = CopilotRehearsalPlan.focusOf(index);
       return enqueuer.enqueue(session, CopilotTurnEnqueuer.turnIdOf(session, idempotencyKey),
-          new TurnDraft(CopilotTurnKind.REHEARSE, CopilotAuthor.TEACHER, null, focus), idempotencyKey, actor);
+          new TurnDraft(CopilotTurnKind.REHEARSE, CopilotAuthor.TEACHER, null, focus,
+              CopilotCaseRunner.PHASE_REHEARSING, rehearsalTotal(session, focus)), idempotencyKey, actor);
     }
     return replayed(session, turnId);
   }
@@ -138,7 +140,8 @@ public class CopilotCaseService {
     CallerIdentity actor = new CallerIdentity(AUTO_SERVICE, session.ownerUserId(), null, null);
     JsonNode patch = CopilotCaseRequestPatch.build(mapper, targets);
     return enqueuer.enqueue(session, UUID.randomUUID(),
-        new TurnDraft(CopilotTurnKind.GENERATE_CASES, CopilotAuthor.COPILOT, patch, null), null, actor);
+        new TurnDraft(CopilotTurnKind.GENERATE_CASES, CopilotAuthor.COPILOT, patch, null,
+            CopilotCaseRunner.PHASE_GENERATING, targets.size()), null, actor);
   }
 
   // Devuelve el turno del reintento si la clave ya existe; nulo si es un pedido
@@ -172,7 +175,14 @@ public class CopilotCaseService {
     requireNoTurnInFlight(session);
     CopilotCaseRequestValidator.validateCases(session, session.bundleDraft(), targets);
     return enqueuer.enqueue(session, CopilotTurnEnqueuer.turnIdOf(session, idempotencyKey),
-        new TurnDraft(CopilotTurnKind.GENERATE_CASES, CopilotAuthor.TEACHER, patch, null), idempotencyKey, actor);
+        new TurnDraft(CopilotTurnKind.GENERATE_CASES, CopilotAuthor.TEACHER, patch, null,
+            CopilotCaseRunner.PHASE_GENERATING, targets.size()), idempotencyKey, actor);
+  }
+
+  // Casos que va a recorrer el ensayo: el pedido, o todos menos los salteados.
+  private static int rehearsalTotal(CopilotSession session, String focus) {
+    return CopilotRehearsalPlan.indexesOf(focus, CopilotBundleView.goldenCasesOf(session.bundleDraft()).size(),
+        CopilotDraftJson.metaOf(session.draftMeta())).size();
   }
 
   private void requireOwner(CopilotSession session, CallerIdentity actor) {

@@ -32,7 +32,7 @@ class CopilotPatchParserTest {
         [
           {"op":"set_scope","kind":"CHALLENGE","challenge_id":"b3c1f0a2-6d4e-4f8a-9b7c-2e5d1a3f4c60","own_rubric":true},
           {"op":"upsert_dimension","key":"claridad","name":"Claridad","weight":40,"description":"Explica bien"},
-          {"op":"remove_dimension","key":"autonomia"},
+          {"op":"remove_dimension","key":"descartada"},
           {"op":"set_teacher_prompt","text":"Premia que intenten antes."},
           {"op":"select_skill","key":"evaluacion-de-codigo"},
           {"op":"attach_skill_markdown","name":"Pauta","markdown":"Pedir ayuda con contexto."},
@@ -51,6 +51,81 @@ class CopilotPatchParserTest {
         "set_scope", "upsert_dimension", "remove_dimension", "set_teacher_prompt", "select_skill",
         "attach_skill_markdown", "request_cases", "set_case_note", "confirm_case_notes", "skip_rehearsal",
         "approve_summary", "set_skills_decision");
+  }
+
+  private static final String LEVELS = "\"low\":{\"behavior\":\"b\",\"example\":\"e\"}";
+
+  @Test
+  void upsertAndSetLevelsInTheSamePatchParse() {
+    var parsed = parse("""
+        [{"op":"upsert_dimension","key":"nueva","name":"Nueva","weight":10,"description":"d"},
+         {"op":"set_levels","key":"nueva",%s}]
+        """.formatted(LEVELS));
+
+    assertThat(parsed.valid()).isTrue();
+    assertThat(parsed.ops()).hasSize(2);
+  }
+
+  @Test
+  void setLevelsBeforeTheUpsertThatCreatesTheDimensionIsRejected() {
+    var parsed = parse("""
+        [{"op":"set_levels","key":"nueva",%s},
+         {"op":"upsert_dimension","key":"nueva","name":"Nueva","weight":10,"description":"d"}]
+        """.formatted(LEVELS));
+
+    assertThat(codesWithPaths(parsed)).containsExactly("/patch/0/key|UNKNOWN_DIMENSION");
+  }
+
+  @Test
+  void anOperationOnAKeyRemovedEarlierInThePatchIsRejected() {
+    var parsed = parse("""
+        [{"op":"remove_dimension","key":"claridad"},
+         {"op":"set_levels","key":"claridad",%s},
+         {"op":"set_case_note","case":0,"key":"claridad","score":50}]
+        """.formatted(LEVELS));
+
+    assertThat(codesWithPaths(parsed)).containsExactly("/patch/1/key|UNKNOWN_DIMENSION",
+        "/patch/2/key|UNKNOWN_DIMENSION");
+  }
+
+  @Test
+  void requestCasesAcceptsAKeyCreatedInTheSamePatch() {
+    var parsed = parse("""
+        [{"op":"upsert_dimension","key":"nueva","name":"Nueva","weight":10,"description":"d"},
+         {"op":"request_cases","cases":[{"targets":{"nueva":70,"claridad":20}}]}]
+        """);
+
+    assertThat(parsed.valid()).isTrue();
+  }
+
+  @Test
+  void aRemovedKeyCannotBeATargetOfALaterRequestCases() {
+    var parsed = parse("""
+        [{"op":"remove_dimension","key":"claridad"},
+         {"op":"request_cases","cases":[{"targets":{"claridad":20}}]}]
+        """);
+
+    assertThat(codesWithPaths(parsed)).containsExactly("/patch/1/cases/0/targets/claridad|UNKNOWN_DIMENSION");
+  }
+
+  @Test
+  void anInvalidUpsertDoesNotMakeItsKeyKnownToLaterOperations() {
+    var parsed = parse("""
+        [{"op":"upsert_dimension","key":"nueva","weight":150},
+         {"op":"set_levels","key":"nueva",%s}]
+        """.formatted(LEVELS));
+
+    assertThat(parsed.valid()).isFalse();
+    assertThat(codesWithPaths(parsed)).contains("/patch/1/key|UNKNOWN_DIMENSION");
+  }
+
+  @Test
+  void parsingDoesNotMutateTheCallerKeys() {
+    var keys = new java.util.HashSet<>(KEYS);
+    CopilotPatchParser.parse(MAPPER.createArrayNode().add(MAPPER.createObjectNode()
+        .put("op", "remove_dimension").put("key", "claridad")), keys);
+
+    assertThat(keys).containsExactlyInAnyOrderElementsOf(KEYS);
   }
 
   @Test

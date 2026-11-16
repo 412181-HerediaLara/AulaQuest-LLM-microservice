@@ -11,15 +11,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Genera la conversación de UN caso para un puntaje objetivo (C1). Lo usan el golden set asistido
- * ({@link GoldenSetProposalTask}) y la generación de casos del copiloto. La plantilla, el formato de los datos y la
- * forma de la respuesta son los mismos en los dos; lo que cambia es el modelo que se pasa (la función GENERATOR en
- * el golden set, CALIBRATION_COPILOT en el copiloto).
- *
- * <p>La referencia del caso es el objetivo (procedencia {@link ProposedGoldenCase#TARGET_SOURCE}); las notas que
- * devuelva el modelo no se leen. Este método no hace ensayo ni valida las claves: eso lo hace quien llama.
- */
+// Genera la conversación de UN caso para un puntaje objetivo (C1). Lo usan el
+// golden set asistido (GoldenSetProposalTask) y la generación de casos del
+// copiloto: misma plantilla, mismos datos y misma respuesta; cambia el modelo
+// (GENERATOR en el golden set, CALIBRATION_COPILOT en el copiloto). La
+// referencia del caso es el objetivo (ProposedGoldenCase.TARGET_SOURCE); las
+// notas del modelo no se leen. No ensaya ni valida claves: lo hace quien llama.
+/** Genera la conversación de un caso para un puntaje objetivo. */
 public final class GoldenCaseDrafter {
 
   /** Plantilla de sistema del caso (versión 4). */
@@ -28,10 +26,10 @@ public final class GoldenCaseDrafter {
   private GoldenCaseDrafter() {
   }
 
+  // Arma el bloque de datos del usuario, igual para todos los casos de una
+  // misma propuesta.
   /**
-   * Arma el bloque de datos del usuario, igual para todos los casos de una misma propuesta.
-   *
-   * @param statement enunciado del desafío, o vacío si el curso no tiene desafío
+   * @param statement enunciado del desafío, o vacío
    * @param teacherPrompt instrucciones del docente, o vacío
    * @param rubricJson rúbrica serializada
    * @param keys claves de la rúbrica, en orden
@@ -44,15 +42,14 @@ public final class GoldenCaseDrafter {
         + "CLAVES: " + String.join(",", keys) + "\n";
   }
 
+  // Pide la conversación de un caso con ese objetivo y la lee.
   /**
-   * Pide la conversación de un caso con ese objetivo y la lee.
-   *
    * @param mapper serializador JSON
    * @param model modelo que escribe el caso
    * @param data bloque de datos de {@link #data}
    * @param target puntaje objetivo por clave
-   * @return el caso (sin validar claves ni ensayo) y el modelo que respondió
-   * @throws InvalidAuthoringOutputException si la respuesta no tiene la forma esperada
+   * @return el caso (sin validar) y el modelo que respondió
+   * @throws InvalidAuthoringOutputException si la respuesta no sirve
    */
   public static Drafted draft(ObjectMapper mapper, EvaluatorAuthoringModelPort model, String data,
       Map<String, Integer> target) {
@@ -68,7 +65,7 @@ public final class GoldenCaseDrafter {
   public record Drafted(ProposedGoldenCase drafted, String modelId) {
   }
 
-  // La referencia es el objetivo; las notas que pudiera devolver el modelo no se leen.
+  // La referencia es el objetivo; las notas del modelo no se leen.
   private static ProposedGoldenCase parse(Map<String, Integer> target, JsonNode node) {
     return new ProposedGoldenCase(TargetScorePlan.levelOf(target), turns(node.get("transcript")), target,
         justifications(node.get("score_justifications")), Map.of(), ProposedGoldenCase.TARGET_SOURCE);

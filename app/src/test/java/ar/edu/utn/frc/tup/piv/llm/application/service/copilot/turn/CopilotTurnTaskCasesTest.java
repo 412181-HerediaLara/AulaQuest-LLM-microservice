@@ -65,7 +65,7 @@ class CopilotTurnTaskCasesTest {
   private final CopilotCaseRunner caseRunner = mock(CopilotCaseRunner.class);
   private final CopilotCaseService caseService = mock(CopilotCaseService.class);
   private final CopilotTurnTask task = new CopilotTurnTask(model, store, assembler,
-      new CopilotTurnSettings(CopilotPromptLimits.DEFAULT, 2000), mapper, Clock.fixed(NOW, ZoneOffset.UTC),
+      new CopilotTurnSettings(CopilotPromptLimits.DEFAULT, 2000), new CopilotTurnRuntime(mapper, Clock.fixed(NOW, ZoneOffset.UTC)),
       new CopilotCases(caseRunner, caseService));
 
   @BeforeEach

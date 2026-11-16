@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -30,14 +31,17 @@ final class CopilotTurnEnqueuer {
   /** Reloj del sistema. */
   private final Clock clock;
 
+  // Lo que se guarda del turno que se encola.
   /**
-   * Lo que se guarda del turno que se encola.
    * @param kind tipo de turno
    * @param author quién lo pide
    * @param patch operaciones del turno, o nulo
    * @param focus ruta del caso a ensayar, o nulo
+   * @param phase fase inicial
+   * @param total casos a recorrer
    */
-  record TurnDraft(CopilotTurnKind kind, CopilotAuthor author, JsonNode patch, String focus) {
+  record TurnDraft(CopilotTurnKind kind, CopilotAuthor author, JsonNode patch, String focus, String phase,
+      int total) {
   }
 
   CopilotTurnEnqueuer(EvaluatorAuthoringService queueParam, CopilotSessionStore storeParam, Clock clockParam) {
@@ -62,8 +66,8 @@ final class CopilotTurnEnqueuer {
     Instant now = clock.instant();
     var insert = store.addTeacherTurn(session.organizationId(), session.courseCohortId(), session.id(),
         new CopilotTurn(turnId, session.id(), session.organizationId(), session.courseCohortId(), 0, draft.author(),
-            draft.kind(), null, draft.patch(), null, draft.focus(), CopilotTurnStatus.PENDING, null, null, null, null,
-            job.id(),
+            draft.kind(), null, draft.patch(), null, draft.focus(), CopilotTurnStatus.PENDING, null, draft.phase(),
+            JsonNodeFactory.instance.objectNode().put("current", 0).put("total", draft.total()), null, job.id(),
             idempotencyKey == null ? null : idempotencyKey.toString(), now, now));
     return insert.orElseThrow(() -> new CopilotCaseException(CopilotCaseService.SESSION_NOT_FOUND,
         "La sesión no es de ese curso")).turn();

@@ -74,6 +74,9 @@ class CopilotCaseServiceTest {
 
     assertThat(turn.kind()).isEqualTo(CopilotTurnKind.GENERATE_CASES);
     assertThat(turn.status()).isEqualTo(CopilotTurnStatus.PENDING);
+    assertThat(turn.phase()).isEqualTo("GENERATING_CASE");
+    assertThat(turn.progress().path("current").asInt()).isZero();
+    assertThat(turn.progress().path("total").asInt()).isEqualTo(1);
     assertThat(turn.author()).isEqualTo(CopilotAuthor.TEACHER);
     assertThat(turn.idempotencyKey()).isEqualTo(KEY.toString());
     assertThat(turn.jobId()).isEqualTo(job.id());
@@ -191,6 +194,9 @@ class CopilotCaseServiceTest {
 
     assertThat(turn.kind()).isEqualTo(CopilotTurnKind.REHEARSE);
     assertThat(turn.focus()).isEqualTo("golden_cases[1]");
+    assertThat(turn.phase()).isEqualTo("REHEARSING_CASE");
+    assertThat(turn.progress().path("current").asInt()).isZero();
+    assertThat(turn.progress().path("total").asInt()).isEqualTo(1);
   }
 
   @Test
@@ -201,6 +207,15 @@ class CopilotCaseServiceTest {
 
     assertThat(turn.kind()).isEqualTo(CopilotTurnKind.REHEARSE);
     assertThat(turn.focus()).isNull();
+    assertThat(turn.phase()).isEqualTo("REHEARSING_CASE");
+    assertThat(turn.progress().path("total").asInt()).isEqualTo(2);
+  }
+
+  @Test
+  void generateDeVariosCasosFijaElTotalEnElProgreso() {
+    CopilotTurn turn = service.generate(session, 4, List.of(target(80, 30), target(10, 10)), ACTOR, KEY);
+
+    assertThat(turn.progress().path("total").asInt()).isEqualTo(2);
   }
 
   @Test
