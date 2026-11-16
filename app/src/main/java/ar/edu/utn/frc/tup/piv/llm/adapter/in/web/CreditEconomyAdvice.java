@@ -11,13 +11,11 @@ import ar.edu.utn.frc.tup.p4.authz.PermissionDeniedException;
 import ar.edu.utn.frc.tup.p4.authz.UsersUnavailableException;
 import ar.edu.utn.frc.tup.p4.authz.PermissionSourceRejectedException;
 import jakarta.servlet.http.HttpServletRequest;
-import java.sql.SQLException;
 import java.util.NoSuchElementException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.RecoverableDataAccessException;
 import org.springframework.dao.TransientDataAccessException;
@@ -37,8 +35,6 @@ import org.slf4j.MDC;
 @RestControllerAdvice(assignableTypes = {CreditFundingController.class, CreditEconomyController.class,
     MarketPoolController.class, ManagedCreditController.class, MarketWithdrawalController.class})
 public class CreditEconomyAdvice {
-  /** SQLSTATE of a CHECK violation, also raised by the credit functions. */
-  private static final String CHECK_VIOLATION = "23514";
   /** Type and request id only; clients never see the message. */
   private final Logger logger;
   /** Creates the scoped advice. */
@@ -93,27 +89,11 @@ public class CreditEconomyAdvice {
     logger.info("Credit checkpoint rejected request_id={} reason={}", requestId(), failure.reason());
     return switch (failure.reason()) {
       case REFERENCE_CONFLICT -> ProblemDetailsFactory.build(HttpStatus.CONFLICT,
-          "La cohorte ya tiene un checkpoint con otra referencia", "credit_checkpoint_conflict", request);
+          "La cohorte ya tiene un checkpoint distinto", "credit_checkpoint_conflict", request);
       case ORGANIZATION_UNVERIFIED -> ProblemDetailsFactory.build(HttpStatus.CONFLICT,
           "LLM todavía no registró la organización de la cohorte", "credit_checkpoint_organization_unverified",
           request);
     };
-  }
-
-  /** A check violation (SQLSTATE 23514) is a precondition the database
-   * enforced, e.g. a checkpoint racing another one; any other integrity
-   * failure is still an internal error.
-   * @param failure integrity violation raised by persistence
-   * @param request causal HTTP request
-   * @return state conflict for 23514, internal error otherwise */
-  @ExceptionHandler(DataIntegrityViolationException.class)
-  public ProblemDetail integrity(DataIntegrityViolationException failure, HttpServletRequest request) {
-    if (failure.getMostSpecificCause() instanceof SQLException sql && CHECK_VIOLATION.equals(sql.getSQLState())) {
-      logger.warn("Credit precondition enforced by persistence request_id={} type={}", requestId(),
-          failure.getClass().getSimpleName());
-      return stateConflict(request);
-    }
-    return internal(failure, request);
   }
 
   /** @param failure concurrent duplicate of the same durable identity

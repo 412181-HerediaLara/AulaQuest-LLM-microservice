@@ -358,15 +358,22 @@ class CreditProvenanceIT {
     assertThat(modes.managed(course)).isFalse();
     adapter.checkpoint(new CreditProvenancePort.Checkpoint(scope, "cut", "req", trace));
     long commands = count("credit_commands");
-    // La misma referencia es replay; otra referencia u otra organización, conflicto.
+    // La misma referencia es replay; otra referencia, conflicto. El orden es
+    // el de credit_import_cohort: primero la proyección de la organización.
     adapter.checkpoint(new CreditProvenancePort.Checkpoint(scope, "cut", "req-replay", trace));
     assertThat(count("credit_commands")).isEqualTo(commands);
-    for (var rejected : List.of(new CreditProvenancePort.Checkpoint(scope, "another-cut", "req", trace),
-        new CreditProvenancePort.Checkpoint(foreign, "cut", "req", trace))) {
-      assertThatThrownBy(() -> adapter.checkpoint(rejected))
-          .isInstanceOfSatisfying(CheckpointRejectedException.class, failure ->
-              assertThat(failure.reason()).isEqualTo(CheckpointRejectedException.Reason.REFERENCE_CONFLICT));
-    }
+    assertThatThrownBy(() -> adapter.checkpoint(new CreditProvenancePort.Checkpoint(scope, "another-cut", "req", trace)))
+        .isInstanceOfSatisfying(CheckpointRejectedException.class, failure ->
+            assertThat(failure.reason()).isEqualTo(CheckpointRejectedException.Reason.REFERENCE_CONFLICT));
+    assertThatThrownBy(() -> adapter.checkpoint(new CreditProvenancePort.Checkpoint(foreign, "cut", "req", trace)))
+        .isInstanceOfSatisfying(CheckpointRejectedException.class, failure ->
+            assertThat(failure.reason()).isEqualTo(CheckpointRejectedException.Reason.ORGANIZATION_UNVERIFIED));
+    // Un replay sin proyección tampoco llega a la función como integridad.
+    jdbc.update("delete from llm.course_organizations where course_id=?", course);
+    assertThatThrownBy(() -> adapter.checkpoint(new CreditProvenancePort.Checkpoint(scope, "cut", "req-again", trace)))
+        .isInstanceOfSatisfying(CheckpointRejectedException.class, failure ->
+            assertThat(failure.reason()).isEqualTo(CheckpointRejectedException.Reason.ORGANIZATION_UNVERIFIED));
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, organization);
     assertThat(jdbc.queryForObject("select checkpoint_reference from llm.credit_economy_cohorts where course_cohort_id=?",
         String.class, course)).isEqualTo("cut");
     // TRACKING sigue siendo V1 para el gateway; MANAGED no.
@@ -375,6 +382,9 @@ class CreditProvenanceIT {
         + " where course_cohort_id=?", course);
     assertThat(modes.managed(course)).isTrue();
     assertThat(modes.managed(UUID.randomUUID())).isFalse();
+    // Ningún comando vuelve a TRACKING: un MANAGED leído no se relee.
+    jdbc.update("update llm.credit_economy_cohorts set mode='TRACKING' where course_cohort_id=?", course);
+    assertThat(modes.managed(course)).isTrue();
   }
 
   @Test

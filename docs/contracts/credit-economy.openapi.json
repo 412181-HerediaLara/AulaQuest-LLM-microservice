@@ -9,7 +9,7 @@
       "/api/llm/v2/credits/courses/{course}/economy/checkpoint": {
         "post": {
           "operationId": "credits_checkpoint",
-          "description": "ADMIN. Registra checkpoint TRACKING con rollout explícito. Repetir la misma referencia es replay. Desde 0.8.0 las precondiciones conocidas responden 409 con code propio en vez de 500: credit_checkpoint_conflict (la cohorte ya tiene checkpoint con otra referencia) y credit_checkpoint_organization_unverified (LLM todavía no registró la organización de la cohorte; reintentar cuando Cursos la publique). Una carrera que la base detecta como violación de chequeo responde 409 credit_state_conflict.",
+          "description": "ADMIN. Registra checkpoint TRACKING con rollout explícito. Repetir la misma referencia es replay. Desde 0.8.0 las precondiciones conocidas responden 409 con code propio en vez de 500, en el orden de la función: credit_checkpoint_organization_unverified (LLM todavía no registró la organización de la cohorte, también en un replay; reintentar cuando Cursos la publique) y credit_checkpoint_conflict (la cohorte ya tiene un checkpoint distinto). Si otro checkpoint gana la carrera, se reclasifica contra el ganador: misma referencia es replay, otra es credit_checkpoint_conflict. Cualquier otra violación de integridad sigue siendo 500 credit_internal_error.",
           "security": [
             {
               "gatewayUser": []

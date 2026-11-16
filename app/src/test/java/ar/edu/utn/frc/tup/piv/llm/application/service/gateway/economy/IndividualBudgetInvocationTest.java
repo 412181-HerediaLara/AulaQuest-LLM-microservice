@@ -223,16 +223,16 @@ class IndividualBudgetInvocationTest {
   }
 
   @Test
-  void unreadableEconomyModeFailsClosedAsADependencyOutage() {
+  void anUnreadableModeKeepsV1InsteadOfCuttingTrackingCohorts() {
+    // Un MANAGED ya leído no vuelve a la base (JdbcCreditEconomyModes); una
+    // falla transitoria no puede cortar Tutor en cohortes TRACKING.
     when(budgets.settings()).thenReturn(offSettings());
     when(economies.managed(course)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("synthetic"));
-    var calls = new AtomicInteger();
-    assertTrue(invocation.enforces(course));
-    var rejected = assertThrows(StudentBudgetRejected.class,
-        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
-    assertEquals(StudentBudgetRejected.Code.DEPENDENCY_UNAVAILABLE, rejected.code());
-    assertEquals(0, calls.get());
-    verifyNoInteractions(ledger, quotes);
+    assertFalse(invocation.enforces(course));
+    assertEquals("v1", invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> "v1"));
+    verifyNoInteractions(ledger, quotes, modes);
+    assertEquals(2.0, meters.counter("llm.gateway.economy.mode.unreadable").count());
+    assertEquals(0.0, meters.counter("llm.gateway.economy.managed.unenforced", "reason", "MANAGED").count());
   }
 
   @Test
@@ -254,11 +254,10 @@ class IndividualBudgetInvocationTest {
   }
 
   @Test
-  void aDispatchWithoutCohortOrWithoutTheModeReaderIsNeverManaged() {
+  void aDispatchWithoutCohortIsNeverManaged() {
     when(budgets.settings()).thenReturn(offSettings());
     assertFalse(invocation.enforces(null));
-    var withoutReader = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters, null);
-    assertFalse(withoutReader.enforces(course));
+    assertFalse(invocation.managed(null));
     verifyNoInteractions(economies);
   }
 

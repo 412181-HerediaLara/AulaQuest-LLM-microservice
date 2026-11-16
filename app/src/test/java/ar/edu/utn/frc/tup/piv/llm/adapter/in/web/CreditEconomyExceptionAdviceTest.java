@@ -35,18 +35,16 @@ class CreditEconomyExceptionAdviceTest {
   }
 
   @Test
-  void aCheckViolationIsAStateConflictAndAnyOtherIntegrityFailureStaysInternal() {
-    var check = advice.integrity(new DataIntegrityViolationException("private",
-        new java.sql.SQLException("checkpoint identity conflict", "23514")), correlated());
-    assertThat(check.getStatus()).isEqualTo(409);
-    assertThat(check.getProperties()).containsEntry("code", "credit_state_conflict")
-        .containsEntry("request_id", "request-123");
-    assertThat(check.getDetail()).doesNotContain("checkpoint", "private");
-    for (var other : new DataIntegrityViolationException[] {new DataIntegrityViolationException("private"),
+  void aCheckViolationIsNeverPresentedAsAClientConflict() {
+    // Una invariante rota (held/reserved, límites, checkpoint inmutable) sigue
+    // alertando como 500; la carrera del checkpoint se clasifica en su adapter.
+    for (var other : new DataIntegrityViolationException[] {
+        new DataIntegrityViolationException("private", new java.sql.SQLException("held exceeds reserved", "23514")),
         new DataIntegrityViolationException("private", new java.sql.SQLException("fk", "23503"))}) {
-      var problem = advice.integrity(other, correlated());
+      var problem = advice.internal(other, correlated());
       assertThat(problem.getStatus()).isEqualTo(500);
       assertThat(problem.getProperties()).containsEntry("code", "credit_internal_error");
+      assertThat(problem.getDetail()).doesNotContain("private", "held");
     }
   }
 
@@ -62,6 +60,8 @@ class CreditEconomyExceptionAdviceTest {
     assertThat(conflict.getProperties()).containsEntry("code", "credit_checkpoint_conflict")
         .containsEntry("request_id", "request-123");
     assertThat(unverified.getProperties()).containsEntry("code", "credit_checkpoint_organization_unverified");
+    // Cubre otra referencia u otra organización: el texto no elige una.
+    assertThat(conflict.getDetail()).isEqualTo("La cohorte ya tiene un checkpoint distinto");
   }
 
   @Test

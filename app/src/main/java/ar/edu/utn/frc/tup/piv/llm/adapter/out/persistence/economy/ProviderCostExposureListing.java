@@ -8,9 +8,9 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Lista las retenciones PROVIDER_COST EXPOSED que la resolución
- * administrativa puede cerrar. Una sola sentencia, sin locks, con el reloj
- * de la base que usa la resolución; filtra por la organización dueña de la
- * cuenta, así que otra organización ve una lista vacía. */
+ * administrativa puede cerrar. Una sola sentencia, sin locks, con el reloj y
+ * los intentos (solo los que tienen balance) que usa la resolución; filtra
+ * por la organización dueña de la cuenta. */
 final class ProviderCostExposureListing {
   /** Operaciones EXPOSED con su retención y el estado de sus intentos. */
   private static final String SELECT = """
@@ -24,8 +24,8 @@ final class ProviderCostExposureListing {
       from llm.gateway_economic_operations o
       join llm.gateway_economic_accounts a on a.id = o.account_id
       join llm.gateway_economic_requests r on r.id = o.billing_request_id
-      left join llm.ai_call_log l on l.economic_operation_id = o.id
-      left join llm.gateway_economic_attempt_balances b on b.attempt_id = l.id
+      left join (llm.ai_call_log l join llm.gateway_economic_attempt_balances b on b.attempt_id = l.id)
+        on l.economic_operation_id = o.id
       where a.organization_id = ? and a.course_cohort_id = ?
         and o.state = 'EXPOSED' and o.settlement_mode = 'PROVIDER_COST'
       group by o.id, a.student_id, r.closed_at

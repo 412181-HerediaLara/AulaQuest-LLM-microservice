@@ -22,7 +22,7 @@ Fecha: 2026-11-16. `llm-service.openapi.yaml` 4.86.0 y `credit-economy.openapi.j
 - **Riesgo.** El gateway decidía la admisión monetaria solo con la configuración (`llm.gateway.economy.individual.mode=ENFORCE` y la lista `activation.cohorts`). Si una cohorte que ya estaba en MANAGED salía de esa lista, por ejemplo por un redeploy con la economía en OFF, Tutor, RAG y el asistente despachaban sin reserva ni débito. Eso rompe la procedencia de lotes.
 - **Decisión.** `IndividualBudgetInvocation` lee el modo persistido (`credit_economy_cohorts.mode`) solo cuando la configuración no exige ENFORCE para la cohorte.
   - **MANAGED fuera de ENFORCE.** Una cohorte MANAGED en esa situación queda protegida y el despacho se rechaza antes de llamar al proveedor: 503 con `error=ai_pricing_unavailable`, más la métrica `llm.gateway.economy.managed.unenforced{reason=MANAGED}` y un log WARN con la cohorte.
-  - **Modo ilegible.** Si no se puede leer el modo, el despacho también se rechaza: 503 `dependency_unavailable`, métrica con `reason=UNKNOWN`.
+  - **Modo ilegible.** Si no se puede leer el modo y el proceso todavía no vio la cohorte en MANAGED, rige V1, con métrica `llm.gateway.economy.mode.unreadable` y log WARN. Un MANAGED leído queda en memoria (ningún comando vuelve a TRACKING), así que una cohorte ya vista en MANAGED sigue rechazando aunque la base falle. Ver la revisión de la PR más abajo.
   - **Readiness.** En `GET …/economy/activation`, `configured=false` sobre una cohorte MANAGED es la señal operativa del problema.
 - **Lo que no cambia.**
   - Las cohortes TRACKING o sin checkpoint conservan exactamente el comportamiento V1, incluido despachar sin admisión fuera de ENFORCE.
@@ -45,7 +45,8 @@ Fecha: 2026-11-16. `llm-service.openapi.yaml` 4.86.0 y `credit-economy.openapi.j
   - **Prevalidación.** `JdbcCreditProvenanceAdapter` verifica las mismas precondiciones, en la misma transacción y antes de llamar a la función.
   - **Otra referencia u otra organización.** Responde 409 `credit_checkpoint_conflict`.
   - **Sin proyección de organización.** Responde 409 `credit_checkpoint_organization_unverified`. Se reintenta cuando Cursos publica la organización de la cohorte.
-  - **Carrera.** Si dos checkpoints concurrentes llegan a la base, la violación de chequeo (23514) responde 409 `credit_state_conflict`. Cualquier otra violación de integridad sigue siendo 500.
+  - **Orden.** El mismo que la función: primero la proyección de la organización (también en un replay), después el checkpoint existente.
+  - **Carrera.** Si otro checkpoint gana entre la verificación y la función (23514), el adapter lo reclasifica contra el ganador: misma referencia, replay; otra, `credit_checkpoint_conflict`. Cualquier otra violación de integridad sigue siendo 500; `CreditEconomyAdvice` no convierte 23514 en conflicto.
   - **Replay.** La misma referencia sigue siendo replay.
 
 ## Claves personales y cotización (P2-3, sin cambio de modelo)
@@ -75,13 +76,27 @@ El comentario del código decía que la clave del docente "la paga su dueño"; s
   - **HTTP.** Respuesta 200 con todos los campos; lista vacía para otra organización; 404 sin organización; 422 con `limit` inválido; 401 sin principal humano.
 - **`IndividualBudgetInvocationTest`.**
   - MANAGED fuera de ENFORCE se rechaza sin cotizar, reservar ni ejecutar.
-  - Un modo ilegible da `dependency_unavailable`.
+  - Un modo ilegible conserva V1 y cuenta la métrica.
   - TRACKING conserva V1.
   - MANAGED dentro de ENFORCE no relee el modo.
   - Sin cohorte o sin lector, nunca es MANAGED.
 - **Checkpoint.**
   - `CreditProvenanceIT`: conflictos con nombre, replay y lector de modo.
   - `ManagedCreditHttpTest`: 409 con `code` propio.
-  - `CreditEconomyExceptionAdviceTest`: 23514 da 409 y cualquier otra integridad, 500.
+  - `JdbcCreditProvenanceAdapterTest`: la carrera se reclasifica (replay o conflicto) y cualquier otra integridad sigue saliendo.
+  - `CreditEconomyExceptionAdviceTest`: toda violación de integridad, incluido 23514, da 500.
 - **`MultidomainBudgetGateTest`.** En MANAGED, todo recorrido pasa por la admisión aunque no esté seleccionado, y un rechazo no despacha. Sin configuración y fuera de MANAGED se conserva V1, consultando solo el modo.
 - **Contrato y rutas.** `ExposureResolutionServiceTest`, `OpenApiContractTest` (4.86.0) y la matriz `develop-route-roles.tsv`.
+
+## Revisión de la PR #506 (2026-11-16)
+
+Cambios por los dos comentarios de revisión sobre `a4f052555`:
+
+- **Modo ilegible.** Antes rechazaba con 503 `dependency_unavailable` toda cohorte fuera de ENFORCE, también las TRACKING y con la economía en OFF, y el Tutor grababa ese 503 en su idempotencia. Ahora rige V1 salvo para una cohorte ya vista en MANAGED.
+- **Lectura por despacho.** Se mantiene una lectura por clave primaria por despacho fuera de ENFORCE. No se condiciona a `mode != OFF` ni a `llm.credits.http-enabled`: el riesgo que se cierra es justamente una cohorte MANAGED con esa configuración apagada por un redeploy. El MANAGED leído no se relee, así que en MANAGED ya no hay doble lectura.
+- **23514.** Deja de mapearse en `CreditEconomyAdvice` (afectaba a los cinco controllers y escondía invariantes rotas como 409). Se clasifica solo en `JdbcCreditProvenanceAdapter.checkpoint`.
+- **Orden del checkpoint.** Igual al de `credit_import_cohort`. El mensaje de `credit_checkpoint_conflict` pasa a ser neutro ("ya tiene un checkpoint distinto").
+- **Listado de exposiciones.** Usa el mismo `JOIN` intento-balance que la resolución. Los intentos no facturables se registran sin `economic_operation_id`, así que hoy no había divergencia observable; ahora coinciden por construcción.
+- **Key propia del alumno en MANAGED fuera de ENFORCE.** Se sigue rechazando y queda documentado: la preferencia personal se revalida al despachar y M1 puede terminar usando la clave del sistema.
+- **`economies == null`.** Se quitó la rama; el lector siempre se inyecta.
+- **Fuera del código.** Descripción y título de la PR desactualizados; versión 4.86.0 repetida con #509 y 4.83.0 con #507 (se renumera al mergear la segunda); gate completo pendiente sobre el head.

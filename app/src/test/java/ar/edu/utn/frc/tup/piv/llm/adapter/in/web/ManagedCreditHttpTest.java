@@ -119,8 +119,9 @@ class ManagedCreditHttpTest {
           .andExpect(jsonPath("$.code").value("credit_checkpoint_conflict"));
       mvc.perform(checkpoint(tenant)).andExpect(status().isConflict())
           .andExpect(jsonPath("$.code").value("credit_checkpoint_organization_unverified"));
-      mvc.perform(checkpoint(tenant)).andExpect(status().isConflict())
-          .andExpect(jsonPath("$.code").value("credit_state_conflict"));
+      // Un 23514 que el adapter no reclasificó es una invariante rota: 500.
+      mvc.perform(checkpoint(tenant)).andExpect(status().isInternalServerError())
+          .andExpect(jsonPath("$.code").value("credit_internal_error"));
       mvc.perform(checkpoint(tenant)).andExpect(status().isOk()).andExpect(jsonPath("$.reference").value("cut-1"));
     }
     var captured = ArgumentCaptor.forClass(CreditProvenancePort.Checkpoint.class);

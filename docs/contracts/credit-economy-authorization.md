@@ -76,15 +76,16 @@ Las solicitudes de aporte docente exigen la cohorte en MANAGED; la configuració
 límites solo exige el checkpoint.
 
 Errores del checkpoint (desde `credit-economy.openapi.json` 0.8.0). Las precondiciones
-de `llm.credit_import_cohort` se verifican en la misma transacción antes de llamarla:
+de `llm.credit_import_cohort` se verifican en la misma transacción y en el mismo orden
+(primero la organización, después el checkpoint existente) antes de llamarla:
 
 | Caso | Respuesta |
 |---|---|
+| LLM todavía no tiene la proyección cohorte→organización de Cursos (también en un replay) | 409 `credit_checkpoint_organization_unverified` (reintentar cuando Cursos la publique) |
 | Misma referencia ya registrada | 200, replay sin escribir de nuevo |
-| La cohorte ya tiene checkpoint con otra referencia u otra organización | 409 `credit_checkpoint_conflict` |
-| LLM todavía no tiene la proyección cohorte→organización de Cursos | 409 `credit_checkpoint_organization_unverified` (reintentar cuando Cursos la publique) |
-| Carrera detectada por la base (SQLSTATE 23514) | 409 `credit_state_conflict` |
-| Cualquier otra violación de integridad | 500 `credit_internal_error` |
+| La cohorte ya tiene un checkpoint distinto | 409 `credit_checkpoint_conflict` |
+| Carrera: otro checkpoint ganó entre la verificación y la función (SQLSTATE 23514) | Se reclasifica contra el ganador: misma referencia, replay; otra, 409 `credit_checkpoint_conflict` |
+| Cualquier otra violación de integridad, incluido otro 23514 | 500 `credit_internal_error` (el advice no convierte 23514 en conflicto) |
 
 ### Protección fail-closed de MANAGED
 
@@ -99,8 +100,16 @@ la cohorte:
 - MANAGED fuera de ENFORCE: Tutor, asistente y los recorridos RAG/agente se rechazan antes
   de llamar al proveedor con 503 `error=ai_pricing_unavailable`; métrica
   `llm.gateway.economy.managed.unenforced{reason=MANAGED}` y log WARN con la cohorte.
-- Modo ilegible (base indisponible): 503 `dependency_unavailable`, `reason=UNKNOWN`.
-- TRACKING o sin checkpoint: comportamiento V1 sin cambios.
+- Un MANAGED leído queda en memoria del proceso (ningún comando vuelve a TRACKING): no se
+  relee ni depende de la base después.
+- Modo ilegible de una cohorte que el proceso todavía no vio en MANAGED: rige V1, con métrica
+  `llm.gateway.economy.mode.unreadable` y log WARN. Una falla transitoria no corta Tutor ni RAG
+  en cohortes TRACKING ni deja un 503 grabado en la idempotencia del Tutor.
+- TRACKING o sin checkpoint: comportamiento V1 sin cambios. El costo es una lectura por clave
+  primaria por despacho fuera de ENFORCE; no se saltea con `llm.gateway.economy.individual.mode=OFF`
+  ni con `llm.credits.http-enabled=false`, porque ese es justamente el desvío que se cierra.
+- La key propia del alumno también se rechaza en MANAGED fuera de ENFORCE: la preferencia
+  personal se revalida al despachar y M1 puede terminar usando la clave del sistema.
 - `GET …/economy/activation` con `mode=MANAGED` y `configured=false` es la señal operativa;
   se corrige restituyendo la configuración ENFORCE, no se reabre el despacho sin débito.
 

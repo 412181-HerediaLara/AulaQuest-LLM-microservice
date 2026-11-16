@@ -66,20 +66,30 @@ public final class IndividualBudgetInvocation {
     return budgets.settings().mode() != IndividualBudgetSettings.Mode.OFF;
   }
 
-  /** Una cohorte MANAGED fuera de la configuración ENFORCE, o cuyo modo no se
-   * puede leer, también exige la admisión: ahí se rechaza en vez de
-   * despachar sin débito.
+  /** Una cohorte MANAGED fuera de la configuración ENFORCE también exige la
+   * admisión: ahí se rechaza en vez de despachar sin débito.
    * @param course cohorte
    * @return si se requiere la nueva admisión para este flujo */
   public boolean enforces(UUID course) {
     return budgets.settings().enforces(course) || managed(course);
   }
 
-  /** @param course cohorte
-   * @return si la cohorte está en MANAGED o su modo no se pudo leer; en ambos
-   *     casos ningún despacho del alumno puede salir sin admisión */
+  /** Si el modo no se puede leer y la cohorte no se vio antes en MANAGED,
+   * rige V1: una falla transitoria no corta las cohortes TRACKING.
+   * @param course cohorte
+   * @return si la cohorte está en MANAGED: ningún despacho del alumno sale
+   *     sin admisión */
   public boolean managed(UUID course) {
-    return economy(course) != Economy.UNMANAGED;
+    if (course == null) {
+      return false;
+    }
+    try {
+      return economies.managed(course);
+    } catch (DataAccessException unavailable) {
+      meters.counter("llm.gateway.economy.mode.unreadable").increment();
+      LOGGER.warn("No se pudo leer el modo económico de la cohorte {}; rige V1", course, unavailable);
+      return false;
+    }
   }
 
   /** @param <T> respuesta existente
@@ -106,16 +116,15 @@ public final class IndividualBudgetInvocation {
       Supplier<T> body, boolean multidomain) {
     var course = request.attribution().courseCohortId();
     if (!budgets.settings().enforces(course)) {
-      var economy = economy(course);
-      if (economy == Economy.UNMANAGED) {
+      if (!managed(course)) {
         return body.get();
       }
-      // Fail-closed: MANAGED salió de ENFORCE por configuración, o no se pudo
-      // leer su modo. Sin admisión no hay reserva ni débito: no se despacha.
-      meters.counter("llm.gateway.economy.managed.unenforced", "reason", economy.name()).increment();
-      LOGGER.warn("Despacho rechazado: cohorte {} sin ENFORCE y economía {}", course, economy);
-      throw new StudentBudgetRejected(economy == Economy.MANAGED ? StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE
-          : StudentBudgetRejected.Code.DEPENDENCY_UNAVAILABLE, null);
+      // Fail-closed: MANAGED salió de ENFORCE por configuración. Sin admisión
+      // no hay reserva ni débito, ni siquiera para una key personal que M1
+      // puede reemplazar por la del sistema al despachar: no se despacha.
+      meters.counter("llm.gateway.economy.managed.unenforced", "reason", "MANAGED").increment();
+      LOGGER.warn("Despacho rechazado: cohorte {} en MANAGED sin ENFORCE", course);
+      throw new StudentBudgetRejected(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, null);
     }
     try {
       return protectedInvoke(request, timeout, stages, body, multidomain);
@@ -164,28 +173,6 @@ public final class IndividualBudgetInvocation {
     } finally {
       session.finish();
     }
-  }
-
-  private Economy economy(UUID course) {
-    if (course == null || economies == null) {
-      return Economy.UNMANAGED;
-    }
-    try {
-      return economies.managed(course) ? Economy.MANAGED : Economy.UNMANAGED;
-    } catch (DataAccessException unavailable) {
-      LOGGER.warn("No se pudo leer el modo económico de la cohorte {}", course, unavailable);
-      return Economy.UNKNOWN;
-    }
-  }
-
-  /** Modo económico persistido, visto desde el despacho. */
-  private enum Economy {
-    /** Sin checkpoint o en TRACKING: decide solo la configuración (V1). */
-    UNMANAGED,
-    /** MANAGED: sin admisión no se despacha. */
-    MANAGED,
-    /** No se pudo leer: se trata como MANAGED. */
-    UNKNOWN
   }
 
   private static LogicalOperation.Trace requireTrace(LogicalInvocationRequest request) {
