@@ -126,13 +126,13 @@ class CourseMaterialListenerAvailabilityTest {
   @Test
   void bothEndsNullOrAbsentRemoveTheWindow() {
     listener.onMessage(changed("\"available_from\":null,\"available_until\":null,"), cohort.toString(), headers());
-    assertThat(saved().isUnbounded()).isTrue();
+    assertThat(saved()).extracting(SectionAvailabilityWindow::availableFrom, SectionAvailabilityWindow::availableUntil).containsOnlyNulls();
 
     MaterialSectionPort other = mock(MaterialSectionPort.class);
     listener(other).onMessage(changed(""), cohort.toString(), headers());
     ArgumentCaptor<SectionAvailabilityWindow> window = ArgumentCaptor.forClass(SectionAvailabilityWindow.class);
     verify(other).saveAvailability(window.capture());
-    assertThat(window.getValue().isUnbounded()).isTrue();
+    assertThat(window.getValue()).extracting(SectionAvailabilityWindow::availableFrom, SectionAvailabilityWindow::availableUntil).containsOnlyNulls();
     verifyNoInteractions(deadLetters);
   }
 
