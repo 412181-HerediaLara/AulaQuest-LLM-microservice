@@ -380,7 +380,7 @@ public class AttemptEvaluationService {
       }
       // Las instrucciones docentes van como en calibración, antes de las skills,
       // solo si esa calibración las usó; si no, el prompt queda igual.
-      var directives = skillDirectives.resolve(attempt.courseCohortId());
+      var directives = skillDirectives.resolve(attempt.courseCohortId(), attempt.challengeId());
       var rubric =
           ExplainedEvaluatorPrompt.render(
               effectiveRubric.dimensions(),

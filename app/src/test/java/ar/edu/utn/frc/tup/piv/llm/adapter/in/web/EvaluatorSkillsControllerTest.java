@@ -109,13 +109,18 @@ class EvaluatorSkillsControllerTest {
             List.of(
                 courseView("rubric-alignment", "Alineación", "Desc", "PROMPT", "Inst", true)));
 
+    when(skillsService.replaceCourseSkills(courseId, activeKeys, actor.delegatedUserId()))
+        .thenReturn(new EvaluatorSkillsService.SkillsChange(true, true));
+
     UpdateCourseSkillsRequest request = new UpdateCourseSkillsRequest(activeKeys);
-    List<EvaluatorSkillResponse> response =
-        controller.updateCourseSkills(courseId, request);
+    var entity = controller.updateCourseSkills(courseId, request);
+    List<EvaluatorSkillResponse> response = entity.getBody();
 
     assertThat(response).hasSize(1);
     assertThat(response.get(0).skillKey()).isEqualTo("rubric-alignment");
     assertThat(response.get(0).isActive()).isTrue();
+    // El cuerpo no cambia; el aviso de recalibrar viaja en el encabezado.
+    assertThat(entity.getHeaders().getFirst("X-Recalibration-Required")).isEqualTo("true");
     verify(skillsService).replaceCourseSkills(courseId, activeKeys, actor.delegatedUserId());
     verify(resourceAuthorization).requireCourseMutation(courseId, actor);
   }

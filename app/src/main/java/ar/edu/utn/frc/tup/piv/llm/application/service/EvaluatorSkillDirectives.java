@@ -45,12 +45,23 @@ public class EvaluatorSkillDirectives {
   /** @param courseCohortId curso/cohorte del intento evaluado
    * @return las directivas que entran, ordenadas por clave; vacías si no hay */
   public Resolved resolve(UUID courseCohortId) {
+    return resolve(courseCohortId, null);
+  }
+
+  /** Las skills son las de la calibración vigente (la del desafío si tiene una
+   * activa, si no la del curso), con las versiones de su foto. Sin calibración
+   * vigente con foto, usa los adjuntos actuales del curso.
+   * @param courseCohortId curso/cohorte del intento evaluado
+   * @param challengeId desafío del intento; null si es de curso
+   * @return las directivas que entran, ordenadas por orden de ejecución; vacías si no hay */
+  public Resolved resolve(UUID courseCohortId, UUID challengeId) {
     if (courseCohortId == null) {
       return Resolved.NONE;
     }
     List<EvaluatorSkillDirective> active;
     try {
-      active = skills.findActiveDirectives(courseCohortId);
+      active = skills.findGovernedDirectives(courseCohortId, challengeId)
+          .orElseGet(() -> skills.findActiveDirectives(courseCohortId));
     } catch (RuntimeException failure) {
       // Sin skills se sigue evaluando con la rúbrica: no se frena la nota.
       LOG.warn("No se pudieron leer las skills del curso {}; se evalúa sin ellas [error={}]",

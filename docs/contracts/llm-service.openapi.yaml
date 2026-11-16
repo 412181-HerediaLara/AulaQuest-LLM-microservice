@@ -3908,7 +3908,7 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/UpdateCourseSkillsRequest' } } }
       responses:
-        '200': { description: Skills del curso luego de la actualización, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EvaluatorSkillResponse' } } } } }
+        '200': { description: Skills del curso luego de la actualización. Si el conjunto cambió y el curso tiene calibración vigente, el encabezado `X-Recalibration-Required: true` avisa que hay que recalibrar; la calibración vigente no se expira y sigue gobernando con las versiones de su foto. El cuerpo no cambia., content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/EvaluatorSkillResponse' } } } } }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/CourseMutationForbidden' }
         '422': { $ref: '#/components/responses/Problem' }
@@ -5842,6 +5842,42 @@ paths:
         '403': {$ref: '#/components/responses/CourseMutationForbidden'}
         '404': {$ref: '#/components/responses/Problem'}
         '413': {$ref: '#/components/responses/Problem'}
+        '503': {$ref: '#/components/responses/Problem'}
+    put:
+      tags: [Calibration]
+      summary: Replace the skill selection of a private draft
+      description: Replaces the draft's selected skills. Each item gives exactly one of skill_key (its latest available version) or skill_version_id (that exact version). A stale revision answers 409; a selection that exceeds the skill limits answers 422. Requires Idempotency-Key. The calibration run takes the skill versions of this selection into its profile snapshot.
+      operationId: replaceCalibrationDraftSkills
+      security: [{gatewayUser: []}]
+      parameters:
+        - {$ref: '#/components/parameters/CourseId'}
+        - {$ref: '#/components/parameters/CalibrationDraftId'}
+        - {$ref: '#/components/parameters/IdempotencyKey'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, skills]
+              properties:
+                revision: {type: integer, format: int64, minimum: 0, description: Revision of the draft the client knows}
+                skills:
+                  type: array
+                  description: Skills to select; an empty list clears the selection
+                  items:
+                    type: object
+                    description: Exactly one of skill_key or skill_version_id
+                    properties:
+                      skill_key: {type: string}
+                      skill_version_id: {type: string, format: uuid}
+      responses:
+        '200': {description: Private draft with the replaced skill selection, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationDraft'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/CourseMutationForbidden'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
   /courses/{courseId}/calibration-history:
     get:

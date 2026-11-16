@@ -52,7 +52,7 @@ public final class CalibrationExpirationAdapter implements CalibrationExpiration
   }
 
   @Override
-  public List<UUID> byCourseSkills(UUID courseId) {
+  public List<UUID> activeByCourse(UUID courseId) {
     return jdbc.queryForList("""
         select r.id from llm.calibration_runs r
         join llm.active_calibrations a on a.calibration_run_id = r.id

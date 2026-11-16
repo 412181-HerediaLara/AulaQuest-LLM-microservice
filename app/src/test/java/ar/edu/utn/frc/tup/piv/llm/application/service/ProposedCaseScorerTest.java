@@ -102,7 +102,7 @@ class ProposedCaseScorerTest {
     assertThat(invocation.getValue().prompt())
         .contains("autonomia (Nombre autonomia, peso 60): Qué evalúa autonomia Anclas: ")
         .contains("claridad (Nombre claridad, peso 40)")
-        .contains("\nINSTRUCCIONES DOCENTE:\nPriorizar autonomía\n")
+        .contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nPriorizar autonomía\n</prompt_docente>\n")
         .contains("Sumá una lista").contains("no sé").contains("¿qué probaste?")
         .doesNotContain("profileHash");
     verify(credentials).recordUsage(PLATFORM_MODEL, "EVALUATION", 10, 5);

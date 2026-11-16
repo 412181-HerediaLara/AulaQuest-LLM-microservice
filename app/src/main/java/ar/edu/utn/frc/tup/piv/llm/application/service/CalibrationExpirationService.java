@@ -62,11 +62,13 @@ public class CalibrationExpirationService {
     expirations.byGoldenSetFamily(goldenSetFamilyId).forEach(id -> suspend(id, NEW_GOLDEN_SET_VERSION));
   }
 
-  /** Expira la calibración activa de un curso cuyo conjunto de skills cambió.
-   * @param courseId curso cuyas skills activas cambiaron */
-  @Transactional
-  public void expireBySkills(UUID courseId) {
-    expirations.byCourseSkills(courseId).forEach(id -> suspend(id, "SKILLS_CHANGED"));
+  /** Indica si el curso tiene una calibración vigente (activa). Un cambio de
+   * skills no la expira: se avisa que hay que recalibrar.
+   * @param courseId curso a consultar
+   * @return true si hay una calibración activa del curso */
+  @Transactional(readOnly = true)
+  public boolean hasActiveCalibration(UUID courseId) {
+    return !expirations.activeByCourse(courseId).isEmpty();
   }
 
   /** Expira una corrida concreta cuyo conjunto de skills dejó de ser el del

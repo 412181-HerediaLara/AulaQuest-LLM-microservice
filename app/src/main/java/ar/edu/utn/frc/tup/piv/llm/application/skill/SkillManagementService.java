@@ -114,7 +114,9 @@ public class SkillManagementService implements SkillManagementUseCase {
     SkillVersion saved = skillVersions.saveVersion(version);
     String name = metadata.name();
     String description = metadata.description();
-    return result(saved, key, name, description, command.courseId());
+    boolean recalibration = skillVersions.hasCalibratedAttachment(artifact.artifactId());
+    return result(saved, key, name, description, command.courseId())
+        .withRecalibrationRequired(recalibration);
   }
 
   /** {@inheritDoc} */

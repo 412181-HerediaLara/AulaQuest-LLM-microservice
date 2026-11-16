@@ -822,6 +822,7 @@ public class VersionedSkillsController {
       boolean includeContent) {
     return new SkillVersionResponse(result.skillVersionId(), result.artifactId(), result.skillKey(),
         result.name(), result.description(), result.version(), result.state().name(),
-        result.contentHash(), includeContent ? result.contentMarkdown() : null);
+        result.contentHash(), includeContent ? result.contentMarkdown() : null,
+        result.recalibrationRequired() ? Boolean.TRUE : null);
   }
 }

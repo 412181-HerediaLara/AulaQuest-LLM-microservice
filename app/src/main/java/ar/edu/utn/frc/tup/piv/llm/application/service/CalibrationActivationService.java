@@ -93,6 +93,7 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
     Set<UUID> approvedChallenges =
         confirmations.consume(confirmationToken, courseId, runId, selectedChallenges);
     workflow.activate(courseId, runId, actor);
+    skillsVersions.alignToRun(courseId, runId);
     persistCourseBaseline(courseId, runId, actor);
     int migrated = assignments.migrate(courseId, runId, approvedChallenges);
     audit.record(
@@ -132,6 +133,7 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
     CallerIdentity system =
         new CallerIdentity(SYSTEM_SERVICE_ID, creator, UUID.randomUUID().toString(), null);
     workflow.activate(courseId, runId, system);
+    skillsVersions.alignToRun(courseId, runId);
     persistCourseBaseline(courseId, runId, system);
     return true;
   }

@@ -37,6 +37,14 @@ public class CalibrationSkillsVersions {
     skills.lockCalibrationSkills(courseId);
   }
 
+  /** Alinea los adjuntos del curso con la foto de la corrida que se activa: la
+   * calibración vigente es la verdad sobre qué skills evalúan.
+   * @param courseId curso de la corrida
+   * @param runId corrida activada */
+  public void alignToRun(UUID courseId, UUID runId) {
+    skills.alignCourseSkills(courseId, runId);
+  }
+
   /** Indica si el curso cambió sus skills desde que empezó la corrida. Una
    * corrida sin versión registrada nunca figura como desactualizada.
    * @param runId corrida a consultar

@@ -87,6 +87,15 @@ public final class UntrustedText {
     return "<" + STUDENT_TAG + ">\n" + neutralize(text) + "\n</" + STUDENT_TAG + ">";
   }
 
+  /** Prompt detallado del docente tal como entra al prompt del evaluador y de
+   * calibración: es dato no confiable, entre etiquetas propias, igual que las
+   * skills. Las etiquetas del servicio que contenga se neutralizan.
+   * @param text prompt del docente; puede ser null
+   * @return el texto delimitado y neutralizado */
+  public static String teacherPrompt(String text) {
+    return "<" + TEACHER_PROMPT_TAG + ">\n" + neutralize(text) + "\n</" + TEACHER_PROMPT_TAG + ">";
+  }
+
   /** Workspace context sent along an assistant request: untrusted, size-capped.
    * @param text context text to wrap
    * @param maxChars cap on the characters kept; the rest is dropped with a marker

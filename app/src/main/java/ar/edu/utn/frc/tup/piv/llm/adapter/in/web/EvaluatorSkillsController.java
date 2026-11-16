@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -291,7 +292,7 @@ public class EvaluatorSkillsController {
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
       serviceScopes = {SERVICE_SCOPE})
   @PutMapping("/courses/{courseId}/evaluator-skills")
-  public List<EvaluatorSkillResponse> updateCourseSkills(
+  public ResponseEntity<List<EvaluatorSkillResponse>> updateCourseSkills(
       @PathVariable UUID courseId,
       @RequestBody UpdateCourseSkillsRequest request) {
     if (authorization.isHumanCaller()) {
@@ -308,15 +309,34 @@ public class EvaluatorSkillsController {
           "UNKNOWN_SKILL_KEY: Una o más skills especificadas no existen en el catálogo");
     }
 
-    skillsService.replaceCourseSkills(courseId, activeKeys);
+    var change = skillsService.replaceCourseSkills(courseId, activeKeys);
 
-    return repository.findCourseSkills(courseId).stream()
+    List<EvaluatorSkillResponse> body = repository.findCourseSkills(courseId).stream()
         .map(
             s ->
                 new EvaluatorSkillResponse(
                     s.skillKey(), s.name(), s.description(), s.toolType(), s.isActive()))
         .toList();
+    return withRecalibrationNotice(body, change);
   }
+
+  /** El cuerpo sigue siendo la lista de skills (contrato v1); el aviso de que la
+   * calibración vigente debe recalibrarse viaja en el encabezado
+   * {@value #RECALIBRATION_HEADER}.
+   * @param body lista de skills del curso
+   * @param change resultado del cambio de skills
+   * @return la respuesta con el aviso si hace falta recalibrar */
+  private static ResponseEntity<List<EvaluatorSkillResponse>> withRecalibrationNotice(
+      List<EvaluatorSkillResponse> body, EvaluatorSkillsService.SkillsChange change) {
+    var builder = ResponseEntity.ok();
+    if (change.recalibrationRequired()) {
+      builder.header(RECALIBRATION_HEADER, "true");
+    }
+    return builder.body(body);
+  }
+
+  /** Encabezado que avisa que la calibración vigente del curso debe recalibrarse. */
+  static final String RECALIBRATION_HEADER = "X-Recalibration-Required";
 
   private CallerIdentity authorize(UUID courseId) {
     CallerIdentity actor = authorization.require();
@@ -332,7 +352,7 @@ public class EvaluatorSkillsController {
         .toList();
   }
 
-  private List<EvaluatorSkillResponse> updateCourseSkillsAsHuman(
+  private ResponseEntity<List<EvaluatorSkillResponse>> updateCourseSkillsAsHuman(
       UUID courseId, UpdateCourseSkillsRequest request) {
     CallerIdentity actor = authorizeHumanMutation(courseId);
     UUID userId = actor.delegatedUserId();
@@ -346,11 +366,12 @@ public class EvaluatorSkillsController {
           "UNKNOWN_SKILL_KEY: Una o más skills especificadas no existen en el catálogo");
     }
 
-    skillsService.replaceCourseSkills(courseId, activeKeys, userId);
+    var change = skillsService.replaceCourseSkills(courseId, activeKeys, userId);
 
-    return repository.findCourseSkills(courseId).stream()
+    List<EvaluatorSkillResponse> body = repository.findCourseSkills(courseId).stream()
         .map(s -> toCourseResponse(s, userId))
         .toList();
+    return withRecalibrationNotice(body, change);
   }
 
   private EvaluatorSkillResponse toCourseResponse(

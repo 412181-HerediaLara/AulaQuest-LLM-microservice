@@ -1,16 +1,31 @@
 package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseCalibrationPermissionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
+import ar.edu.utn.frc.tup.piv.llm.provider.fake.FakeProviderAdapter;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+@Import(TestCourseOwnershipConfiguration.class)
 class ImportAndAdminIT extends AbstractIntegrationIT {
   private static final String ROW = GoldenSetFlowIT.CASE.replaceAll("\\s+", " ");
+  /** Desde C3 la propuesta asistida exige las dimensiones de la rúbrica (sin ellas, 400). */
+  private static final String PROPOSAL_BODY = "{\"count\":2,\"challenge_context\":{\"external_challenge_id\":\"ch-suma\",\"statement\":\"Sumá una lista\"},\"dimensions\":[{\"key\":\"autonomia\","
+      + "\"name\":\"Autonomía\",\"weight\":100,\"description\":\"Intenta antes\",\"anchors\":"
+      + "{\"low\":{\"behavior\":\"bajo\",\"reference_score\":20},"
+      + "\"medium\":{\"behavior\":\"medio\",\"reference_score\":55},"
+      + "\"high\":{\"behavior\":\"alto\",\"reference_score\":90}}}]}";
 
   private String draft(UUID c) throws Exception {
     return body(mvc.perform(
@@ -163,17 +178,31 @@ class ImportAndAdminIT extends AbstractIntegrationIT {
         .andExpect(status().isConflict());
   }
 
+  @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
+
+  @BeforeEach
+  void teacherMayPropose() {
+    seedFakeFunctionAssignment("generator", FakeProviderAdapter.EVALUATOR_AUTHORING_MODEL_ID);
+    lenient().when(calibrationPermissions.permissionOf(any())).thenReturn(CalibrationPermission.ALLOWED);
+  }
+
   @Test
   void syntheticProposalsAndAnonymizedPreviews() throws Exception {
     UUID c = UUID.randomUUID();
+    String base = "/api/llm/courses/" + c + "/synthetic-golden-set-cases";
+    var accepted =
+        body(
+            mvc.perform(asHumanTeacher(post(base), c).content(PROPOSAL_BODY))
+                .andExpect(status().isAccepted()));
+    assertThat(accepted.path("state").asText()).isEqualTo("QUEUED");
+    // La propuesta se arma en un job asíncrono: el contrato solo promete el encolado y la
+    // consulta por id (el procesamiento lo cubre GoldenSetAssistedIT).
     var proposal =
         body(
-            mvc.perform(
-                    asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c)
-                        .content("{\"count\":2}"))
-                .andExpect(status().isAccepted()));
-    assertThat(proposal.path("items")).isNotEmpty();
-    mvc.perform(asHumanTeacher(post("/api/llm/courses/" + c + "/synthetic-golden-set-cases"), c))
+            mvc.perform(asHumanTeacher(get(base + "/" + accepted.path("id").asText()), c))
+                .andExpect(status().isOk()));
+    assertThat(proposal.path("id").asText()).isEqualTo(accepted.path("id").asText());
+    mvc.perform(asHumanTeacher(post(base), c).content(PROPOSAL_BODY))
         .andExpect(status().isAccepted());
 
     mvc.perform(asTeacher(get("/api/llm/courses/" + c + "/eligible-interactions"), c))

@@ -15,9 +15,9 @@ public interface CalibrationExpirationPort {
    * @return active runs of the family */
   List<UUID> byGoldenSetFamily(UUID familyId);
 
-  /** @param courseId course whose skills changed
+  /** @param courseId course whose calibration is requested
    * @return active runs of the course */
-  List<UUID> byCourseSkills(UUID courseId);
+  List<UUID> activeByCourse(UUID courseId);
 
   /** @param runId run to expire
    * @param reason expiration reason */

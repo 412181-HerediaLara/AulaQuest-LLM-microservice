@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.CalibrationCase;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
@@ -107,7 +108,8 @@ final class CalibrationEvaluationPrompts {
 
   private static void appendTeacherInstructions(StringBuilder sb, String userPrompt) {
     if (userPrompt != null && !userPrompt.isBlank()) {
-      sb.append("\nINSTRUCCIONES DOCENTE:\n").append(userPrompt).append('\n');
+      sb.append("\nINSTRUCCIONES DOCENTE:\n")
+          .append(UntrustedText.teacherPrompt(userPrompt)).append('\n');
     }
   }
 

@@ -151,7 +151,33 @@ public interface SkillManagementUseCase {
       String contentMarkdown,
       String contentHash,
       SkillState state,
-      UUID courseId) {
+      UUID courseId,
+      boolean recalibrationRequired) {
+    /** Proyección sin aviso de recalibración.
+     * @param skillVersionId versión
+     * @param artifactId familia
+     * @param skillKey clave de compatibilidad
+     * @param name nombre
+     * @param description descripción
+     * @param version número de versión
+     * @param contentMarkdown contenido
+     * @param contentHash huella del contenido
+     * @param state estado
+     * @param courseId curso/cohorte */
+    public Result(
+        UUID skillVersionId, UUID artifactId, String skillKey, String name, String description,
+        int version, String contentMarkdown, String contentHash, SkillState state, UUID courseId) {
+      this(skillVersionId, artifactId, skillKey, name, description, version, contentMarkdown,
+          contentHash, state, courseId, false);
+    }
+
+    /** @param value true si la versión exige recalibrar la calibración vigente
+     * @return la misma proyección con el aviso indicado */
+    public Result withRecalibrationRequired(boolean value) {
+      return new Result(skillVersionId, artifactId, skillKey, name, description, version,
+          contentMarkdown, contentHash, state, courseId, value);
+    }
+
     /** @param version domain version
      * @param key compatibility key
      * @param nameParam display name
@@ -164,7 +190,7 @@ public interface SkillManagementUseCase {
       return new Result(
           version.skillVersionId(), version.artifactId(), key, nameParam, descriptionParam,
           version.versionNumber(), version.contentMarkdown(), version.contentHash(),
-          version.state(), courseIdParam);
+          version.state(), courseIdParam, false);
     }
   }
 }

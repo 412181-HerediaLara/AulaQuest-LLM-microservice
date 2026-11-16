@@ -58,7 +58,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
     Map<String, Object> stored = evaluate(version, course);
 
     String prompt = (String) stored.get("effective_prompt");
-    assertThat(prompt).contains("\nINSTRUCCIONES DOCENTE:\n" + APPROVED + "\n");
+    assertThat(prompt).contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\n" + APPROVED + "\n</prompt_docente>\n");
     assertThat(stored.get("prompt_version")).isEqualTo(sha256(prompt));
     assertThat(stored.get("rubric_version_id")).isEqualTo(version);
   }
@@ -75,7 +75,7 @@ class EvaluationWithDetailedPromptIT extends AbstractIntegrationIT {
 
     // Sin prompt aprobado entra el del docente, como en la calibración.
     assertThat((String) stored.get("effective_prompt"))
-        .contains("\nINSTRUCCIONES DOCENTE:\nprompt crudo\n")
+        .contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nprompt crudo\n</prompt_docente>\n")
         .contains("\"justification\"");
   }
 

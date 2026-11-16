@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
@@ -16,15 +17,21 @@ class EvaluatorSkillsCalibrationExpiryIT extends AbstractIntegrationIT {
    * skill activa: el conjunto se fija con un PUT explícito antes de calibrar. */
   private static final String ACTIVE_SET = "[\"student_autonomy\"]";
 
+  /** Cambiar el conjunto no expira la vigente: avisa que hay que recalibrar y la vigente
+   * sigue gobernando con las versiones de su foto. */
   @Test
-  void changingTheActiveSkillsExpiresTheActiveCalibration() throws Exception {
+  void changingTheActiveSkillsWarnsRecalibrationAndKeepsTheActiveCalibration() throws Exception {
     UUID course = UUID.randomUUID();
     UUID runId = seedActiveCalibration(course);
 
-    putSkills(course, "[\"student_autonomy\",\"architecture_linter\"]");
+    mvc.perform(
+            asTeacher(put("/api/llm/courses/" + course + "/evaluator-skills"), course)
+                .content("{\"active_skill_keys\":[\"student_autonomy\",\"architecture_linter\"]}"))
+        .andExpect(status().isOk())
+        .andExpect(header().string("X-Recalibration-Required", "true"));
 
-    assertThat(stateOf(runId)).isEqualTo("EXPIRED");
-    assertThat(expirationReasonOf(runId)).isEqualTo("SKILLS_CHANGED");
+    assertThat(stateOf(runId)).isEqualTo("PASSED");
+    assertThat(expirationReasonOf(runId)).isNull();
   }
 
   @Test

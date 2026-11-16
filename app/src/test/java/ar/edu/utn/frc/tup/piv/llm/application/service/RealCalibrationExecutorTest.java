@@ -1254,7 +1254,7 @@ class RealCalibrationExecutorTest {
         sent.capture());
     assertThat(sent.getValue().modelId()).isEqualTo("gpt-4o-mini");
     assertThat(sent.getValue().prompt())
-        .contains("Rubrica de prueba\n\nINSTRUCCIONES DOCENTE:\nValorar la autonomía\n");
+        .contains("Rubrica de prueba\n\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nValorar la autonomía\n</prompt_docente>\n");
   }
 
   @Test
@@ -1558,7 +1558,7 @@ class RealCalibrationExecutorTest {
     assertThat(invocationCaptor.getValue().modelId()).isEqualTo("gpt-4o-mini");
     String sentPrompt = invocationCaptor.getValue().prompt();
     assertThat(sentPrompt)
-        .contains("INSTRUCCIONES DOCENTE:\nEnfocarse en buenas prácticas de clean code");
+        .contains("INSTRUCCIONES DOCENTE:\n<prompt_docente>\nEnfocarse en buenas prácticas de clean code");
     assertThat(sentPrompt).contains("HABILIDADES TÉCNICAS ACTIVADAS PARA EL ANÁLISIS:");
     assertThat(sentPrompt).contains("<habilidad>\nNombre: Revisor de Calidad\nInstrucciones:\n"
         + "Evaluar legibilidad y modularidad estricta.\n</habilidad>");

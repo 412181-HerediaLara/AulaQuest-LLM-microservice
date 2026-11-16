@@ -26,4 +26,11 @@ public interface CalibrationEvaluatorSkillsPort {
    * @param courseId course identifier
    */
   void lockCalibrationSkills(UUID courseId);
+  /** Alinea los adjuntos activos del curso con las versiones de la foto de la
+   * corrida activada: la calibración vigente es la verdad. No hace nada si la
+   * corrida no tiene foto (corridas anteriores a la foto de skills).
+   * @param courseId curso de la corrida
+   * @param runId corrida que pasa a ser la vigente
+   */
+  void alignCourseSkills(UUID courseId, UUID runId);
 }

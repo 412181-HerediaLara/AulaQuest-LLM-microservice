@@ -151,7 +151,7 @@ class AttemptEvaluationTeacherPromptTest {
 
     assertThat(outcome).isEqualTo(EvaluationOutcome.COMPLETED);
     String sent = sentSystemPrompt();
-    assertThat(sent).contains("\nINSTRUCCIONES DOCENTE:\n" + APPROVED + "\n");
+    assertThat(sent).contains("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\n" + APPROVED + "\n</prompt_docente>\n");
     assertThat(sent).isNotEqualTo(baseline);
     var row = ArgumentCaptor.forClass(PublishedEvaluation.class);
     var explanation = ArgumentCaptor.forClass(EvaluationExplanation.class);
@@ -270,6 +270,6 @@ class AttemptEvaluationTeacherPromptTest {
     assertThat(ExplainedEvaluatorPrompt.teacherSection(null)).isEmpty();
     assertThat(ExplainedEvaluatorPrompt.teacherSection("  ")).isEmpty();
     assertThat(ExplainedEvaluatorPrompt.teacherSection("x"))
-        .isEqualTo("\nINSTRUCCIONES DOCENTE:\nx\n");
+        .isEqualTo("\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\nx\n</prompt_docente>\n");
   }
 }

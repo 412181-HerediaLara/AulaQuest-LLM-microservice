@@ -21,8 +21,8 @@ class CalibrationEvaluationPromptsTest {
 
     String prompt = prompts.prompt("rubric", item, teacher);
 
-    assertThat(prompt).contains("rúbrica:\nrubric\n\nINSTRUCCIONES DOCENTE:\n" + teacher
-        + "\nConversación:");
+    assertThat(prompt).contains("rúbrica:\nrubric\n\nINSTRUCCIONES DOCENTE:\n<prompt_docente>\n" + teacher
+        + "\n</prompt_docente>\nConversación:");
     assertThat(prompt).contains("cada unitId debe ser exactamente uno de [");
   }
 

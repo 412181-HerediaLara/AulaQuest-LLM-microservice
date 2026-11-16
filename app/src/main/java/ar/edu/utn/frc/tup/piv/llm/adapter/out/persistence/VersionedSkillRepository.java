@@ -504,6 +504,18 @@ public class VersionedSkillRepository
     return snapshot;
   }
 
+  /** {@inheritDoc} */
+  @Override
+  public boolean hasCalibratedAttachment(UUID artifactId) {
+    Boolean found = jdbc.queryForObject(
+        "select exists (select 1 from llm.evaluator_skill_attachments att"
+            + " join llm.evaluator_skill_versions av on av.skill_version_id = att.skill_version_id"
+            + " join llm.active_calibrations ac on ac.course_id = att.course_id"
+            + " where av.artifact_id = ? and att.is_active = true and att.challenge_id is null)",
+        Boolean.class, artifactId);
+    return Boolean.TRUE.equals(found);
+  }
+
   /** @param calibrationRunId calibration run identifier
    * @return snapshots in execution order
    */

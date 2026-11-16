@@ -241,6 +241,87 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
 
   /** {@inheritDoc} */
   @Override
+  public Optional<List<EvaluatorSkillDirective>> findGovernedDirectives(
+      UUID courseId, UUID challengeId) {
+    return governingRunWithProfile(courseId, challengeId).map(runId -> jdbc.query(
+        "select skill_key, display_name, content_markdown from llm.calibration_skill_snapshots"
+            + " where calibration_run_id = ? order by execution_order, snapshot_id",
+        (rs, row) -> new EvaluatorSkillDirective(rs.getString(COLUMN_SKILL_KEY),
+            rs.getString("display_name"), rs.getString("content_markdown")),
+        runId));
+  }
+
+  /** Corrida vigente con foto: la del desafío si tiene una activa, si no la del curso.
+   * @param courseId curso del intento
+   * @param challengeId desafío del intento, o null
+   * @return la corrida, o vacío si no hay calibración vigente con foto */
+  private Optional<UUID> governingRunWithProfile(UUID courseId, UUID challengeId) {
+    if (challengeId != null) {
+      Optional<UUID> challengeRun = jdbc.query("""
+          select a.calibration_run_id from llm.challenge_calibration_assignments a
+          join llm.calibration_runs r on r.id = a.calibration_run_id
+          where a.course_id = ? and a.challenge_id = ? and r.profile_snapshot_id is not null
+          """, (rs, row) -> rs.getObject(1, UUID.class), courseId, challengeId)
+          .stream().findFirst();
+      if (challengeRun.isPresent()) {
+        return challengeRun;
+      }
+    }
+    return jdbc.query("""
+        select a.calibration_run_id from llm.active_calibrations a
+        join llm.calibration_runs r on r.id = a.calibration_run_id
+        where a.course_id = ? and r.state = 'PASSED' and r.profile_snapshot_id is not null
+        """, (rs, row) -> rs.getObject(1, UUID.class), courseId).stream().findFirst();
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional
+  public void alignCourseSkills(UUID courseId, UUID runId) {
+    Boolean hasProfile = jdbc.queryForObject(
+        "select profile_snapshot_id is not null from llm.calibration_runs where id = ?",
+        Boolean.class, runId);
+    if (!Boolean.TRUE.equals(hasProfile)) {
+      return;
+    }
+    List<PinnedVersion> pinned = jdbc.query(
+        "select skill_version_id, execution_order from llm.calibration_skill_snapshots"
+            + " where calibration_run_id = ? order by execution_order, snapshot_id",
+        (rs, row) -> new PinnedVersion(
+            rs.getObject("skill_version_id", UUID.class), rs.getInt("execution_order")),
+        runId);
+    Set<UUID> keep = pinned.stream().map(PinnedVersion::versionId).collect(Collectors.toSet());
+    for (UUID active : jdbc.queryForList(
+        "select skill_version_id from llm.evaluator_skill_attachments"
+            + " where course_id = ? and challenge_id is null and is_active = true",
+        UUID.class, courseId)) {
+      if (!keep.contains(active)) {
+        jdbc.update("update llm.evaluator_skill_attachments set is_active = false,"
+            + " detached_at = now() where course_id = ? and challenge_id is null"
+            + " and is_active = true and skill_version_id = ?", courseId, active);
+      }
+    }
+    for (PinnedVersion item : pinned) {
+      int updated = jdbc.update("update llm.evaluator_skill_attachments set is_active = true,"
+          + " detached_at = null, execution_order = ? where course_id = ?"
+          + " and challenge_id is null and skill_version_id = ?",
+          item.executionOrder(), courseId, item.versionId());
+      if (updated == 0) {
+        jdbc.update("insert into llm.evaluator_skill_attachments (course_id, challenge_id,"
+            + " skill_version_id, is_active, execution_order, attached_at)"
+            + " values (?, null, ?, true, ?, now())",
+            courseId, item.versionId(), item.executionOrder());
+      }
+    }
+  }
+
+  /** Versión fijada en la foto de una corrida y su orden de ejecución.
+   * @param versionId versión de skill
+   * @param executionOrder orden de ejecución dentro del curso */
+  private record PinnedVersion(UUID versionId, int executionOrder) { }
+
+  /** {@inheritDoc} */
+  @Override
   public List<ActiveEvaluatorSkill> findActiveSkills(UUID courseId) {
     return findAttachedSkills(courseId).stream()
         .map(skill -> new ActiveEvaluatorSkill(skill.skillKey(), skill.systemInstruction()))

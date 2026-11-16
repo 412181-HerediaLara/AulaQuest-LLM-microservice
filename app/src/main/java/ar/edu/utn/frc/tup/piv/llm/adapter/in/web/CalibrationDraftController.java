@@ -29,6 +29,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -251,6 +252,53 @@ public class CalibrationDraftController {
     return ResponseEntity.status(HttpStatus.CREATED)
         .body(new SkillUploadResponse(result.skillVersionId(), result.revision()));
   }
+
+  /**
+   * Reemplaza la selección de skills del borrador por las indicadas, por clave
+   * (se toma la última versión disponible) o por versión exacta. Con revisión
+   * vieja responde 409; si el conjunto excede los topes, 422.
+   * @param courseId curso dueño del borrador.
+   * @param draftId borrador editable.
+   * @param request revisión esperada y skills elegidas.
+   * @param headers idempotencia y correlación del pedido.
+   * @return el borrador con su selección actualizada. */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
+      value = AUTHZ_PERMISSION_LLM_CALIBRATION_WRITE,
+          legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
+              PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
+  @PutMapping("/{draftId}/skills")
+  public DraftResponse replaceSkills(
+      @PathVariable UUID courseId,
+      @PathVariable UUID draftId,
+      @Valid @RequestBody SkillSelectionRequest request,
+      @RequestHeader MultiValueMap<String, String> headers) {
+    String requestId = headers.getFirst(HEADER_REQUEST_ID);
+    String traceparent = headers.getFirst(HEADER_TRACEPARENT);
+    CallerContext.requireMutationHeaders(headers.getFirst(HEADER_IDEMPOTENCY_KEY), requestId);
+    var actor = CallerContext.withCorrelation(requireMutationActor(courseId), requestId, traceparent);
+    drafts.get(courseId, draftId, actor);
+    List<CalibrationDraftService.SkillRef> refs = request.skills() == null
+        ? List.of()
+        : request.skills().stream()
+            .map(ref -> new CalibrationDraftService.SkillRef(ref.skillKey(), ref.skillVersionId()))
+            .toList();
+    return DraftResponse.from(
+        drafts.replaceSkills(courseId, draftId, request.revision(), refs, actor));
+  }
+
+  /** Selección de skills del borrador con su revisión esperada.
+   * @param revision revisión esperada del borrador
+   * @param skills skills elegidas, cada una por skill_key o skill_version_id */
+  public record SkillSelectionRequest(
+      @PositiveOrZero @JsonProperty(PARAM_REVISION) long revision,
+      @JsonProperty("skills") List<SkillRefRequest> skills) { }
+
+  /** Una skill elegida: exactamente uno de los dos campos.
+   * @param skillKey clave de la skill
+   * @param skillVersionId versión exacta */
+  public record SkillRefRequest(
+      @JsonProperty("skill_key") String skillKey,
+      @JsonProperty("skill_version_id") UUID skillVersionId) { }
 
   private static String draftSkillKey(UUID draftId) {
     String draft = draftId.toString().replace("-", "");

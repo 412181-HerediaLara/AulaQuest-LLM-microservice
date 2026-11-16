@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.Reso
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftRunPort.RunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillManagementService;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftProgress;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftScope;
@@ -17,6 +18,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.DraftTimes
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraft.TargetType;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationDraftState;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.GoldenSetRules;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -210,6 +212,70 @@ public class CalibrationDraftService {
     CalibrationDraft updated = drafts.update(draftId, expectedRevision, baseline, normalized);
     appendMutation(updated, actor, "DRAFT_UPDATED", null);
     return updated;
+  }
+
+  /** Reemplaza la selección de skills del borrador. Cada skill llega por clave
+   * (se toma su última versión disponible) o por versión exacta. Los topes de
+   * skills se validan aquí: 422 si el conjunto los excede.
+   * @param courseId curso dueño del borrador
+   * @param draftId borrador editable
+   * @param expectedRevision revisión que conoce el cliente
+   * @param refs skills a elegir
+   * @param actor docente que modifica
+   * @return borrador actualizado */
+  @Transactional
+  public CalibrationDraft replaceSkills(UUID courseId, UUID draftId, long expectedRevision,
+      List<SkillRef> refs, CallerIdentity actor) {
+    CalibrationDraft current = authorization.requireDraftMutation(courseId, draftId, actor);
+    requireEditable(current);
+    if (current.revision() != expectedRevision) {
+      throw new CodedException(
+          CatalogCodes.CALIBRATION_DRAFT_REVISION_CONFLICT,
+          "Calibration draft revision conflict");
+    }
+    List<UUID> versionIds = new java.util.ArrayList<>();
+    for (SkillRef ref : refs == null ? List.<SkillRef>of() : refs) {
+      UUID versionId = resolveSkillVersion(ref);
+      if (!versionIds.contains(versionId)) {
+        versionIds.add(versionId);
+      }
+    }
+    budget.validateSkillSelection(versionIds);
+    ResourceSelection selection = drafts.findResourceSelection(draftId)
+        .orElse(new ResourceSelection(null, null, current.challengeId(), List.of()));
+    CalibrationDraft updated = drafts.update(draftId, expectedRevision, current.baseline(),
+        new ResourceSelection(selection.rubricVersionId(), selection.goldenSetVersionId(),
+            selection.challengeId(), versionIds));
+    appendMutation(updated, actor, "DRAFT_SKILLS_REPLACED", null);
+    return updated;
+  }
+
+  /** Una skill elegida para el borrador: por clave o por versión exacta.
+   * @param skillKey clave de la skill; null si se indica la versión
+   * @param skillVersionId versión exacta; null si se indica la clave */
+  public record SkillRef(String skillKey, UUID skillVersionId) { }
+
+  private UUID resolveSkillVersion(SkillRef ref) {
+    boolean byVersion = ref.skillVersionId() != null;
+    boolean byKey = ref.skillKey() != null && !ref.skillKey().isBlank();
+    if (byVersion == byKey) {
+      throw CatalogCodes.unprocessable(
+          "Cada skill se indica por skill_key o por skill_version_id, no por ambos ni ninguno",
+          "skills", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+    }
+    if (byVersion) {
+      SkillManagementUseCase.Result found = skills.content(ref.skillVersionId());
+      if (!SkillStateMachine.canAttach(found.state())) {
+        throw CatalogCodes.unprocessable("La versión de skill no está disponible para elegirla",
+            "skills", CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
+      }
+      return found.skillVersionId();
+    }
+    return skills.versions(ref.skillKey().trim()).stream()
+        .filter(version -> SkillStateMachine.canAttach(version.state()))
+        .reduce((earlier, later) -> later)
+        .map(SkillManagementUseCase.Result::skillVersionId)
+        .orElseThrow(() -> new SkillManagementService.SkillNotFoundException("SKILL_NOT_FOUND"));
   }
 
   /** Marks an editable draft as consumed after a run has been accepted.

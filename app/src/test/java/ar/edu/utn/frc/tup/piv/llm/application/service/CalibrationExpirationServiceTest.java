@@ -67,7 +67,7 @@ class CalibrationExpirationServiceTest {
   }
 
   @Test
-  void expiresTheActiveRunOfACourseWhenItsSkillsChange() {
+  void aSkillChangeDoesNotExpireTheActiveRunOfACourse() {
     var jdbc = mock(JdbcTemplate.class);
     var runs = mock(CalibrationRunRepository.class);
     var events = mock(CalibrationActivationEventPort.class);
@@ -80,27 +80,28 @@ class CalibrationExpirationServiceTest {
         eq(UUID.class), eq(courseId), eq(runId))).thenReturn(activationId);
     when(runs.byId(runId)).thenReturn(Optional.of(run(runId, courseId, "COURSE")));
 
-    new CalibrationExpirationService(new CalibrationExpirationAdapter(jdbc, runs), events, new CorrelationFactory()).expireBySkills(courseId);
+    var service = new CalibrationExpirationService(
+        new CalibrationExpirationAdapter(jdbc, runs), events, new CorrelationFactory());
 
-    verify(runs).expire(runId, "SKILLS_CHANGED");
-    ArgumentCaptor<Suspension> event = ArgumentCaptor.forClass(Suspension.class);
-    verify(events).suspended(event.capture(), any(Correlation.class));
-    assertThat(event.getValue().activationId()).isEqualTo(activationId);
-    assertThat(event.getValue().reasonCode()).isEqualTo("SKILLS_CHANGED");
+    // La vigente sigue gobernando: el cambio se avisa (recalibration_required), no se expira.
+    assertThat(service.hasActiveCalibration(courseId)).isTrue();
+    verify(runs, never()).expire(any(), any());
+    verify(events, never()).suspended(any(), any());
   }
 
   @Test
-  void leavesAlonePassedRunsWhenACourseHasNoActiveCalibration() {
+  void reportsNoActiveCalibrationWhenACourseHasNone() {
     var jdbc = mock(JdbcTemplate.class);
     var runs = mock(CalibrationRunRepository.class);
     UUID courseId = UUID.randomUUID();
     when(jdbc.queryForList(anyString(), eq(UUID.class), eq(courseId))).thenReturn(List.of());
 
-    new CalibrationExpirationService(
+    var service = new CalibrationExpirationService(
         new CalibrationExpirationAdapter(jdbc, runs),
         mock(CalibrationActivationEventPort.class),
-        new CorrelationFactory()).expireBySkills(courseId);
+        new CorrelationFactory());
 
+    assertThat(service.hasActiveCalibration(courseId)).isFalse();
     verify(runs, never()).expire(any(), any());
   }
 
