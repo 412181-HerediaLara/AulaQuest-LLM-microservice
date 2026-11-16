@@ -453,18 +453,31 @@ Notas de implementación BE (2026-11-16):
 
 ### F6 — Cierre
 
-Estado (2026-11-16): hecho el registro en `docs/registro/`, la entrada en el README de la carpeta y el
-paso de `LLM_NOTEBOOK_ENABLED` en `compose.yaml` y `compose.server.yaml` (apagado por defecto: encender
-el cuaderno en un entorno es poner la variable en su `.env`). El gate completo pasó sobre F1, F2, F3 y F5.
-**Pendiente:** la prueba de punta a punta con un curso real. El laboratorio base no trae un mock de Cursos
-(`LLM_COURSES_BASE_URL` apunta al host), así que hace falta un entorno con Cursos y un alumno activo; no se
-hizo y no hay evidencia de ella. Se repite el gate al integrar F4.
+Adaptado a lo que ya existe (2026-11-16). El laboratorio base de este repo no trae Cursos
+(`LLM_COURSES_BASE_URL` apunta al host), así que la prueba de punta a punta no se hace ahí: se cubre con
+los ITs contra Postgres real y el recorrido con un curso real queda como una verificación manual en un
+entorno que tenga Cursos.
 
-- Prueba de punta a punta en el laboratorio local con un curso real.
-- Gate completo: `git diff --check`, `./mvnw clean compile`, `./mvnw verify`, `./mvnw jacoco:report`
-  (cobertura ≥ 90 %, Checkstyle y PMD sin tocar reglas).
-- Registro en `docs/registro/`, entrada en el README de esta carpeta y activación de
-  `llm.agent.notebook.enabled` por entorno.
+| Punto | Estado | Dónde |
+|---|---|---|
+| Registro de cambios | Hecho | `docs/registro/2026-11-16-cuaderno-del-alumno.md` |
+| Entrada en el README de la carpeta y del registro | Hecho | `rag-e-ingesta/README.md`, `registro/README.md` |
+| Activación por entorno | Hecho | `LLM_NOTEBOOK_ENABLED` en `compose.yaml` y `compose.server.yaml` (apagado por defecto: se enciende en el `.env` del entorno) |
+| Gate: `git diff --check`, `clean compile`, `verify`, `jacoco:report` | Hecho sobre F1, F2, F3 y F5 | Cobertura 96,3 % de líneas, Checkstyle y PMD sin violaciones. Se repite al integrar F4 |
+| Flujo completo sobre Postgres real | Cubierto por tests | `NotebookSourcesIT` (sumar, leer, estado, errores, aislamiento, borrado al archivar), `NotebookRetrievalIT` (recuperación combinada y aislamiento), `NotebookReindexIT`, `AgentChatConversationsIT` |
+| Recorrido con un curso real | **Pendiente, manual** | Ver abajo |
+
+Verificación manual en un entorno con Cursos (no hay evidencia de que se haya hecho):
+
+1. Encender `LLM_NOTEBOOK_ENABLED=true` y reiniciar; con un curso con IA y el agente habilitado,
+   `GET .../agent/notebook` responde `available: true`; en un curso sin IA, 409
+   `LLM_AGENT_CHAT_UNAVAILABLE`.
+2. Subir un PDF con texto y un link: pasan de `queued` a `ready` y se pueden elegir; un PDF sin texto
+   queda `failed` con su mensaje.
+3. Preguntar sobre una fuente propia: la respuesta cita la fuente con `origin: own`; con otro alumno, la
+   fuente no existe (404) y no aparece en sus resultados.
+4. Crear una conversación, preguntar en ella y comprobar que el historial por defecto no cambia.
+5. Archivar la cohorte y comprobar que las fuentes propias y sus fragmentos desaparecen.
 
 Dependencias: F1 → F4 puede empezar con mocks; F2 → F3; F5 es independiente de F2–F3.
 
