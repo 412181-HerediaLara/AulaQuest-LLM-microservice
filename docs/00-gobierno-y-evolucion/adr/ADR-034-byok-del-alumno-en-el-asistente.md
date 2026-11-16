@@ -133,7 +133,7 @@ Checklist manual para habilitar proveedores y modelos (Gemini, AC-59, AC-L5): [b
     (`llm.student-keys.consent-version`) obliga a todos los alumnos a aceptarlo de nuevo y queda a criterio del
     dueño del producto cuando se habilite el primer proveedor con retención no forzada.
 17. **Anti-SSRF.** Solo https (http con `llm.student-keys.allow-insecure-http=true`, solo desarrollo y tests); nombres
-    internos, IP literales y hosts que resuelven a loopback, redes privadas, link-local o metadatos se rechazan al
+    internos, IP literales no p?blicas y hosts que resuelven a loopback, redes privadas, link-local o metadatos se rechazan al
     ofrecer el proveedor y en cada llamada, sobre las direcciones resueltas; el host de la key es el del despliegue;
     las redirecciones no se siguen. Riesgo aceptado: el cliente HTTP del JDK vuelve a resolver al conectar; se
     mitiga con la caché de nombres del JDK entre la verificación y la conexión, no con conexión a la IP verificada.
