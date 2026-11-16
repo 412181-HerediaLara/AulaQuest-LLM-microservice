@@ -3,7 +3,9 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -30,6 +32,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,6 +56,10 @@ class VersionedSkillsControllerTest {
   private final CallerIdentity actor = new CallerIdentity(
       "admin-service", UUID.randomUUID(), "req-1", "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01");
   private MockMvc mvc;
+  /** Front matter con &, [, { y * en los valores, válido para la importación. */
+  private static final String IMPORT_FRONT_MATTER = "---\nskill_key: importada\nname: Importada & [x] {y} *z*\n"
+      + "visibility: PRIVATE\n---\n# Instrucciones\n- Mirá los nombres.\n";
+
 
   @BeforeEach
   void setUp() {
@@ -432,6 +439,33 @@ class VersionedSkillsControllerTest {
     mvc.perform(request.contentType(MediaType.APPLICATION_JSON)
             .content(body == null ? "" : body))
         .andExpect(status().isForbidden());
+  }
+
+  @Test
+  void importWithACourseAttachesTheImportedSkillToThatCourse() throws Exception {
+    UUID course = UUID.randomUUID();
+    when(management.create(any())).thenReturn(result(SkillState.AVAILABLE));
+
+    mvc.perform(multipart("/api/llm/evaluator-skills/import")
+            .file(new MockMultipartFile("file", "importada.md", "text/markdown",
+                IMPORT_FRONT_MATTER.getBytes(StandardCharsets.UTF_8)))
+            .param("course_cohort_id", course.toString()))
+        .andExpect(status().isCreated());
+
+    verify(management).attach(argThat(command -> course.equals(command.courseId())
+        && command.challengeId() == null && command.skillVersionIds().size() == 1));
+  }
+
+  @Test
+  void importWithoutACourseStaysInTheCatalogAndIsNotAttached() throws Exception {
+    when(management.create(any())).thenReturn(result(SkillState.AVAILABLE));
+
+    mvc.perform(multipart("/api/llm/evaluator-skills/import")
+            .file(new MockMultipartFile("file", "importada.md", "text/markdown",
+                IMPORT_FRONT_MATTER.getBytes(StandardCharsets.UTF_8))))
+        .andExpect(status().isCreated());
+
+    verify(management, never()).attach(any());
   }
 
   private static SkillManagementUseCase.Result result(SkillState state) {

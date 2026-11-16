@@ -31,6 +31,8 @@ public final class UntrustedText {
   /** Tag that wraps the files and metadata the assistant receives from the
    * student's workspace. */
   public static final String CONTEXT_TAG = "contexto_alumno";
+  /** Etiqueta de cada skill del curso en el prompt del evaluador y de calibración. */
+  public static final String SKILL_TAG = "habilidad";
 
   /** Coincide con la apertura o cierre de cualquiera de nuestras propias
    * etiquetas. */
@@ -56,6 +58,8 @@ public final class UntrustedText {
               + TEACHER_CONTEXT_TAG
               + "|"
               + CONTEXT_TAG
+              + "|"
+              + SKILL_TAG
               + ")\\b)",
           Pattern.CASE_INSENSITIVE);
 

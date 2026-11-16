@@ -329,9 +329,11 @@ public class VersionedSkillsController {
 
   /**
    * Imports a new reusable skill from a Markdown file with constrained front
-   * matter.
+   * matter. With {@code course_cohort_id} the skill is also attached to that
+   * course as an active attachment; without it the skill stays in the catalog.
+   * The import is atomic: a rejected attachment (422) leaves no skill behind.
    * @param file uploaded Markdown file
-   * @param courseId optional course scope
+   * @param courseId optional course scope that receives the attachment
    * @return imported immutable first version
    */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
@@ -339,6 +341,7 @@ public class VersionedSkillsController {
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE,
           PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping(value = "/evaluator-skills/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+  @org.springframework.transaction.annotation.Transactional
   public ResponseEntity<SkillVersionResponse> importSkill(
       @RequestParam("file") MultipartFile file,
       @RequestParam(value = COURSE_COHORT_ID, required = false) UUID courseId) {
@@ -348,6 +351,10 @@ public class VersionedSkillsController {
     var result = management.create(new SkillManagementUseCase.CreateCommand(
         imported.skillKey(), imported.name(), imported.description(), imported.visibility(),
         imported.markdown(), actor.delegatedUserId(), courseId));
+    if (courseId != null) {
+      management.attach(new SkillManagementUseCase.AttachmentCommand(courseId, null,
+          List.of(result.skillVersionId()), actor.delegatedUserId()));
+    }
     return ResponseEntity.created(URI.create("/api/llm/evaluator-skill-versions/"
         + result.skillVersionId())).body(toResponse(result, false));
   }

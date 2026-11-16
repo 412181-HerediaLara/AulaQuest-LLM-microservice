@@ -247,6 +247,8 @@ public enum LlmErrorCode {
   LLM_SKILL_SOURCE_NOT_PUBLIC(HttpStatus.UNPROCESSABLE_ENTITY),
   /** La clave destino de la clonación ya está en uso. */
   LLM_SKILL_TARGET_ALREADY_EXISTS(HttpStatus.UNPROCESSABLE_ENTITY),
+  /** Una skill o el conjunto adjunto supera el tope de contexto del prompt. */
+  LLM_SKILL_CONTEXT_LIMIT(HttpStatus.UNPROCESSABLE_ENTITY),
 
   // Credenciales y modelos candidatos ---------------------------------------
 

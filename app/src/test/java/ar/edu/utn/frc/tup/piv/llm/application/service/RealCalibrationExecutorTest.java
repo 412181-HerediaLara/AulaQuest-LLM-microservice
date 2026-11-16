@@ -1560,8 +1560,8 @@ class RealCalibrationExecutorTest {
     assertThat(sentPrompt)
         .contains("INSTRUCCIONES DOCENTE:\nEnfocarse en buenas prácticas de clean code");
     assertThat(sentPrompt).contains("HABILIDADES TÉCNICAS ACTIVADAS PARA EL ANÁLISIS:");
-    assertThat(sentPrompt)
-        .contains("[Revisor de Calidad]: Evaluar legibilidad y modularidad estricta.");
+    assertThat(sentPrompt).contains("<habilidad>\nNombre: Revisor de Calidad\nInstrucciones:\n"
+        + "Evaluar legibilidad y modularidad estricta.\n</habilidad>");
     assertThat(sentPrompt).contains("Rúbrica modular");
 
     verify(runs)

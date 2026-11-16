@@ -2,10 +2,10 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.EvaluatorSkillDirective;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -13,14 +13,13 @@ import org.springframework.stereotype.Component;
 
 /** Directivas de las skills activas del curso que entran en el prompt del
  * evaluador de intentos (US #7638). Sin curso o sin skills, no
- * agrega nada: el prompt queda igual. Solo lee; un fallo degrada a ninguna. */
+ * agrega nada: el prompt queda igual. Solo lee; un fallo degrada a ninguna.
+ * Cada skill entra con su Markdown, entre etiquetas propias y tratada como
+ * dato (ver {@link SkillPromptSection}). */
 @Component
 public class EvaluatorSkillDirectives {
   /** Encabezado de la sección de directivas dentro del prompt de sistema. */
-  static final String HEADING = "\nPAUTAS DEL CURSO PARA ESTA EVALUACIÓN:\n";
-  /** Control y formato Unicode, más los separadores de línea y párrafo:
-   * \p{Cntrl} solo cubre ASCII y deja pasar U+0085, U+2028 y U+2029. */
-  private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\p{Zl}\\p{Zp}\\p{Cf}]");
+  static final String HEADING = SkillPromptSection.EVALUATOR_HEADING;
   /** Logger para las directivas omitidas y los fallos de lectura. */
   private static final Logger LOG = LoggerFactory.getLogger(EvaluatorSkillDirectives.class);
 
@@ -28,12 +27,12 @@ public class EvaluatorSkillDirectives {
   private final EvaluatorSkillDirectivePort skills;
   /** Tope de caracteres de la instrucción de una skill. */
   private final int maxCharsPerSkill;
-  /** Tope de caracteres de todas las instrucciones juntas. */
+  /** Tope de caracteres de la sección completa de skills. */
   private final int maxTotalChars;
 
   /** @param skillsParam catálogo y activación de skills por curso
    * @param maxCharsPerSkillParam tope de caracteres por instrucción
-   * @param maxTotalCharsParam tope de caracteres de todas las instrucciones */
+   * @param maxTotalCharsParam tope de caracteres de la sección completa */
   public EvaluatorSkillDirectives(
       EvaluatorSkillDirectivePort skillsParam,
       @Value("${llm.evaluation.skills.max-chars-per-skill:4000}") int maxCharsPerSkillParam,
@@ -64,55 +63,40 @@ public class EvaluatorSkillDirectives {
     return withinLimits(courseCohortId, active);
   }
 
-  /** Topes en code points; el total cuenta la sección entera tal como entra
-   * al prompt: encabezado, nombre de cada skill y su instrucción.
+  /** Topes en code points. El total mide la sección entera tal como entra al
+   * prompt. Una skill que no entra se omite entera: cortada puede cambiar de
+   * sentido. La omisión es solo defensa para datos anteriores a la regla de
+   * alta, que la rechaza al subir o adjuntar.
    * @param courseCohortId curso/cohorte, solo para el aviso de omitidas
    * @param active skills activas del curso, ordenadas por clave
    * @return las directivas que entran; vacías si no entra ninguna */
   private Resolved withinLimits(UUID courseCohortId, List<EvaluatorSkillDirective> active) {
-    List<String> lines = new ArrayList<>();
-    List<String> instructions = new ArrayList<>();
+    List<SkillPromptSection.Entry> included = new ArrayList<>();
     List<String> omitted = new ArrayList<>();
-    int total = codePoints(HEADING);
     for (EvaluatorSkillDirective skill : active) {
-      String instruction = singleLine(skill.systemInstruction());
-      if (instruction.isEmpty()) {
+      String markdown = SkillPromptSection.normalize(skill.systemInstruction());
+      if (markdown.isEmpty()) {
         continue;
       }
-      String line = "- [" + singleLine(skill.name()) + "]: " + instruction + "\n";
-      // Una directiva entra entera o no entra: cortada puede cambiar de
-      // sentido.
-      if (codePoints(instruction) > maxCharsPerSkill || total + codePoints(line) > maxTotalChars) {
+      SkillPromptSection.Entry entry = new SkillPromptSection.Entry(skill.name(), markdown);
+      List<SkillPromptSection.Entry> candidate = new ArrayList<>(included);
+      candidate.add(entry);
+      if (SkillPromptSection.codePoints(markdown) > maxCharsPerSkill
+          || SkillPromptSection.sectionChars(candidate) > maxTotalChars) {
         omitted.add(skill.skillKey());
         continue;
       }
-      total += codePoints(line);
-      instructions.add(instruction);
-      lines.add(line);
+      included.add(entry);
     }
     if (!omitted.isEmpty()) {
       LOG.warn("Skills del curso {} omitidas del prompt por superar el límite de contexto: {}",
           courseCohortId, omitted);
     }
-    if (lines.isEmpty()) {
+    if (included.isEmpty()) {
       return Resolved.NONE;
     }
-    return new Resolved(HEADING + String.join("", lines), List.copyOf(instructions));
-  }
-
-  /** Saltos de línea y control pasan a espacio: una directiva no puede abrir
-   * otra sección ni imitar la estructura del prompt.
-   * @param text nombre o instrucción de la skill; puede ser null
-   * @return el texto en una sola línea, sin espacios repetidos */
-  static String singleLine(String text) {
-    if (text == null) {
-      return "";
-    }
-    return CONTROL.matcher(text).replaceAll(" ").replaceAll(" {2,}", " ").strip();
-  }
-
-  private static int codePoints(String text) {
-    return text.codePointCount(0, text.length());
+    List<String> instructions = included.stream().map(SkillPromptSection.Entry::markdown).toList();
+    return new Resolved(SkillPromptSection.evaluatorSection(included), instructions);
   }
 
   /** @param section texto que se agrega al prompt de sistema; vacío si no hay

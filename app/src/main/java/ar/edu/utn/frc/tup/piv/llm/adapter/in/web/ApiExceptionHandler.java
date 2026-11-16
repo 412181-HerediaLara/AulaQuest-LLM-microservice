@@ -483,6 +483,18 @@ public final class ApiExceptionHandler {
    * @param exception error de reuso de la clave.
    * @param request petición HTTP en curso, usada para propagar el request id.
    * @return problema RFC 9457 con estado 422. */
+  /** Skill que supera el tope de contexto: 422, con el detalle que nombra la skill y el tope.
+   * @param exception skill o conjunto que no entra en el prompt
+   * @param request petición HTTP en curso
+   * @return RFC 7807 problem con código LLM_SKILL_CONTEXT_LIMIT */
+  @ExceptionHandler(ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextLimitException.class)
+  ProblemDetail skillContextLimit(
+      ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextLimitException exception,
+      HttpServletRequest request) {
+    return problem(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(),
+        LlmErrorCode.LLM_SKILL_CONTEXT_LIMIT, request);
+  }
+
   @ExceptionHandler(IdempotencyKeyReusedException.class)
   ProblemDetail idempotencyKeyReused(
       IdempotencyKeyReusedException exception,

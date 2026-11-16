@@ -204,6 +204,9 @@ public class CalibrationDraftService {
         ? drafts.findResourceSelection(draftId)
             .orElse(new ResourceSelection(null, null, current.challengeId(), List.of()))
         : normalizeSelection(current.challengeId(), selection);
+    if (selection != null) {
+      budget.validateSkillSelection(normalized.skillVersionIds());
+    }
     CalibrationDraft updated = drafts.update(draftId, expectedRevision, baseline, normalized);
     appendMutation(updated, actor, "DRAFT_UPDATED", null);
     return updated;

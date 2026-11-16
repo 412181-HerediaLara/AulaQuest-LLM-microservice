@@ -54,9 +54,9 @@ class EvaluatorSkillDirectivesIT extends AbstractIntegrationIT {
     var resolved = enabled().resolve(mine);
 
     assertThat(resolved.section())
-        .contains("[Inspector de Arquitectura]")
-        .doesNotContain("[Detector de Autonomía Pedagógica]")
-        .doesNotContain("[Revisor de Calidad de Código]");
+        .contains("Nombre: Inspector de Arquitectura")
+        .doesNotContain("Nombre: Detector de Autonomía Pedagógica")
+        .doesNotContain("Nombre: Revisor de Calidad de Código");
     assertThat(resolved.instructions()).hasSize(1);
   }
 
@@ -75,7 +75,8 @@ class EvaluatorSkillDirectivesIT extends AbstractIntegrationIT {
         "0".repeat(64));
 
     var resolved = enabled().resolve(course);
-    assertThat(resolved.instructions()).containsExactly(attached);
+    assertThat(resolved.instructions())
+        .containsExactly(ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection.normalize(attached));
     assertThat(resolved.section()).doesNotContain("VERSION-NUEVA");
   }
 

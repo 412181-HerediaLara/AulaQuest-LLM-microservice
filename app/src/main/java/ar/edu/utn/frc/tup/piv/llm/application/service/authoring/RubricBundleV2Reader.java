@@ -9,6 +9,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2.GoldenCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricSpecs;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -223,7 +224,7 @@ final class RubricBundleV2Reader {
           inlineChars += markdownNode.asText().length();
         }
         String name = issues.requiredText(item.get("name"), path + "/name", MAX_SKILL_NAME);
-        String markdown = issues.requiredText(markdownNode, path + "/markdown", RubricBundleV2.MAX_SKILL_MARKDOWN);
+        String markdown = skillMarkdown(issues, path, name, markdownNode);
         if (name != null && markdown != null) {
           skills.add(new BundleSkill.Inline(name, markdown));
         }
@@ -234,6 +235,26 @@ final class RubricBundleV2Reader {
           + " caracteres de markdown; el máximo es " + MAX_SKILLS_MARKDOWN);
     }
     return skills;
+  }
+
+  /** Una skill en línea que supera el tope por skill se rechaza con su nombre y el tope.
+   * @param issues acumulador de errores del bundle
+   * @param path ruta de la skill
+   * @param name nombre ya validado, o null si no vino
+   * @param markdownNode Markdown de la skill, o null
+   * @return el Markdown si entra; null si falta o no entra */
+  private static String skillMarkdown(BundleIssues issues, String path, String name,
+      JsonNode markdownNode) {
+    if (markdownNode != null && markdownNode.isTextual()) {
+      int chars = SkillPromptSection.skillChars(markdownNode.asText());
+      if (chars > RubricBundleV2.MAX_SKILL_MARKDOWN) {
+        issues.error(path + "/markdown", BundleReader.TOO_LONG, "La skill "
+            + (name == null ? "sin nombre" : name) + " tiene " + chars
+            + " caracteres; el máximo es " + RubricBundleV2.MAX_SKILL_MARKDOWN);
+        return null;
+      }
+    }
+    return issues.requiredText(markdownNode, path + "/markdown", RubricBundleV2.MAX_SKILL_MARKDOWN);
   }
 
   private static Dimensions dimensions(BundleIssues issues, JsonNode node) {

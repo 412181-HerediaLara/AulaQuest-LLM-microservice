@@ -1,10 +1,12 @@
 package ar.edu.utn.frc.tup.piv.llm.application.skill;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillArtifact;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillAttachment;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillStateMachine;
 import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillVersion;
@@ -12,7 +14,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,13 +39,32 @@ public class SkillManagementService implements SkillManagementUseCase {
   private final SkillVersionPort skillVersions;
   /** Declarative Markdown policy. */
   private final SkillMarkdownSanitizer sanitizer;
+  /** Topes de contexto por skill y por sección completa. */
+  private final SkillContextLimits limits;
+  /** Skills activas por curso, para medir la sección al adjuntar; null omite
+   * esa medición (solo en construcción sin Spring). */
+  private final EvaluatorSkillDirectivePort directives;
 
-  /** @param versionsParam version persistence port
+  /** Construye con los topes por defecto y sin medir adjuntos por curso.
+   * @param versionsParam version persistence port
    * @param sanitizerParam policy-bound Markdown sanitizer */
   public SkillManagementService(SkillVersionPort versionsParam,
       SkillMarkdownSanitizer sanitizerParam) {
+    this(versionsParam, sanitizerParam, SkillContextLimits.DEFAULTS, null);
+  }
+
+  /** @param versionsParam version persistence port
+   * @param sanitizerParam policy-bound Markdown sanitizer
+   * @param limitsParam topes de contexto de las skills
+   * @param directivesParam skills activas por curso para medir la sección al adjuntar */
+  @Autowired
+  public SkillManagementService(SkillVersionPort versionsParam,
+      SkillMarkdownSanitizer sanitizerParam, SkillContextLimits limitsParam,
+      EvaluatorSkillDirectivePort directivesParam) {
     this.skillVersions = versionsParam;
     this.sanitizer = sanitizerParam;
+    this.limits = Objects.requireNonNull(limitsParam, "limitsParam");
+    this.directives = directivesParam;
   }
 
   /** {@inheritDoc} */
@@ -49,6 +72,7 @@ public class SkillManagementService implements SkillManagementUseCase {
   @Transactional
   public Result create(CreateCommand command) {
     requireCommand(command);
+    limits.requireSkillFits(command.name(), command.contentMarkdown());
     String key = availableKey(command);
     var content = sanitizer.sanitize(command.contentMarkdown());
     UUID artifactId = UUID.randomUUID();
@@ -80,13 +104,14 @@ public class SkillManagementService implements SkillManagementUseCase {
     if (number <= expected) {
       throw new SkillVersionConflictException("La versión solicitada ya existe");
     }
+    SkillVersionPort.SkillMetadata metadata = skillVersions.findMetadata(key)
+        .orElse(new SkillVersionPort.SkillMetadata(key, "", DEFAULT_VISIBILITY));
+    limits.requireSkillFits(valueOr(metadata.name(), key), command.contentMarkdown());
     var content = sanitizer.sanitize(command.contentMarkdown());
     SkillVersion version = new SkillVersion(
         UUID.randomUUID(), artifact.artifactId(), number, content.markdown(), content.contentHash(),
         SkillState.AVAILABLE, command.actorId(), Instant.now(), Instant.now(), null);
     SkillVersion saved = skillVersions.saveVersion(version);
-    SkillVersionPort.SkillMetadata metadata = skillVersions.findMetadata(key)
-        .orElse(new SkillVersionPort.SkillMetadata(key, "", DEFAULT_VISIBILITY));
     String name = metadata.name();
     String description = metadata.description();
     return result(saved, key, name, description, command.courseId());
@@ -152,14 +177,17 @@ public class SkillManagementService implements SkillManagementUseCase {
       throw new SkillRequestInvalidException("El curso y las versiones son obligatorios");
     }
     List<SkillAttachment> saved = new ArrayList<>();
+    List<SkillPromptSection.Entry> incoming = new ArrayList<>();
     for (int index = 0; index < command.skillVersionIds().size(); index++) {
       ResultState current = findState(command.skillVersionIds().get(index));
       if (!SkillStateMachine.canAttach(current.result().state())) {
         throw new SkillSemanticValidationException("La versión no está disponible para asociar");
       }
+      incoming.add(new SkillPromptSection.Entry(current.name(), current.result().contentMarkdown()));
       saved.add(new SkillAttachment(UUID.randomUUID(), command.courseId(), command.challengeId(),
           current.result().skillVersionId(), true, index, Instant.now(), null));
     }
+    requireCourseSectionFits(command, incoming);
     saved.forEach(skillVersions::saveAttachment);
     return saved.stream().map(item -> content(item.skillVersionId())).toList();
   }
@@ -270,6 +298,25 @@ public class SkillManagementService implements SkillManagementUseCase {
   private static Result result(SkillVersion version, String key, String name, String description,
       UUID courseId) {
     return Result.from(version, key, valueOr(name, key), valueOr(description, ""), courseId);
+  }
+
+  /** Mide la sección que quedaría en el prompt del evaluador: las skills ya
+   * activas del curso más las que se adjuntan. Solo aplica a adjuntos del
+   * curso, no a los de un desafío.
+   * @param command adjunto pedido
+   * @param incoming skills que se adjuntan, en orden
+   * @throws SkillContextLimitException si la sección supera el tope total */
+  private void requireCourseSectionFits(AttachmentCommand command,
+      List<SkillPromptSection.Entry> incoming) {
+    if (command.challengeId() != null || directives == null) {
+      return;
+    }
+    List<SkillPromptSection.Entry> total = new ArrayList<>(directives
+        .findActiveDirectives(command.courseId()).stream()
+        .map(skill -> new SkillPromptSection.Entry(skill.name(), skill.systemInstruction()))
+        .toList());
+    total.addAll(incoming);
+    limits.requireSectionFits(total);
   }
 
   private static void requireCommand(CreateCommand command) {

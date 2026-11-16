@@ -27,6 +27,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.Dimensi
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillPromptSection;
 import ar.edu.utn.frc.tup.piv.llm.messaging.kafka.KafkaEventProducer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -136,8 +137,8 @@ class AttemptEvaluationSkillsTest {
 
     String prompt = systemPromptSentBy(service());
 
-    String section =
-        EvaluatorSkillDirectives.HEADING + "- [Revisor de Calidad de Código]: " + INSTRUCTION + "\n";
+    String section = SkillPromptSection.evaluatorSection(
+        List.of(new SkillPromptSection.Entry("Revisor de Calidad de Código", INSTRUCTION)));
     assertThat(prompt).contains(section);
     assertThat(prompt.indexOf(section)).isLessThan(prompt.indexOf(FORMAT_START));
     assertThat(prompt.replace(section, ""))

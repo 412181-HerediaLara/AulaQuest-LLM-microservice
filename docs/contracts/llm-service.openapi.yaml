@@ -5967,6 +5967,13 @@ paths:
   /evaluator-skills/import:
     post:
       summary: Import a new versioned evaluator skill from Markdown front matter
+      description: >-
+        Crea una skill privada desde un Markdown con front matter (`skill_key`, `name`,
+        `visibility`, `description` opcional). Los valores sin comillas son texto plano: `&`,
+        `[`, `{` y `*` se aceptan. Con `course_cohort_id` la skill también queda adjunta al curso
+        como adjunto activo (`llm.evaluator_skill_attachments`) y el alta es atómica; sin él queda
+        solo en el catálogo. Si el Markdown supera el tope por skill, o el curso supera el tope
+        total de la sección de skills, responde 422 `LLM_SKILL_CONTEXT_LIMIT` y no crea nada.
       operationId: importEvaluatorSkill
       security: [{gatewayUser: []}]
       requestBody:
@@ -5978,13 +5985,19 @@ paths:
               required: [file]
               properties:
                 file: {type: string, format: binary}
-                course_cohort_id: {type: string, format: uuid}
+                course_cohort_id:
+                  type: string
+                  format: uuid
+                  description: >-
+                    Curso que recibe el adjunto activo de la skill importada. Opcional: sin él la
+                    skill queda en el catálogo.
       responses:
         '201': {description: Skill imported, content: {application/json: {schema: {$ref: '#/components/schemas/SkillVersionResponse'}}}}
         '400': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '409': {$ref: '#/components/responses/Problem'}
         '413': {$ref: '#/components/responses/Problem'}
+        '422': {description: Skill o conjunto de skills fuera de los topes de contexto (LLM_SKILL_CONTEXT_LIMIT), content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}}
   /evaluator-skill-catalog:
     get:
       summary: List visible versioned skill catalog entries
@@ -8442,6 +8455,7 @@ components:
         - LLM_SKILL_ORIGIN_NOT_FOUND
         - LLM_SKILL_SOURCE_NOT_PUBLIC
         - LLM_SKILL_TARGET_ALREADY_EXISTS
+        - LLM_SKILL_CONTEXT_LIMIT
         - LLM_CREDENTIAL_NOT_ACTIVE
         - LLM_CANDIDATE_NOT_FOUND
         - LLM_CANDIDATE_NOT_ACTIVATABLE
