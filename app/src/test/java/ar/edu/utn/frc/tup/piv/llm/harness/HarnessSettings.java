@@ -8,10 +8,11 @@ import java.util.List;
  * Parámetros de una tanda del arnés de WS-J, leídos de propiedades del sistema.
  *
  * <p>Propiedades: {@code harness.model}, {@code harness.variant} ({@code all} o lista separada por
- * {@code ;} de {@code anclas=si|no,skills=si|no}), {@code harness.runs} (corridas por variante hasta
+ * {@code ;} de {@code skills=si|no}; las anclas son obligatorias y no son una variante), {@code harness.runs} (corridas por variante hasta
  * completar en esta tanda), {@code harness.maxCalls}, {@code harness.provider} ({@code fake|real}),
- * {@code harness.golden} ({@code noise|teacher}), {@code harness.checkpoint}, {@code harness.priors},
- * {@code harness.reportDir} y {@code harness.seed}.
+ * {@code harness.golden} ({@code noise|teacher}), {@code harness.checkpoint}, {@code harness.sets} (lista de sets
+ * separada por {@code ,}; por defecto los cuatro), {@code harness.referenceRuns} (K corridas de
+ * referencia del set de ruido, 3 por defecto), {@code harness.reportDir} y {@code harness.seed}.
  */
 record HarnessSettings(
     String model,
@@ -21,7 +22,8 @@ record HarnessSettings(
     Provider provider,
     GoldenKind golden,
     Path checkpoint,
-    Path priors,
+    List<String> sets,
+    int referenceRuns,
     Path reportDir,
     long seed,
     FakeBehavior fake) {
@@ -43,12 +45,16 @@ record HarnessSettings(
   /** Tipo de golden set: ruido puro (falso negativo) o docente (acuerdo con el docente). */
   enum GoldenKind { NOISE, TEACHER }
 
-  /** Variante de configuración. Las anclas y las skills se etiquetan; ver la nota en el runbook. */
-  record Variant(boolean anchors, boolean skills) {
+  /**
+   * Variante de configuración: con skills la calibración corre con una skill adjunta al borrador;
+   * sin skills, sin ninguna. Las anclas (tres niveles por dimensión) son obligatorias en todos los
+   * golden sets, así que no son una variante.
+   */
+  record Variant(boolean skills) {
 
-    /** @return etiqueta legible, por ejemplo {@code anclas=si | skills=no} */
+    /** @return etiqueta legible, por ejemplo {@code skills=no} */
     String label() {
-      return "anclas=" + si(anchors) + " · skills=" + si(skills);
+      return "skills=" + si(skills);
     }
 
     private static String si(boolean value) {
@@ -57,7 +63,9 @@ record HarnessSettings(
   }
 
   private static final String DEFAULT_CHECKPOINT = "/home/rcoleman/wt/ws-j/.harness/checkpoint.json";
-  private static final String DEFAULT_PRIORS = "/home/rcoleman/wt/ws-j/.harness/priors.json";
+  /** Sets de golden disponibles (recursos {@code harness/set-<nombre>.json}). */
+  static final List<String> ALL_SETS = List.of("course-recursion", "course-normalizacion",
+      "challenge-busqueda-binaria", "challenge-pila");
   private static final String DEFAULT_FAKE_REPORT_DIR = "/home/rcoleman/wt/ws-j/.harness";
   private static final String REAL_REPORT_DIR = "/home/rcoleman/Compartido-Mac/analisis-calibracion";
 
@@ -85,7 +93,8 @@ record HarnessSettings(
         provider,
         golden,
         Path.of(property("harness.checkpoint", DEFAULT_CHECKPOINT)),
-        Path.of(property("harness.priors", DEFAULT_PRIORS)),
+        parseSets(property("harness.sets", String.join(",", ALL_SETS))),
+        positiveInt("harness.referenceRuns", 3),
         reportDir,
         Long.parseLong(property("harness.seed", "42")),
         new FakeBehavior(
@@ -96,25 +105,19 @@ record HarnessSettings(
   }
 
   /**
-   * Interpreta la variante. {@code all} devuelve las cuatro combinaciones de anclas y skills.
+   * Interpreta la variante. {@code all} devuelve con skills y sin skills. Una variante explícita es
+   * {@code skills=si|no}; se tolera {@code anclas=si} y se rechaza {@code anclas=no}.
    *
    * @param raw texto de {@code harness.variant}
    * @return variantes en orden estable
    */
   static List<Variant> parseVariants(String raw) {
     if ("all".equalsIgnoreCase(raw.trim())) {
-      List<Variant> all = new ArrayList<>();
-      for (boolean anchors : new boolean[] {true, false}) {
-        for (boolean skills : new boolean[] {true, false}) {
-          all.add(new Variant(anchors, skills));
-        }
-      }
-      return all;
+      return List.of(new Variant(true), new Variant(false));
     }
     List<Variant> variants = new ArrayList<>();
     for (String part : raw.split(";")) {
-      boolean anchors = false;
-      boolean skills = false;
+      Boolean skills = null;
       for (String pair : part.trim().split(",")) {
         String[] kv = pair.trim().split("=");
         if (kv.length != 2) {
@@ -126,14 +129,38 @@ record HarnessSettings(
           default -> throw new IllegalStateException("harness.variant: valor no válido en " + part);
         };
         switch (kv[0].trim().toLowerCase(java.util.Locale.ROOT)) {
-          case "anclas" -> anchors = value;
+          case "anclas" -> {
+            if (!value) {
+              throw new IllegalStateException(
+                  "harness.variant: las anclas son obligatorias, no hay variante anclas=no");
+            }
+          }
           case "skills" -> skills = value;
           default -> throw new IllegalStateException("harness.variant: clave desconocida en " + part);
         }
       }
-      variants.add(new Variant(anchors, skills));
+      if (skills == null) {
+        throw new IllegalStateException("harness.variant: falta skills=si|no en " + part);
+      }
+      variants.add(new Variant(skills));
     }
     return variants;
+  }
+
+  /**
+   * @param raw lista de sets separada por coma
+   * @return nombres de sets válidos
+   */
+  static List<String> parseSets(String raw) {
+    List<String> sets = new ArrayList<>();
+    for (String name : raw.split(",")) {
+      String clean = name.trim();
+      if (!ALL_SETS.contains(clean)) {
+        throw new IllegalStateException("harness.sets: set desconocido " + clean + " (válidos: " + ALL_SETS + ")");
+      }
+      sets.add(clean);
+    }
+    return sets;
   }
 
   private static Provider parseProvider(String raw) {

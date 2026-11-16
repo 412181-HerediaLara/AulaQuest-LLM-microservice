@@ -20,9 +20,9 @@ public final class HarnessReportWriter {
   }
 
   /**
-   * Resultado agregado de una variante (modelo + anclas + skills).
+   * Resultado agregado de una variante (modelo + skills; las anclas son obligatorias).
    *
-   * @param name etiqueta, por ejemplo {@code qwen3.8-flash | anclas=si | skills=no}
+   * @param name etiqueta, por ejemplo {@code qwen3.8-flash | skills=no}
    * @param runs corridas ejecutadas
    * @param technicalFailuresByCause fallas técnicas contadas por causa (timeout, 429, JSON inválido,
    *     finish_reason, tope de tiempo, etc.)

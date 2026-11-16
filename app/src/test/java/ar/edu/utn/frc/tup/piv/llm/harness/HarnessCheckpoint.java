@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.harness;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -7,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Progreso reanudable de la tanda del arnés (WS-J). Cada corrida terminada se guarda al instante;
@@ -33,6 +35,8 @@ final class HarnessCheckpoint {
    * @param extract extracto breve de la falla o del veredicto
    * @param noise si el golden set era de ruido puro
    * @param at instante de cierre en ISO-8601
+   * @param setName set de golden de la corrida
+   * @param promptCheck verificación del prompt (solo con proveedor falso), por ejemplo {@code skills 9/9}
    */
   record RunRecord(
       String key,
@@ -45,7 +49,9 @@ final class HarnessCheckpoint {
       String finishReason,
       String extract,
       boolean noise,
-      String at) {
+      String at,
+      String setName,
+      String promptCheck) {
 
     /** @return true si la corrida es un falso negativo por ruido */
     boolean falseNegative() {
@@ -58,12 +64,31 @@ final class HarnessCheckpoint {
     }
   }
 
+  /**
+   * Corrida de referencia de un set de ruido. No cuenta en la medición, pero sus llamadas sí cuentan
+   * en el tope. Sus notas por caso alimentan la mediana que se usa como referencia.
+   *
+   * @param key proveedor|modelo|variante|set, identifica la referencia
+   * @param index número de corrida de referencia dentro de la clave, desde 1
+   * @param calls llamadas registradas durante la corrida
+   * @param tokens tokens de entrada más salida
+   * @param cases notas del modelo por caso (en orden del set) y dimensión
+   * @param at instante de cierre en ISO-8601
+   */
+  record ReferenceRecord(
+      String key, int index, long calls, long tokens, List<Map<String, Integer>> cases, String at) { }
+
+  /** Contenido del archivo: corridas medidas y corridas de referencia. */
+  private record Stored(List<RunRecord> runs, List<ReferenceRecord> references) { }
+
   private final Path file;
   private final List<RunRecord> runs;
+  private final List<ReferenceRecord> references;
 
-  private HarnessCheckpoint(Path file, List<RunRecord> runs) {
+  private HarnessCheckpoint(Path file, List<RunRecord> runs, List<ReferenceRecord> references) {
     this.file = file;
     this.runs = runs;
+    this.references = references;
   }
 
   /**
@@ -75,10 +100,18 @@ final class HarnessCheckpoint {
    */
   static HarnessCheckpoint load(Path file) throws IOException {
     if (!Files.exists(file)) {
-      return new HarnessCheckpoint(file, new ArrayList<>());
+      return new HarnessCheckpoint(file, new ArrayList<>(), new ArrayList<>());
     }
-    RunRecord[] stored = JSON.readValue(file.toFile(), RunRecord[].class);
-    return new HarnessCheckpoint(file, new ArrayList<>(List.of(stored)));
+    JsonNode root = JSON.readTree(file.toFile());
+    if (root.isArray()) {
+      // Formato anterior: solo la lista de corridas.
+      RunRecord[] legacy = JSON.treeToValue(root, RunRecord[].class);
+      return new HarnessCheckpoint(file, new ArrayList<>(List.of(legacy)), new ArrayList<>());
+    }
+    Stored stored = JSON.treeToValue(root, Stored.class);
+    return new HarnessCheckpoint(file,
+        new ArrayList<>(stored.runs() == null ? List.of() : stored.runs()),
+        new ArrayList<>(stored.references() == null ? List.of() : stored.references()));
   }
 
   /**
@@ -89,10 +122,38 @@ final class HarnessCheckpoint {
    */
   void add(RunRecord record) throws IOException {
     runs.add(record);
+    save();
+  }
+
+  /**
+   * Agrega una corrida de referencia y guarda el archivo: al reanudar no se recalcula.
+   *
+   * @param record corrida de referencia terminada
+   * @throws IOException si no se puede escribir
+   */
+  void addReference(ReferenceRecord record) throws IOException {
+    references.add(record);
+    save();
+  }
+
+  private void save() throws IOException {
     Files.createDirectories(file.getParent());
     Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-    JSON.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), runs);
+    JSON.writerWithDefaultPrettyPrinter().writeValue(tmp.toFile(), new Stored(runs, references));
     Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+  }
+
+  /**
+   * @param key clave de referencia
+   * @return corridas de referencia ya registradas para esa clave
+   */
+  List<ReferenceRecord> referencesFor(String key) {
+    return references.stream().filter(r -> r.key().equals(key)).toList();
+  }
+
+  /** @return todas las corridas de referencia registradas */
+  List<ReferenceRecord> references() {
+    return List.copyOf(references);
   }
 
   /**
@@ -108,9 +169,10 @@ final class HarnessCheckpoint {
     return List.copyOf(runs);
   }
 
-  /** @return llamadas acumuladas en todo el checkpoint */
+  /** @return llamadas acumuladas en todo el checkpoint, medidas y de referencia */
   long totalCalls() {
-    return runs.stream().mapToLong(RunRecord::calls).sum();
+    return runs.stream().mapToLong(RunRecord::calls).sum()
+        + references.stream().mapToLong(ReferenceRecord::calls).sum();
   }
 
   /**
