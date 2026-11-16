@@ -192,6 +192,9 @@ public class FunctionPolicyActivationWorker {
         notices.courseModeChanged(new TeacherNoticePort.CourseModeChange(exception.organizationId(),
             exception.courseCohortId(), exception.function(), appliedMode, applied.policy().version(), null));
       }
+      if (wakeup != null) {
+        AfterCommit.run(wakeup::review);
+      }
     }
     return true;
   }

@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalKeyOrganization;
+import ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -54,6 +55,8 @@ public class CourseFunctionPolicyAdminService {
   private final Clock clock;
   /** Emisor opcional de avisos al docente. */
   private TeacherNoticePort notices;
+  /** Rechecks held jobs after course policy changes. */
+  private AiHoldWakeup wakeup;
 
   // Solicitud de baja: reason, effectiveAt, version, acknowledgeDependents y actor.
   public record Removal(String reason, Instant effectiveAt, int version, boolean acknowledgeDependents, UUID actor) { }
@@ -100,6 +103,12 @@ public class CourseFunctionPolicyAdminService {
   @Autowired(required = false)
   void setNotices(TeacherNoticePort noticesParam) {
     this.notices = noticesParam;
+  }
+
+  /** @param wakeupParam held-job reviewer */
+  @Autowired(required = false)
+  void setWakeup(AiHoldWakeup wakeupParam) {
+    this.wakeup = wakeupParam;
   }
 
   /** Lista excepciones activas de una función.
@@ -168,6 +177,7 @@ public class CourseFunctionPolicyAdminService {
       }
       notifyCourse(organizationId, courseId, function, change.mode(), result.policy().version(),
           immediate ? null : effective);
+      wakeHeld();
       return result;
     } catch (FunctionPolicyConflictException conflict) {
       throw stale(function, current.version(), conflict);
@@ -213,6 +223,7 @@ public class CourseFunctionPolicyAdminService {
         policyHistory.append(courseEntry(new HistoryChange(exception.policy(), exception.policy().mode(), targetMode,
             PolicyHistoryAction.REMOVED, now, actor, reason, courseId)));
         notifyCourse(organizationId, courseId, function, targetMode, removed.policy().version(), null);
+        wakeHeld();
         return removed;
       }
       PendingModeChange pending = new PendingModeChange(targetMode, effective, actor, now);
@@ -316,6 +327,12 @@ public class CourseFunctionPolicyAdminService {
     if (notices != null) {
       notices.courseModeChanged(new TeacherNoticePort.CourseModeChange(organizationId, courseId, function, mode,
           version, effectiveAt));
+    }
+  }
+
+  private void wakeHeld() {
+    if (wakeup != null) {
+      AfterCommit.run(wakeup::review);
     }
   }
 
