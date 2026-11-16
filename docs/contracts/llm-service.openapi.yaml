@@ -1,18 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.83.0
+  version: 4.84.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
 
-    ## Cambios de la 4.83.0 (aditivo)
+    ## Cambios de la 4.84.0 (aditivo)
 
     `POST /v2/credits/courses/{course}/funding/requests` (`credit-economy.openapi.json` 0.6.0) distingue en el `code` del 409 por qué se rechazó una solicitud de aporte docente: `credit_funding_credential_unavailable` (la clave personal está inactiva, suspendida o su revisión cambió durante el procesamiento de la solicitud), `credit_funding_limits_required` (falta el límite explícito de la cohorte o del grupo de respaldo) y `credit_funding_limit_exhausted` (el monto no entra en el límite restante). Antes los tres llegaban como `credit_state_conflict`, que sigue para los demás conflictos. El status, el 404 de clave ajena o inexistente, las rutas y los permisos no cambian. Sin migración.
 
-    ## Cambios de la 4.82.0 (aditivo)
+    ## Cambios de la 4.83.0 (aditivo)
 
     La posición de Créditos del alumno (`GET /v2/credits/courses/{course}/me` y `GET /v2/credits/courses/{course}/students/{student}`, esquema `Student` de `credit-economy.openapi.json` 0.5.0) suma `mode` (`TRACKING` | `MANAGED`), siempre presente. Se lee en el mismo snapshot que el saldo, así que el modo y los montos describen el mismo instante. Le permite al frontend del alumno elegir entre la vista V1 (TRACKING) y la de saldo gastable `usable` frente a contable `available` (MANAGED) sin consultar `/economy`, que exige permisos docentes. Las rutas, los permisos y el resto de los campos no cambian; las rutas siguen apagadas por defecto (`llm.credits.http-enabled`). Sin migración.
+
+    ## Cambios de la 4.82.0 (merge de develop en modos por función)
+
+    Sin cambios de contrato propios: reúne lo de la 4.81.0 de develop y lo de modos por función (4.78.x de esta rama, ADR-032). Los modos por función se administran en `/function-policies`; `GET/PUT /admin/function-modes` sigue publicado por compatibilidad y lee y escribe sobre esa misma política (un cambio a `OFF` o `TEACHER_KEY_ONLY` queda programado, ya no rige en el acto).
 
     ## Cambios de la 4.81.0
 
@@ -44,6 +48,18 @@ info:
     - **Compuerta de función en todo llamado TUTOR o CODE_AGENT (aditivo).** El 409 `LLM_FUNCTION_DISABLED`, `LLM_FUNCTION_TEACHER_KEY_ONLY` o `LLM_FUNCTION_MODERATOR_UNAVAILABLE` no es solo del asistente: la compuerta corre para toda llamada de función `tutor` o `code_agent`, así que el tutor del curso, el chat RAG, el agente de chat 1 a 1 y las menciones también pueden responderlo cuando el ADMIN puso esa función en `OFF` o `TEACHER_KEY_ONLY` (sin fila de modo rige `ORGANIZATION` y no cambia nada). Es una respuesta nueva para esos endpoints; los clientes deben tratar cualquier 409 con ese `code` como un corte de la función, no como un conflicto de idempotencia.
     - **Continuación del asistente (CAMBIA, comportamiento).** Un paso cuyo último mensaje es un resultado de herramienta solo continúa el turno si existe un turno abierto (dentro de 30 minutos) cuyo último paso terminó con `finish_reason = tool_calls`; si no, se trata como un turno nuevo y corren el tope `token_cap` y el clasificador. El timeout del clasificador del asistente es propio (`llm.assistant.intent-classifier.timeout-ms`, 2500 ms) y el del tutor de curso no cambia (`llm.tutor.intent-classifier.timeout-ms`, 1500 ms).
 
+    ## Cambios de la 4.78.2 de modos por función (aditivo)
+
+    Modo `TEACHER_KEY_ONLY` admitido solo en funciones con mapeo de key personal (`PersonalKeyUse`). Para las demás funciones (como `CODE_AGENT`) se responde 422 `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED`. Se agregan `code_agent` y `CODE_AGENT` al parámetro `FunctionPolicyFunction`.
+
+    ## Cambios de la 4.78.1 de modos por función (aditivo)
+
+    Rechazo al activar respaldo hacia la organización en TEACHER_KEY_ONLY sin modelo habilitado (422 `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL`).
+
+    ## Cambios de la 4.78.0 de modos por función (aditivo; integración)
+
+    Modos por función de IA (ADR-032): políticas por organización (`/function-policies`), retención de evaluaciones y correcciones (V264), panel de funciones del curso (`GET /courses/{id}/ai-functions`), key personal de embeddings (`embedding`), calibración pagada por docente (`TEACHER_KEY`, V263), y reporte de uso de respaldo (`GET /function-policies/fallback-usage`).
+
     ## Cambios de la 4.77.0 (aditivo)
 
     Nueva función `code_agent` / `CODE_AGENT`: el agente de código, es decir los niveles `ASSISTED` y `AGENT` de `POST /assistant/steps` (`SOCRATIC_TUTOR` sigue usando `TUTOR`). Corre con el mismo perfil de ejecución que el Tutor pero separado: cadena propia (principal y hasta 2 respaldos, global y por curso; la fila del curso ACTIVE reemplaza a la global), failover, plazo de operación, breaker, cupos, política de tokens, límite diario y contabilidad económica propios; `ai_call_log.function_key` pasa a `CODE_AGENT`. Sin modelo asignado (ni en el curso ni global) o con la fila deshabilitada, el agente de código queda deshabilitado: nunca usa los modelos del Tutor y el paso `ASSISTED`/`AGENT` responde 503 como cuando falla la cadena del Tutor. `code_agent` se suma a `/model-assignments/{function}` y `/candidates` (sin `inherited_from` y sin DELETE global), a las asignaciones por curso, a `PUT /admin/gateway/budget-policies/{functionKey}` (`CODE_AGENT`) y a `GatewayBudgetPolicy.function_key`, `ModelCandidateChain.function` y `ProviderCredentialUsage.function`. Migración V235 (solo amplía los CHECK de función; no siembra filas). Ningún campo existente cambia; `/assistant/steps` no cambia. Al desplegar, el agente de código queda deshabilitado hasta que un ADMIN asigne su modelo.
@@ -56,33 +72,45 @@ info:
 
     `GET /admin/consumption/credits/platform`: resumen de créditos de IA de la organización del llamador, solo ADMIN. Misma forma (`PlatformCreditSummary`) y reglas que el resumen de cohorte, con `course_cohort_id: null`. `financial` incluye todas las cuentas de alumno de sus cohortes, incluso cerradas o archivadas. `physical` incluye toda su actividad del período, incluida la actividad sin cohorte. Auditado. `physical_without_cohort` permite identificar la actividad sin cohorte y se audita el período consultado. Sin cambios en `GET /admin/consumption/credits`.
 
+    Key personal de embeddings (plan ADR-032, fase 4b). `PUT`/`DELETE /courses/{courseId}/personal-keys/{function}` y el campo `function` suman el uso `embedding`: un modelo de embeddings de una key propia que devuelve 768 dimensiones (si no, 422 `LLM_DEPLOYMENT_KIND_MISMATCH` con `params.expectedDimensions` y `params.actualDimensions`; si la prueba falla, 422 `LLM_DEPLOYMENT_DISABLED`); es uno por curso, sin tope por alumno. El índice del RAG queda atado a ese modelo: activarla o desactivarla reindexa los fragmentos del curso con la key nueva y, mientras dura, el RAG responde con búsqueda léxica. Nuevo `GET /courses/{courseId}/personal-keys/embedding/reindex-estimate`: cuántos fragmentos se reindexarían y el modelo actual del índice, sin costo en USD. Sin migración.
+
     ## Cambios de la 4.74.0 (aditivo)
 
     Las credenciales de protocolo `openai-compatible` aceptan `sessionHeader` opcional en `configuration`: si no está vacío ni en blanco, debe cumplir `^[A-Za-z0-9-]{1,64}$` y no ser `authorization`, `content-type`, `connection`, `content-length`, `expect`, `host` ni `upgrade` (sin distinguir mayúsculas); un valor inválido produce `INVALID_CONFIGURATION`. En cada pedido de chat normal (`invoke` y `stream`) se envía ese header con un UUID nuevo; las invocaciones de decisión siguen otra ruta. `GET /api/llm/admin/providers` lo expone en `credential_fields` como campo público y no obligatorio. Ningún campo existente cambia.
+
+    Calibración del curso pagada por el docente (plan ADR-032 fase 4c). `POST /courses/{courseId}/calibrations` suma `funding` (`TEACHER_KEY`: la corrida se paga con la key personal del docente que la lanza; sin él o con `ORGANIZATION` rige lo de siempre; otro valor da 422), `personal_deployment_id` (modelo de una key del docente, obligatorio con `TEACHER_KEY`) y `accept_terms_version` (términos de uso de datos vigentes, obligatorio con `TEACHER_KEY`: si no, 422 `LLM_PERSONAL_KEY_TERMS_REQUIRED`). Una key de otro docente o de otra organización da 422 `LLM_DEPLOYMENT_FOREIGN_SCOPE`. La corrida guarda `funding` y el dueño de la key; esa key se admite solo para las llamadas de esa corrida, sin necesitar una activación EVALUATOR previa, y la corrida no consume la cuota de la organización. Al activar una corrida aprobada, el modelo del docente queda como evaluador del curso y su activación EVALUATOR se crea en el mismo paso (los términos que aceptó al lanzarla). `GET /courses/{courseId}/calibration-models` suma el origen `PERSONAL_KEY` con los modelos de chat de las keys del docente que consulta. La calibración institucional no cambia.
 
     ## Cambios de la 4.73.0 (aditivo)
 
     Créditos de IA en el Mercado (B8, #416): `POST /v2/credits/courses/{course}/market/pools`, con el que el docente reserva parte de la capacidad de la cohorte como cupo de una oferta de Mercado y fija su paquete (detalle en `credit-economy.openapi.json` 0.3.0). Existe solo con `llm.credits.market.enabled=true`. Ningún campo existente cambia.
 
+    `GET /function-policies/fallback-usage`: informe de solo lectura del uso del respaldo con la key de la organización (ADR-032, fase 5). Solo ADMIN, `llm.catalog.read`, de la organización del request; nunca datos de alumnos. Sin cambios en los demás cuerpos.
+
     ## Cambios de la 4.72.0 (aditivo)
 
     Nuevo `POST /courses/{course_cohort_id}/ai-budget/exposures/{operation_id}/resolutions`, solo para un ADMIN humano (`llm.budget-admin.write`) de la organización dueña de la cohorte (`X-Organization-Id`): cierra una operación `PROVIDER_COST` que quedó `EXPOSED` sin usage del proveedor (p. ej. timeout del clasificador) y libera su reserva como pérdida asumida por la institución, sin crear consumo para el alumno ni afirmar costo cero del proveedor. Body `decision=INSTITUTIONAL_LOSS`, `expected_generation`, `reason` y `evidence_reference`; `Idempotency-Key` obligatoria (la misma clave devuelve la resolución original con `replay=true`). Otra cohorte u organización responde 404; los 409 informan `params.reason` (`NOT_EXPOSED`, `STALE_GENERATION`, `IN_FLIGHT`, `USAGE_KNOWN`, `IDEMPOTENCY_CONFLICT`). Ninguna ruta existente cambia.
 
+    Nuevo `GET /courses/{courseId}/ai-functions` (ADR-032, adenda 2.1): estado de las funciones de IA del curso para el docente, solo lectura y sin llamadas a IA. Una entrada por función (nunca la moderación social) con `effective_status`, `effective_mode`, `pending_change`, `fallback` y, para el docente que mira, su `activation`. Sin migración.
+
     ## Cambios de la 4.71.0 (aditivo)
 
-    `POST /v1/courses/{courseCohortId}/open-answer-corrections` acepta `teacher_context`, opcional: una aclaración del docente para esta corrección (la usa el re-análisis de la sugerencia de Tema 04). Se recorta; vacía o en blanco equivale a no mandarla, y de más de 1000 caracteres (code points, después de recortar) es 400. Solo la usa el camino con IA: con `ai_correction: false` se ignora. Llega al modelo en su propia etiqueta, como texto no confiable igual que la rúbrica: orienta qué mirar, pero no cambia las reglas, el formato ni el rango del puntaje. Nunca vuelve en la respuesta ni se escribe en logs. Forma parte del pedido ya recortada: la misma `Idempotency-Key` con otra aclaración es `LLM_IDEMPOTENCY_KEY_REUSED`, pero una que solo difiere en los espacios de los bordes, una en blanco frente a ninguna, o cualquiera con `ai_correction: false` cuentan como el mismo pedido. Sin ella el pedido se corrige exactamente igual que antes, con el mismo prompt y el mismo `prompt_version`.
+    API admin de la política de cada función de IA por organización (ADR-032, modos por función). Cinco operaciones nuevas bajo `/function-policies`, todas sobre la organización del request y con `llm.catalog.read` (lectura) o `llm.catalog.write` (escritura): `GET /function-policies`, `PUT /function-policies/{function}`, `GET /function-policies/{function}/impact`, `DELETE /function-policies/{function}/pending` y `GET /function-policies/{function}/history`. `{function}` acepta mayúsculas o minúsculas; la moderación social no tiene política (422 `LLM_FUNCTION_POLICY_INVALID`).
 
-    ## Cambios de la 4.70.0 (aditivo)
+    `PUT`: ORGANIZATION rige en el acto; TEACHER_KEY_ONLY y OFF quedan pendientes con `effective_at` (omitido, +7 días; una fecha pasada rige en el acto). Pasar el MODERATOR a TEACHER_KEY_ONLY u OFF sin `acknowledge_dependents` responde 422 `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED`. Concurrencia optimista con `If-Match: <version>` (optativo); una versión vieja responde 409 `CONFLICT`. `DELETE .../pending` no borra la fila: limpia los `pending_*` y anota CANCELLED en el historial; sin cambio programado responde 409 `CONFLICT`.
 
-    `GET /courses/{courseId}/evaluator-skill-usage` acepta `limit` (1 a 500, 100 por defecto) y `offset` (0 por defecto), aplicados en SQL sobre el orden de siempre (`used_at` descendente); el cuerpo sigue siendo el arreglo de usos. `include_historical=false` deja afuera los `LEGACY_UNKNOWN` en la consulta, así una página nunca queda corta. Un `limit` fuera de rango o un `offset` negativo es 400. Sin migración.
+    `LLM_TEACHER_KEY_UNAVAILABLE` (503) sale con el header `Retry-After`. Los demás códigos de la adenda de modos por función ya estaban en el catálogo.
 
-    ## Cambios de la 4.68.0 (aditivo)
+    ## Cambios de la 4.70.0 (aditivo; evaluaciones y correcciones retenidas por la política de la organización)
 
-    Asistente por niveles: se documenta la respuesta `text/event-stream` de `POST /assistant/steps` con sus eventos (`step`, `text_delta`, `tool_call`, `usage`, `end` y `error` con miembros de ProblemDetail), el 409 de una clave en curso o ya usada, y el 403 de `DELETE /assistant/steps/{step_id}`. El evento `usage` suma `latency_ms` y, cuando se conocen, `provider`, `model` y `cached_tokens`. Ningún campo existente cambia.
+    Migración V264 (plan ADR-032, fase 4a). Si la política de la organización corta `EVALUATOR` (función en OFF, TEACHER_KEY_ONLY sin key usable, o la key del docente sin servir y sin respaldo), el intento no se evalúa ni cuenta como evaluador caído: no publica `SCORE_DEFERRED`, no abre incidente y no gasta reintentos. Queda diferido con su causa (`TEACHER_KEY_UNAVAILABLE`, `FUNCTION_OFF` o `FUNCTION_REQUIRES_TEACHER_KEY`) y espera `ai_hold_hours` de la política (72 por defecto). Si la key o la política vuelve a servir (un "Probar" exitoso, una activación, la rotación de la key, el paso a ORGANIZATION, el respaldo habilitado o el fin de una suspensión; además una revisión cada 5 minutos), el intento vuelve a la cola de reintentos y se evalúa. Pasado el plazo sin que sirva, queda `RETRY_EXHAUSTED` y se publica `SCORE_DEFERRED_RETRY_EXHAUSTED`, como cualquier agotamiento: corrección manual. `GET /courses/{courseId}/deferred-evaluation-summary` suma `held_count`, `held_by_cause` y `next_hold_expires_at` (los retenidos ya cuentan dentro de `pending_count`). La corrección de preguntas abiertas con `ai_outcome: UNAVAILABLE` suma `unavailable_reason` cuando lo cortó la política: `KEY_SUSPENDED`, `KEY_NO_BALANCE`, `STUDENT_CAP`, `FALLBACK_CAP`, `FUNCTION_OFF`, `FUNCTION_REQUIRES_TEACHER_KEY` o `DEPENDENCY_UNAVAILABLE`; ausente si la IA falló por otra causa. Los clientes que no conocen el campo siguen tratando `UNAVAILABLE` igual. Sin fila de política nada cambia.
 
-    ## Cambios de la 4.67.0 (aditivo)
+    ## Cambios de la 4.69.0 (aditivo; el recibo de la inferencia de prácticos retenida por la política)
 
-    Asistente por niveles: `POST /assistant/steps` y `DELETE /assistant/steps/{step_id}` (solo servicio a servicio, scope `llm.assistant.step`) y los campos opcionales `assistance` y `hint_step` en `TutorInteractionInput`. Sin cambios en lo existente; ausentes equivalen al comportamiento anterior.
+    Migración V262 (plan ADR-032, fase 4a). Si la política de la organización retiene `PRACTICAL_GRADER` (función en OFF, TEACHER_KEY_ONLY sin key usable, o la key del docente sin servir y sin respaldo), `POST /v1/courses/{course_cohort_id}/inferences` acepta la operación en `WAITING` en vez de rechazarla con `model_unavailable` o `budget_exhausted`, y no reserva el presupuesto propio del práctico. `InferenceOperation` suma `ai_hold_until` (solo con `WAITING` retenida) y `waiting_reason` admite `TEACHER_KEY_UNAVAILABLE`, `FUNCTION_OFF` y `FUNCTION_REQUIRES_TEACHER_KEY`. `failure.reason` admite `AI_UNAVAILABLE_MANUAL`: pasado `ai_hold_until` sin que la función vuelva a servir, la operación falla sin cobro. `contract_version` sigue en 1. Sin fila de política nada cambia. Con la key del docente sirviendo (y política guardada) la operación tampoco reserva la bolsa de la organización.
+
+    ## Cambios de la 4.68.0 (aditivo en los cuerpos; endurece quién desactiva y qué exige activar)
+
+    Activación docente de la key personal (migración V261, plan ADR-032 fase 3). Nuevo `GET /personal-keys/terms`: versión vigente de los términos de uso de datos y su texto. `PUT /courses/{courseId}/personal-keys/{function}` suma `accept_terms_version` (obligatorio: debe ser la vigente, si no responde 422 `LLM_PERSONAL_KEY_TERMS_REQUIRED` con `params.requiredVersion`), `student_cap_usd` y `student_cap_period` (`MONTH`, `WEEK` o `COURSE`, opcionales; el período es obligatorio con el tope y el generador y el generador de prácticos no tienen tope por alumno) y `replace`: si otro docente ya tiene activa la función en el curso, sin `replace: true` responde 409 `LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED` y con `replace: true` desactiva la anterior (baja lógica, motivo `REPLACED_BY_NEW_ACTIVATION`, evento `REPLACED`) y crea la nueva; `generator` es por docente y no se reemplaza. La activación suma `student_cap_usd`, `student_cap_period`, `terms_version` y `terms_accepted_at` (solo para su dueño). Nuevo `PATCH /courses/{courseId}/personal-keys/{function}/student-cap`: solo el dueño de la activación; otro docente recibe 403 `FORBIDDEN`. `DELETE /courses/{courseId}/personal-keys/{function}` ya no alcanza con ser editor: lo hacen el dueño o el GESTOR del curso (si no, 403 `LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN`) y en `generator` cada docente desactiva solo la suya; sigue respondiendo 204 y es una baja lógica con actor y motivo. Nuevo `POST /admin/courses/{courseId}/personal-keys/{function}/deactivate` (`llm.catalog.write`, solo el ADMIN de la organización del curso): baja lógica con `reason`. El tope por alumno de la activación, cuando existe, reemplaza a la regla histórica (`student_ai_allocation`) y se mide por período en UTC (mes calendario, semana desde el lunes o todo el curso); sin tope propio no cambia nada.
 
     ## Cambios de la 4.66.0 (aditivo)
 
@@ -1754,6 +1782,14 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       responses: {'401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /courses/{courseId}/ai-functions:
+    get:
+      summary: 'Course AI functions panel for the teacher: effective status, scheduled change, fallback and own activation'
+      description: 'Read only, no AI calls. Same permission and teachers as GET /courses/{courseId}/personal-keys (llm.personal-key.read; active human teacher of the course, in the organization of the course; a course of another organization answers 404). One item per function except the social moderation. effective_status comes from the single availability resolver (AVAILABLE, DEGRADED or UNAVAILABLE). activation is only the caller''s own enabled activation: it never shows another teacher''s key. rag_index_model only in EMBEDDING and calibrated_model only in EVALUATOR. No student data.'
+      operationId: listCourseAiFunctions
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: One item per function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseAiFunctionPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/personal-keys:
     get:
       summary: '"Tu key en este curso": the caller''s generator activation and the activations of the course'
@@ -1762,21 +1798,29 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Activations visible to the caller, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationPage'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/personal-keys/embedding/reindex-estimate:
+    get:
+      summary: 'Estimate of the reindexing that changing the course embedding model triggers'
+      description: 'Human teacher of the course (same permission as the activations list). chunks_to_reindex is the number of text chunks of the active documents of the course, which are all re-embedded with the new key when the embedding model changes (the cost is paid by the new key); current_model is the provider:model the index is tied to now (null if the course has none). No USD quote.'
+      operationId: getCourseEmbeddingReindexEstimate
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Size of the index, content: {application/json: {schema: {type: object, required: [chunks_to_reindex], properties: {chunks_to_reindex: {type: integer, format: int64, minimum: 0}, current_model: {type: [string, 'null']}}}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/personal-keys/{function}:
     put:
       summary: 'Activate a model of one of my personal keys for my generator or for a function of the course'
       description: 'Only a human teacher, with a chat model of one of their own active keys that is recommended for the function (any chat model where none is recommended; evaluator: only the same model as the active evaluator of the course). moderator, authoring, practical_grader, open_answer_grader, agent and evaluator work like the tutor: one per course, the last activation replaces the previous one, needs write permission in the course, and if the key fails without generating, or is suspended, the call goes on with the platform key (evaluator: with the same model on the platform credential; a timeout, which may have generated, is reported as an unknown outcome and never repeated with the platform key). The student cap applies to the calls that carry the student: tutor (with the classifier), @agente and evaluator; not to authoring or the correctors, whose contracts do not carry student_id. generator: only the requests of that teacher use it, and if the key fails the request fails with PERSONAL_KEY_FAILED (no fallback). tutor: the students of the course use it; one per course and the last activation replaces the previous one; needs write permission in the course; if the key fails the tutor goes on with the platform key. Neither counts against the course budget nor the platform caps; the tutor keeps a per-student cap equal to the student allocation.'
       operationId: activateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivationInput'}}}}
-      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {description: 'Another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended), or a decision model (Jev) for a function other than moderator (LLM_DEPLOYMENT_KIND_MISMATCH)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {description: 'Another teacher already has this function active in the course and replace is not true (LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED, with params.ownerUserId)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: 'Missing or old accept_terms_version (LLM_PERSONAL_KEY_TERMS_REQUIRED, with params.requiredVersion), an invalid student cap, another function, a model that does not exist, is not of one of my keys, is not enabled, is not a chat model or is not a recommended one (LLM_DEPLOYMENT_KIND_MISMATCH with params.recommended), or a decision model (Jev) for a function other than moderator (LLM_DEPLOYMENT_KIND_MISMATCH)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '503': {$ref: '#/components/responses/Problem'}}
     delete:
       summary: 'Stop using a personal key: my generator, or the course tutor whoever activated it'
-      description: 'Human teacher only. generator: removes the caller''s activation. tutor: any teacher with write permission in the course can remove it and the tutor goes back to the platform key.'
+      description: 'Human teacher only. Logical deactivation: the activation is kept with who, when and why. generator: removes the caller''s own activation (each teacher only theirs). Any other function (one per course): only its owner or the GESTOR of the course; another teacher gets 403 LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN. The ADMIN uses POST /admin/courses/{courseId}/personal-keys/{function}/deactivate.'
       operationId: deactivateCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
       responses: {'204': {description: No activation left}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/personal-keys/{function}/probe:
     post:
@@ -1784,8 +1828,33 @@ paths:
       description: 'Only the teacher who activated the key, with write permission in the course for the shared functions. Sends a fixed message with the activated model (with a decision model such as Jev, a fixed test decision). If it answers, the suspension (balance exhausted or repeated failures) is lifted, the failure count restarts and the reopening is audited. If the provider fails, its error is returned and the key stays as it was.'
       operationId: probeCoursePersonalKey
       security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
       responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/personal-keys/{function}/student-cap:
+    patch:
+      summary: 'Change the per-student cap of my activation'
+      description: 'Only the owner of the activation (another teacher gets 403 FORBIDDEN). A null student_cap_usd removes the cap, and the historical rule (student_ai_allocation) applies again. The period is required with a cap. Not for generator or authoring.'
+      operationId: updateCoursePersonalKeyStudentCap
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyStudentCapInput'}}}}
+      responses: {'200': {description: The activation as it stays, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyActivation'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /personal-keys/terms:
+    get:
+      summary: 'Current terms of use of the data of a personal key'
+      description: 'Human teacher only. Returns the version in force and its text (a versioned resource, terms/personal-key/vN.md). The version is what PUT /courses/{courseId}/personal-keys/{function} expects in accept_terms_version. Activations that already exist keep the version they accepted.'
+      operationId: getPersonalKeyTerms
+      security: [{gatewayUser: []}]
+      responses: {'200': {description: Terms in force, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyTerms'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}}
+  /admin/courses/{courseId}/personal-keys/{function}/deactivate:
+    post:
+      summary: 'ADMIN: deactivate the personal key a teacher activated in a course of the organization'
+      description: 'Permission llm.catalog.write, only the ADMIN of the organization of the course (the ADMIN has no llm.personal-key.write). Logical deactivation with the reason: the activation is kept and its DEACTIVATED event is written. generator is one per teacher, so owner_user_id is required there. 422 LLM_DEPLOYMENT_NOT_FOUND when the function has no active activation in the course.'
+      operationId: adminDeactivateCoursePersonalKey
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: function, in: path, required: true, schema: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator, embedding]}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyAdminDeactivationInput'}}}}
+      responses: {'200': {description: The deactivation, content: {application/json: {schema: {$ref: '#/components/schemas/PersonalKeyAdminDeactivation'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/agent:
     get:
       summary: 'Whether the @agente answers the mentions of the course channel and the forums'
@@ -2414,6 +2483,52 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{name: deploymentId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Candidate archived}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /function-policies:
+    get:
+      summary: Política de cada función de IA de la organización (ADMIN)
+      description: Una entrada por función, nunca `SOCIAL_MODERATION*`. Las funciones sin fila salen con el default (`is_default` true).
+      operationId: listFunctionPolicies
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      responses: {'200': {description: Políticas por función, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}}
+  /function-policies/{function}:
+    put:
+      summary: Cambia el modo y el respaldo de una función (ADMIN)
+      description: ORGANIZATION rige en el acto. TEACHER_KEY_ONLY y OFF quedan pendientes hasta `effective_at` (+7 días si se omite; una fecha pasada rige en el acto). El respaldo y la retención se guardan en el acto. Cambiar el MODERATOR a TEACHER_KEY_ONLY u OFF exige `acknowledge_dependents`. AGENT no tiene modo propio.
+      operationId: putFunctionPolicy
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/FunctionPolicyFunction'}
+        - {name: If-Match, in: header, required: false, description: Versión leída de la política; sin ella se usa la vigente, schema: {type: integer, minimum: 0}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyChange'}}}}
+      responses: {'200': {description: La política resultante, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'La política cambió desde la versión leída (`CONFLICT`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`, `LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED`, `LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL` o `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/impact:
+    get:
+      summary: Impacto de cambiar la función a un modo (ADMIN)
+      description: Con lo que llm-service sabe de la organización (cursos registrados y activaciones de key personal). No considera el respaldo a la organización. `courses_without_tutor` y `dependent_functions` solo aparecen para MODERATOR.
+      operationId: getFunctionPolicyImpact
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/FunctionPolicyFunction'}
+        - {name: mode, in: query, required: true, schema: {$ref: '#/components/schemas/FunctionPolicyMode'}}
+      responses: {'200': {description: Impacto, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyImpact'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID` o `LLM_FUNCTION_POLICY_MODE_UNSUPPORTED`: modo desconocido, AGENT, moderación social o función sin soporte para key del docente', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/pending:
+    delete:
+      summary: Cancela el cambio programado (ADMIN)
+      description: 'No borra la fila de política: limpia los campos `pending_*` y anota CANCELLED en el historial. 409 si no hay cambio programado o si ya rige.'
+      operationId: cancelFunctionPolicyPending
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {$ref: '#/components/parameters/FunctionPolicyFunction'}
+        - {name: reason, in: query, required: false, description: 'Motivo de la cancelación (hasta 500 caracteres); sin él se guarda uno por defecto', schema: {type: string, maxLength: 500}}
+      responses: {'200': {description: La política sin cambio programado, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicy'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {description: 'No hay cambio programado, ya rige o la política cambió (`CONFLICT`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
+  /function-policies/{function}/history:
+    get:
+      summary: Historial de la política de una función (ADMIN)
+      description: Solo de inserción, del cambio más nuevo al más viejo.
+      operationId: listFunctionPolicyHistory
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters: [{$ref: '#/components/parameters/FunctionPolicyFunction'}]
+      responses: {'200': {description: Cambios, content: {application/json: {schema: {$ref: '#/components/schemas/FunctionPolicyHistoryList'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {description: '`LLM_FUNCTION_POLICY_INVALID`', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProviderProblem'}}}}}
   /model-assignments/{function}:
     get:
       summary: Get the deployment assigned to an internal LLM function
@@ -2687,7 +2802,7 @@ paths:
   /admin/function-modes/{function}:
     put:
       summary: Change the mode of one function
-      description: 'Solo ADMIN (permiso `llm.catalog.write`). `ORGANIZATION` rige como hoy; `TEACHER_KEY_ONLY` corta el asistente con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`; `OFF` lo corta con 409 `LLM_FUNCTION_DISABLED`. Una función desconocida responde 404; un modo inválido, o `moderator` con `TEACHER_KEY_ONLY` (el moderador no tiene key docente), 422 con campo `mode`.'
+      description: 'Solo ADMIN (permiso `llm.catalog.write`). Escribe sobre la política de disponibilidad (`/function-policies`, ADR-032): `ORGANIZATION` rige en el acto; `OFF` y `TEACHER_KEY_ONLY` quedan programados con el aviso de la política y la respuesta trae `pending_mode` y `pending_effective_at`. `ORGANIZATION` rige como hoy; `TEACHER_KEY_ONLY` corta el asistente con 409 `LLM_FUNCTION_TEACHER_KEY_ONLY`; `OFF` lo corta con 409 `LLM_FUNCTION_DISABLED`. Una función desconocida responde 404; un modo inválido, o `moderator` con `TEACHER_KEY_ONLY` (el moderador no tiene key docente), 422 con campo `mode`.'
       operationId: putFunctionMode
       security: [{gatewayUser: []}]
       parameters: [{name: function, in: path, required: true, schema: {type: string, enum: [tutor, code_agent, moderator]}}]
@@ -3303,7 +3418,9 @@ paths:
         `evaluator_enabled` (ausente o false: 409 `evaluator_disabled`), el modo de IA del curso (409 `ai_disabled`;
         Cursos caído: 503 `course_mode_unavailable`), el modelo asignado a `PRACTICAL_GRADER` (503 `model_unavailable`)
         y la bolsa propia del práctico (503 `budget_exhausted`). Un rechazo no deja estado: se puede reenviar el mismo
-        `inference_id`. `request_sha256` es el SHA-256 de los bytes exactos del cuerpo. Contrato completo:
+        `inference_id`. Con política guardada que retiene la función (4.69.0) no se rechaza: se acepta en `WAITING`
+        con `waiting_reason` y `ai_hold_until`, sin reservar la bolsa. `request_sha256` es el SHA-256 de los bytes
+        exactos del cuerpo. Contrato completo:
         `llm-service-v1-inferencias.openapi.yaml` 0.2.0.
       operationId: crearInferencia
       security: [{ serviceJwt: [llm.inference.invoke] }]
@@ -4388,6 +4505,25 @@ paths:
         '409': {$ref: '#/components/responses/ConsumptionProblem'}
         '422': {description: 'Monto inválido (`invalid_amount`: negativo, más de 4 decimales o ilegible), `reason` vacío o de más de 500 caracteres, o `Idempotency-Key` ausente o que no es UUID (`invalid_parameter`)', content: {application/problem+json: {schema: {$ref: '#/components/schemas/ConsumptionProblem'}}}}
         '503': {$ref: '#/components/responses/ConsumptionProblem'}
+  /function-policies/fallback-usage:
+    get:
+      tags: [AI consumption]
+      summary: Uso del respaldo con la key de la organización
+      description: |-
+        Un renglón por curso, función y período del tope, de la organización del request. `calls_fallback` cuenta las llamadas con `routing_reason = ORG_FALLBACK` de `ai_call_log` dentro del período; `spent_usd` es el gasto liquidado del ledger `course_fallback_spend` (sin la reserva en vuelo) y `cap_usd` su tope, ausente si no tiene.
+        `from` y `to` (inclusivos, UTC) eligen los renglones cuyo ledger tuvo actividad en ese rango; las cifras de cada renglón son siempre las del período completo. Sin parámetros, todos los renglones. `function` admite minúsculas.
+      operationId: getFallbackUsage
+      security: [{gatewayUser: []}, {gatewayService: []}]
+      parameters:
+        - {name: function, in: query, required: false, schema: {type: string}}
+        - {name: from, in: query, required: false, description: 'Primer día de actividad (ISO-8601, inclusivo).', schema: {type: string, format: date}}
+        - {name: to, in: query, required: false, description: 'Último día de actividad (ISO-8601, inclusivo).', schema: {type: string, format: date}}
+      responses:
+        '200': {description: Renglones del informe, content: {application/json: {schema: {$ref: '#/components/schemas/FallbackUsageList'}}}}
+        '401': {$ref: '#/components/responses/ConsumptionUnauthorized'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '404': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
   /admin/consumption/domains:
     get:
       tags: [AI consumption]
@@ -6887,6 +7023,12 @@ components:
     gatewayUser: {type: apiKey, in: header, name: X-User-Id, description: 'Docente autenticado por el API Gateway, que inyecta X-Principal-Type: user, X-User-Id y X-User-Roles (rol PROFESSOR). No lo envía el cliente.'}
     gatewayService: {type: apiKey, in: header, name: X-Service-Id, description: 'Principal M2M que el API Gateway valida e inyecta con X-Principal-Type: service y sus scopes autorizados en X-Service-Scopes. El cliente no envía estas cabeceras.'}
   parameters:
+    FunctionPolicyFunction:
+      name: function
+      in: path
+      required: true
+      description: Función de IA; acepta mayúsculas o minúsculas. La moderación social no tiene política.
+      schema: {type: string, enum: [tutor, agent, moderator, evaluator, open_answer_grader, generator, authoring, practical_grader, embedding, code_agent, TUTOR, AGENT, MODERATOR, EVALUATOR, OPEN_ANSWER_GRADER, GENERATOR, AUTHORING, PRACTICAL_GRADER, EMBEDDING, CODE_AGENT]}
     AcceptLanguage:
       name: Accept-Language
       in: header
@@ -6961,7 +7103,7 @@ components:
     GoldenSetInput: {required: true, content: {application/json: {schema: {type: object, required: [name], properties: {name: {type: string}, copy_from_base_version_id: {type: string, format: uuid}}}}}}
     GoldenSetCaseInput: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetCaseInput'}}}}
     ImportInput: {required: true, content: {application/json: {schema: {type: object, required: [golden_set_version_id, format, rows], properties: {golden_set_version_id: {type: string, format: uuid}, format: {type: string, enum: [JSON, CSV], description: 'Formato de origen informado por el cliente'}, rows: {type: array, minItems: 1, items: {$ref: '#/components/schemas/GoldenSetCaseInput'}}}}}}}
-    CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, deployment_id: {type: string, format: uuid, description: "Candidato con el que calibrar (uno de GET /courses/{courseId}/calibration-models). Sin él rige el evaluador del curso y, si no tiene, el evaluador en uso de la plataforma si es candidato de calibración; el candidato global queda solo como último recurso. Un modelo que no es candidato da 422."}}}}}}
+    CalibrationInput: {required: true, content: {application/json: {schema: {type: object, required: [rubric_version_id, golden_set_version_id], properties: {rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, deployment_id: {type: string, format: uuid, description: "Candidato con el que calibrar (uno de GET /courses/{courseId}/calibration-models). Sin él rige el evaluador del curso y, si no tiene, el evaluador en uso de la plataforma si es candidato de calibración; el candidato global queda solo como último recurso. Un modelo que no es candidato da 422."}, funding: {type: string, enum: [ORGANIZATION, TEACHER_KEY], description: "TEACHER_KEY: la corrida se paga con la key personal del docente que la lanza (no consume la cuota de la organización). Sin él o con ORGANIZATION, paga la organización."}, personal_deployment_id: {type: string, format: uuid, description: "Modelo de una de las keys del docente (source PERSONAL_KEY de GET /courses/{courseId}/calibration-models). Obligatorio con funding TEACHER_KEY; una key de otro docente o de otra organización da 422 LLM_DEPLOYMENT_FOREIGN_SCOPE."}, accept_terms_version: {type: string, description: "Versión vigente de los términos de uso de datos (GET /personal-keys/terms). Obligatoria con funding TEACHER_KEY; si no es la vigente, 422 LLM_PERSONAL_KEY_TERMS_REQUIRED."}}}}}}
     ActivationInput: {required: true, content: {application/json: {schema: {type: object, required: [preview_token, challenge_ids], properties: {preview_token: {type: string}, challenge_ids: {type: array, items: {type: string, format: uuid}}}}}}}
   responses:
     AiDisabled:
@@ -7132,6 +7274,83 @@ components:
     RubricPackPage: {description: Página de packs modulares, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPage'}}}}
     ChallengePage: {description: Desafíos de la cohorte, content: {application/json: {schema: {$ref: '#/components/schemas/ChallengePage'}}}}
   schemas:
+    FunctionPolicyMode:
+      type: string
+      enum: [ORGANIZATION, TEACHER_KEY_ONLY, OFF]
+      description: ORGANIZATION sirve la key de la organización (la del docente tiene prioridad); TEACHER_KEY_ONLY solo la del docente; OFF apaga la función.
+    FunctionPolicyCapPeriod:
+      type: string
+      enum: [MONTH, WEEK, COURSE]
+    FunctionPolicy:
+      type: object
+      required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, is_default]
+      properties:
+        function: {type: string}
+        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: Nulo solo en AGENT, que hereda del TUTOR}
+        fallback_to_organization: {type: boolean}
+        fallback_cap_usd: {type: number, nullable: true}
+        fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
+        ai_hold_hours: {type: integer, minimum: 1}
+        pending_mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true}
+        pending_effective_at: {type: string, format: date-time, nullable: true}
+        pending_requested_by: {type: string, format: uuid, nullable: true}
+        pending_requested_at: {type: string, format: date-time, nullable: true}
+        version: {type: integer, minimum: 0, description: 0 mientras la función no tiene fila (default)}
+        updated_by: {type: string, format: uuid, nullable: true}
+        updated_at: {type: string, format: date-time, nullable: true}
+        is_default: {type: boolean, description: La función no tiene fila y rige el default}
+    FunctionPolicyList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/FunctionPolicy'}}
+    FunctionPolicyChange:
+      type: object
+      required: [fallback_to_organization, reason]
+      properties:
+        mode: {$ref: '#/components/schemas/FunctionPolicyMode'}
+        effective_at: {type: string, format: date-time, description: 'Omitida, +7 días para TEACHER_KEY_ONLY y OFF. Para ORGANIZATION se ignora. Una fecha pasada rige en el acto'}
+        fallback_to_organization: {type: boolean}
+        fallback_cap_usd: {type: number, exclusiveMinimum: 0, nullable: true, description: Exige respaldo habilitado y período}
+        fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
+        ai_hold_hours: {type: integer, minimum: 1, maximum: 8760, nullable: true, description: Por defecto conserva el valor vigente (72 en el default)}
+        acknowledge_dependents: {type: boolean, description: Obligatorio al pasar el MODERATOR a TEACHER_KEY_ONLY u OFF}
+        reason: {type: string, minLength: 1, maxLength: 500}
+    FunctionPolicyDependent:
+      type: object
+      required: [function, courses]
+      properties:
+        function: {type: string}
+        courses: {type: integer, minimum: 0}
+    FunctionPolicyImpact:
+      type: object
+      required: [function, mode, courses_affected, teacher_keys_affected]
+      properties:
+        function: {type: string}
+        mode: {$ref: '#/components/schemas/FunctionPolicyMode'}
+        courses_affected: {type: integer, minimum: 0}
+        courses_without_tutor: {type: integer, minimum: 0, description: Solo para MODERATOR}
+        dependent_functions: {type: array, items: {$ref: '#/components/schemas/FunctionPolicyDependent'}, description: Solo para MODERATOR}
+        teacher_keys_affected: {type: integer, minimum: 0}
+    FunctionPolicyHistoryEntry:
+      type: object
+      required: [action, fallback_to_organization, ai_hold_hours, reason, changed_at]
+      properties:
+        action: {type: string, enum: [CHANGED, SCHEDULED, APPLIED, CANCELLED]}
+        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: En CANCELLED, el cambio cancelado}
+        effective_at: {type: string, format: date-time, nullable: true}
+        fallback_to_organization: {type: boolean}
+        fallback_cap_usd: {type: number, nullable: true}
+        fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
+        ai_hold_hours: {type: integer}
+        reason: {type: string}
+        changed_by: {type: string, format: uuid, nullable: true, description: Nulo si lo aplicó el sistema}
+        changed_at: {type: string, format: date-time}
+    FunctionPolicyHistoryList:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/FunctionPolicyHistoryEntry'}}
     StudentAssistantKeyProvider:
       type: object
       properties: {provider: {type: string, enum: [openai, gemini]}, label: {type: string}}
@@ -7247,6 +7466,8 @@ components:
         mode: {$ref: '#/components/schemas/FunctionModeValue'}
         updated_at: {type: string, format: date-time, nullable: true, description: null si nunca se configuró (rige ORGANIZATION).}
         updated_by: {type: string, format: uuid, nullable: true}
+        pending_mode: {allOf: [{$ref: '#/components/schemas/FunctionModeValue'}], description: Solo si hay un cambio programado (OFF o TEACHER_KEY_ONLY rigen tras el aviso de la política).}
+        pending_effective_at: {type: string, format: date-time, description: Cuándo rige el cambio programado.}
     FunctionModeList:
       type: object
       required: [functions]
@@ -8655,6 +8876,19 @@ components:
         - LLM_DEPLOYMENT_NOT_FOUND
         - LLM_DEPLOYMENT_DISABLED
         - LLM_DEPLOYMENT_FOREIGN_SCOPE
+        - LLM_FUNCTION_OFF
+        - LLM_FUNCTION_REQUIRES_TEACHER_KEY
+        - LLM_TEACHER_KEY_UNAVAILABLE
+        - LLM_TEACHER_KEY_STUDENT_CAP_REACHED
+        - LLM_FALLBACK_CAP_REACHED
+        - LLM_FUNCTION_DEPENDENCY_UNAVAILABLE
+        - LLM_PERSONAL_KEY_TERMS_REQUIRED
+        - LLM_PERSONAL_KEY_REPLACE_CONFIRMATION_REQUIRED
+        - LLM_PERSONAL_KEY_DEACTIVATION_FORBIDDEN
+        - LLM_FUNCTION_POLICY_INVALID
+        - LLM_FUNCTION_POLICY_DEPENDENTS_UNACKNOWLEDGED
+        - LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL
+        - LLM_FUNCTION_POLICY_MODE_UNSUPPORTED
         - LLM_DEPLOYMENT_KIND_MISMATCH
         - LLM_PERSONAL_KEY_NOT_ALLOWED
         - LLM_PROVIDER_NOT_INSTALLED
@@ -9145,7 +9379,7 @@ components:
     GoldenSetConfirmation: {type: object, required: [golden_set_version_id, calibration_run_id, state, links], properties: {golden_set_version_id: {type: string, format: uuid}, calibration_run_id: {type: string, format: uuid}, state: {type: string}, links: {type: object, properties: {calibration_run: {type: string}}}}}
     CourseGoldenSetConfirmationInput: {type: object, required: [origin, name, golden_cases], description: 'Casos de prueba nuevos de una rúbrica publicada del curso. AI_ASSISTED y EXTERNAL_AI llevan los casos de golden-set-authoring tal como se devolvieron', properties: {origin: {type: string, enum: [MANUAL, AI_ASSISTED, EXTERNAL_AI]}, name: {type: string, minLength: 1, maxLength: 160}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se lanza la calibración: uno de los items de GET /courses/{courseId}/calibration-models (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se crea nada). Sin él rige el evaluador del curso y, si no tiene, el objetivo global de calibración'}}}
     CalibrationModelPage: {type: object, required: [default_deployment_id, items], description: 'Modelos con los que el docente puede lanzar la calibración de su curso', properties: {default_deployment_id: {type: [string, 'null'], format: uuid, description: 'Modelo que rige si no se elige uno: el evaluador del curso; si no tiene, el objetivo global de calibración; si no hay, null'}, items: {type: array, description: 'Candidatos no archivados, en orden de slot', items: {$ref: '#/components/schemas/CalibrationModelItem'}}}}
-    CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, source], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: [integer, 'null'], description: 'Null si el modelo no es candidato global'}, source: {type: string, enum: [COURSE_ASSIGNED, PLATFORM_ACTIVE, CANDIDATE], description: 'Por qué se ofrece; si hay más de un origen queda el de mayor prioridad, en este orden'}}}
+    CalibrationModelItem: {type: object, required: [id, provider_key, credential_name, model_id, source], properties: {id: {type: string, format: uuid}, provider_key: {type: string}, credential_name: {type: string}, model_id: {type: string}, candidate_slot: {type: [integer, 'null'], description: 'Null si el modelo no es candidato global'}, source: {type: string, enum: [COURSE_ASSIGNED, PLATFORM_ACTIVE, CANDIDATE, PERSONAL_KEY], description: 'Por qué se ofrece; si hay más de un origen queda el de mayor prioridad, en este orden. PERSONAL_KEY: modelo de una key del docente que consulta'}}}
     GoldenCasesBundle: {type: object, required: [schema_version, golden_cases], description: 'Casos de prueba de una rúbrica publicada, sin la rúbrica ni ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
     GoldenCasesPromptPreviewInput: {type: object, properties: {case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     GoldenCasesExternalTemplateInput: {type: object, required: [user_prompt], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}
@@ -10119,6 +10353,7 @@ components:
         missing_terms: { type: array, items: { type: string }, description: Términos clave faltantes, normalizados. Solo para el docente. }
         suspect_answer: { type: boolean, description: La respuesta parece traer instrucciones dirigidas a un modelo. No cambia correct ni review_reason. }
         corrector_version: { type: string, description: Versión de las reglas aplicadas. }
+        unavailable_reason: { type: string, enum: [KEY_SUSPENDED, KEY_NO_BALANCE, STUDENT_CAP, FALLBACK_CAP, FUNCTION_OFF, FUNCTION_REQUIRES_TEACHER_KEY, DEPENDENCY_UNAVAILABLE], description: "4.70.0. Solo con ai_outcome UNAVAILABLE cuando lo cortó la política de la organización (la key del docente suspendida o sin saldo, el alumno o el respaldo en su tope, la función apagada o que exige la key de un docente, o una función de la que depende). Ausente si la IA falló por otra causa o si ai_outcome es otro. Un valor desconocido se ignora: ai_outcome UNAVAILABLE manda." }
         ai_outcome: { type: string, enum: [APPLIED, NOT_APPLIED, UNAVAILABLE], description: "Qué pasó con la IA. APPLIED - corrigió con la rúbrica. NOT_APPLIED - no correspondía (curso sin IA, IA apagada o respuesta sospechosa). UNAVAILABLE - debía corregir y no pudo (proveedor, plazo, salida inválida, bolsa o cuota agotadas, o el modo del curso no se pudo confirmar), sin decir cuál; no se guarda bajo la clave de idempotencia y nunca se asienta sin el docente. Un valor desconocido se trata como UNAVAILABLE. Ausente en respuestas guardadas antes de la 4.15.0." }
         score: { type: number, minimum: 0, maximum: 1, description: "Puntaje sugerido por la rúbrica, de 0 a 1. Solo con ai_outcome APPLIED. No es una nota. 4.80.0: con penalties en el pedido es el neto, max(0, rubric_score menos la suma de penalty_scores[].deduction)." }
         justification: { type: string, maxLength: 2000, description: "Por qué la rúbrica se cumple o no. Solo con ai_outcome APPLIED. Solo para el docente: nunca llega al alumno ni a los logs, y se muestra como texto." }
@@ -10787,14 +11022,87 @@ components:
         updated_by: {type: string, description: 'Who changed it'}
     PersonalKeyActivationInput:
       type: object
-      required: [model_deployment_id]
+      required: [model_deployment_id, accept_terms_version]
       properties:
         model_deployment_id: {type: string, format: uuid, description: 'Chat model of one of my active personal keys'}
+        accept_terms_version: {type: string, description: 'Version of the terms of use of the data that I accept: the one in force (GET /personal-keys/terms)'}
+        student_cap_usd: {type: number, minimum: 0, exclusiveMaximum: 100000000, nullable: true, description: 'Per-student cap in USD; with it, it replaces the historical rule. Not for generator or authoring'}
+        student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Period of the cap (UTC: calendar month, week from Monday, or the whole course); required with student_cap_usd'}
+        replace: {type: boolean, default: false, description: 'Confirms replacing the active activation of another teacher (one per course)'}
+    PersonalKeyStudentCapInput:
+      type: object
+      properties:
+        student_cap_usd: {type: number, minimum: 0, exclusiveMaximum: 100000000, nullable: true, description: 'New per-student cap; null removes it'}
+        student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Required with student_cap_usd'}
+    PersonalKeyTerms:
+      type: object
+      required: [version, text]
+      properties:
+        version: {type: string, description: 'Version in force, for example v1'}
+        text: {type: string, description: 'Text of the terms'}
+    PersonalKeyAdminDeactivationInput:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 500, description: 'Why it is deactivated; saved in deactivation_reason'}
+        owner_user_id: {type: string, format: uuid, description: 'Teacher who owns the activation; required only for generator (one per teacher), ignored in the other functions'}
+    PersonalKeyAdminDeactivation:
+      type: object
+      required: [course_id, function, owner_user_id, enabled, deactivated_at, deactivated_by, deactivation_reason]
+      properties:
+        course_id: {type: string, format: uuid}
+        function: {type: string, enum: [generator, tutor, moderator, authoring, practical_grader, open_answer_grader, agent, evaluator]}
+        owner_user_id: {type: string, format: uuid, description: 'Teacher who had activated it'}
+        enabled: {type: boolean, const: false}
+        deactivated_at: {type: string, format: date-time}
+        deactivated_by: {type: string, format: uuid, description: 'The ADMIN'}
+        deactivation_reason: {type: string}
     PersonalKeyActivationPage:
       type: object
       required: [items]
       properties:
         items: {type: array, items: {$ref: '#/components/schemas/PersonalKeyActivation'}}
+    CourseAiFunctionPage:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/CourseAiFunction'}}
+    CourseAiFunction:
+      type: object
+      required: [function, effective_status, effective_mode, fallback]
+      properties:
+        function: {type: string, enum: [TUTOR, EVALUATOR, MODERATOR, GENERATOR, AUTHORING, EMBEDDING, OPEN_ANSWER_GRADER, PRACTICAL_GRADER, AGENT]}
+        effective_status: {type: string, enum: [AVAILABLE, DEGRADED, UNAVAILABLE]}
+        effective_mode: {type: string, enum: [ORGANIZATION, TEACHER_KEY_ONLY, OFF], description: Mode that applies today}
+        pending_change:
+          type: object
+          description: Scheduled mode change, if any
+          required: [mode, effective_at]
+          properties:
+            mode: {type: string}
+            effective_at: {type: string, format: date-time}
+        fallback:
+          type: object
+          required: [enabled]
+          properties:
+            enabled: {type: boolean}
+            cap_usd: {type: number}
+            cap_period: {type: string, enum: [MONTH, WEEK, COURSE]}
+            remaining_usd: {type: number, description: 'Balance of the fallback in the current period; only with a cap'}
+        activation:
+          type: object
+          description: The caller's own enabled activation of the function; absent if they have none
+          required: [enabled, status]
+          properties:
+            enabled: {type: boolean}
+            status: {type: string, enum: [ACTIVE, UNAVAILABLE, SUSPENDED]}
+            suspended_reason: {type: string}
+            student_cap_usd: {type: number}
+            student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE]}
+            terms_version: {type: string}
+            accepted_at: {type: string, format: date-time}
+        rag_index_model: {type: string, description: 'Model the RAG index of the course was built with; only EMBEDDING'}
+        calibrated_model: {type: string, description: 'Model of the active evaluator of the course; only EVALUATOR'}
     PersonalKeyActivation:
       type: object
       required: [function, owner_user_id, mine, status, updated_at]
@@ -10816,6 +11124,10 @@ components:
             credential_id: {type: string, format: uuid}
             credential_name: {type: string}
         last_failure_at: {type: string, format: date-time, description: 'Last failed call with the key in the course in the last 24 h; only for its owner'}
+        student_cap_usd: {type: number, nullable: true, description: 'Per-student cap of this activation; only for its owner. Null: the historical rule applies'}
+        student_cap_period: {type: string, enum: [MONTH, WEEK, COURSE], nullable: true, description: 'Only for its owner'}
+        terms_version: {type: string, nullable: true, description: 'Version of the terms the owner accepted; null in the activations that predate V261. Only for its owner'}
+        terms_accepted_at: {type: string, format: date-time, nullable: true, description: 'Only for its owner'}
         updated_at: {type: string, format: date-time}
     CourseConsumptionSummary:
       type: object
@@ -10900,6 +11212,23 @@ components:
         avg_cost_per_call_usd: {$ref: '#/components/schemas/UsdAmount'}
         errors: {type: integer}
         error_rate_pct: {type: string, example: '1.33'}
+    FallbackUsageList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/FallbackUsageItem'}
+    FallbackUsageItem:
+      type: object
+      required: [function, course_id, period, calls_fallback, spent_usd]
+      properties:
+        function: {type: string, example: GENERATOR}
+        course_id: {type: string, format: uuid}
+        period: {type: string, description: 'Período del tope: `2026-11`, `2026-W46` o `COURSE`.', example: 2026-11}
+        calls_fallback: {type: integer, format: int64, minimum: 0}
+        spent_usd: {type: number}
+        cap_usd: {type: number, description: Ausente si el período no tiene tope.}
     DomainConsumptionList:
       type: object
       required: [period, include_non_ai, estimated, items]
@@ -11659,6 +11988,13 @@ components:
         retry_exhausted_count: {type: integer, format: int64, minimum: 0}
         has_retry_exhausted: {type: boolean}
         updated_at: {type: [string, 'null'], format: date-time}
+        held_count: {type: integer, format: int64, minimum: 0, description: 'Since 4.70.0. Evaluations the organization policy holds until the teacher key is back (already counted in pending_count).'}
+        held_by_cause:
+          type: object
+          description: 'Since 4.70.0. Held evaluations per cause; only causes with work appear.'
+          additionalProperties: {type: integer, format: int64, minimum: 1}
+          propertyNames: {enum: [TEACHER_KEY_UNAVAILABLE, FUNCTION_OFF, FUNCTION_REQUIRES_TEACHER_KEY]}
+        next_hold_expires_at: {type: string, format: date-time, description: 'Since 4.70.0. Soonest ai_hold_until among the held evaluations: when the first one goes to manual correction. Absent with nothing held.'}
     ChallengeCalibrationRequest:
       type: object
       required: [baseline_run_id]
@@ -11854,14 +12190,15 @@ components:
         inference_id: { type: string, format: uuid }
         request_sha256: { type: string }
         status: { type: string, enum: [ACCEPTED, WAITING, DISPATCHED, COMPLETED, FAILED, CANCELLED, OUTCOME_UNKNOWN] }
-        waiting_reason: { type: string, enum: [BUDGET_EXHAUSTED, COURSE_MODE_UNAVAILABLE, MODEL_UNAVAILABLE] }
+        waiting_reason: { type: string, enum: [BUDGET_EXHAUSTED, COURSE_MODE_UNAVAILABLE, MODEL_UNAVAILABLE, TEACHER_KEY_UNAVAILABLE, FUNCTION_OFF, FUNCTION_REQUIRES_TEACHER_KEY] }
+        ai_hold_until: { type: string, format: date-time, description: 'Since 4.69.0. Only with status WAITING held by the organization policy: when the hold ends. Past it the operation moves to FAILED with AI_UNAVAILABLE_MANUAL.' }
         failure:
           type: object
           required: [reason]
           properties:
             reason:
               type: string
-              enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE]
+              enum: [SCHEMA_INVALID, OUTPUT_TRUNCATED, MODEL_UNAVAILABLE, PROVIDER_ERROR, INTERNAL_ERROR, REQUEST_TOO_LARGE, AI_UNAVAILABLE_MANUAL]
               description: 'REQUEST_TOO_LARGE (4.53.0): terminal and not retryable with the same bytes on the same deployment (provider HTTP 413, a 400 context_length_exceeded, or the pre-call max_request_tokens guard). Nothing was charged. Trim the input or wait for an operator to route the function to a larger deployment; PROVIDER_ERROR keeps its previous meaning.'
             detail: { type: string, maxLength: 500, description: 'Diagnostic text without prompts or secrets; for REQUEST_TOO_LARGE it carries only the token counts (limit and requested) taken from the provider size message, never free provider text. Not meant to be parsed.' }
         output: { $ref: '#/components/schemas/InferenceOutput' }

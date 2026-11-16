@@ -33,10 +33,11 @@ final class InferenceResponses {
         operation.requestHash(), operation.status().name());
     String waiting = operation.status() == InferenceStatus.WAITING && detail.waitReason() != null
         ? detail.waitReason().name() : null;
+    var holdUntil = operation.status() == InferenceStatus.WAITING ? detail.aiHoldUntil() : null;
     var failure = operation.status() == InferenceStatus.FAILED
         ? new InferenceResponse.Failure(detail.failureReason().name(), detail.failureMessage()) : null;
     var timeline = view.timeline();
-    return new InferenceResponse(identity, waiting, failure, output(operation), run(operation),
+    return new InferenceResponse(identity, waiting, holdUntil, failure, output(operation), run(operation),
         new InferenceResponse.Timeline(timeline.createdAt(), timeline.dispatchedAt(), timeline.completedAt(),
             timeline.outputPurgedAt()));
   }

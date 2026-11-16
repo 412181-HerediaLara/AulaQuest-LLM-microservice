@@ -142,6 +142,20 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void aRotatedKeyWithoutACourseReviewsEverythingTheCoursesHeld() {
+    var wakeup = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup.class);
+    service.setHoldWakeup(wakeup);
+    anthropic();
+    stored("anthropic", Map.of(), "ACTIVE", null);
+    when(secrets.store(new SecretSlot(ID, null, null, null, CURRENT), Map.of("apiKey", "sk-ant-api03-nueva9Zz1")))
+        .thenReturn(new VaultSecret(CURRENT.path(), 4));
+
+    service.rotate(null, ID, Map.of("apiKey", "sk-ant-api03-nueva9Zz1"), ACTOR);
+
+    verify(wakeup).review();
+  }
+
+  @Test
   void rotatingProbesTheNewKeyFirstAndKeepsTheSameId() {
     anthropic();
     stored("anthropic", Map.of(), "ACTIVE", null);

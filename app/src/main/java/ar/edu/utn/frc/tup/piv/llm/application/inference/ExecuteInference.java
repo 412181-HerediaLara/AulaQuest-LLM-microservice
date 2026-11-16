@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.FailureRea
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceOperation.WaitReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.inference.InferenceStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -27,6 +28,9 @@ import org.slf4j.LoggerFactory;
  * Lo que el proveedor no pudo atender sin generar espera, hasta que vence la
  * ventana de reintento: entonces falla con PROVIDER_ERROR.
  */
+// Si la política retiene la función, la operación espera con el motivo y su
+// ai_hold_until (que no se prorroga) y no reserva presupuesto. Con la key del
+// docente sirviendo tampoco reserva el presupuesto de la organización.
 public class ExecuteInference {
   /** Logger; nunca recibe pedidos ni mensajes del proveedor. */
   private static final Logger LOG = LoggerFactory.getLogger(ExecuteInference.class);
@@ -72,16 +76,16 @@ public class ExecuteInference {
     if (current.status() != InferenceStatus.ACCEPTED && current.status() != InferenceStatus.WAITING) {
       return current;
     }
-    CourseAiMode mode = modes.modeOf(current.key().courseCohortId());
-    if (mode == CourseAiMode.NO_AI) {
-      budget.release(current.key());
-      return save(current, current.cancelled());
-    }
-    if (mode != CourseAiMode.AI_ENABLED) {
-      return save(current, current.waiting(WaitReason.COURSE_MODE_UNAVAILABLE));
+    var blocked = courseBlock(current);
+    if (blocked.isPresent()) {
+      return blocked.get();
     }
     UUID course = current.key().courseCohortId();
-    if (!model.available(course)) {
+    var route = model.route(course);
+    if (route.held()) {
+      return hold(current, route);
+    }
+    if (lacksModel(route, course)) {
       return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
     }
     if (expiredRetry(current)) {
@@ -94,7 +98,7 @@ public class ExecuteInference {
       }
       return save(current, next);
     }
-    if (!budget.reserve(current.key(), current.payload().estimatedUsd())) {
+    if (!route.personal() && !budget.reserve(current.key(), current.payload().estimatedUsd())) {
       return save(current, current.waiting(WaitReason.BUDGET_EXHAUSTED));
     }
     var dispatched = current.dispatched();
@@ -108,6 +112,34 @@ public class ExecuteInference {
       return actual;
     }
     return save(dispatched, dispatch(dispatched));
+  }
+
+  // La key del docente no necesita el modelo de la organización.
+  private boolean lacksModel(InferenceModelPort.Route route, UUID course) {
+    return !route.personal() && !model.available(course);
+  }
+
+  private Optional<InferenceOperation> courseBlock(InferenceOperation current) {
+    CourseAiMode mode = modes.modeOf(current.key().courseCohortId());
+    if (mode == CourseAiMode.NO_AI) {
+      budget.release(current.key());
+      return Optional.of(save(current, current.cancelled()));
+    }
+    if (mode != CourseAiMode.AI_ENABLED) {
+      return Optional.of(save(current, current.waiting(WaitReason.COURSE_MODE_UNAVAILABLE)));
+    }
+    return Optional.empty();
+  }
+
+  // La política retiene: no hay nada reservado que conservar. El plazo se fija
+  // la primera vez y no se prorroga en cada pasada.
+  private InferenceOperation hold(InferenceOperation current, InferenceModelPort.Route route) {
+    budget.release(current.key());
+    Instant until = current.detail().aiHoldUntil();
+    if (until == null) {
+      until = retryWindow.clock().instant().plus(route.holdFor());
+    }
+    return save(current, current.waiting(route.reason(), until));
   }
 
   // Una espera sin modelo nunca despachó: no se confunde con un reintento.

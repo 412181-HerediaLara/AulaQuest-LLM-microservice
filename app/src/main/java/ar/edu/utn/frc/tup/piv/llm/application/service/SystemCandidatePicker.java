@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ModelInvocationService.SystemPick;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Optional;
 
@@ -22,9 +23,10 @@ final class SystemCandidatePicker {
   }
 
   /** @param function TUTOR or CODE_AGENT
+   * @param availability quién decide si la cadena está habilitada
    * @return el candidato, o vacío si no hay cadena habilitada con un
    *     candidato elegible */
-  Optional<SystemPick> pick(ModelFunction function) {
+  Optional<SystemPick> pick(ModelFunction function, FunctionAvailabilityResolver availability) {
     if (!function.tutorProfile() || tutorRouting.isEmpty()) {
       return Optional.empty();
     }
@@ -32,7 +34,8 @@ final class SystemCandidatePicker {
     var course = AiCallScope.current().courseCohortId();
     var courseChain = course == null ? null : routing.chains().loadRuntime(function, course);
     var chain = courseChain != null ? courseChain : routing.chains().loadRuntime(function);
-    if (!chain.enabled()) {
+    var query = FunctionAvailabilityResolver.chainQuery(function, null, () -> chain);
+    if (availability.organization(query).unavailable()) {
       return Optional.empty();
     }
     return chain.candidates().stream().filter(routing.eligibility()::isEligible).findFirst().map(candidate ->

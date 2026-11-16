@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.functiongate;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionMode;
@@ -10,6 +11,8 @@ import org.springframework.stereotype.Service;
 /** Resolves modes and the moderator dependency before dispatch. */
 @Service
 public class FunctionGateService implements FunctionGate {
+  /** Resolución de la organización, sin key personal. */
+  private static final FunctionAvailabilityResolver ORGANIZATION = FunctionAvailabilityResolver.none();
   /** Stored organization modes. */
   private final FunctionModePort modes;
   /** Model assignment per function. */
@@ -65,8 +68,10 @@ public class FunctionGateService implements FunctionGate {
 
   private java.util.Optional<ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration> assignment(
       ModelFunction function, Request request) {
-    return assignments.findConfiguration(function, request.courseCohortId())
-        .filter(config -> config.enabled() && config.modelDeploymentId() != null);
+    // Lo habilitado lo decide la política (ADR-032).
+    return ORGANIZATION.organization(FunctionAvailabilityResolver.query(function, null,
+        () -> assignments.findConfiguration(function, request.courseCohortId()))).organizationConfig()
+        .filter(config -> config.modelDeploymentId() != null);
   }
 
   private FunctionMode mode(Request request, ModelFunction function) {

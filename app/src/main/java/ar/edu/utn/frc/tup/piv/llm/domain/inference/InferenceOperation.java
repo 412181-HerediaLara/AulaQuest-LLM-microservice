@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.domain.inference;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 
@@ -38,6 +39,20 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
    * @return la operación en espera */
   public InferenceOperation waiting(WaitReason reason) {
     return next(InferenceStatus.WAITING, new Detail(reason, null, null, List.of()), cost);
+  }
+
+  /** @param reason motivo de política por el que espera
+   * @param holdUntil hasta cuándo la retiene la política; pasado ese momento falla
+   * @return la operación en espera retenida por la política */
+  public InferenceOperation waiting(WaitReason reason, Instant holdUntil) {
+    var held = new Detail(reason, null, null, List.of(), null, null, holdUntil);
+    return next(InferenceStatus.WAITING, held, cost);
+  }
+
+  /** @return la operación que venció su retención de política, sin gasto */
+  public InferenceOperation holdExpired() {
+    var failure = new Detail(null, FailureReason.AI_UNAVAILABLE_MANUAL, null, List.of());
+    return failed(failure, InferenceCost.NONE);
   }
 
   /** @return la operación despachada; se guarda antes de enviarla */
@@ -118,16 +133,31 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
    * @param content texto ya armado; nunca se registra en logs */
   public record Message(String role, String content) { }
 
-  /** @param waitReason por qué espera, o {@code null}
-   * @param failureReason por qué falló, o {@code null}
-   * @param output salida original del modelo, sin reparar, o {@code null}
-   * @param violations errores de validación por ruta
-   * @param run modelo, uso y fin de la generación, o {@code null}
-   * @param failureDetail qué falló, sin secretos ni contenido, o {@code null} */
+  // Motivo de espera o de fallo, salida original y errores. Usa `//` y no
+  // Javadoc: Checkstyle exige @param por componente y PMD CommentSize topa el
+  // Javadoc en 6 líneas.
+  //  - waitReason: por qué espera, o null.
+  //  - failureReason: por qué falló, o null.
+  //  - output: salida original del modelo, sin reparar, o null.
+  //  - violations: errores de validación por ruta.
+  //  - run: modelo, uso y fin de la generación, o null.
+  //  - failureDetail: qué falló, sin secretos ni contenido, o null.
+  //  - aiHoldUntil: hasta cuándo la retiene la política, o null; solo con WAITING.
   public record Detail(WaitReason waitReason, FailureReason failureReason, String output,
-      List<SchemaViolation> violations, ModelRun run, String failureDetail) {
+      List<SchemaViolation> violations, ModelRun run, String failureDetail, Instant aiHoldUntil) {
     /** Tope de la columna {@code failure_detail}. */
     private static final int MAX_FAILURE_DETAIL = 500;
+
+    /** @param waitParam por qué espera
+     * @param failureParam por qué falló
+     * @param outputParam salida original
+     * @param violationsParam errores por ruta
+     * @param runParam modelo, uso y fin de la generación
+     * @param failureDetailParam qué falló, o {@code null} */
+    public Detail(WaitReason waitParam, FailureReason failureParam, String outputParam,
+        List<SchemaViolation> violationsParam, ModelRun runParam, String failureDetailParam) {
+      this(waitParam, failureParam, outputParam, violationsParam, runParam, failureDetailParam, null);
+    }
 
     /** Sin detalle propio del fallo: rige el texto fijo del motivo.
      * @param waitParam por qué espera
@@ -175,7 +205,13 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     /** Cursos no respondió el modo del curso; no se trata como apagado. */
     COURSE_MODE_UNAVAILABLE,
     /** El curso no tiene un modelo usable para el evaluador. */
-    MODEL_UNAVAILABLE
+    MODEL_UNAVAILABLE,
+    /** La política retiene el trabajo: la key del docente no sirve ahora. */
+    TEACHER_KEY_UNAVAILABLE,
+    /** La política apagó la función; espera por si vuelve a la organización. */
+    FUNCTION_OFF,
+    /** La función exige la key de un docente y el curso no tiene una activa. */
+    FUNCTION_REQUIRES_TEACHER_KEY
   }
 
   /** Por qué falló una operación. */
@@ -193,7 +229,9 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     /** El modelo no está disponible. */
     MODEL_UNAVAILABLE,
     /** Falla interna sin salida utilizable. */
-    INTERNAL_ERROR;
+    INTERNAL_ERROR,
+    /** Venció la retención de política sin que la función volviera a servir. */
+    AI_UNAVAILABLE_MANUAL;
 
     /** @return detalle sin secretos, prompts ni contenido de alumnos */
     public String detail() {
@@ -204,6 +242,7 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
         case REQUEST_TOO_LARGE -> "El pedido supera el tamaño que admite el modelo asignado.";
         case MODEL_UNAVAILABLE -> "El modelo no está disponible.";
         case INTERNAL_ERROR -> "Falla interna sin salida utilizable.";
+        case AI_UNAVAILABLE_MANUAL -> "La IA no estuvo disponible en el plazo de espera; requiere revisión manual.";
       };
     }
   }

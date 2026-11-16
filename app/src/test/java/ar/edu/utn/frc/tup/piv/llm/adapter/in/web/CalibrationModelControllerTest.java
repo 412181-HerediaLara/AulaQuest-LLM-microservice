@@ -35,7 +35,7 @@ class CalibrationModelControllerTest {
   void listsTheCandidatesWithTheDefaultAfterCheckingTheTeacherOfTheCourse() {
     var candidate = new CalibrationModelChoicesService.Model(UUID.randomUUID(), "groq", "Key 1", "llama", 2,
         CalibrationModelChoicesService.Source.COURSE_ASSIGNED);
-    when(choices.choices(COURSE)).thenReturn(
+    when(choices.choices(COURSE, ACTOR.delegatedUserId())).thenReturn(
         new CalibrationModelChoicesService.Choices(candidate.id(), List.of(candidate)));
 
     var page = controller.list(COURSE);
@@ -54,8 +54,16 @@ class CalibrationModelControllerTest {
 
   @Test
   void withoutADefaultTheFieldIsNull() {
-    when(choices.choices(COURSE)).thenReturn(new CalibrationModelChoicesService.Choices(null, List.of()));
+    when(choices.choices(COURSE, ACTOR.delegatedUserId())).thenReturn(new CalibrationModelChoicesService.Choices(null, List.of()));
 
+    var page = controller.list(COURSE);
+
+    assertThat(page.defaultDeploymentId()).isNull();
+    assertThat(page.items()).isEmpty();
+  }
+
+  @Test
+  void aMissingAnswerFromTheServiceIsAnEmptyPageAndNotAnError() {
     var page = controller.list(COURSE);
 
     assertThat(page.defaultDeploymentId()).isNull();

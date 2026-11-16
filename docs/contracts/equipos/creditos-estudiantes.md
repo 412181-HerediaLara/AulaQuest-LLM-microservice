@@ -30,7 +30,7 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
 La [matriz económica y sus límites](../../02-arquitectura-y-plataforma/fronteras-economicas-creditos-y-api-keys.md)
 identifica controles institucionales separados y las garantías que no son universales.
 
-### Modo de la cohorte en la posición del alumno — OpenAPI 4.82.0 (2026-11-15)
+### Modo de la cohorte en la posición del alumno — OpenAPI 4.83.0 (2026-11-15)
 
 Cambio aditivo de respuesta, sin endpoints, parámetros ni permisos nuevos (contrato v2 0.5.0,
 rutas todavía apagadas):

@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.model;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.RoutingReason;
 import java.math.BigDecimal;
 import java.time.Instant;
 
@@ -20,15 +21,12 @@ public record AiCallEntry(
     Measure measure,
     Trace trace) {
 
-  // Identidad de la llamada.
-  // - function: funcion de IA invocada
-  // - provider: proveedor usado
-  // - model: modelo usado
-  // - credentialId: key usada (HU 10113, tarea 10139), o {@code null}
-  // - organizationId: organizacion del contexto, o {@code null}
-  // - credentialScope: alcance de la key usada, o {@code null}
+  // Identidad de la llamada: funcion, proveedor, modelo, key usada
+  // (HU 10113), organizacion del contexto, alcance de la key
+  // (credentialScope) y por donde salio segun la politica
+  // (routingReason). Los opcionales pueden ser {@code null}.
   public record Call(ModelFunction function, String provider, String model, java.util.UUID credentialId,
-      java.util.UUID organizationId, String credentialScope) {
+      java.util.UUID organizationId, String credentialScope, RoutingReason routingReason) {
     /** Compatible constructor without a scope snapshot.
      * @param functionParam funcion de IA invocada
      * @param providerParam proveedor usado
@@ -37,7 +35,7 @@ public record AiCallEntry(
      * @param organizationIdParam organizacion del contexto, o {@code null} */
     public Call(ModelFunction functionParam, String providerParam, String modelParam,
         java.util.UUID credentialIdParam, java.util.UUID organizationIdParam) {
-      this(functionParam, providerParam, modelParam, credentialIdParam, organizationIdParam, null);
+      this(functionParam, providerParam, modelParam, credentialIdParam, organizationIdParam, null, null);
     }
     /** Sin organizacion en el contexto.
      * @param functionParam funcion de IA invocada

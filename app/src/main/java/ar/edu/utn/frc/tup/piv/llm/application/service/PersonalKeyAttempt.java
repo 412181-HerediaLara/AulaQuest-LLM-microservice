@@ -31,12 +31,6 @@ public final class PersonalKeyAttempt {
     this.personalKeys = personalKeysParam;
   }
 
-  /** @param use función de la key personal
-   * @return si la llamada en curso tiene una key usable para ese uso */
-  public boolean available(PersonalKeyUse use) {
-    return candidate(use).isPresent();
-  }
-
   /** @param <T> respuesta de la función
    * @param use función de la key personal
    * @param call invocación del modelo de la key
@@ -45,9 +39,16 @@ public final class PersonalKeyAttempt {
    *     activación no habilita esa key */
   public <T> Optional<T> attempt(PersonalKeyUse use, Call<T> call) {
     var candidate = candidate(use).orElse(null);
-    if (candidate == null) {
-      return Optional.empty();
-    }
+    return candidate == null ? Optional.empty() : attempt(candidate, use, call);
+  }
+
+  /** @param <T> respuesta de la función
+   * @param candidate key elegida por el resolver
+   * @param use función de la key personal
+   * @param call invocación del modelo de la key
+   * @return la respuesta, o vacío si no generó
+   * @throws RuntimeException si el resultado queda en duda */
+  public <T> Optional<T> attempt(ModelCandidate candidate, PersonalKeyUse use, Call<T> call) {
     try {
       return Optional.of(call.invoke(candidate));
     } catch (RuntimeException failure) {

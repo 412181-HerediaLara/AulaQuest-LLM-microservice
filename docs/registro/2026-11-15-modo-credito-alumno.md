@@ -1,6 +1,6 @@
 # Modo de la cohorte en la posición de Créditos del alumno
 
-Fecha: 2026-11-15. Aditivo en contrato (`llm-service.openapi.yaml` 4.82.0, `credit-economy.openapi.json` 0.5.0). Sin migración. Bloque 1 del plan G03 de backend y frontend de Créditos, aprobado por la responsable de G03 al pedir empezar por el backend.
+Fecha: 2026-11-15. Aditivo en contrato (`llm-service.openapi.yaml` 4.83.0, `credit-economy.openapi.json` 0.5.0). Sin migración. Bloque 1 del plan G03 de backend y frontend de Créditos, aprobado por la responsable de G03 al pedir empezar por el backend.
 
 - **Brecha.** `GET /api/llm/v2/credits/courses/{course}/me` no decía si la cohorte estaba en TRACKING o MANAGED. El modo solo salía en `GET /economy`, que exige `llm.budget.read`, un permiso que el alumno no tiene. Sin ese dato, la pantalla del alumno no podía elegir entre la vista V1 y la de saldo gastable frente a contable.
 - **Decisión.** El esquema `Student` (y su componente `StudentIdentity`) suma `mode`, con enum `TRACKING | MANAGED` y siempre presente. Lo usan `/me` y `/students/{student}`, que mantienen sus rutas y permisos. El enum refleja el `CHECK` de `llm.credit_economy_cohorts.mode` (V201). `Course.mode` sigue siendo un string abierto, sin cambios.
