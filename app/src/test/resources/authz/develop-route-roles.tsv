@@ -71,13 +71,6 @@ CalibrationVerificationController.getVerification	llm.calibrations.read	ADMIN,DO
 CalibrationVerificationController.reactivateHistoricalCalibration	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CalibrationVerificationController.triggerManualVerification	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ChallengeListController.list	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeRubricOverlayController.autosave	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeRubricOverlayController.create	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeRubricOverlayController.createNextVersion	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeRubricOverlayController.effective	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeRubricOverlayController.get	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeRubricOverlayController.list	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-ChallengeRubricOverlayController.publish	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ChallengeSubcalibrationController.activate	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ChallengeSubcalibrationController.governing	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 ChallengeSubcalibrationController.inherit	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
@@ -129,8 +122,6 @@ CourseGoldenSetController.getDetailsBatch	llm.golden-set.write	ADMIN,DOCENTE,GES
 CourseGoldenSetController.list	llm.golden-set.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.publish	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseGoldenSetController.updateCase	llm.golden-set.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseInstitutionalOfferController.offer	llm.calibrations.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
-CourseInstitutionalOfferController.decide	llm.calibration.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseModelAssignmentController.assign	llm.course-ai.write	ADMIN
 CourseModelAssignmentController.list	llm.provider-credential.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseModelAssignmentController.overrides	llm.course-ai.read	ADMIN
@@ -149,7 +140,6 @@ CourseProviderCredentialController.testExisting	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.testNew	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.topUpFunds	llm.course-ai.write	ADMIN
 CourseProviderCredentialController.update	llm.course-ai.write	ADMIN
-CourseRubricOverlayController.list	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.create	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.deriveGoldenSet	llm.rubric.write	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
 CourseRubricPackController.get	llm.rubric.read	ADMIN,DOCENTE,GESTOR,PROFESSOR,PROFESSOR_READ_ONLY,TEACHER
