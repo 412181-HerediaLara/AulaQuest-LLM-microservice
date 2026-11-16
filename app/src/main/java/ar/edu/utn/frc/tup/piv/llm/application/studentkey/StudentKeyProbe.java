@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.studentkey;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentEndpointCheckPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import java.util.ArrayList;
@@ -16,9 +17,13 @@ final class StudentKeyProbe {
   /** Prueba de conexión con el proveedor, la misma de "Mis keys". */
   private final ProviderCredentialAdminService connection;
 
-  /** @param connectionParam prueba de conexión con el proveedor */
-  StudentKeyProbe(ProviderCredentialAdminService connectionParam) {
+  private final StudentEndpointCheckPort endpoints;
+
+  /** @param endpointsParam destination policy
+   * @param connectionParam prueba de conexión con el proveedor */
+  StudentKeyProbe(ProviderCredentialAdminService connectionParam, StudentEndpointCheckPort endpointsParam) {
     this.connection = connectionParam;
+    this.endpoints = endpointsParam;
   }
 
   /** GET /models cuando el proveedor lo publica; para los hosts sin /models,
@@ -29,6 +34,7 @@ final class StudentKeyProbe {
    * @throws StudentKeyException 424 si el proveedor no la acepta */
   long run(StudentKeyProvider provider, String apiKey) {
     try {
+      endpoints.requireStudentEndpoint(provider.providerKey(), provider.configuration());
       boolean chat = ByokModelPort.PROBE_CHAT_1_TOKEN.equals(provider.probeMode()) && provider.probeModel() != null;
       var result = chat
           ? connection.testChat(provider.providerKey(), provider.configuration(), provider.secrets(apiKey),

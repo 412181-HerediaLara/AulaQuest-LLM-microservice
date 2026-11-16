@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentEndpointCheckPort;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderId;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentEndpointRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.OutboundUrlGuard;
@@ -24,7 +25,7 @@ import org.springframework.stereotype.Component;
  * no interno que resuelva a IP públicas y, si se configura, en la lista de
  * hosts. Las redirecciones no se siguen (política {@code NEVER} del JDK). */
 @Component
-class StudentEndpointPolicy {
+class StudentEndpointPolicy implements StudentEndpointCheckPort {
   /** Alcance de la key de un alumno. */
   private static final String STUDENT = "STUDENT";
   /** Campo de la URL base en la configuración pública. */
@@ -73,7 +74,12 @@ class StudentEndpointPolicy {
     if (!STUDENT.equals(credential.scopeName())) {
       return;
     }
-    String host = hostOf(credential.providerKey(), credential.configuration());
+    requireStudentEndpoint(credential.providerKey(), credential.configuration());
+  }
+
+  @Override
+  public void requireStudentEndpoint(String providerKey, Map<String, String> configuration) {
+    String host = hostOf(providerKey, configuration);
     boolean listed = allowed.isEmpty() || (host != null && allowed.contains(host));
     if (host == null || !listed || !resolvesToPublic(host)) {
       throw new ProviderException("STUDENT_ENDPOINT_NOT_ALLOWED",

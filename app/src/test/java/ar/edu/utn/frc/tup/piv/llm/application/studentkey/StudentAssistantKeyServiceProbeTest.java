@@ -16,6 +16,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ByokModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentEndpointCheckPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService.ConnectionResult;
@@ -42,6 +43,7 @@ class StudentAssistantKeyServiceProbeTest {
 
   private final StudentAssistantKeyPort keys = mock(StudentAssistantKeyPort.class);
   private final ProviderCredentialAdminService connection = mock(ProviderCredentialAdminService.class);
+  private final StudentEndpointCheckPort endpoints = mock(StudentEndpointCheckPort.class);
   private StudentAssistantKeyService service;
 
   @BeforeEach
@@ -55,10 +57,22 @@ class StudentAssistantKeyServiceProbeTest {
         .with("api-mistral-ai", "openai-compatible", MISTRAL_URL, RetentionClass.UNKNOWN);
     var catalog = new StudentKeyCatalog("", "byok-v1", models, false);
     var dependencies = new StudentAssistantKeyService.Dependencies(catalog, keys, mock(ProviderCredentialPort.class), null, connection, null,
-        null, organizations, Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC));
+        null, organizations, Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC), endpoints);
     service = new StudentAssistantKeyService(dependencies, mock(PlatformTransactionManager.class), 10, 5);
     when(connection.testConnection(anyString(), any(), any())).thenReturn(new ConnectionResult(7, List.of()));
     when(connection.testChat(anyString(), any(), any(), anyString())).thenReturn(new ConnectionResult(9, List.of()));
+  }
+
+  @Test
+  void rejectedDestinationNeverReceivesTheKey() {
+    org.mockito.Mockito.doThrow(new ProviderException("STUDENT_ENDPOINT_NOT_ALLOWED", "denied", null,
+        ProviderFailure.of(ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory.INVALID_CONFIGURATION)))
+        .when(endpoints).requireStudentEndpoint(anyString(), any());
+    assertThatThrownBy(() -> service.testNew(STUDENT, "api-mistral-ai", "mistral-key-without-known-prefix"))
+        .isInstanceOfSatisfying(StudentKeyException.class,
+            failure -> assertThat(failure.reason()).isEqualTo("STUDENT_KEY_FAILED"));
+    verify(connection, never()).testConnection(anyString(), any(), any());
+    verify(connection, never()).testChat(anyString(), any(), any(), anyString());
   }
 
   @Test

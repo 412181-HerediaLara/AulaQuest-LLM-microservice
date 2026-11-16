@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.S
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentEndpointCheckPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
@@ -91,7 +92,7 @@ public class StudentAssistantKeyService {
     this.keys = dependencies.keys();
     this.credentials = dependencies.credentials();
     this.credentialAdmin = dependencies.credentialAdmin();
-    this.probe = new StudentKeyProbe(dependencies.connection());
+    this.probe = new StudentKeyProbe(dependencies.connection(), dependencies.endpoints());
     this.secrets = dependencies.secrets();
     this.registry = dependencies.registry();
     this.organizations = dependencies.organizations();
@@ -297,7 +298,7 @@ public class StudentAssistantKeyService {
   public record Dependencies(StudentKeyCatalog catalog, StudentAssistantKeyPort keys,
       ProviderCredentialPort credentials, ProviderCredentialAdminPort credentialAdmin,
       ProviderCredentialAdminService connection, ProviderSecretStorePort secrets, ProviderCatalogPort registry,
-      OrganizationScopeContext organizations, Clock clock) { }
+      OrganizationScopeContext organizations, Clock clock, StudentEndpointCheckPort endpoints) { }
 
   /** Pedido de alta o rotación. Su {@code toString} no muestra la key.
    * @param provider proveedor
