@@ -8,12 +8,13 @@
 
 - **Capacidad:** Agente del curso / RAG. Extiende el chat 1 a 1 del agente (OpenAPI 4.64.0).
 - **Rama:** `feature/notebook-del-alumno` → PR contra `develop`.
-- **Estado:** diseño aprobado. **F1, F2, F3 y F5 (backend) implementadas en esta rama**; F4 (página del
+- **Estado:** diseño aprobado. **F1, F2, F3, F5 y F7 (backend) implementadas en esta rama**; F4 (página del
   cuaderno, y el selector de conversaciones de F5) vive en el frontend y F6 queda pendiente de la prueba
   de punta a punta. Las migraciones de §7.2 y F5 y el contrato de §6 fueron **aprobados por la dueña del
   servicio el 2026-11-16** (AGENTS.md §3). Cualquier tabla, columna o ruta fuera de lo descripto acá vuelve a
   requerir aprobación.
-- **Contrato base:** OpenAPI 4.82.0 (F1 lo lleva a 4.83.0). Última migración en `develop`: V265.
+- **Contrato base:** OpenAPI 4.82.0 (F1 lo lleva a 4.83.0; F7 a 4.87.0). Última migración en `develop`: V265.
+- **F7 (notas propias):** migración V268 y contrato 4.87.0 aprobados por la dueña del servicio el 2026-11-16.
 
 ## 2. Decisiones tomadas (2026-11-16)
 
@@ -140,6 +141,8 @@ Cambios aditivos en lo existente:
 - El historial del cuaderno se lee con `GET .../agent/notebook/messages` (comparte mensajes, cuota y cobro con el chat; `GET .../agent/chat` sigue devolviendo la conversación por defecto).
 - Las citas suman `origin` (`course` | `own`).
 - F5 suma `conversation_id` y las rutas `/conversations` (OpenAPI 4.86.0).
+- F7 suma `POST /sources/notes`, `GET` y `PUT /sources/notes/{sourceId}`, `kind: note` y `limits.max_note_chars`
+  (OpenAPI 4.87.0). Borrar una nota usa el `DELETE /sources/{sourceId}` existente.
 
 Códigos nuevos: `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` (409), `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (404,
 también para fuentes de otro alumno), `LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE` (409),
@@ -451,6 +454,54 @@ Notas de implementación BE (2026-11-16):
   `AgentChatConversationsIT` (historial por conversación, aislamiento entre alumnos y cascada al borrar).
 - Sin tope de conversaciones por alumno: el SDD no lo definió.
 
+### F7 — Notas propias del alumno (BE, con migración V268) · BE implementado
+
+El alumno escribe una nota en un editor del cuaderno (título, formato y texto) y la usa como fuente propia. Antes
+de F7 ya podía subir `.txt`, `.md` y `.html` como archivo, pero no escribirlos ni reabrirlos.
+
+| # | Decisión |
+|---|---|
+| N1 | Una nota es una fuente propia con `kind = NOTE`: cuenta para el tope de 10 y se etiqueta, renombra, reintenta y **borra** por las rutas de las demás fuentes |
+| N2 | Formatos `txt`, `md` y `html`. El backend nunca renderiza HTML: extrae su texto |
+| N3 | El texto de la nota **se guarda** (`notebook_note_texts`), a diferencia de los bytes de un archivo (D3). Se borra con la fuente y con la cohorte (§7.8) |
+| N4 | Escribir o editar una nota no gasta créditos ni preguntas (D5) |
+| N5 | Editar el texto o el formato **borra los fragmentos al instante** y la nota vuelve a `QUEUED`; no se recupera texto viejo. Cambiar solo el título renombra sin releer |
+| N6 | Entre 100 caracteres (`NotebookUploads.MIN_TEXT_CHARS`) y 100.000 (`llm.agent.notebook.max-note-chars`) |
+| N7 | Dos ediciones simultáneas: gana la última (el único editor es el dueño) |
+
+**Migración V268.** Amplía el `CHECK` de `notebook_sources.kind` con `NOTE` y crea `llm.notebook_note_texts`
+(`source_id` PK/FK con `ON DELETE CASCADE`, `format`, `body`, `updated_at`). La tabla hereda organización, curso y
+alumno de su fuente (`TableOrganizationCoverageIT`): toda lectura pasa por el filtro de dueño de `notebook_sources`.
+
+**Contrato (4.87.0).** `POST /sources/notes` responde 202; `GET /sources/notes/{sourceId}` devuelve `title`,
+`content`, `format`, `state`, `labels` y `failure`; `PUT /sources/notes/{sourceId}` responde 202 si vuelve a la cola
+o 200 si solo cambió el título. Sin códigos nuevos: 422 `LLM_NOTEBOOK_UNSUPPORTED_SOURCE` (formato desconocido, menos
+de 100 caracteres o una edición igual a otra fuente del alumno), 413 `LLM_NOTEBOOK_FILE_TOO_LARGE` (más de
+`max_note_chars`; se eligió 413 y no 400 porque el máximo es configurable y lo valida el servicio), 409
+`LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` y 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (ajena, inexistente o que no es una nota).
+
+Notas de implementación BE (2026-11-16):
+
+- `NoteFormat` y `NotebookNote` en `domain/notebook`; `NotebookNotePort` y `JdbcNotebookNotes`; `NotebookNoteService`
+  y `NotebookNoteController`. La lógica de tope y duplicado de la nota vive en su servicio: `NotebookSourceService` no
+  cambió.
+- La cola entrega el texto de una nota como bytes UTF-8 (`notebook_note_texts`, no `notebook_source_uploads`) y el
+  `Claim` suma el `media_type` de la fuente.
+- **HTML:** Tika no acepta `text/html` (lista blanca de `TikaDocumentExtractionAdapter`), así que el worker lee un
+  archivo o una nota HTML con `HtmlDocumentExtractionPort`, el mismo extractor por secciones que el material del
+  curso. Esto también corrige la subida de un `.html` como archivo, que antes terminaba en `INVALID_FILE`. Markdown
+  y texto siguen por Tika. Un HTML anidado de más termina en `QUALITY_CHECK_FAILED`.
+- Una nota sin texto suficiente falla con `NOTE_TOO_SHORT` («La nota tiene muy poco texto…»), no con el mensaje de
+  escaneos.
+- `PUT`: en una transacción bloquea la fila (`FOR UPDATE`), reemplaza el texto, borra los fragmentos y anula
+  `claim_token`; si el worker estaba leyendo la versión vieja, su `complete` devuelve `false` y descarta el trabajo.
+- Cobertura: `NotebookNoteDomainTest`, `NotebookNoteServiceTest`, `NotebookNoteControllerTest`, casos de nota y HTML
+  en `NotebookIngestionWorkerTest` y `NotebookNotesIT` (migración, lectura, edición durante la lectura, borrado con
+  texto, fragmentos y etiquetas, aislamiento entre alumnos, tope y cohorte archivada).
+- FE (`2026-PIV-TPI-FE`): pestaña «Escribir nota» en `notebook-add-source-modal`, componente `notebook-note-editor`
+  (título, formato, `textarea` y contador contra `limits.max_note_chars`), «Editar» y «Eliminar» con confirmación en
+  el menú de una fuente `note`. El texto se muestra siempre como texto plano, nunca como HTML.
+
 ### F6 — Cierre
 
 Adaptado a lo que ya existe (2026-11-16). El laboratorio base de este repo no trae Cursos
@@ -479,7 +530,7 @@ Verificación manual en un entorno con Cursos (no hay evidencia de que se haya h
 4. Crear una conversación, preguntar en ella y comprobar que el historial por defecto no cambia.
 5. Archivar la cohorte y comprobar que las fuentes propias y sus fragmentos desaparecen.
 
-Dependencias: F1 → F4 puede empezar con mocks; F2 → F3; F5 es independiente de F2–F3.
+Dependencias: F1 → F4 puede empezar con mocks; F2 → F3; F5 es independiente de F2–F3; F7 depende de F2.
 
 ## 10. Riesgos
 
