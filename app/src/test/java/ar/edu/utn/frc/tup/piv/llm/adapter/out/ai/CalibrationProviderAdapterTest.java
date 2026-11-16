@@ -59,6 +59,28 @@ class CalibrationProviderAdapterTest {
   }
 
   @Test
+  void theProviderFinishReasonReachesTheCalibrationReply() {
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenReturn(new ProviderReply("{\"scores\":[", 3, 2, "fp",
+        new ProviderReply.ReportedUsage(3, 2), ProviderReply.FinishReason.LENGTH));
+
+    var reply = adapter.invoke(DEPLOYMENT, copy(),
+        new CalibrationProviderInvocation("openai/gpt-oss-120b", "prompt", null, Duration.ofSeconds(5)));
+
+    assertThat(reply.finishReason()).isEqualTo("LENGTH");
+    assertThat(reply.diagnostic()).startsWith("finish_reason=LENGTH, extracto=\"{\"scores\":[\"");
+  }
+
+  @Test
+  void aProviderWithoutFinishReasonLeavesItUnknownInsteadOfInventingOne() {
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    var reply = adapter.invoke(DEPLOYMENT, copy(),
+        new CalibrationProviderInvocation("openai/gpt-oss-120b", "prompt", null, Duration.ofSeconds(5)));
+
+    assertThat(reply.finishReason()).isEqualTo("UNKNOWN");
+  }
+
+  @Test
   void aKeyStoredInTheVaultIsReadFromTheVault() {
     when(credentials.get(KEY)).thenReturn(Optional.of(new ProviderCredentialPort.Credential(
         new ProviderCredentialPort.CredentialIdentity(KEY, "openai-compatible", "Groq tutor"),

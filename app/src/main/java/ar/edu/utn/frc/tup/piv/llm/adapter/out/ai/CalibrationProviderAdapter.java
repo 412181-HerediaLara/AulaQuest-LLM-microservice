@@ -240,9 +240,11 @@ public final class CalibrationProviderAdapter implements CalibrationProviderPort
     });
   }
 
+  // El motivo de fin lo informa el adaptador del proveedor; si no lo trae llega como UNKNOWN.
   private static CalibrationProviderReply reply(ProviderReply reply, GatewayPhysicalAccounting.Session session) {
     return new CalibrationProviderReply(reply.text(), reply.inputTokens(), reply.outputTokens(), reply.providerFingerprint(),
-        session == null ? null : valid -> session.finish(valid ? PhysicalEvidence.Outcome.VALID : PhysicalEvidence.Outcome.INVALID));
+        session == null ? null : valid -> session.finish(valid ? PhysicalEvidence.Outcome.VALID : PhysicalEvidence.Outcome.INVALID),
+        reply.finishReason() == null ? null : reply.finishReason().name());
   }
 
   // False when the run was stopped while waiting: the original failure goes up.

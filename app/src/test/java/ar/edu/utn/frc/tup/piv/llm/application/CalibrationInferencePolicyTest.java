@@ -17,8 +17,22 @@ class CalibrationInferencePolicyTest {
     assertThat(resolved.settings().topP()).isEqualTo(1d);
     assertThat(resolved.settings().topK()).isNull();
     assertThat(resolved.settings().seed()).isEqualTo(42L);
-    assertThat(resolved.settings().structuredJson()).isFalse();
+    assertThat(resolved.settings().structuredJson()).isTrue();
     assertThat(resolved.settings().maxOutputTokens()).isEqualTo(2048);
+  }
+
+  @Test
+  void requestsStructuredJsonOnlyWhenTheModelSupportsIt() {
+    var policy = new CalibrationInferencePolicy(2048);
+    var supported = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(false, false, false, false),
+        new CalibrationModelCapabilities.Features(false, false, true, false));
+    var unsupported = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(false, false, false, false),
+        new CalibrationModelCapabilities.Features(false, false, false, false));
+
+    assertThat(policy.resolve(supported, 1L).settings().structuredJson()).isTrue();
+    assertThat(policy.resolve(supported, 1L).auditView()).containsEntry("structuredJson", true);
+    assertThat(policy.resolve(unsupported, 1L).settings().structuredJson()).isFalse();
+    assertThat(policy.resolve(unsupported, 1L).auditView()).containsEntry("structuredJson", false);
   }
 
   @Test
@@ -26,6 +40,7 @@ class CalibrationInferencePolicyTest {
     var policy = new CalibrationInferencePolicy(2048);
     var caps = new CalibrationModelCapabilities(new CalibrationModelCapabilities.Inference(false, false, false, false), new CalibrationModelCapabilities.Features(false, false, false, false));
     var resolved = policy.resolve(caps, 7L);
+    assertThat(resolved.settings().structuredJson()).isFalse();
     assertThat(resolved.settings().temperature()).isNull();
     assertThat(resolved.settings().topP()).isNull();
     assertThat(resolved.settings().seed()).isNull();
