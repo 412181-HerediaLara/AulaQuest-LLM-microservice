@@ -108,6 +108,12 @@ llm:
     # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
     # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
     repetitions: ${LLM_CALIBRATION_REPETITIONS:3}
+    # Timeout de cada llamada al proveedor durante una calibración, en milisegundos. Rango: 1000 a 120000.
+    call-timeout-ms: ${LLM_CALIBRATION_CALL_TIMEOUT_MS:30000}
+    # Tope de tiempo de toda la corrida, desde la primera llamada, en milisegundos. Es una red contra
+    # corridas colgadas: al superarlo no se invocan más casos y la corrida falla. El objetivo de 3 min
+    # se mide en el arnés, no con este tope. Rango: 60000 a 3600000.
+    time-budget-ms: ${LLM_CALIBRATION_TIME_BUDGET_MS:600000}
   # Calibración: cada caso reintenta las fallas pasajeras del proveedor: 429 (cupo por minuto de una
   # cuenta gratuita), 5xx, timeouts, cortes de red, capacidad limitada y respuestas vacías. Espera
   # 2 s, 4 s y 8 s como máximo (la espera se duplica y nunca pasa de 10 s). Las fallas deterministas
