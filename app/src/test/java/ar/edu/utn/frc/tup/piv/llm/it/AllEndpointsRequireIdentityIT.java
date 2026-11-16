@@ -116,7 +116,8 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
   // qué contexto cacheado reutilizara la corrida y movían el conteo. Con el
   // filtro, el número es estable y la tolerancia ±3 sigue detectando un alta de
   // endpoints sin revisar.
-  private static final int INVENTARIO_ESPERADO = 378;
+  // 404: las rutas del asistente del docente ahora existen siempre (sin flag), menos las retiradas con V264.
+  private static final int INVENTARIO_ESPERADO = 404;
   private static final int TOLERANCIA_INVENTARIO = 3;
   /** Rutas aditivas que deben descubrirse y seguir cubiertas por las pruebas de identidad. */
   private static final Set<String> CREDITOS = Set.of(
