@@ -16,7 +16,7 @@ import java.util.Set;
 final class BundleCasesReader {
   /** Campos de un caso. */
   private static final Set<String> CASE_FIELDS = Set.of("level_hint", "transcript", "reference_scores",
-      "score_justifications");
+      "score_justifications", "rehearsal_scores");
   /** Campos de un turno. */
   private static final Set<String> TURN_FIELDS = Set.of("role", "content");
   /** Roles admitidos. */
@@ -68,6 +68,7 @@ final class BundleCasesReader {
     var turns = transcript(reader, item.get("transcript"), path + ".transcript");
     var scores = scores(reader, item.get("reference_scores"), path + ".reference_scores", keys);
     var reasons = justifications(reader, item.get("score_justifications"), path + ".score_justifications", keys);
+    // El ensayo del evaluador es solo comparación: se acepta para no rechazar un reenvío y no se guarda.
     if (turns.isEmpty() || scores.isEmpty() || reasons.isEmpty()) {
       return null;
     }

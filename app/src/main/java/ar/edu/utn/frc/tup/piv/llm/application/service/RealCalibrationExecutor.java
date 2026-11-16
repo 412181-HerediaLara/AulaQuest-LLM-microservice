@@ -13,6 +13,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CalibrationPermission;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GatewayBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationProviderPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAutoActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationCredential;
@@ -92,6 +93,8 @@ public class RealCalibrationExecutor {
   private final CalibratedEvaluatorPromotion promotion;
   /** Guarda de disponibilidad de IA por cohorte (#prob-curso-sin-ia-sin-llm). */
   private final CourseAiGuard guard;
+  /** Activa sola la calibración de curso aprobada; nulo cuando no hay activación automática. */
+  private final CalibrationAutoActivationPort activation;
   /** Umbrales de calibración (`llm.calibration.verdict`) con los que se decide si la corrida aprueba. */
   private final CalibrationThresholds limits;
   /** Repeticiones por caso (`llm.calibration.repetitions`): cada caso se evalúa así de veces y se usa la mediana. */
@@ -111,7 +114,8 @@ public class RealCalibrationExecutor {
       CalibrationExecutorDependencies dependenciesParam,
       CalibrationResultPublisher publisherParam,
       CalibratedEvaluatorPromotion promotionParam,
-      CourseAiGuard guardParam) {
+      CourseAiGuard guardParam,
+      CalibrationAutoActivationPort activationParam) {
     this.promotion = Objects.requireNonNull(promotionParam, "promotion es obligatorio");
     this.runs = Objects.requireNonNull(runsParam, "runs es obligatorio");
     this.usage = Objects.requireNonNull(usageParam, "usage es obligatorio");
@@ -136,6 +140,19 @@ public class RealCalibrationExecutor {
         Objects.requireNonNull(dependencies.skills(), "skills es obligatorio")));
     this.prompts = new CalibrationEvaluationPrompts(json);
     this.guard = guardParam;
+    this.activation = activationParam;
+  }
+
+  RealCalibrationExecutor(
+      CalibrationRunExecutionPort runsParam,
+      CalibrationCredentialPort usageParam,
+      CalibrationProviderPort providerParam,
+      CalibrationExecutorDependencies dependenciesParam,
+      CalibrationResultPublisher publisherParam,
+      CalibratedEvaluatorPromotion promotionParam,
+      CourseAiGuard guardParam) {
+    this(runsParam, usageParam, providerParam, dependenciesParam, publisherParam,
+        promotionParam, guardParam, null);
   }
 
   RealCalibrationExecutor(
@@ -166,7 +183,6 @@ public class RealCalibrationExecutor {
         CalibrationPermission permission = guard.calibrationPermission(execution.courseId());
         if (permission != CalibrationPermission.ALLOWED) {
           failForPermission(runId, execution.courseId(), permission);
-          runs.refreshStability(runId);
           return;
         }
       }
@@ -209,6 +225,7 @@ public class RealCalibrationExecutor {
         }
       }
       settlePlatformOutcome(execution, passed);
+      activateCoursePassed(runId, execution, passed);
       if (billingFailure != null) {
         throw billingFailure;
       }
@@ -276,7 +293,6 @@ public class RealCalibrationExecutor {
     var diagnostic = CalibrationFailureReport.diagnose(failure, modelIdOf(execution));
     publisher.failAndPublish(runId, execution == null ? null : execution.courseId(),
         diagnostic.code(), diagnostic.detail());
-    runs.refreshStability(runId);
     // Solo una respuesta mal formada saca al modelo del destino: un límite, una
     // credencial o una dependencia caída no dicen nada de él y dejarían a los
     // cursos sin modelo para calibrar.
@@ -358,7 +374,6 @@ public class RealCalibrationExecutor {
         thresholds,
         all.stream().map(item -> named(item.humanScores())).toList(),
         all.stream().map(item -> named(item.modelScores())).toList());
-    runs.refreshStability(runId);
     return metrics.passed();
   }
 
@@ -434,7 +449,6 @@ public class RealCalibrationExecutor {
     }
     recordVerdict(runId, execution.run().deployment().modelId(), metrics,
         thresholds, allHuman, allModel);
-    runs.refreshStability(runId);
     return metrics.passed() && !outdated;
   }
 
@@ -517,6 +531,24 @@ public class RealCalibrationExecutor {
       } else {
         usage.excludeFromCalibrationTarget(execution.run().deployment().id());
       }
+    }
+  }
+
+  /** Activa sola como calibración vigente del curso la corrida de curso aprobada. Un fallo
+   * de activación no reabre la corrida: queda aprobada y el docente puede activarla a mano.
+   * @param runId corrida que terminó
+   * @param execution datos de la corrida
+   * @param passed true si la corrida aprobó (ya descontada la desactualización por skills) */
+  private void activateCoursePassed(UUID runId, CalibrationRunExecution execution, boolean passed) {
+    if (!passed || activation == null || execution.courseId() == null
+        || STAGE_PLATFORM.equals(execution.run().identity().stage())) {
+      return;
+    }
+    try {
+      activation.activateIfCurrent(execution.courseId(), runId);
+    } catch (RuntimeException failure) {
+      LOG.error("No se pudo activar sola la calibración aprobada {} [tipo={}]",
+          runId, failure.getClass().getSimpleName());
     }
   }
 

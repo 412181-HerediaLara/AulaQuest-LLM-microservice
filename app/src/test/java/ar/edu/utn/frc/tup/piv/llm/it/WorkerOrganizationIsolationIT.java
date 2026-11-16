@@ -74,16 +74,6 @@ class WorkerOrganizationIsolationIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void expiringByTimeUsesTheExpirationDaysOfTheRunsOwnOrganization() {
-    var a = seed(orgA, 1);
-    var b = seed(orgB, null);
-
-    List<UUID> expired = expirations.byTimeLimit();
-
-    assertThat(expired).contains(a.run()).doesNotContain(b.run());
-  }
-
-  @Test
   void aModelChangeRecalibratesOnlyTheCoursesOfTheOrganizationThatOwnsTheModel() {
     var a = seed(orgA, null);
     var b = seed(orgB, null);

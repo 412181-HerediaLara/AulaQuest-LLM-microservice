@@ -71,6 +71,10 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   private static final String ONLY_AI =
       " and (course_ai_enabled is null or course_ai_enabled)";
 
+  /** Las filas de calibración (function_key CALIBRATION) nunca cuentan para topes,
+   * presupuestos ni cuotas. Los reportes de consumo no usan esta cláusula. */
+  private static final String NOT_CALIBRATION = " and function_key <> 'CALIBRATION'";
+
   /** Dinero de plataforma: las keys de alumnos (STUDENT) y docentes (USER) no
    * cuentan; el alcance nulo se conserva como plataforma. */
   private static final String PLATFORM_SPEND =
@@ -230,7 +234,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
                   + " from llm.ai_call_log l left join since s on s.credential_id = l.credential_id"
                   + " where l.credential_id = any(?::uuid[])"
                   + " and l.occurred_at >= coalesce(s.since, '-infinity'::timestamptz)"
-                  + (includeNonAi ? "" : ONLY_AI) + " group by l.credential_id");
+                  + (includeNonAi ? "" : ONLY_AI) + NOT_CALIBRATION + " group by l.credential_id");
           statement.setArray(SINCE_IDS_PARAM, connection.createArrayOf("uuid", sinceIds));
           statement.setArray(SINCE_INSTANTS_PARAM, connection.createArrayOf("timestamptz", starts));
           statement.setArray(CREDENTIAL_IDS_PARAM, connection.createArrayOf("uuid", ids));
@@ -275,7 +279,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
           PreparedStatement statement = connection.prepareStatement(
               "select l.credential_id, l.provider, coalesce(sum(" + TOKEN_COST + "), 0) as cost_usd"
                   + " from llm.ai_call_log l where l.occurred_at >= ? and l.occurred_at < ?"
-                  + keyFilter + (filter.includeNonAi() ? "" : ONLY_AI)
+                  + keyFilter + (filter.includeNonAi() ? "" : ONLY_AI) + NOT_CALIBRATION
                   + " group by l.credential_id, l.provider");
           statement.setTimestamp(1, Timestamp.from(filter.fromInstant()));
           statement.setTimestamp(2, Timestamp.from(filter.toExclusiveInstant()));
@@ -304,7 +308,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
     jdbc.query(
         "select user_id, coalesce(sum(cost_usd), 0) as cost_usd from llm.ai_call_log"
             + " where course_cohort_id = ? and user_id is not null"
-            + (includeNonAi ? "" : ONLY_AI) + PLATFORM_SPEND + " group by user_id",
+            + (includeNonAi ? "" : ONLY_AI) + PLATFORM_SPEND + NOT_CALIBRATION + " group by user_id",
         rs -> {
           consumed.put(rs.getObject("user_id", UUID.class), rs.getBigDecimal(COST_USD));
         },
@@ -317,7 +321,7 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
   public BigDecimal consumedInCourse(UUID courseCohortId, boolean includeNonAi) {
     return jdbc.queryForObject(
         "select coalesce(sum(cost_usd), 0) from llm.ai_call_log where course_cohort_id = ?"
-            + (includeNonAi ? "" : ONLY_AI) + PLATFORM_SPEND,
+            + (includeNonAi ? "" : ONLY_AI) + PLATFORM_SPEND + NOT_CALIBRATION,
         BigDecimal.class,
         courseCohortId);
   }
@@ -358,7 +362,8 @@ public class AiConsumptionRepository implements AiConsumptionQueryPort {
         + " coalesce(sum(coalesce(input_tokens, 0) + coalesce(output_tokens, 0)), 0) as tokens,"
         + " coalesce(sum(cost_usd), 0) as cost_usd"
         + " from llm.ai_call_log where user_id is not null and course_cohort_id is not null"
-        + (query.includeNonAi() ? "" : ONLY_AI) + PLATFORM_SPEND + " and " + REPORT_ORGANIZATION + course
+        + (query.includeNonAi() ? "" : ONLY_AI) + PLATFORM_SPEND + NOT_CALIBRATION
+        + " and " + REPORT_ORGANIZATION + course
         + " group by user_id, course_cohort_id),"
         + " allocation as (select distinct on (course_cohort_id, student_id) course_cohort_id,"
         + " student_id as user_id, allocated_usd from llm.student_ai_allocation" + allocationCourse

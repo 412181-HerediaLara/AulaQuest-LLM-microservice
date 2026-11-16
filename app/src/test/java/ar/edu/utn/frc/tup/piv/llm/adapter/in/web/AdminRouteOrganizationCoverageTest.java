@@ -60,7 +60,6 @@ class AdminRouteOrganizationCoverageTest {
       entry("AdminRubricAssistController", "InstitutionalRubricAuthoringIT"),
       entry("AdminRubricAuthoringController", "InstitutionalRubricAuthoringIT"),
       entry("ProviderCredentialController", "AdminProviderOrganizationIsolationIT"),
-      entry("CalibrationManualVerificationController", "WorkerOrganizationIsolationIT"),
       entry("SkillIncidentReprocessingController", "InstitutionalOrganizationIsolationIT"),
       entry("ModerationCorpusAdminController", "PolicyOrganizationIsolationIT"),
       entry("ModerationGoldenAdminController", "PolicyOrganizationIsolationIT"),

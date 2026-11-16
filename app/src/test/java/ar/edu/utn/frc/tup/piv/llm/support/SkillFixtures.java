@@ -5,7 +5,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Fixtures de skills sobre el versionado (artefacto + versiones): la tabla legacy
- * {@code llm.evaluator_skills} ya no existe desde V260.
+ * {@code llm.evaluator_skills} ya no existe desde V267.
  */
 public final class SkillFixtures {
 

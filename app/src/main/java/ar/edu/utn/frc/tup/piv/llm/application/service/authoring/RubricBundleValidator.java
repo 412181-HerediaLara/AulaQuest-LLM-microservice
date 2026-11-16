@@ -1,12 +1,14 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.RubricRejectedException;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.DimensionDraft;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchors;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundle;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricBundleV2;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricSpecs;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -61,6 +63,41 @@ public final class RubricBundleValidator {
   public static RubricBundle validateAgainst(JsonNode root, List<DimensionDraft> dimensions,
       RubricBundle.Provenance provenance) {
     return read(root, List.copyOf(dimensions), provenance);
+  }
+
+  /** Punto de entrada único para cualquier versión admitida: despacha por {@code schema_version}. La versión 1 pasa
+   * por {@link #validate} sin cambios; la 2 la lee {@link RubricBundleV2Reader}. Devuelve errores y avisos juntos,
+   * con rutas JSON pointer en la v2.
+   * @param root bundle en JSON
+   * @return el resultado común; {@link BundleValidation#valid()} indica si quedó armado el bundle */
+  public static BundleValidation validateAny(JsonNode root) {
+    if (root == null || !root.isObject()) {
+      return failed("", BundleReader.INVALID_TYPE, "Tiene que ser un objeto JSON con schema_version");
+    }
+    JsonNode schema = root.get("schema_version");
+    if (schema == null || schema.isNull()) {
+      return failed("/schema_version", BundleReader.REQUIRED, "Falta schema_version: usá 1 o 2");
+    }
+    if (isVersion(schema, RubricBundleV2.SCHEMA_VERSION)) {
+      return RubricBundleV2Reader.read(root);
+    }
+    if (!isVersion(schema, RubricBundle.SCHEMA_VERSION)) {
+      return failed("/schema_version", InvalidRubricBundleException.SCHEMA_UNSUPPORTED,
+          "Solo se admiten las versiones 1 y 2 de schema_version");
+    }
+    try {
+      return new BundleValidation(List.of(), List.of(), validate(root, null), null);
+    } catch (InvalidRubricBundleException invalid) {
+      return new BundleValidation(invalid.violations(), List.of(), null, null);
+    }
+  }
+
+  private static boolean isVersion(JsonNode node, int version) {
+    return node.isIntegralNumber() && node.canConvertToInt() && node.intValue() == version;
+  }
+
+  private static BundleValidation failed(String path, String code, String message) {
+    return new BundleValidation(List.of(new BundleViolation(path, code, message)), List.of(), null, null);
   }
 
   private static RubricBundle read(JsonNode root, List<DimensionDraft> expected, RubricBundle.Provenance provenance) {

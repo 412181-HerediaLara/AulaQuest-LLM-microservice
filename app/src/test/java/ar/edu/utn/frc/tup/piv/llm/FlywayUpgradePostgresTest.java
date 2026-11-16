@@ -172,8 +172,14 @@ class FlywayUpgradePostgresTest {
       assertThat(organizationOf(jdbc, "evaluator_skill_catalog_tags", "normalized_name", "central")).isNull();
       assertThat(organizationOf(jdbc, "evaluator_skill_catalog_tags", "normalized_name", "propia"))
           .isEqualTo(EXISTING_DATA_ORGANIZATION);
-      assertThat(jdbc.queryForList("select organization_id from llm.course_institutional_adoption",
-          UUID.class)).containsExactlyInAnyOrder(OTHER_ORGANIZATION, EXISTING_DATA_ORGANIZATION);
+      if (target != null) {
+        assertThat(jdbc.queryForList("select organization_id from llm.course_institutional_adoption",
+            UUID.class)).containsExactlyInAnyOrder(OTHER_ORGANIZATION, EXISTING_DATA_ORGANIZATION);
+      } else {
+        // V264 retira la tabla de adopción: tras migrar hasta la última versión ya no existe.
+        assertThat(jdbc.queryForObject("select to_regclass('llm.course_institutional_adoption') is null",
+            Boolean.class)).isTrue();
+      }
 
       jdbc.update("insert into llm.institutional_calibration_profiles (organization_id, golden_set_version_id,"
           + " rubric_version_id, configured_by_user_id) values (?, ?, ?, ?)",

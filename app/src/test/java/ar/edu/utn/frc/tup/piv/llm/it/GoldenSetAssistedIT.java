@@ -58,7 +58,7 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void theTeacherLoadsAnAssistedCaseWithTheSuggestedScores() throws Exception {
+  void theTeacherLoadsAnAssistedCaseWithItsTargetAsReference() throws Exception {
     UUID course = UUID.randomUUID();
     String base = "/api/llm/courses/" + course + "/synthetic-golden-set-cases";
     var accepted = body(mvc.perform(asHumanTeacher(post(base), course).content(BODY)).andExpect(status().isAccepted()));
@@ -74,11 +74,12 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
     assertThat(proposal.path("items")).hasSize(3);
     JsonNode high = proposal.path("items").get(2);
     assertThat(high.path("review_state").asText()).isEqualTo("DRAFT");
-    assertThat(high.path("suggestion").path("target_level").asText()).isEqualTo("HIGH");
-    // La nota la pone el evaluador del curso (el fake puntúa entre 55 y 95), no el generador (HIGH = 90).
+    assertThat(high.path("suggestion").path("target_level").asText()).isIn("LOW", "MEDIUM", "HIGH");
+    // La referencia es el vector objetivo del caso (bandas 15..35, 45..65, 75..95), no la nota del evaluador.
     var scores = high.path("suggestion").path("reference_scores");
-    assertThat(scores.path("autonomia").asInt()).isBetween(55, 95);
-    assertThat(scores.path("claridad").asInt()).isBetween(55, 95);
+    assertThat(scores.path("autonomia").asInt()).isBetween(15, 95);
+    assertThat(scores.path("claridad").asInt()).isBetween(15, 95);
+    assertThat(high.path("suggestion").path("generator_version").asText()).isEqualTo("golden-case-v4");
 
     String goldenSets = "/api/llm/courses/" + course + "/golden-sets";
     String version = body(mvc.perform(asHumanTeacher(post(goldenSets), course).content("{\"name\":\"Asistido\"}"))
@@ -93,12 +94,9 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withoutARubricTheSameRouteKeepsTheTemplates() throws Exception {
+  void withoutARubricTheRouteRejectsTheRequestAsValidation() throws Exception {
     UUID course = UUID.randomUUID();
-    var templates = body(mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/synthetic-golden-set-cases"),
-        course).content("{\"count\":2}")).andExpect(status().isAccepted()));
-
-    assertThat(templates.path("items")).hasSize(2);
-    assertThat(templates.path("items").get(0).has("suggestion")).isFalse();
+    mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/synthetic-golden-set-cases"),
+        course).content("{\"count\":2}")).andExpect(status().isBadRequest());
   }
 }

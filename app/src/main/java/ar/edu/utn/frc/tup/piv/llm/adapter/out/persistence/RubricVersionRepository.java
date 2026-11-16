@@ -1231,8 +1231,8 @@ from llm.rubric_version_v2 v where v.id = ?
         versionId);
   }
 
-  /** Public accessor: baseline_version_id of a rubric version (used by
-   * ChallengeRubricOverlayService).
+  /** Public accessor: baseline_version_id of a rubric version (puerto de
+   * overlays de desafío; también lo usa la publicación de borradores).
    * @param versionId versión a consultar.
    * @return la versión base del overlay, o {@code null} si no tiene/existe */
   @Override

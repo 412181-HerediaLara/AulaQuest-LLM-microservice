@@ -1,0 +1,120 @@
+package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+
+/** La guía del docente: frontmatter de la skill, los 7 pasos idénticos en la versión pegable, los ejemplos
+ * válidos para el validador único y la guía de errores con los códigos que el validador realmente emite. */
+class TeacherPackageResourcesTest {
+
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final Pattern FIRST_JSON_BLOCK = Pattern.compile("```json\\n(.*?)\\n```", Pattern.DOTALL);
+  private static final String FIRST_STEP = "## Paso 1:";
+  private static final String EXAMPLE_HEADING = "## Ejemplo de bundle";
+
+  private static String testResource(String path) {
+    try (InputStream in = TeacherPackageResourcesTest.class.getResourceAsStream(path)) {
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  /** Desde el primer paso hasta el final de la guía: lo que tiene que ser idéntico en las dos versiones. */
+  private static String stepsOf(String text) {
+    return text.substring(text.indexOf(FIRST_STEP));
+  }
+
+  private static JsonNode exampleFromSkill() {
+    String body = TeacherPackageResources.skillBody();
+    Matcher matcher = FIRST_JSON_BLOCK.matcher(body.substring(body.indexOf(EXAMPLE_HEADING)));
+    assertThat(matcher.find()).as("la skill tiene un bloque ```json de ejemplo").isTrue();
+    try {
+      return MAPPER.readTree(matcher.group(1));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  @Test
+  void theSkillHasFrontmatterWithNameAndDescription() {
+    assertThat(TeacherPackageResources.skill())
+        .startsWith("---\nname: armar-calibracion-docente\ndescription: ");
+  }
+
+  @Test
+  void theSkillHasTheSevenStepsInOrder() {
+    String body = TeacherPackageResources.skillBody();
+    int previous = -1;
+    for (int step = 1; step <= 7; step++) {
+      int at = body.indexOf("## Paso " + step + ":");
+      assertThat(at).as("paso " + step).isGreaterThan(previous);
+      previous = at;
+    }
+  }
+
+  @Test
+  void theSevenStepsInThePastableVersionAreIdenticalToTheSkill() {
+    assertThat(stepsOf(TeacherPackageResources.pegable()))
+        .isEqualTo(stepsOf(TeacherPackageResources.skillBody().stripLeading()));
+  }
+
+  @Test
+  void theCourseExampleIsTheSameFixtureTheValidatorTestsUse() {
+    assertThat(TeacherPackageResources.bytes("reference/ejemplo-curso.json"))
+        .isEqualTo(testResource("/bundle/rubric-bundle-v2-course.json").getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void theChallengeExampleIsTheSameFixtureTheValidatorTestsUse() {
+    assertThat(TeacherPackageResources.bytes("reference/ejemplo-desafio.json"))
+        .isEqualTo(testResource("/bundle/rubric-bundle-v2-challenge.json").getBytes(StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void bothExamplesPassTheSingleValidatorWithoutErrors() throws IOException {
+    for (String name : new String[] {"reference/ejemplo-curso.json", "reference/ejemplo-desafio.json"}) {
+      JsonNode example = MAPPER.readTree(TeacherPackageResources.bytes(name));
+      var result = RubricBundleValidator.validateAny(example);
+      assertThat(result.errors()).as(name).isEmpty();
+      assertThat(result.valid()).as(name).isTrue();
+    }
+  }
+
+  @Test
+  void theBundleInTheSkillValidatesLiterallyWithoutErrorsOrWarnings() {
+    var result = RubricBundleValidator.validateAny(exampleFromSkill());
+
+    assertThat(result.errors()).isEmpty();
+    assertThat(result.warnings()).isEmpty();
+    assertThat(result.valid()).isTrue();
+  }
+
+  @Test
+  void theErrorGuideNamesTheCodesTheValidatorEmits() {
+    String guide = new String(TeacherPackageResources.bytes("reference/errores-frecuentes.md"),
+        StandardCharsets.UTF_8);
+
+    assertThat(guide).contains("RUBRIC_BUNDLE_SCHEMA_UNSUPPORTED", "REQUIRED", "INVALID_TYPE", "INVALID_VALUE",
+        "OUT_OF_RANGE", "TOO_LONG", "CHALLENGE_ID_REQUIRED", "CHALLENGE_ID_NOT_ALLOWED", "KEYS_DUPLICATED",
+        "KEYS_MISMATCH", "ROLES_MISSING", "LEVELS_NOT_ORDERED", "SKILL_SHAPE", "WEIGHTS_NORMALIZED",
+        "SCORE_SOURCE_MISSING", "UNKNOWN_FIELD");
+  }
+
+  @Test
+  void theGuideTellsTheTeacherNoInternalJargon() {
+    String all = stepsOf(TeacherPackageResources.skillBody())
+        + new String(TeacherPackageResources.bytes("reference/errores-frecuentes.md"), StandardCharsets.UTF_8);
+
+    assertThat(all).doesNotContain("MAE", "anclas", "PAR-14");
+  }
+}

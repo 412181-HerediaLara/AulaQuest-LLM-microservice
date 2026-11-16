@@ -48,9 +48,8 @@ public class ChallengeSubcalibrationRepository implements ChallengeSubcalibratio
   @Override
   public void markChallengeScope(UUID runId) {
     jdbc.update(
-        "update llm.calibration_runs set effective_scope = 'CHALLENGE' where id = ? or"
-            + " stability_group_id = (select stability_group_id from llm.calibration_runs where id = ?)",
-        runId, runId);
+        "update llm.calibration_runs set effective_scope = 'CHALLENGE' where id = ?",
+        runId);
   }
 
   /** {@inheritDoc} */

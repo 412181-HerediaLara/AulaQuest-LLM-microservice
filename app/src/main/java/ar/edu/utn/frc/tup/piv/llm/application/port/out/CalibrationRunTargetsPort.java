@@ -10,4 +10,9 @@ public interface CalibrationRunTargetsPort {
    * @param runId calibration run
    * @return selected rubric and Golden Set when the run belongs to the course */
   Optional<CalibrationRunTargets> findTargets(UUID courseId, UUID runId);
+
+  /** @param courseId owning course
+   * @param runId calibration run
+   * @return the delegated user who queued the run, when the run belongs to the course */
+  Optional<UUID> createdBy(UUID courseId, UUID runId);
 }

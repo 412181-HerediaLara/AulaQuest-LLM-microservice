@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ChallengeCalibrationAssignmentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAutoActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationHierarchyPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CourseBaseline;
 import java.util.Map;
@@ -17,7 +18,9 @@ import org.springframework.transaction.annotation.Transactional;
 /** Activa una calibración y migra los desafíos confirmados por el docente a esa
  * versión. */
 @Service
-public class CalibrationActivationService {
+public class CalibrationActivationService implements CalibrationAutoActivationPort {
+  /** Identificador del servicio que activa sola una calibración aprobada. */
+  static final String SYSTEM_SERVICE_ID = "llm-service";
   /** Marca la corrida de calibración como activa para el curso. */
   private final CalibrationWorkflowService workflow;
   /** Migra las asignaciones calibración↔desafío de los desafíos aprobados. */
@@ -101,6 +104,31 @@ public class CalibrationActivationService {
             + ",\"migratedCount\":"
             + migrated
             + "}");
+  }
+
+  /** Activa sola como calibración vigente del curso una corrida aprobada, por el mismo
+   * camino que la activación manual (lock de skills, activación, baseline) pero sin migrar
+   * desafíos ni pedir token. Si el curso cambió sus skills desde que corrió, no activa.
+   * La activación queda atribuida al docente que encoló la corrida, porque la tabla de
+   * activaciones exige un usuario.
+   * @param courseId curso propietario de la corrida
+   * @param runId corrida aprobada
+   * @return true si quedó activada; false si estaba desactualizada por skills */
+  @Override
+  @Transactional
+  public boolean activateIfCurrent(UUID courseId, UUID runId) {
+    skillsVersions.lockCourse(courseId);
+    if (skillsVersions.isOutdated(runId, courseId)) {
+      return false;
+    }
+    UUID creator =
+        runs.createdBy(courseId, runId)
+            .orElseThrow(() -> new IllegalStateException("La corrida no existe en el curso"));
+    CallerIdentity system =
+        new CallerIdentity(SYSTEM_SERVICE_ID, creator, UUID.randomUUID().toString(), null);
+    workflow.activate(courseId, runId, system);
+    persistCourseBaseline(courseId, runId, system);
+    return true;
   }
 
   /** Crea la baseline inmutable del curso a partir de los targets rubric/golden

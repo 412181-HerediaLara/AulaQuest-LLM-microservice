@@ -160,7 +160,7 @@ class CalibrationDraftServiceTest {
   }
 
   @Test
-  void startRun_snapshotsEveryRunOfTheStabilityGroup() {
+  void startRun_snapshotsTheQueuedRun() {
     CalibrationDraft current = createDraft(CalibrationDraftState.DRAFT, 1, "{}");
     when(authorization.requireDraftMutation(courseId, draftId, actor)).thenReturn(current);
     UUID rubricVer = UUID.randomUUID();
@@ -172,11 +172,10 @@ class CalibrationDraftServiceTest {
         .thenReturn(Optional.of(new CalibrationDraftRunPort.DeploymentTarget(model)));
     when(runDispatcher.countCases(goldenVer)).thenReturn(3);
     when(runDispatcher.find(courseId, draftId)).thenReturn(Optional.empty());
-    List<UUID> group = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+    UUID runId = UUID.randomUUID();
     when(runDispatcher.create(eq(courseId), eq(draftId), any(), any(), eq(ownerId)))
-        .thenReturn(new CalibrationDraftRun(group.get(0), courseId, "COURSE", "QUEUED", 0,
+        .thenReturn(new CalibrationDraftRun(runId, courseId, "COURSE", "QUEUED", 0,
             rubricVer, goldenVer, model, null, null, "DRAFT", Instant.now(), null, null, null, null));
-    when(runDispatcher.runIds(courseId, draftId)).thenReturn(group);
     UUID profile = UUID.randomUUID();
     when(skillProfileSnapshots.capture(any())).thenReturn(profile);
     when(drafts.consume(draftId, 1))
@@ -184,12 +183,10 @@ class CalibrationDraftServiceTest {
 
     var run = service.startRun(courseId, draftId, UUID.randomUUID(), actor);
 
-    assertThat(run.id()).isEqualTo(group.get(0));
-    for (UUID id : group) {
-      verify(runDispatcher).bindEffectiveProfile(id, profile);
-      verify(runDispatcher).snapshot(id);
-    }
-    verify(runDispatcher).recordQueued(group.get(0), courseId, draftId, actor);
+    assertThat(run.id()).isEqualTo(runId);
+    verify(runDispatcher).bindEffectiveProfile(runId, profile);
+    verify(runDispatcher).snapshot(runId);
+    verify(runDispatcher).recordQueued(runId, courseId, draftId, actor);
   }
 
   @BeforeEach
