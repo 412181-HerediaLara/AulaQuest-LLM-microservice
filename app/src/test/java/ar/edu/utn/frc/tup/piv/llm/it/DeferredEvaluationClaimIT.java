@@ -235,8 +235,9 @@ class DeferredEvaluationClaimIT extends AbstractIntegrationIT {
         .isEqualTo(1);
     assertThat(jdbc.queryForObject(
             "select max_retries from llm.deferred_evaluation_policies"
-                + " where evaluation_kind = 'AI_USAGE' and effective_to is null",
-            Integer.class))
+                + " where organization_id = ? and evaluation_kind = 'AI_USAGE' and effective_to is null",
+            Integer.class,
+            TestOrganization.ID))
         .isPositive();
   }
 
