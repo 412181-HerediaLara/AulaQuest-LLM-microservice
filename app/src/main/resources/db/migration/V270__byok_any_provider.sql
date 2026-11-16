@@ -28,4 +28,3 @@ ALTER TABLE llm.byok_enabled_model
   ADD CONSTRAINT byok_enabled_model_probe_chk CHECK (probe_mode IN ('MODELS', 'CHAT_1_TOKEN')),
   ADD CONSTRAINT byok_enabled_model_acceptance_chk CHECK (
     NOT accepted_for_assisted_levels OR (accepted_by IS NOT NULL AND accepted_at IS NOT NULL));
-
