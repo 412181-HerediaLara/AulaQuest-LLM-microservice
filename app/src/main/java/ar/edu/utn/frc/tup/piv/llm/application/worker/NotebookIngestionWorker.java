@@ -11,13 +11,17 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookUploads;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentPasswordProtectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.SupportedMediaTypes;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.UrlExtractionPort;
@@ -69,11 +73,19 @@ public class NotebookIngestionWorker {
   /** Organización de la fila que se procesa. */
   private final OrganizationScopeContext organizations;
 
-  /** Lectores opcionales de páginas y videos.
+  /** Lectores de páginas, videos y archivos HTML.
    * @param pages lector de páginas web, si está habilitado
-   * @param videos lector de videos, si está habilitado */
+   * @param videos lector de videos, si está habilitado
+   * @param html lector de archivos y notas HTML, o {@code null} si no hay */
   public record Extractors(ObjectProvider<UrlExtractionPort> pages,
-      ObjectProvider<VideoTranscriptPort> videos) { }
+      ObjectProvider<VideoTranscriptPort> videos, HtmlDocumentExtractionPort html) {
+    /** Sin lector de HTML: un archivo o una nota HTML queda fallida.
+     * @param pages lector de páginas web, si está habilitado
+     * @param videos lector de videos, si está habilitado */
+    public Extractors(ObjectProvider<UrlExtractionPort> pages, ObjectProvider<VideoTranscriptPort> videos) {
+      this(pages, videos, null);
+    }
+  }
 
   /** @param queueParam cola de fuentes por leer
    * @param documentsParam lectura de archivos
@@ -124,11 +136,11 @@ public class NotebookIngestionWorker {
     List<ExtractedPage> extracted = extract(claim);
     int chars = extracted.stream().mapToInt(page -> page.text() == null ? 0 : page.text().strip().length()).sum();
     if (chars < NotebookUploads.MIN_TEXT_CHARS) {
-      throw new NotebookReadException("IMAGE_WITHOUT_TEXT");
+      throw new NotebookReadException(withoutText(source));
     }
     List<DocumentChunk> chunks = chunker.createChunks(source.courseCohortId(), source.id(), source.name(), extracted);
     if (chunks.isEmpty()) {
-      throw new NotebookReadException("IMAGE_WITHOUT_TEXT");
+      throw new NotebookReadException(withoutText(source));
     }
     // Institucional: sin alumno en la atribución, no se le cobra nada.
     var attribution = new AiCallAttribution(AiCallDomain.RAG, source.courseCohortId(), null);
@@ -148,15 +160,31 @@ public class NotebookIngestionWorker {
   private List<ExtractedPage> extract(Claim claim) throws IOException {
     NotebookSource source = claim.source();
     return switch (source.kind()) {
-      case FILE -> {
+      case FILE, NOTE -> {
         if (claim.bytes() == null) {
           throw new NotebookReadException("INVALID_FILE");
         }
-        yield documents.extractTextWithPages(claim.bytes()).pages();
+        yield readBytes(claim);
       }
       case LINK -> List.of(new ExtractedPage(1, extractors.pages().getObject().extractMainText(source.sourceUrl())));
       case VIDEO -> List.of(new ExtractedPage(1, extractors.videos().getObject().extractTranscript(source.sourceUrl())));
     };
+  }
+
+  // Tika no acepta HTML: se lee con el mismo extractor por secciones que el material del curso.
+  private List<ExtractedPage> readBytes(Claim claim) throws IOException {
+    if (SupportedMediaTypes.isHtml(claim.mediaType())) {
+      if (extractors.html() == null) {
+        throw new NotebookReadException("INVALID_FILE");
+      }
+      return extractors.html().extract(claim.bytes());
+    }
+    return documents.extractTextWithPages(claim.bytes()).pages();
+  }
+
+  // Una nota sin texto no es un escaneo: se le pide al alumno que escriba un poco más.
+  private static String withoutText(NotebookSource source) {
+    return source.kind() == NotebookSourceKind.NOTE ? "NOTE_TOO_SHORT" : "IMAGE_WITHOUT_TEXT";
   }
 
   private void close(Claim claim, Exception failure) {
@@ -191,6 +219,10 @@ public class NotebookIngestionWorker {
     }
     if (cause instanceof DocumentPasswordProtectedException) {
       return "DOCUMENT_PASSWORD_PROTECTED";
+    }
+    // Antes que su superclase: un HTML anidado de más no es un archivo dañado.
+    if (cause instanceof HtmlNestingTooDeepException) {
+      return "QUALITY_CHECK_FAILED";
     }
     if (cause instanceof InvalidDocumentSourceException invalid) {
       String message = invalid.getMessage() == null ? "" : invalid.getMessage().toLowerCase(Locale.ROOT);

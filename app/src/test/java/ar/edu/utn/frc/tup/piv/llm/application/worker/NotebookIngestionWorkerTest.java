@@ -22,7 +22,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentPasswordProtectedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedDocument;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.ExtractedPage;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlDocumentExtractionPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlExtractionException;
+import ar.edu.utn.frc.tup.piv.llm.domain.rag.HtmlNestingTooDeepException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.InvalidDocumentSourceException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TextChunker;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.TranscriptNotFoundException;
@@ -50,6 +52,7 @@ class NotebookIngestionWorkerTest {
   private final DocumentExtractionPort documents = mock(DocumentExtractionPort.class);
   private final UrlExtractionPort pageReader = mock(UrlExtractionPort.class);
   private final VideoTranscriptPort videoReader = mock(VideoTranscriptPort.class);
+  private final HtmlDocumentExtractionPort htmlReader = mock(HtmlDocumentExtractionPort.class);
   private final EmbeddingInvocationService embeddings = mock(EmbeddingInvocationService.class);
   private NotebookIngestionWorker worker;
 
@@ -61,7 +64,7 @@ class NotebookIngestionWorkerTest {
     when(pages.getObject()).thenReturn(pageReader);
     when(videos.getObject()).thenReturn(videoReader);
     worker = new NotebookIngestionWorker(queue, documents,
-        new NotebookIngestionWorker.Extractors(pages, videos), new TextChunker(1000, 200, 100),
+        new NotebookIngestionWorker.Extractors(pages, videos, htmlReader), new TextChunker(1000, 200, 100),
         embeddings, new ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope());
     when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenAnswer(call ->
         ((List<?>) call.getArgument(0)).stream().map(t -> new EmbeddingResult(new float[] {1f}, "p", "modelo-1", 1))
@@ -131,6 +134,92 @@ class NotebookIngestionWorkerTest {
 
     failedWith(claim, "IMAGE_WITHOUT_TEXT", false);
     verify(embeddings, never()).embedBatch(anyList(), any(Duration.class), any());
+  }
+
+  @Test
+  void aNoteIsReadFromItsTextLikeAFileAndLeftReady() throws IOException {
+    var claim = claim(NotebookSourceKind.NOTE, 1, TEXT.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    when(documents.extractTextWithPages(any())).thenReturn(
+        new ExtractedDocument(1, List.of(new ExtractedPage(1, TEXT)), TEXT));
+
+    assertThat(worker.processNext()).isTrue();
+
+    verify(queue).complete(eq(claim.source().id()), eq(TOKEN), anyList(), eq("modelo-1"));
+    verify(documents).extractTextWithPages(TEXT.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+  }
+
+  @Test
+  void aNoteWithAlmostNoTextFailsAsATooShortNoteNotAsAScan() throws IOException {
+    var claim = claim(NotebookSourceKind.NOTE, 1, "<p>poco</p>".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    when(documents.extractTextWithPages(any())).thenReturn(
+        new ExtractedDocument(1, List.of(new ExtractedPage(1, "poco")), "poco"));
+
+    worker.processNext();
+
+    failedWith(claim, "NOTE_TOO_SHORT", false);
+    verify(embeddings, never()).embedBatch(anyList(), any(Duration.class), any());
+  }
+
+  @Test
+  void anHtmlNoteOrFileIsReadWithTheHtmlExtractorBecauseTikaDoesNotAcceptHtml() throws IOException {
+    byte[] html = "<h1>Pilas</h1>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    var base = claim(NotebookSourceKind.NOTE, 1, html);
+    var claim = new Claim(base.source(), TOKEN, 1, html, base.organizationId(), "text/html");
+    when(queue.claimNext(any())).thenReturn(java.util.Optional.of(claim));
+    when(htmlReader.extract(html)).thenReturn(List.of(new ExtractedPage(1, TEXT)));
+
+    assertThat(worker.processNext()).isTrue();
+
+    verify(queue).complete(eq(claim.source().id()), eq(TOKEN), anyList(), eq("modelo-1"));
+    verify(documents, never()).extractTextWithPages(any());
+  }
+
+  @Test
+  void aMarkdownOrPlainNoteStillGoesThroughTheDocumentExtractor() throws IOException {
+    byte[] text = TEXT.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    var base = claim(NotebookSourceKind.NOTE, 1, text);
+    when(queue.claimNext(any())).thenReturn(java.util.Optional.of(
+        new Claim(base.source(), TOKEN, 1, text, base.organizationId(), "text/markdown")));
+    when(documents.extractTextWithPages(text)).thenReturn(
+        new ExtractedDocument(1, List.of(new ExtractedPage(1, TEXT)), TEXT));
+
+    assertThat(worker.processNext()).isTrue();
+
+    verify(htmlReader, never()).extract(any());
+    verify(queue).complete(any(), eq(TOKEN), anyList(), eq("modelo-1"));
+  }
+
+  @SuppressWarnings("unchecked")
+  @Test
+  void anHtmlTooDeeplyNestedFailsForGoodAsALowQualityDocumentAndWithoutAnHtmlReaderItIsUnreadable() {
+    byte[] html = "<div>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    var base = claim(NotebookSourceKind.FILE, 1, html);
+    var deep = new Claim(base.source(), TOKEN, 1, html, base.organizationId(), "text/html");
+    when(queue.claimNext(any())).thenReturn(java.util.Optional.of(deep));
+    when(htmlReader.extract(html)).thenThrow(new HtmlNestingTooDeepException(512));
+
+    worker.processNext();
+
+    failedWith(deep, "QUALITY_CHECK_FAILED", false);
+
+    var withoutHtml = new NotebookIngestionWorker(queue, documents,
+        new NotebookIngestionWorker.Extractors(mock(ObjectProvider.class), mock(ObjectProvider.class)),
+        new TextChunker(1000, 200, 100), embeddings, new ar.edu.utn.frc.tup.piv.llm.support.FixedOrganizationScope());
+    var again = new Claim(base.source(), UUID.randomUUID(), 1, html, base.organizationId(), "text/html");
+    when(queue.claimNext(any())).thenReturn(java.util.Optional.of(again));
+
+    withoutHtml.processNext();
+
+    verify(queue).fail(again.source().id(), again.token(), "INVALID_FILE", false);
+  }
+
+  @Test
+  void aNoteWhoseTextIsGoneFailsLikeAnUnreadableFile() {
+    var claim = claim(NotebookSourceKind.NOTE, 1, null);
+
+    worker.processNext();
+
+    failedWith(claim, "INVALID_FILE", false);
   }
 
   @Test

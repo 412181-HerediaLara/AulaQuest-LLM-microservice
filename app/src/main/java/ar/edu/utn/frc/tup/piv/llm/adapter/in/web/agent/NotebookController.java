@@ -86,7 +86,7 @@ public class NotebookController {
     UUID learner = student.delegatedUserId();
     var types = List.copyOf(NotebookUploads.acceptedTypes());
     return new InfoView(access.available(courseId), chat.remainingQuestions(learner), chat.dailyQuota(learner),
-        new LimitsView(settings.maxOwnSources(), settings.maxFileBytes(), types));
+        new LimitsView(settings.maxOwnSources(), settings.maxFileBytes(), types, settings.maxNoteChars()));
   }
 
   /** @param courseId cohorte
@@ -300,17 +300,19 @@ public class NotebookController {
 
   /** @param maxOwnSources fuentes propias por cuaderno
    * @param maxFileBytes tamaño máximo de un archivo propio, en bytes
-   * @param acceptedTypes tipos de archivo que se leen */
+   * @param acceptedTypes tipos de archivo que se leen
+   * @param maxNoteChars largo máximo de una nota propia, en caracteres */
   public record LimitsView(
       @JsonProperty("max_own_sources") int maxOwnSources,
       @JsonProperty("max_file_bytes") long maxFileBytes,
-      @JsonProperty("accepted_types") List<String> acceptedTypes) { }
+      @JsonProperty("accepted_types") List<String> acceptedTypes,
+      @JsonProperty("max_note_chars") int maxNoteChars) { }
 
   /** @param items fuentes del curso y propias
    * @param labels etiquetas del alumno */
   public record SourcesView(List<SourceView> items, List<LabelView> labels) { }
 
-  // Una fuente del cuaderno. origin: course u own; kind: file, link, video u
+  // Una fuente del cuaderno. origin: course u own; kind: file, link, video, note u
   // other; state: queued, running, ready o failed; unit y failure, nullables.
   public record SourceView(UUID id, String name, String origin, String kind, String unit, String state,
       List<String> labels, FailureView failure) {

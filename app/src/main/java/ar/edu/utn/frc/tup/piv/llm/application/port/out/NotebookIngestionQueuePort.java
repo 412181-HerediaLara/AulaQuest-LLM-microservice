@@ -14,9 +14,20 @@ public interface NotebookIngestionQueuePort {
    * @param token marca del reclamo: solo quien la tiene puede cerrar la fuente
    * @param attempts intentos hechos, contando este
    * @param bytes contenido del archivo, o {@code null} si es link o video
-   * @param organizationId organización dueña de la fuente */
+   * @param organizationId organización dueña de la fuente
+   * @param mediaType tipo de archivo o de nota, o {@code null} si es link o video */
   record Claim(NotebookSource source, UUID token, int attempts, byte[] bytes,
-      UUID organizationId) { }
+      UUID organizationId, String mediaType) {
+    /** Una fuente sin tipo declarado.
+     * @param source la fuente tomada
+     * @param token marca del reclamo
+     * @param attempts intentos hechos, contando este
+     * @param bytes contenido del archivo, o {@code null} si es link o video
+     * @param organizationId organización dueña de la fuente */
+    public Claim(NotebookSource source, UUID token, int attempts, byte[] bytes, UUID organizationId) {
+      this(source, token, attempts, bytes, organizationId, null);
+    }
+  }
 
   /** @param pageNumber página de la que sale
    * @param chunkIndex orden dentro de la fuente

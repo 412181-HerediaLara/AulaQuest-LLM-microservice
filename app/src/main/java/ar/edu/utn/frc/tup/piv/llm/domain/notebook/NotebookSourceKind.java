@@ -7,5 +7,7 @@ public enum NotebookSourceKind {
   /** Una página web pública. */
   LINK,
   /** Un video de YouTube, del que se lee su transcripción. */
-  VIDEO
+  VIDEO,
+  /** Una nota que el alumno escribió en el editor del cuaderno. */
+  NOTE
 }

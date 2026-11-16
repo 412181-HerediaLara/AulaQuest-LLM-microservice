@@ -1,7 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.notebook;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookIngestionQueuePort;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSource;
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.NotebookSourceKind;
 import com.pgvector.PGvector;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -33,18 +36,28 @@ public class JdbcNotebookIngestionQueue implements NotebookIngestionQueuePort {
         + " where (state = 'QUEUED' and next_attempt_at <= now())"
         + " or (state = 'RUNNING' and claimed_until < now())"
         + " order by next_attempt_at, id for update skip locked limit 1)"
-        + " returning " + JdbcNotebookSources.COLUMNS + ", attempts, organization_id",
+        + " returning " + JdbcNotebookSources.COLUMNS + ", attempts, organization_id, media_type",
         (rs, n) -> new Claim(JdbcNotebookSources.map(rs), token, rs.getInt("attempts"), null,
-            rs.getObject("organization_id", UUID.class)),
+            rs.getObject("organization_id", UUID.class), rs.getString("media_type")),
         token, lease.toSeconds());
     if (claimed.isEmpty()) {
       return Optional.empty();
     }
     Claim claim = claimed.get(0);
-    byte[] bytes = jdbc.query("select bytes from llm.notebook_source_uploads where source_id = ?",
-        (rs, n) -> rs.getBytes(1), claim.source().id()).stream().findFirst().orElse(null);
+    byte[] bytes = contentOf(claim.source());
     return Optional.of(new Claim(claim.source(), token, claim.attempts(), bytes,
-        claim.organizationId()));
+        claim.organizationId(), claim.mediaType()));
+  }
+
+  // Un archivo espera sus bytes en notebook_source_uploads; una nota los tiene en su texto.
+  private byte[] contentOf(NotebookSource source) {
+    if (source.kind() == NotebookSourceKind.NOTE) {
+      return jdbc.query("select body from llm.notebook_note_texts where source_id = ?",
+          (rs, n) -> rs.getString(1).getBytes(StandardCharsets.UTF_8), source.id())
+          .stream().findFirst().orElse(null);
+    }
+    return jdbc.query("select bytes from llm.notebook_source_uploads where source_id = ?",
+        (rs, n) -> rs.getBytes(1), source.id()).stream().findFirst().orElse(null);
   }
 
   /** {@inheritDoc} */

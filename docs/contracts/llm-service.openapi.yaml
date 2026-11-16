@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.86.0
+  version: 4.87.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.87.0 (cuaderno del alumno, F7: notas propias)
+
+    Aditiva. El alumno escribe notas en un editor del cuaderno y las usa como fuente propia. Nuevas rutas bajo `/courses/{courseId}/agent/notebook/sources/notes`: `POST` (título, contenido y formato `txt`, `md` o `html`) responde 202 con la fuente en cola; `GET /notes/{sourceId}` devuelve el texto tal como se escribió, para reabrirla; `PUT /notes/{sourceId}` la corrige: si cambian el texto o el formato descarta lo leído y responde 202 con la nota de nuevo en cola, y si solo cambia el título la renombra y responde 200. Una nota es una fuente propia más: cuenta para `limits.max_own_sources`, aparece en `GET /sources` con `kind: note` y se etiqueta, renombra, reintenta y borra por las rutas de siempre (`DELETE /sources/{sourceId}` borra también su texto). A diferencia de un archivo, su texto se conserva hasta que se borra la nota o se archiva la cohorte. `GET /` suma `limits.max_note_chars`. Sin códigos nuevos: 422 `LLM_NOTEBOOK_UNSUPPORTED_SOURCE` (formato desconocido, menos de 100 caracteres, o una edición que deja el mismo texto que otra fuente del alumno), 413 `LLM_NOTEBOOK_FILE_TOO_LARGE` (más de `limits.max_note_chars`), 409 `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` y 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (ajena, inexistente o que no es una nota). Migración V268.
 
     ## Cambios de la 4.86.0 (cuaderno del alumno, F5: varias conversaciones)
 
@@ -1962,6 +1966,31 @@ paths:
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       requestBody: {required: true, content: {application/json: {schema: {type: object, required: [url], properties: {url: {type: string, maxLength: 2048}}}}}}
       responses: {'202': {description: The source, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/notes:
+    post:
+      summary: 'Write a note as an own source of the notebook'
+      description: 'Only the active student of the course, for themselves. The note is written in the notebook editor as txt, md or html (html is only read as text, never rendered) and counts towards limits.max_own_sources. Answers 202 with the source queued; it is read apart and free for the student. The same text twice returns the source already there. 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE for an unknown format or fewer than 100 characters, 413 LLM_NOTEBOOK_FILE_TOO_LARGE over limits.max_note_chars, 409 LLM_NOTEBOOK_SOURCE_LIMIT_REACHED, 409 LLM_AGENT_CHAT_UNAVAILABLE when the notebook is not available in the course. Since 4.87.0'
+      operationId: createNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNoteRequest'}}}}
+      responses: {'202': {description: The note, queued to be read, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '413': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/sources/notes/{sourceId}:
+    get:
+      summary: 'Open an own note of the notebook with its text'
+      description: 'Only the owner. Returns the text exactly as written, to reopen it in the editor; the client shows it as plain text, never as HTML. A note of another student, a source that is not a note or one that does not exist answers 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND. Since 4.87.0'
+      operationId: getNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: The note, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNote'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Edit an own note of the notebook'
+      description: 'Only the owner. Replaces title, text and format. When the text or the format change, everything read from the previous version is dropped at once and the note is queued again (202): it cannot be asked about until it is ready. When only the title changes it is renamed (200) and nothing is read again. 422 LLM_NOTEBOOK_UNSUPPORTED_SOURCE also when the new text is the same as another own source; 404 as in GET. Since 4.87.0'
+      operationId: updateNotebookNote
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: sourceId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookNoteRequest'}}}}
+      responses: {'200': {description: Only the title changed, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '202': {description: The note, queued to be read again, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookSource'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '413': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /courses/{courseId}/agent/notebook/sources/{sourceId}:
     get:
       summary: 'State of an own source of the notebook'
@@ -11145,6 +11174,7 @@ components:
         max_own_sources: {type: integer, description: 'Own sources the student can keep in the notebook'}
         max_file_bytes: {type: integer, format: int64, description: 'Biggest own file, in bytes'}
         accepted_types: {type: array, items: {type: string}, description: 'Media types that are read, sorted'}
+        max_note_chars: {type: integer, description: 'Longest own note, in characters. Since 4.87.0'}
     NotebookSources:
       type: object
       required: [items, labels]
@@ -11158,11 +11188,29 @@ components:
         id: {type: string, format: uuid, description: 'The document id document_ids takes'}
         name: {type: string}
         origin: {type: string, enum: [course, own]}
-        kind: {type: string, enum: [file, link, video, other]}
+        kind: {type: string, enum: [file, link, video, note, other], description: 'note since 4.87.0'}
         unit: {type: string, nullable: true, description: 'Title of the unit of a course source, or null'}
         state: {type: string, enum: [queued, running, ready, failed], description: 'Course sources are always ready'}
         labels: {type: array, items: {type: string}, description: 'Names of the labels put on the source'}
         failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}], description: 'Why an own source failed, or null'}
+    NotebookNoteRequest:
+      type: object
+      required: [title, content, format]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 255}
+        content: {type: string, minLength: 100, description: 'Text of the note, up to limits.max_note_chars'}
+        format: {type: string, enum: [txt, md, html]}
+    NotebookNote:
+      type: object
+      required: [id, title, content, format, state, labels]
+      properties:
+        id: {type: string, format: uuid, description: 'The own source id own_source_ids takes'}
+        title: {type: string}
+        content: {type: string, description: 'Text exactly as written; show it as plain text'}
+        format: {type: string, enum: [txt, md, html]}
+        state: {type: string, enum: [queued, running, ready, failed]}
+        labels: {type: array, items: {type: string}}
+        failure: {nullable: true, allOf: [{$ref: '#/components/schemas/NotebookSourceFailure'}]}
     NotebookSourceFailure:
       type: object
       required: [message, retryable]

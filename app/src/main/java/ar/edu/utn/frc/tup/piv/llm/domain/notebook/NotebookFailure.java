@@ -28,6 +28,8 @@ public record NotebookFailure(String message, boolean retryable) {
       terminal("QUALITY_CHECK_FAILED",
           "El documento casi no tiene texto legible. Si es un escaneo o fotos, necesitamos una"
               + " versión con texto."),
+      terminal("NOTE_TOO_SHORT",
+          "La nota tiene muy poco texto. Escribí un poco más para que el cuaderno pueda usarla."),
       terminal("PPT_SLIDES_LOW_TEXT",
           "La presentación tiene muy poco texto. Lo que está en imágenes no se puede leer."),
       terminal("TRANSCRIPT_UNAVAILABLE",
