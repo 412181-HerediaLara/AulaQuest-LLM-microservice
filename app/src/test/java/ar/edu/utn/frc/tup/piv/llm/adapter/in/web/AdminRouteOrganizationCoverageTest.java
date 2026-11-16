@@ -73,7 +73,9 @@ class AdminRouteOrganizationCoverageTest {
 
   /** Handlers that are the same for every organization, by design, each with its reason. */
   private static final Map<String, String> GLOBAL = Map.ofEntries(
-      entry("ModelDeploymentController#listAdapters", "Global por diseño (M12): model_adapters no es de nadie"));
+      entry("ModelDeploymentController#listAdapters", "Global por diseño (M12): model_adapters no es de nadie"),
+      entry("CalibrationPackageController#platformCalibrationPackage",
+          "Global por diseño: paquete genérico sin datos de curso ni de organización"));
 
   private static final Map<String, Set<String>> ROUTES = new HashMap<>();
   private static final Set<String> HANDLERS = new TreeSet<>();

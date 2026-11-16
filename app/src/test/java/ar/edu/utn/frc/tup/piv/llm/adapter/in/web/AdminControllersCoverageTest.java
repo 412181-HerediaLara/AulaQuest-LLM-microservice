@@ -194,6 +194,8 @@ class AdminControllersCoverageTest {
   void courseGoldenSetPublishReturnsOk() {
     var service = mock(CourseGoldenSetService.class);
     var controller = goldenSetController(service, auth(), courseAuth());
+    when(service.publish(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
+        .thenReturn(new ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService.RecalibrationNotice(false));
 
     var response = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
@@ -543,12 +545,14 @@ class AdminControllersCoverageTest {
     var controller = rubricController(publications, drafts, auth(), courseAuth());
     when(drafts.createNextVersion(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
         .thenReturn(version());
+    when(publications.publish(any(UUID.class), any(UUID.class), any(CallerIdentity.class)))
+        .thenReturn(new ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationExpirationService.RecalibrationNotice(false));
 
     var response = controller.createNextVersion(UUID.randomUUID(), UUID.randomUUID(), null);
     var published = controller.publish(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-    assertThat(published.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(published.getStatusCode()).isEqualTo(HttpStatus.OK);
   }
 
   // ---------------------------------------------------------------------------
