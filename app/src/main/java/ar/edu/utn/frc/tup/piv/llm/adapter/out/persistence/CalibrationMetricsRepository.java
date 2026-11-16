@@ -3,7 +3,13 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationMetric;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -11,6 +17,8 @@ import org.springframework.stereotype.Repository;
 /** JDBC repository for hierarchical calibration metrics. */
 @Repository
 public class CalibrationMetricsRepository implements CalibrationMetricsPort {
+  /** Lector de las repeticiones guardadas. */
+  private static final ObjectMapper JSON = new ObjectMapper();
   /** JDBC access. */
   private final JdbcTemplate jdbcTemplate;
 
@@ -71,7 +79,8 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
     return jdbcTemplate.query(
         "select r.calibration_run_id,r.golden_set_case_id,e.key as dimension,"
             + "(g.reference_scores->>e.key)::numeric as human_score,"
-            + "(r.model_scores->>e.key)::numeric as model_score,e.value::numeric as absolute_error"
+            + "(r.model_scores->>e.key)::numeric as model_score,e.value::numeric as absolute_error,"
+            + "r.repetition_scores::text as repetition_scores"
             + " from llm.calibration_case_results r"
             + " join llm.golden_set_cases g on g.id=r.golden_set_case_id,"
             + " jsonb_each_text(r.dimension_errors) e"
@@ -84,8 +93,26 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
                 resultSet.getString("dimension"),
                 resultSet.getBigDecimal("human_score"),
                 resultSet.getBigDecimal("model_score"),
-                resultSet.getBigDecimal("absolute_error")),
+                resultSet.getBigDecimal("absolute_error"),
+                readRepetitions(resultSet.getString("repetition_scores"))),
         runId);
+  }
+
+  private static List<Map<String, Integer>> readRepetitions(String value) {
+    if (value == null) {
+      return null;
+    }
+    try {
+      List<Map<String, Integer>> repetitions = new ArrayList<>();
+      for (JsonNode node : JSON.readTree(value)) {
+        Map<String, Integer> scores = new LinkedHashMap<>();
+        node.fields().forEachRemaining(field -> scores.put(field.getKey(), field.getValue().asInt()));
+        repetitions.add(scores);
+      }
+      return repetitions;
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("repetition_scores inválido", e);
+    }
   }
 
   /** @param runId calibration run @return whether it is an institutional run */

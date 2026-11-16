@@ -2,9 +2,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationMetric;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CaseStability;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.DimensionMetric;
 import java.math.BigDecimal;
 import java.util.List;
@@ -23,13 +25,17 @@ public final class CalibrationMetricsService {
    * salvo que la configuración de `llm.calibration.verdict` haya cambiado
    * después de la corrida. */
   private final CalibrationThresholds limits;
+  /** Dispersión a partir de la cual un caso es inestable. */
+  private final int spread;
 
   /** @param metricsParam metrics persistence
-   * @param limitsParam umbrales de calibración (`llm.calibration.verdict`) */
+   * @param limitsParam umbrales de calibración (`llm.calibration.verdict`)
+   * @param repetitionsParam repeticiones y umbral de inestabilidad */
   public CalibrationMetricsService(CalibrationMetricsPort metricsParam,
-      CalibrationThresholds limitsParam) {
+      CalibrationThresholds limitsParam, CalibrationRepetitionProperties repetitionsParam) {
     metrics = metricsParam;
     limits = limitsParam;
+    spread = repetitionsParam.unstableSpread();
   }
 
   /** Reads safe metrics.
@@ -63,7 +69,8 @@ public final class CalibrationMetricsService {
     BigDecimal limit = BigDecimal.valueOf(limits.current(courseId).dimension());
     return metrics.findDimensionsByRun(runId).stream()
         .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
-            item.humanScore(), item.modelScore(), item.absoluteError(), limit))
+            item.humanScore(), item.modelScore(), item.absoluteError(), limit,
+            CaseStability.isUnstable(item.repetitions(), spread)))
         .toList();
   }
 
@@ -77,7 +84,8 @@ public final class CalibrationMetricsService {
     BigDecimal limit = BigDecimal.valueOf(limits.forInstitutionalRun().dimension());
     return metrics.findDimensionsByRun(runId).stream()
         .map(item -> new DimensionMetric(item.runId(), item.caseId(), item.dimension(),
-            item.humanScore(), item.modelScore(), item.absoluteError(), limit))
+            item.humanScore(), item.modelScore(), item.absoluteError(), limit,
+            CaseStability.isUnstable(item.repetitions(), spread)))
         .toList();
   }
 

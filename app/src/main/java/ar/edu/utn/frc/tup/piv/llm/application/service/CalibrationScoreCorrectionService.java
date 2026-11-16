@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.application.service;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationScoreCorrectionPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CaseStability;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseInput;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -31,8 +33,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class CalibrationScoreCorrectionService {
   /** Diferencia por dimensión que exige confirmación explícita. */
   public static final int CONFIRMATION_THRESHOLD = 20;
-  /** Dispersión máxima entre repeticiones válidas antes de considerar inestable un caso. */
-  public static final int UNSTABLE_SPREAD = 15;
   /** Procedencia de una nota corregida por el docente. */
   static final String TEACHER = "TEACHER";
   /** Procedencia de una nota aceptada desde el modelo. */
@@ -50,17 +50,22 @@ public class CalibrationScoreCorrectionService {
   private final AuditRecordPort audit;
   /** Serializador para las notas en JSON. */
   private final ObjectMapper json;
+  /** Dispersión a partir de la cual un caso es inestable. */
+  private final CalibrationRepetitionProperties repetitionProperties;
 
   /** @param correctionsParam puerto de corrección
    * @param goldenSetsParam servicio del golden set del curso
    * @param auditParam auditoría
-   * @param jsonParam serializador JSON */
+   * @param jsonParam serializador JSON
+   * @param repetitionPropertiesParam repeticiones y umbral de inestabilidad */
   public CalibrationScoreCorrectionService(CalibrationScoreCorrectionPort correctionsParam,
-      CourseGoldenSetService goldenSetsParam, AuditRecordPort auditParam, ObjectMapper jsonParam) {
+      CourseGoldenSetService goldenSetsParam, AuditRecordPort auditParam, ObjectMapper jsonParam,
+      CalibrationRepetitionProperties repetitionPropertiesParam) {
     this.corrections = correctionsParam;
     this.goldenSets = goldenSetsParam;
     this.audit = auditParam;
     this.json = jsonParam;
+    this.repetitionProperties = repetitionPropertiesParam;
   }
 
   /** Corrida derivada creada por una operación.
@@ -191,7 +196,7 @@ public class CalibrationScoreCorrectionService {
     var current = caseOf(source, caseId);
     var saved = corrections.savedOutput(runId, caseId);
     boolean failed = saved.isEmpty();
-    boolean unstable = !failed && isUnstable(saved.get().repetitions());
+    boolean unstable = !failed && CaseStability.isUnstable(saved.get().repetitions(), repetitionProperties.unstableSpread());
     if (!failed && !unstable) {
       throw new CalibrationConflictException("CALIBRATION_CASE_NOT_RETRIABLE",
           "Solo se reintenta un caso que falló o quedó inestable");
@@ -210,23 +215,6 @@ public class CalibrationScoreCorrectionService {
   public Derived reVerdict(UUID courseId, UUID runId, UUID idempotencyKey, CallerIdentity actor) {
     var source = terminalCourseRun(courseId, runId);
     return derive(courseId, source, List.of(), null, idempotencyKey, actor);
-  }
-
-  /** @param repetitions repeticiones válidas de un caso, o nulo
-   * @return true si la dispersión por dimensión supera {@link #UNSTABLE_SPREAD} */
-  static boolean isUnstable(List<Map<String, Integer>> repetitions) {
-    if (repetitions == null || repetitions.size() < 2) {
-      return false;
-    }
-    Map<String, int[]> bounds = new TreeMap<>();
-    for (Map<String, Integer> repetition : repetitions) {
-      repetition.forEach((dimension, score) -> {
-        int[] range = bounds.computeIfAbsent(dimension, key -> new int[] {Integer.MAX_VALUE, Integer.MIN_VALUE});
-        range[0] = Math.min(range[0], score);
-        range[1] = Math.max(range[1], score);
-      });
-    }
-    return bounds.values().stream().anyMatch(range -> range[1] - range[0] > UNSTABLE_SPREAD);
   }
 
   /** Crea la derivada: si hay cambios de notas, primero una versión nueva del golden

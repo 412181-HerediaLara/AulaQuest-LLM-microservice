@@ -52,7 +52,8 @@ class CalibrationScoreCorrectionServiceTest {
     corrections = mock(CalibrationScoreCorrectionPort.class);
     goldenSets = mock(CourseGoldenSetService.class);
     audit = mock(AuditRecordPort.class);
-    service = new CalibrationScoreCorrectionService(corrections, goldenSets, audit, json);
+    service = new CalibrationScoreCorrectionService(corrections, goldenSets, audit, json,
+        new ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties(3));
   }
 
   @Test
@@ -189,15 +190,6 @@ class CalibrationScoreCorrectionServiceTest {
 
     assertEquals(existing, result.runId());
     verify(corrections, never()).createDerivedRun(any(), any(), any(), any(), any(), any());
-  }
-
-  @Test
-  void spreadAboveFifteenPointsMakesCaseUnstable() {
-    assertTrue(CalibrationScoreCorrectionService.isUnstable(
-        List.of(Map.of("A", 10, "B", 50), Map.of("A", 30, "B", 52))));
-    assertFalse(CalibrationScoreCorrectionService.isUnstable(
-        List.of(Map.of("A", 10, "B", 50), Map.of("A", 25, "B", 52))));
-    assertFalse(CalibrationScoreCorrectionService.isUnstable(null));
   }
 
   @Test

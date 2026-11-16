@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.it;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -51,6 +52,8 @@ class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
   private final AtomicInteger calls = new AtomicInteger();
   /** Cuántas de las primeras llamadas responden un formato inválido. */
   private int malformedFirst;
+  /** Cuántas de las primeras llamadas responden AUTONOMY 40, 60 y 80 en vez de la nota de referencia. */
+  private int dispersedFirst;
   private HttpServer server;
 
   @BeforeEach
@@ -174,6 +177,35 @@ class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void aCaseWithScatteredRepetitionsIsMarkedUnstableAndTheOthersAreNot() throws Exception {
+    dispersedFirst = 3;
+    Base base = terminalRun();
+
+    JsonNode metrics = mapper.readTree(mvc.perform(asHumanTeacher(get(base.path() + "/metrics"), base.course()))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+    Map<String, Boolean> unstableByCase = new java.util.HashMap<>();
+    for (JsonNode item : metrics.path("metrics")) {
+      assertThat(item.has("unstable")).as("cada dimensión informa unstable").isTrue();
+      unstableByCase.merge(item.path("case_id").asText(), item.path("unstable").asBoolean(), Boolean::logicalOr);
+    }
+    assertThat(unstableByCase).hasSize(3);
+    assertThat(unstableByCase.values().stream().filter(Boolean::booleanValue)).hasSize(1);
+    assertThat(unstableByCase.get(base.caseId().toString())).as("el primer caso es el disperso").isTrue();
+  }
+
+  @Test
+  void aCaseWithConsistentRepetitionsIsNotUnstable() throws Exception {
+    Base base = passedRun();
+
+    JsonNode metrics = mapper.readTree(mvc.perform(asHumanTeacher(get(base.path() + "/metrics"), base.course()))
+        .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+
+    assertThat(metrics.path("metrics")).isNotEmpty().allSatisfy(
+        item -> assertThat(item.path("unstable").asBoolean(true)).isFalse());
+  }
+
+  @Test
   void retryingAStableCaseIsRefused() throws Exception {
     Base base = passedRun();
 
@@ -215,6 +247,16 @@ class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
     return new Base(setup.course(), setup.goldenSetId(), runId, caseIdOf(setup.goldenSetId()));
   }
 
+  /** Corrida terminada, aprobada o no: la mediana dispersa puede reprobar el veredicto. */
+  private Base terminalRun() throws Exception {
+    provider();
+    Setup setup = publishedGoldenSetAndRubric();
+    String runId = enqueue(setup);
+    worker.dispatch();
+    assertThat(state(runId)).isIn("PASSED", "FAILED");
+    return new Base(setup.course(), setup.goldenSetId(), runId, caseIdOf(setup.goldenSetId()));
+  }
+
   /** Corrida terminada en FAILED: el primer caso no tiene ninguna repetición válida. */
   private Base failedRun() throws Exception {
     provider();
@@ -241,7 +283,7 @@ class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
     server.createContext("/v1/chat/completions", exchange -> {
       int call = calls.incrementAndGet();
       String request = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-      String content = call <= malformedFirst ? "no es json" : scoresReply(request);
+      String content = call <= malformedFirst ? "no es json" : scoresReply(request, call);
       String payload = mapper.writeValueAsString(Map.of(
           "choices", List.of(Map.of("message", Map.of("content", content))),
           "usage", Map.of("prompt_tokens", 10, "completion_tokens", 5)));
@@ -259,12 +301,13 @@ class CalibrationScoreCorrectionIT extends AbstractIntegrationIT {
     models.activate(dep.id());
   }
 
-  private String scoresReply(String request) {
+  private String scoresReply(String request, int call) {
     Matcher match = Pattern.compile("profileHash.*?([a-f0-9]{64})").matcher(request);
     String hash = match.find() ? match.group(1) : "invalid-profile-hash";
     List<Map<String, Object>> scores = SCORES.entrySet().stream()
         .map(entry -> Map.<String, Object>of("unitId", entry.getKey().toLowerCase(java.util.Locale.ROOT),
-            "score", entry.getValue()))
+            "score", call <= dispersedFirst && "AUTONOMY".equals(entry.getKey())
+                ? 40 + 20 * ((call - 1) % 3) : entry.getValue()))
         .toList();
     try {
       return mapper.writeValueAsString(Map.of("schemaVersion", "1.0", "profileHash", hash, "scores", scores));

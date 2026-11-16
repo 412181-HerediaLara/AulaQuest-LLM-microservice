@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationThresholds;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationMetricsPort;
@@ -14,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationMetric;
 import ar.edu.utn.frc.tup.piv.llm.domain.calibration.DimensionMetric;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -24,7 +26,7 @@ class CalibrationMetricsServiceTest {
 
   @Test
   void showsTheConfiguredDimensionLimitInsteadOfThePersistedOne() {
-    var withLimits = new CalibrationMetricsService(port, configuredThresholds(7));
+    var withLimits = new CalibrationMetricsService(port, configuredThresholds(7), new CalibrationRepetitionProperties(3));
     when(port.belongsToCourse(course, run)).thenReturn(true);
     when(port.findDimensionsByRun(run)).thenReturn(List.of(error()));
 
@@ -33,8 +35,19 @@ class CalibrationMetricsServiceTest {
   }
 
   @Test
+  void marksTheCaseUnstableOnlyWhenItsRepetitionsExceedTheConfiguredSpread() {
+    when(port.belongsToCourse(course, run)).thenReturn(true);
+    when(port.findDimensionsByRun(run)).thenReturn(List.of(error()));
+
+    assertThat(new CalibrationMetricsService(port, configuredThresholds(10), new CalibrationRepetitionProperties(3, 15))
+        .findDimensions(course, run)).singleElement().extracting(DimensionMetric::unstable).isEqualTo(true);
+    assertThat(new CalibrationMetricsService(port, configuredThresholds(10), new CalibrationRepetitionProperties(3, 40))
+        .findDimensions(course, run)).singleElement().extracting(DimensionMetric::unstable).isEqualTo(false);
+  }
+
+  @Test
   void returnsDimensionMetricsOfAnOwnedRun() {
-    var service = new CalibrationMetricsService(port, configuredThresholds(10));
+    var service = new CalibrationMetricsService(port, configuredThresholds(10), new CalibrationRepetitionProperties(3));
     when(port.belongsToCourse(course, run)).thenReturn(true);
     when(port.findDimensionsByRun(run)).thenReturn(List.of(error()));
 
@@ -51,13 +64,13 @@ class CalibrationMetricsServiceTest {
     when(port.isPlatformRun(run)).thenReturn(true);
     when(port.findDimensionsByRun(run)).thenReturn(List.of(error()));
 
-    assertThat(new CalibrationMetricsService(port, limits).findPlatformDimensions(run)).singleElement()
+    assertThat(new CalibrationMetricsService(port, limits, new CalibrationRepetitionProperties(3)).findPlatformDimensions(run)).singleElement()
         .extracting(DimensionMetric::threshold).isEqualTo(BigDecimal.valueOf(9));
   }
 
   @Test
   void rejectsDimensionMetricsOfARunFromAnotherCourse() {
-    var service = new CalibrationMetricsService(port, configuredThresholds(20));
+    var service = new CalibrationMetricsService(port, configuredThresholds(20), new CalibrationRepetitionProperties(3));
     when(port.belongsToCourse(course, run)).thenReturn(false);
 
     assertThatThrownBy(() -> service.findDimensions(course, run))
@@ -97,7 +110,8 @@ class CalibrationMetricsServiceTest {
 
   private DimensionError error() {
     return new DimensionError(run, UUID.randomUUID(), "AUTONOMY", BigDecimal.valueOf(90),
-        BigDecimal.valueOf(60), BigDecimal.valueOf(30));
+        BigDecimal.valueOf(60), BigDecimal.valueOf(30),
+        List.of(Map.of("AUTONOMY", 40), Map.of("AUTONOMY", 80)));
   }
 
   private CalibrationThresholds configuredThresholds(int dimension) {
