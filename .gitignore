@@ -77,3 +77,6 @@ app/src/test/resources/moderation/recorded/
 /llm-workbench/
 # reportes y borradores de trabajo; la evidencia versionada va en docs/registro/
 /informes/
+
+# Arnés WS-J: checkpoints y resultados locales (no se commitean)
+.harness/
