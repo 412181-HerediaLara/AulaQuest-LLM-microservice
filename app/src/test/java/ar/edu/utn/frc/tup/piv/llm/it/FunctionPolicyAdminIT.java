@@ -42,7 +42,7 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, orgA);
     jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
         + "model_deployment_id,enabled,organization_id) values (?,?,?,?,true,?),(?,?,?,?,true,?)",
-        agentOwner, course, "agent", fakeDeployment("agent"), orgA,
+        agentOwner, course, "agent", fakeDeployment("tutor"), orgA,
         evaluatorOwner, course, "evaluator", fakeDeployment("evaluator"), orgA);
     try (var ignored = organizationScope.bindOrganization(orgA)) {
       var tutor = ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR;
