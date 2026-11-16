@@ -75,6 +75,50 @@ ADR-031 ("este incremento no incorpora un comando de activación"). Se monta sol
 Las solicitudes de aporte docente exigen la cohorte en MANAGED; la configuración de
 límites solo exige el checkpoint.
 
+Errores del checkpoint (desde `credit-economy.openapi.json` 0.8.0). Las precondiciones
+de `llm.credit_import_cohort` se verifican en la misma transacción antes de llamarla:
+
+| Caso | Respuesta |
+|---|---|
+| Misma referencia ya registrada | 200, replay sin escribir de nuevo |
+| La cohorte ya tiene checkpoint con otra referencia u otra organización | 409 `credit_checkpoint_conflict` |
+| LLM todavía no tiene la proyección cohorte→organización de Cursos | 409 `credit_checkpoint_organization_unverified` (reintentar cuando Cursos la publique) |
+| Carrera detectada por la base (SQLSTATE 23514) | 409 `credit_state_conflict` |
+| Cualquier otra violación de integridad | 500 `credit_internal_error` |
+
+### Protección fail-closed de MANAGED
+
+La activación exige `configured=true`, que incluye que la cohorte esté en la lista ENFORCE
+(`llm.gateway.economy.individual.activation.cohorts`). Pero esa lista es configuración y un
+redeploy puede quitarla. Desde OpenAPI 4.86.0, `IndividualBudgetInvocation` lee el modo
+persistido (`credit_economy_cohorts.mode`) siempre que la configuración no exija ENFORCE para
+la cohorte:
+
+- Recorridos RAG y de agente: en una cohorte MANAGED pasan siempre por la admisión, aunque no
+  estén en `llm.gateway.economy.multidomain.flows`; en V1 siguen dependiendo de esa lista.
+- MANAGED fuera de ENFORCE: Tutor, asistente y los recorridos RAG/agente se rechazan antes
+  de llamar al proveedor con 503 `error=ai_pricing_unavailable`; métrica
+  `llm.gateway.economy.managed.unenforced{reason=MANAGED}` y log WARN con la cohorte.
+- Modo ilegible (base indisponible): 503 `dependency_unavailable`, `reason=UNKNOWN`.
+- TRACKING o sin checkpoint: comportamiento V1 sin cambios.
+- `GET …/economy/activation` con `mode=MANAGED` y `configured=false` es la señal operativa;
+  se corrige restituyendo la configuración ENFORCE, no se reabre el despacho sin débito.
+
+## Retenciones EXPOSED (rutas V1 de `llm-service.openapi.yaml`)
+
+Las dos rutas exigen identidad humana, el permiso efectivo `llm.budget-admin.write` (rol
+legacy `ADMIN`) y la organización afirmada por el Gateway; ningún principal de servicio las
+usa. No dependen de `llm.credits.http-enabled`.
+
+| Operación | Ruta | Aislamiento |
+|---|---|---|
+| Listar retenciones (4.86.0) | `GET /api/llm/courses/{c}/ai-budget/exposures?limit=1..200` | Filtra por la organización dueña de la cuenta: otra organización ve `total=0`; sin organización, 404 |
+| Resolver como pérdida institucional (4.72.0) | `POST /api/llm/courses/{c}/ai-budget/exposures/{operation_id}/resolutions` + `Idempotency-Key` | Otra cohorte u organización, 404 |
+
+La lista devuelve `operation_id` y `expected_generation` (lo que pide la resolución),
+`held_credits` (lo que liberaría), `resolvable` y `blocked_by` con los mismos motivos que los 409
+de la resolución (`IN_FLIGHT`, `USAGE_KNOWN`, `NOT_EXPOSED`). Es una lectura sin locks.
+
 Las respuestas nuevas no contienen máscaras, fingerprints, referencias Vault,
 revisiones de credencial ni evidencia privada. Los errores propios son ProblemDetail
 correlacionados: solicitud inválida (400), falta de permiso (403), recurso ajeno o

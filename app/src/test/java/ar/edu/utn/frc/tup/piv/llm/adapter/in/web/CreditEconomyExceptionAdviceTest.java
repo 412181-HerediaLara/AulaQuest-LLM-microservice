@@ -35,6 +35,36 @@ class CreditEconomyExceptionAdviceTest {
   }
 
   @Test
+  void aCheckViolationIsAStateConflictAndAnyOtherIntegrityFailureStaysInternal() {
+    var check = advice.integrity(new DataIntegrityViolationException("private",
+        new java.sql.SQLException("checkpoint identity conflict", "23514")), correlated());
+    assertThat(check.getStatus()).isEqualTo(409);
+    assertThat(check.getProperties()).containsEntry("code", "credit_state_conflict")
+        .containsEntry("request_id", "request-123");
+    assertThat(check.getDetail()).doesNotContain("checkpoint", "private");
+    for (var other : new DataIntegrityViolationException[] {new DataIntegrityViolationException("private"),
+        new DataIntegrityViolationException("private", new java.sql.SQLException("fk", "23503"))}) {
+      var problem = advice.integrity(other, correlated());
+      assertThat(problem.getStatus()).isEqualTo(500);
+      assertThat(problem.getProperties()).containsEntry("code", "credit_internal_error");
+    }
+  }
+
+  @Test
+  void checkpointPreconditionsHaveTheirOwnPublicCodes() {
+    var conflict = advice.checkpointRejected(new ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException(
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException.Reason.REFERENCE_CONFLICT), correlated());
+    var unverified = advice.checkpointRejected(new ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException(
+        ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException.Reason.ORGANIZATION_UNVERIFIED),
+        correlated());
+    assertThat(conflict.getStatus()).isEqualTo(409);
+    assertThat(unverified.getStatus()).isEqualTo(409);
+    assertThat(conflict.getProperties()).containsEntry("code", "credit_checkpoint_conflict")
+        .containsEntry("request_id", "request-123");
+    assertThat(unverified.getProperties()).containsEntry("code", "credit_checkpoint_organization_unverified");
+  }
+
+  @Test
   void onlyTransientFailuresAreUnavailable() {
     for (Exception failure : new Exception[] {new QueryTimeoutException("private"),
         new DataAccessResourceFailureException("private"), new CannotCreateTransactionException("private")}) {

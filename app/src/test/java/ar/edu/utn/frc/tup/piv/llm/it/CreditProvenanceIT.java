@@ -10,6 +10,7 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcFu
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcFundingAdministration;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcFundingApprovals;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FundingRequestPort;
@@ -340,6 +341,40 @@ class CreditProvenanceIT {
     assertThat(adapter.positions(new CreditProvenancePort.Scope(UUID.randomUUID(), course))).isEmpty();
     assertThatThrownBy(() -> jdbc.update("update llm.credit_economy_cohorts set mode='MANAGED' where course_cohort_id=?", course))
         .isInstanceOf(RuntimeException.class);
+  }
+
+  @Test
+  void checkpointPreconditionsAreNamedConflictsAndTheModeReaderFollowsTheCohort() {
+    var adapter = new JdbcCreditProvenanceAdapter(jdbc, new DataSourceTransactionManager(jdbc.getDataSource()));
+    var modes = new ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits.JdbcCreditEconomyModes(jdbc);
+    var scope = new CreditProvenancePort.Scope(organization, course);
+    var foreign = new CreditProvenancePort.Scope(UUID.randomUUID(), course);
+    String trace = "00-11111111111111111111111111111111-1111111111111111-01";
+    // Sin proyección de la organización: conflicto con nombre, sin escribir nada.
+    assertThatThrownBy(() -> adapter.checkpoint(new CreditProvenancePort.Checkpoint(foreign, "cut", "req", trace)))
+        .isInstanceOfSatisfying(CheckpointRejectedException.class, failure ->
+            assertThat(failure.reason()).isEqualTo(CheckpointRejectedException.Reason.ORGANIZATION_UNVERIFIED));
+    assertThat(count("credit_economy_cohorts")).isZero();
+    assertThat(modes.managed(course)).isFalse();
+    adapter.checkpoint(new CreditProvenancePort.Checkpoint(scope, "cut", "req", trace));
+    long commands = count("credit_commands");
+    // La misma referencia es replay; otra referencia u otra organización, conflicto.
+    adapter.checkpoint(new CreditProvenancePort.Checkpoint(scope, "cut", "req-replay", trace));
+    assertThat(count("credit_commands")).isEqualTo(commands);
+    for (var rejected : List.of(new CreditProvenancePort.Checkpoint(scope, "another-cut", "req", trace),
+        new CreditProvenancePort.Checkpoint(foreign, "cut", "req", trace))) {
+      assertThatThrownBy(() -> adapter.checkpoint(rejected))
+          .isInstanceOfSatisfying(CheckpointRejectedException.class, failure ->
+              assertThat(failure.reason()).isEqualTo(CheckpointRejectedException.Reason.REFERENCE_CONFLICT));
+    }
+    assertThat(jdbc.queryForObject("select checkpoint_reference from llm.credit_economy_cohorts where course_cohort_id=?",
+        String.class, course)).isEqualTo("cut");
+    // TRACKING sigue siendo V1 para el gateway; MANAGED no.
+    assertThat(modes.managed(course)).isFalse();
+    jdbc.update("update llm.credit_economy_cohorts set mode='MANAGED',transition_reference='approved-managed-test'"
+        + " where course_cohort_id=?", course);
+    assertThat(modes.managed(course)).isTrue();
+    assertThat(modes.managed(UUID.randomUUID())).isFalse();
   }
 
   @Test

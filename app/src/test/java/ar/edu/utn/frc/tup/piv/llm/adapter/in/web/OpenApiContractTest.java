@@ -149,8 +149,27 @@ class OpenApiContractTest {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.85.0");
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.85.0");
+  }
+
+  @Test
+  @SuppressWarnings("unchecked")
+  void exposureListingContractPublished486WithWhatTheResolutionNeeds() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    assertThat(info.get("version")).isEqualTo("4.86.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.86.0");
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+    Map<String, Object> get = (Map<String, Object>) ((Map<String, Object>)
+        paths.get("/courses/{course_cohort_id}/ai-budget/exposures")).get("get");
+    assertThat(get.get("operationId")).isEqualTo("listAiBudgetExposures");
+    Map<String, Object> schema = (Map<String, Object>) ((Map<String, Object>) ((Map<String, Object>)
+        ((Map<String, Object>) ((Map<String, Object>) get.get("responses")).get("200")).get("content"))
+        .get("application/json")).get("schema");
+    Map<String, Object> item = (Map<String, Object>) ((Map<String, Object>)
+        ((Map<String, Object>) schema.get("properties")).get("items")).get("items");
+    assertThat((java.util.List<String>) item.get("required"))
+        .contains("operation_id", "expected_generation", "held_credits", "resolvable", "blocked_by");
   }
 
   @Test

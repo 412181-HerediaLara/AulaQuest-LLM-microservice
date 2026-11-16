@@ -18,7 +18,9 @@ El ledger USD existente sigue siendo la única autoridad de asignaciones, reserv
   también con nuevas admisiones apagadas. Costo personal/institucional sin débito no eleva ese piso.
   Las respuestas USD informativas anteriores conservan sus estadísticas y mínimo informativo;
   no usarlos como autoridad financiera de CREDITS_V1.
-- Una key personal paga sus intentos físicos; no crea Créditos ni financia la bolsa.
+- La key propia del alumno (scope `STUDENT`) paga sus intentos físicos; no crea Créditos ni financia la bolsa.
+  La key personal de un docente (scope `USER`) **sí** se cotiza y debita en Créditos como un despacho del
+  sistema (aclarado el 2026-11-16, ver "Cierre G03" más abajo).
   Auxiliares/fallback del sistema conservan su admisión y cargo correspondientes. Tutor
   no repite una inferencia personal incierta con otra key; preserva el fallback seguro.
 - Fondos declarados, estadísticas físicas y contadores operativos son informativos respecto
@@ -42,6 +44,57 @@ rutas todavía apagadas):
   vista MANAGED: el frontend vuelve a V1 o muestra el gastable como no disponible.
 - Motivo: el alumno no tiene `llm.budget.read`, así que no puede leer `/economy` para saber el modo.
   Registro en [2026-11-15-modo-credito-alumno](../../registro/2026-11-15-modo-credito-alumno.md).
+
+### Cierre G03 — OpenAPI 4.86.0 y v2 0.8.0 (2026-11-16)
+
+Registro: [2026-11-16-cierre-creditos-g03](../../registro/2026-11-16-cierre-creditos-g03.md). Todo es aditivo y no requiere migración. Las rutas v2 siguen apagadas por defecto (`llm.credits.http-enabled`).
+
+**Bolsa V1 y aportes V2: qué es cada cosa**
+
+- **Bolsa V1** (`course_ai_budget`): el ADMIN fija el total (`PUT /admin/courses/{c}/ai-budget`) y el profesor lo reparte con asignaciones y recargas. Es lo único que el alumno gasta, en TRACKING y en MANAGED.
+- **Aporte V2**: una partida con procedencia. Puede ser una solicitud docente respaldada por su key personal, aprobada por un ADMIN, o un aporte institucional. Al aprobarse incrementa el total de **la misma** bolsa V1, que se sigue repartiendo con los mismos comandos.
+  - **Lo propio del aporte.** El techo de financiación (límites `COHORT`), el estado de respaldo (congelar, reactivar o sustituir) y la procedencia FIFO de lo consumido.
+  - **Requisitos.** Las solicitudes exigen la cohorte en MANAGED; configurar límites solo exige el checkpoint.
+- **TRACKING**: la bolsa V1 queda registrada como fuente `LEGACY_UNKNOWN` desde el checkpoint, sin cambiar lo que ve nadie.
+- **MANAGED**: la procedencia rige el gasto. `PUT` de la bolsa responde 409 `economic_contract_upgrade_required` cuando ya hay un aporte docente aprobado.
+- **"Modo", dos conceptos distintos.** V1 devuelve `budget_mode`/`enforcement` (`ENFORCE` \| `OBSERVE` \| `OFF`): si la admisión monetaria está activa para la cohorte. V2 devuelve `mode` (`TRACKING` \| `MANAGED`): qué economía rige. No se deben mezclar en pantalla.
+
+**Respuestas efectivas por pantalla**
+
+Las respuestas de error son ProblemDetail con `code`, `request_id` y `traceparent`. En las rutas v2 hay dos 404 distintos, y la pantalla debe tratar los dos como "mostrar V1": si el flag está apagado, Spring responde un 404 sin `code`; si la cohorte no tiene checkpoint, el 404 trae `credit_resource_not_found`.
+
+| Pantalla | Llamada | 2xx | Errores a manejar |
+|---|---|---|---|
+| Presupuesto V1 (ADMIN) | `GET /courses/{c}/ai-budget`, `GET …/ai-budget/credits`, `PUT /admin/courses/{c}/ai-budget` | Bolsa, versión y `distributable_credits` | 422 `LLM_AMOUNT_BELOW_MINIMUM` (`error=invalid_amount`, con `minimum_usd`) si el total queda por debajo de lo asignado más lo ya comprometido en el ledger; 409 `economic_contract_upgrade_required` (MANAGED con aporte docente) |
+| Reparto V1 (PROFESOR/ADMIN) | Recargas y asignaciones con `Idempotency-Key` | Resultado, con `replay` en el replay | 409 `LLM_ALLOCATION_EXCEEDS_BUDGET` (`error=budget_exceeded`, con `available_credits` o `available_usd`) si no hay capacidad; 422 `LLM_AMOUNT_BELOW_MINIMUM` si la asignación absoluta queda por debajo de lo consumido; 409 `LLM_IDEMPOTENCY_KEY_REUSED` si la clave ya se usó con otro contenido. La `Idempotency-Key` se reutiliza al reintentar tras un timeout o un 5xx |
+| Modo y saldo del alumno | `GET /v2/…/me` → `mode`, `balance.usable` y `balance.available` | `TRACKING` → vista V1; `MANAGED` → `usable` es lo gastable | 404 (cualquiera de los dos) → vista V1 |
+| Economía de la cohorte (docente o ADMIN) | `GET /v2/…/economy`, `GET /v2/…/students/{s}` | `mode`, `version` y finanzas | 403 `credit_permission_denied` sin `llm.budget.read` o sin ser docente activo ni ADMIN; 404 en otra organización |
+| Checkpoint y activación MANAGED (ADMIN) | `POST /v2/…/economy/checkpoint {reference}`, `GET` y `POST /v2/…/economy/activation` | `{reference}`; `{mode, version, reconciled, backed, drained, configured}`; `{id}` | Checkpoint: 409 `credit_checkpoint_conflict` / `credit_checkpoint_organization_unverified` / `credit_state_conflict`. Activación: 409 `credit_state_conflict`; antes de activar, mostrar la readiness |
+| Límite COHORT (ADMIN) | `POST /v2/…/funding/limits {kind: COHORT, subject: <cohorte>, amount_usd, version, evidence}` + `Idempotency-Key`; `GET /v2/…/funding/limits` | `{id}`; `[{id, kind, subject, limit, used, remaining, version}]` | Alta con `version=0` y luego con la versión vigente. 409 `credit_state_conflict` por otra versión, por un `subject` distinto de la cohorte o por un límite menor a lo usado. 403 mientras falte `llm.funding-limits.write` o `llm.funding-origin.read` en Identity |
+| Solicitud de aporte (PROFESOR) | `POST /v2/…/funding/requests {credential, amount_usd, evidence}` + `Idempotency-Key`; `GET /v2/…/funding/requests/me`; `POST /v2/…/funding/cancellations {source, evidence}` | `{id}`; `[Source]` | 409 `credit_funding_credential_unavailable` / `credit_funding_limits_required` / `credit_funding_limit_exhausted` / `credit_state_conflict` (la cohorte no está en MANAGED); 404 `credit_resource_not_found` por una key ajena o inexistente; 403 mientras falte `llm.funding.request` |
+| Decisión (ADMIN) | `POST /v2/…/funding/decisions {source, approve, source_version, cohort_version, evidence}` + `Idempotency-Key`; `GET /v2/…/funding/sources` | `{id}`; `[Source]` con `approval` y `backing` | 409 `credit_state_conflict` si la versión cambió, la fuente ya no está PENDING o la key dejó de estar apta; 403 mientras falte `llm.funding.approve` |
+| Retenciones EXPOSED (ADMIN) | `GET /courses/{c}/ai-budget/exposures?limit=` y `POST …/exposures/{operation_id}/resolutions` | Lista con `operation_id`, `expected_generation`, `held_credits`, `resolvable` y `blocked_by`; la resolución devuelve `released_credits` | Lista vacía en otra organización; 404 sin organización. Resolución: 409 con `params.reason` (`NOT_EXPOSED`, `STALE_GENERATION`, `IN_FLIGHT`, `USAGE_KNOWN`, `IDEMPOTENCY_CONFLICT`) |
+| Tutor y RAG (alumno) | Interacción vía Practice | Respuesta | 429 de saldo agotado (`error=ai_balance_exhausted`); 503 `ai_pricing_unavailable`, que también aparece en una cohorte MANAGED fuera de ENFORCE |
+
+**Operativa de retenciones EXPOSED**
+
+Un timeout sin usage del proveedor deja la reserva retenida. El ADMIN la resuelve así:
+
+1. Lista las retenciones de la cohorte.
+2. Para cada `resolvable=true`, envía la resolución con `expected_generation`, un motivo, `evidence_reference` (ticket o acta) e `Idempotency-Key`.
+3. Si sale `IN_FLIGHT`, reintenta después de `lease_expires_at`. Si sale `USAGE_KNOWN`, no la resuelve: la evidencia se liquida.
+
+La resolución libera la reserva como pérdida institucional, sin crear consumo para el alumno. Una sola retención pendiente bloquea `drained` y, con eso, la activación MANAGED.
+
+**MANAGED nunca consume sin débito**
+
+Si una cohorte MANAGED sale de la lista ENFORCE, el gateway rechaza Tutor, RAG y asistente (503) en vez de despachar sin reserva. La readiness muestra `configured=false`. Se corrige restituyendo la configuración; las cohortes TRACKING no cambian.
+
+En MANAGED, el chat RAG, el chat del agente y las menciones de un alumno se cobran en Créditos aunque su recorrido no esté en `llm.gateway.economy.multidomain.flows`. Sin bindings de precio responden 503. En V1, esos recorridos siguen dependiendo de esa lista. La consulta del docente sigue siendo costo institucional.
+
+**Keys personales**
+
+Solo la key propia del alumno (scope `STUDENT`) queda fuera de Créditos. La key personal del docente (scope `USER`) se cotiza y debita como el sistema: en ENFORCE exige un binding de precio para esa credencial y sin él responde 503 `ai_pricing_unavailable`. Esta es la regla vigente del código; cambiarla es una decisión de producto pendiente.
 
 ### Dominio funcional en el historial del alumno — OpenAPI 4.46.0 (2026-11-01)
 

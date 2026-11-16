@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseAiModePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditEconomyModePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.IndividualBudgetPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCostLedgerPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.IndividualBudgetService;
@@ -23,6 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -39,6 +42,7 @@ class IndividualBudgetInvocationTest {
   private final ProviderCostLedgerPort ledger = mock(ProviderCostLedgerPort.class);
   private final ProviderCostQuotes quotes = mock(ProviderCostQuotes.class);
   private final CourseAiModePort modes = mock(CourseAiModePort.class);
+  private final CreditEconomyModePort economies = mock(CreditEconomyModePort.class);
   private final ProviderCostLedgerPort.Claim claim = new ProviderCostLedgerPort.Claim(UUID.randomUUID(), UUID.randomUUID());
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final CallerIdentity actor = CallerIdentity.ofUser(student, "request", "trace");
@@ -47,7 +51,7 @@ class IndividualBudgetInvocationTest {
 
   @BeforeEach
   void fixture() {
-    invocation = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters);
+    invocation = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters, economies);
     var binding = new IndividualBudgetSettings.PriceBinding(
         UUID.randomUUID(),
         UUID.randomUUID(),
@@ -198,5 +202,67 @@ class IndividualBudgetInvocationTest {
       return true;
     });
     assertNull(ProviderCostScope.current());
+  }
+
+  @Test
+  void managedCohortOutsideEnforceIsRejectedInsteadOfDispatchingWithoutDebit() {
+    when(budgets.settings()).thenReturn(offSettings());
+    when(economies.managed(course)).thenReturn(true);
+    var calls = new AtomicInteger();
+    assertTrue(invocation.enforces(course));
+    var rejected = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, rejected.code());
+    var multidomain = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invokeMultidomain(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(StudentBudgetRejected.Code.AI_PRICING_UNAVAILABLE, multidomain.code());
+    assertEquals(0, calls.get());
+    verifyNoInteractions(ledger, quotes);
+    verify(budgets, org.mockito.Mockito.never()).initializeForInvocation(any(), any(), any());
+    assertEquals(2.0, meters.counter("llm.gateway.economy.managed.unenforced", "reason", "MANAGED").count());
+  }
+
+  @Test
+  void unreadableEconomyModeFailsClosedAsADependencyOutage() {
+    when(budgets.settings()).thenReturn(offSettings());
+    when(economies.managed(course)).thenThrow(new org.springframework.dao.DataAccessResourceFailureException("synthetic"));
+    var calls = new AtomicInteger();
+    assertTrue(invocation.enforces(course));
+    var rejected = assertThrows(StudentBudgetRejected.class,
+        () -> invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), calls::incrementAndGet));
+    assertEquals(StudentBudgetRejected.Code.DEPENDENCY_UNAVAILABLE, rejected.code());
+    assertEquals(0, calls.get());
+    verifyNoInteractions(ledger, quotes);
+  }
+
+  @Test
+  void trackingOrUnenrolledCohortOutsideEnforceKeepsTheV1Behavior() {
+    when(budgets.settings()).thenReturn(offSettings());
+    when(economies.managed(course)).thenReturn(false);
+    assertFalse(invocation.enforces(course));
+    assertEquals("v1", invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> "v1"));
+    verifyNoInteractions(ledger, quotes, modes);
+  }
+
+  @Test
+  void managedCohortInsideEnforceIsAdmittedWithoutReadingItsModeAgain() {
+    when(economies.managed(course)).thenReturn(true);
+    assertTrue(invocation.enforces(course));
+    assertEquals("reply", invocation.invoke(request, Duration.ofSeconds(1), List.of(ModelFunction.TUTOR), () -> "reply"));
+    verify(ledger).finish(claim);
+    verifyNoInteractions(economies);
+  }
+
+  @Test
+  void aDispatchWithoutCohortOrWithoutTheModeReaderIsNeverManaged() {
+    when(budgets.settings()).thenReturn(offSettings());
+    assertFalse(invocation.enforces(null));
+    var withoutReader = new IndividualBudgetInvocation(budgets, ledger, quotes, modes, meters, null);
+    assertFalse(withoutReader.enforces(course));
+    verifyNoInteractions(economies);
+  }
+
+  private static IndividualBudgetSettings offSettings() {
+    return new IndividualBudgetSettings(null, null, null, new IndividualBudgetSettings.Activation(null, null, null), null);
   }
 }

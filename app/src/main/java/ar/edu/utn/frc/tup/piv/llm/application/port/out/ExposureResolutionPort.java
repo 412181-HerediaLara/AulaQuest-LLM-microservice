@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -20,6 +21,73 @@ public interface ExposureResolutionPort {
    * @param command operación, generación, decisión y actor
    * @return resolución persistida; la original en replay */
   Resolution resolveExposure(Command command);
+
+  /** Operaciones PROVIDER_COST EXPOSED de la cohorte, solo de cuentas de la
+   * organización indicada, las más antiguas primero. Lectura sin locks: no
+   * bloquea despachos ni resoluciones.
+   * @param query organización, cohorte y tamaño de página
+   * @return total pendiente y la página, con lo necesario para resolver */
+  Exposures pendingExposures(Query query);
+
+  /** @param organizationId organización del ADMIN; filtra las cuentas
+   * @param courseCohortId cohorte de la ruta
+   * @param limit tamaño de página, ya validado por el servicio */
+  record Query(UUID organizationId, UUID courseCohortId, int limit) {
+    /** Exige identidad completa y una página positiva. */
+    public Query {
+      Objects.requireNonNull(organizationId, "organizationId");
+      Objects.requireNonNull(courseCohortId, "courseCohortId");
+      if (limit <= 0) {
+        throw new IllegalArgumentException("El tamaño de página debe ser positivo");
+      }
+    }
+  }
+
+  /** @param total operaciones EXPOSED pendientes de la cohorte
+   * @param items página, las más antiguas primero */
+  record Exposures(long total, List<Exposure> items) {
+    /** Copia defensiva. */
+    public Exposures {
+      items = List.copyOf(items);
+    }
+  }
+
+  /** @param operationId operación a resolver
+   * @param generation generación vigente: el expected_generation a enviar
+   * @param origin alumno, función y correlación del despacho
+   * @param retention retención vigente e intentos físicos
+   * @param timeline alta de la operación y vencimiento del lease
+   * @param blocker por qué todavía no se puede resolver; null si se puede */
+  record Exposure(UUID operationId, long generation, Origin origin, Retention retention, Timeline timeline,
+      Blocker blocker) {
+    /** @return si la resolución existente la aceptaría en este instante */
+    public boolean resolvable() {
+      return blocker == null;
+    }
+  }
+
+  /** @param studentId alumno de la cuenta, null en cuentas de curso
+   * @param functionKey función del despacho
+   * @param requestId X-Request-Id del pedido que la originó */
+  record Origin(UUID studentId, String functionKey, String requestId) { }
+
+  /** @param heldUsd retención vigente de sus intentos
+   * @param attempts intentos físicos de la operación */
+  record Retention(BigDecimal heldUsd, int attempts) { }
+
+  /** @param createdAt alta de la operación
+   * @param leaseExpiresAt vencimiento del lease */
+  record Timeline(Instant createdAt, Instant leaseExpiresAt) { }
+
+  /** Mismos motivos públicos que los 409 de la resolución. */
+  enum Blocker {
+    /** Request abierta, lease vigente o intento sin evidencia. */
+    IN_FLIGHT,
+    /** Usage reportado: corresponde liquidar, no asumir la pérdida. */
+    USAGE_KNOWN,
+    /** No retiene saldo. */
+    NOT_EXPOSED
+  }
 
   /** @param organizationId organización del ADMIN, dueña de la cuenta
    * @param courseCohortId cohorte de la ruta, verificada contra la operación

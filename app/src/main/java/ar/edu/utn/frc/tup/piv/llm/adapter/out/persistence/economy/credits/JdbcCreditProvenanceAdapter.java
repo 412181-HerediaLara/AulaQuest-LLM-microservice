@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.economy.credits;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CheckpointRejectedException;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CreditProvenancePort;
 import java.util.List;
 import java.util.UUID;
@@ -27,10 +28,31 @@ public final class JdbcCreditProvenanceAdapter implements CreditProvenancePort {
 
   @Override
   public void checkpoint(Checkpoint checkpoint) {
-    transactions.executeWithoutResult(status -> jdbc.queryForObject(
-        "select llm.credit_import_cohort(?,?,?,?,?)", Object.class,
-        checkpoint.scope().courseCohortId(), checkpoint.scope().organizationId(),
-        checkpoint.evidenceReference(), checkpoint.requestId(), checkpoint.traceparent()));
+    transactions.executeWithoutResult(status -> {
+      requireCheckpointable(checkpoint);
+      jdbc.queryForObject("select llm.credit_import_cohort(?,?,?,?,?)", Object.class,
+          checkpoint.scope().courseCohortId(), checkpoint.scope().organizationId(),
+          checkpoint.evidenceReference(), checkpoint.requestId(), checkpoint.traceparent());
+    });
+  }
+
+  // Same preconditions as credit_import_cohort (V202), checked first so they
+  // reach the caller as a named conflict instead of an integrity error.
+  private void requireCheckpointable(Checkpoint checkpoint) {
+    var scope = checkpoint.scope();
+    var existing = jdbc.query("select organization_id, checkpoint_reference from llm.credit_economy_cohorts"
+        + " where course_cohort_id=?", (rs, row) -> rs.getObject("organization_id", UUID.class).equals(scope.organizationId())
+        && rs.getString("checkpoint_reference").equals(checkpoint.evidenceReference()), scope.courseCohortId());
+    if (!existing.isEmpty()) {
+      if (!existing.getFirst()) {
+        throw new CheckpointRejectedException(CheckpointRejectedException.Reason.REFERENCE_CONFLICT);
+      }
+      return;
+    }
+    if (!Boolean.TRUE.equals(jdbc.queryForObject("select exists(select 1 from llm.course_organizations"
+        + " where course_id=? and organization_id=?)", Boolean.class, scope.courseCohortId(), scope.organizationId()))) {
+      throw new CheckpointRejectedException(CheckpointRejectedException.Reason.ORGANIZATION_UNVERIFIED);
+    }
   }
 
   @Override

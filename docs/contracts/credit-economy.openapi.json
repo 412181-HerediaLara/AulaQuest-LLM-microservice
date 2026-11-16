@@ -3,13 +3,13 @@
   "info": {
     "title": "G03 Credit economy HTTP",
     "description": "Contrato propio aditivo. Rollout llm.credits.http-enabled=false por defecto; exige authz ON, permisos efectivos y transición frontend acreditada. No concede permisos Identity ni define M2M. Cada ruta exige además el permiso general de presupuesto declarado en llm-service y el permiso efectivo específico indicado por x-required-effective-permission. Las lecturas financieras requieren llm.budget.read más su capacidad económica específica. No hay fallback por roles dentro de estas operaciones. Las respuestas monetarias son strings de Créditos CREDITS_V1 (100000 por USD); amount_usd en los comandos mantiene USD exactos con hasta cuatro decimales.",
-    "version": "0.7.0"
+    "version": "0.8.0"
   },
   "paths": {
       "/api/llm/v2/credits/courses/{course}/economy/checkpoint": {
         "post": {
           "operationId": "credits_checkpoint",
-          "description": "ADMIN. Registra checkpoint TRACKING con rollout explícito.",
+          "description": "ADMIN. Registra checkpoint TRACKING con rollout explícito. Repetir la misma referencia es replay. Desde 0.8.0 las precondiciones conocidas responden 409 con code propio en vez de 500: credit_checkpoint_conflict (la cohorte ya tiene checkpoint con otra referencia) y credit_checkpoint_organization_unverified (LLM todavía no registró la organización de la cohorte; reintentar cuando Cursos la publique). Una carrera que la base detecta como violación de chequeo responde 409 credit_state_conflict.",
           "security": [
             {
               "gatewayUser": []
@@ -76,7 +76,7 @@
               "description": "Recurso inexistente"
             },
             "409": {
-              "description": "Conflicto económico o de idempotencia"
+              "description": "code credit_checkpoint_conflict, credit_checkpoint_organization_unverified o credit_state_conflict"
             },
             "422": {
               "description": "Evidencia contradictoria"
@@ -90,7 +90,7 @@
       "/api/llm/v2/credits/courses/{course}/economy/activation": {
         "get": {
           "operationId": "credits_managed_readiness",
-          "description": "ADMIN. Diagnóstico de configuración, respaldo y conciliación para el checkpoint existente.",
+          "description": "ADMIN. Diagnóstico de configuración, respaldo y conciliación para el checkpoint existente. configured=false en una cohorte ya MANAGED indica que salió de la lista ENFORCE: desde 0.8.0 el gateway rechaza sus despachos de IA (503 ai_pricing_unavailable) en vez de consumir sin débito, hasta que se restituya la configuración.",
           "security": [
             {
               "gatewayUser": []
