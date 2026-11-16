@@ -16,9 +16,10 @@ import org.springframework.beans.factory.annotation.Autowired;
  * actualización de skills por curso, y su consumo por el ejecutor de calibración modular vía {@link
  * EvaluatorSkillRepository#findActiveByCourse}.
  *
- * <p>La semilla se define en {@code V42__evaluator_skills_schema.sql}: {@code code_quality} y
- * {@code test_runner} tienen {@code enabled_by_default=true}; {@code student_autonomy} y {@code
- * architecture_linter} {@code false}.
+ * <p>La semilla se define en {@code V42__evaluator_skills_schema.sql} y la neutraliza {@code
+ * V259__neutralize_default_evaluator_skills.sql}: {@code code_quality} y {@code test_runner}
+ * quedan con {@code enabled_by_default=false}, igual que {@code student_autonomy} y {@code
+ * architecture_linter}. Un curso sin filas explícitas no tiene ninguna skill activa.
  */
 class EvaluatorSkillsHumanIT extends AbstractIntegrationIT {
 
@@ -34,24 +35,24 @@ class EvaluatorSkillsHumanIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$[0].skill_key").value("architecture_linter"))
         .andExpect(jsonPath("$[0].is_active").value(false))
         .andExpect(jsonPath("$[1].skill_key").value("code_quality"))
-        .andExpect(jsonPath("$[1].is_active").value(true))
+        .andExpect(jsonPath("$[1].is_active").value(false))
         .andExpect(jsonPath("$[2].skill_key").value("student_autonomy"))
         .andExpect(jsonPath("$[2].is_active").value(false))
         .andExpect(jsonPath("$[3].skill_key").value("test_runner"))
-        .andExpect(jsonPath("$[3].is_active").value(true));
+        .andExpect(jsonPath("$[3].is_active").value(false));
   }
 
   @Test
-  void courseSkillsDefaultToEnabledByDefaultThenUpdateReplacesActiveSet() throws Exception {
+  void courseSkillsDefaultToNoneActiveThenUpdateReplacesActiveSet() throws Exception {
     UUID course = UUID.randomUUID();
 
     mvc.perform(asHumanTeacher(get("/api/llm/courses/" + course + "/evaluator-skills"), course))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(4))
         .andExpect(jsonPath("$[1].skill_key").value("code_quality"))
-        .andExpect(jsonPath("$[1].is_active").value(true))
+        .andExpect(jsonPath("$[1].is_active").value(false))
         .andExpect(jsonPath("$[3].skill_key").value("test_runner"))
-        .andExpect(jsonPath("$[3].is_active").value(true));
+        .andExpect(jsonPath("$[3].is_active").value(false));
 
     mvc.perform(
             asHumanTeacher(put("/api/llm/courses/" + course + "/evaluator-skills"), course)

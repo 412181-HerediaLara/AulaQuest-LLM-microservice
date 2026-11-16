@@ -11,8 +11,10 @@ import org.junit.jupiter.api.Test;
  * Postgres real; dejar el mismo conjunto no la toca. */
 class EvaluatorSkillsCalibrationExpiryIT extends AbstractIntegrationIT {
 
-  /** Conjunto por defecto de la semilla V42. */
-  private static final String DEFAULT_SET = "[\"code_quality\",\"test_runner\"]";
+  /** Conjunto activo explícito del curso. Desde V259 las skills sembradas dejaron de ser
+   * activas por defecto (enabled_by_default=false), así que un curso sin filas no tiene ninguna
+   * skill activa: el conjunto se fija con un PUT explícito antes de calibrar. */
+  private static final String ACTIVE_SET = "[\"student_autonomy\"]";
 
   @Test
   void changingTheActiveSkillsExpiresTheActiveCalibration() throws Exception {
@@ -28,9 +30,10 @@ class EvaluatorSkillsCalibrationExpiryIT extends AbstractIntegrationIT {
   @Test
   void sendingTheSameActiveSetKeepsTheCalibration() throws Exception {
     UUID course = UUID.randomUUID();
+    putSkills(course, ACTIVE_SET);
     UUID runId = seedActiveCalibration(course);
 
-    putSkills(course, DEFAULT_SET);
+    putSkills(course, ACTIVE_SET);
 
     assertThat(stateOf(runId)).isEqualTo("PASSED");
     assertThat(expirationReasonOf(runId)).isNull();
