@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationBudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationCancellationUnsupportedException;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundException;
-import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationLifecycleService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.EvaluationPresetService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.GoldenSetIncompleteException;
 import ar.edu.utn.frc.tup.piv.llm.moderation.application.exception.AppealAlreadyExistsException;
@@ -30,21 +29,12 @@ class ApiExceptionHandlerCalibrationProblemsTest {
 
   @Test
   void calibrationResourcesHideWhetherTheyExist() {
-    var verification = handler.calibrationVerificationNotFound(
-        new CalibrationManualVerificationController.CalibrationVerificationNotFoundException(),
-        request);
     var resource = handler.notFound(
         new ResourceNotFoundException("CALIBRATION_RESOURCE_NOT_FOUND"), request);
     var status = handler.statusException(
         new ResponseStatusException(HttpStatus.FORBIDDEN, "CALIBRATION_RESOURCE_NOT_FOUND"),
         request);
 
-    assertThat(verification.getStatus()).isEqualTo(404);
-    assertThat(verification.getProperties())
-        .containsEntry("code", "CALIBRATION_RESOURCE_NOT_FOUND")
-        .containsEntry("error", "not_found")
-        .containsEntry("request_id", "req-problems")
-        .containsEntry("traceparent", "00-trace-problems-01");
     assertThat(resource.getProperties()).containsEntry("code", "CALIBRATION_RESOURCE_NOT_FOUND");
     assertThat(status.getStatus()).isEqualTo(403);
     assertThat(status.getProperties()).containsEntry("code", "CALIBRATION_RESOURCE_NOT_FOUND");
@@ -70,14 +60,9 @@ class ApiExceptionHandlerCalibrationProblemsTest {
   }
 
   @Test
-  void forbiddenCalibrationOperationsAndIncompleteGoldenSets() {
-    var notAllowed = handler.calibrationOperationNotAllowed(
-        new CalibrationLifecycleService.CalibrationOperationNotAllowedException(), request);
+  void incompleteDerivedGoldenSetsUseValidationProblem() {
     var incomplete = handler.incompleteDerivedGoldenSet(new GoldenSetIncompleteException(3), request);
 
-    assertThat(notAllowed.getStatus()).isEqualTo(403);
-    assertThat(notAllowed.getProperties())
-        .containsEntry("error", "CALIBRATION_OPERATION_NOT_ALLOWED");
     assertThat(incomplete.getStatus()).isEqualTo(400);
     assertThat(incomplete.getProperties())
         .containsEntry("code", "CALIBRATION_GOLDEN_SET_INCOMPLETE")

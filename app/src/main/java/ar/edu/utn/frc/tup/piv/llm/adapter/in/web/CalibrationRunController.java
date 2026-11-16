@@ -208,29 +208,6 @@ public class CalibrationRunController {
     return ResponseEntity.accepted().body(toRunResponse(run));
   }
 
-  /** Rejects cancellation without changing the current run state.
-   * @param courseId course scope
-   * @param runId run identifier
-   * @param requestId request correlation
-   * @param traceparent distributed trace correlation
-   * @return RFC 7807 conflict response
-   */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibration.write",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {SERVICE_SCOPE})
-  @PostMapping("/{runId}/cancellation")
-  public ResponseEntity<Void> cancel(
-      @PathVariable UUID courseId,
-      @PathVariable UUID runId,
-      @RequestHeader("X-Request-Id") String requestId,
-      @RequestHeader(value = "traceparent", required = false) String traceparent) {
-    authorizeHumanMutation(courseId);
-    service.get(courseId, runId);
-    throw LlmErrorCode.CALIBRATION_CANCELLATION_UNSUPPORTED.exception(
-        "CALIBRATION_CANCELLATION_UNSUPPORTED");
-  }
-
 
   /** Obtiene una corrida de calibración puntual.
    * @param courseId curso propietario de la corrida.
