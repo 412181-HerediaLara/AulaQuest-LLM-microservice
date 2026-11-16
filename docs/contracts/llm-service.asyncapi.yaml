@@ -148,13 +148,11 @@ channels:
       Backoffice fija (PARAMETER_DEFINITION_CREATED y GLOBAL_CONFIGURATION_CHANGED), con el grupo propio
       `tema-07-llm-service-parameter-group`. Filtra por event_type, ignora el resto y las claves que no declaró, y
       descarta con aviso un mensaje roto sin frenar la partición. Al reasignarse una partición vuelve a leer el
-      tópico desde el principio para reconstruir los valores (la caché vive en memoria). Además lee PAR-14, que
-      no está en el catálogo `t07.*` (`param_key: PAR-14`, `new_value` o `value` = JSON `{average, dimension}`): el
-      MAE máximo y el mayor error individual con los que aprueba una calibración. Como el evento solo avisa de los
-      cambios, llm-service lo lee además por HTTP (`GET /api/backoffice/parameters/PAR-14`, scope
-      `backoffice.parameters.read`) la primera vez y cada 10 minutos. Si no hay un valor válido rigen 5 y 10, queda
-      un aviso en el log y reintenta al minuto; un valor inválido se descarta con aviso y se conserva el último
-      válido. Propuesto: cambio de modelo (MODEL_CHANGED).
+      tópico desde el principio para reconstruir los valores (la caché vive en memoria). Además recibe PAR-14
+      (`param_key: PAR-14`, `new_value` o `value` = JSON `{average, dimension}`), que no está en el catálogo `t07.*`,
+      y lo descarta: los umbrales con los que aprueba una calibración son propios de llm-service
+      (`llm.calibration.verdict.*`: MAE ≤ 5, nota final de cada caso a ≤ 10 de la del docente, ninguna dimensión a
+      más de 20) y no se leen de Backoffice. Propuesto: cambio de modelo (MODEL_CHANGED).
     messages:
       modelChanged: { $ref: '#/components/messages/ModelChanged' }
       parameterDefinitionCreated: { $ref: '#/components/messages/ParameterValueEvent' }
@@ -1723,8 +1721,8 @@ components:
 #   a 3. `GLOBAL_CONFIGURATION_CHANGED` se documenta con el payload que Backoffice publica de verdad
 #   (`param_key`, `old_value`, `new_value`, `changed_by`, `changed_at`; en su rama `develop` además `value`,
 #   `version` y `parameter_type`): llm-service toma `new_value` y ordena por `changed_at` (o el `timestamp` del envelope).
-#   PAR-14 se lee además por HTTP (`GET /api/backoffice/parameters/PAR-14`, scope `backoffice.parameters.read`)
-#   la primera vez y cada 10 minutos, y el evento lo actualiza al instante. Corrección: no cambian canales,
+#   PAR-14 se recibe y se descarta: los umbrales de calibración son propios de llm-service
+#   (`llm.calibration.verdict.*`: 5 / 10 / 20), ya no se leen de Backoffice. Corrección: no cambian canales,
 #   keys ni envelope.
 # - **v9.17.0 (2026-10-25):** las dos claves declaradas en la v9.14.0 pasan a READY (#275): el tope de
 #   mensajes por desafío (`t07.chat.max_messages_per_exercise`) y la cuota diaria del tutor

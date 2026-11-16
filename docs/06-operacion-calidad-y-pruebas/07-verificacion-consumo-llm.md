@@ -10,7 +10,7 @@ Usá una base de LLM y un broker descartables. Cargá una cohorte con dueño con
 |---|---|
 | Courses | Dueño de la cohorte, membresía y estado de IA consultables. El simulador debe permitir cambiar el estado y devolver un 503 controlado. |
 | Users | Permiso efectivo del profesor y del administrador. Para consultar una nota delegada, el alumno necesita `llm.my-evaluation.read` en la organización de la nota. |
-| Backoffice | Valor efectivo de PAR-14 para la organización de una calibración de curso, o valor global para una corrida de plataforma. |
+| Backoffice | No interviene en la calibración: los umbrales de PAR-14 son propios de llm-service (`llm.calibration.verdict.*`). |
 | PostgreSQL | Esquema de LLM migrado y datos propios de la corrida. Los reportes se pueden contrastar con consultas de solo lectura. |
 | Kafka | Tópicos propios del laboratorio. Los eventos de práctica deben incluir organización, identificación del evento y trazas válidas. |
 | Modelos | Tutor y evaluador simulados. La moderación puede usar las respuestas grabadas del perfil `moderacion-fake`. |
@@ -117,16 +117,13 @@ Al comparar un reporte por curso con uno de administrador, considerá el interva
 
 Una corrida necesita un modelo seleccionado, una credencial activa, una rúbrica publicada y un conjunto de referencia válido. El permiso de calibrar se verifica con Cursos. La IA desactivada puede coexistir con un permiso de calibración cuando Cursos informa una solicitud pendiente válida.
 
-El ejecutor obtiene PAR-14 antes de reservar cuota o enviar casos al modelo. Conserva esos umbrales durante la corrida para que todas sus comparaciones usen la misma configuración. En una corrida de curso se usa la organización confirmada de la cohorte. La corrida de plataforma usa el valor global.
-
-Si Backoffice no entrega un valor efectivo, el detalle de la corrida devuelve `CALIBRATION_DEPENDENCY_UNAVAILABLE` con una referencia a PAR-14. Así se puede distinguir de una respuesta inválida del modelo. La corrida fallida por esa precondición no crea una reserva ni invoca al proveedor.
+El ejecutor toma los umbrales de PAR-14 de su propia configuración (`llm.calibration.verdict.*`: MAE final ≤ 5, nota final de cada caso a ≤ 10 del docente y ninguna dimensión a más de 20) antes de reservar cuota o enviar casos al modelo. Son fijos para todas las organizaciones, así que no dependen de la cohorte ni de Backoffice. Conserva esos umbrales durante la corrida para que todas sus comparaciones usen la misma configuración.
 
 | Caso | Verificación |
 |---|---|
-| Profesor miembro, datos publicados y PAR-14 válido | Encolar, observar el estado hasta el resultado y contrastar las llamadas y la reserva de cuota. |
+| Profesor miembro y datos publicados | Encolar, observar el estado hasta el resultado y contrastar las llamadas y la reserva de cuota. |
 | Mismo pedido y misma clave | Recupera la corrida encolada. El contador de corridas no aumenta. |
 | Profesor ajeno o alumno | Denegación. Ninguna nueva corrida. |
-| Falta PAR-14 | Falla de dependencia antes de reservar e invocar. |
 | Cursos no autoriza la calibración | Falla de permiso, con su diagnóstico correspondiente. |
 | Cuota agregada agotada | La corrida falla sin invocar el modelo. |
 | Modelo devuelve estructura inválida | El diagnóstico identifica la respuesta inválida, sin exponer su contenido. |

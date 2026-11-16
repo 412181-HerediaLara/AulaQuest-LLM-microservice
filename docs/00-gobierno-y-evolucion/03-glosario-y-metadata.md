@@ -68,7 +68,7 @@ No es formalismo: es lo único de DDD que urge.
 | **Calibración** | Comparación reproducible entre las salidas del evaluador y una versión publicada del Golden Set. No entrena ni ajusta el modelo |
 | **Calibración activa** | Ejecución que superó PAR-14 y se asigna a nuevos desafíos del curso. Solo puede existir una activa por curso |
 | **Desviación** | Error absoluto entre una puntuación producida por el evaluador y su referencia humana |
-| **Tolerancia (PAR-14)** | Error absoluto medio del puntaje final ponderado ≤ 5 y ningún error individual por caso/dimensión > 10, por defecto. llm-service lee ambos umbrales del PAR-14 que publica Backoffice (`GLOBAL_CONFIGURATION_CHANGED`); sin valor válido rigen 5 y 10. Si falla una condición, el modelo no se habilita |
+| **Tolerancia (PAR-14)** | Error absoluto medio del puntaje final ponderado ≤ 5, desvío de la nota final de un caso ≤ 10 puntos respecto del docente y ninguna dimensión a más de 20 puntos. Son umbrales propios de llm-service (`llm.calibration.verdict.*`), fijos para todas las organizaciones; no se leen de Backoffice. Si falla una condición, el modelo no se habilita |
 | **Deriva** | Que el criterio del modelo se corra solo, porque el proveedor lo actualizó sin avisar (RF-IA-32) |
 
 ### Conversación

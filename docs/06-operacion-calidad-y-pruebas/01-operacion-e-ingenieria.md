@@ -726,7 +726,7 @@ Y lo mismo aplica a las otras funciones, cada una con su conjunto:
 
 | Función | Su conjunto de eval | Métrica | Umbral |
 |---|---|---|---|
-| Evaluador | **Golden set** (40, o 10 en la demo) | Desviación por dimensión | PAR-14: ±5 / ±10 |
+| Evaluador | **Golden set** (40, o 10 en la demo) | Desviación por dimensión | PAR-14: MAE final ≤ 5, nota final por caso ≤ 10, dimensión ≤ 20 |
 | Tutor | 30 intentos de jailbreak + 20 pedidos de solución | Fugas | **0** |
 | Moderador | 100 mensajes etiquetados a mano | Aciertos en severidad media/alta | > 90% |
 | Generador | 20 preguntas revisadas por un docente | Usables | > 70% |
