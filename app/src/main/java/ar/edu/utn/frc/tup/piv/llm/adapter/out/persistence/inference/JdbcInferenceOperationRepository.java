@@ -43,7 +43,7 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
   /** Prefijo de las actualizaciones. */
   private static final String UPDATE = "update " + TABLE + " set ";
   /** Transición: escribe el estado completo si sigue en el leído. */
-  private static final String TRANSITION = UPDATE + "status = ?, waiting_reason = ?, ai_hold_until = ?,"
+  private static final String TRANSITION_UPDATE = UPDATE + "status = ?, waiting_reason = ?, ai_hold_until = ?,"
       + " failure_reason = ?, failure_detail = ?, request_payload = ?::jsonb, output_raw_text = ?,"
       + " output_schema_valid = ?, output_schema_errors = ?::jsonb, finish_reason = ?, cost_state = ?,"
       + " cost_usd = ?, cost_measurement = ?, usage_input_tokens = ?, usage_output_tokens = ?,"
@@ -98,9 +98,9 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
 
   /** {@inheritDoc}. */
   @Override
-  public Optional<java.time.Instant> providerWaitStartedAt(InferenceKey key) {
+  public Optional<Instant> providerWaitStartedAt(InferenceKey key) {
     return jdbc.query("select provider_wait_started_at from " + TABLE + BY_KEY,
-        (rs, n) -> Optional.ofNullable(rs.getTimestamp(1)).map(java.sql.Timestamp::toInstant), keyArgs(key))
+        (rs, n) -> Optional.ofNullable(rs.getTimestamp(1)).map(Timestamp::toInstant), keyArgs(key))
         .stream().findFirst().flatMap(started -> started);
   }
 
@@ -156,7 +156,7 @@ public class JdbcInferenceOperationRepository implements InferenceOperationRepos
     boolean terminal = next.status().terminal();
     boolean dispatched = next.status() == InferenceStatus.DISPATCHED;
     var key = current.key();
-    return jdbc.update(TRANSITION, next.status().name(), name(detail.waitReason()),
+    return jdbc.update(TRANSITION_UPDATE, next.status().name(), name(detail.waitReason()),
         timestamp(next.status() == InferenceStatus.WAITING ? detail.aiHoldUntil() : null),
         name(detail.failureReason()),
         detail.failureMessage(), rows.payloadJson(next.payload()), detail.output(),

@@ -103,17 +103,9 @@ public class ExecuteInference {
     if (expiredRetry(current)) {
       return expireRetry(current);
     }
-    if (pause.active()) {
-      // El proveedor está limitando el uso: se espera sin llamarlo. La ventana
-      // de reintento sigue corriendo durante la pausa (a lo sumo su máximo).
-      return save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE));
-    }
-    if (!model.ready(course)) {
-      var next = providerWait(current, "breaker abierto");
-      if (next.status() == InferenceStatus.FAILED) {
-        budget.release(current.key());
-      }
-      return save(current, next);
+    var held = providerBusy(current, course);
+    if (held.isPresent()) {
+      return held.get();
     }
     if (!route.personal() && !budget.reserve(current.key(), current.payload().estimatedUsd())) {
       return save(current, current.waiting(WaitReason.BUDGET_EXHAUSTED));
@@ -129,6 +121,22 @@ public class ExecuteInference {
       return actual;
     }
     return save(dispatched, dispatch(dispatched));
+  }
+
+  // Sin llamar al proveedor: pausado por un 429 (la ventana de reintento sigue
+  // corriendo, a lo sumo el máximo de la pausa) o con el breaker abierto.
+  private Optional<InferenceOperation> providerBusy(InferenceOperation current, UUID course) {
+    if (pause.active()) {
+      return Optional.of(save(current, current.waiting(WaitReason.MODEL_UNAVAILABLE)));
+    }
+    if (model.ready(course)) {
+      return Optional.empty();
+    }
+    var next = providerWait(current, "breaker abierto");
+    if (next.status() == InferenceStatus.FAILED) {
+      budget.release(current.key());
+    }
+    return Optional.of(save(current, next));
   }
 
   // La key del docente no necesita el modelo de la organización.

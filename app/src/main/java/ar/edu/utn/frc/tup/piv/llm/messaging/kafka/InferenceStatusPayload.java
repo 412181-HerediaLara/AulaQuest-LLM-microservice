@@ -5,9 +5,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.UUID;
 
-/** Payload de los avisos de estado terminal de una inferencia en
- * {@code llm.events}. Es solo un aviso: nunca lleva la salida del modelo.
- * @param inferenceId inferencia, también la Message Key
+// Aviso de estado terminal de una inferencia en llm.events: nunca lleva la salida.
+/** @param inferenceId inferencia, también la Message Key
  * @param courseCohortId curso de la inferencia
  * @param callerService servicio que la pidió
  * @param status {@code COMPLETED}, {@code FAILED} o {@code CANCELLED}

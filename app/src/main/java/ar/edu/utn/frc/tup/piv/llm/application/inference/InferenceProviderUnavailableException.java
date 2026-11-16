@@ -11,7 +11,7 @@ public class InferenceProviderUnavailableException extends RuntimeException {
   /** Qué falló, sin mensajes del proveedor; {@code null} si no se sabe. */
   private final String failureSummary;
   /** Si la causa fue un límite de uso del proveedor (429). */
-  private final boolean rateLimited;
+  private final boolean limited;
 
   /** @param reasonParam por qué espera la operación
    * @param cause falla original, sin el pedido */
@@ -35,12 +35,12 @@ public class InferenceProviderUnavailableException extends RuntimeException {
     super(reasonParam.name(), cause);
     this.waitReason = reasonParam;
     this.failureSummary = summaryParam;
-    this.rateLimited = rateLimitedParam;
+    this.limited = rateLimitedParam;
   }
 
   /** @return si el proveedor limitó el uso: conviene pausar toda la fila */
   public boolean rateLimited() {
-    return rateLimited;
+    return limited;
   }
 
   /** @return por qué espera la operación */

@@ -19,12 +19,12 @@ public final class ProviderRateLimitPause {
   private final Duration maximum;
   /** Reloj de la pausa. */
   private final Clock clock;
-  /** Hasta cuándo no se despacha; null sin pausa. */
-  private Instant until;
+  /** Hasta cuándo no se despacha; {@link Instant#MIN} sin pausa. */
+  private Instant until = Instant.MIN;
   /** 429 seguidos desde la última respuesta. */
   private int strikes;
-  /** Cuándo empezó la pausa vigente; null sin pausa. */
-  private Instant limitedAt;
+  /** Cuándo empezó la pausa vigente; {@link Instant#MIN} sin pausa. */
+  private Instant limitedAt = Instant.MIN;
 
   /** @param baseParam primera espera; cero apaga la pausa
    * @param maximumParam espera máxima
@@ -46,7 +46,7 @@ public final class ProviderRateLimitPause {
 
   /** @return si hay que esperar antes de llamar al proveedor */
   public synchronized boolean active() {
-    return until != null && clock.instant().isBefore(until);
+    return clock.instant().isBefore(until);
   }
 
   /** El proveedor limitó el uso. Varias corridas a la vez reciben el mismo
@@ -75,11 +75,11 @@ public final class ProviderRateLimitPause {
    * dice nada de la capacidad actual: no borra la pausa ni reinicia la espera.
    * @param callStartedAt instante en que empezó la llamada que respondió */
   public synchronized void recovered(Instant callStartedAt) {
-    if (limitedAt != null && callStartedAt.isBefore(limitedAt)) {
+    if (callStartedAt.isBefore(limitedAt)) {
       return;
     }
     strikes = 0;
-    until = null;
-    limitedAt = null;
+    until = Instant.MIN;
+    limitedAt = Instant.MIN;
   }
 }

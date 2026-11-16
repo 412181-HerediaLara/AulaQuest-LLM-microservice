@@ -14,10 +14,10 @@ public record ProviderRetryWindow(Duration window, Clock clock, boolean fromFirs
   public static final Duration DEFAULT = Duration.ofMinutes(25);
 
   /** Ventana medida desde la aceptación, como siempre.
-   * @param window plazo máximo de espera
-   * @param clock reloj con el que se compara */
-  public ProviderRetryWindow(Duration window, Clock clock) {
-    this(window, clock, false);
+   * @param maxWait plazo máximo de espera
+   * @param clockParam reloj con el que se compara */
+  public ProviderRetryWindow(Duration maxWait, Clock clockParam) {
+    this(maxWait, clockParam, false);
   }
 
   /** Exige plazo y reloj. */

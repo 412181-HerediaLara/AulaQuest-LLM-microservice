@@ -81,7 +81,14 @@ public class PracticalInferenceWorker {
     this.batch = batchParam;
     this.clock = clockParam;
     this.rows = rowsParam;
-    this.lane = batchParam.concurrency() > 1 ? new PracticalDispatchLane(batchParam.concurrency()) : null;
+    this.lane = laneFor(batchParam);
+  }
+
+  private static PracticalDispatchLane laneFor(Batch batchParam) {
+    if (batchParam.parallel()) {
+      return new PracticalDispatchLane(batchParam.concurrency());
+    }
+    return null;
   }
 
   /** @param noticesParam avisos in-app de los prácticos que pasan a manual */
@@ -219,16 +226,24 @@ public class PracticalInferenceWorker {
    * @param backoff espera antes de volver a mirar una operación
    * @param concurrency corridas a la vez; 1 las ejecuta en serie, como antes */
   public record Batch(int size, Duration backoff, int concurrency) {
+    /** Corridas mínimas: una sola, en serie. */
+    private static final int SERIAL = 1;
+
     /** Lote que se ejecuta en serie.
-     * @param size operaciones por ciclo
-     * @param backoff espera antes de volver a mirar una operación */
-    public Batch(int size, Duration backoff) {
-      this(size, backoff, 1);
+     * @param perCycle operaciones por ciclo
+     * @param wait espera antes de volver a mirar una operación */
+    public Batch(int perCycle, Duration wait) {
+      this(perCycle, wait, SERIAL);
+    }
+
+    /** @return si las inferencias corren en hilos propios */
+    boolean parallel() {
+      return concurrency > SERIAL;
     }
 
     /** Rechaza una configuración sin ninguna corrida. */
     public Batch {
-      if (concurrency < 1) {
+      if (concurrency < SERIAL) {
         throw new IllegalArgumentException("llm.inference.practical.concurrency debe ser al menos 1");
       }
     }

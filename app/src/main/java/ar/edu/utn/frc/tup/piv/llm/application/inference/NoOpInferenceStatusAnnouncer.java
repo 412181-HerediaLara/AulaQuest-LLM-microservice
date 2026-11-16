@@ -12,6 +12,10 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(prefix = "llm.inference.practical.events", name = "enabled",
     havingValue = "false", matchIfMissing = true)
 public class NoOpInferenceStatusAnnouncer implements InferenceStatusAnnouncer {
+  /** Sin dependencias: no hace nada. */
+  NoOpInferenceStatusAnnouncer() {
+    // Sin estado que inicializar.
+  }
 
   /** {@inheritDoc} */
   @Override

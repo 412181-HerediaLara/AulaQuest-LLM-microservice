@@ -28,7 +28,7 @@ public interface InferenceOperationRepository {
 
   /** @param key identidad
    * @return cuándo empezó a esperar al proveedor, si alguna vez esperó */
-  default Optional<java.time.Instant> providerWaitStartedAt(InferenceKey key) {
+  default Optional<Instant> providerWaitStartedAt(InferenceKey key) {
     return Optional.empty();
   }
 
