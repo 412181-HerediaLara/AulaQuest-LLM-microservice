@@ -5,7 +5,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.domain.rules.NameKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetDetailsPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseGoldenSetMaintenancePort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetCasesPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.GoldenSetReferencePort;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.BaseGoldenSetVersion;
 import ar.edu.utn.frc.tup.piv.llm.domain.goldenset.CourseGoldenSetVersion;
@@ -28,7 +27,7 @@ import org.springframework.stereotype.Repository;
 /** Creates independent course Golden Sets from immutable platform versions. */
 @Repository
 public class CourseGoldenSetRepository
-    implements CourseGoldenSetDetailsPort, GoldenSetCasesPort, GoldenSetReferencePort,
+    implements CourseGoldenSetDetailsPort, GoldenSetReferencePort,
         CourseGoldenSetMaintenancePort {
   /** Mapper de respaldo para el constructor de compatibilidad sin {@link
    * ObjectMapper} inyectado. */
@@ -839,7 +838,6 @@ where version.family_id = family.id and version.id = ? and version.state = 'DRAF
    * persistidos.
    * @param goldenSetVersionId versión del golden set a consultar.
    * @return los casos de la versión, en orden. */
-  @Override
   public List<ar.edu.utn.frc.tup.piv.llm.domain.goldenset.GoldenSetCaseDetail> casesOf(
       UUID goldenSetVersionId) {
     return jdbc.query(

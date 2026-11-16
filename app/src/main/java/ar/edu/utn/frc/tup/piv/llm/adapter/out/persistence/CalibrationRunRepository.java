@@ -29,8 +29,7 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFailurePort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunDeploymentPort,
-    CalibrationRunQueuePort, CalibrationRunExecutionPort,
-    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort {
+    CalibrationRunQueuePort, CalibrationRunExecutionPort {
   /** Expected affected row count for a single-run update. */
   private static final int EXPECTED_SINGLE_ROW_UPDATE = 1;
   /** Escala decimal usada para el error promedio por dimensión. */
@@ -1572,7 +1571,6 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * #byId(UUID)} sigue devolviendo la fila cruda del adaptador.
    * @param id corrida a buscar.
    * @return la corrida en formato de dominio, si existe. */
-  @Override
   public Optional<ar.edu.utn.frc.tup.piv.llm.domain.calibration.CalibrationRun> findById(UUID id) {
     return byId(id).map(CalibrationRunRepository::toDomain);
   }
@@ -1598,7 +1596,6 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
    * @param progress porcentaje de avance.
    * @param maeFinal error absoluto medio parcial, o {@code null}.
    * @param maxIndividualError error individual máximo parcial, o null */
-  @Override
   public void recordProgress(UUID id, int progress, Double maeFinal, Integer maxIndividualError) {
     jdbc.update(
         "update llm.calibration_runs set progress=?, mae_final=?, max_individual_error=? where"

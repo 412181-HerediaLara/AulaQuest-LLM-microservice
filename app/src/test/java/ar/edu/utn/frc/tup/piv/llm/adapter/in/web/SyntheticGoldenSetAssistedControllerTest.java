@@ -15,7 +15,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
-import ar.edu.utn.frc.tup.piv.llm.application.service.SyntheticGoldenSetProposalService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
@@ -24,6 +23,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.ProposedGoldenCase;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Validation;
 import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
@@ -35,13 +35,12 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Golden set asistido por la misma ruta: con rúbrica encola, sin rúbrica plantillas. */
+/** Golden set asistido: con rúbrica encola; sin rúbrica responde 400. */
 class SyntheticGoldenSetAssistedControllerTest {
   private static final UUID COURSE = UUID.randomUUID();
   private static final CallerIdentity ACTOR = new CallerIdentity("bff", UUID.randomUUID(), null, null);
 
   private final ObjectMapper mapper = new ObjectMapper();
-  private final SyntheticGoldenSetProposalService templates = mock(SyntheticGoldenSetProposalService.class);
   private final GoldenSetAuthorization auth = mock(GoldenSetAuthorization.class);
   private final CourseAuthorization courses = mock(CourseAuthorization.class);
   private final EvaluatorAuthoringService authoring = mock(EvaluatorAuthoringService.class);
@@ -54,7 +53,7 @@ class SyntheticGoldenSetAssistedControllerTest {
   private SyntheticGoldenSetController controller(EvaluatorAuthoringService service) {
     ObjectProvider<EvaluatorAuthoringService> provider = mock(ObjectProvider.class);
     when(provider.getIfAvailable()).thenReturn(service);
-    return new SyntheticGoldenSetController(templates, auth, courses, provider, mapper);
+    return new SyntheticGoldenSetController(auth, courses, provider, mapper);
   }
 
   private static List<RubricDimensionRequest> rubric() {
@@ -88,7 +87,6 @@ class SyntheticGoldenSetAssistedControllerTest {
     var input = (GoldenSetProposalInput) submission.getValue().input();
     assertThat(input.count()).isEqualTo(GoldenSetProposalInput.MAX_CASES);
     assertThat(input.externalChallengeId()).isEqualTo("ch-1");
-    verify(templates, never()).propose(any(), org.mockito.ArgumentMatchers.anyInt());
   }
 
   @Test
@@ -133,7 +131,7 @@ class SyntheticGoldenSetAssistedControllerTest {
 
     assertThatThrownBy(() -> off.propose(COURSE, null, assisted(2))).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> off.get(COURSE, UUID.randomUUID())).isInstanceOf(ResponseStatusException.class);
-    assertThatThrownBy(() -> new SyntheticGoldenSetController(templates, auth, courses).get(COURSE, UUID.randomUUID()))
+    assertThatThrownBy(() -> new SyntheticGoldenSetController(auth, courses).get(COURSE, UUID.randomUUID()))
         .isInstanceOf(ResponseStatusException.class);
   }
 
@@ -160,12 +158,12 @@ class SyntheticGoldenSetAssistedControllerTest {
   }
 
   @Test
-  void withoutBodyItStillProposesTwoTemplates() {
-    when(templates.propose(COURSE, 2)).thenReturn(
-        new SyntheticGoldenSetProposalService.SyntheticProposalResult(UUID.randomUUID(), "COMPLETED", List.of()));
+  void aProposalWithoutRubricFailsValidationAndIsNeverQueued() {
+    // Spring convierte esta violación en 400 ProblemDetail (ApiExceptionHandler).
+    var validator = Validation.buildDefaultValidatorFactory().getValidator();
+    var violations = validator.validate(new SyntheticGoldenSetController.ProposeRequest(2, null, null, null));
 
-    assertThat(controller(authoring).propose(COURSE, null, null).getBody().state()).isEqualTo("COMPLETED");
-    assertThat(controller(authoring).propose(COURSE, null, new SyntheticGoldenSetController.ProposeRequest(null))
-        .getStatusCode().value()).isEqualTo(202);
+    assertThat(violations).extracting(v -> v.getPropertyPath().toString()).containsExactly("dimensions");
+    verify(authoring, never()).submit(any(), any());
   }
 }
