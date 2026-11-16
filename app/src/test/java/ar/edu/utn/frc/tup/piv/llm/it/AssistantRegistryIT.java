@@ -63,6 +63,31 @@ class AssistantRegistryIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void onlyATurnWhoseLastStepAskedForToolCallsIsOpenForAContinuation() {
+    var owner = owner(UUID.randomUUID(), UUID.randomUUID(), Assistance.AGENT);
+    assertThat(registry.continuesOpenTurn(owner)).isFalse();
+
+    UUID turn = registry.turnFor(owner, true);
+    assertThat(registry.continuesOpenTurn(owner)).isFalse();
+
+    UUID step = UUID.randomUUID();
+    String hash = CodeFragments.hash("open").substring(CodeFragments.PREFIX.length());
+    registry.stepStarted(turn, new AssistantRegistryPort.StepStart(step, UUID.randomUUID(), hash, 10));
+    assertThat(registry.continuesOpenTurn(owner)).isFalse();
+
+    registry.stepEnded(step, new AssistantRegistryPort.StepEnd("COMPLETED", "other", "tool_calls",
+        CodeFragments.hash(""), 0, 0, new AssistantRegistryPort.Usage(0, 0, null, 1L, null, null), null,
+        List.of(), GuardAction.NONE));
+    assertThat(registry.continuesOpenTurn(owner)).isTrue();
+    assertThat(registry.continuesOpenTurn(owner(owner.attemptId(), UUID.randomUUID(), Assistance.AGENT))).isFalse();
+
+    UUID next = UUID.randomUUID();
+    registry.stepStarted(turn, new AssistantRegistryPort.StepStart(next, UUID.randomUUID(), hash, 10));
+    registry.stepEnded(next, ended("COMPLETED"));
+    assertThat(registry.continuesOpenTurn(owner)).isFalse();
+  }
+
+  @Test
   void aStepIsRecordedWithHashesSizesAndItsToolCalls() {
     UUID turn = registry.turnFor(owner(UUID.randomUUID(), UUID.randomUUID(), Assistance.AGENT), true);
     UUID step = UUID.randomUUID();

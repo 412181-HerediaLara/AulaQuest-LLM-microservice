@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -9,15 +10,18 @@ import static org.mockito.Mockito.when;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatMessageRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpChatSessionRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualRepositoryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.FixedModelEmbeddingService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudience;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSession;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSectionRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSearchResult;
 import java.text.Normalizer;
@@ -52,6 +56,7 @@ class HelpAdminManualChatTest {
   private static HelpChatService chat;
   private static InMemoryChunks store;
   private static Lexical embedder;
+  private static HelpFeatureRoutePort featureRoutePort;
   /** Umbral del sustituto léxico: sale de la brecha medida en {@link #inScopeAndOffTopicQuestionsAreSeparableByTheThreshold}. */
   private static final double THRESHOLD = 0.28;
   private static final UUID ORG = UUID.randomUUID();
@@ -137,6 +142,15 @@ class HelpAdminManualChatTest {
     }
 
     @Override
+    public Map<String, String> listFeaturePurposes(HelpAudience audience, UUID organizationId) {
+      Map<String, String> logic = new LinkedHashMap<>();
+      chunks.stream().filter(c -> c.section().blockType() == HelpBlockType.LOGICA)
+          .sorted(Comparator.comparingInt(HelpManualChunk::chunkIndex))
+          .forEach(c -> logic.putIfAbsent(c.section().featureNumber(), c.content()));
+      return audience == HelpAudience.ADMIN ? logic : Map.of();
+    }
+
+    @Override
     public List<HelpFeatureRef> listFeatures(HelpAudience audience, UUID organizationId, Integer group) {
       Map<String, HelpFeatureRef> byNumber = new LinkedHashMap<>();
       chunks.stream().sorted(Comparator.comparingInt(HelpManualChunk::chunkIndex))
@@ -158,6 +172,7 @@ class HelpAdminManualChatTest {
 
   @BeforeAll
   static void ingestTheRealManualAndBuildTheChat() throws Exception {
+    featureRoutePort = mock(HelpFeatureRoutePort.class);
     Lexical lexical = new Lexical();
     FixedModelEmbeddingService embeddings = mock(FixedModelEmbeddingService.class);
     when(embeddings.embedBatch(anyList(), any(Duration.class))).thenAnswer(call -> {
@@ -178,19 +193,22 @@ class HelpAdminManualChatTest {
     when(manuals.findById(any(UUID.class))).thenAnswer(call -> Optional.of(saved.get(0)));
     PlatformTransactionManager tm = mock(PlatformTransactionManager.class);
     when(tm.getTransaction(any())).thenReturn(mock(TransactionStatus.class));
+    HelpFeatureRoutePort featureRoutePort = mock(HelpFeatureRoutePort.class);
 
     InMemoryChunks chunks = new InMemoryChunks();
     store = chunks;
     embedder = lexical;
     var embedder = new HelpManualEmbedder(embeddings, manuals, 10_000, 15000L, 5000);
     when(manuals.activateIfIndexing(any(UUID.class), any(Instant.class))).thenReturn(1);
-    var ingestion = new HelpManualIngestionService(manuals, chunks,
-        new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder, tm, Runnable::run);
-    ingestion.submit(HelpManualPdfFixture.pdf(HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
+    var ingestion = new HelpManualIngestionService(manuals,
+        new HelpManualReader(new HelpPdfExtractor(), new HelpManualParser(), new HelpManualLimits(26214400L)), embedder,
+        new HelpManualActivator(manuals, new HelpManualContentStore(chunks, featureRoutePort), tm), Runnable::run,
+        mock(HelpMarkdownIngestion.class));
+    ingestion.submit(HelpManualPdfFixture.pdf("MANUAL DE AYUDA PARA ADMINISTRADORES\n" + HelpManualPdfFixture.adminManualText(), false), "administradores.pdf",
         new HelpManualTarget(HelpAudience.ADMIN, HelpScope.PLATFORM, null), USER);
 
     chat = new HelpChatService(new HelpChatSessions(new InMemorySessions(), new InMemoryMessages(), 30), chunks, new HelpQuestionEmbedder(embeddings, 8000L),
-        new HelpPendingResolver(chunks), new HelpChatSettings(600, THRESHOLD, 10));
+        new HelpPendingResolver(chunks), new HelpChatSettings(600, THRESHOLD, 10), new HelpChatGuideBuilder(mock(HelpStepImagePort.class), mock(HelpFeatureRoutePort.class)));
     assertThat(chunks.chunks).hasSize(24 * 5);
   }
 
@@ -268,11 +286,18 @@ class HelpAdminManualChatTest {
     return whole.toString();
   }
 
+  // La respuesta ya no muestra el número: se identifica la funcionalidad por el título citado.
   private static String feature(String reply) {
     String first = reply.lines().findFirst().orElse("");
-    int open = first.lastIndexOf('(');
-    int close = first.lastIndexOf(')');
-    return open > 0 && close > open ? first.substring(open + 1, close) : "-";
+    int open = first.indexOf('«');
+    int close = first.lastIndexOf('»');
+    if (open < 0 || close < open) {
+      return "-";
+    }
+    String title = first.substring(open + 1, close);
+    return store.chunks.stream().map(HelpManualChunk::section)
+        .filter(section -> section.featureTitle().equals(title))
+        .map(HelpSectionRef::featureNumber).findFirst().orElse("-");
   }
 
   /** Pregunta suelta y funcionalidad que debe contestarla. */
@@ -352,10 +377,10 @@ class HelpAdminManualChatTest {
     String generic = ask(null, "¿Qué puedo hacer?").reply();
 
     // Con muchas funcionalidades el índice muestra las primeras y avisa cuántas faltan.
-    assertThat(reply).contains("(12) podés consultar:").contains("- 12.1 Consultar el Resumen general")
+    assertThat(reply).contains("» podés consultar:").contains("- Consultar el Resumen general")
         .contains("…y 14 más.").doesNotContain("- 12.24");
-    assertThat(reply.lines().filter(l -> l.startsWith("- 12.")).count()).isEqualTo(10);
-    assertThat(generic).contains("(12) podés consultar:").contains("…y 14 más.");
+    assertThat(reply.lines().filter(l -> l.startsWith("- ") && !l.startsWith("- …")).count()).isEqualTo(10);
+    assertThat(generic).contains("» podés consultar:").contains("…y 14 más.");
   }
 
   @Test
@@ -370,25 +395,15 @@ class HelpAdminManualChatTest {
   @Test
   void theCompleteAnswerShowsPurposeLocationAndNumberedSteps() {
     HelpChatResult first = ask(null, "recordatorios pedagógicos desde el panel docente");
-    StringBuilder whole = new StringBuilder(first.reply());
-    String page = first.reply();
-    int pages = 1;
-    while (page.contains("«seguir»") && pages < 8) {
-      page = ask(first.sessionId(), "seguir").reply();
-      whole.append('\n').append(page);
-      pages++;
-    }
-    String reply = whole.toString();
+    String reply = first.reply();
 
-    // Cada respuesta cabe en el tope; el resto llega con «seguir».
-    assertThat(first.reply().length()).isLessThanOrEqualTo(700);
-    assertThat(pages).isGreaterThan(1);
-    assertThat(reply).contains("«Enviar recordatorios pedagógicos a los alumnos desde el Panel docente» (12.8)")
-        .contains("Cómo funciona:\nPropósito y Concepto: Desde el «Panel docente»")
-        .contains("Dónde encontrarlo:\nRuta de Navegación Exacta: Menú lateral › «Monitoreo»")
+    // FR-023: una respuesta con «Paso a paso» sale entera, sin cortes ni «seguir».
+    assertThat(reply).doesNotContain("«seguir»");
+    assertThat(reply).contains("«Enviar recordatorios pedagógicos a los alumnos desde el Panel docente»")
+                .contains("Dónde encontrarlo:\nMenú lateral › «Monitoreo»")
         .contains("Paso a paso:\nRecordatorio a un alumno\n1. En la fila del alumno")
-        .contains("Recordatorio a la lista filtrada\n1. Aplicá los filtros")
-        .doesNotContain("Condiciones Previas");
+        .contains("Recordatorio a la lista filtrada").contains("1. Aplicá los filtros")
+        .doesNotContain("Condiciones Previas").doesNotContain("Cómo funciona");
   }
 
   private static final List<String> OFF_TOPIC = List.of("¿Quién ganó el mundial?", "Dame una receta de milanesas",

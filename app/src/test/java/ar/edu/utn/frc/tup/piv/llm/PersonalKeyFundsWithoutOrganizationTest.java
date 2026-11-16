@@ -19,7 +19,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 /** A personal key still without organization is seen and funded from any organization until it is assigned. It runs on
- * a V245 database of its own: after M3 (una migración posterior) an active key always has an organization. */
+ * a V259 database of its own: after M3 (una migración posterior) an active key always has an organization. */
 class PersonalKeyFundsWithoutOrganizationTest {
   private static final UUID ORG = UUID.fromString("b0000000-0000-4000-8000-00000000000b");
   private static final UUID OWNER = UUID.randomUUID();
@@ -31,7 +31,7 @@ class PersonalKeyFundsWithoutOrganizationTest {
       postgres.start();
       Flyway.configure()
           .dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
-          .schemas("llm").defaultSchema("llm").createSchemas(true).target("245")
+          .schemas("llm").defaultSchema("llm").createSchemas(true).target("259")
           .placeholders(Map.of("existing_data_organization_id", "a0000000-0000-4000-8000-000000000001"))
           .load().migrate();
       JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(

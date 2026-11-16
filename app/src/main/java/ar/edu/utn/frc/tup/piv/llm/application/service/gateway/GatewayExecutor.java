@@ -576,7 +576,8 @@ public class GatewayExecutor {
   private void record(CallContext ctx, String model, GatewayUsageLog.CallMetrics metrics) {
     usageLog.record(
         new GatewayUsageLog.CallOutcome(
-            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model, ctx.credentialId()), metrics),
+            new GatewayUsageLog.CallIdentity(ctx.function(), ctx.provider(), model, ctx.credentialId(),
+                AiCallScope.credentialScope()), metrics),
         ctx.attribution());
   }
 

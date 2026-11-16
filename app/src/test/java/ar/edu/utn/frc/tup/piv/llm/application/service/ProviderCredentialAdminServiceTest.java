@@ -97,6 +97,29 @@ class ProviderCredentialAdminServiceTest {
   }
 
   @Test
+  void personalOperationsRejectStudentCredentialsAndCredentialsFromAnotherOrganization() {
+    for (String credentialScope : List.of("STUDENT", "USER")) {
+      when(repository.get(ID)).thenReturn(Optional.of(new Credential(
+          new CredentialIdentity(ID, "anthropic", "Proveedor", UUID.randomUUID(), credentialScope),
+          new CredentialSecrets(null, null, "mask", CURRENT.path(), CURRENT.version()),
+          new CredentialStatus(Map.of(), "ACTIVE", Instant.now(), null, null, ACTOR))));
+      when(repository.inRequestOrganization(ID)).thenReturn("STUDENT".equals(credentialScope));
+
+      assertThatThrownBy(() -> service.updateMine(ACTOR, ID,
+          new ProviderCredentialAdminService.CredentialEdit("new", null)))
+          .isInstanceOf(ResourceNotFoundException.class);
+      assertThatThrownBy(() -> service.rotateMine(ACTOR, ID, Map.of("apiKey", "new")))
+          .isInstanceOf(ResourceNotFoundException.class);
+      assertThatThrownBy(() -> service.removeMine(ACTOR, ID)).isInstanceOf(ResourceNotFoundException.class);
+    }
+    verify(admin, never()).updateDetails(any(), any(), any(), any());
+    verify(admin, never()).rotate(any(), any(), any(), any());
+    verify(repository, never()).disable(any());
+    verify(secrets, never()).store(any(), any());
+    verify(secrets, never()).destroy(any());
+  }
+
+  @Test
   void editingKeepsTheKeyAndRejectsOnlyARepeatedName() {
     when(registry.required("openai-compatible")).thenReturn(adapter);
     stored("openai-compatible", Map.of("baseUrl", "https://api.groq.com/openai/v1"), "ACTIVE", null);

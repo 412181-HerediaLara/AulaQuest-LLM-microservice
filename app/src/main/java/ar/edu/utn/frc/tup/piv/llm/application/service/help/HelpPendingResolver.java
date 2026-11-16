@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpManualChunkRepositoryPort;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpBlockType;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import java.util.Arrays;
@@ -21,7 +22,7 @@ public class HelpPendingResolver {
   private final HelpManualChunkRepositoryPort chunkRepository;
 
   // Resto de una respuesta larga, o bloques de la funcionalidad elegida.
-  record Resolved(String continuation, List<HelpManualChunk> blocks) {
+  record Resolved(String continuation, List<HelpManualChunk> blocks, HelpBlockType intent) {
   }
 
   /**
@@ -46,12 +47,16 @@ public class HelpPendingResolver {
    */
   Optional<Resolved> resolve(String message, HelpChatSession session) {
     if (session.pendingContinuation() != null && HelpConversationCues.wantsMore(message)) {
-      return Optional.of(new Resolved(session.pendingContinuation(), List.of()));
+      return Optional.of(new Resolved(session.pendingContinuation(), List.of(), null));
     }
     if (session.pendingOptions() == null) {
       return Optional.empty();
     }
-    String[] numbers = session.pendingOptions().split(",");
+    // «12.1,12.2|PROCEDIMIENTO»: opciones y, si la hubo, la intención
+    // de la pregunta original.
+    String[] parts = session.pendingOptions().split("\\|", 2);
+    HelpBlockType intent = parts.length > 1 ? HelpBlockType.fromName(parts[1]).orElse(null) : null;
+    String[] numbers = parts[0].split(",");
     List<List<HelpManualChunk>> offered = Arrays.stream(numbers)
         .map(number -> chunkRepository.findFeatureBlocks(session.audience(), session.organizationId(), number))
         .toList();
@@ -61,6 +66,6 @@ public class HelpPendingResolver {
     }
     List<String> titles = offered.stream().map(blocks -> blocks.get(0).section().featureTitle()).toList();
     OptionalInt chosen = HelpOptionPicker.pickOption(message, titles);
-    return chosen.isPresent() ? Optional.of(new Resolved(null, offered.get(chosen.getAsInt()))) : Optional.empty();
+    return chosen.isPresent() ? Optional.of(new Resolved(null, offered.get(chosen.getAsInt()), intent)) : Optional.empty();
   }
 }

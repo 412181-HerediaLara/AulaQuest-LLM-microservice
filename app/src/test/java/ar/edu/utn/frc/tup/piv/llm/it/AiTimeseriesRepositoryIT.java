@@ -29,7 +29,7 @@ class AiTimeseriesRepositoryIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     // Los cursos pertenecen a la organización de test antes de los inserts: el trigger de
     // organización de ai_call_log copia el dueño registrado, y el reporte filtra por organización.
     ownCourse(COURSE);

@@ -24,4 +24,11 @@ public record ProviderCredentialMaterial(
   public String secret(String key) {
     return secrets.get(key);
   }
+
+  /** @return representación que nunca incluye los secretos */
+  @Override
+  public String toString() {
+    return "ProviderCredentialMaterial[providerKey=" + providerKey + ", configuration=" + configuration
+        + ", secrets=[REDACTED]]";
+  }
 }

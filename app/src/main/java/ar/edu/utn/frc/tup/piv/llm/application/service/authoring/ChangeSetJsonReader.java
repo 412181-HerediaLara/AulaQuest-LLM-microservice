@@ -6,6 +6,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringOperationKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringChangeSetException;
 import com.fasterxml.jackson.core.JsonFactory;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
@@ -13,11 +14,13 @@ import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.fasterxml.jackson.databind.PropertyNamingStrategies;
+import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Component;
 
-/** Strict schema v1 ChangeSet reader: rejects markdown, extra text, unknown
+/** Strict schema v1 ChangeSet reader. It tolerates only the envelope around the
+ * JSON object (markdown fences, prose before or after) and rejects unknown
  * fields and context that differs from the persisted request. */
 @Component
 public class ChangeSetJsonReader {
@@ -56,7 +59,7 @@ public class ChangeSetJsonReader {
     }
     Payload payload;
     try {
-      payload = reader.readValue(raw);
+      payload = reader.readValue(extractObject(raw));
     } catch (JsonProcessingException exception) {
       throw new InvalidAuthoringChangeSetException(
           "The ChangeSet is not pure schema v1 JSON", exception);
@@ -74,6 +77,28 @@ public class ChangeSetJsonReader {
         payload.snapshotSha256(),
         payload.summary(),
         payload.operations().stream().map(ChangeSetJsonReader::toDomain).toList());
+  }
+
+  /**
+   * Isolates the first balanced top-level JSON object, ignoring braces inside
+   * string literals. The content is not relaxed: only what surrounds it is cut.
+   * @param raw model response text
+   * @return the first balanced object, or {@code raw} when there is none (the
+   *     strict parser then rejects it)
+   */
+  static String extractObject(String raw) {
+    int start = raw.indexOf('{');
+    if (start < 0) {
+      return raw;
+    }
+    String candidate = raw.substring(start);
+    try (JsonParser parser = new JsonFactory().createParser(candidate)) {
+      parser.nextToken();
+      parser.skipChildren();
+      return candidate.substring(0, (int) parser.currentLocation().getCharOffset());
+    } catch (IOException exception) {
+      return raw;
+    }
   }
 
   /**

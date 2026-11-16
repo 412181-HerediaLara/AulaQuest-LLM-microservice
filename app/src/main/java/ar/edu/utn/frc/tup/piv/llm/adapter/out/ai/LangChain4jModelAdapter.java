@@ -123,7 +123,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
                 () -> new ModelUnavailableException("El deployment resuelto no está disponible"));
     var credential =
         deployments
-            .get(deployment.credentialId())
+            .get(invocation.credentialId() != null ? invocation.credentialId() : deployment.credentialId())
             .filter(value -> "ACTIVE".equals(value.state()))
             .orElseThrow(
                 () -> new ModelUnavailableException("La credencial del deployment no está activa"));

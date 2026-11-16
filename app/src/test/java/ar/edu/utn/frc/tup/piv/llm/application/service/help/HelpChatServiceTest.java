@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.help;
 
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpFeatureRoutePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.help.HelpStepImagePort;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -57,7 +59,7 @@ class HelpChatServiceTest {
     embeddingService = mock(FixedModelEmbeddingService.class);
     chatService = new HelpChatService(new HelpChatSessions(sessionRepository, messageRepository, 30), chunkRepository,
         new HelpQuestionEmbedder(embeddingService, 8000L),
-        new HelpPendingResolver(chunkRepository), new HelpChatSettings(600, 0.35, 10));
+        new HelpPendingResolver(chunkRepository), new HelpChatSettings(600, 0.35, 10), new HelpChatGuideBuilder(mock(HelpStepImagePort.class), mock(HelpFeatureRoutePort.class)));
     when(embeddingService.embedQuery(any(), any(Duration.class)))
         .thenReturn(new EmbeddingResult(VECTOR, "fake", "fake-model"));
   }
@@ -167,8 +169,8 @@ class HelpChatServiceTest {
     HelpChatResult result = chatService.chat(null, "¿Cómo creo un umbral?", caller);
 
     assertThat(result.reply())
-        .contains("«Configurar umbrales de alerta» (12.2)")
-        .contains("Dónde encontrarlo:\nRuta de Navegación Exacta")
+        .contains("«Configurar umbrales de alerta»")
+        .contains("Dónde encontrarlo:\nMenú lateral")
         .contains("Paso a paso:\n1. Tocá «Nuevo umbral».")
         .doesNotContain("Ya existe un umbral");
     verify(sessionRepository).updateActivity(any(), any(), any(), eq("12.2"));
@@ -191,7 +193,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(null, "la 12.2", caller);
 
-    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta»");
     verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
@@ -239,7 +241,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "¿Y qué errores puede dar?", caller);
 
-    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta»");
   }
 
   @Test
@@ -252,8 +254,8 @@ class HelpChatServiceTest {
 
     assertThat(result.reply())
         .contains("¿Cuál te interesa?")
-        .contains("Configurar umbrales de alerta (12.2, Monitoreo)")
-        .contains("Enviar una alerta manual (12.4");
+        .contains("1) Configurar umbrales de alerta")
+        .contains("2) Enviar una alerta manual").doesNotContain("12.4");
     verify(sessionRepository).updateActivity(any(), any(), any(), isNull());
   }
 
@@ -277,8 +279,8 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(null, "¿Qué puedo hacer en monitoreo?", caller);
 
-    assertThat(result.reply()).contains("En «Monitoreo» (12) podés consultar:")
-        .contains("- 12.1 Consultar el Resumen").contains("- 12.2 Configurar umbrales");
+    assertThat(result.reply()).contains("En «Monitoreo» podés consultar:")
+        .contains("- Consultar el Resumen").contains("- Configurar umbrales");
   }
 
   @Test
@@ -290,8 +292,8 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(null, "¿Qué puedo hacer?", caller);
 
-    assertThat(result.reply()).contains("áreas con ayuda disponible").contains("3. Cursos")
-        .contains("12. Monitoreo");
+    assertThat(result.reply()).contains("áreas con ayuda disponible").contains("- Cursos")
+        .contains("- Monitoreo").doesNotContain("12.").doesNotContain("3.");
   }
 
   @Test
@@ -355,7 +357,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "¿Cómo creo un curso?", caller);
 
-    assertThat(result.reply()).contains("«Crear un curso» (3.1)").doesNotContain("umbral");
+    assertThat(result.reply()).contains("«Crear un curso»").doesNotContain("umbral");
     verify(sessionRepository).updateActivity(any(), any(), any(), eq("3.1"));
   }
 
@@ -368,7 +370,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "¿Cómo lo configuro?", caller);
 
-    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta»");
   }
 
   @Test
@@ -379,7 +381,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "¿Cómo lo configuro?", caller);
 
-    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta»");
   }
 
   @Test
@@ -432,11 +434,9 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(null, "¿Cómo creo un umbral?", caller);
 
-    assertThat(result.reply().length()).isLessThanOrEqualTo(700);
-    assertThat(result.reply()).contains("«seguir»");
-    org.mockito.ArgumentCaptor<String> rest = org.mockito.ArgumentCaptor.forClass(String.class);
-    verify(sessionRepository).updatePending(any(), isNull(), rest.capture());
-    assertThat(rest.getValue()).contains("40. Hacé el paso número 40");
+    assertThat(result.reply()).contains("1. Hacé el paso número 1", "40. Hacé el paso número 40")
+        .doesNotContain("«seguir»");
+    verify(sessionRepository).updatePending(any(), isNull(), isNull());
   }
 
   @Test
@@ -457,7 +457,8 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "seguir", caller);
 
-    assertThat(result.reply()).isEqualTo(HelpChatService.OUT_OF_SCOPE_MESSAGE);
+    assertThat(result.reply()).contains("No hay más para mostrar", "qué puedo hacer");
+    verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
   }
 
   @Test
@@ -481,10 +482,34 @@ class HelpChatServiceTest {
 
     HelpChatResult second = chatService.chat(session.id(), "la segunda", caller);
 
-    assertThat(second.reply()).contains("«Enviar una alerta manual» (12.4)");
+    assertThat(second.reply()).contains("«Enviar una alerta manual»");
     verify(sessionRepository).updateActivity(any(), any(), any(), eq("12.4"));
     verify(sessionRepository).updatePending(session.id(), null, null);
     verify(embeddingService, never()).embedQuery(any(), any(Duration.class));
+  }
+
+  @Test
+  void aClarificationRemembersWhatTheOriginalQuestionAsked() {
+    when(chunkRepository.searchTopK(eq(audience), eq(organizationId), any(), anyInt()))
+        .thenReturn(List.of(hit("12.2", "Configurar umbrales de alerta", 0.80),
+            hit("12.4", "Enviar una alerta manual", 0.79)));
+
+    chatService.chat(null, "qué errores da alertas", caller);
+
+    verify(sessionRepository).updatePending(any(), eq("12.2,12.4|ERRORES"), isNull());
+  }
+
+  @Test
+  void pickingAnOptionAnswersOnlyWhatTheOriginalQuestionAsked() {
+    HelpChatSession session = pending(null, "12.2,12.4|ERRORES", null);
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.2")).thenReturn(thresholds());
+    when(chunkRepository.findFeatureBlocks(audience, organizationId, "12.4")).thenReturn(List.of(
+        block("12.4", "Enviar una alerta manual", HelpBlockType.PROCEDIMIENTO, "1. Abrí «Alertas»."),
+        block("12.4", "Enviar una alerta manual", HelpBlockType.ERRORES, "«Sin permiso»: pedí acceso.")));
+
+    HelpChatResult result = chatService.chat(session.id(), "2", caller);
+
+    assertThat(result.reply()).contains("Sin permiso").doesNotContain("Abrí «Alertas»");
   }
 
   @Test
@@ -496,7 +521,7 @@ class HelpChatServiceTest {
 
     HelpChatResult result = chatService.chat(session.id(), "la de umbrales", caller);
 
-    assertThat(result.reply()).contains("«Configurar umbrales de alerta» (12.2)");
+    assertThat(result.reply()).contains("«Configurar umbrales de alerta»");
   }
 
   @Test

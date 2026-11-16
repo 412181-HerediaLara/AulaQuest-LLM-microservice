@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiDisabledException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.FunctionModelNotAssignedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RubricDraftService.OptimisticLockException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaExceededException;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyRateLimitException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.BudgetExceededException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.credits.EconomicContractUpgradeRequired;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingConfigurationException;
@@ -55,7 +56,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepImageNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
@@ -185,7 +189,7 @@ public final class ApiExceptionHandler {
   }
 
   /**
-   * Manual o sesión de ayuda inexistente, ajena o de otra organización.
+   * Manual, sesión o guía de ayuda inexistente, ajena o de otra organización.
    *
    * @param exception excepción capturada
    * @param request petición HTTP
@@ -193,11 +197,28 @@ public final class ApiExceptionHandler {
    */
   @ExceptionHandler({
       HelpManualNotFoundException.class,
-      HelpChatSessionNotFoundException.class
+      HelpStepImageNotFoundException.class,
+      HelpChatSessionNotFoundException.class,
+      HelpFeatureNotFoundException.class
   })
   ProblemDetail helpResourceNotFound(RuntimeException exception, HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), LlmErrorCode.NOT_FOUND, request);
     p.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
+    return p;
+  }
+
+  /**
+   * Ruta de pantalla inválida o guías inexistentes en el lote: 422.
+   *
+   * @param exception ruta o lote inválido
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 422
+   */
+  @ExceptionHandler(HelpInvalidRouteException.class)
+  ProblemDetail helpInvalidRoute(HelpInvalidRouteException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(
+        HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), LlmErrorCode.LLM_HELP_ROUTE_INVALID, request);
+    p.setProperty(PROP_ERROR, "invalid_route");
     return p;
   }
 
@@ -1085,6 +1106,19 @@ public final class ApiExceptionHandler {
       p.setProperty(PROP_ERROR, ERROR_VALIDATION);
     }
     return p;
+  }
+
+  /** Límite de operaciones sobre la key del alumno.
+   * @param exception límite alcanzado
+   * @param request petición HTTP en curso
+   * @return problema 429 con la cabecera Retry-After */
+  @ExceptionHandler(StudentKeyRateLimitException.class)
+  ResponseEntity<ProblemDetail> studentKeyRateLimited(
+      StudentKeyRateLimitException exception, HttpServletRequest request) {
+    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+        .header(HttpHeaders.RETRY_AFTER, String.valueOf(exception.retryAfter()))
+        .body(ProblemDetailsFactory.coded(exception, request));
   }
 
   /** Falla con código del catálogo: el estado sale del código o del override.

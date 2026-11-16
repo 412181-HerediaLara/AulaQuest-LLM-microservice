@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
 import ar.edu.utn.frc.tup.piv.llm.application.model.FunctionModelConfiguration;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionFallbackPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
@@ -63,6 +64,8 @@ public class ModelInvocationService {
   /** Diagnóstico técnico sin causas, prompts, respuestas ni credenciales. */
   private static final Logger LOG = LoggerFactory.getLogger(ModelInvocationService.class);
 
+  /** Compuerta por función: modo de la organización y dependencia del moderador. */
+  private FunctionGateCheck functionGate = FunctionGateCheck.NONE;
   /** Configuración de qué modelo atiende cada función de IA. */
   private final FunctionModelAssignmentPort configs;
   /** Repositorio de deployments, de donde se toma proveedor y modelo. */
@@ -86,6 +89,11 @@ public class ModelInvocationService {
   private PersonalKeyAttempt personalFunction = PersonalKeyAttempt.NONE;
   /** Qué hace cada llamada con la política: cortar, respaldar, reservar. */
   private PolicyRouting policyRouting = PolicyRouting.NONE;
+  /** Elige el candidato real del sistema para fijarlo en un turno. */
+  private final SystemCandidatePicker systemPicker;
+  /** Revisiones de key, para informar con qué alcance salió una llamada del
+   * asistente. */
+  private ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision revisions;
 
   /** @param configsParam configuración de qué modelo atiende cada función
    * @param deploymentsParam repositorio de deployments de modelo
@@ -115,6 +123,7 @@ public class ModelInvocationService {
         this.tutorRouting.map(TutorRoutingDependencies::chains),
         this.tutorRouting.map(TutorRoutingDependencies::prefetch));
     this.primaryProbe = new TutorPrimaryProbe(this.executor, this.keys::credentialOf);
+    this.systemPicker = new SystemCandidatePicker(this.tutorRouting, this.keys);
   }
 
   /** @param function función de IA
@@ -126,6 +135,16 @@ public class ModelInvocationService {
   public ModelInvocationResult invoke(
       ModelFunction function, String systemPrompt, String userPrompt, Duration timeout) {
     return invokeInternal(function, systemPrompt, userPrompt, timeout, InvocationExtras.NONE, null);
+  }
+
+  /**
+   * Injects the function gate when one is configured.
+   *
+   * @param gate admission gate for configurable functions
+   */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setFunctionGate(FunctionGate gate) {
+    this.functionGate = new FunctionGateCheck(gate);
   }
 
   /** @param personalKeysParam activaciones de la key personal por curso */
@@ -141,6 +160,7 @@ public class ModelInvocationService {
   void setTargetRevisions(
       ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayTargetRevision revisionsParam) {
     primaryProbe.useRevisions(revisionsParam);
+    this.revisions = revisionsParam;
   }
 
   /** @param function etapa de una operación del tutor
@@ -399,6 +419,116 @@ public class ModelInvocationService {
     return invokeInternal(function, ConversationInvocations.systemText(conversation),
         conversation.lastUserText(), timeout,
         new InvocationExtras(null, outputCapOverride, null, true, conversation), actor);
+  }
+
+  // Un paso del asistente con la key de un alumno y el modelo que fijó el
+  // curso: un solo intento, sin cadena ni respaldo del sistema, fuera de los
+  // créditos.
+  /** @param function TUTOR or CODE_AGENT
+   * @param conversation messages with roles and tools
+   * @param limits deadline and output cap of the step
+   * @param actor caller
+   * @param student key del alumno y despliegue que fija el modelo
+   * @return the answer with its tool calls */
+  public ModelInvocationResult invokeAssistantWithStudentKey(ModelFunction function,
+      AssistantConversation conversation, StepLimits limits, CallerIdentity actor, StudentCall student) {
+    Objects.requireNonNull(function, "function");
+    if (!function.tutorProfile()) {
+      throw new IllegalArgumentException("El asistente solo corre con funciones de perfil TUTOR");
+    }
+    return GatewayPhysicalScope.operation(() -> invokeStudentScoped(new TutorRequest(function,
+        ConversationInvocations.systemText(conversation), conversation.lastUserText(), limits.timeout(), null,
+        limits.outputCapOverride(), conversation), student, actor));
+  }
+
+  // Plazo y tope de salida de un paso del asistente. outputCapOverride es
+  // null cuando rige el tope del modelo.
+  public record StepLimits(Duration timeout, Integer outputCapOverride) { }
+
+  /** @param credentialId credencial con la que sale la llamada
+   * @param deploymentId despliegue cuyo modelo fija la llamada */
+  public record StudentCall(java.util.UUID credentialId, java.util.UUID deploymentId) { }
+
+  /** Credencial, despliegue y modelo reales con los que el sistema atiende un turno.
+   * @param credentialId credencial del despliegue
+   * @param deploymentId despliegue elegido
+   * @param provider proveedor del despliegue
+   * @param modelId modelo del despliegue */
+  public record SystemPick(java.util.UUID credentialId, java.util.UUID deploymentId, String provider,
+      String modelId) { }
+
+  /** Elige el primer candidato elegible de la cadena de la función, para
+   * fijarlo en un turno. No llama a ningún modelo.
+   * @param function TUTOR or CODE_AGENT
+   * @return el candidato, o vacío si no hay cadena habilitada con un
+   *     candidato elegible */
+  public Optional<SystemPick> pickSystem(ModelFunction function) {
+    return systemPicker.pick(function, availability);
+  }
+
+  // Un paso del asistente con la credencial, el despliegue y el modelo que el
+  // sistema fijó para el turno: un solo intento, sin cambiar de candidato
+  // dentro del turno.
+  /** @param function TUTOR or CODE_AGENT
+   * @param conversation messages with roles and tools
+   * @param limits deadline and output cap of the step
+   * @param actor caller
+   * @param pinned credencial y despliegue fijados
+   * @return the answer with its tool calls */
+  public ModelInvocationResult invokeAssistantPinned(ModelFunction function,
+      AssistantConversation conversation, StepLimits limits, CallerIdentity actor, StudentCall pinned) {
+    Objects.requireNonNull(function, "function");
+    if (!function.tutorProfile()) {
+      throw new IllegalArgumentException("El asistente solo corre con funciones de perfil TUTOR");
+    }
+    return GatewayPhysicalScope.operation(() -> invokeFixedCandidate(new TutorRequest(function,
+        ConversationInvocations.systemText(conversation), conversation.lastUserText(), limits.timeout(), null,
+        limits.outputCapOverride(), conversation), pinned, actor, false));
+  }
+
+  private ModelInvocationResult invokeStudentScoped(TutorRequest request, StudentCall student,
+      CallerIdentity actor) {
+    return invokeFixedCandidate(request, student, actor, true);
+  }
+
+  // Un solo candidato fijo: la key del alumno (student) o la credencial del
+  // sistema que el turno fijó.
+  private ModelInvocationResult invokeFixedCandidate(TutorRequest request, StudentCall fixed,
+      CallerIdentity actor, boolean student) {
+    // El alcance se fija al invocar: si el alumno borra su key antes de que se
+    // escriba ai_call_log, la fila sigue siendo STUDENT y no dinero de plataforma.
+    return AiCallScope.withCredentialScope(student ? StudentKeyRouting.Scope.STUDENT.name() : null,
+        () -> invokeFixedCandidateScoped(request, fixed, actor, student));
+  }
+
+  private ModelInvocationResult invokeFixedCandidateScoped(TutorRequest request, StudentCall fixed,
+      CallerIdentity actor, boolean student) {
+    ModelFunction function = request.function();
+    functionGate.require(function, student ? FunctionGate.Source.STUDENT : FunctionGate.Source.SYSTEM);
+    var deployment = deployments.byId(fixed.deploymentId()).orElseThrow(
+        () -> configurationFailure(function, student ? "El modelo que fijó el curso ya no existe"
+            : "El modelo que fijó el turno ya no existe"));
+    var candidate = new ModelCandidateChainPort.ModelCandidate(0, deployment, fixed.credentialId());
+    TutorOperation operation = executor.startTutorOperation(request.timeout());
+    var trail = new RoutingAuditTrail(function);
+    try {
+      long started = trail.startCandidate();
+      if (!operation.examineCandidate()) {
+        trail.exhausted();
+        throw deadlineExhausted(function, candidate, operation);
+      }
+      var attempt = attemptCandidate(candidate, (picked, observation) ->
+          invokeTutorCandidate(picked, request, operation, observation, fixed.credentialId(), student));
+      if (attempt.result() != null) {
+        trail.succeeded(candidate, started, operation.recoverySucceeded());
+        return attempt.result();
+      }
+      trail.failed(candidate, started, attempt.failure().observation(), operation.attempts() > 0);
+      TutorFailureLog.failure(function, deployment, attempt.failure().observation(), operation);
+      throw attempt.failure().exception();
+    } finally {
+      tutorRouting.orElseThrow().observability().record(trail, actor);
+    }
   }
 
   private ModelInvocationResult invokeInternal(
@@ -849,6 +979,17 @@ public class ModelInvocationService {
       TutorRequest request,
       TutorOperation operation,
       AtomicReference<GatewayExecutor.FailureObservation> observation) {
+    return invokeTutorCandidate(candidate, request, operation, observation, null, false);
+  }
+
+  // Con studentCredential la llamada sale con la key del alumno en vez de la del
+  // despliegue; el resto del recorrido es el mismo.
+  private ModelInvocationResult invokeTutorCandidate(
+      ModelCandidateChainPort.ModelCandidate candidate,
+      TutorRequest request,
+      TutorOperation operation,
+      AtomicReference<GatewayExecutor.FailureObservation> observation,
+      java.util.UUID studentCredential, boolean student) {
     var deployment = candidate.deployment();
     var function = request.function();
     var schema = request.expectedScoreKeys() == null
@@ -859,24 +1000,35 @@ public class ModelInvocationService {
         adapter.invoke(new ResolvedModelInvocation(new ModelInvocationRequest(function,
             request.systemPrompt(), request.userPrompt(), effectiveTimeout, deployment.modelId(), false)
                 .withConversation(request.conversation()),
-            deployment, operation, null, request.outputCapOverride())), schema);
+            deployment, operation, null, request.outputCapOverride()).withCredential(studentCredential)), schema);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(function, deployment.provider(), deployment.modelId(),
-            keys.credentialOf(deployment)),
+            studentCredential != null ? studentCredential : keys.credentialOf(deployment)),
         new GatewayExecutor.Execution<>(estimatedIn, request.timeout(),
             new GatewayExecutor.Callbacks<>(
                 () -> normalized(function, adapter.invoke(new ResolvedModelInvocation(
                     new ModelInvocationRequest(function, request.systemPrompt(),
                         request.userPrompt(), request.timeout(), deployment.modelId())
                         .withConversation(request.conversation()), deployment,
-                    null, null, request.outputCapOverride())), schema),
+                    null, null, request.outputCapOverride()).withCredential(studentCredential)), schema),
                 result -> ConversationInvocations.usageOf(result, estimatedIn),
                 result -> ConversationInvocations.validateTutorResult(schema, result)), timedCall),
         new GatewayExecutor.FailurePolicy("El adaptador de tutor superó el timeout de "
             + request.timeout().toMillis() + "ms", "Fallo al invocar el modelo de tutor",
             ModelTimeoutException::new, false),
         AiCallScope.current());
-    return executor.runTutor(spec, operation, observation::set);
+    return scoped(executor.runTutor(spec, operation, observation::set), spec.credentialId(), student);
+  }
+
+  // El asistente informa con qué alcance de key salió la llamada (SYSTEM,
+  // COURSE o STUDENT).
+  private ModelInvocationResult scoped(ModelInvocationResult result, java.util.UUID credentialId,
+      boolean student) {
+    if (AiCallScope.current().domain() != AiCallDomain.ASSISTANT || result == null) {
+      return result;
+    }
+    String scope = student ? "STUDENT" : revisions == null ? null : revisions.scopeLabel(credentialId);
+    return scope == null ? result : result.withCredentialScope(scope);
   }
 
   // Pedido del tutor: instrucciones del sistema, contenido del usuario, plazo,

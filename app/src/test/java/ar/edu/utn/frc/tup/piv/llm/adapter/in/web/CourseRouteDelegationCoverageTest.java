@@ -65,6 +65,8 @@ class CourseRouteDelegationCoverageTest {
    * A new route never lands here silently: the walk fails until it is guarded or
    * listed, and a listed route that disappears fails too. */
   private static final Map<String, String> OUTSIDE_DELEGATION = Map.of(
+      "StudentKeyModeController#mode",
+          "M2M de Practical (rol MS y scope llm.assistant.step); la dueña la valida CourseOrganizationAuthorization",
       "AuthoringRequestController#create", AUTONOMOUS_AUTHORING,
       "AuthoringRequestController#status", AUTONOMOUS_AUTHORING,
       "AuthoringRequestController#changeSet", AUTONOMOUS_AUTHORING,

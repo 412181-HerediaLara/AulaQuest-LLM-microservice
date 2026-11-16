@@ -15,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureRef;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManual;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpSourceFormat;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpScope;
@@ -119,7 +120,7 @@ class JdbcHelpRowMappingTest {
     var repo = new JdbcHelpManualRepository(jdbc);
     HelpManual manual = new HelpManual(
         UUID.randomUUID(), HelpScope.PLATFORM, null, HelpAudience.ADMIN, 1, HelpManualStatus.ACTIVE,
-        "m.pdf", 1, 1, 1, new byte[] {1}, null, UUID.randomUUID(), null, NOW);
+        "m.pdf", 1, 1, 1, new byte[] {1}, null, UUID.randomUUID(), null, NOW, HelpSourceFormat.PDF, null);
 
     assertThat(repo.save(manual)).isSameAs(manual);
 

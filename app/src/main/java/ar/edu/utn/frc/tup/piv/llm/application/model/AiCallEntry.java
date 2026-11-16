@@ -21,15 +21,13 @@ public record AiCallEntry(
     Measure measure,
     Trace trace) {
 
-  /** @param function funcion de IA invocada
-   * @param provider proveedor usado
-   * @param model modelo usado
-   * @param credentialId key usada, o {@code null}
-   * @param organizationId organizacion del contexto, o {@code null}
-   * @param routingReason por donde salio, o {@code null} */
+  // Identidad de la llamada: funcion, proveedor, modelo, key usada
+  // (HU 10113), organizacion del contexto, alcance de la key
+  // (credentialScope) y por donde salio segun la politica
+  // (routingReason). Los opcionales pueden ser {@code null}.
   public record Call(ModelFunction function, String provider, String model, java.util.UUID credentialId,
-      java.util.UUID organizationId, RoutingReason routingReason) {
-    /** Sin dato de por donde salio.
+      java.util.UUID organizationId, String credentialScope, RoutingReason routingReason) {
+    /** Compatible constructor without a scope snapshot.
      * @param functionParam funcion de IA invocada
      * @param providerParam proveedor usado
      * @param modelParam modelo usado
@@ -37,9 +35,8 @@ public record AiCallEntry(
      * @param organizationIdParam organizacion del contexto, o {@code null} */
     public Call(ModelFunction functionParam, String providerParam, String modelParam,
         java.util.UUID credentialIdParam, java.util.UUID organizationIdParam) {
-      this(functionParam, providerParam, modelParam, credentialIdParam, organizationIdParam, null);
+      this(functionParam, providerParam, modelParam, credentialIdParam, organizationIdParam, null, null);
     }
-
     /** Sin organizacion en el contexto.
      * @param functionParam funcion de IA invocada
      * @param providerParam proveedor usado

@@ -69,7 +69,9 @@ class AdminRouteOrganizationCoverageTest {
       entry("ModerationPolicyCalibrationController", "PolicyOrganizationIsolationIT"),
       entry("RagBenchmarkController", "PolicyOrganizationIsolationIT"),
       entry("RagSupportPolicyController", "PolicyOrganizationIsolationIT"),
-      entry("CourseBudgetController", "PolicyOrganizationIsolationIT"));
+      entry("CourseBudgetController", "PolicyOrganizationIsolationIT"),
+      entry("FunctionModeController", "FunctionModeAdminIT"),
+      entry("ByokModelAdminController", "ByokModelAdminIT"));
 
   /** Handlers that are the same for every organization, by design, each with its reason. */
   private static final Map<String, String> GLOBAL = Map.ofEntries(

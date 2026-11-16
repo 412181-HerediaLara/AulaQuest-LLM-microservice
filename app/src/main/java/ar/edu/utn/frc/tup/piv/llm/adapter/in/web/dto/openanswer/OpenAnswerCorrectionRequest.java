@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.openanswer;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.openanswer.OpenAnswerCorrectionCommand;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalty;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.UUID;
 // - criteria: criterios con nombre, descripción y peso, opcionales (4.36.0).
 // - aiCorrection: false para corregir solo sin IA, opcional (4.48.0).
 // - teacherContext: aclaración del docente, solo con IA, opcional (4.71.0).
+// - penalties: penalizaciones con nombre, descripción y peso, opcionales (4.80.0).
 public record OpenAnswerCorrectionRequest(
     @JsonProperty("question_statement") String questionStatement,
     @JsonProperty("student_answer") String studentAnswer,
@@ -29,7 +31,8 @@ public record OpenAnswerCorrectionRequest(
     @JsonProperty("rubric_ref") RubricRef rubricRef,
     @JsonProperty("criteria") List<Criterion> criteria,
     @JsonProperty("ai_correction") Boolean aiCorrection,
-    @JsonProperty("teacher_context") String teacherContext) {
+    @JsonProperty("teacher_context") String teacherContext,
+    @JsonProperty("penalties") List<Penalty> penalties) {
 
   /** Arma el pedido para el caso de uso.
    * @param courseCohortId cohorte de la ruta
@@ -46,7 +49,8 @@ public record OpenAnswerCorrectionRequest(
         rubricRef == null ? null : rubricRef.toCommand(),
         criteria == null ? null : criteria.stream().map(Criterion::toDomain).toList(),
         aiCorrection,
-        teacherContext);
+        teacherContext,
+        penalties == null ? null : penalties.stream().map(Penalty::toDomain).toList());
   }
 
   // Criterio de la rúbrica (registro 2026-10-31); lo valida el caso de uso.
@@ -64,6 +68,24 @@ public record OpenAnswerCorrectionRequest(
     static GradingCriterion toDomain(Criterion criterion) {
       return criterion == null ? null
           : new GradingCriterion(criterion.key(), criterion.name(), criterion.description(), criterion.weight());
+    }
+  }
+
+  // Penalización de la pregunta (registro 2026-11-12); la valida el caso de
+  // uso. Un elemento null llega como null para que el rechazo diga su posición.
+  /** @param key identificador dentro de la pregunta
+   * @param name nombre visible
+   * @param description qué regla controla
+   * @param weight cuánto de la pregunta descuenta como máximo */
+  public record Penalty(
+      @JsonProperty("key") String key,
+      @JsonProperty("name") String name,
+      @JsonProperty("description") String description,
+      @JsonProperty("weight") BigDecimal weight) {
+
+    static GradingPenalty toDomain(Penalty penalty) {
+      return penalty == null ? null
+          : new GradingPenalty(penalty.key(), penalty.name(), penalty.description(), penalty.weight());
     }
   }
 

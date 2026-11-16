@@ -68,10 +68,16 @@ final class AssistantStepEvents {
     counts.put(AssistantStepController.STEP_ID, id);
     counts.put("prompt_tokens", usage.promptTokens());
     counts.put("completion_tokens", usage.completionTokens());
+    counts.put("classifier_prompt_tokens", usage.classifierPromptTokens());
+    counts.put("classifier_completion_tokens", usage.classifierCompletionTokens());
     counts.put("latency_ms", usage.latencyMs());
     putIfKnown(counts, "provider", usage.provider());
     putIfKnown(counts, "model", usage.model());
     putIfKnown(counts, "cached_tokens", usage.cachedTokens());
+    putIfKnown(counts, "credential_scope", usage.credentialScope());
+    if (!result.skippedKeys().isEmpty()) {
+      counts.put("skipped_keys", result.skippedKeys().stream().map(AssistantStepDtos.SkippedKeyBody::of).toList());
+    }
     send("usage", counts);
     Map<String, Object> end = new LinkedHashMap<>();
     end.put(AssistantStepController.STEP_ID, id);

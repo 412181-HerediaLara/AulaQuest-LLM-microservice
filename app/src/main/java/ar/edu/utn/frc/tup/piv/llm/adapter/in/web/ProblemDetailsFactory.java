@@ -1,6 +1,11 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web;
 
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyRateLimitException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.AssistantTokenCapException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.assistant.ClassifierUnavailableException;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -101,6 +106,30 @@ public final class ProblemDetailsFactory {
     ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, exception.getMessage());
     addCorrelation(problem, request);
     decorate(problem, known.code(), exception.params(), exception.errors());
+    if (exception instanceof StudentKeyException studentKey) {
+      problem.setProperty("reason", studentKey.reason());
+      if (studentKey.nextTurnSource() != null) {
+        problem.setProperty("next_turn_source", studentKey.nextTurnSource());
+        problem.setProperty("skipped_keys", studentKey.skippedKeys());
+      }
+    }
+    if (exception instanceof AssistantTokenCapException cap) {
+      problem.setProperty("reason", "CHALLENGE_TOKEN_CAP_REACHED");
+      problem.setProperty("used_tokens", cap.usedTokens());
+      problem.setProperty("cap_tokens", cap.capTokens());
+      problem.setProperty("assistance", cap.assistance());
+    }
+    if (exception instanceof ClassifierUnavailableException) {
+      problem.setProperty("reason", "ASSISTANT_CLASSIFIER_UNAVAILABLE");
+      problem.setProperty("assistance", "SOCRATIC_TUTOR");
+    }
+    if (exception instanceof FunctionGateException gate) {
+      problem.setProperty("function", gate.function());
+    }
+    if (exception instanceof StudentKeyRateLimitException limit) {
+      problem.setProperty("action", limit.action());
+      problem.setProperty("retry_after", limit.retryAfter());
+    }
     if (status == HttpStatus.FORBIDDEN) {
       problem.setProperty("error", "forbidden");
     } else if (status == HttpStatus.BAD_REQUEST) {

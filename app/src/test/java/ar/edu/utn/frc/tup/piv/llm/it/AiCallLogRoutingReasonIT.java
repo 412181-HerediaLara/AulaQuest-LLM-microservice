@@ -24,7 +24,7 @@ class AiCallLogRoutingReasonIT extends AbstractIntegrationIT {
 
   private static AiCallEntry entry(UUID user, RoutingReason reason) {
     return new AiCallEntry(Instant.now(),
-        new AiCallEntry.Call(ModelFunction.TUTOR, "fake", "m", null, null, reason),
+        new AiCallEntry.Call(ModelFunction.TUTOR, "fake", "m", null, null, null, reason),
         new AiCallAttribution(AiCallDomain.TUTOR, null, user), null,
         new AiCallEntry.Measure(1, 1, BigDecimal.ZERO, 1, "OK", 1), AiCallEntry.Trace.NONE);
   }

@@ -41,7 +41,7 @@ class AiProviderFundsControllerIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     jdbc.update("delete from llm.ai_provider_funds");
     jdbc.update("delete from llm.idempotency_requests where operation like 'consumption.%'");
     row("acme", COURSE, true, "3.25000000");

@@ -120,7 +120,7 @@ public class ProviderCredentialService {
    * @param descriptor protocolo, para saber qué campos son secretos
    * @param values secretos cargados
    * @return la máscara, o {@code "No necesita clave"} si no hay secretos */
-  static String mask(ProviderDescriptor descriptor, Map<String, String> values) {
+  public static String mask(ProviderDescriptor descriptor, Map<String, String> values) {
     return descriptor.credentialFields().stream()
         .filter(CredentialField::secret)
         .map(field -> values.get(field.key()))

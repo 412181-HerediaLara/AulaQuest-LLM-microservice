@@ -31,7 +31,7 @@ class AiConsumptionRepositoryIT extends AbstractIntegrationIT {
 
   @BeforeEach
   void seed() {
-    jdbc.update("delete from llm.ai_call_log");
+    purgeCallLog(null);
     ownCourse(COURSE_AI);
     ownCourse(COURSE_AI_2);
     ownCourse(COURSE_NO_AI);
