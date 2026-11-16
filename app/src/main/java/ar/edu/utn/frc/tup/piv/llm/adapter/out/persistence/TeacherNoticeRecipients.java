@@ -1,5 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
+import java.util.Locale;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,19 +41,34 @@ public class TeacherNoticeRecipients {
         (rs, row) -> rs.getObject(1, UUID.class), courseId, function).stream().findFirst();
   }
 
+  /** @param organizationId organization of the course
+   * @param courseId course
+   * @param function policy function
+   * @return distinct owners of governed activations */
+  public List<UUID> ownersOfPolicy(UUID organizationId, UUID courseId, ModelFunction function) {
+    String[] functions = PolicyActivationFunctions.forPolicy(function);
+    return jdbc.query("select distinct owner_user_id from (select distinct on (a.function)"
+        + " a.function,a.owner_user_id from llm.personal_key_course_activation a"
+        + " where a.organization_id=? and a.course_cohort_id=? and a.function in (?,?)"
+        + " and a.owner_user_id is not null order by a.function,a.enabled desc,"
+        + " a.deactivated_at desc nulls first,a.updated_at desc) owners",
+        (rs, row) -> rs.getObject(1, UUID.class), organizationId, courseId, functions[0], functions[1]);
+  }
+
   /** @param organizationId organización
    * @param function función en minúsculas, como la guarda la activación
    * @param enabledOnly solo las activaciones habilitadas; si no, también las
    *     desactivadas (C18)
    * @return los dueños de esa función en la organización, uno por curso */
   public List<Holder> ofFunction(UUID organizationId, String function, boolean enabledOnly) {
+    String[] functions = PolicyActivationFunctions.forPolicy(ModelFunction.valueOf(function.toUpperCase(Locale.ROOT)));
     return jdbc.query("select distinct a.owner_user_id, a.organization_id, a.course_cohort_id, a.function"
         + " from llm.personal_key_course_activation a"
-        + " where a.organization_id=? and a.function=? and a.owner_user_id is not null"
+        + " where a.organization_id=? and a.function in (?,?) and a.owner_user_id is not null"
         + " and not exists (select 1 from llm.course_function_policy p where p.organization_id=a.organization_id"
-        + " and p.course_cohort_id=a.course_cohort_id and p.function=a.function and p.active)"
+        + " and p.course_cohort_id=a.course_cohort_id and p.function=? and p.active)"
         + (enabledOnly ? " and a.enabled" : ""),
-        (rs, row) -> holder(rs), organizationId, function);
+        (rs, row) -> holder(rs), organizationId, functions[0], functions[1], function);
   }
 
   private static Holder holder(java.sql.ResultSet rs) throws java.sql.SQLException {

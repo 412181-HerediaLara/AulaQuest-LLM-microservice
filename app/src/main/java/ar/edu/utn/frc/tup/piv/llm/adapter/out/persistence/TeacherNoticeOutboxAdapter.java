@@ -213,16 +213,17 @@ public class TeacherNoticeOutboxAdapter implements TeacherNoticePort {
     int policyVersion = change.policyVersion();
     Instant effectiveAt = change.effectiveAt();
     String function0 = wire(function);
-    UUID owner = recipients.ownerOf(courseId, function0).orElse(null);
-    if (owner == null) {
-      return 0;
-    }
     boolean scheduled = effectiveAt != null && effectiveAt.isAfter(clock.instant());
     String type = scheduled ? MODE_CHANGE_SCHEDULED : MODE_CHANGED;
     String date = scheduled ? DAY.format(effectiveAt.atZone(LABEL_ZONE)) : null;
-    return write(type, organizationId, owner, key(courseId, function0, policyVersion),
-        TeacherNoticePayload.to(owner.toString()).function(functionName(function0))
-            .mode(modeLabel(mode), date)) ? 1 : 0;
+    int written = 0;
+    for (UUID owner : recipients.ownersOfPolicy(organizationId, courseId, function)) {
+      if (write(type, organizationId, owner, key(courseId, function0, policyVersion),
+          TeacherNoticePayload.to(owner.toString()).function(functionName(function0)).mode(modeLabel(mode), date))) {
+        written++;
+      }
+    }
+    return written;
   }
 
   /** {@inheritDoc} */

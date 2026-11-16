@@ -29,6 +29,41 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
 
   @Autowired private FunctionPolicyActivationWorker activationWorker;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort functionPolicies;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyImpactPort policyImpacts;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.TeacherNoticeRecipients recipients;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort policyNotices;
+
+  @Test
+  void policyImpactAndNoticesFollowGovernedActivationFunctions() {
+    UUID course = UUID.randomUUID();
+    UUID agentOwner = UUID.randomUUID();
+    UUID evaluatorOwner = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?)", course, orgA);
+    jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
+        + "model_deployment_id,enabled,organization_id) values (?,?,?,?,true,?),(?,?,?,?,true,?)",
+        agentOwner, course, "agent", fakeDeployment("agent"), orgA,
+        evaluatorOwner, course, "evaluator", fakeDeployment("evaluator"), orgA);
+    try (var ignored = organizationScope.bindOrganization(orgA)) {
+      var tutor = ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR;
+      var grader = ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.OPEN_ANSWER_GRADER;
+      assertThat(policyImpacts.activeKeys(orgA, tutor)).isEqualTo(1);
+      assertThat(policyImpacts.activeKeys(orgA, grader)).isEqualTo(1);
+      assertThat(recipients.ownersOfPolicy(orgA, course, tutor)).containsExactly(agentOwner);
+      assertThat(recipients.ownersOfPolicy(orgA, course, grader)).containsExactly(evaluatorOwner);
+      policyNotices.courseModeChanged(new ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort
+          .CourseModeChange(orgA, course, tutor,
+              ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.OFF, 1, null));
+      assertThat(jdbc.queryForObject("select count(*) from llm.event_outbox where organization_id=?"
+          + " and message_key=? and event_type='AI_FUNCTION_MODE_CHANGED'", Integer.class,
+          orgA, agentOwner.toString())).isEqualTo(1);
+      jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode)"
+          + " values (?,?,'tutor','OFF'),(?,?,'open_answer_grader','OFF')", orgA, course, orgA, course);
+      assertThat(policyImpacts.activeKeys(orgA, tutor)).isZero();
+      assertThat(policyImpacts.activeKeys(orgA, grader)).isZero();
+      assertThat(recipients.ofFunction(orgA, "tutor", false)).isEmpty();
+      assertThat(recipients.ofFunction(orgA, "open_answer_grader", false)).isEmpty();
+    }
+  }
 
   @Test
   void scheduledNewAndInactiveExceptionsRemainInvisibleToResolutionUntilActivation() throws Exception {
