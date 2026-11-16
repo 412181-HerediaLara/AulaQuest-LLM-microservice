@@ -1,0 +1,81 @@
+package ar.edu.utn.frc.tup.piv.llm.application.worker;
+
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.NotebookReindexPort;
+import ar.edu.utn.frc.tup.piv.llm.application.service.EmbeddingInvocationService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
+import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallAttribution;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
+import java.time.Duration;
+import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+/** Vuelve a vectorizar las fuentes propias que quedaron con el vector de otro
+ * modelo de embeddings que el activo en su cohorte: mientras tanto la búsqueda las
+ * excluye. Es institucional (no cobra al alumno) y reutiliza el texto ya guardado.
+ * Si falla, el reclamo vence solo y se reintenta más tarde. */
+@Component
+@ConditionalOnProperty(prefix = "llm.agent.notebook", name = "enabled", havingValue = "true")
+public class NotebookReindexWorker {
+  /** Registro de diagnóstico; nunca incluye contenido del alumno. */
+  private static final Logger LOG = LoggerFactory.getLogger(NotebookReindexWorker.class);
+  /** Cuánto vale el reclamo, y espera antes de reintentar una fuente que falló. */
+  private static final Duration LEASE = Duration.ofMinutes(5);
+  /** Plazo de vectorizar todos los fragmentos de una fuente. */
+  private static final Duration EMBEDDING_TIMEOUT = Duration.ofMinutes(2);
+
+  /** Cola de fuentes por reindexar. */
+  private final NotebookReindexPort queue;
+  /** Vectorización con el modelo de la cohorte. */
+  private final EmbeddingInvocationService embeddings;
+  /** Organización de la fila que se procesa. */
+  private final OrganizationScopeContext organizations;
+
+  /** @param queueParam cola de fuentes por reindexar
+   * @param embeddingsParam vectorización
+   * @param organizationsParam organización de la fila */
+  public NotebookReindexWorker(NotebookReindexPort queueParam, EmbeddingInvocationService embeddingsParam,
+      OrganizationScopeContext organizationsParam) {
+    this.queue = queueParam;
+    this.embeddings = embeddingsParam;
+    this.organizations = organizationsParam;
+  }
+
+  /** Reindexa una fuente por vuelta. */
+  @Scheduled(fixedDelayString = "${llm.agent.notebook.reindex-delay-ms:30000}")
+  public void poll() {
+    try {
+      processNext();
+    } catch (RuntimeException unexpected) {
+      LOG.warn("Cuaderno: falló una vuelta del reindexado [motivo={}]", unexpected.getClass().getSimpleName());
+    }
+  }
+
+  /** @return si había una fuente para reindexar */
+  public boolean processNext() {
+    var claimed = queue.claimStale(LEASE);
+    if (claimed.isEmpty()) {
+      return false;
+    }
+    var stale = claimed.get();
+    try (var ignored = organizations.bindOrganization(stale.organizationId())) {
+      var attribution = new AiCallAttribution(AiCallDomain.RAG, stale.courseCohortId(), null);
+      List<EmbeddingResult> vectors = AiCallScope.with(attribution,
+          () -> embeddings.embedBatch(stale.contents(), EMBEDDING_TIMEOUT, attribution));
+      String model = vectors.isEmpty() ? null : vectors.get(0).model();
+      if (!queue.replaceVectors(stale.sourceId(), stale.token(),
+          vectors.stream().map(EmbeddingResult::vector).toList(), model)) {
+        LOG.info("Cuaderno: la fuente {} cambió mientras se reindexaba", stale.sourceId());
+      }
+    } catch (RuntimeException failure) {
+      LOG.warn("Cuaderno: no se pudo reindexar una fuente [sourceId={}, motivo={}]", stale.sourceId(),
+          failure.getClass().getSimpleName());
+    }
+    return true;
+  }
+}
