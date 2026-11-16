@@ -323,7 +323,7 @@ public class FunctionPolicyController {
     } catch (IllegalArgumentException invalid) {
       throw invalidValue("Modo desconocido: " + raw,
           Map.of("field", "mode", "allowed", List.of(FunctionMode.values()).stream().map(Enum::name).toList()),
-          invalid);
+          invalid).withHttpStatus(org.springframework.http.HttpStatus.BAD_REQUEST.value());
     }
   }
 

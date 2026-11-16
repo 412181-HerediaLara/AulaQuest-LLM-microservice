@@ -515,7 +515,7 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.courses_affected").value(2))
         .andExpect(jsonPath("$.courses_without_tutor").doesNotExist())
         .andExpect(jsonPath("$.dependent_functions").isEmpty());
-    send(orgA, get(BASE + "/moderator/impact").param("mode", "APAGADA")).andExpect(status().isUnprocessableEntity())
+    send(orgA, get(BASE + "/moderator/impact").param("mode", "APAGADA")).andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_INVALID"));
     send(orgA, get(BASE + "/agent/impact").param("mode", "OFF")).andExpect(status().isUnprocessableEntity());
     send(orgA, get(BASE + "/tutor/impact")).andExpect(status().isBadRequest());
