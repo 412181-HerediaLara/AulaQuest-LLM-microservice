@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.Cali
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution.EffectiveProfile;
 import ar.edu.utn.frc.tup.piv.llm.domain.CalibrationMetrics.Dimension;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -74,4 +75,44 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
    * @param detail verdict detail
    */
   void recordVerdict(UUID runId, String code, String detail);
+
+  /** Salida ya guardada de un caso de la corrida original, que una corrida
+   * derivada reutiliza sin llamar al proveedor.
+   * @param median notas finales del modelo por clave (mediana de las repeticiones)
+   * @param repetitions notas de cada repetición válida por clave, o nulo si la
+   *     corrida original es anterior a V271 */
+  record ReusedCase(Map<String, Integer> median, List<Map<String, Integer>> repetitions) { }
+
+  /** Persists scores, weights and the valid repetitions of a case.
+   * @param runId run identifier
+   * @param item case data
+   * @param scores case scores
+   * @param weights case weights
+   * @param repetitions valid repetitions, keyed by dimension name
+   */
+  default void saveCase(UUID runId, CalibrationCase item, Map<Dimension, Integer> scores,
+      Map<Dimension, Integer> weights, List<Map<String, Integer>> repetitions) {
+    saveCase(runId, item, scores, weights);
+  }
+
+  /** Persists modular scores, weights and the valid repetitions of a case.
+   * @param runId run identifier
+   * @param item case data
+   * @param scores modular scores
+   * @param weights modular weights
+   * @param repetitions valid repetitions, keyed by dimension key
+   */
+  default void saveCaseModular(UUID runId, CalibrationCase item, Map<String, Integer> scores,
+      Map<String, BigDecimal> weights, List<Map<String, Integer>> repetitions) {
+    saveCaseModular(runId, item, scores, weights);
+  }
+
+  /** Loads the stored outputs that a derived run reuses instead of calling the
+   * provider again. Empty for runs that have no parent.
+   * @param runId derived run identifier
+   * @return reusable cases keyed by the case identifier of this run's golden set
+   */
+  default Map<UUID, ReusedCase> loadReusedCases(UUID runId) {
+    return Map.of();
+  }
 }
