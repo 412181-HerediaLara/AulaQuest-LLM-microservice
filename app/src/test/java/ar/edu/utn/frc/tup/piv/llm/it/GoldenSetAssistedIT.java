@@ -93,12 +93,9 @@ class GoldenSetAssistedIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void withoutARubricTheSameRouteKeepsTheTemplates() throws Exception {
+  void withoutARubricTheRouteRejectsTheRequestAsValidation() throws Exception {
     UUID course = UUID.randomUUID();
-    var templates = body(mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/synthetic-golden-set-cases"),
-        course).content("{\"count\":2}")).andExpect(status().isAccepted()));
-
-    assertThat(templates.path("items")).hasSize(2);
-    assertThat(templates.path("items").get(0).has("suggestion")).isFalse();
+    mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/synthetic-golden-set-cases"),
+        course).content("{\"count\":2}")).andExpect(status().isBadRequest());
   }
 }

@@ -314,24 +314,19 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void updateProposalsAreCreatedOncePerCourseAndListedWithBaseCaseCount() throws Exception {
+  void pendingUpdateProposalsAreListedWithTheirBaseCaseCount() throws Exception {
     UUID family = UUID.randomUUID();
     UUID v1 = platformVersion("Base " + family, 1, family, 1);
     UUID courseA = UUID.randomUUID();
-    UUID courseB = UUID.randomUUID();
     ownCourse(courseA);
     golden.copyPublishedPlatformVersion(courseA, v1, TEACHER).orElseThrow();
-    ownCourse(courseB);
-    golden.copyPublishedPlatformVersion(courseB, v1, TEACHER).orElseThrow();
-
     assertThat(proposals.pendingForCourse(courseA)).isEmpty();
-    UUID v2 = platformVersion("ignored", 2, family, 3);
 
-    assertThat(proposals.createForPublishedBase(v2)).isEqualTo(2);
-    assertThat(proposals.createForPublishedBase(v2)).as("idempotente").isZero();
-    assertThat(proposals.createForPublishedBase(UUID.randomUUID())).isZero();
-    // v1 no tiene versión previa: no genera nada
-    assertThat(proposals.createForPublishedBase(v1)).isZero();
+    // No hay productor de propuestas en main: la pendiente se inserta directo para probar la lectura.
+    UUID v2 = platformVersion("ignored", 2, family, 3);
+    jdbc.update("insert into llm.golden_set_update_proposals (course_id, course_family_id, base_version_id)"
+        + " select course_id, id, ? from llm.golden_set_families where course_id = ? and scope = 'COURSE'",
+        v2, courseA);
 
     var pending = proposals.pendingForCourse(courseA);
     assertThat(pending).hasSize(1);
@@ -340,17 +335,5 @@ class GoldenSetPersistenceIT extends AbstractIntegrationIT {
     assertThat(pending.get(0).baseCaseCount()).isEqualTo(3);
     assertThat(pending.get(0).courseId()).isEqualTo(courseA);
     assertThat(proposals.pendingForCourse(UUID.randomUUID())).isEmpty();
-
-    // Una vez que el curso ya copió la base v2, no se propone de nuevo.
-    UUID courseC = UUID.randomUUID();
-    ownCourse(courseC);
-    golden.copyPublishedPlatformVersion(courseC, v2, TEACHER).orElseThrow();
-    UUID v3 = platformVersion("ignored", 3, family, 0);
-    assertThat(proposals.createForPublishedBase(v3))
-        .as("A y B (basadas en v1) + C (basada en v2)")
-        .isEqualTo(3);
-    assertThat(proposals.pendingForCourse(courseA))
-        .extracting("baseVersion")
-        .containsExactlyInAnyOrder(2, 3);
   }
 }

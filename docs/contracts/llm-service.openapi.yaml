@@ -1211,12 +1211,12 @@ paths:
       responses: {'200': {$ref: '#/components/responses/GoldenSetCase'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/synthetic-golden-set-cases:
     post:
-      summary: Propose Synthetic Golden Set Cases (templates; with dimensions the assistant drafts cases and suggests their scores, async)
+      summary: Propose Synthetic Golden Set Cases (the assistant drafts cases and suggests their scores, async; dimensions required)
       operationId: proposeSyntheticGoldenSetCases
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
-      requestBody: {required: false, content: {application/json: {schema: {type: object, properties: {count: {type: integer, minimum: 1, maximum: 20, description: 'Asistido: 1..5, por defecto 5'}, teacher_prompt: {type: string, maxLength: 4000}, challenge_context: {type: object, required: [statement], properties: {external_challenge_id: {type: string, maxLength: 120}, statement: {type: string, maxLength: 4000}}}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Si viene, la propuesta es asistida y requiere challenge_context', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}}}}
-      responses: {'202': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [dimensions], properties: {count: {type: integer, minimum: 1, maximum: 20, description: 'Asistido: 1..5, por defecto 5'}, teacher_prompt: {type: string, maxLength: 4000}, challenge_context: {type: object, required: [statement], properties: {external_challenge_id: {type: string, maxLength: 120}, statement: {type: string, maxLength: 4000}}}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Obligatoria: rúbrica de la propuesta asistida; requiere challenge_context', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}}}}
+      responses: {'202': {description: Propuesta, content: {application/json: {schema: {$ref: '#/components/schemas/SyntheticGoldenSetProposal'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/synthetic-golden-set-cases/{proposalId}:
     get:
       summary: Get an assisted golden set proposal and, once completed, its cases with suggested scores
@@ -9106,7 +9106,6 @@ components:
     EvaluatorPromotion: {type: object, required: [state, reason_code, at], properties: {state: {type: string, enum: [PROMOTED, ACTIVATED, FAILED, NONE], description: 'PROMOTED: el modelo quedó activo y asignado a EVALUATOR. ACTIVATED: quedó activo y verificado, sin reasignar EVALUATOR (llm.calibrations.promote-evaluator.enabled apagado). FAILED: no se pudo activar o asignar; reason_code dice por qué. NONE: aprobó pero no dejó rastro (anterior a este registro).'}, reason_code: {type: [string, 'null']}, at: {type: [string, 'null'], format: date-time}}}
     StabilityGroup: {type: object, required: [id, state, mae_spread, runs], properties: {id: {type: string, format: uuid}, state: {type: string}, mae_spread: {type: number}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time}, runs: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}}}
     StabilityPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/StabilityGroup'}}}}
-    ModelDeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}
     ModelAdapter: {type: object, required: [provider_key, display_name, adapter_version, capabilities, deployments], properties: {id: {type: string, format: uuid}, provider: {type: string}, provider_key: {type: string}, display_name: {type: string}, adapter_version: {type: string}, capabilities: {$ref: '#/components/schemas/ProviderCapabilities'}, deployments: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}
     PendingEvaluation:
       type: object

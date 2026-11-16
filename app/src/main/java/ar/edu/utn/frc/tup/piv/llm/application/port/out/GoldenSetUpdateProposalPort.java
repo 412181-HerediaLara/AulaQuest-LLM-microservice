@@ -6,14 +6,6 @@ import java.util.UUID;
 
 /** Reads and creates course proposals after a base Golden Set is published. */
 public interface GoldenSetUpdateProposalPort {
-  /** @param baseVersionId published base version
-   * @return owning Golden Set family */
-  UUID familyOfBaseVersion(UUID baseVersionId);
-
-  /** @param baseVersionId newly published base version
-   * @return number of proposals created */
-  int createForPublishedBase(UUID baseVersionId);
-
   /** @param courseId course whose pending proposals are requested
    * @return pending proposals */
   List<GoldenSetUpdateProposal> pendingForCourse(UUID courseId);

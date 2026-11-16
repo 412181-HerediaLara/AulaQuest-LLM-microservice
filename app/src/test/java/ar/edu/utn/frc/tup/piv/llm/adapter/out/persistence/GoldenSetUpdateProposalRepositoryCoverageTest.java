@@ -21,17 +21,6 @@ import org.springframework.jdbc.core.RowMapper;
 class GoldenSetUpdateProposalRepositoryCoverageTest {
 
   @Test
-  void createForPublishedBaseReturnsTheInsertedRowCount() {
-    var jdbc = mock(JdbcTemplate.class);
-    var repository = new GoldenSetUpdateProposalRepository(jdbc);
-    when(jdbc.update(anyString(), any(Object[].class))).thenReturn(4);
-
-    int inserted = repository.createForPublishedBase(UUID.randomUUID());
-
-    assertThat(inserted).isEqualTo(4);
-  }
-
-  @Test
   void pendingForCourseMapsAllColumns() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new GoldenSetUpdateProposalRepository(jdbc);
