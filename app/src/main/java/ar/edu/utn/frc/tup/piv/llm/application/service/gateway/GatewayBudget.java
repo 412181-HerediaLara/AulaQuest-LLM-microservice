@@ -54,9 +54,9 @@ public class GatewayBudget {
   private static final int AUTHORING_MAX_CALLS = 500;
   /** Daily cost cap (USD) for the authoring copilot. */
   private static final BigDecimal AUTHORING_MAX_COST_USD = BigDecimal.valueOf(5);
-  /** Daily call cap for the calibration copilot. Provisional: adjusted with the measured K0 usage. */
+  /** Daily call cap for the calibration copilot (provisional, per K0 usage). */
   private static final int CALIBRATION_COPILOT_MAX_CALLS = 500;
-  /** Daily cost cap (USD) for the calibration copilot. Provisional: adjusted with the measured K0 usage. */
+  /** Daily cost cap (USD) for the calibration copilot (provisional). */
   private static final BigDecimal CALIBRATION_COPILOT_MAX_COST_USD = BigDecimal.valueOf(5);
   /** Tope diario de llamadas para la función EMBEDDING. */
   private static final int EMBEDDING_MAX_CALLS = 10000;

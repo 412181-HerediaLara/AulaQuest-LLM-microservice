@@ -550,7 +550,8 @@ public enum LlmErrorCode {
   /** Ya hay un reproceso abierto. */
   REPROCESSING_ALREADY_OPEN(HttpStatus.CONFLICT),
 
-  // Copiloto de calibración (contrato v1; los códigos de fallo del turno no son HTTP y no van aquí) -------
+  // Copiloto de calibración (contrato v1).
+  // Los códigos de fallo del turno no son HTTP y no van aquí.
 
   /** Cuerpo, cabeceras o texto inválidos del copiloto. */
   COPILOT_VALIDATION(HttpStatus.BAD_REQUEST),

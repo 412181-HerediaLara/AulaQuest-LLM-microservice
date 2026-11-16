@@ -9,7 +9,7 @@ public interface AuthoringTask {
   /** @return el tipo de trabajo que atiende */
   AuthoringJobKind kind();
 
-  /** @return el dominio de IA al que se atribuye el consumo de este trabajo; por defecto, el del generador */
+  /** @return el dominio de IA del consumo del trabajo (por defecto, generador) */
   default AiCallDomain domain() {
     return AiCallDomain.GENERATOR;
   }

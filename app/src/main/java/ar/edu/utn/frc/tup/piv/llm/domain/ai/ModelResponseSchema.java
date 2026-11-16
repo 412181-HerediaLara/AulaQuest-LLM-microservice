@@ -103,7 +103,7 @@ public final class ModelResponseSchema {
     try {
       root = JSON.readTree(text);
     } catch (JsonProcessingException malformed) {
-      throw new InvalidModelResponseException("La respuesta del copiloto no es JSON válido");
+      throw new InvalidModelResponseException("La respuesta del copiloto no es JSON válido", malformed);
     }
     if (root == null || !root.isObject()) {
       throw new InvalidModelResponseException("La respuesta del copiloto debe ser un objeto JSON");
