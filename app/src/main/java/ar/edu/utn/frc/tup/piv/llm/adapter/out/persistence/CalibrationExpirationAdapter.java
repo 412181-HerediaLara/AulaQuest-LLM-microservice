@@ -61,28 +61,6 @@ public final class CalibrationExpirationAdapter implements CalibrationExpiration
   }
 
   @Override
-  public List<UUID> byTimeLimit() {
-    return jdbc.queryForList("""
-        select r.id from llm.calibration_runs r
-        join llm.active_calibrations a on a.calibration_run_id = r.id
-        left join llm.course_calibration_profiles cp on cp.course_id = a.course_id
-        left join llm.institutional_calibration_profiles ip on ip.organization_id = r.organization_id
-        where r.state = 'PASSED' and r.finished_at is not null
-          and ((cp.expiration_days is not null
-              and extract(day from now() - r.finished_at) >= cp.expiration_days)
-            or (cp.expiration_days is null and ip.expiration_days is not null
-              and extract(day from now() - r.finished_at) >= ip.expiration_days))
-        union
-        select r.id from llm.calibration_runs r
-        join llm.institutional_calibration_profiles ip on ip.organization_id = coalesce(r.organization_id,
-          (select c.organization_id from llm.model_deployments d
-           join llm.provider_credentials c on c.id = d.credential_id where d.id = r.model_deployment_id))
-        where r.stage = 'PLATFORM' and r.state = 'PASSED' and r.finished_at is not null
-          and ip.expiration_days is not null and extract(day from now() - r.finished_at) >= ip.expiration_days
-        """, UUID.class);
-  }
-
-  @Override
   public void expire(UUID runId, String reason) {
     runs.expire(runId, reason);
   }

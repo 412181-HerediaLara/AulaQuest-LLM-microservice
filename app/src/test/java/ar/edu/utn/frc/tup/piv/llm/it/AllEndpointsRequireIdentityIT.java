@@ -183,8 +183,6 @@ class AllEndpointsRequireIdentityIT extends AbstractIntegrationIT {
               "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/courses/{courseId}/calibrations/{runId}/reactivate",
               "@Valid @RequestBody (reason) con error de calibración genérico; la validación del cuerpo corre antes de la guarda de identidad"),
-          Map.entry("POST /api/llm/courses/{courseId}/challenges/{challengeId}/rubric-overlay",
-              "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/courses/{courseId}/evaluator-skill-attachments",
               "@Valid @RequestBody: el cuerpo `{}` no cumple el DTO; la validación del cuerpo corre antes de la guarda de identidad"),
           Map.entry("POST /api/llm/courses/{courseId}/rubrics",

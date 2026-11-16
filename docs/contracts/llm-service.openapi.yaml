@@ -1000,62 +1000,6 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/OptionalIdempotencyKey'}]
       responses: {'201': {$ref: '#/components/responses/RubricVersion'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/rubric-overlays:
-    get:
-      summary: List all per-challenge rubric overlays of the course
-      operationId: listCourseRubricOverlays
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {$ref: '#/components/responses/CourseOverlayPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/challenges/{challengeId}/rubric-overlay:
-    get:
-      summary: List overlay versions of a challenge
-      operationId: listChallengeRubricOverlayVersions
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}]
-      responses: {'200': {$ref: '#/components/responses/CourseOverlayPage'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-    post:
-      summary: Create a challenge overlay draft anchored to a published course rubric
-      operationId: createChallengeRubricOverlayDraft
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateOverlayDraftRequest'}}}}
-      responses: {'201': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/challenges/{challengeId}/rubric-overlay/{versionId}:
-    get:
-      summary: Get a challenge overlay version
-      operationId: getChallengeRubricOverlayVersion
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}]
-      responses: {'200': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-    patch:
-      summary: Update a challenge overlay draft (autosave custom dimensions)
-      operationId: updateChallengeRubricOverlayDraft
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}, {$ref: '#/components/parameters/IfMatch'}]
-      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/OverlayInput'}}}}
-      responses: {'200': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/challenges/{challengeId}/rubric-overlay/{versionId}/publish:
-    post:
-      summary: Publish a challenge overlay draft
-      operationId: publishChallengeRubricOverlay
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'204': {description: Overlay published}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/challenges/{challengeId}/rubric-overlay/{versionId}/next-version:
-    post:
-      summary: Clone a published overlay into a new editable draft
-      operationId: createNextChallengeRubricOverlayVersion
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'201': {$ref: '#/components/responses/OverlayVersion'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/challenges/{challengeId}/rubric-overlay/{versionId}/effective:
-    get:
-      summary: Get the effective evaluation profile of an overlay
-      operationId: getChallengeRubricOverlayEffectiveProfile
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/ChallengeId'}, {$ref: '#/components/parameters/OverlayVersionId'}]
-      responses: {'200': {$ref: '#/components/responses/EffectiveProfile'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/golden-sets/copy-from-base/{baseVersionId}:
     post:
       summary: Copy Published Platform Golden Set into Course
@@ -1413,22 +1357,6 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{name: versionId, in: path, required: true, schema: {type: string, format: uuid}}, {name: proposalId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenCasesProposalJob'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}}
-  /courses/{courseId}/institutional-calibration/offer:
-    get:
-      summary: Calibración institucional vigente ofrecida al curso y su decisión
-      operationId: getInstitutionalCalibrationOffer
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Oferta, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/institutional-calibration/decision:
-    put:
-      summary: El docente acepta o rechaza la calibración institucional vigente
-      description: 409 LLM_INSTITUTIONAL_OFFER_STALE si rubric_version_id no es la vigente; 422 si decision no es ACCEPTED o REJECTED.
-      operationId: decideInstitutionalCalibration
-      security: [{gatewayUser: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [decision, rubric_version_id], properties: {decision: {type: string, enum: [ACCEPTED, REJECTED]}, rubric_version_id: {type: string, format: uuid}}}}}}
-      responses: {'200': {description: Oferta con la decisión, content: {application/json: {schema: {$ref: '#/components/schemas/InstitutionalCalibrationOffer'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '409': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-authoring/prompt-previews:
     post:
       summary: Arma, sin IA, el user prompt de una rúbrica asistida para aceptar, editar o rechazar
@@ -6907,7 +6835,6 @@ components:
     CourseId: {name: courseId, in: path, required: true, schema: {type: string, format: uuid}}
     RubricVersionId: {name: rubricVersionId, in: path, required: true, schema: {type: string, format: uuid}}
     ChallengeId: {name: challengeId, in: path, required: true, schema: {type: string, format: uuid}}
-    OverlayVersionId: {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}
     GoldenSetVersionId: {name: goldenSetVersionId, in: path, required: true, schema: {type: string, format: uuid}}
     InstitutionalGoldenSetVersionId: {name: versionId, in: path, required: true, schema: {type: string, format: uuid}, description: 'Versión del golden set institucional'}
     BatchId: {name: batchId, in: path, required: true, schema: {type: string, format: uuid}}
@@ -7069,9 +6996,6 @@ components:
     RubricVersion: {description: Rúbrica, content: {application/json: {schema: {$ref: '#/components/schemas/RubricVersion'}}}}
     PresetPage: {description: Página de plantillas comunitarias, content: {application/json: {schema: {$ref: '#/components/schemas/PresetPage'}}}}
     PresetDetail: {description: Plantilla comunitaria, content: {application/json: {schema: {$ref: '#/components/schemas/PresetDetail'}}}}
-    CourseOverlayPage: {description: Página de overlays por desafío del curso, content: {application/json: {schema: {$ref: '#/components/schemas/CourseOverlayPage'}}}}
-    OverlayVersion: {description: Versión de overlay de desafío, content: {application/json: {schema: {$ref: '#/components/schemas/OverlayVersion'}}}}
-    EffectiveProfile: {description: Perfil efectivo del overlay, content: {application/json: {schema: {$ref: '#/components/schemas/EffectiveProfile'}}}}
     GoldenSetVersion: {description: Golden Set, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetVersion'}}}}
     GoldenSetCase: {description: Caso, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetCase'}}}}
     GoldenSetCaseSummary: {description: Resumen del caso creado, content: {application/json: {schema: {$ref: '#/components/schemas/GoldenSetCaseSummary'}}}}
@@ -8979,37 +8903,6 @@ components:
         custom_dimensions: {type: array, items: {$ref: '#/components/schemas/RubricCustomDimension'}, description: 'Dimensiones libres del flujo modular (N >= 1).'}
     RubricVersion:
       allOf: [{$ref: '#/components/schemas/RubricInput'}, {type: object, required: [id, family_id, version, state, revision, rubric_kind, user_prompt], properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED, SUPERSEDED]}, revision: {type: integer}, template_origin_version_id: {type: string, format: uuid, nullable: true}}}]
-    CreateOverlayDraftRequest:
-      type: object
-      required: [name, baseline_version_id]
-      description: Borrador inicial de un overlay por desafío. baseline_version_id debe ser una rúbrica publicada del curso (referencia de origen; no define las dimensiones del overlay).
-      properties: {name: {type: string, minLength: 1, maxLength: 160}, baseline_version_id: {type: string, format: uuid}}
-    OverlayInput:
-      type: object
-      required: [name, custom_dimensions]
-      description: Autosave de un overlay. custom_dimensions son las dimensiones propias del desafío (N >= 1, claves únicas, suma de pesos exactamente 100).
-      properties:
-        name: {type: string, minLength: 1}
-        user_prompt: {type: string, description: Mensaje orientador del docente para la corrección.}
-        custom_dimensions: {type: array, minItems: 1, items: {$ref: '#/components/schemas/RubricCustomDimension'}}
-    OverlayVersion:
-      allOf: [{$ref: '#/components/schemas/OverlayInput'}, {type: object, required: [id, family_id, version, state, revision, rubric_kind, baseline_version_id], properties: {id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, state: {type: string, enum: [DRAFT, PUBLISHED]}, revision: {type: integer}, rubric_kind: {type: string, enum: [MODULAR_CUSTOM]}, baseline_version_id: {type: string, format: uuid}}}]
-    CourseOverlayItem:
-      type: object
-      required: [challenge_id, id, family_id, version, name, state, revision, rubric_kind]
-      properties: {challenge_id: {type: string, format: uuid}, id: {type: string, format: uuid}, family_id: {type: string, format: uuid}, version: {type: integer}, name: {type: string}, state: {type: string, enum: [DRAFT, PUBLISHED]}, revision: {type: integer}, rubric_kind: {type: string, enum: [MODULAR_CUSTOM]}, baseline_version_id: {type: string, format: uuid}}
-    CourseOverlayPage:
-      type: object
-      required: [items]
-      properties: {items: {type: array, items: {$ref: '#/components/schemas/CourseOverlayItem'}}}
-    EffectiveDimension:
-      type: object
-      required: [key, label, criterion, weight, origin]
-      properties: {key: {type: string}, label: {type: string}, criterion: {type: string}, anchors: {$ref: '#/components/schemas/RubricAnchors'}, weight: {type: number}, origin: {type: string, enum: [OVERLAY]}}
-    EffectiveProfile:
-      type: object
-      required: [dimensions]
-      properties: {dimensions: {type: array, items: {$ref: '#/components/schemas/EffectiveDimension'}}}
     TranscriptMessage:
       type: object
       required: [role, content, position]
@@ -9106,7 +8999,6 @@ components:
     Job: {type: object, required: [id, state], properties: {id: {type: string, format: uuid}, state: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}}}
     EvaluationPromptDraftInput: {type: object, required: [teacher_prompt, dimensions], properties: {teacher_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos > 0 que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricDimensionInput'}}}}
     RubricAuthoringDimensionInput: {type: object, required: [key, name, weight, description], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number, exclusiveMinimum: 0, maximum: 100}, description: {type: string, maxLength: 1000}}}
-    InstitutionalCalibrationOffer: {type: object, required: [status], properties: {rubric_version_id: {type: string, format: uuid, nullable: true}, status: {type: string, enum: [NONE, PENDING, ACCEPTED, REJECTED]}, decided_at: {type: string, format: date-time, nullable: true}}}
     RubricPromptPreviewInput: {type: object, required: [dimensions], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     RubricPromptPreview: {type: object, required: [user_prompt, template_version, case_count], properties: {user_prompt: {type: string, maxLength: 4000}, template_version: {type: string}, case_count: {type: integer}}}
     RubricExternalTemplateInput: {type: object, required: [dimensions, user_prompt], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, user_prompt: {type: string, minLength: 1, maxLength: 4000}, case_count: {type: integer, minimum: 3, maximum: 5}}}
@@ -9117,7 +9009,7 @@ components:
     RubricBundle: {type: object, required: [schema_version, dimensions, golden_cases], description: 'Sin ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricBundleDimension'}}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
     RubricBundleDimension: {type: object, required: [key, name, weight, description, levels], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number}, description: {type: string, maxLength: 1000}, levels: {type: object, required: [low, medium, high], description: 'low < medium < high en reference_score', properties: {low: {$ref: '#/components/schemas/RubricBundleLevel'}, medium: {$ref: '#/components/schemas/RubricBundleLevel'}, high: {$ref: '#/components/schemas/RubricBundleLevel'}}}}}
     RubricBundleLevel: {type: object, required: [behavior, example, reference_score], properties: {behavior: {type: string, maxLength: 1000}, example: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}}}
-    RubricBundleCase: {type: object, required: [transcript, reference_scores], properties: {level_hint: {type: string, enum: [LOW, MEDIUM, HIGH]}, transcript: {type: array, minItems: 2, maxItems: 12, items: {type: object, required: [role, content], properties: {role: {type: string, enum: [STUDENT, TUTOR]}, content: {type: string, maxLength: 2000}}}}, reference_scores: {type: object, description: 'Exactamente las claves de las dimensiones', additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: [object, 'null'], description: 'Opcional; las justificaciones ausentes, nulas o vacías se guardan como "Puntaje asignado por el docente sin justificación adicional."', additionalProperties: {type: [string, 'null'], maxLength: 2000}}}}
+    RubricBundleCase: {type: object, required: [transcript, reference_scores], properties: {level_hint: {type: string, enum: [LOW, MEDIUM, HIGH]}, transcript: {type: array, minItems: 2, maxItems: 12, items: {type: object, required: [role, content], properties: {role: {type: string, enum: [STUDENT, TUTOR]}, content: {type: string, maxLength: 2000}}}}, reference_scores: {type: object, description: 'Exactamente las claves de las dimensiones', additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: [object, 'null'], description: 'Opcional; las justificaciones ausentes, nulas o vacías se guardan como "Puntaje asignado por el docente sin justificación adicional."', additionalProperties: {type: [string, 'null'], maxLength: 2000}}, rehearsal_scores: {type: object, description: 'Solo en la propuesta asistida: ensayo del evaluador del curso por clave, de 0 a 100. Es comparación, nunca la referencia (reference_scores), y la confirmación lo ignora.', additionalProperties: {type: integer, minimum: 0, maximum: 100}}}}
     RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se generan los niveles y los casos de prueba. Sin él rige el del generador del curso o, si no, el global. En el curso es uno de los items de GET /courses/{courseId}/calibration-models; en el admin, un candidato vigente de la plataforma (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se encola nada). La validación previa y la propuesta llevan el mismo; con otro, la propuesta responde 409 AUTHORING_PREFLIGHT_REQUIRED'}}}
     RubricAssistJob: {type: object, required: [id, status, attempts], description: 'result solo con COMPLETED: en la validación previa {sufficient, missing[{dimension_key, reason}]}; en la propuesta, un RubricBundle', properties: {id: {type: string, format: uuid}, status: {type: string, enum: [QUEUED, RUNNING, COMPLETED, FAILED]}, attempts: {type: integer}, failure_code: {type: string, enum: [AI_DISABLED, BUDGET_EXHAUSTED, INVALID_MODEL_OUTPUT, AUTHORING_FAILED]}, result: {type: object, additionalProperties: true}}}
     RubricAuthoringLock: {type: object, required: [blocked, attempts_used], properties: {blocked: {type: boolean}, blocked_until: {type: string, format: date-time}, attempts_used: {type: integer}}}
