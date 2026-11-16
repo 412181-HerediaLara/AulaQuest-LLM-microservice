@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -47,7 +48,7 @@ public class EvaluatorAuthoringService {
    * @return el trabajo encolado
    * @throws IdempotencyKeyReusedException si la clave ya se usó con otra entrada */
   public AuthoringJob submit(Submission request, CallerIdentity actor) {
-    guard.requireCalibration(request.courseCohortId(), AiCallDomain.GENERATOR);
+    guard.requireCalibration(request.courseCohortId(), request.domain());
     String input = write(request.input());
     UUID key = request.idempotencyKey() == null ? UUID.randomUUID() : request.idempotencyKey();
     var owner = new AuthoringJob.Owner(request.courseCohortId(), actor.delegatedUserId());
@@ -89,9 +90,29 @@ public class EvaluatorAuthoringService {
     }
   }
 
-  /** @param courseCohortId curso-cohorte
+  /** Pedido de un trabajo del asistente: curso, tipo, entrada, clave de idempotencia y dominio de IA al que se
+   * atribuye la verificación del curso y el consumo.
+   * @param courseCohortId curso-cohorte
    * @param kind tipo de trabajo
    * @param input entrada ya validada
-   * @param idempotencyKey clave del pedido, o {@code null} para una nueva */
-  public record Submission(UUID courseCohortId, AuthoringJobKind kind, Object input, UUID idempotencyKey) { }
+   * @param idempotencyKey clave del pedido, o {@code null} para una nueva
+   * @param domain dominio de IA de la verificación y del consumo */
+  public record Submission(UUID courseCohortId, AuthoringJobKind kind, Object input, UUID idempotencyKey,
+      AiCallDomain domain) {
+
+    /** Pedido del asistente de rúbricas y golden set: atribuido al generador, como siempre.
+     * @param courseCohortIdParam curso-cohorte
+     * @param kindParam tipo de trabajo
+     * @param inputParam entrada ya validada
+     * @param idempotencyKeyParam clave del pedido, o {@code null} para una nueva */
+    public Submission(UUID courseCohortIdParam, AuthoringJobKind kindParam, Object inputParam,
+        UUID idempotencyKeyParam) {
+      this(courseCohortIdParam, kindParam, inputParam, idempotencyKeyParam, AiCallDomain.GENERATOR);
+    }
+
+    /** Valida que el dominio esté informado. */
+    public Submission {
+      Objects.requireNonNull(domain, "domain es obligatorio");
+    }
+  }
 }

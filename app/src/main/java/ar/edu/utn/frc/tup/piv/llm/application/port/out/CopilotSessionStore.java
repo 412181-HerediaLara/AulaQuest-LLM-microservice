@@ -97,6 +97,21 @@ public interface CopilotSessionStore {
   boolean hasInFlightTurn(UUID sessionId);
 
   /**
+   * Vuelve a encolar un turno del docente que falló, con la misma clave de idempotencia: pasa de FAILED
+   * a PENDING, borra el código de error, la fase y el progreso, y registra el trabajo nuevo en
+   * {@code job_id}. Un turno que no está FAILED no cambia (la respuesta del reintento es el mismo turno).
+   * El turno no suma revisión ni contador de mensajes: el reintento usa la misma revisión.
+   *
+   * @param organizationId organización
+   * @param courseCohortId curso
+   * @param sessionId sesión
+   * @param turnId turno fallido
+   * @param jobId trabajo de la cola que lo ejecutará en este intento
+   * @return si el turno estaba FAILED y se volvió a encolar
+   */
+  boolean requeueFailedTurn(UUID organizationId, UUID courseCohortId, UUID sessionId, UUID turnId, UUID jobId);
+
+  /**
    * Aplica el resultado de un turno en una sola transacción: inserta el turno que se agrega
    * (respuesta del copiloto o edición del docente), marca el turno pedido como SUCCEEDED, guarda
    * el bundle y los metadatos nuevos, suma la revisión, suma el contador de mensajes solo si el

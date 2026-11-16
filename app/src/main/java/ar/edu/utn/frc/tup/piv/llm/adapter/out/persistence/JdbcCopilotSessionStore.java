@@ -161,6 +161,16 @@ public class JdbcCopilotSessionStore implements CopilotSessionStore {
 
   /** {@inheritDoc} */
   @Override
+  public boolean requeueFailedTurn(UUID organizationId, UUID courseCohortId, UUID sessionId, UUID turnId,
+      UUID jobId) {
+    return jdbc.update("update llm.calibration_copilot_turns set status = 'PENDING', error_code = null,"
+        + " phase = null, progress = null, job_id = ?, updated_at = now()"
+        + " where id = ? and session_id = ? and organization_id = ? and course_cohort_id = ? and status = 'FAILED'",
+        jobId, turnId, sessionId, organizationId, courseCohortId) == 1;
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public boolean hasInFlightTurn(UUID sessionId) {
     Integer count = jdbc.queryForObject("select count(*) from llm.calibration_copilot_turns"
         + " where session_id = ? and status in " + IN_FLIGHT, Integer.class, sessionId);
