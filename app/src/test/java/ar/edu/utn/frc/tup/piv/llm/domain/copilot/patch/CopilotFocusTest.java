@@ -32,4 +32,21 @@ class CopilotFocusTest {
     }
     assertThatThrownBy(() -> CopilotFocus.parse(null)).isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void parsesALevelField() {
+    CopilotFocus focus = CopilotFocus.parse("dimensions[claridad].levels.medium");
+
+    assertThat(focus.kind()).isEqualTo(CopilotFocus.Kind.DIMENSION_FIELD);
+    assertThat(focus.key()).isEqualTo("claridad");
+    assertThat(focus.field()).isEqualTo("levels.medium");
+  }
+
+  @Test
+  void rejectsLevelPathsThatAreNotLowMediumOrHigh() {
+    assertThatThrownBy(() -> CopilotFocus.parse("dimensions[claridad].levels.bajo"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> CopilotFocus.parse("dimensions[claridad].levels"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
 }

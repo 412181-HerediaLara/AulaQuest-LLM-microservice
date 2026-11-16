@@ -17,8 +17,8 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Aplica un parche al borrador. Función pura: no muta la entrada. Todo o nada: con
- * una violación no se aplica nada. Con foco, solo se toca ese elemento. Las
+ * Aplica un parche al borrador. Función pura: no muta la entrada. Todo o nada:
+ * con una violación no se aplica nada. Con foco, solo se toca ese elemento. Las
  * operaciones de juicio del docente solo las manda TEACHER. Efectos en cadena
  * (cambios de nota, dimensiones, ensayos y resumen) y pesos: ver los métodos.
  */
@@ -118,12 +118,16 @@ public final class CopilotPatchApplier {
   }
 
 
-    private static boolean teacherOnly(CopilotPatchOp op) {
-      return op instanceof CopilotPatchOp.SetCaseNote
-          || op instanceof CopilotPatchOp.ConfirmCaseNotes
-          || op instanceof CopilotPatchOp.SkipRehearsal
-          || op instanceof CopilotPatchOp.ApproveSummary;
-    }
+  /**
+   * @param op operación del parche
+   * @return si la operación es de juicio del docente (notas, ensayos, resumen)
+   */
+  private static boolean teacherOnly(CopilotPatchOp op) {
+    return op instanceof CopilotPatchOp.SetCaseNote
+        || op instanceof CopilotPatchOp.ConfirmCaseNotes
+        || op instanceof CopilotPatchOp.SkipRehearsal
+        || op instanceof CopilotPatchOp.ApproveSummary;
+  }
 
   // Despacha una operación; las de juicio del docente solo las manda TEACHER.
   private static void dispatch(int index, CopilotPatchOp op, DraftState state, DimensionOps dims,
@@ -136,6 +140,7 @@ public final class CopilotPatchApplier {
     switch (op) {
       case CopilotPatchOp.SetScope o -> dims.setScope(index, o);
       case CopilotPatchOp.UpsertDimension o -> dims.upsertDimension(index, o);
+      case CopilotPatchOp.SetLevels o -> dims.setLevels(index, o);
       case CopilotPatchOp.RemoveDimension o -> dims.removeDimension(index, o);
       case CopilotPatchOp.SetTeacherPrompt o -> dims.setTeacherPrompt(index, o);
       case CopilotPatchOp.SelectSkill o -> dims.selectSkill(index, o);
@@ -445,6 +450,78 @@ public final class CopilotPatchApplier {
       s.touch(DIMENSIONS + "[" + op.key() + "]");
       s.markRehearsalsStale();
       s.markAllCasesForReview();
+    }
+
+    /**
+     * Cambia los niveles pedidos de una dimensión. Con foco, solo se toca ese
+     * nivel. Cada nivel cambiado marca el ensayo como desactualizado y anula el
+     * resumen (vía {@code touch}); un nivel igual al guardado no cuenta. La
+     * nota de referencia la pone el código ({@link CopilotLevel}).
+     * @param index posición de la operación en el parche
+     * @param op niveles pedidos
+     */
+    void setLevels(int index, CopilotPatchOp.SetLevels op) {
+      ObjectNode dim = s.findDimension(op.key());
+      if (dim == null) {
+        s.reject(index, CopilotPatchViolation.UNKNOWN_DIMENSION, "La dimensión no existe en el borrador");
+        return;
+      }
+      if (s.focus != null && (s.focus.kind() != CopilotFocus.Kind.DIMENSION_FIELD || !op.key().equals(s.focus.key()))) {
+        s.reject(index, CopilotPatchViolation.OUT_OF_FOCUS, "La operación toca otra dimensión que el foco");
+        return;
+      }
+      List<CopilotLevel> changed = changedLevels(index, dim, op);
+      if (changed.isEmpty()) {
+        return;
+      }
+      ObjectNode levels = DraftState.objectOf(dim, "levels");
+      for (CopilotLevel level : changed) {
+        levels.set(level.jsonKey(), levelNode(op.of(level), level));
+        s.touch(DIMENSIONS + "[" + op.key() + "]." + level.focusField());
+      }
+      s.markRehearsalsStale();
+    }
+
+    /**
+     * Niveles que el parche cambia respecto de lo guardado.
+     * @param index posición de la operación en el parche
+     * @param dim dimensión a comparar
+     * @param op niveles pedidos
+     * @return niveles que cambian; vacío si no cambia ninguno o el foco no lo deja
+     */
+    private List<CopilotLevel> changedLevels(int index, ObjectNode dim, CopilotPatchOp.SetLevels op) {
+      JsonNode stored = dim.get("levels");
+      List<CopilotLevel> changed = new ArrayList<>();
+      for (CopilotLevel level : CopilotLevel.values()) {
+        CopilotPatchOp.LevelText text = op.of(level);
+        if (text == null) {
+          continue;
+        }
+        if (s.focus != null && !level.focusField().equals(s.focus.field())) {
+          s.reject(index, CopilotPatchViolation.OUT_OF_FOCUS, "El foco es otro nivel de la dimensión");
+          return List.of();
+        }
+        JsonNode current = stored == null ? null : stored.get(level.jsonKey());
+        if (!levelNode(text, level).equals(current)) {
+          changed.add(level);
+        }
+      }
+      return changed;
+    }
+
+    /**
+     * Nodo de un nivel del bundle v2: conducta, ejemplo y la nota de referencia
+     * fija.
+     * @param text conducta y ejemplo del nivel
+     * @param level nivel, de donde sale la nota
+     * @return {@code {behavior, example, reference_score}}
+     */
+    private static ObjectNode levelNode(CopilotPatchOp.LevelText text, CopilotLevel level) {
+      ObjectNode node = JsonNodeFactory.instance.objectNode();
+      node.put("behavior", text.behavior());
+      node.put("example", text.example());
+      node.put("reference_score", level.referenceScore());
+      return node;
     }
 
     void removeDimension(int index, CopilotPatchOp.RemoveDimension op) {

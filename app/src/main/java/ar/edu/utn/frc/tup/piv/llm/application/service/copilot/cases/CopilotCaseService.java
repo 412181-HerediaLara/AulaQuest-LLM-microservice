@@ -2,17 +2,20 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases;
 
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
-import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.EvaluatorAuthoringService;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchor;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricAnchors;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStage;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotLevel;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -32,25 +35,28 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 /**
- * Casos de uso de casos y ensayo del copiloto (operaciones 8 y 9 del contrato, sin HTTP). Valida el pedido, encola
- * un turno {@code GENERATE_CASES} o {@code REHEARSE} en la cola {@code COPILOT_TURN} y, con la misma clave de
- * idempotencia, devuelve el mismo turno. Un turno de esa clave que terminó {@code FAILED} se vuelve a encolar.
- *
- * <p>El turno se identifica por una clave derivada de la sesión y la {@code Idempotency-Key}: así el reintento
- * encuentra el turno sin guardar más datos. El pedido de casos viaja en {@code patch} como {@code request_cases}; el
- * índice del ensayo viaja en {@code focus} ({@code golden_cases[n]}), y {@code null} significa todos los casos.
+ * Casos de uso de generación y ensayo de casos del copiloto (operaciones 8 y 9).
+ * <p>Ver docs/03-capacidades-de-ia/10-copiloto-authoring-operacion.md.
  */
 public class CopilotCaseService {
 
-  /** Casos máximos por borrador: los mismos que admite una versión de golden set. */
+  /**
+   * Casos máximos por borrador: los mismos que admite una versión de golden
+   * set.
+   */
   public static final int MAX_CASES = GoldenSetProposalInput.MAX_CASES;
   /** Etapa en la que se piden casos. */
   static final CopilotStage CASES_STAGE = CopilotStage.CASES;
-  /** Etapas en las que se puede ensayar: los casos ya existen y el docente está revisándolos. */
+  /**
+   * Etapas en las que se puede ensayar: los casos ya existen y el docente está
+   * revisándolos.
+   */
   static final Set<CopilotStage> REHEARSAL_STAGES = Set.of(CopilotStage.CASES, CopilotStage.REHEARSAL);
   /** Código del contrato: el pedido no cumple la forma o la etapa. */
   static final String VALIDATION = "COPILOT_VALIDATION";
-  /** Código del contrato: la revisión que mandó el docente ya no es la vigente. */
+  /**
+   * Código del contrato: la revisión que mandó el docente ya no es la vigente.
+   */
   static final String REVISION_CONFLICT = "COPILOT_REVISION_CONFLICT";
   /** Código del contrato: ya hay un turno en curso en la sesión. */
   static final String TURN_IN_PROGRESS = "COPILOT_TURN_IN_PROGRESS";
@@ -67,22 +73,27 @@ public class CopilotCaseService {
   /** Nombre del origen del pedido automático, para el docente delegado. */
   private static final String AUTO_SERVICE = "copilot-turn";
 
-  /** Lo que se guarda del turno que se encola: tipo, autor, operaciones y ruta del foco.
-   * @param kind tipo de turno
-   * @param author quién lo pide
-   * @param patch operaciones del turno, o nulo
-   * @param focus ruta del caso a ensayar, o nulo */
-  private record TurnDraft(CopilotTurnKind kind, CopilotAuthor author, JsonNode patch, String focus) {
-  }
-
   /** Sesiones y turnos. */
   private final CopilotSessionStore store;
-  /** Cola de autoría: encola los trabajos {@code COPILOT_TURN} y valida que el curso use IA. */
+  /**
+   * Cola de autoría: encola los trabajos {@code COPILOT_TURN} y valida que el
+   * curso use IA.
+   */
   private final EvaluatorAuthoringService queue;
   /** Serializador JSON. */
   private final ObjectMapper mapper;
   /** Reloj del sistema. */
   private final Clock clock;
+
+  /**
+   * Lo que se guarda del turno que se encola.
+   * @param kind tipo de turno
+   * @param author quién lo pide
+   * @param patch operaciones del turno, o nulo
+   * @param focus ruta del caso a ensayar, o nulo
+   */
+  private record TurnDraft(CopilotTurnKind kind, CopilotAuthor author, JsonNode patch, String focus) {
+  }
 
   /**
    * @param storeParam sesiones y turnos
@@ -99,16 +110,13 @@ public class CopilotCaseService {
   }
 
   /**
-   * Pide la generación de casos (operación 8). Con una clave ya usada devuelve el mismo turno; si ese turno
-   * terminó {@code FAILED}, lo vuelve a encolar.
-   *
-   * @param session sesión, tal como la leyó quien llama
+   * Pide la generación de casos (operación 8).
+   * @param session sesión leída por quien llama
    * @param revision revisión que vio el docente
-   * @param targets un objetivo por caso: puntaje por clave de dimensión, de 0 a 100; de 1 a 5 casos
+   * @param targets un objetivo por caso, de 0 a 100 por dimensión
    * @param actor docente que lo pide
    * @param idempotencyKey clave de idempotencia (obligatoria)
-   * @return el turno en cola, o el existente con esa clave
-   * @throws CopilotCaseException si el pedido no se puede encolar
+   * @return el turno de casos
    */
   public CopilotTurn generate(CopilotSession session, long revision, List<Map<String, Integer>> targets,
       CallerIdentity actor, UUID idempotencyKey) {
@@ -121,16 +129,13 @@ public class CopilotCaseService {
   }
 
   /**
-   * Pide el ensayo de un caso o de todos (operación 9). El ensayo usa el modelo del curso y guarda sus notas solo
-   * en el borrador ({@code rehearsal_scores}); nunca toca la referencia.
-   *
-   * @param session sesión, tal como la leyó quien llama
+   * Pide el ensayo de un caso o de todos (operación 9).
+   * @param session sesión leída por quien llama
    * @param revision revisión que vio el docente
-   * @param index caso a ensayar, desde 0, o nulo para todos
+   * @param index caso a ensayar desde 0, o nulo para todos
    * @param actor docente que lo pide
    * @param idempotencyKey clave de idempotencia (obligatoria)
-   * @return el turno en cola, o el existente con esa clave
-   * @throws CopilotCaseException si el pedido no se puede encolar
+   * @return el turno de ensayo
    */
   public CopilotTurn rehearse(CopilotSession session, long revision, Integer index, CallerIdentity actor,
       UUID idempotencyKey) {
@@ -149,10 +154,7 @@ public class CopilotCaseService {
   }
 
   /**
-   * Indica si un pedido automático de casos (de un turno de chat que los pidió) se puede encolar con el borrador
-   * que deja ese turno. No mira turnos en curso ni la revisión, porque el propio turno de chat es el que está
-   * cerrando.
-   *
+   * Indica si un pedido automático de casos se puede encolar con el borrador.
    * @param session sesión
    * @param bundle borrador que deja el turno de chat
    * @param targets pedidos de casos
@@ -168,14 +170,11 @@ public class CopilotCaseService {
   }
 
   /**
-   * Encola la generación de casos pedidos por el copiloto en un turno de chat. Es automático: no tiene clave de
-   * idempotencia, así que cada pedido es un turno nuevo.
-   *
-   * @param session sesión (su etapa, dueño y curso)
-   * @param bundle borrador ya aplicado por el turno de chat, contra el que se valida
+   * Encola los casos pedidos por el copiloto en un turno de chat (sin clave).
+   * @param session sesión (etapa, dueño y curso)
+   * @param bundle borrador ya aplicado por el turno de chat
    * @param targets pedidos de casos
    * @return el turno encolado
-   * @throws CopilotCaseException si el pedido no pasa la validación
    */
   public CopilotTurn queueGeneration(CopilotSession session, JsonNode bundle, List<Map<String, Integer>> targets) {
     validateCases(session, bundle, targets);
@@ -185,8 +184,8 @@ public class CopilotCaseService {
   }
 
   /**
-   * Los pedidos de casos que lleva un turno {@code GENERATE_CASES} ({@code patch}).
-   *
+   * Los pedidos de casos que lleva un turno {@code GENERATE_CASES} ({@code
+   * patch}).
    * @param patch operaciones del turno
    * @return un objetivo por caso, en orden
    */
@@ -200,26 +199,56 @@ public class CopilotCaseService {
         continue;
       }
       for (JsonNode item : op.path("cases")) {
-        Map<String, Integer> targets = new TreeMap<>();
-        item.path("targets").fields().forEachRemaining(field -> targets.put(field.getKey(), field.getValue().asInt()));
-        out.add(targets);
+        out.add(caseTargets(item));
       }
     }
     return out;
   }
 
   /**
+   * Las dimensiones del borrador como las ensaya la calibración: con sus tres
+   * niveles como anclas, y la nota de referencia fija del código (25, 60 y 90).
    * @param bundle borrador
-   * @return las dimensiones del borrador como las ensaya el evaluador, sin anclas
+   * @return una especificación por dimensión, en orden
+   * @throws IllegalArgumentException si algún nivel no tiene conducta o si la
+   *     dimensión no es válida
    */
-  static List<ProposedCaseScorer.DraftDimension> draftDimensionsOf(JsonNode bundle) {
-    List<ProposedCaseScorer.DraftDimension> out = new ArrayList<>();
+  static List<RubricDimensionSpec> specsOf(JsonNode bundle) {
+    List<RubricDimensionSpec> out = new ArrayList<>();
     for (JsonNode dimension : dimensionsOf(bundle)) {
-      out.add(new ProposedCaseScorer.DraftDimension(dimension.path("key").asText(),
-          dimension.path("name").asText(), dimension.path("weight").decimalValue(),
-          dimension.path("description").asText()));
+      JsonNode levels = dimension.path("levels");
+      out.add(new RubricDimensionSpec(dimension.path("key").asText(), dimension.path("name").asText(),
+          dimension.path("weight").decimalValue(), dimension.path("description").asText(),
+          new RubricAnchors(anchorOf(levels, CopilotLevel.LOW), anchorOf(levels, CopilotLevel.MEDIUM),
+              anchorOf(levels, CopilotLevel.HIGH))));
     }
     return out;
+  }
+
+  /**
+   * @param bundle borrador
+   * @return si cada dimensión trae sus tres niveles con conducta y ejemplo no
+   *     vacíos
+   */
+  static boolean levelsComplete(JsonNode bundle) {
+    for (JsonNode dimension : dimensionsOf(bundle)) {
+      JsonNode levels = dimension.path("levels");
+      for (CopilotLevel level : CopilotLevel.values()) {
+        JsonNode node = levels.path(level.jsonKey());
+        if (!node.path("behavior").isTextual() || node.path("behavior").asText().isBlank()
+            || !node.path("example").isTextual() || node.path("example").asText().isBlank()) {
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  // Ancla de un nivel: conducta y ejemplo del borrador, y la nota de referencia
+  // que pone el código.
+  private static RubricAnchor anchorOf(JsonNode levels, CopilotLevel level) {
+    JsonNode node = levels.path(level.jsonKey());
+    return new RubricAnchor(node.path("behavior").asText(), level.referenceScore(), node.path("example").asText());
   }
 
   /**
@@ -243,7 +272,8 @@ public class CopilotCaseService {
     return cases != null && cases.isArray() ? cases : JsonNodeFactory.instance.arrayNode();
   }
 
-  // Devuelve el turno del reintento si la clave ya existe; nulo si es un pedido nuevo.
+  // Devuelve el turno del reintento si la clave ya existe; nulo si es un pedido
+  // nuevo.
   private UUID replayOrNull(CopilotSession session, UUID idempotencyKey, CallerIdentity actor) {
     if (idempotencyKey == null) {
       throw new CopilotCaseException(VALIDATION, "Idempotency-Key es obligatoria");
@@ -271,7 +301,8 @@ public class CopilotCaseService {
         new TurnDraft(CopilotTurnKind.GENERATE_CASES, CopilotAuthor.TEACHER, patch, null), idempotencyKey, actor);
   }
 
-  // Un turno fallido vuelve a la cola con un trabajo nuevo: la clave del trabajo incluye el trabajo anterior.
+  // Un turno fallido vuelve a la cola con un trabajo nuevo: la clave del
+  // trabajo incluye el trabajo anterior.
   private void requeue(CopilotSession session, CopilotTurn failed, CallerIdentity actor) {
     String previousJob = String.valueOf(failed.jobId());
     UUID jobKey = UUID.nameUUIDFromBytes((failed.id() + ":" + previousJob).getBytes(StandardCharsets.UTF_8));
@@ -281,8 +312,9 @@ public class CopilotCaseService {
     store.requeueFailedTurn(session.organizationId(), session.courseCohortId(), session.id(), failed.id(), job.id());
   }
 
-  // Encola el trabajo y guarda el turno en PENDING. El id del turno y la clave del trabajo son la misma para el
-  // primer intento, así que un reintento con la misma clave llega a este mismo turno.
+  // Encola el trabajo y guarda el turno en PENDING. El id del turno y la clave
+  // del trabajo son la misma para el primer intento, así que un reintento con
+  // la misma clave llega a este mismo turno.
   private CopilotTurn enqueue(CopilotSession session, UUID turnId, TurnDraft draft, UUID idempotencyKey,
       CallerIdentity actor) {
     var job = queue.submit(new EvaluatorAuthoringService.Submission(session.courseCohortId(),
@@ -332,8 +364,8 @@ public class CopilotCaseService {
     }
   }
 
-  // Reglas de la generación: etapa CASES, de 1 a 5 casos por pedido, tope total de 5, objetivos con las claves
-  // exactas del borrador y notas de 0 a 100.
+  // Reglas de la generación: etapa CASES, de 1 a 5 casos por pedido, tope total
+  // de 5, objetivos con las claves exactas del borrador y notas de 0 a 100.
   private static void validateCases(CopilotSession session, JsonNode bundle, List<Map<String, Integer>> targets) {
     if (session.stage() != CASES_STAGE) {
       throw new CopilotCaseException(VALIDATION, "Los casos se piden en la etapa CASES");
@@ -349,6 +381,11 @@ public class CopilotCaseService {
     if (existing + targets.size() > MAX_CASES) {
       throw new CopilotCaseException(VALIDATION, "El borrador ya tiene " + existing + " casos; el tope es 5");
     }
+    validateTargets(targets, keys);
+  }
+
+  // Cada caso puntúa exactamente las dimensiones del borrador, con notas de 0 a 100.
+  private static void validateTargets(List<Map<String, Integer>> targets, Set<String> keys) {
     for (Map<String, Integer> target : targets) {
       if (target == null || !target.keySet().equals(keys)) {
         throw new CopilotCaseException(VALIDATION, "Cada caso debe puntuar exactamente las dimensiones del borrador");
@@ -361,7 +398,8 @@ public class CopilotCaseService {
     }
   }
 
-  // Reglas del ensayo: etapa CASES o REHEARSAL, y el índice debe existir si se pide uno.
+  // Reglas del ensayo: etapa CASES o REHEARSAL, y el índice debe existir si se
+  // pide uno.
   private static void validateRehearsal(CopilotSession session, Integer index) {
     if (!REHEARSAL_STAGES.contains(session.stage())) {
       throw new CopilotCaseException(VALIDATION, "El ensayo se pide en la etapa CASES o REHEARSAL");
@@ -375,7 +413,20 @@ public class CopilotCaseService {
     }
   }
 
-  // El pedido de casos viaja como una operación request_cases, igual que la forma del parche.
+  // El pedido de casos viaja como una operación request_cases, igual que la
+  // Objetivos de un pedido de caso del parche, en orden de clave.
+  private static Map<String, Integer> caseTargets(JsonNode item) {
+    Map<String, Integer> targets = new TreeMap<>();
+    item.path("targets").fields().forEachRemaining(field -> targets.put(field.getKey(), field.getValue().asInt()));
+    return targets;
+  }
+
+  // Entradas de un mapa ordenadas por clave, para escribir siempre igual.
+  private static List<Map.Entry<String, Integer>> sortedEntries(Map<String, Integer> values) {
+    return new TreeMap<>(values).entrySet().stream().toList();
+  }
+
+  // forma del parche.
   private ArrayNode requestPatch(List<Map<String, Integer>> targets) {
     ObjectNode op = mapper.createObjectNode();
     op.put("op", REQUEST_CASES);
@@ -383,7 +434,9 @@ public class CopilotCaseService {
     if (targets != null) {
       for (Map<String, Integer> target : targets) {
         ObjectNode values = cases.addObject().putObject("targets");
-        new TreeMap<>(target).forEach(values::put);
+        for (Map.Entry<String, Integer> entry : sortedEntries(target)) {
+          values.put(entry.getKey(), entry.getValue());
+        }
       }
     }
     ArrayNode patch = mapper.createArrayNode();

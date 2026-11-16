@@ -28,6 +28,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.CaseStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.RehearsalState;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.RubricDimensionSpec;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta.ReviewStatus;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -68,7 +69,7 @@ class CopilotCaseRunnerTest {
     when(store.markRunning(any(), any(), any())).thenReturn(true);
     when(model.ask(anyString(), anyString())).thenReturn(reply(CASE_JSON));
     when(store.applyTurnResult(any())).thenAnswer(inv -> new ApplyOutcome.Applied(null, null));
-    when(scorer.scoreDraft(any(), any(), any(), any())).thenReturn(Map.of("claridad", 70, "autonomia", 40));
+    when(scorer.score(any(), any(), any(), any())).thenReturn(Map.of("claridad", 70, "autonomia", 40));
   }
 
   @Test
@@ -163,7 +164,40 @@ class CopilotCaseRunnerTest {
     assertThat(first.rehearsal()).isEqualTo(RehearsalState.DONE);
     assertThat(first.rehearsalScores()).containsEntry("claridad", 70).containsEntry("autonomia", 40);
     assertThat(meta(saved).caseStatus().get(1).rehearsal()).isEqualTo(RehearsalState.STALE);
-    verify(scorer, times(1)).scoreDraft(any(), any(), any(), any());
+    verify(scorer, times(1)).score(any(), any(), any(), any());
+  }
+
+  @Test
+  void ensayoPuntuaConLasAnclasDelBorradorYLasNotasFijas() {
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundleWithCases(1), null, null);
+
+    runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, null));
+
+    var captor = ArgumentCaptor.forClass(List.class);
+    verify(scorer).score(captor.capture(), any(), any(), any());
+    @SuppressWarnings("unchecked")
+    List<RubricDimensionSpec> dimensions = captor.getValue();
+    assertThat(dimensions).extracting(RubricDimensionSpec::key).containsExactly("claridad", "autonomia");
+    RubricDimensionSpec claridad = dimensions.get(0);
+    assertThat(claridad.anchors().low().referenceScore()).isEqualTo(25);
+    assertThat(claridad.anchors().medium().referenceScore()).isEqualTo(60);
+    assertThat(claridad.anchors().high().referenceScore()).isEqualTo(90);
+    assertThat(claridad.anchors().medium().behavior()).isEqualTo("claridad conducta media");
+    assertThat(claridad.anchors().high().example()).isEqualTo("Ejemplo alto");
+  }
+
+  @Test
+  void ensayoSinLosTresNivelesFallaConCopilotValidationAntesDePuntuar() {
+    ObjectNode bundle = bundleWithCases(1);
+    ((ObjectNode) bundle.get("dimensions").get(1).get("levels")).remove("high");
+    CopilotSession session = session(CopilotStage.REHEARSAL, bundle, null, null);
+
+    var outcome = runner.run(session, turnWithFocus(CopilotTurnKind.REHEARSE, null));
+
+    assertThat(outcome.succeeded()).isFalse();
+    assertThat(outcome.errorCode()).isEqualTo("COPILOT_VALIDATION");
+    verify(scorer, never()).score(any(), any(), any(), any());
+    verify(store, never()).applyTurnResult(any());
   }
 
   @Test
@@ -174,14 +208,14 @@ class CopilotCaseRunnerTest {
 
     runner.run(session, turn);
 
-    verify(scorer, times(1)).scoreDraft(any(), any(), any(), any());
+    verify(scorer, times(1)).score(any(), any(), any(), any());
     assertThat(meta(applied()).caseStatus().get(1).rehearsal()).isEqualTo(RehearsalState.DONE);
     assertThat(meta(applied()).caseStatus().get(0).rehearsal()).isEqualTo(RehearsalState.SKIPPED);
   }
 
   @Test
   void sinModeloDeCalibracionElEnsayoFallaConUnCodigoClaro() {
-    when(scorer.scoreDraft(any(), any(), any(), any()))
+    when(scorer.score(any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("No hay modelo de calibración disponible"));
     CopilotSession session = session(CopilotStage.CASES, bundleWithCases(1), null, null);
     CopilotTurn turn = turnWithFocus(CopilotTurnKind.REHEARSE, "golden_cases[0]");
@@ -263,16 +297,27 @@ class CopilotCaseRunnerTest {
     return bundle;
   }
 
+  /** Niveles bajo, medio y alto de una dimensión, con la nota de referencia que pone el código. */
+  private static void levels(ObjectNode dimension, String key) {
+    ObjectNode levels = dimension.putObject("levels");
+    levels.putObject("low").put("behavior", key + " conducta baja").put("example", "Ejemplo bajo")
+        .put("reference_score", 25);
+    levels.putObject("medium").put("behavior", key + " conducta media").put("example", "Ejemplo medio")
+        .put("reference_score", 60);
+    levels.putObject("high").put("behavior", key + " conducta alta").put("example", "Ejemplo alto")
+        .put("reference_score", 90);
+  }
+
   /** Borrador con dos dimensiones y {@code cases} casos ya escritos con su referencia. */
   private ObjectNode bundleWithCases(int cases) {
     ObjectNode bundle = mapper.createObjectNode();
     bundle.put("schema_version", 2);
     bundle.put("kind", "COURSE");
     var dimensions = bundle.putArray("dimensions");
-    dimensions.addObject().put("key", "claridad").put("name", "Claridad").put("weight", 60)
-        .put("description", "Explica con claridad.");
-    dimensions.addObject().put("key", "autonomia").put("name", "Autonomía").put("weight", 40)
-        .put("description", "Trabaja solo.");
+    levels(dimensions.addObject().put("key", "claridad").put("name", "Claridad").put("weight", 60)
+        .put("description", "Explica con claridad."), "claridad");
+    levels(dimensions.addObject().put("key", "autonomia").put("name", "Autonomía").put("weight", 40)
+        .put("description", "Trabaja solo."), "autonomia");
     var golden = bundle.putArray("golden_cases");
     for (int i = 0; i < cases; i++) {
       var item = golden.addObject();

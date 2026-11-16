@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleKind;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,9 +28,17 @@ public final class CopilotPatchParser {
   public static final int MAX_DESCRIPTION = 1000;
   /** Largo máximo de una skill en línea (tope de rubric-bundle-v2, 4000). */
   public static final int MAX_MARKDOWN = 4000;
+  /**
+   * Largo máximo de la conducta y del ejemplo de un nivel (tope de
+   * rubric-bundle-v2, 1000).
+   */
+  public static final int MAX_LEVEL = 1000;
   /** Largo máximo de las instrucciones del docente. */
   public static final int MAX_TEACHER_PROMPT = 8000;
-  /** Largo máximo de texto general (mensajes y campos libres no listados arriba). */
+  /**
+   * Largo máximo de texto general (mensajes y campos libres no listados
+   * arriba).
+   */
   public static final int MAX_TEXT = 2000;
   /** Largo máximo de una clave de skill del catálogo. */
   public static final int MAX_SKILL_KEY = 120;
@@ -106,7 +115,9 @@ public final class CopilotPatchParser {
     return new Parsed(ops, violations);
   }
 
-  /** Lee una operación y acumula sus violaciones con la ruta de la operación. */
+  /**
+   * Lee una operación y acumula sus violaciones con la ruta de la operación.
+   */
   private static final class Reader {
     /** Lista compartida donde se acumulan las violaciones. */
     private final List<CopilotPatchViolation> violations;
@@ -114,7 +125,9 @@ public final class CopilotPatchParser {
     private String base;
     /** Cantidad de violaciones antes de leer la operación. */
     private int before;
-    /** Lector de campos, compartido por los lectores de dimensiones y de casos. */
+    /**
+     * Lector de campos, compartido por los lectores de dimensiones y de casos.
+     */
     private final Fields f = new Fields(this);
     /** Lector de operaciones de dimensiones. */
     private final DimensionReader dims = new DimensionReader(this);
@@ -158,6 +171,7 @@ public final class CopilotPatchParser {
       return switch (opNode.asText()) {
         case "set_scope" -> dims.scopeOp(node);
         case "upsert_dimension" -> dims.upsertDimension(node);
+        case "set_levels" -> dims.levelsOp(node, known);
         case "remove_dimension" -> dims.removeDimension(node);
         case "set_teacher_prompt" -> dims.teacherPromptOp(node);
         case "select_skill" -> dims.selectSkill(node);
@@ -321,6 +335,58 @@ public final class CopilotPatchParser {
       String description = f.text(node, "description", MAX_DESCRIPTION, false);
       return key == null || !r.clean() ? null
           : new CopilotPatchOp.UpsertDimension(key, name, weight, description);
+    }
+
+    /**
+     * Operación {@code set_levels}: clave conocida y al menos un nivel. El
+     * {@code reference_score} que llegue se ignora sin violación: lo fija el
+     * código.
+     * @param node operación del parche
+     * @param known claves de las dimensiones del borrador
+     * @return la operación, o null si hay violaciones
+     */
+    CopilotPatchOp levelsOp(JsonNode node, Set<String> known) {
+      String key = f.key(node, KEY);
+      if (key != null && !known.contains(key)) {
+        r.add(KEY, CopilotPatchViolation.UNKNOWN_DIMENSION, "Dimensión que no existe en el borrador");
+      }
+      boolean any = Arrays.stream(CopilotLevel.values()).anyMatch(level -> node.has(level.jsonKey()));
+      if (!any) {
+        r.violations.add(new CopilotPatchViolation(r.base, CopilotPatchViolation.REQUIRED,
+            "Enviá al menos un nivel: low, medium o high"));
+      }
+      CopilotPatchOp.LevelText low = level(node, CopilotLevel.LOW);
+      CopilotPatchOp.LevelText medium = level(node, CopilotLevel.MEDIUM);
+      CopilotPatchOp.LevelText high = level(node, CopilotLevel.HIGH);
+      return key == null || !r.clean() || !any ? null : new CopilotPatchOp.SetLevels(key, low, medium, high);
+    }
+
+    /**
+     * Lee un nivel con su ruta exacta ({@code /patch/<n>/low/behavior}). Un
+     * nivel ausente no es error: el parche puede traer uno solo.
+     * @param node operación del parche
+     * @param level nivel a leer
+     * @return el texto del nivel, o null si no llega o tiene errores
+     */
+    private CopilotPatchOp.LevelText level(JsonNode node, CopilotLevel level) {
+      JsonNode value = node.get(level.jsonKey());
+      if (value == null || value.isNull()) {
+        return null;
+      }
+      String outer = r.base;
+      r.base = outer + "/" + level.jsonKey();
+      try {
+        if (!value.isObject()) {
+          r.violations.add(new CopilotPatchViolation(r.base, CopilotPatchViolation.INVALID_TYPE,
+              "Tiene que ser un objeto con behavior y example"));
+          return null;
+        }
+        String behavior = f.text(value, "behavior", MAX_LEVEL, true);
+        String example = f.text(value, "example", MAX_LEVEL, true);
+        return behavior == null || example == null ? null : new CopilotPatchOp.LevelText(behavior, example);
+      } finally {
+        r.base = outer;
+      }
     }
 
     CopilotPatchOp removeDimension(JsonNode node) {
