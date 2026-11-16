@@ -119,7 +119,8 @@ public class CourseFunctionPolicyAdminService {
   @Transactional(readOnly = true)
   public CourseFunctionPolicyException get(UUID organizationId, UUID courseId, ModelFunction function) {
     requireCourseOrganization(organizationId, courseId);
-    return coursePolicies.find(organizationId, courseId, function).orElseThrow(this::courseNotFound);
+    return coursePolicies.findAny(organizationId, courseId, function)
+        .filter(exception -> exception.active() || exception.policy().pending() != null).orElseThrow(this::courseNotFound);
   }
 
   /** Crea o actualiza una excepción.

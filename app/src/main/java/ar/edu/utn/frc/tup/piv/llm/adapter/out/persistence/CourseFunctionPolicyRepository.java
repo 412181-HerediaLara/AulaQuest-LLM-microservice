@@ -72,7 +72,7 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
   public List<CourseFunctionPolicyException> findAll(UUID organizationId, ModelFunction function) {
     assertScope(organizationId);
     return jdbc.query(SELECT_FIELDS + FIELDS + TABLE
-        + " where organization_id=? and function=? and active order by course_cohort_id",
+        + " where organization_id=? and function=? and (active or pending_mode is not null) order by course_cohort_id",
         CourseFunctionPolicyRepository::map, organizationId, key(function));
   }
 
@@ -115,10 +115,11 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
     assertScope(policy.organizationId());
     if (expectedVersion == 0) {
       try {
-      jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode,"
+        jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode,"
           + "fallback_to_org,fallback_cap_usd,fallback_cap_period,ai_hold_hours,pending_mode,"
-          + "pending_effective_at,pending_requested_by,pending_requested_at,pending_removal,version,updated_by,updated_at)"
-          + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,1,?,now())", policy.organizationId(), courseId,
+          + "pending_effective_at,pending_requested_by,pending_requested_at,pending_removal,active,deactivated_at,"
+          + "version,updated_by,updated_at)"
+          + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,false,now(),1,?,now())", policy.organizationId(), courseId,
           key(policy.function()), policy.mode().name(), policy.fallbackToOrganization(), policy.fallbackCapUsd(),
           name(policy.fallbackCapPeriod()), policy.aiHoldHours(), pending.mode().name(),
           Timestamp.from(pending.effectiveAt()), pending.requestedBy(), Timestamp.from(pending.requestedAt()),
@@ -129,8 +130,7 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
     } else {
       int rows = jdbc.update("update llm.course_function_policy set mode=?,fallback_to_org=?,fallback_cap_usd=?,"
           + "fallback_cap_period=?,ai_hold_hours=?,pending_mode=?,pending_effective_at=?,pending_requested_by=?,"
-          + "pending_requested_at=?,pending_removal=?,active=true,deactivated_at=null,deactivated_by=null,"
-          + "deactivation_reason=null,version=version+1,updated_by=?,updated_at=now()"
+          + "pending_requested_at=?,pending_removal=?,version=version+1,updated_by=?,updated_at=now()"
           + " where organization_id=? and course_cohort_id=? and function=? and version=?",
           policy.mode().name(), policy.fallbackToOrganization(), policy.fallbackCapUsd(), name(policy.fallbackCapPeriod()),
           policy.aiHoldHours(), pending.mode().name(), Timestamp.from(pending.effectiveAt()), pending.requestedBy(),
@@ -138,7 +138,7 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
           key(policy.function()), expectedVersion);
       conflictUnless(rows, policy.organizationId(), policy.function(), expectedVersion);
     }
-    return find(policy.organizationId(), courseId, policy.function()).orElseThrow();
+    return findAny(policy.organizationId(), courseId, policy.function()).orElseThrow();
   }
 
   /** {@inheritDoc} */
@@ -163,7 +163,7 @@ public class CourseFunctionPolicyRepository implements CourseFunctionPolicyPort 
   /** {@inheritDoc} */
   @Override
   public Optional<CourseFunctionPolicyException> lockNextDue(Instant now) {
-    return jdbc.query(SELECT_FIELDS + FIELDS + TABLE + " where active and pending_mode is not null"
+    return jdbc.query(SELECT_FIELDS + FIELDS + TABLE + " where pending_mode is not null"
         + " and pending_effective_at<=? order by pending_effective_at,organization_id,course_cohort_id,function"
         + " limit 1 for update skip locked", CourseFunctionPolicyRepository::map, Timestamp.from(now))
         .stream().findFirst();

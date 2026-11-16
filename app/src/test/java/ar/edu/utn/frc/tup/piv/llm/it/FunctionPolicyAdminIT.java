@@ -28,6 +28,49 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
   private final UUID orgB = UUID.randomUUID();
 
   @Autowired private FunctionPolicyActivationWorker activationWorker;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort functionPolicies;
+
+  @Test
+  void scheduledNewAndInactiveExceptionsRemainInvisibleToResolutionUntilActivation() throws Exception {
+    UUID first = UUID.randomUUID();
+    UUID second = UUID.randomUUID();
+    jdbc.update("insert into llm.course_organizations(course_id,organization_id) values (?,?),(?,?)",
+        first, orgA, second, orgA);
+    putPolicy(orgA, "tutor", policyBody("OFF", "effective_at", Instant.now().minusSeconds(60).toString()))
+        .andExpect(status().isOk());
+    send(orgA, put(BASE + "/tutor/courses/" + second).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("ORGANIZATION")))).andExpect(status().isOk());
+    send(orgA, delete(BASE + "/tutor/courses/" + second).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(Map.of("reason", "remove", "version", 1,
+            "effective_at", Instant.now().minusSeconds(60).toString()))))
+        .andExpect(status().isOk());
+    Map<String, Object> body = policyBody("OFF");
+    body.put("course_ids", java.util.List.of(first, second));
+    body.put("versions", Map.of(second.toString(), 2));
+    send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(body))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items[0].active").value(false))
+        .andExpect(jsonPath("$.items[1].active").value(false));
+    send(orgA, get(BASE + "/tutor/courses")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(2));
+    send(orgA, get(BASE + "/tutor/courses/" + first)).andExpect(status().isOk())
+        .andExpect(jsonPath("$.pending_mode").value("OFF"));
+    try (var ignored = organizationScope.bindOrganization(orgA)) {
+      assertThat(functionPolicies.findCourse(orgA, first, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR))
+          .isEmpty();
+      assertThat(functionPolicies.findCourse(orgA, second, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR))
+          .isEmpty();
+    }
+    jdbc.update("update llm.course_function_policy set pending_effective_at=now()-interval '1 second'"
+        + " where organization_id=? and course_cohort_id in (?,?)", orgA, first, second);
+    activationWorker.applyDue();
+    try (var ignored = organizationScope.bindOrganization(orgA)) {
+      assertThat(functionPolicies.findCourse(orgA, first, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR))
+          .isPresent();
+      assertThat(functionPolicies.findCourse(orgA, second, ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR))
+          .isPresent();
+    }
+  }
 
   @org.junit.jupiter.api.AfterEach
   void cleanUp() {
@@ -47,6 +90,8 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
     jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
         + "model_deployment_id,enabled) values (?,?,?,?,true)", courseTeacher, course, "tutor",
         fakeDeployment("tutor"));
+    jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode)"
+        + " values (?,?,'tutor','ORGANIZATION')", orgA, course);
 
     send(orgA, put(BASE + "/code_agent/courses/" + course).contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsString(policyBody("TEACHER_KEY_ONLY"))))
@@ -72,7 +117,7 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
         .andExpect(jsonPath("$.pending_mode").value("OFF"))
         .andExpect(jsonPath("$.active").value(true))
-        .andExpect(jsonPath("$.version").value(1));
+        .andExpect(jsonPath("$.version").value(2));
     assertThat(jdbc.queryForObject("select count(*) from llm.event_outbox where event_type=? and message_key=?"
         + " and organization_id=?", Integer.class, "AI_FUNCTION_MODE_CHANGE_SCHEDULED", courseTeacher.toString(), orgA))
         .as("el cambio de excepción avisa al dueño del curso").isEqualTo(1);
@@ -113,12 +158,12 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
 
     send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
         BASE + "/tutor/courses/" + course).contentType(MediaType.APPLICATION_JSON)
-        .content(json.writeValueAsString(Map.of("reason", "restaurar default", "version", 1))))
+        .content(json.writeValueAsString(Map.of("reason", "restaurar default", "version", 2))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.active").value(false))
         .andExpect(jsonPath("$.mode").value("ORGANIZATION"))
         .andExpect(jsonPath("$.pending_removal").value(false))
-        .andExpect(jsonPath("$.version").value(2));
+        .andExpect(jsonPath("$.version").value(3));
     assertThat(jdbc.queryForObject("select count(*) from llm.course_function_policy"
         + " where organization_id=? and course_cohort_id=? and function='tutor'", Integer.class, orgA, course))
         .as("la baja es lógica").isEqualTo(1);
@@ -129,8 +174,8 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
     send(orgA, put(BASE + "/tutor/courses/" + course).contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsString(policyBody("OFF"))))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.active").value(true))
-        .andExpect(jsonPath("$.version").value(3));
+        .andExpect(jsonPath("$.active").value(false))
+        .andExpect(jsonPath("$.version").value(4));
     send(orgA, put(BASE + "/tutor/courses/" + course).header("If-Match", 1)
         .contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsString(policyBody("OFF"))))
         .andExpect(status().isConflict());
