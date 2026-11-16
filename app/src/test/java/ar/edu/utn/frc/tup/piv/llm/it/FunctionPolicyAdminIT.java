@@ -93,6 +93,23 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.pending_mode").value("OFF"));
     send(orgA, get(BASE + "/tutor/courses/" + foreignCourse)).andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("LLM_COURSE_COHORT_NOT_FOUND"));
+    send(orgA, put(BASE + "/tutor/courses/" + foreignCourse).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(policyBody("ORGANIZATION")))).andExpect(status().isNotFound());
+    send(orgA, delete(BASE + "/tutor/courses/" + foreignCourse).contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(Map.of("reason", "retiro", "version", 1))))
+        .andExpect(status().isNotFound());
+    send(orgA, get(BASE + "/tutor/courses/" + foreignCourse + "/impact").param("mode", "OFF"))
+        .andExpect(status().isNotFound());
+    send(orgA, get(BASE + "/tutor/courses/" + foreignCourse + "/history"))
+        .andExpect(status().isNotFound());
+    send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+        BASE + "/tutor/courses/removals").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(Map.of("course_ids", java.util.List.of(foreignCourse), "reason", "retiro",
+            "versions", Map.of(foreignCourse.toString(), 1))))).andExpect(status().isNotFound());
+    send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+        BASE + "/tutor/courses/impact").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(Map.of("course_ids", java.util.List.of(foreignCourse), "mode", "OFF"))))
+        .andExpect(status().isNotFound());
 
     send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
         BASE + "/tutor/courses/" + course).contentType(MediaType.APPLICATION_JSON)
