@@ -56,7 +56,7 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
   private final GatewayExecutor executor;
   /** Espera entre reintentos por límite. */
   private final Pause pause;
-  /** Función de IA que atiende esta instancia: GENERATOR salvo que se pida otra con {@link #forFunction}. */
+  /** Función de IA de esta instancia: GENERATOR salvo {@link #forFunction}. */
   private final ModelFunction function;
 
   /** Instancia del bean: atiende a GENERATOR, como siempre.
@@ -87,10 +87,10 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
     this.function = functionParam;
   }
 
-  /** Misma instancia de cableado para otra función de IA (por ejemplo, el copiloto de calibración).
-   * Sin llamarlo, el modelo sigue siendo el de GENERATOR y los llamadores actuales no cambian.
+  /** Mismo cableado para otra función de IA (ej. el copiloto de calibración).
+   * Sin llamarlo, sigue siendo GENERATOR y los llamadores no cambian.
    * @param target función que atenderá la nueva instancia
-   * @return esta instancia si ya es esa función; si no, otra con las mismas dependencias */
+   * @return esta instancia si ya es esa función; si no, otra igual */
   public GatewayEvaluatorAuthoringModel forFunction(ModelFunction target) {
     if (target == function) {
       return this;

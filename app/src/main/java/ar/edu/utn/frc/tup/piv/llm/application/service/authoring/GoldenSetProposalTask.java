@@ -16,8 +16,9 @@ import org.springframework.stereotype.Component;
 
 /** Golden set asistido: arma los vectores objetivo mixtos con {@link TargetScorePlan} y pide una
  * conversación por caso que muestre ese desempeño. La referencia es el objetivo (procedencia
- * TARGET), nunca lo que dice el modelo; el evaluador del curso solo pone el ensayo, aparte. Solo propone.
- * La generación de cada caso está en {@link GoldenCaseDrafter}, que también usa el copiloto. */
+ * TARGET), nunca lo que dice el modelo; el evaluador del curso solo pone el
+ * ensayo, aparte. Solo propone. La generación de cada caso está en
+ * {@link GoldenCaseDrafter}, que también usa el copiloto. */
 @Component
 public class GoldenSetProposalTask implements AuthoringTask {
   /** Versión de la plantilla; viaja en el resultado. */
@@ -55,7 +56,7 @@ public class GoldenSetProposalTask implements AuthoringTask {
     return run(input, ThreadLocalRandom.current().nextLong());
   }
 
-  /** Propone los casos con la semilla que elige los vectores objetivo; los tests la fijan.
+  /** Propone los casos con la semilla de los vectores objetivo (los tests la fijan).
    * @param input entrada JSON de la propuesta
    * @param seed semilla de los vectores objetivo
    * @return el resultado JSON */

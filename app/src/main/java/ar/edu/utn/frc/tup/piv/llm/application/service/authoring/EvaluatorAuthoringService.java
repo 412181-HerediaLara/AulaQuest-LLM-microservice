@@ -90,17 +90,13 @@ public class EvaluatorAuthoringService {
     }
   }
 
-  /** Pedido de un trabajo del asistente: curso, tipo, entrada, clave de idempotencia y dominio de IA al que se
-   * atribuye la verificación del curso y el consumo.
-   * @param courseCohortId curso-cohorte
-   * @param kind tipo de trabajo
-   * @param input entrada ya validada
-   * @param idempotencyKey clave del pedido, o {@code null} para una nueva
-   * @param domain dominio de IA de la verificación y del consumo */
+  // Pedido de un trabajo del asistente: curso-cohorte, tipo, entrada ya
+  // validada, clave de idempotencia (null para una nueva) y dominio de IA al
+  // que se atribuyen la verificación del curso y el consumo.
   public record Submission(UUID courseCohortId, AuthoringJobKind kind, Object input, UUID idempotencyKey,
       AiCallDomain domain) {
 
-    /** Pedido del asistente de rúbricas y golden set: atribuido al generador, como siempre.
+    /** Pedido del asistente de rúbricas y golden set (generador).
      * @param courseCohortIdParam curso-cohorte
      * @param kindParam tipo de trabajo
      * @param inputParam entrada ya validada
