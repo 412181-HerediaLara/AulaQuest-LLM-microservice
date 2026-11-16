@@ -1,6 +1,6 @@
 # Arnés de medición de calibración (WS-J)
 
-Estado: **paso 2 parcial**. Están implementados y probados los cálculos, el armado de golden sets de ruido y el reporte. **Falta** el IT que ejecuta el `RealCalibrationExecutor` contra un proveedor falso, el checkpoint reanudable y la corrida real. Ninguna corrida con llamadas reales se hizo.
+Estado: **arnés de punta a punta implementado y verificado con el proveedor falso**. Están el IT `CalibrationHarnessRunner` (cola real, `CalibrationRunWorker`, `RealCalibrationExecutor`), el checkpoint reanudable y el reporte. **Pendientes:** la corrida real (no se hizo ninguna con llamadas reales) y los dos puntos de abajo marcados como pendientes.
 
 ## Qué mide
 
@@ -28,11 +28,21 @@ Estado: **paso 2 parcial**. Están implementados y probados los cálculos, el ar
 - Hoy la key local está en `~/.local/share/opencode/auth.json` (entrada `opencode-go`). No se lee desde el arnés.
 - El arnés la guarda cifrada con `LLM_CREDENTIALS_MASTER_KEY`, solo con perfil `test`.
 
-## Cómo correrlo (pendiente de implementar)
+## Cómo correrlo
 
-- IT gateado: `-Dharness=true`, fuera de CI y fuera de Failsafe por defecto.
-- Tandas de 30 a 45 min bajo `~/.local/bin/tpi-limited`, reanudables con checkpoint en `~/wt/ws-j/.harness/` (ignorado por git). Nunca en `/tmp`.
-- Un 429 sostenido (3 reintentos agotados en 2 corridas seguidas) detiene la tanda y deja el checkpoint.
+- IT gateado: `-Dharness=true`. Su nombre (`CalibrationHarnessRunner`) no entra en los patrones `*IT` ni `*Test`, así que `mvn verify` no lo levanta.
+- Parámetros (`-D`): `harness.model`, `harness.variant` (`all` o `anclas=si,skills=no;...`), `harness.runs` (corridas por variante hasta completar), `harness.maxCalls`, `harness.provider` (`fake|real`), `harness.golden` (`noise|teacher`), `harness.checkpoint`, `harness.priors`, `harness.reportDir`.
+- Tandas de 30 a 45 min bajo `~/.local/bin/tpi-limited`, reanudables con checkpoint en `~/wt/ws-j/.harness/checkpoint.json` (ignorado por git). Nunca en `/tmp`. Reanudar es volver a lanzar con el mismo checkpoint: cada variante sigue desde su última corrida.
+- Un 429 sostenido (los reintentos agotados en 2 corridas seguidas) detiene la tanda, deja el checkpoint y escribe el motivo en el reporte.
+- Estado de una corrida: `PASSED`, `FAILED_VERDICT` (la run termina `FAILED` con `PAR14_NOT_MET`) o `FAILED_TECHNICAL` (`FAILED` con cualquier otro código). Un `FAILED_VERDICT` sobre set de ruido cuenta como falso negativo.
+- Las llamadas se cuentan desde `llm.ai_call_log` (el usage log en memoria del gateway no ve el camino de calibración).
+- Prueba con el proveedor falso: `-Dharness.provider=fake`, con `harness.fake.noise`, `harness.fake.rateLimit`, `harness.fake.empty` y `harness.fake.length` (porcentajes) para forzar fallas.
+- Con `provider=real` la credencial sale de `OPENCODE_API_KEY` y el endpoint es `https://opencode.ai/inference/go/openai/v1` con header `x-opencode-session`.
+
+**Pendiente antes de una tanda real:**
+- El set de ruido necesita 3 corridas previas del mismo modelo en `harness.priors`. Hoy el archivo se arma a mano: la API no expone las notas por caso.
+- `anclas` y `skills` solo se etiquetan en el reporte: no hay todavía un interruptor que las cambie en la calibración.
+- El set `teacher` usa el caso de fixture, no el golden set real de un curso.
 
 ## Presupuesto de llamadas
 
