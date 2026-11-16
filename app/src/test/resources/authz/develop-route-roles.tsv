@@ -284,6 +284,11 @@ NotebookController.info	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.listLabels	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.sources	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookController.updateLabel	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookController.deleteConversation	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookController.renameConversation	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookController.createConversation	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
+NotebookController.listConversations	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
+NotebookController.messages	llm.conversation.read	ADMIN,PROFESSOR,STUDENT
 NotebookSourceController.addFile	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookSourceController.addLink	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
 NotebookSourceController.delete	llm.conversation.write	ADMIN,PROFESSOR,STUDENT
