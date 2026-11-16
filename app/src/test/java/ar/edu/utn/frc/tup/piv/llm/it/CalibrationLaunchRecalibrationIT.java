@@ -78,7 +78,7 @@ class CalibrationLaunchRecalibrationIT extends AbstractIntegrationIT {
     var run = body(launch(course, draft).andExpect(status().isAccepted()));
     UUID newRun = UUID.fromString(run.path("id").asText());
 
-    jdbc.update("update llm.calibration_runs set state = 'FAILED' where id = ?", newRun);
+    jdbc.update("update llm.calibration_runs set state = 'FAILED', finished_at = now() where id = ?", newRun);
 
     assertThat(activeRunOf(course)).isEqualTo(active);
     assertThat(stateOf("llm.calibration_runs", active)).isEqualTo("PASSED");

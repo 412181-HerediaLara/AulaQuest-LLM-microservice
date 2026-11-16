@@ -93,7 +93,7 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
     assertThat(count("select count(*) from llm.calibration_drafts where draft_id = ?",
         UUID.fromString(created.path("draft_id").asText()))).isEqualTo(1);
     assertThat(count("select count(*) from llm.rubric_custom_dimensions where rubric_version_id = ?"
-        + " and anchors = '{\"low\": null, \"high\": null, \"medium\": null}'::jsonb",
+        + " and dimension_key = 'claridad' and anchors = '{}'::jsonb",
         UUID.fromString(created.path("rubric_version_id").asText()))).isEqualTo(1);
   }
 
