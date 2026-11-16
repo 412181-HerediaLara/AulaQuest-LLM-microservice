@@ -199,7 +199,8 @@ public class CourseGoldenSetService {
             actor == null ? input.author() : actor.delegatedUserId().toString(),
             input.referenceScores(),
             input.scoreJustifications(),
-            input.scoreSources());
+            input.scoreSources(),
+            input.rehearsalScores());
     GoldenSetCaseSummary created =
         goldenSets
             .addDraftCase(courseId, versionId, sanitized)
@@ -349,7 +350,8 @@ public class CourseGoldenSetService {
             actor.delegatedUserId().toString(),
             input.referenceScores(),
             input.scoreJustifications(),
-            input.scoreSources());
+            input.scoreSources(),
+            input.rehearsalScores());
     GoldenSetCaseSummary updated =
         goldenSets
             .updateDraftCase(courseId, versionId, caseId, sanitized)

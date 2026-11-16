@@ -166,8 +166,9 @@ class GoldenSetAuthoringIT extends AbstractIntegrationIT {
     assertThat(loggedCalls(course)).isGreaterThan(logged);
 
     var created = body(confirm(course, pack, "AI_ASSISTED", "Casos de la IA", cases).andExpect(status().isCreated()));
-    assertThat(originCount(UUID.fromString(created.path("golden_set_version_id").asText()), "AI_ASSISTED"))
-        .isEqualTo(3);
+    UUID confirmed = UUID.fromString(created.path("golden_set_version_id").asText());
+    assertThat(originCount(confirmed, "AI_ASSISTED")).isEqualTo(3);
+    assertRehearsalKeptWithEachCase(course, confirmed, cases);
 
     // La propuesta es de esta rúbrica: bajo otra rúbrica publicada del curso no existe.
     ObjectNode variant = BundleFixtures.bundle(3);
@@ -178,6 +179,54 @@ class GoldenSetAuthoringIT extends AbstractIntegrationIT {
     mvc.perform(asHumanTeacher(get("/api/llm/courses/" + course + "/rubric-packs/" + other
         + "/golden-set-authoring/proposals/" + accepted.path("id").asText()), course))
         .andExpect(status().isNotFound());
+  }
+
+  // El ensayo de la propuesta queda en cada caso, lo devuelve el detalle y lo conserva la versión clonada.
+  private void assertRehearsalKeptWithEachCase(UUID course, UUID goldenSet, JsonNode proposed) throws Exception {
+    var detail = body(mvc.perform(asHumanTeacher(get("/api/llm/courses/" + course + "/golden-sets/" + goldenSet), course))
+        .andExpect(status().isOk()));
+    assertThat(detail.path("cases")).hasSize(3);
+    for (int i = 0; i < 3; i++) {
+      JsonNode saved = detail.path("cases").get(i).path("rehearsal_scores");
+      assertThat(saved.isObject()).as("caso " + i).isTrue();
+      assertThat(saved).as("caso " + i).isEqualTo(proposed.get(i).path("rehearsal_scores"));
+      assertThat(detail.path("cases").get(i).path("reference_scores")).as("la referencia no es el ensayo")
+          .isEqualTo(proposed.get(i).path("reference_scores"));
+    }
+    var next = body(mvc.perform(asHumanTeacher(post("/api/llm/courses/" + course + "/golden-sets/" + goldenSet
+        + "/next-version"), course)).andExpect(status().isCreated()));
+    var cloned = body(mvc.perform(asHumanTeacher(get("/api/llm/courses/" + course + "/golden-sets/"
+        + next.path("id").asText()), course)).andExpect(status().isOk()));
+    assertThat(cloned.path("cases")).hasSize(3);
+    for (int i = 0; i < 3; i++) {
+      assertThat(cloned.path("cases").get(i).path("rehearsal_scores")).as("clon, caso " + i)
+          .isEqualTo(detail.path("cases").get(i).path("rehearsal_scores"));
+    }
+  }
+
+  @Test
+  void aTeacherBundleCaseHasNoRehearsalAndTheDetailOmitsIt() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID pack = publishedRubric(course);
+    var created = body(confirm(course, pack, "MANUAL", "Casos del docente", BundleFixtures.bundle(3).get("golden_cases"))
+        .andExpect(status().isCreated()));
+    UUID golden = UUID.fromString(created.path("golden_set_version_id").asText());
+
+    assertThat(jdbc.queryForObject("select count(*) from llm.golden_set_cases where golden_set_version_id = ?"
+        + " and rehearsal_scores is null", Integer.class, golden)).isEqualTo(3);
+    var detail = body(mvc.perform(asHumanTeacher(get("/api/llm/courses/" + course + "/golden-sets/" + golden), course))
+        .andExpect(status().isOk()));
+    assertThat(detail.path("cases")).hasSize(3);
+    detail.path("cases").forEach(item -> assertThat(item.has("rehearsal_scores")).isFalse());
+  }
+
+  @Test
+  void aMalformedRehearsalRejectsTheConfirmation() throws Exception {
+    UUID course = UUID.randomUUID();
+    UUID pack = publishedRubric(course);
+    var cases = BundleFixtures.bundle(3).get("golden_cases").deepCopy();
+    ((ObjectNode) cases.get(0)).putObject("rehearsal_scores").put("autonomia", 500);
+    confirm(course, pack, "AI_ASSISTED", "Ensayo roto", cases).andExpect(status().is4xxClientError());
   }
 
   private int loggedCalls(UUID course) {

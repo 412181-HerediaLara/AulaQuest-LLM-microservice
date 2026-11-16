@@ -116,8 +116,8 @@ class CreditMarketChannelIT {
     // V210, V211, V212 (chat del agente), V213 (REQUEST_TOO_LARGE), V214 (origen SECTION), V215 (nombre de golden set), V217 (marca del prompt docente)
     // V218 (modelos y fondos por organización), V219 (avisos de evaluador), V220 (manuales de ayuda),
     // V221 a V223 (institucional, evaluador y políticas por organización, organización obligatoria),
-    // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda) y V258 (imágenes y detalle de pasos de los manuales) y V259 (skills sembradas sin activar por defecto), V269 (sistema único de skills) y V270 (score_sources y clave de borrador), que no tocan el Mercado de Créditos; V264 (retiro de overlays y adopción institucional) y V268 (retiro de grupos de estabilidad) tampoco.
-    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(34);
+    // V225 (asistente por niveles), V236 (acción del filtro) y V234 (resolución de retenciones EXPOSED) y V235 (función CODE_AGENT), V248 y V249 (key propia del alumno) y V250 a V255 (modo por función, razón de ruteo, modelos BYOK, endurecimiento de keys, turnos del asistente), V256 (rutas de pantalla del centro de ayuda) y V258 (imágenes y detalle de pasos de los manuales) y V259 (skills sembradas sin activar por defecto), V269 (sistema único de skills) y V270 (score_sources y clave de borrador), V271 (correcciones de nota) y V272 (ensayo del modelo por caso), que no tocan el Mercado de Créditos; V264 (retiro de overlays y adopción institucional) y V268 (retiro de grupos de estabilidad) tampoco.
+    assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(35);
     assertThat(upgrade.migrate().migrationsExecuted).isZero();
   }
 

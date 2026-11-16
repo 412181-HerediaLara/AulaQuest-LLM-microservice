@@ -6,7 +6,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 // metadatos seguros, autor, y por clave de dimensión la nota de
 // referencia y su justificación. scoreSources es la procedencia de cada
 // nota (TEACHER, TARGET o MODEL_ACCEPTED); null guarda {}, que se lee
-// como docente.
+// como docente. rehearsalScores es el ensayo del modelo por dimensión (solo
+// comparación, nunca referencia); null si el caso no lo trae.
 public record GoldenSetCaseInput(
     JsonNode transcript,
     JsonNode challengeContext,
@@ -14,7 +15,18 @@ public record GoldenSetCaseInput(
     String author,
     JsonNode referenceScores,
     JsonNode scoreJustifications,
-    JsonNode scoreSources) {
+    JsonNode scoreSources,
+    JsonNode rehearsalScores) {
+
+  /**
+   * Caso con procedencia pero sin ensayo.
+   * {@inheritDoc}
+   */
+  public GoldenSetCaseInput(JsonNode transcriptParam, JsonNode contextParam, JsonNode metadataParam,
+      String authorParam, JsonNode scoresParam, JsonNode justificationsParam, JsonNode sourcesParam) {
+    this(transcriptParam, contextParam, metadataParam, authorParam, scoresParam, justificationsParam,
+        sourcesParam, null);
+  }
 
   /**
    * Caso sin procedencia explícita: las llamadas existentes no cambian.
@@ -22,6 +34,6 @@ public record GoldenSetCaseInput(
    */
   public GoldenSetCaseInput(JsonNode transcriptParam, JsonNode contextParam, JsonNode metadataParam,
       String authorParam, JsonNode scoresParam, JsonNode justificationsParam) {
-    this(transcriptParam, contextParam, metadataParam, authorParam, scoresParam, justificationsParam, null);
+    this(transcriptParam, contextParam, metadataParam, authorParam, scoresParam, justificationsParam, null, null);
   }
 }

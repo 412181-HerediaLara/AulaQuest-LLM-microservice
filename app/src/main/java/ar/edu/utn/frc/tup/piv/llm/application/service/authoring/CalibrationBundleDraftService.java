@@ -248,7 +248,7 @@ public class CalibrationBundleDraftService {
     ObjectNode sources = NODES.objectNode();
     keys.forEach(key -> sources.put(key, ReferenceScoreSource.TEACHER.name()));
     return new GoldenSetCaseInput(input.transcript(), input.challengeContext(), input.metadata(), input.author(),
-        input.referenceScores(), input.scoreJustifications(), sources);
+        input.referenceScores(), input.scoreJustifications(), sources, input.rehearsalScores());
   }
 
   private List<UUID> skillIds(BundleValidation validation, UUID courseId, CallerIdentity actor) {

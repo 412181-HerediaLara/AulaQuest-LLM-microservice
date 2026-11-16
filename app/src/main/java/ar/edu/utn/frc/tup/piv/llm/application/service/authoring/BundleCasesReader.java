@@ -68,12 +68,13 @@ final class BundleCasesReader {
     var turns = transcript(reader, item.get("transcript"), path + ".transcript");
     var scores = scores(reader, item.get("reference_scores"), path + ".reference_scores", keys);
     var reasons = justifications(reader, item.get("score_justifications"), path + ".score_justifications", keys);
-    // El ensayo del evaluador es solo comparación: se acepta (para no
-    // rechazar un reenvío) y no se guarda.
-    if (turns.isEmpty() || scores.isEmpty() || reasons.isEmpty()) {
+    // El ensayo del evaluador es solo comparación: se guarda junto al caso,
+    // aparte de la referencia. Ausente o nulo es un caso sin ensayo.
+    var rehearsal = BundleRehearsalReader.read(reader, item.get("rehearsal_scores"), path + ".rehearsal_scores", keys);
+    if (turns.isEmpty() || scores.isEmpty() || reasons.isEmpty() || rehearsal.isEmpty()) {
       return null;
     }
-    return new ProposedGoldenCase(level, turns.get(), scores.get(), reasons.get());
+    return new ProposedGoldenCase(level, turns.get(), scores.get(), reasons.get(), rehearsal.get(), null);
   }
 
   private static Optional<List<ProposedGoldenCase.Turn>> transcript(BundleReader reader, JsonNode node, String path) {
@@ -117,7 +118,7 @@ final class BundleCasesReader {
     return new ProposedGoldenCase.Turn(role, BundleReader.clean(content));
   }
 
-  private static Optional<Map<String, Integer>> scores(BundleReader reader, JsonNode node, String path, List<String> keys) {
+  static Optional<Map<String, Integer>> scores(BundleReader reader, JsonNode node, String path, List<String> keys) {
     JsonNode item = reader.object(node, path, Set.copyOf(keys));
     if (item == null || !hasAll(reader, item, path, keys)) {
       return Optional.empty();

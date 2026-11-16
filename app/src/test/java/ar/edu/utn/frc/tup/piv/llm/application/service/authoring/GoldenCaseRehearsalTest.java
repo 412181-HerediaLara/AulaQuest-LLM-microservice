@@ -49,7 +49,7 @@ class GoldenCaseRehearsalTest {
   }
 
   @Test
-  void theConfirmationAcceptsTheRehearsalButNeverStoresItAsReference() throws Exception {
+  void theConfirmationKeepsTheRehearsalApartFromTheReference() throws Exception {
     String body = "[" + caseJson(25, 85, 40, 60) + "," + caseJson(30, 40, 70, 80) + ","
         + caseJson(15, 15, 90, 95) + "]";
     var reader = new BundleReader();
@@ -60,6 +60,41 @@ class GoldenCaseRehearsalTest {
     assertThat(cases).hasSize(3);
     assertThat(cases.get(0).referenceScores()).isEqualTo(Map.of("autonomia", 25, "claridad", 85));
     assertThat(cases.get(0).referenceSource()).isNull();
+    assertThat(cases.get(0).rehearsalScores()).isEqualTo(Map.of("autonomia", 40, "claridad", 60));
+  }
+
+  @Test
+  void theCaseLoadedToTheGoldenSetCarriesTheRehearsalOnlyWhenThereIsOne() throws Exception {
+    var reader = new BundleReader();
+    var withRehearsal = BundleCasesReader.read(reader, mapper.readTree(three(caseJson(25, 85, 40, 60))), KEYS);
+    var without = new ProposedGoldenCase("LOW", TURNS, Map.of("autonomia", 25, "claridad", 85),
+        Map.of("autonomia", "x", "claridad", "y"));
+
+    var inputs = BundleResources.cases(List.of(withRehearsal.get(0), without), KEYS, "AI_ASSISTED");
+
+    assertThat(inputs.get(0).rehearsalScores().path("autonomia").asInt()).isEqualTo(40);
+    assertThat(inputs.get(0).rehearsalScores().path("claridad").asInt()).isEqualTo(60);
+    assertThat(inputs.get(0).referenceScores().path("autonomia").asInt()).isEqualTo(25);
+    assertThat(inputs.get(1).rehearsalScores()).isNull();
+  }
+
+  @Test
+  void aConfirmationRehearsalOutOfRangeOrWithoutAllTheKeysIsAViolation() throws Exception {
+    var outOfRange = new BundleReader();
+    assertThat(BundleCasesReader.read(outOfRange, mapper.readTree(three(caseJson(25, 85, 140, 60))), KEYS))
+        .isEmpty();
+    assertThat(outOfRange.violations()).isNotEmpty();
+
+    var missingKey = new BundleReader();
+    String partial = caseJson(25, 85, 40, 60).replace("\"rehearsal_scores\":{\"autonomia\":40,\"claridad\":60}",
+        "\"rehearsal_scores\":{\"autonomia\":40}");
+    assertThat(BundleCasesReader.read(missingKey, mapper.readTree(three(partial)), KEYS)).isEmpty();
+    assertThat(missingKey.violations()).isNotEmpty();
+
+    var explicitNull = new BundleReader();
+    String nulled = caseJson(25, 85, 40, 60).replace("{\"autonomia\":40,\"claridad\":60}", "null");
+    var cases = BundleCasesReader.read(explicitNull, mapper.readTree(three(nulled)), KEYS);
+    assertThat(explicitNull.violations()).isEmpty();
     assertThat(cases.get(0).rehearsalScores()).isEmpty();
   }
 
@@ -79,6 +114,10 @@ class GoldenCaseRehearsalTest {
 
     assertThat(legacy.rehearsalScores()).isEmpty();
     assertThat(legacy.referenceSource()).isNull();
+  }
+
+  private static String three(String item) {
+    return "[" + item + "," + item + "," + item + "]";
   }
 
   private static String caseJson(int autonomy, int clarity, int rehearsalAutonomy, int rehearsalClarity) {

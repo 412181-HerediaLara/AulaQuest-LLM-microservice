@@ -27,9 +27,10 @@ public record GoldenSetDetail(
   // Caso de una versión con todo lo que se edita en él. Los campos que
   // siguen a referenceScores quedan nulos en las lecturas que no los traen.
   // scoreSources: procedencia por dimensión (TEACHER, TARGET o MODEL_ACCEPTED).
+  // rehearsalScores: ensayo del modelo por dimensión, o null si el caso no lo tiene.
   public record CaseItem(UUID id, int order, JsonNode transcript, JsonNode referenceScores,
       JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
-      JsonNode scoreJustifications, JsonNode scoreSources) {
+      JsonNode scoreJustifications, JsonNode scoreSources, JsonNode rehearsalScores) {
 
     /** Compatibilidad: lecturas que solo necesitan la conversación y los puntajes.
      * @param idParam caso
@@ -39,7 +40,7 @@ public record GoldenSetDetail(
     public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam,
         JsonNode referenceScoresParam) {
       this(idParam, orderParam, transcriptParam, referenceScoresParam, null, null, null, null,
-          null, null);
+          null, null, null);
     }
   }
 }

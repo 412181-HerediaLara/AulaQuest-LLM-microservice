@@ -66,6 +66,13 @@ final class BundleResources {
       reasons.put(key, item.scoreJustifications().get(key));
     });
     ObjectNode metadata = NODES.objectNode().put("origin", origin).put("level_hint", item.targetLevel());
-    return new GoldenSetCaseInput(transcript, null, metadata, null, scores, reasons);
+    ObjectNode rehearsal = null;
+    if (!item.rehearsalScores().isEmpty()) {
+      rehearsal = NODES.objectNode();
+      for (String key : keys) {
+        rehearsal.put(key, item.rehearsalScores().get(key));
+      }
+    }
+    return new GoldenSetCaseInput(transcript, null, metadata, null, scores, reasons, null, rehearsal);
   }
 }
