@@ -101,7 +101,7 @@ class OpenApiContractTest {
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.80.0");
   }
 
-  // Ayuda con imágenes por paso publicó la 4.81.0; el merge con modos por función publicó la 4.82.0.
+  // Ayuda con imágenes por paso publicó la 4.81.0; el merge con modos por función publicó la 4.82.0 y las excepciones por curso, la 4.83.x.
   @Test
   @SuppressWarnings("unchecked")
   void stepImagesContractPublished481WithItsChangeEntry() throws IOException {

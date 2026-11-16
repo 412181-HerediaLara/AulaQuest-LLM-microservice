@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-13 | [excepciones-por-curso-modos-funcion](2026-11-13-excepciones-por-curso-modos-funcion.md) | Adenda propuesta a ADR-032: el ADMIN puede definir una política completa por función y curso; la política organizacional sigue como default, y el impacto/aviso de cambios organizacionales excluye cursos con excepción activa. |
 | 2026-11-13 | [Aprobación de Créditos B8](2026-11-13-aprobacion-creditos-b8.md) | Alcance de la PR #497 y orden de Flyway para V244. |
 | 2026-11-12 | [g03-penalizaciones-abiertas](2026-11-12-g03-penalizaciones-abiertas.md) | La corrección de abiertas acepta `penalties` opcionales (1 a 10, pesos que suman como mucho 100, claves distintas de las de `criteria`, textos en el tope conjunto de 4000), con la rúbrica de texto o con criterios: el modelo dice cuánto no se cumplió cada regla (`breach` 0 a 1) sin ver los pesos y LLM descuenta `weight/100 × breach` de la pregunta, sin bajar de 0; `correct` sobre el neto. La respuesta suma `rubric_score` y `penalty_scores`; prompts `open-answer-rubric-v1-p1`/`v2-p1`. Sin penalizaciones, todo igual que antes. Sin migración. OpenAPI 4.80.0 aditivo |
 | 2026-11-12 | [asistente-guard-action](2026-11-12-asistente-guard-action.md) | `/assistant/steps` devuelve y registra `guard_action` (`NONE`, `TRIMMED`, `SOLUTION_HIDDEN`): qué hizo el filtro de salida con la respuesta. Aditivo; migración V236. |
