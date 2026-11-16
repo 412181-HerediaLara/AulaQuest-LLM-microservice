@@ -9,6 +9,10 @@ public final class ProviderRateLimits {
   public static final int RATE_LIMITED = 429;
   /** HTTP 503 Service Unavailable. */
   public static final int UNAVAILABLE = 503;
+  /** First HTTP status of the server error range (5xx). */
+  private static final int SERVER_ERROR_FIRST = 500;
+  /** Last HTTP status of the server error range (5xx). */
+  private static final int SERVER_ERROR_LAST = 599;
 
   private ProviderRateLimits() {
   }
@@ -25,5 +29,29 @@ public final class ProviderRateLimits {
     return metadata != null && (Integer.valueOf(RATE_LIMITED).equals(metadata.httpStatus())
         || Integer.valueOf(UNAVAILABLE).equals(metadata.httpStatus())
         || metadata.category() == ProviderFailureCategory.CAPACITY_LIMITED);
+  }
+
+  /** Decides whether a provider failure is temporary and worth retrying after a short wait.
+   * Deterministic rejections (invalid request, access, missing resource, oversized request,
+   * unknown without a 5xx or 429 status) are never transient.
+   * @param failure excepción del proveedor
+   * @return true for HTTP 429, HTTP 5xx, or the categories CAPACITY_LIMITED, TIMEOUT,
+   *     TRANSPORT_FAILURE and PROVIDER_FAILURE */
+  public static boolean isTransient(ProviderException failure) {
+    if (failure == null) {
+      return false;
+    }
+    var metadata = failure.metadata();
+    if (metadata == null) {
+      return false;
+    }
+    Integer status = metadata.httpStatus();
+    if (status != null && (status == RATE_LIMITED || status >= SERVER_ERROR_FIRST && status <= SERVER_ERROR_LAST)) {
+      return true;
+    }
+    return switch (metadata.category()) {
+      case CAPACITY_LIMITED, TIMEOUT, TRANSPORT_FAILURE, PROVIDER_FAILURE -> true;
+      default -> false;
+    };
   }
 }

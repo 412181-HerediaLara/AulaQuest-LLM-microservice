@@ -24,7 +24,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 
 /** The calibration calls the provider with the key where it really lives (ADR-027: the Vault). */
@@ -112,7 +116,7 @@ class CalibrationProviderAdapterTest {
   private CalibrationProviderAdapter retrying(int max) {
     when(credentials.get(KEY)).thenReturn(Optional.empty());
     return new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials,
-        new CalibrationProviderAdapter.Retries(max, Duration.ofSeconds(15)), waits::add);
+        new CalibrationProviderAdapter.Retries(max, Duration.ofSeconds(2)), waits::add);
   }
 
   private static CalibrationProviderInvocation call() {
@@ -141,17 +145,28 @@ class CalibrationProviderAdapterTest {
         .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
 
     assertThat(adapter.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
-    assertThat(waits).containsExactly(15_000L, 30_000L);
+    assertThat(waits).containsExactly(2_000L, 4_000L);
   }
 
+  // Was 15 s, 30 s and 60 s; the short waits now double from 2 s and stop at 10 s.
   @Test
-  void afterTheLastRetryTheRateLimitGoesUp_andTheWaitNeverPassesAMinute() {
+  void afterTheLastRetryTheRateLimitGoesUp_andTheWaitNeverPassesTenSeconds() {
     var adapter = retrying(4);
     when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenThrow(limited());
 
     assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).isInstanceOf(ProviderException.class);
     verify(gateway, times(5)).invoke(eq(DEPLOYMENT), any(), any());
-    assertThat(waits).containsExactly(15_000L, 30_000L, 60_000L, 60_000L);
+    assertThat(waits).containsExactly(2_000L, 4_000L, 8_000L, 10_000L);
+  }
+
+  @Test
+  void theWaitNeverPassesTenSeconds() {
+    var adapter = retrying(6);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenThrow(limited());
+
+    assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).isInstanceOf(ProviderException.class);
+    assertThat(waits).containsExactly(2_000L, 4_000L, 8_000L, 10_000L, 10_000L, 10_000L);
+    assertThat(waits).allSatisfy(wait -> assertThat(wait).isLessThanOrEqualTo(10_000L));
   }
 
   @Test
@@ -162,7 +177,83 @@ class CalibrationProviderAdapterTest {
         .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
 
     assertThat(adapter.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
-    assertThat(waits).containsExactly(15_000L);
+    assertThat(waits).containsExactly(2_000L);
+  }
+
+  // Transient failures other than 429/503: a 500, a 502, a timeout and a transport cut.
+  static Stream<ProviderFailure> transientFailures() {
+    return Stream.of(
+        ProviderFailure.http(500),
+        ProviderFailure.http(502),
+        ProviderFailure.of(ProviderFailureCategory.TIMEOUT),
+        ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
+  }
+
+  @ParameterizedTest
+  @MethodSource("transientFailures")
+  void aTransientFailureIsRetriedAndTheSecondAnswerGoesOn(ProviderFailure failure) {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenThrow(new ProviderException("PROVIDER_FAILURE", "transient", null, failure))
+        .thenReturn(new ProviderReply("{}", 3, 2, "fp"));
+
+    assertThat(adapter.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
+    assertThat(waits).containsExactly(2_000L);
+  }
+
+  // Deterministic rejections: the same request would fail the same way, so they go up at once.
+  static Stream<ProviderFailure> deterministicFailures() {
+    return Stream.of(
+        ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST),
+        ProviderFailure.http(403),
+        ProviderFailure.http(413));
+  }
+
+  @ParameterizedTest
+  @MethodSource("deterministicFailures")
+  void aDeterministicFailureGoesUpAtOnce(ProviderFailure failure) {
+    var adapter = retrying(3);
+    var original = new ProviderException("DETERMINISTIC", "rejected", null, failure);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenThrow(original);
+
+    assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).isSameAs(original);
+    verify(gateway, times(1)).invoke(eq(DEPLOYMENT), any(), any());
+    assertThat(waits).isEmpty();
+  }
+
+  @Test
+  void anEmptyReplyTwiceThenAValidOneReturnsTheValidOne() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any()))
+        .thenReturn(new ProviderReply(null, 0, 0, "fp"), new ProviderReply("   ", 0, 0, "fp"),
+            new ProviderReply("{}", 3, 2, "fp"));
+
+    assertThat(adapter.invoke(DEPLOYMENT, copy(), call()).inputTokens()).isEqualTo(3);
+    verify(gateway, times(3)).invoke(eq(DEPLOYMENT), any(), any());
+    assertThat(waits).containsExactly(2_000L, 4_000L);
+  }
+
+  @Test
+  void anEmptyReplyAlwaysIsReturnedAsIsAfterTheRetries() {
+    var adapter = retrying(3);
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenReturn(new ProviderReply(" ", 0, 0, "fp"));
+
+    var reply = adapter.invoke(DEPLOYMENT, copy(), call());
+
+    assertThat(reply.text()).isEqualTo(" ");
+    verify(gateway, times(4)).invoke(eq(DEPLOYMENT), any(), any());
+    assertThat(waits).containsExactly(2_000L, 4_000L, 8_000L);
+  }
+
+  @Test
+  void aServiceUnavailableThatStaysDownGoesUpAfterTheRetries() {
+    var adapter = retrying(2);
+    var unavailable = new ProviderException("PROVIDER_HTTP_503", "over capacity", null, ProviderFailure.http(503));
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenThrow(unavailable);
+
+    assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).isSameAs(unavailable);
+    verify(gateway, times(3)).invoke(eq(DEPLOYMENT), any(), any());
+    assertThat(waits).containsExactly(2_000L, 4_000L);
   }
 
   @Test
@@ -175,16 +266,19 @@ class CalibrationProviderAdapterTest {
     assertThat(waits).isEmpty();
   }
 
+  // Adapted: now asserts that the original failure instance goes up, not just any ProviderException.
   @Test
   void aStoppedRunDoesNotKeepWaiting() {
     when(credentials.get(KEY)).thenReturn(Optional.empty());
     var adapter = new CalibrationProviderAdapter(gateway, mock(ProviderRegistry.class), credentials,
-        new CalibrationProviderAdapter.Retries(3, Duration.ofSeconds(15)), millis -> {
+        new CalibrationProviderAdapter.Retries(3, Duration.ofSeconds(2)), millis -> {
           throw new InterruptedException("stop");
         });
-    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenThrow(limited());
+    var original = limited();
+    when(gateway.invoke(eq(DEPLOYMENT), any(), any())).thenThrow(original);
 
-    assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).isInstanceOf(ProviderException.class);
+    assertThatThrownBy(() -> adapter.invoke(DEPLOYMENT, copy(), call())).isSameAs(original);
+    verify(gateway, times(1)).invoke(eq(DEPLOYMENT), any(), any());
     assertThat(Thread.interrupted()).isTrue();
   }
 }
