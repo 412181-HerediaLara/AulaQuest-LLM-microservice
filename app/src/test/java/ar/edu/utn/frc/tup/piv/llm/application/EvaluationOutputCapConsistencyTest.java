@@ -3,9 +3,11 @@ package ar.edu.utn.frc.tup.piv.llm.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
-import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.LangChain4jModelAdapter;
-import java.lang.reflect.Constructor;
+import ar.edu.utn.frc.tup.piv.llm.configuration.ProviderRuntimeConfiguration;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Parameter;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 
@@ -17,11 +19,13 @@ class EvaluationOutputCapConsistencyTest {
   @Test
   void calibrationAndEvaluatorBindTheSameOutputTokenProperty() {
     assertThat(outputTokensExpression(CalibrationInferencePolicy.class))
-        .isEqualTo(outputTokensExpression(LangChain4jModelAdapter.class));
+        .isEqualTo(outputTokensExpression(ProviderRuntimeConfiguration.class));
   }
 
   private static String outputTokensExpression(Class<?> type) {
-    for (Constructor<?> constructor : type.getDeclaredConstructors()) {
+    List<Executable> executables = new ArrayList<>(List.of(type.getDeclaredConstructors()));
+    executables.addAll(List.of(type.getDeclaredMethods()));
+    for (Executable constructor : executables) {
       for (Parameter parameter : constructor.getParameters()) {
         Value value = parameter.getAnnotation(Value.class);
         if (value != null && value.value().contains("max-output-tokens")) {
