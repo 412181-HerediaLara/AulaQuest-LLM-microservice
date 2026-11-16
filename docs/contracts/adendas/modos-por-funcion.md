@@ -145,7 +145,7 @@ AGENT no tiene modo propio: hereda el TUTOR efectivo del curso (la excepción si
 
 Quitar una excepción es un cambio de modo a la política de la organización. Requiere motivo y sigue las reglas de vigencia y aviso de un PUT. Si el resultado es TEACHER_KEY_ONLY u OFF viniendo de ORGANIZATION, exige fecha efectiva y aviso. La baja es lógica: la excepción queda inactiva, sin borrar su fila. Un cambio de la política de la organización no afecta a los cursos que tengan una excepción activa para esa función, sea inmediato o programado; esos cursos quedan fuera del impacto y de los avisos.
 
-Todos los endpoints respetan el alcance de `organizations.organizationFilter()`. La organización del curso se obtiene de `llm.course_organizations`; si no tiene fila, se considera de la organización por defecto, igual que en V218 y `EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL`. Si la organización resultante no coincide con la del request, responde 404 `LLM_COURSE_COHORT_NOT_FOUND`. tpi-llm no consulta tpi-courses para comprobar existencia: un curso aceptado por esta regla se trata como válido. Los endpoints que requieren una excepción devuelven el mismo 404 si no hay una excepción activa.
+Todos los endpoints respetan el alcance de `organizations.organizationFilter()`. La organización del curso se obtiene de `llm.course_organizations`; si no tiene fila, se considera de la organización por defecto, igual que en V218 y `EventOutboxRepository.ORGANIZATION_OF_COURSE_SQL`. Si la organización resultante no coincide con la del request, responde 404 `LLM_COURSE_COHORT_NOT_FOUND`. tpi-llm no consulta tpi-courses para comprobar existencia: un curso aceptado por esta regla se trata como válido. GET y DELETE de una excepción devuelven el mismo 404 si no hay una excepción activa; history conserva el historial tras la baja y devuelve 404 solo si no existe fila ni historial.
 
 #### 1.8.1 GET /function-policies/{function}/courses
 
@@ -207,17 +207,17 @@ Cada función suma `course_exceptions` (integer, sí), cantidad de excepciones a
 
 #### 1.8.8 PUT /function-policies/{function}/courses
 
-Aplica una misma excepción completa a todos los cursos en una sola transacción. Cuerpo: `course_ids` (1 a 200 UUID sin repetidos), los campos de cambio de 1.2 (`mode`, `fallback_to_organization`, `fallback_cap_usd`, `fallback_cap_period`, `ai_hold_hours`), `reason`, `effective_at` opcional, `versions` opcional (objeto UUID → versión esperada) y `acknowledge_dependents` opcional. La versión omitida equivale a 0 para cursos sin excepción; para una excepción existente debe enviarse su versión.
+Aplica una misma excepción completa a todos los cursos en una sola transacción. Cuerpo: `course_ids` (1 a 200 UUID sin repetidos), los campos de cambio de 1.2 (`mode`, `fallback_to_organization`, `fallback_cap_usd`, `fallback_cap_period`, `ai_hold_hours`), `reason`, `effective_at` opcional, `versions` opcional (objeto UUID → versión esperada) y `acknowledge_dependents` opcional. Toda versión omitida equivale a 0; una excepción existente requiere su versión vigente para evitar un conflicto 409.
 
 Respuesta 200: `{items: [...]}`, con una política por curso en el formato de 1.8.2. El lote se aplica todo o nada y agrega una fila de historial por curso con el mismo motivo. Un PUT cancela una baja pendiente como el PUT individual. Errores: 400 de validación para lista vacía, repetidos o más de 200; 404 `LLM_COURSE_COHORT_NOT_FOUND` con `course_ids` para cursos fuera de la organización; 409 `CONFLICT` con los cursos cuyas versiones no coinciden; y los 422 de 1.8.3, con `course_id` del primer curso que falla.
 
 #### 1.8.9 POST /function-policies/{function}/courses/removals
 
-Programa o aplica la baja lógica de las excepciones activas seleccionadas, todo o nada. Cuerpo: `course_ids` (1 a 200 UUID sin repetidos), `reason`, `effective_at` opcional, `versions` (objeto UUID → versión esperada) y `acknowledge_dependents` opcional. Para MODERATOR, la confirmación cubre el impacto sumado sobre los cursos seleccionados. Respuesta 200: `{items: [...]}` en el formato de 1.8.2; cada curso recibe su fila de historial con acción `REMOVED` al aplicar la baja, o `SCHEDULED` si queda pendiente. La ausencia de excepción activa responde 404 `LLM_COURSE_COHORT_NOT_FOUND`, igual que el DELETE individual. Aplican además los errores 400, 404 por organización, 409 por versiones y 422 de 1.8.5; un error revierte el lote completo.
+Programa o aplica la baja lógica de las excepciones activas seleccionadas, todo o nada. Cuerpo: `course_ids` (1 a 200 UUID sin repetidos), `reason`, `effective_at` opcional, `versions` (objeto UUID → versión esperada) y `acknowledge_dependents` opcional. El mapa `versions` debe incluir cada curso; una versión ausente produce 400. Para MODERATOR, la confirmación cubre el impacto sumado sobre los cursos seleccionados. Respuesta 200: `{items: [...]}` en el formato de 1.8.2; cada curso recibe su fila de historial con acción `REMOVED` al aplicar la baja, o `SCHEDULED` si queda pendiente. La ausencia de excepción activa responde 404 `LLM_COURSE_COHORT_NOT_FOUND`, igual que el DELETE individual. Aplican además los errores 400, 404 por organización, 409 por versiones y 422 de 1.8.5; un error revierte el lote completo.
 
 #### 1.8.10 POST /function-policies/{function}/courses/impact
 
-Calcula en una sola operación el impacto agregado de `course_ids` (1 a 200 UUID sin repetidos) para `mode` (ORGANIZATION, TEACHER_KEY_ONLY u OFF). Respuesta 200: los totales de 1.3 sumados y `per_course`, con una entrada por curso con los campos de 1.8.4. Rechaza lista inválida con 400, y curso ajeno con 404 `LLM_COURSE_COHORT_NOT_FOUND` incluyendo `course_ids`.
+Calcula en una sola operación el impacto agregado de `course_ids` (1 a 200 UUID sin repetidos) para `mode` (ORGANIZATION, TEACHER_KEY_ONLY u OFF). Respuesta 200: `{total: {...}, per_course: [{course_id, impact: {...}}]}`; `total` e `impact` contienen los campos de 1.3. Rechaza lista inválida con 400, y curso ajeno con 404 `LLM_COURSE_COHORT_NOT_FOUND` incluyendo `course_ids`.
 
 ## 2. Endpoints docente
 
@@ -327,7 +327,7 @@ Todos son `LlmErrorCode` con `ApiExceptionHandler`. La lista es la del plan más
 | LLM_FUNCTION_POLICY_FALLBACK_WITHOUT_MODEL | 422 | También en excepciones por curso |
 | LLM_FUNCTION_POLICY_MODE_UNSUPPORTED | 422 | También en excepciones por curso |
 | CONFLICT | 409 | Conflicto de versión; también en excepciones por curso |
-| LLM_COURSE_COHORT_NOT_FOUND | 404 | Curso desconocido, ajeno a la organización o recurso de excepción inexistente |
+| LLM_COURSE_COHORT_NOT_FOUND | 404 | Curso ajeno a la organización o recurso de excepción inexistente |
 | LLM_DEPLOYMENT_FOREIGN_SCOPE | 422 | Ya existe en `LlmErrorCode`. Key de otra organización |
 
 Nota para el front: los códigos se evalúan antes que el status. Un 409 o un 429 se interpreta por su `code`, no por el status. El chat del agente hoy reintenta cualquier 409 con la misma key y muestra cualquier 429 como cuota agotada (`course-agent-chat.state.ts:18-26`). Ese mapeo tiene que estar desplegado en el front antes de la fase 2 de tpi-llm.

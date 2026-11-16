@@ -1,8 +1,8 @@
-# Excepciones por curso para modos por función (propuesto)
+# Excepciones por curso para modos por función (implementado)
 
 Fecha: 2026-11-13.
 
-**Estado:** propuesta documental de la fase D; no hay implementación en este cambio.
+**Estado:** implementado en la fase D, con rutas y pruebas de integración.
 
 ## Decisión anterior
 
@@ -25,4 +25,4 @@ La política de la organización sigue como default. Una excepción reemplaza la
 
 ## Pendientes y evidencia
 
-La forma de ruta del historial por curso y el código específico del conflicto de versión se documentan como propuestas a confirmar en implementación. No se ejecutaron pruebas de software; se validan formato y consistencia documental en la revisión de este cambio.
+El historial se consulta en `/function-policies/{function}/courses/{courseId}/history` y los conflictos de versión responden `CONFLICT` (409). La cobertura de integración se encuentra en `FunctionPolicyAdminIT`.
