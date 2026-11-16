@@ -37,8 +37,8 @@ public class JdbcNotebookReindex implements NotebookReindexPort {
         + " claimed_until = now() + make_interval(secs => ?) where s.id = (select d.id" + STALE
         + " order by d.id for update of d skip locked limit 1)"
         + " returning s.id, s.course_cohort_id, s.organization_id",
-        (rs, n) -> new UUID[] {rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
-            rs.getObject(3, UUID.class)}, token, lease.toSeconds());
+        (rs, n) -> new UUID[] {rs.getObject("id", UUID.class), rs.getObject("course_cohort_id", UUID.class),
+            rs.getObject("organization_id", UUID.class)}, token, lease.toSeconds());
     if (claimed.isEmpty()) {
       return Optional.empty();
     }

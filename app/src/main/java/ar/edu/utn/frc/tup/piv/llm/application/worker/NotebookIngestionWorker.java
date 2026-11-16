@@ -69,7 +69,9 @@ public class NotebookIngestionWorker {
   /** Organización de la fila que se procesa. */
   private final OrganizationScopeContext organizations;
 
-  /** Lectores opcionales de páginas y videos. */
+  /** Lectores opcionales de páginas y videos.
+   * @param pages lector de páginas web, si está habilitado
+   * @param videos lector de videos, si está habilitado */
   public record Extractors(ObjectProvider<UrlExtractionPort> pages,
       ObjectProvider<VideoTranscriptPort> videos) { }
 
