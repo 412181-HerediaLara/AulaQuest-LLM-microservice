@@ -35,6 +35,8 @@ public class NotebookReindexWorker {
   static final int MAX_ATTEMPTS = 5;
   /** Espera de una fuente que agotó sus intentos. */
   static final Duration EXHAUSTED_WAIT = Duration.ofHours(24);
+  /** Fuentes con fallos que se recuerdan a la vez; al pasarlo se olvidan todas. */
+  static final int MAX_TRACKED = 10_000;
 
   /** Fallos seguidos por fuente en esta instancia; se olvida al reindexarla. */
   private final Map<UUID, Integer> failures = new ConcurrentHashMap<>();
@@ -77,14 +79,22 @@ public class NotebookReindexWorker {
       var attribution = new AiCallAttribution(AiCallDomain.RAG, stale.courseCohortId(), null);
       List<EmbeddingResult> vectors = AiCallScope.with(attribution,
           () -> embeddings.embedBatch(stale.contents(), EMBEDDING_TIMEOUT, attribution));
+      if (vectors.size() != stale.contents().size()) {
+        throw new IllegalStateException("El lote de embeddings no trae un vector por fragmento");
+      }
       String model = vectors.isEmpty() ? null : vectors.get(0).model();
       if (queue.replaceVectors(stale.sourceId(), stale.token(),
           vectors.stream().map(EmbeddingResult::vector).toList(), model)) {
         failures.remove(stale.sourceId());
       } else {
+        // Cambió o se borró: su historial de fallos ya no aplica.
+        failures.remove(stale.sourceId());
         LOG.info("Cuaderno: la fuente {} cambió mientras se reindexaba", stale.sourceId());
       }
     } catch (RuntimeException failure) {
+      if (failures.size() >= MAX_TRACKED && !failures.containsKey(stale.sourceId())) {
+        failures.clear();
+      }
       int attempt = failures.merge(stale.sourceId(), 1, Integer::sum);
       Duration wait = waitAfter(attempt);
       queue.postpone(stale.sourceId(), stale.token(), wait);

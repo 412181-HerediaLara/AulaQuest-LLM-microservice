@@ -64,7 +64,7 @@ class NotebookReindexWorkerTest {
   void keepsGoingWhenTheSourceChangedMeanwhile() {
     stale();
     when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenReturn(
-        List.of(new EmbeddingResult(new float[] {1f}, "p", "modelo-2", 1)));
+        List.of(new EmbeddingResult(new float[] {1f}, "p", "modelo-2", 1), new EmbeddingResult(new float[] {1f}, "p", "modelo-2", 1)));
     when(queue.replaceVectors(any(), any(), anyList(), anyString())).thenReturn(false);
 
     assertThat(worker.processNext()).isTrue();
@@ -97,7 +97,7 @@ class NotebookReindexWorkerTest {
     var vector = new float[] {1f};
     when(embeddings.embedBatch(anyList(), any(Duration.class), any()))
         .thenThrow(new IllegalStateException("caído"))
-        .thenReturn(List.of(new EmbeddingResult(vector, "p", "modelo-2", 1)))
+        .thenReturn(List.of(new EmbeddingResult(vector, "p", "modelo-2", 1), new EmbeddingResult(vector, "p", "modelo-2", 1)))
         .thenThrow(new IllegalStateException("caído"));
     when(queue.replaceVectors(any(), any(), anyList(), anyString())).thenReturn(true);
 
@@ -115,5 +115,34 @@ class NotebookReindexWorkerTest {
     worker.poll();
 
     verify(queue).claimStale(any(Duration.class));
+  }
+
+  @Test
+  void aBatchWithoutOneVectorPerChunkIsPostponedInsteadOfRetriedForever() {
+    stale();
+    when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenReturn(
+        List.of(new EmbeddingResult(new float[] {1f}, "p", "modelo-2", 1)));
+
+    worker.processNext();
+
+    verify(queue, never()).replaceVectors(any(), any(), anyList(), any());
+    verify(queue).postpone(SOURCE, TOKEN, Duration.ofMinutes(5));
+  }
+
+  @Test
+  void aSourceThatChangedForgetsItsFailures() {
+    stale();
+    var vector = new float[] {1f};
+    when(embeddings.embedBatch(anyList(), any(Duration.class), any()))
+        .thenThrow(new IllegalStateException("caído"))
+        .thenReturn(List.of(new EmbeddingResult(vector, "p", "m", 1), new EmbeddingResult(vector, "p", "m", 1)))
+        .thenThrow(new IllegalStateException("caído"));
+    when(queue.replaceVectors(any(), any(), anyList(), anyString())).thenReturn(false);
+
+    worker.processNext();
+    worker.processNext();
+    worker.processNext();
+
+    verify(queue, org.mockito.Mockito.times(2)).postpone(SOURCE, TOKEN, Duration.ofMinutes(5));
   }
 }
