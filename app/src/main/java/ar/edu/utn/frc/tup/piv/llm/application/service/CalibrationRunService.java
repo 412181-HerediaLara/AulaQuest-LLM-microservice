@@ -6,7 +6,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.exception.ResourceNotFoundExceptio
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunTarget;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuditRecordPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationReproducibilityPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunManagementPort;
@@ -114,17 +113,13 @@ public class CalibrationRunService {
     // Provider SDKs accept a 32-bit seed (Gemini converts it to int
     // internally). Persist only that portable range so a calibration
     // never fails before its first invocation.
-    var created =
-        runs.createStability(
+    var run =
+        runs.createCourseRun(
             courseId,
             new CalibrationRunTarget(rubricVersionId, goldenSetVersionId, modelDeploymentId),
             idempotencyKey,
             actor.delegatedUserId(),
-            List.of(
-                (long) random.nextInt(Integer.MAX_VALUE),
-                (long) random.nextInt(Integer.MAX_VALUE),
-                (long) random.nextInt(Integer.MAX_VALUE)));
-    var run = created.getFirst();
+            random.nextInt(Integer.MAX_VALUE));
     UUID existingModel = run.targets().modelDeploymentId();
     if (existingModel != null && !existingModel.equals(modelDeploymentId)) {
       // Clave repetida con otro modelo: la corrida que ya existe queda intacta (sin
@@ -132,13 +127,11 @@ public class CalibrationRunService {
       return run;
     }
     var reproducibilitySnapshot = java.util.Map.of("policyVersion", "v1", "seed", "stored");
-    for (var item : created) {
-      artifacts.snapshot(item.id(), json.valueToTree(reproducibilitySnapshot), "");
-      if (skillProfileSnapshots != null) {
-        UUID profileSnapshotId = captureProfile(
-            item.id(), courseId, modelDeploymentId, rubricVersionId, goldenSetVersionId, actor);
-        runs.bindEffectiveProfile(item.id(), profileSnapshotId);
-      }
+    artifacts.snapshot(run.id(), json.valueToTree(reproducibilitySnapshot), "");
+    if (skillProfileSnapshots != null) {
+      UUID profileSnapshotId = captureProfile(
+          run.id(), courseId, modelDeploymentId, rubricVersionId, goldenSetVersionId, actor);
+      runs.bindEffectiveProfile(run.id(), profileSnapshotId);
     }
     audit.record(
         "calibration.queued",
@@ -183,11 +176,4 @@ public class CalibrationRunService {
     return runs.list(courseId);
   }
 
-  /** @param courseId id del curso/cohorte
-   * @return corridas agrupadas por grupo de estabilidad (misma config,
-   *     distinta semilla) */
-  @Transactional(readOnly = true)
-  public List<CalibrationStabilityGroup> stabilityGroups(UUID courseId) {
-    return runs.stabilityGroups(courseId);
-  }
 }

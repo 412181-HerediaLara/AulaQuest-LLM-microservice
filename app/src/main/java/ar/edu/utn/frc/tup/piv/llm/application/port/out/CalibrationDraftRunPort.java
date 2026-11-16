@@ -41,14 +41,9 @@ public interface CalibrationDraftRunPort {
    * @param target selected rubric, Golden Set and deployment
    * @param idempotencyKey request key
    * @param actorId delegated user
-   * @return first run of the queued stability group */
+   * @return the queued run */
   CalibrationDraftRun create(UUID courseId, UUID draftId, RunTarget target,
       UUID idempotencyKey, UUID actorId);
-
-  /** @param courseId course scope
-   * @param draftId draft identifier
-   * @return every run queued from the draft, in group order */
-  List<UUID> runIds(UUID courseId, UUID draftId);
 
   /** @param runId run to update
    * @param snapshotId effective profile snapshot */

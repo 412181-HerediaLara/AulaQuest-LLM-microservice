@@ -7,7 +7,6 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEACHER_ROLE;
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.DOCENTE_ROLE;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.CalibrationRunResponse;
-import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.calibration.StabilityGroupResponse;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CalibrationStatusAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
@@ -16,7 +15,6 @@ import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationCandidateCh
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CalibrationConflictException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationResourceAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CalibrationRunService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.CourseAiGuard;
@@ -166,19 +164,6 @@ public class CalibrationRunController {
   public CalibrationPage list(@PathVariable UUID courseId) {
     authorize(courseId);
     return new CalibrationPage(toRunResponses(service.list(courseId)));
-  }
-
-  /** Lista los grupos de estabilidad de las corridas del curso.
-   * @param courseId curso a consultar.
-   * @return página con los grupos de estabilidad. */
-  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
-      value = "llm.calibrations.read",
-      legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE},
-      serviceScopes = {"llm.calibration.read", SERVICE_SCOPE})
-  @GetMapping("/stability-groups")
-  public StabilityPage groups(@PathVariable UUID courseId) {
-    authorize(courseId);
-    return new StabilityPage(toStabilityGroupResponses(service.stabilityGroups(courseId)));
   }
 
   /** @param courseId curso propietario de la corrida.
@@ -336,21 +321,6 @@ public class CalibrationRunController {
     return runs.stream().map(CalibrationRunController::toRunResponse).toList();
   }
 
-  private static StabilityGroupResponse toStabilityGroupResponse(CalibrationStabilityGroup group) {
-    return new StabilityGroupResponse(
-        group.id(),
-        group.state(),
-        group.maeSpread(),
-        group.createdAt(),
-        group.finishedAt(),
-        toRunResponses(group.runs()));
-  }
-
-  private static List<StabilityGroupResponse> toStabilityGroupResponses(
-      List<CalibrationStabilityGroup> groups) {
-    return groups.stream().map(CalibrationRunController::toStabilityGroupResponse).toList();
-  }
-
   /** @param rubricVersionId versión de rúbrica a calibrar.
    * @param goldenSetVersionId versión del golden set a calibrar.
    * @param deploymentId candidato elegido; null usa el que rige por defecto. */
@@ -370,9 +340,4 @@ public class CalibrationRunController {
    * @param items corridas del curso.
    */
   public record CalibrationPage(List<CalibrationRunResponse> items) { }
-
-  /**
-   * @param items grupos de estabilidad del curso.
-   */
-  public record StabilityPage(List<StabilityGroupResponse> items) { }
 }

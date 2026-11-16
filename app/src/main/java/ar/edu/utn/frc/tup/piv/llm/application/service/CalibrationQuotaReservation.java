@@ -134,7 +134,6 @@ final class CalibrationQuotaReservation {
     } else {
       publisher.failAndPublish(runId, courseId, code, detail);
     }
-    runs.refreshStability(runId);
   }
 
   /** Resultado de intentar reservar cuota.

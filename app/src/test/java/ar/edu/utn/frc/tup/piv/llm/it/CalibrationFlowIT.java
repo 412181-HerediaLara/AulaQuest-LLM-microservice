@@ -81,13 +81,9 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         UUID.randomUUID());
   }
 
-  /**
-   * Cada enqueue crea un grupo de estabilidad de tres corridas (PAR-14): hay que procesarlas todas.
-   */
-  private void dispatchStabilityGroup() {
-    for (int i = 0; i < 3; i++) {
-      worker.dispatch();
-    }
+  /** Cada enqueue crea una sola corrida: basta un despacho del worker para procesarla. */
+  private void dispatchCalibrationRun() {
+    worker.dispatch();
   }
 
   @AfterEach
@@ -266,14 +262,14 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
         .isEqualTo(runId);
     assertThat(run(s, runId).path("state").asText()).isEqualTo("QUEUED");
 
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     assertThat(run(s, runId).path("state").asText()).isEqualTo("PASSED");
     String base = "/api/llm/courses/" + s.course();
     assertThat(
             body(mvc.perform(asHumanTeacher(get(base + "/calibrations"), s.course()))
                     .andExpect(status().isOk()))
                 .path("items"))
-        .hasSize(3);
+        .hasSize(1);
 
     var preview =
         body(
@@ -351,7 +347,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
                 + goldenId + "\"}"))
         .andExpect(status().isAccepted()));
     UUID runId = UUID.fromString(queued.path("id").asText());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
 
     assertThat(jdbc.queryForObject("select count(*) from llm.calibration_case_results "
         + "where calibration_run_id = ?", Integer.class, runId)).isEqualTo(3);
@@ -507,7 +503,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, PERFECT);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     String base = "/api/llm/courses/" + s.course();
     var preview =
         body(
@@ -579,7 +575,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, PERFECT);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     mvc.perform(
             asHumanTeacher(
                     post("/api/llm/courses/" + s.course() + "/calibrations/" + runId + "/activate"),
@@ -610,7 +606,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, BAD);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     assertThat(run(s, runId).path("state").asText()).isEqualTo("FAILED");
   }
 
@@ -619,7 +615,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, "no soy json");
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     var run = run(s, runId);
     assertThat(run.path("state").asText()).isEqualTo("FAILED");
   }
@@ -629,7 +625,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(503, "");
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     assertThat(run(s, runId).path("state").asText()).isEqualTo("FAILED");
   }
 
@@ -686,7 +682,7 @@ class CalibrationFlowIT extends AbstractIntegrationIT {
     provider(200, PERFECT);
     var s = publishedGoldenSetAndRubric();
     String runId = enqueue(s, UUID.randomUUID());
-    dispatchStabilityGroup();
+    dispatchCalibrationRun();
     String base = "/api/llm/courses/" + s.course();
     var preview =
         body(

@@ -91,11 +91,6 @@ public final class CalibrationDraftRunAdapter implements CalibrationDraftRunPort
   }
 
   @Override
-  public List<UUID> runIds(UUID courseId, UUID draftId) {
-    return runs.draftRunIds(courseId, draftId);
-  }
-
-  @Override
   public void bindEffectiveProfile(UUID runId, UUID snapshotId) {
     runs.bindEffectiveProfile(runId, snapshotId);
   }
