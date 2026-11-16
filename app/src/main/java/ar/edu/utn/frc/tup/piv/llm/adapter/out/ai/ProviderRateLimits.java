@@ -2,11 +2,14 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderFailureCategory;
+import java.util.Set;
 
 /** Identifica fallas por límite de tasa o capacidad de un proveedor LLM. */
 public final class ProviderRateLimits {
   /** HTTP 429 Too Many Requests. */
   public static final int RATE_LIMITED = 429;
+  /** Codes of failures raised before dispatching to the provider. */
+  private static final Set<String> PRE_DISPATCH_CODES = Set.of("SECRET_STORE_UNAVAILABLE");
   /** HTTP 503 Service Unavailable. */
   public static final int UNAVAILABLE = 503;
   /** First HTTP status of the server error range (5xx). */
@@ -32,17 +35,16 @@ public final class ProviderRateLimits {
   }
 
   /** Decides whether a provider failure is temporary and worth retrying.
-   * Deterministic rejections (invalid request, access, missing resource,
-   * oversized request, unknown without 5xx or 429) are never transient.
+   * Deterministic rejections and failures before dispatch are never transient.
    * @param failure excepción del proveedor
    * @return true for HTTP 429, 5xx, CAPACITY_LIMITED, TIMEOUT,
-   *     TRANSPORT_FAILURE or PROVIDER_FAILURE */
+   *     TRANSPORT_FAILURE or PROVIDER_FAILURE raised by the provider */
   public static boolean isTransient(ProviderException failure) {
     if (failure == null) {
       return false;
     }
     var metadata = failure.metadata();
-    if (metadata == null) {
+    if (metadata == null || PRE_DISPATCH_CODES.contains(failure.code())) {
       return false;
     }
     Integer status = metadata.httpStatus();

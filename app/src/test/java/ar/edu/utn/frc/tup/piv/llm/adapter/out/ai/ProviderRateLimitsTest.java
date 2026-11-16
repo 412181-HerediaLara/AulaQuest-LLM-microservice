@@ -71,6 +71,13 @@ class ProviderRateLimitsTest {
   }
 
   @Test
+  void secretStoreFailureBeforeDispatchIsNotTransient() {
+    var failure = new ProviderException("SECRET_STORE_UNAVAILABLE", "message", null,
+        ProviderFailure.of(ProviderFailureCategory.TRANSPORT_FAILURE));
+    assertThat(ProviderRateLimits.isTransient(failure)).isFalse();
+  }
+
+  @Test
   void deterministicRejectionsAreNotTransient() {
     var failures = new ProviderFailure[] {
         ProviderFailure.of(ProviderFailureCategory.INVALID_REQUEST),
