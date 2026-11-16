@@ -20,6 +20,13 @@ public interface InstitutionalRubricPort {
    * @return la versión 1, ya publicada */
   Saved createPublished(Content content, UUID actorId);
 
+  /** Crea la familia institucional nueva con la versión 1 en borrador: no es visible para los cursos hasta
+   * publicarse.
+   * @param content nombre de la familia nueva, user prompt y dimensiones
+   * @param actorId admin que la crea
+   * @return la versión 1, en borrador */
+  Saved createDraft(Content content, UUID actorId);
+
   /** @param baseVersionId versión institucional publicada de la que se parte
    * @param content user prompt y dimensiones; el nombre es el de la familia
    * @param actorId admin que la crea

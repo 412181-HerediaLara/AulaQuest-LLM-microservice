@@ -19,7 +19,6 @@ import java.io.InputStream;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -33,8 +32,6 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
 
   @MockitoBean CourseCalibrationPermissionPort calibrationPermissions;
   @MockitoSpyBean CourseGoldenSetService goldenSetsSpy;
-  @Autowired CourseGoldenSetService goldenSetsService;
-  @Autowired ar.edu.utn.frc.tup.piv.llm.application.service.CourseRubricPackService rubricPacks;
 
   /** El permiso de calibración se resuelve como ALLOWED: el curso no está levantado en el IT. */
   @BeforeEach
@@ -79,8 +76,9 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
     });
   }
 
+  /** El bundle v2 acepta dimensiones sin niveles: se guardan sin anclas y no se rechazan (antes LEVELS_REQUIRED). */
   @Test
-  void aDimensionWithoutLevelsIsRejectedWithItsPathBeforeAnythingIsSaved() throws Exception {
+  void aDimensionWithoutLevelsIsAcceptedAndCreatesTheDraftWithoutAnchors() throws Exception {
     UUID course = UUID.randomUUID();
     ObjectNode root = (ObjectNode) json.readTree(resource("/bundle/rubric-bundle-v2-course.json"));
     ((ObjectNode) ((com.fasterxml.jackson.databind.node.ArrayNode) root.get("dimensions")).get(1)).remove("levels");
@@ -89,12 +87,14 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
 
     var validation = body(mvc.perform(asHumanTeacher(post(path(course, "calibration-bundles:validate")), course)
         .content(root.toString())).andExpect(status().isOk()));
-    assertThat(validation.path("valid").asBoolean()).isFalse();
-    assertThat(validation.path("errors").get(0).path("path").asText()).isEqualTo("/dimensions/1/levels");
+    assertThat(validation.path("valid").asBoolean()).isTrue();
 
-    var rejected = body(create(course, UUID.randomUUID(), root).andExpect(status().isUnprocessableEntity()));
-    assertThat(rejected.toString()).contains("/dimensions/1/levels");
-    assertThat(count("select count(*) from llm.rubric_families where course_id = ?", course)).isZero();
+    var created = body(create(course, UUID.randomUUID(), root).andExpect(status().isCreated()));
+    assertThat(count("select count(*) from llm.calibration_drafts where draft_id = ?",
+        UUID.fromString(created.path("draft_id").asText()))).isEqualTo(1);
+    assertThat(count("select count(*) from llm.rubric_custom_dimensions where rubric_version_id = ?"
+        + " and anchors = '{\"low\": null, \"high\": null, \"medium\": null}'::jsonb",
+        UUID.fromString(created.path("rubric_version_id").asText()))).isEqualTo(1);
   }
 
   private InputStream resource(String name) {
@@ -160,23 +160,17 @@ class CalibrationBundleDraftIT extends AbstractIntegrationIT {
         .isEqualTo(1);
     assertThat(count("select count(*) from llm.rubric_version_v2 where id = ?", rubric)).isEqualTo(1);
 
-    // Sin publicar, la rúbrica y el golden set del borrador no son elegibles: la corrida se rechaza con 409.
-    var notYet = body(mvc.perform(asHumanTeacher(post(path(course, "calibration-drafts/" + draft + "/runs")), course)
-        .header("Idempotency-Key", UUID.randomUUID().toString()).header("X-Request-Id", "req-run-0"))
-        .andExpect(status().isConflict()));
-    assertThat(notYet.toString()).contains("CALIBRATION_RESOURCE_NOT_ELIGIBLE");
-
-    // El docente publica la rúbrica y el golden set con los servicios existentes; después la corrida se lanza.
-    var actor = new ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity("bff", TEACHER, null, null, true);
-    goldenSetsService.publish(course, golden, actor);
-    rubricPacks.publish(course, rubric, golden, actor);
-
+    // Lanzar desde el borrador publica su rúbrica y su golden set en la misma transacción y encola la corrida.
     var run = body(mvc.perform(asHumanTeacher(post(path(course, "calibration-drafts/" + draft + "/runs")), course)
         .header("Idempotency-Key", UUID.randomUUID().toString()).header("X-Request-Id", "req-run"))
         .andExpect(result -> assertThat(result.getResponse().getStatus())
             .as(result.getResponse().getContentAsString()).isEqualTo(202)));
     assertThat(run.path("state").asText()).isNotBlank();
     assertThat(run.path("rubric_version_id").asText()).isEqualTo(rubric.toString());
+    assertThat(count("select count(*) from llm.golden_set_versions where id = ? and state = 'PUBLISHED'", golden))
+        .isEqualTo(1);
+    assertThat(count("select count(*) from llm.rubric_version_v2 where id = ? and state = 'PUBLISHED'", rubric))
+        .isEqualTo(1);
   }
 
   @Test

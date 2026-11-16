@@ -50,11 +50,20 @@ public class CalibrationDraftRepository implements CalibrationDraftPort {
         organizations.organizationFilter()).stream().findFirst();
   }
 
-  /** Une el borrador con la clave del pedido que lo creó. */
+  /** Huella del cuerpo del pedido que creó el borrador con esa clave. */
   @Override
-  public void bindCreationKey(UUID draftId, UUID idempotencyKey) {
-    jdbc.update("update llm.calibration_drafts set creation_idempotency_key = ? where draft_id = ?",
-        idempotencyKey, draftId);
+  public Optional<String> findCreationRequestHash(UUID courseId, UUID idempotencyKey) {
+    return jdbc.query("select creation_request_hash from llm.calibration_drafts where course_id = ?"
+            + " and creation_idempotency_key = ?" + ORGANIZATION_FILTER,
+        (rs, rowNum) -> Optional.ofNullable(rs.getString("creation_request_hash")), courseId, idempotencyKey,
+        organizations.organizationFilter()).stream().findFirst().flatMap(hash -> hash);
+  }
+
+  /** Une el borrador con la clave del pedido que lo creó y con la huella de su cuerpo. */
+  @Override
+  public void bindCreationKey(UUID draftId, UUID idempotencyKey, String requestHash) {
+    jdbc.update("update llm.calibration_drafts set creation_idempotency_key = ?, creation_request_hash = ?"
+        + " where draft_id = ?", idempotencyKey, requestHash, draftId);
   }
 
   /**

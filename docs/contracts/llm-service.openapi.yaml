@@ -988,10 +988,15 @@ paths:
   /courses/{courseId}/rubrics/{rubricVersionId}/publish:
     post:
       summary: Publish Rubric Version
+      description: >
+        Publica la versión como la vigente. No expira la calibración vigente del curso: si esa calibración usa la
+        familia de la rúbrica, la respuesta trae `recalibration_required: true` y un `message`, y la evaluación sigue con
+        la calibración actual hasta recalibrar (`POST /courses/{courseId}/calibration-drafts/{draftId}/runs`). Antes
+        respondía 204 sin cuerpo; el cuerpo nuevo es opcional de leer para los clientes que solo miran el estado HTTP.
       operationId: publishRubricVersion
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RubricVersionId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
-      responses: {'200': {$ref: '#/components/responses/RubricVersion'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'200': {description: Rúbrica publicada, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPublication'}}}}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubrics/{rubricVersionId}/next-version:
     post:
       summary: Create Next Rubric Version
@@ -1197,6 +1202,43 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: draftId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'200': {description: Estado del pedido, content: {application/json: {schema: {$ref: '#/components/schemas/EvaluationPromptDraft'}}}}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+  /admin/rubric-authoring/calibration-bundles:validate:
+    post:
+      tags: [Calibration]
+      summary: Valida un bundle v1 o v2 de la plantilla institucional sin guardar nada
+      description: Siempre 200 (`valid`, `errors` y `warnings` con su `path`), igual que la validación del curso. Mismo permiso que las rutas de plantillas del admin (`llm.rubric-template.write`, ADMIN).
+      operationId: validateAdminCalibrationBundle
+      security: [{gatewayUser: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleInput'}}}
+      responses:
+        '200': {description: Resultado de la validación, content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleValidation'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+  /admin/rubric-authoring/calibration-bundles:
+    post:
+      tags: [Calibration]
+      summary: Crea la plantilla institucional y el golden set de plataforma, ambos en borrador
+      description: >
+        Valida el bundle y, si es válido, crea en una transacción la plantilla institucional (`MODULAR_CUSTOM`, con las
+        dimensiones del bundle; sin niveles en las dimensiones que no los traen) y el golden set de plataforma
+        preparado para sus claves, ambos en borrador. No crea borrador de calibración ni lanza corridas; eso queda para
+        las rutas de plantillas y golden sets. Un bundle inválido responde 422 `RUBRIC_BUNDLE_INVALID` y no crea nada.
+        Un nombre de plantilla repetido responde 409 `LLM_RUBRIC_NAME_TAKEN`.
+      operationId: createAdminCalibrationBundle
+      security: [{gatewayUser: []}]
+      requestBody:
+        required: true
+        content: {application/json: {schema: {$ref: '#/components/schemas/CalibrationBundleInput'}}}
+      responses:
+        '201': {description: Plantilla y golden set en borrador, content: {application/json: {schema: {$ref: '#/components/schemas/AdminCalibrationBundleCreated'}}}}
+        '400': {$ref: '#/components/responses/Problem'}
+        '401': {$ref: '#/components/responses/Problem'}
+        '403': {$ref: '#/components/responses/Problem'}
+        '409': {$ref: '#/components/responses/Problem'}
+        '422': {$ref: '#/components/responses/Problem'}
   /admin/rubric-authoring/prompt-previews:
     post:
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
@@ -1208,8 +1250,9 @@ paths:
       responses: {'200': {description: User prompt sugerido, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPromptPreview'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
   /admin/rubric-authoring/external-templates:
     post:
+      deprecated: true
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
-      summary: Modo C - instrucciones y plantilla JSON reducida para que el docente use su propia IA
+      summary: 'DEPRECADO - reemplazado por POST /admin/rubric-authoring/calibration-bundles. Modo C - instrucciones y plantilla JSON reducida para que el docente use su propia IA'
       description: No gasta IA de la plataforma ni guarda nada. La plantilla no incluye ids, versiones, estados ni el system prompt.
       operationId: getRubricExternalTemplateInstitutional
       security: [{gatewayUser: []}]
@@ -1217,8 +1260,9 @@ paths:
       responses: {'200': {description: Instrucciones y plantilla, content: {application/json: {schema: {$ref: '#/components/schemas/RubricExternalTemplate'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, }
   /admin/rubric-authoring/external-validations:
     post:
+      deprecated: true
       x-scope: ADMIN (llm.rubric-template.write). Mismo esquema que la ruta del curso, sin courseId; pedidos con IA a cargo del presupuesto de plataforma (llm.platform-ai, 429 LLM_PLATFORM_BUDGET_EXCEEDED); la confirmación publica plantilla PLATFORM y golden set institucional, configura el perfil institucional y lanza la corrida.
-      summary: Modo C - valida sin guardar el JSON que devolvió la IA externa
+      summary: 'DEPRECADO - reemplazado por POST /admin/rubric-authoring/calibration-bundles:validate. Modo C - valida sin guardar el JSON que devolvió la IA externa'
       description: Nombre, peso y descripción salen de `dimensions`; del texto pegado solo se toman claves, niveles y casos. Siempre 200; los errores van con su ruta.
       operationId: validateRubricExternalBundleInstitutional
       security: [{gatewayUser: []}]
@@ -1479,9 +1523,11 @@ paths:
         (con `teacher_prompt` como prompt del docente), el golden set (con la procedencia `score_source` de cada
         nota), las skills (por clave del catálogo, en su última versión disponible, o en línea como skill privada
         del curso) y un borrador de calibración (`kind` CHALLENGE asocia el desafío). No lanza corridas: eso queda
-        para `POST /courses/{courseId}/calibration-drafts/{draftId}/runs`. Exige `Idempotency-Key`; repetirla
-        devuelve lo ya creado. Un bundle inválido responde 422 `RUBRIC_BUNDLE_INVALID` con un error por ruta en
-        `errors` y no crea nada.
+        para `POST /courses/{courseId}/calibration-drafts/{draftId}/runs`. Exige `Idempotency-Key`; repetirla con el
+        mismo bundle devuelve lo ya creado, y repetirla con otro cuerpo responde 409 `LLM_IDEMPOTENCY_KEY_REUSED`
+        (ProblemDetail). Un bundle inválido responde 422 `RUBRIC_BUNDLE_INVALID` con un error por ruta en
+        `errors` y no crea nada. Las dimensiones pueden venir sin `levels`: se guardan sin anclas y los prompts de
+        calibración y de evaluación las omiten.
       operationId: createCalibrationBundleDraft
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/IdempotencyKey'}]
@@ -5470,11 +5516,15 @@ paths:
   /courses/{courseId}/rubric-packs/{versionId}/publish:
     post:
       summary: Publish a configurable course rubric pack version
+      description: >
+        Publica el pack. No expira la calibración vigente del curso: además de los campos del pack, la respuesta trae
+        `recalibration_required: true` y un `message` si esa calibración usa la rúbrica publicada (mismo criterio que
+        `POST /courses/{courseId}/rubrics/{rubricVersionId}/publish`). Campos nuevos opcionales; el resto no cambia.
       operationId: publishCourseRubricPack
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: versionId, in: path, required: true, schema: {type: string, format: uuid}}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPublishRequest'}}}}
-      responses: {'200': {$ref: '#/components/responses/RubricPack'}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      responses: {'200': {description: Pack publicado con el aviso de recalibración, content: {application/json: {schema: {$ref: '#/components/schemas/RubricPackPublication'}}}}, '400': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/CourseMutationForbidden'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-packs/{versionId}/derive-golden-set:
     post:
       summary: Derive a Golden Set draft prepared for the pack's current dimension keys
@@ -6360,6 +6410,11 @@ paths:
     post:
       tags: [Calibration]
       summary: Start a calibration run from a complete private draft
+      description: >
+        Al lanzar, la versión de rúbrica y la del golden set del borrador se publican en la misma transacción si
+        todavía están en borrador, y la corrida usa esas versiones. Publicarlas NO expira la calibración vigente del
+        curso: la vigente sigue gobernando la evaluación hasta que la corrida nueva se apruebe y se active sola; si la
+        corrida falla o no aprueba, la vigente queda igual.
       operationId: startCalibrationDraftRun
       security: [{gatewayUser: []}]
       parameters:
@@ -8993,6 +9048,9 @@ components:
     CalibrationBundleInput: {type: object, description: 'Bundle v1 o v2 del docente; el esquema 2 está en app/src/main/resources/bundle/rubric-bundle-v2.schema.json. Se valida con schema_version.', required: [schema_version], properties: {schema_version: {type: integer, enum: [1, 2]}}, additionalProperties: true}
     CalibrationBundleIssue: {type: object, required: [path, message], properties: {path: {type: string, description: 'JSON pointer al campo, por ejemplo /dimensions/0/weight'}, message: {type: string}}}
     CalibrationBundleValidation: {type: object, required: [valid, errors, warnings], properties: {valid: {type: boolean}, errors: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
+    RubricPublication: {type: object, required: [recalibration_required], description: 'Resultado de publicar una rúbrica del curso. No expira la calibración vigente.', properties: {recalibration_required: {type: boolean, description: 'true si la calibración vigente usa la familia y hace falta recalibrar'}, message: {type: string, description: 'Solo viene con recalibration_required true'}}}
+    RubricPackPublication: {type: object, required: [recalibration_required], description: 'Pack publicado (campos de RubricPack) más el aviso de recalibración. No expira la calibración vigente.', properties: {recalibration_required: {type: boolean}, message: {type: string, description: 'Solo viene con recalibration_required true'}}}
+    AdminCalibrationBundleCreated: {type: object, required: [rubric_template_id, golden_set_id, warnings], properties: {rubric_template_id: {type: string, format: uuid}, golden_set_id: {type: string, format: uuid}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
     CalibrationBundleCreated: {type: object, required: [draft_id, rubric_version_id, golden_set_version_id, skill_version_ids, warnings], properties: {draft_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, golden_set_version_id: {type: string, format: uuid}, skill_version_ids: {type: array, items: {type: string, format: uuid}}, warnings: {type: array, items: {$ref: '#/components/schemas/CalibrationBundleIssue'}}}}
     RubricPromptPreviewInput: {type: object, required: [dimensions], properties: {dimensions: {type: array, minItems: 1, maxItems: 10, description: 'Pesos que suman 100; claves únicas', items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5, description: 'Por defecto llm.evaluation.rubric-authoring.default-case-count (3)'}}}
     RubricPromptPreview: {type: object, required: [user_prompt, template_version, case_count], properties: {user_prompt: {type: string, maxLength: 4000}, template_version: {type: string}, case_count: {type: integer}}}
@@ -9002,7 +9060,7 @@ components:
     RubricExternalValidation: {type: object, required: [valid, errors], properties: {valid: {type: boolean}, errors: {type: array, items: {$ref: '#/components/schemas/RubricBundleError'}}, bundle: {$ref: '#/components/schemas/RubricBundle'}}}
     RubricBundleError: {type: object, required: [path, code, message], properties: {path: {type: string, example: 'golden_cases[2].reference_scores.claridad'}, code: {type: string, enum: [REQUIRED, INVALID_TYPE, TOO_LONG, OUT_OF_RANGE, UNKNOWN_FIELD, INVALID_VALUE, KEYS_MISMATCH, ROLES_MISSING, LEVELS_NOT_ORDERED, NOT_JSON, DIMENSIONS_INVALID, WEIGHTS_INVALID]}, message: {type: string}}}
     RubricBundle: {type: object, required: [schema_version, dimensions, golden_cases], description: 'Sin ids internos, revisiones, estados ni checksums', properties: {schema_version: {type: integer, enum: [1]}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricBundleDimension'}}, golden_cases: {type: array, minItems: 3, maxItems: 5, items: {$ref: '#/components/schemas/RubricBundleCase'}}, provenance: {type: object, properties: {origin: {type: string, enum: [AI_ASSISTED, EXTERNAL_AI, MANUAL]}, generator_version: {type: string}, model: {type: string, description: Solo informativo}}}}}
-    RubricBundleDimension: {type: object, required: [key, name, weight, description, levels], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number}, description: {type: string, maxLength: 1000}, levels: {type: object, required: [low, medium, high], description: 'low < medium < high en reference_score', properties: {low: {$ref: '#/components/schemas/RubricBundleLevel'}, medium: {$ref: '#/components/schemas/RubricBundleLevel'}, high: {$ref: '#/components/schemas/RubricBundleLevel'}}}}}
+    RubricBundleDimension: {type: object, required: [key, name, weight, description], properties: {key: {type: string, pattern: '^[a-z0-9_]{1,40}$'}, name: {type: string, maxLength: 120}, weight: {type: number}, description: {type: string, maxLength: 1000}, levels: {type: object, description: 'Opcional en el bundle v2: sin niveles la dimensión se guarda sin anclas. Si viene, low, medium y high son obligatorios y low < medium < high en reference_score', required: [low, medium, high], properties: {low: {$ref: '#/components/schemas/RubricBundleLevel'}, medium: {$ref: '#/components/schemas/RubricBundleLevel'}, high: {$ref: '#/components/schemas/RubricBundleLevel'}}}}}
     RubricBundleLevel: {type: object, required: [behavior, example, reference_score], properties: {behavior: {type: string, maxLength: 1000}, example: {type: string, maxLength: 1000}, reference_score: {type: integer, minimum: 0, maximum: 100}}}
     RubricBundleCase: {type: object, required: [transcript, reference_scores], properties: {level_hint: {type: string, enum: [LOW, MEDIUM, HIGH]}, transcript: {type: array, minItems: 2, maxItems: 12, items: {type: object, required: [role, content], properties: {role: {type: string, enum: [STUDENT, TUTOR]}, content: {type: string, maxLength: 2000}}}}, reference_scores: {type: object, description: 'Exactamente las claves de las dimensiones', additionalProperties: {type: integer, minimum: 0, maximum: 100}}, score_justifications: {type: [object, 'null'], description: 'Opcional; las justificaciones ausentes, nulas o vacías se guardan como "Puntaje asignado por el docente sin justificación adicional."', additionalProperties: {type: [string, 'null'], maxLength: 2000}}, rehearsal_scores: {type: object, description: 'Solo en la propuesta asistida: ensayo del evaluador del curso por clave, de 0 a 100. Es comparación, nunca la referencia (reference_scores), y la confirmación lo ignora.', additionalProperties: {type: integer, minimum: 0, maximum: 100}}}}
     RubricAssistInput: {type: object, required: [user_prompt, dimensions], properties: {user_prompt: {type: string, minLength: 1, maxLength: 4000}, dimensions: {type: array, minItems: 1, maxItems: 10, items: {$ref: '#/components/schemas/RubricAuthoringDimensionInput'}}, case_count: {type: integer, minimum: 3, maximum: 5}, preflight_id: {type: string, format: uuid, description: 'Obligatorio en la propuesta'}, deployment_id: {type: string, format: uuid, description: 'Modelo con el que se generan los niveles y los casos de prueba. Sin él rige el del generador del curso o, si no, el global. En el curso es uno de los items de GET /courses/{courseId}/calibration-models; en el admin, un candidato vigente de la plataforma (si no, 422 VALIDATION_INVALID_VALUE en deployment_id y no se encola nada). La validación previa y la propuesta llevan el mismo; con otro, la propuesta responde 409 AUTHORING_PREFLIGHT_REQUIRED'}}}

@@ -23,7 +23,8 @@ SET score_sources = COALESCE(
 WHERE jsonb_typeof(c.reference_scores) = 'object';
 
 ALTER TABLE llm.calibration_drafts
-  ADD COLUMN creation_idempotency_key UUID;
+  ADD COLUMN creation_idempotency_key UUID,
+  ADD COLUMN creation_request_hash VARCHAR(64);
 
 CREATE UNIQUE INDEX calibration_drafts_creation_key_uidx
   ON llm.calibration_drafts (course_id, creation_idempotency_key)

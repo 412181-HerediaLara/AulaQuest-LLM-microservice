@@ -23,7 +23,7 @@ public class RubricPublicationService {
   private final RubricVersionManagementPort rubrics;
   /** Registro de auditoría de publicaciones. */
   private final RubricPublicationAuditPort audit;
-  /** Dispara la expiración de calibraciones cuando se publica una nueva versión. */
+  /** Avisa si la calibración vigente necesita recalibrar tras publicar una nueva versión. */
   private final CalibrationExpirationService expirations;
 
   /** @param rubricsParam repositorio de versiones de rúbrica
@@ -45,7 +45,8 @@ public class RubricPublicationService {
    *     dimensiones/anclas son inválidas
    * @throws ResourceNotFoundException si la rúbrica no existe en el curso */
   @Transactional
-  public void publish(UUID courseId, UUID versionId, CallerIdentity actor) {
+  public CalibrationExpirationService.RecalibrationNotice publish(UUID courseId, UUID versionId,
+      CallerIdentity actor) {
     var dimensions = rubrics.dimensionsOfDraft(courseId, versionId);
     if (dimensions.isEmpty()) {
       throw CatalogCodes.resourceConflict(
@@ -65,13 +66,13 @@ public class RubricPublicationService {
           "La rúbrica fue modificada mientras se publicaba",
           RESOURCE_TYPE);
     }
-    expirations.expireByRubric(version.familyId());
     audit.record(
         "rubric.published",
         "rubric-version",
         versionId,
         actor,
         "{\"courseId\":\"" + courseId + "\"}");
+    return expirations.rubricPublished(version.familyId());
   }
 
   static void validateAnchors(List<RubricDraftService.DimensionInput> dimensions) {

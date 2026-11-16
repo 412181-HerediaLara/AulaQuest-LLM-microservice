@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.CalibrationBundleDraftService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.authoring.InstitutionalBundleDraftService;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleValidation;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.BundleViolation;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -47,6 +48,26 @@ public final class CalibrationBundleDtos {
       return new ValidationResponse(validation.valid(),
           validation.errors().stream().map(Issue::from).toList(),
           validation.warnings().stream().map(Issue::from).toList());
+    }
+  }
+
+  /**
+   * Lo que el admin creó: plantilla institucional y golden set de plataforma, ambos en borrador.
+   *
+   * @param rubricTemplateId plantilla institucional en borrador
+   * @param goldenSetId golden set de plataforma en borrador
+   * @param warnings avisos del bundle
+   */
+  public record AdminCreatedResponse(@JsonProperty("rubric_template_id") UUID rubricTemplateId,
+      @JsonProperty("golden_set_id") UUID goldenSetId, List<Issue> warnings) {
+
+    /**
+     * @param created resultado del servicio admin
+     * @return la respuesta para el cable
+     */
+    public static AdminCreatedResponse from(InstitutionalBundleDraftService.Created created) {
+      return new AdminCreatedResponse(created.rubricTemplateId(), created.goldenSetId(),
+          created.warnings().stream().map(Issue::from).toList());
     }
   }
 

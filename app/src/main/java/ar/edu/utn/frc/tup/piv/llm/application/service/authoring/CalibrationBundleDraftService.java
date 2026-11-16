@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.in.SkillManagementUseCase;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
@@ -26,11 +27,15 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -103,21 +108,7 @@ public class CalibrationBundleDraftService {
    * @return errores y avisos con su ruta
    */
   public BundleValidation validate(JsonNode bundle) {
-    BundleValidation base = RubricBundleValidator.validateAny(bundle);
-    if (base.v2() == null || !base.errors().isEmpty()) {
-      return base;
-    }
-    // El validador v2 deja los niveles como opcionales; la rúbrica guardada los exige. Se rechaza aquí, con su ruta.
-    List<BundleViolation> missing = new ArrayList<>();
-    List<RubricBundleV2.Dimension> dimensions = base.v2().dimensions();
-    for (int i = 0; i < dimensions.size(); i++) {
-      if (dimensions.get(i).anchors() == null) {
-        missing.add(new BundleViolation("/dimensions/" + i + "/levels", "LEVELS_REQUIRED",
-            "La dimensión necesita sus niveles low, medium y high para crear la rúbrica"));
-      }
-    }
-    return missing.isEmpty() ? base
-        : new BundleValidation(missing, base.warnings(), null, base.v2());
+    return RubricBundleValidator.validateAny(bundle);
   }
 
   /**
@@ -132,8 +123,10 @@ public class CalibrationBundleDraftService {
   @Transactional
   public Created create(UUID courseId, UUID idempotencyKey, JsonNode bundle, CallerIdentity actor) {
     confirmations.lockKey(courseId, idempotencyKey);
+    String requestHash = requestHash(bundle);
     Optional<UUID> previous = calibrations.findIdByCreationKey(courseId, idempotencyKey, actor);
     if (previous.isPresent()) {
+      requireSameRequest(courseId, idempotencyKey, actor, requestHash);
       return replay(courseId, previous.get(), actor);
     }
     BundleValidation validation = validate(bundle);
@@ -158,8 +151,29 @@ public class CalibrationBundleDraftService {
         ? validation.v2().challengeId() : null;
     CalibrationDraft draft = calibrations.create(courseId, challengeId, RubricBundleConfirmationService.BASELINE,
         new ResourceSelection(pack.id(), goldenSet.id(), challengeId, skillIds), actor);
-    calibrations.bindCreationKey(draft.draftId(), idempotencyKey);
+    calibrations.bindCreationKey(draft.draftId(), idempotencyKey, requestHash);
     return new Created(draft.draftId(), pack.id(), goldenSet.id(), skillIds, validation.warnings());
+  }
+
+  /** La misma clave con otro cuerpo no repite ni reemplaza lo creado: es un conflicto. */
+  private void requireSameRequest(UUID courseId, UUID idempotencyKey, CallerIdentity actor, String requestHash) {
+    calibrations.findCreationRequestHash(courseId, idempotencyKey, actor)
+        .filter(stored -> !stored.equals(requestHash))
+        .ifPresent(stored -> {
+          throw new CodedException(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED,
+              "La Idempotency-Key fue usada con otro bundle");
+        });
+  }
+
+  /** Huella SHA-256 del cuerpo tal como llegó, para detectar una clave reutilizada con otro contenido. */
+  static String requestHash(JsonNode bundle) {
+    try {
+      byte[] digest = MessageDigest.getInstance("SHA-256")
+          .digest(String.valueOf(bundle).getBytes(StandardCharsets.UTF_8));
+      return HexFormat.of().formatHex(digest);
+    } catch (NoSuchAlgorithmException impossible) {
+      throw new IllegalStateException("SHA-256 no disponible", impossible);
+    }
   }
 
   private Created replay(UUID courseId, UUID draftId, CallerIdentity actor) {
@@ -168,7 +182,7 @@ public class CalibrationBundleDraftService {
         selection.skillVersionIds(), List.of());
   }
 
-  private static RubricBundle rubricBundle(BundleValidation validation) {
+  static RubricBundle rubricBundle(BundleValidation validation) {
     if (validation.v1() != null) {
       return withOrigin(validation.v1());
     }
@@ -183,7 +197,7 @@ public class CalibrationBundleDraftService {
     return new RubricBundle(v1.dimensions(), v1.goldenCases(), new RubricBundle.Provenance(ORIGIN, null, null));
   }
 
-  private static String name(BundleValidation validation) {
+  static String name(BundleValidation validation) {
     String fromContext = validation.v2() == null || validation.v2().context() == null ? null
         : validation.v2().context().get(RUBRIC_NAME_CONTEXT);
     if (hasText(fromContext)) {
@@ -197,7 +211,7 @@ public class CalibrationBundleDraftService {
     return DEFAULT_NAME_PREFIX + ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ISO_LOCAL_DATE_TIME);
   }
 
-  private static List<GoldenSetCaseInput> cases(BundleValidation validation, List<String> keys) {
+  static List<GoldenSetCaseInput> cases(BundleValidation validation, List<String> keys) {
     if (validation.v2() == null) {
       return BundleResources.cases(validation.v1()).stream()
           .map(c -> withSources(c, keys)).toList();

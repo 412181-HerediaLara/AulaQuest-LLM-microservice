@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import ar.edu.utn.frc.tup.piv.llm.application.calibration.CalibrationDraftService;
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationDraftPort.ResourceSelection;
@@ -61,6 +62,44 @@ class CalibrationBundleDraftServiceTest {
     assertThat(created.warnings()).isEmpty();
     verifyNoInteractions(packs, goldenSets, prompts, skills, skillVersions);
     verify(calibrations, never()).create(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void theSameKeyWithAnotherBodyIsAConflictAndCreatesNothing() {
+    when(calibrations.findIdByCreationKey(COURSE, KEY, ACTOR)).thenReturn(Optional.of(DRAFT));
+    when(calibrations.findCreationRequestHash(COURSE, KEY, ACTOR)).thenReturn(Optional.of("huella-del-otro-cuerpo"));
+
+    assertThatThrownBy(() -> service.create(COURSE, KEY, BundleFixtures.bundle(3), ACTOR))
+        .isInstanceOfSatisfying(CodedException.class,
+            error -> assertThat(error.code()).isEqualTo(CatalogCodes.LLM_IDEMPOTENCY_KEY_REUSED));
+    verifyNoInteractions(packs, goldenSets, prompts, skills, skillVersions);
+    verify(calibrations, never()).create(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void theSameKeyWithTheSameBodyReplaysTheDraft() {
+    ObjectNode bundle = BundleFixtures.bundle(3);
+    UUID rubric = UUID.randomUUID();
+    UUID golden = UUID.randomUUID();
+    when(calibrations.findIdByCreationKey(COURSE, KEY, ACTOR)).thenReturn(Optional.of(DRAFT));
+    when(calibrations.findCreationRequestHash(COURSE, KEY, ACTOR))
+        .thenReturn(Optional.of(CalibrationBundleDraftService.requestHash(bundle)));
+    when(calibrations.getResourceSelection(DRAFT, ACTOR))
+        .thenReturn(new ResourceSelection(rubric, golden, null, List.of()));
+
+    assertThat(service.create(COURSE, KEY, bundle, ACTOR).draftId()).isEqualTo(DRAFT);
+  }
+
+  @Test
+  void theRequestHashChangesWithTheBody() {
+    ObjectNode bundle = BundleFixtures.bundle(3);
+    ObjectNode other = BundleFixtures.bundle(3);
+    other.put("schema_version", 1);
+    other.put("rubric_name_extra", "x");
+
+    assertThat(CalibrationBundleDraftService.requestHash(bundle)).hasSize(64)
+        .isEqualTo(CalibrationBundleDraftService.requestHash(BundleFixtures.bundle(3)))
+        .isNotEqualTo(CalibrationBundleDraftService.requestHash(other));
   }
 
   @Test

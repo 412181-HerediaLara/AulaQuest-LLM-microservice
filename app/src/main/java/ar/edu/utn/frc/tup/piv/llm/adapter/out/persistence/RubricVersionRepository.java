@@ -526,7 +526,7 @@ values (?, ?, ?, ?, cast(? as jsonb), ?)
           dimension.key().name(),
           dimension.label(),
           dimension.criterion(),
-          serialize(dimension.anchors()),
+          serialize(anchorsOrNone(dimension.anchors())),
           dimension.weight());
     }
   }
@@ -809,7 +809,7 @@ where v.family_id = f.id and f.course_id = ? and f.challenge_id = ? and f.scope 
           dimension.key(),
           dimension.label(),
           dimension.criterion(),
-          serialize(dimension.anchors()),
+          serialize(anchorsOrNone(dimension.anchors())),
           dimension.weight(),
           i);
     }
@@ -1264,6 +1264,11 @@ from llm.rubric_version_v2 v where v.id = ?
         .stream()
         .findFirst()
         .orElse("");
+  }
+
+  /** Una dimensión sin anclas se guarda como objeto con niveles nulos, porque la columna no admite JSON null. */
+  private static Anchors anchorsOrNone(Anchors anchors) {
+    return anchors == null ? Anchors.none() : anchors;
   }
 
   private String serialize(Object value) {

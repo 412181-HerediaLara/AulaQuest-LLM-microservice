@@ -44,6 +44,21 @@ class GoldenCasesPromptBuilderTest {
   }
 
   @Test
+  void aDimensionWithoutLevelsIsListedWithoutItsLevelsAndDoesNotBreakThePrompt() {
+    DimensionCustomInput withoutLevels = new DimensionCustomInput("claridad", "Claridad", "Criterio c",
+        Anchors.none(), BigDecimal.valueOf(40));
+
+    var prompt = GoldenCasesPromptBuilder.build(
+        List.of(dimension("autonomia", "Autonomía", "a", 60), withoutLevels), 3);
+
+    assertThat(prompt).contains("Autonomía (clave autonomia, peso 60 %)").contains("Bajo (20): Bajo a")
+        .contains("Claridad (clave claridad, peso 40 %)").contains("Criterio c")
+        .doesNotContain("Bajo (null)").doesNotContain("Anchors[");
+    assertThat(prompt.lines().filter(line -> line.contains("Claridad")).findFirst().orElseThrow())
+        .doesNotContain("Bajo");
+  }
+
+  @Test
   void longTextsAreCutAndTheCaseCountIsChecked() {
     var prompt = GoldenCasesPromptBuilder.build(List.of(dimension("a", "A", "x".repeat(500), 100)), 3);
 

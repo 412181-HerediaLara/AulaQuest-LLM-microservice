@@ -28,6 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 /** Gestiona los golden sets de curso: casos, versiones y publicación. */
 @Service
 public class CourseGoldenSetService {
+  /** Publicación de lanzamiento en curso en este hilo: mientras dure, publicar no expira calibraciones. */
+  private static final ThreadLocal<Boolean> LAUNCHING = ThreadLocal.withInitial(() -> Boolean.FALSE);
   /** Tipo de recurso que se informa en los conflictos del golden set. */
   private static final String RESOURCE_TYPE = "goldenSet";
   /** Cantidad mínima de casos para publicar un golden set. */
@@ -245,7 +247,7 @@ public class CourseGoldenSetService {
     if (!goldenSets.publishDraft(courseId, versionId)) {
       throw notDraft("El Golden Set no existe en el curso o ya no es un borrador");
     }
-    if (expirations != null) {
+    if (expirations != null && !LAUNCHING.get()) {
       expirations.expireByGoldenSet(version.familyId());
     }
     if (audit != null) {
@@ -255,6 +257,24 @@ public class CourseGoldenSetService {
           versionId,
           actor,
           AUDIT_COURSE_ONLY_TEMPLATE.formatted(courseId));
+    }
+  }
+
+  /** Publica el Golden Set con el que se lanza una calibración desde un borrador. No expira la calibración vigente:
+   * sigue gobernando la evaluación hasta que la corrida nueva se apruebe y se active.
+   * @param courseId id del curso/cohorte
+   * @param versionId id de la versión de golden set a publicar
+   * @param actor docente que lanza la calibración
+   * @throws GoldenSetSizeException si no tiene entre tres y cinco casos
+   * @throws ResourceNotFoundException si el golden set no existe
+   * @throws CodedException si ya no es un borrador */
+  @Transactional
+  public void publishForCalibration(UUID courseId, UUID versionId, CallerIdentity actor) {
+    LAUNCHING.set(Boolean.TRUE);
+    try {
+      publish(courseId, versionId, actor);
+    } finally {
+      LAUNCHING.remove();
     }
   }
 

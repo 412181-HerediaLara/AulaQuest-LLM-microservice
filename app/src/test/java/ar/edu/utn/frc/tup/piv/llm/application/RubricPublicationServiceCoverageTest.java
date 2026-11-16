@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static ar.edu.utn.frc.tup.piv.llm.application.service.CodedAssertions.assertCoded;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -58,7 +59,7 @@ class RubricPublicationServiceCoverageTest {
   }
 
   @Test
-  void publishesDraftExpiringCalibrationsAndAuditing() {
+  void publishesDraftWithoutExpiringCalibrationsAndAuditing() {
     var rubrics = mock(RubricVersionManagementPort.class);
     var audit = mock(RubricPublicationAuditPort.class);
     var expirations = mock(CalibrationExpirationService.class);
@@ -67,8 +68,12 @@ class RubricPublicationServiceCoverageTest {
     when(rubrics.dimensionsOfDraft(course, version)).thenReturn(validDefinitions());
     when(rubrics.find(course, version)).thenReturn(Optional.of(versionWith(family, version)));
     when(rubrics.publishDraft(course, version)).thenReturn(true);
-    service.publish(course, version, actor);
-    org.mockito.Mockito.verify(expirations).expireByRubric(family);
+    when(expirations.rubricPublished(family))
+        .thenReturn(new CalibrationExpirationService.RecalibrationNotice(true));
+    var notice = service.publish(course, version, actor);
+    assertThat(notice.required()).isTrue();
+    org.mockito.Mockito.verify(expirations, org.mockito.Mockito.never()).expireByRubric(family);
+    org.mockito.Mockito.verify(expirations).rubricPublished(family);
     org.mockito.Mockito.verify(audit)
         .record(
             org.mockito.ArgumentMatchers.eq("rubric.published"),
