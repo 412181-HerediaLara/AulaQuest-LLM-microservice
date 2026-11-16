@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.ModelCandidate;
-import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor.FailureObservation;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayFailureSignal;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.InvocationFailurePolicy.Signal;
@@ -20,33 +19,19 @@ import org.slf4j.LoggerFactory;
  * activó en el curso. Conserva el fallback ante rechazos y fallos previos al
  * despacho; ADR-029 impide otra inferencia ante un resultado incierto. */
 final class PersonalTutorAttempt {
-  /** Sin activaciones: el tutor usa solo la cadena del sistema. */
-  static final PersonalTutorAttempt NONE = new PersonalTutorAttempt(null);
-
   /** Registro de la falla de la key, sin datos de la key. */
   private static final Logger LOG = LoggerFactory.getLogger(PersonalTutorAttempt.class);
 
-  /** Activaciones de la key personal, o {@code null}. */
-  private final PersonalKeyRouting personalKeys;
+  private PersonalTutorAttempt() { }
 
-  /** @param personalKeysParam activaciones de la key personal, o {@code null} */
-  PersonalTutorAttempt(PersonalKeyRouting personalKeysParam) {
-    this.personalKeys = personalKeysParam;
-  }
-
-  /** @return activación usable antes de planificar las etapas del sistema */
-  boolean available() {
-    return personalKeys != null && personalKeys.tutor(AiCallScope.current()).isPresent();
-  }
-
-  /** @param eligibility revalidación del candidato
+  /** @param candidate key elegida por el resolver, o null si no hay
+   * @param eligibility revalidación del candidato
    * @param operation plazo y cupo de la operación TUTOR
    * @param trail auditoría del recorrido
    * @param call invocación de un candidato por el Gateway
-   * @return la respuesta con la key del docente, o vacío para seguir con el sistema */
-  Optional<ModelInvocationResult> attempt(CandidateEligibilityService eligibility,
+   * @return la respuesta con la key, o vacío para seguir con el sistema */
+  static Optional<ModelInvocationResult> attempt(ModelCandidate candidate, CandidateEligibilityService eligibility,
       TutorOperation operation, RoutingAuditTrail trail, Call call) {
-    var candidate = personalKeys == null ? null : personalKeys.tutor(AiCallScope.current()).orElse(null);
     if (candidate == null) {
       return Optional.empty();
     }

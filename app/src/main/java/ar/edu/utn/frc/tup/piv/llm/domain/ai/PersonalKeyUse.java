@@ -32,7 +32,11 @@ public enum PersonalKeyUse {
   /** Los evaluadores (corrección de intentos y de abiertas), solo con el
    * mismo modelo que ya calibró la administración para el curso. Uno por
    * curso. */
-  EVALUATOR("evaluator", ModelFunction.EVALUATOR, AiCallDomain.EVALUATOR);
+  EVALUATOR("evaluator", ModelFunction.EVALUATOR, AiCallDomain.EVALUATOR),
+  /** Los embeddings del RAG del curso (ingesta, reindexado y consulta). Uno
+   * por curso y se resuelve por función, no por dominio: lo llaman el RAG, el
+   * tutor y el agente. El índice queda atado al modelo de esta key. */
+  EMBEDDING("embedding", ModelFunction.EMBEDDING, AiCallDomain.RAG);
 
   /** Valor persistido y expuesto en la ruta. */
   private final String wireValue;
@@ -65,7 +69,7 @@ public enum PersonalKeyUse {
   /** @return si lo que genera lo ven los alumnos, así que cuenta para su tope
    *     por alumno; el generador de teóricos y el de prácticos son del docente */
   public boolean visibleToStudents() {
-    return this != GENERATOR && this != AUTHORING;
+    return this != GENERATOR && this != AUTHORING && this != EMBEDDING;
   }
 
   /** @return dominio de las llamadas que pueden usarla */
@@ -82,6 +86,11 @@ public enum PersonalKeyUse {
     if (domain == null || function == null) {
       return Optional.empty();
     }
+    // Los embeddings se resuelven por función y curso: se llaman desde varios
+    // dominios, pero nunca desde la plataforma (calibración, benchmark).
+    if (function == ModelFunction.EMBEDDING) {
+      return embeddingOf(domain);
+    }
     // El @agente puede heredar la función TUTOR (D7).
     if (domain == AiCallDomain.AGENT
         && (function == ModelFunction.AGENT || function == ModelFunction.TUTOR)) {
@@ -91,14 +100,18 @@ public enum PersonalKeyUse {
     if (domain == AiCallDomain.OPEN_ANSWER_GRADER && function == ModelFunction.EVALUATOR) {
       return Optional.of(EVALUATOR);
     }
-    // Dominio y función juntos: un embedding dentro del dominio del agente no
-    // es una llamada con key personal.
+    // Dominio y función juntos.
     for (PersonalKeyUse use : values()) {
       if (use.callDomain == domain && use.modelFunction == function) {
         return Optional.of(use);
       }
     }
     return Optional.empty();
+  }
+
+  private static Optional<PersonalKeyUse> embeddingOf(AiCallDomain domain) {
+    return domain == AiCallDomain.PLATFORM || domain == AiCallDomain.UNATTRIBUTED
+        ? Optional.empty() : Optional.of(EMBEDDING);
   }
 
   /** @param value valor de la ruta ({@code generator}, {@code tutor}, ...)

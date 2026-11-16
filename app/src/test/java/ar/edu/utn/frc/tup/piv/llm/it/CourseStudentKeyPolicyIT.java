@@ -343,7 +343,7 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
     assertThat(off.get(1).get("reason").asText()).isEqualTo("FUNCTION_TEACHER_KEY_ONLY");
     assertThat(off.get(2).get("available").asBoolean()).isFalse();
 
-    jdbc.update("delete from llm.function_mode");
+    jdbc.update("delete from llm.function_availability_policy");
     mode("moderator", "OFF");
     JsonNode noModerator = asProfessor(get(policyUri()), 200).get("effective");
     assertThat(noModerator.get(0).get("reason").asText()).isEqualTo("MODERATOR_UNAVAILABLE");
@@ -351,8 +351,9 @@ class CourseStudentKeyPolicyIT extends AbstractIntegrationIT {
   }
 
   private void mode(String function, String mode) {
-    jdbc.update("insert into llm.function_mode (organization_id, function, mode, updated_by, updated_at)"
-        + " values (?, ?, ?, ?, now())", TestOrganization.ID, function, mode, TEACHER);
+    jdbc.update("insert into llm.function_availability_policy (organization_id, function, mode, updated_by, updated_at)"
+        + " values (?, ?, ?, ?, now())"
+        + " on conflict (organization_id, function) do update set mode = excluded.mode", TestOrganization.ID, function, mode, TEACHER);
   }
 
   @Test

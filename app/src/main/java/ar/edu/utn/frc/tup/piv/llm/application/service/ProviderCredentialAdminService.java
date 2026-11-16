@@ -69,6 +69,8 @@ public class ProviderCredentialAdminService {
 
   /** Caché de pruebas de credenciales guardadas. */
   private final ConnectionTestResults results;
+  /** Despierta lo que la política retenía, o {@code null}. */
+  private ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup holdWakeup;
 
   /** Modelos que el servidor permite descubrir y registrar. */
   private final DiscoveryAllowlist allowlist;
@@ -139,7 +141,27 @@ public class ProviderCredentialAdminService {
         current.organizationId(), current.secretHandle()), newSecrets);
     admin.rotate(id, stored, ProviderCredentialService.mask(adapter.descriptor(), newSecrets), actor);
     results.invalidate(id);
+    // Una key rotada puede volver a servir lo que la política retenía.
+    wakeHeldWork(current.courseCohortId());
     return view(active(scope, id));
+  }
+
+  // Una key propia sirve a varios cursos: sin curso se revisa todo lo retenido.
+  private void wakeHeldWork(UUID course) {
+    if (holdWakeup == null) {
+      return;
+    }
+    if (course == null) {
+      holdWakeup.review();
+    } else {
+      holdWakeup.wake(course);
+    }
+  }
+
+  /** @param wakeupParam despierta lo que la política retenía */
+  @org.springframework.beans.factory.annotation.Autowired(required = false)
+  void setHoldWakeup(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup wakeupParam) {
+    this.holdWakeup = wakeupParam;
   }
 
   /** Quita un proveedor que ninguna función usa: borra su key del Vault,

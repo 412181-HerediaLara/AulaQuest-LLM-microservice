@@ -114,23 +114,23 @@ class MyKeysAndCourseSetupIT extends AbstractIntegrationIT {
 
     // Cada docente maneja solo las suyas.
     var foreign = teacher(beto, put("/api/llm/courses/" + course + "/personal-keys/generator")
-        .content("{\"model_deployment_id\":\"" + model + "\"}"), 422);
+        .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 422);
     assertThat(foreign.get("detail").asText()).contains("tus keys personales");
     teacher(beto, patch(ME + "/provider-credentials/" + key).content("{\"display_name\":\"Robada\"}"), 404);
     assertThat(values(teacher(beto, get(ME + "/provider-credentials"), 200).get("items"), "id")).doesNotContain(key);
 
     // S2: el tutor y el generador solo admiten el modelo recomendado, no cualquiera de la key.
     var notRecommended = teacher(ana, put("/api/llm/courses/" + course + "/personal-keys/generator")
-        .content("{\"model_deployment_id\":\"" + model + "\"}"), 422);
+        .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 422);
     assertThat(notRecommended.get("code").asText()).isEqualTo("LLM_DEPLOYMENT_KIND_MISMATCH");
     jdbc.update("update llm.model_deployments set model_id='openai/gpt-oss-120b' where id=?::uuid", model);
 
     // La misma key, activada en los dos cursos donde enseña; rotarla una vez la cambia en los dos.
     var activated = teacher(ana, put("/api/llm/courses/" + course + "/personal-keys/generator")
-        .content("{\"model_deployment_id\":\"" + model + "\"}"), 200);
+        .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 200);
     assertThat(activated.get("owner_user_id").asText()).isEqualTo(ana.toString());
     teacher(ana, put("/api/llm/courses/" + other + "/personal-keys/tutor")
-        .content("{\"model_deployment_id\":\"" + model + "\"}"), 200);
+        .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 200);
     assertThat(values(teacher(ana, get("/api/llm/courses/" + course + "/personal-keys"), 200).get("items"),
         "function")).containsExactly("generator");
     // B10: "Mi consumo con mis keys" lo ve solo su dueño.

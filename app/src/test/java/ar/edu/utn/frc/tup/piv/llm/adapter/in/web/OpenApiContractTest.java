@@ -101,7 +101,7 @@ class OpenApiContractTest {
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.80.0");
   }
 
-  // Ayuda con imágenes por paso publicó la 4.81.0.
+  // Ayuda con imágenes por paso publicó la 4.81.0; el merge con modos por función publicó la 4.82.0.
   @Test
   @SuppressWarnings("unchecked")
   void stepImagesContractPublished481WithItsChangeEntry() throws IOException {
@@ -111,15 +111,15 @@ class OpenApiContractTest {
     assertThat(info.get("description").toString()).contains("## Cambios de la 4.81.0");
   }
 
-  // BYOK con cualquier proveedor publica la 4.82.0, la vigente.
+  // BYOK con cualquier proveedor publica la 4.84.0, la vigente (va después de la 4.83.x de excepciones por curso).
   @Test
   @SuppressWarnings("unchecked")
-  void byokAnyProviderContractPublished482WithItsChangeEntry() throws IOException {
+  void byokAnyProviderContractPublished484WithItsChangeEntry() throws IOException {
     Map<String, Object> doc = loadContract();
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
 
-    assertThat(info.get("version")).isEqualTo("4.82.0");
-    assertThat(info.get("description").toString()).contains("## Cambios de la 4.82.0");
+    assertThat(info.get("version")).isEqualTo("4.84.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.84.0");
     Map<String, Object> schemas = schemas();
     Map<String, Object> model = (Map<String, Object>) ((Map<String, Object>) schemas.get("ByokModel")).get("properties");
     assertThat(model).containsKeys("retention_class", "accepted_for_assisted_levels", "accepted_by", "accepted_at",

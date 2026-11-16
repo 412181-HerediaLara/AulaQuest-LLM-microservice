@@ -116,7 +116,7 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     purgeCallLog("user_id = ?", student);
     jdbc.update("delete from llm.course_function_model_config where course_cohort_id = ?", course);
-    jdbc.update("delete from llm.function_mode where organization_id = ?", TestOrganization.ID);
+    jdbc.update("delete from llm.function_availability_policy where organization_id = ?", TestOrganization.ID);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id in (?, ?, ?)", openaiCode, geminiCode,
         openaiTutor);
     jdbc.update("delete from llm.model_deployments where id in (?, ?, ?, ?, ?)", systemDeployment, openaiCode,
@@ -579,8 +579,9 @@ class StudentKeyChainIT extends AbstractIntegrationIT {
 
   @Test
   void aRejectionOfTheGateNeverTouchesTheKeysNorPinsTheTurn() throws Exception {
-    jdbc.update("insert into llm.function_mode(organization_id,function,mode,updated_by,updated_at)"
-        + " values (?,'code_agent','OFF',?,now())", TestOrganization.ID, TEACHER);
+    jdbc.update("insert into llm.function_availability_policy(organization_id,function,mode,updated_by,updated_at)"
+        + " values (?,'code_agent','OFF',?,now())"
+        + " on conflict (organization_id, function) do update set mode = excluded.mode", TestOrganization.ID, TEACHER);
 
     MockHttpServletResponse response = mvc.perform(call(body("ASSISTED", "turn-1", THEN))).andReturn().getResponse();
 

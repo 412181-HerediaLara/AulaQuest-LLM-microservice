@@ -612,9 +612,9 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     UUID deployment = UUID.randomUUID();
     var encrypted = crypto.encrypt("{\"apiKey\":\"synthetic-personal-only\"}");
     jdbc.update("""
-        insert into llm.provider_credentials(id,provider_key,display_name,public_configuration,encrypted_secrets,
-          secret_nonce,secret_mask,created_by_user_id,state,scope,owner_user_id)
-        values (?,'openai-compatible','synthetic personal',?::jsonb,?,?,'synthetic',?,'ACTIVE','USER',?)
+        insert into llm.provider_credentials(organization_id,id,provider_key,display_name,public_configuration,
+          encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,owner_user_id)
+        values ('a0000000-0000-4000-8000-000000000001'::uuid,?,'openai-compatible','synthetic personal',?::jsonb,?,?,'synthetic',?,'ACTIVE','USER',?)
         """, credential, json.writeValueAsString(configuration()), encrypted.value(), encrypted.nonce(), TEACHER, TEACHER);
     jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)"
         + " values (?,?,'openai-compatible','1','personal-synthetic','1','{}'::jsonb,'CANDIDATE')", deployment, credential);

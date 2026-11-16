@@ -168,5 +168,10 @@ public class FunctionModelConfigRepository implements FunctionModelAssignmentPor
    * @param modelDeploymentId modelo desplegado asignado a la función.
    * @param enabled si la función está habilitada.
    */
-  public record Config(UUID modelDeploymentId, boolean enabled) { }
+  public record Config(UUID modelDeploymentId, boolean enabled) {
+    /** @return la asignación como modelo de aplicación, para el resolver */
+    public FunctionModelConfiguration toConfiguration() {
+      return new FunctionModelConfiguration(modelDeploymentId, enabled);
+    }
+  }
 }
