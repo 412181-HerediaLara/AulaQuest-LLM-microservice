@@ -19,7 +19,7 @@ import org.springframework.stereotype.Repository;
  * casos y salidas guardadas, creación de la corrida derivada y apuntado de los
  * borradores abiertos al golden set nuevo. */
 @Repository
-public final class CalibrationScoreCorrectionRepository implements CalibrationScoreCorrectionPort {
+public class CalibrationScoreCorrectionRepository implements CalibrationScoreCorrectionPort {
   /** Filas que inserta la corrida derivada. */
   private static final int EXPECTED_INSERT_COUNT = 1;
   /** Plantilla JDBC del datasource propio del servicio. */
@@ -34,6 +34,7 @@ public final class CalibrationScoreCorrectionRepository implements CalibrationSc
     this.json = jsonParam;
   }
 
+  /** {@inheritDoc} */
   @Override
   public Optional<RunRef> findRun(UUID courseId, UUID runId) {
     return jdbc.query(
@@ -51,6 +52,7 @@ from llm.calibration_runs where course_id = ? and id = ?
         courseId, runId).stream().findFirst();
   }
 
+  /** {@inheritDoc} */
   @Override
   public List<CaseRef> cases(UUID versionId) {
     return jdbc.query(
@@ -68,6 +70,7 @@ from llm.golden_set_cases where golden_set_version_id = ? order by case_order
         versionId);
   }
 
+  /** {@inheritDoc} */
   @Override
   public Optional<CalibrationRunExecutionPort.ReusedCase> savedOutput(UUID runId, UUID goldenCaseId) {
     return jdbc.query(
@@ -80,6 +83,7 @@ from llm.calibration_case_results where calibration_run_id = ? and golden_set_ca
         runId, goldenCaseId).stream().findFirst();
   }
 
+  /** {@inheritDoc} */
   @Override
   public UUID createDerivedRun(DerivedRunRequest request) {
     UUID id = UUID.randomUUID();
@@ -100,12 +104,14 @@ from llm.calibration_runs p where p.id = ? and p.course_id = ?
     return id;
   }
 
+  /** {@inheritDoc} */
   @Override
   public Optional<UUID> derivedRunForKey(UUID courseId, UUID idempotencyKey) {
     return jdbc.query("select id from llm.calibration_runs where course_id = ? and idempotency_key = ?",
         (rs, row) -> rs.getObject("id", UUID.class), courseId, idempotencyKey).stream().findFirst();
   }
 
+  /** {@inheritDoc} */
   @Override
   public int casesToReevaluate(UUID derivedRunId) {
     Integer count = jdbc.queryForObject(
@@ -122,6 +128,7 @@ where d.id = ? and not exists (
     return count == null ? 0 : count;
   }
 
+  /** {@inheritDoc} */
   @Override
   public boolean usesModelAcceptedReferences(UUID goldenSetVersionId) {
     Boolean found = jdbc.queryForObject(
@@ -131,6 +138,7 @@ where d.id = ? and not exists (
     return Boolean.TRUE.equals(found);
   }
 
+  /** {@inheritDoc} */
   @Override
   public void repointOpenDrafts(UUID courseId, UUID fromVersionId, UUID toVersionId) {
     jdbc.update(

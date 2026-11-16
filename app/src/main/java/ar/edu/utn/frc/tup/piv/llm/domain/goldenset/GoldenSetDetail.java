@@ -31,23 +31,6 @@ public record GoldenSetDetail(
       JsonNode challengeContext, JsonNode metadata, String author, String reviewState,
       JsonNode scoreJustifications, JsonNode scoreSources) {
 
-    /** Compatibilidad: lecturas que no traen la procedencia de las notas.
-     * @param idParam caso
-     * @param orderParam posición en la versión
-     * @param transcriptParam conversación anonimizada
-     * @param referenceScoresParam puntaje humano por dimensión
-     * @param challengeContextParam contexto del desafío
-     * @param metadataParam metadatos seguros
-     * @param authorParam autor
-     * @param reviewStateParam estado de revisión
-     * @param scoreJustificationsParam justificación por dimensión */
-    public CaseItem(UUID idParam, int orderParam, JsonNode transcriptParam,
-        JsonNode referenceScoresParam, JsonNode challengeContextParam, JsonNode metadataParam,
-        String authorParam, String reviewStateParam, JsonNode scoreJustificationsParam) {
-      this(idParam, orderParam, transcriptParam, referenceScoresParam, challengeContextParam,
-          metadataParam, authorParam, reviewStateParam, scoreJustificationsParam, null);
-    }
-
     /** Compatibilidad: lecturas que solo necesitan la conversación y los puntajes.
      * @param idParam caso
      * @param orderParam posición en la versión

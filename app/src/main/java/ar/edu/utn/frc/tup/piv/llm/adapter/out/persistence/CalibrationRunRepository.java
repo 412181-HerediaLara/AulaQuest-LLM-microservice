@@ -1257,13 +1257,12 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
     }
   }
 
-  /** Identidad de una corrida: id, curso propietario (o {@code null} si es
-   * institucional) y etapa.
+  /** Identidad de una corrida.
    * @param id id de la corrida
-   * @param courseId curso propietario, o {@code null} si es institucional
+   * @param courseId curso propietario, {@code null} si es institucional
    * @param stage "COURSE" o "PLATFORM"
-   * @param draftId borrador del que salió la corrida, o {@code null}
-   * @param parentRunId corrida original si es una corrección de puntajes, o {@code null} */
+   * @param draftId borrador de origen, o {@code null}
+   * @param parentRunId corrida original de una corrección, o {@code null} */
   public record RunIdentity(UUID id, UUID courseId, String stage, UUID draftId, UUID parentRunId) {
     /** Identidad sin origen conocido (corrida manual no derivada).
      * @param idParam id de la corrida
