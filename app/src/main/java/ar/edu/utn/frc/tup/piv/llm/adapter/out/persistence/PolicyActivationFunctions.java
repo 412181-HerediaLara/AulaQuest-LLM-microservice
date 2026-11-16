@@ -1,4 +1,4 @@
-﻿package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
+package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.Locale;
