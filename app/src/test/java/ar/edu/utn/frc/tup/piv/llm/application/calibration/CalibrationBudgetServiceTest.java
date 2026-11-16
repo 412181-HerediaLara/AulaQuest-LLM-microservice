@@ -211,7 +211,7 @@ class CalibrationBudgetServiceTest {
     for (UUID id : existing) {
       when(skills.content(id)).thenReturn(new SkillManagementUseCase.Result(
           id, UUID.randomUUID(), "k", "Existente", "d", 1, "a".repeat(3900), "hash",
-          ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId));
+          ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId, false));
     }
 
     // Cada skill entra sola (3900 < 4000), pero la sección de cuatro supera 12000.
@@ -227,7 +227,7 @@ class CalibrationBudgetServiceTest {
     UUID existingId = UUID.randomUUID();
     when(skills.content(existingId)).thenReturn(new SkillManagementUseCase.Result(
         existingId, UUID.randomUUID(), "k", "Existente", "d", 1, "a".repeat(3900), "hash",
-        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId));
+        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId, false));
 
     service.validateSkillUpload(courseId, "b".repeat(3900), List.of(existingId));
   }
@@ -252,7 +252,7 @@ class CalibrationBudgetServiceTest {
     UUID existingId = UUID.randomUUID();
     when(skills.content(existingId)).thenReturn(new SkillManagementUseCase.Result(
         existingId, UUID.randomUUID(), "k", "n", "d", 1, "1234567890", "hash",
-        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId));
+        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId, false));
 
     // Upload markdown is 15 bytes, plus existing 10 bytes = 25 bytes > 20 maxBytes
     String upload = "123456789012345";

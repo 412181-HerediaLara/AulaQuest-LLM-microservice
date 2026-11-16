@@ -470,6 +470,6 @@ class VersionedSkillsControllerTest {
 
   private static SkillManagementUseCase.Result result(SkillState state) {
     return new SkillManagementUseCase.Result(UUID.randomUUID(), UUID.randomUUID(), "review",
-        "Review", "", 1, "# Safe", "a".repeat(64), state, null);
+        "Review", "", 1, "# Safe", "a".repeat(64), state, null, false);
   }
 }

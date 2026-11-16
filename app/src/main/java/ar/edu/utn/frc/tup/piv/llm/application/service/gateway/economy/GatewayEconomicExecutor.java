@@ -1,7 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.gateway.economy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EconomicLedgerPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.PhysicalAttemptPort;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.EconomicFailure;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.economy.LogicalOperation;
 import java.time.Duration;
@@ -26,11 +25,10 @@ public final class GatewayEconomicExecutor {
   private final boolean chargingEnabled;
 
   /** @param ledgerParam ledger propio
-   * @param physicalParam bitácora canónica
    * @param telemetryParam métricas
    * @param observationParam habilitación técnica
    * @param chargingParam habilitación de cargos */
-  public GatewayEconomicExecutor(EconomicLedgerPort ledgerParam, PhysicalAttemptPort physicalParam,
+  public GatewayEconomicExecutor(EconomicLedgerPort ledgerParam,
       EconomicTelemetry telemetryParam,
       @Value("${llm.gateway.economy.observation-enabled:false}") boolean observationParam,
       @Value("${llm.gateway.economy.charging-enabled:false}") boolean chargingParam) {

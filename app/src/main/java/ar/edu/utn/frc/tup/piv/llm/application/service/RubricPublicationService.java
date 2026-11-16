@@ -23,7 +23,7 @@ public class RubricPublicationService {
   private final RubricVersionManagementPort rubrics;
   /** Registro de auditoría de publicaciones. */
   private final RubricPublicationAuditPort audit;
-  /** Avisa si la calibración vigente necesita recalibrar tras publicar una nueva versión. */
+  /** Avisa si la calibración vigente debe recalibrarse tras publicar. */
   private final CalibrationExpirationService expirations;
 
   /** @param rubricsParam repositorio de versiones de rúbrica
@@ -41,8 +41,8 @@ public class RubricPublicationService {
   /** @param courseId id del curso/cohorte
    * @param versionId id de la versión de rúbrica a publicar
    * @param actor docente que publica
-   * @throws CodedException si no es un borrador, cambió en paralelo o
-   *     dimensiones/anclas son inválidas
+   * @return aviso de recalibración de la calibración vigente
+   * @throws CodedException si no es un borrador o es inválida
    * @throws ResourceNotFoundException si la rúbrica no existe en el curso */
   @Transactional
   public CalibrationExpirationService.RecalibrationNotice publish(UUID courseId, UUID versionId,

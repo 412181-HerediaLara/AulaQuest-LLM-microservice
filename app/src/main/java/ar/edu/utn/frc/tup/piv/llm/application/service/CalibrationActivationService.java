@@ -40,8 +40,7 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
   private final CalibrationHierarchyPort hierarchy;
 
   /** @param workflowParam servicio de flujo de calibración, para activar
-   * @param migrationParam asignaciones calibración↔desafío y token de
-   *     confirmación
+   * @param migrationParam asignaciones calibración-desafío y token
    * @param auditParam repositorio de auditoría
    * @param skillsVersionsParam versión de skills de cada corrida
    * @param expirationParam expiración de calibraciones
@@ -110,15 +109,11 @@ public class CalibrationActivationService implements CalibrationAutoActivationPo
             + "}");
   }
 
-  /** Activa sola como calibración vigente del curso una corrida aprobada, por
-   * el mismo camino que la activación manual (lock de skills, activación,
-   * baseline) pero sin migrar desafíos ni pedir token. Si el curso cambió sus
-   * skills desde que corrió, no activa. La activación queda atribuida al
-   * docente que encoló la corrida, porque la tabla de activaciones exige un
-   * usuario.
+  /** Activa sola una corrida aprobada, como la activación manual pero sin
+   * migrar desafíos ni pedir token; atribuida al docente que la encoló.
    * @param courseId curso propietario de la corrida
    * @param runId corrida aprobada
-   * @return true si quedó activada; false si estaba desactualizada por skills
+   * @return true si quedó activada; false si las skills del curso cambiaron
    */
   @Override
   @Transactional

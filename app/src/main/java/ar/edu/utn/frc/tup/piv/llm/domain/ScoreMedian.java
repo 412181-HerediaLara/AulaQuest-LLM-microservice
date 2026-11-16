@@ -16,12 +16,13 @@ import java.util.Set;
  * libres (rúbrica modular). */
 public final class ScoreMedian {
 
+  /** Divisor que distingue la cantidad par de la impar. */
+  private static final int PAIR = 2;
+
   private ScoreMedian() { }
 
-  /** Calcula, para cada clave, la mediana de sus notas entre las repeticiones.
-   * Con cantidad impar es el valor central; con cantidad par es el promedio de
-   * los dos centrales redondeado HALF_UP a entero. Solo se consideran las
-   * claves que aparecen en todas las repeticiones.
+  /** Mediana por clave: valor central si hay cantidad impar; si es par, el
+   * promedio de los dos centrales (HALF_UP). Solo claves presentes en todas.
    * @param repetitions notas de cada repetición válida, una por mapa
    * @param <K> tipo de la clave de dimensión
    * @return mediana de cada clave común, en el orden de la primera repetición
@@ -65,12 +66,12 @@ public final class ScoreMedian {
     Collections.sort(values);
     int size = values.size();
     int middle = size / 2;
-    if (size % 2 == 1) {
+    if (size % PAIR != 0) {
       return values.get(middle);
     }
-    long sum = (long) values.get(middle - 1) + values.get(middle);
+    long sum = Long.sum(values.get(middle - 1), values.get(middle));
     return BigDecimal.valueOf(sum)
-        .divide(BigDecimal.valueOf(2), 0, RoundingMode.HALF_UP)
+        .divide(BigDecimal.valueOf(PAIR), 0, RoundingMode.HALF_UP)
         .intValueExact();
   }
 }

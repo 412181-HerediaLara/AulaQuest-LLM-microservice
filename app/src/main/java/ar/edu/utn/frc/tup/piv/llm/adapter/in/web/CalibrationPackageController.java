@@ -22,8 +22,9 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Descarga del paquete con el que el docente arma la calibración con su propio agente de IA. Mismos permisos que
- * leer la calibración del curso; la versión de plataforma exige administración. */
+/** Descarga del paquete con el que el docente arma la calibración con su
+ * propio agente de IA. Mismos permisos que leer la calibración del curso;
+ * la versión de plataforma exige administración. */
 @RestController
 public class CalibrationPackageController {
 
@@ -55,7 +56,6 @@ public class CalibrationPackageController {
 
   /**
    * Paquete del curso, o del desafío si se indica {@code challenge_id}.
-   *
    * @param courseId curso
    * @param challengeId desafío del curso (opcional)
    * @param requestId correlación de la petición

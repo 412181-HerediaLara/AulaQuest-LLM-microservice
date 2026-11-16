@@ -20,27 +20,27 @@ public class SkillContextLimits {
       new SkillContextLimits(DEFAULT_MAX_CHARS_PER_SKILL, DEFAULT_MAX_TOTAL_CHARS);
 
   /** Tope de la instrucción de una skill. */
-  private final int maxCharsPerSkill;
+  private final int perSkillLimit;
   /** Tope de la sección completa de skills. */
-  private final int maxTotalChars;
+  private final int totalLimit;
 
   /** @param maxCharsPerSkillParam tope de la instrucción de una skill
    * @param maxTotalCharsParam tope de la sección completa */
   public SkillContextLimits(
       @Value("${llm.evaluation.skills.max-chars-per-skill:4000}") int maxCharsPerSkillParam,
       @Value("${llm.evaluation.skills.max-total-chars:12000}") int maxTotalCharsParam) {
-    this.maxCharsPerSkill = maxCharsPerSkillParam;
-    this.maxTotalChars = maxTotalCharsParam;
+    this.perSkillLimit = maxCharsPerSkillParam;
+    this.totalLimit = maxTotalCharsParam;
   }
 
   /** @return tope de la instrucción de una skill, en code points */
   public int maxCharsPerSkill() {
-    return maxCharsPerSkill;
+    return perSkillLimit;
   }
 
   /** @return tope de la sección completa, en code points */
   public int maxTotalChars() {
-    return maxTotalChars;
+    return totalLimit;
   }
 
   /** Rechaza una skill cuyo Markdown no entra en el tope por skill.
@@ -49,9 +49,9 @@ public class SkillContextLimits {
    * @throws SkillContextLimitException si supera el tope */
   public void requireSkillFits(String label, String markdown) {
     int chars = SkillPromptSection.skillChars(markdown);
-    if (chars > maxCharsPerSkill) {
+    if (chars > perSkillLimit) {
       throw new SkillContextLimitException("La skill " + label + " tiene " + chars
-          + " caracteres; el máximo es " + maxCharsPerSkill);
+          + " caracteres; el máximo es " + perSkillLimit);
     }
   }
 
@@ -60,9 +60,9 @@ public class SkillContextLimits {
    * @throws SkillContextLimitException si la sección supera el tope */
   public void requireSectionFits(List<SkillPromptSection.Entry> entries) {
     int chars = SkillPromptSection.sectionChars(entries);
-    if (chars > maxTotalChars) {
+    if (chars > totalLimit) {
       throw new SkillContextLimitException("Las skills del curso ocupan " + chars
-          + " caracteres en el prompt; el máximo es " + maxTotalChars);
+          + " caracteres en el prompt; el máximo es " + totalLimit);
     }
   }
 }

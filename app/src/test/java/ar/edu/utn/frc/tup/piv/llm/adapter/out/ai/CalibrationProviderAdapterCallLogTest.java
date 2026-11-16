@@ -2,7 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.ai;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -57,7 +57,7 @@ class CalibrationProviderAdapterCallLogTest {
 
     adapter(3).invoke(DEPLOYMENT, copy(), invocation());
 
-    verify(recorder).record(eq(PROVIDER), eq(MODEL), eq(3), eq(2), anyLong(), eq("OK"), eq(1));
+    verify(recorder).record(eq(PROVIDER), eq(MODEL), result(3, 2, "OK", 1));
   }
 
   @Test
@@ -68,7 +68,7 @@ class CalibrationProviderAdapterCallLogTest {
 
     adapter(3).invoke(DEPLOYMENT, copy(), invocation());
 
-    verify(recorder).record(eq(PROVIDER), eq(MODEL), eq(3), eq(2), anyLong(), eq("OK"), eq(2));
+    verify(recorder).record(eq(PROVIDER), eq(MODEL), result(3, 2, "OK", 2));
   }
 
   @Test
@@ -80,8 +80,7 @@ class CalibrationProviderAdapterCallLogTest {
         .isSameAs(failure);
 
     verify(gateway, times(3)).invoke(eq(DEPLOYMENT), any(), any());
-    verify(recorder).record(eq(PROVIDER), eq(MODEL), eq(0), eq(0), anyLong(),
-        eq(failure.category().name()), eq(3));
+    verify(recorder).record(eq(PROVIDER), eq(MODEL), result(0, 0, failure.category().name(), 3));
   }
 
   @Test
@@ -94,7 +93,12 @@ class CalibrationProviderAdapterCallLogTest {
         .isSameAs(failure);
 
     verify(gateway, times(1)).invoke(eq(DEPLOYMENT), any(), any());
-    verify(recorder).record(eq(PROVIDER), eq(MODEL), eq(0), eq(0), anyLong(),
-        eq(ProviderFailureCategory.INVALID_REQUEST.name()), eq(1));
+    verify(recorder).record(eq(PROVIDER), eq(MODEL),
+        result(0, 0, ProviderFailureCategory.INVALID_REQUEST.name(), 1));
+  }
+
+  private static CalibrationCallRecorder.Result result(int input, int output, String outcome, int attempts) {
+    return argThat(logged -> logged.inputTokens() == input && logged.outputTokens() == output
+        && logged.outcome().equals(outcome) && logged.attempts() == attempts);
   }
 }

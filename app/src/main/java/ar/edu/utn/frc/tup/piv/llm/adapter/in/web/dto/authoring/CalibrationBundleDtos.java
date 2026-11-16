@@ -9,13 +9,11 @@ import java.util.List;
 import java.util.UUID;
 
 /** Cables de la validación y la creación de borradores desde un bundle. */
-public final class CalibrationBundleDtos {
-
-  private CalibrationBundleDtos() {
-  }
+public interface CalibrationBundleDtos {
 
   /**
-   * Error o aviso con la ruta JSON pointer que lo causa; pensado para pegárselo al agente del docente.
+   * Error o aviso con la ruta JSON pointer que lo causa; pensado para
+   * pegárselo al agente del docente.
    *
    * @param path ruta del campo, por ejemplo {@code /dimensions/0/weight}
    * @param message texto del problema
@@ -52,7 +50,8 @@ public final class CalibrationBundleDtos {
   }
 
   /**
-   * Lo que el admin creó: plantilla institucional y golden set de plataforma, ambos en borrador.
+   * Lo que el admin creó: plantilla institucional y golden set de
+   * plataforma, ambos en borrador.
    *
    * @param rubricTemplateId plantilla institucional en borrador
    * @param goldenSetId golden set de plataforma en borrador
@@ -73,7 +72,6 @@ public final class CalibrationBundleDtos {
 
   /**
    * Lo que se creó como borrador.
-   *
    * @param draftId borrador de calibración
    * @param rubricVersionId versión de rúbrica en borrador
    * @param goldenSetVersionId golden set en borrador

@@ -479,11 +479,7 @@ public final class ApiExceptionHandler {
     return p;
   }
 
-  /** Clave de idempotencia ya usada con otro pedido: 422.
-   * @param exception error de reuso de la clave.
-   * @param request petición HTTP en curso, usada para propagar el request id.
-   * @return problema RFC 9457 con estado 422. */
-  /** Skill que supera el tope de contexto: 422, con el detalle que nombra la skill y el tope.
+  /** Skill que supera el tope de contexto: 422, con la skill y el tope.
    * @param exception skill o conjunto que no entra en el prompt
    * @param request petición HTTP en curso
    * @return RFC 7807 problem con código LLM_SKILL_CONTEXT_LIMIT */
@@ -495,6 +491,10 @@ public final class ApiExceptionHandler {
         LlmErrorCode.LLM_SKILL_CONTEXT_LIMIT, request);
   }
 
+  /** Clave de idempotencia ya usada con otro pedido: 422.
+   * @param exception error de reuso de la clave.
+   * @param request petición HTTP en curso, usada para propagar el request id.
+   * @return problema RFC 9457 con estado 422. */
   @ExceptionHandler(IdempotencyKeyReusedException.class)
   ProblemDetail idempotencyKeyReused(
       IdempotencyKeyReusedException exception,
@@ -1586,7 +1586,8 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(ModelAssignmentPersistenceException.class)
   ProblemDetail modelAssignmentPersistence(
       ModelAssignmentPersistenceException exception, HttpServletRequest request) {
-    logger.warn("Model assignment storage failure on {}", request.getRequestURI(), exception.getCause());
+    Throwable cause = exception.getCause();
+    logger.warn("Model assignment storage failure on {}", request.getRequestURI(), cause);
     ProblemDetail p =
         problem(
             HttpStatus.SERVICE_UNAVAILABLE,

@@ -13,11 +13,8 @@ public class GoldenSetUpdateProposalService {
   /** Repositorio de propuestas de actualización de golden set por curso. */
   private final GoldenSetUpdateProposalPort proposals;
 
-  /** @param proposalsParam repositorio de propuestas de actualización
-   * @param expirationsParam servicio de expiración de calibraciones */
-  public GoldenSetUpdateProposalService(
-      GoldenSetUpdateProposalPort proposalsParam,
-      CalibrationExpirationService expirationsParam) {
+  /** @param proposalsParam repositorio de propuestas de actualización */
+  public GoldenSetUpdateProposalService(GoldenSetUpdateProposalPort proposalsParam) {
     this.proposals = proposalsParam;
   }
 

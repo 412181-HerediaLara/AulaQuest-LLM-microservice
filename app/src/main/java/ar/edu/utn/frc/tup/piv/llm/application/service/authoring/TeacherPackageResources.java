@@ -5,8 +5,9 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
-/** Lee los archivos fuente del paquete del docente desde el classpath y deriva la versión para pegar en un chat.
- * La guía vive una sola vez, en {@code teacher-package/SKILL.md}: la versión pegable es esa misma guía sin el
+/** Lee los archivos del paquete del docente desde el classpath y deriva la
+ * versión para pegar en un chat. La guía vive una sola vez, en
+ * {@code teacher-package/SKILL.md}: la versión pegable es esa guía sin el
  * encabezado de la skill, precedida por una introducción. */
 final class TeacherPackageResources {
   /** Carpeta de los recursos del paquete en el classpath. */
@@ -15,6 +16,8 @@ final class TeacherPackageResources {
   static final String SCHEMA = "/bundle/rubric-bundle-v2.schema.json";
   /** Archivo de la skill, fuente única de la guía. */
   static final String SKILL_FILE = "SKILL.md";
+  /** Largo de la apertura del frontmatter ({@code ---} y salto). */
+  private static final int FRONTMATTER_OPEN = 4;
   /** Introducción de la versión para pegar en un chat (ChatGPT u otra IA). */
   static final String PEGABLE_INTRO = """
       # Pegar en tu chat: armar la calibración de tu curso o desafío
@@ -56,7 +59,7 @@ final class TeacherPackageResources {
     if (!text.startsWith("---\n")) {
       return text;
     }
-    int end = text.indexOf("\n---\n", 4);
+    int end = text.indexOf("\n---\n", FRONTMATTER_OPEN);
     if (end < 0) {
       throw new IllegalStateException("El frontmatter de SKILL.md no cierra");
     }

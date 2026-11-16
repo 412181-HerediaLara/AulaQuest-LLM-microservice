@@ -39,6 +39,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("${app.api.private-path}")
 public class EvaluatorSkillsController {
+  /** Encabezado que avisa que hay que recalibrar la calibración vigente. */
+  static final String RECALIBRATION_HEADER = "X-Recalibration-Required";
   /** Scope de servicio que acepta el contrato de estas rutas. */
   private static final String SERVICE_SCOPE = "llm.golden-set.manage";
 
@@ -334,9 +336,6 @@ public class EvaluatorSkillsController {
     }
     return builder.body(body);
   }
-
-  /** Encabezado que avisa que la calibración vigente del curso debe recalibrarse. */
-  static final String RECALIBRATION_HEADER = "X-Recalibration-Required";
 
   private CallerIdentity authorize(UUID courseId) {
     CallerIdentity actor = authorization.require();

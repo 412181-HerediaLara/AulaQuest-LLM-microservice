@@ -4,11 +4,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAutoActivation
 import java.util.Objects;
 import org.springframework.stereotype.Component;
 
-/** Qué hace el ejecutor con el resultado de una corrida al cerrarla: publicarlo, promover el
- * evaluador institucional y, si corresponde, activar la calibración de curso.
+/** Qué hace el ejecutor con el resultado al cerrar una corrida: publicarlo,
+ * promover el evaluador institucional y activar la calibración de curso.
  * @param publisher cierra la corrida y publica su resultado en el outbox
- * @param promotion asigna EVALUATOR al modelo que aprueba la calibración institucional
- * @param activation activa sola la calibración de curso aprobada; nulo cuando no hay activación automática */
+ * @param promotion asigna EVALUATOR al modelo que aprueba la institucional
+ * @param activation activa la calibración de curso aprobada; nulo si no hay */
 @Component
 public record CalibrationOutcomeHandlers(
     CalibrationResultPublisher publisher,

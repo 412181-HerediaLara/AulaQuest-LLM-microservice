@@ -251,7 +251,8 @@ class CalibrationDraftServiceTest {
 
     launches = mock(CalibrationLaunchPort.class);
     service = new CalibrationDraftService(
-        authorization, drafts, audit, skills, budget, runDispatcher, skillProfileSnapshots, launches);
+        authorization, drafts, audit, skills, budget, runDispatcher,
+        new CalibrationLaunchSupport(skillProfileSnapshots, launches));
   }
 
   private CalibrationDraft createDraft(CalibrationDraftState state, long revision, String baseline) {
@@ -401,7 +402,7 @@ class CalibrationDraftServiceTest {
     UUID skillVersionId = UUID.randomUUID();
     when(skills.create(any())).thenReturn(new SkillManagementUseCase.Result(
         skillVersionId, UUID.randomUUID(), "k", "name", "desc", 1, "# text", "hash",
-        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId));
+        ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillState.AVAILABLE, courseId, false));
 
     CalibrationDraft updatedDraft = createDraft(CalibrationDraftState.DRAFT, 3, "{}");
     when(drafts.update(eq(draftId), eq(2L), any(), any())).thenReturn(updatedDraft);

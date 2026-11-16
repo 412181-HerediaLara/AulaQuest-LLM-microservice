@@ -269,7 +269,7 @@ public class VersionedSkillsController {
         .orElseThrow(() -> new SkillManagementService.SkillNotFoundException("SKILL_NOT_FOUND"));
     return new SkillVersionResponse(version.skillVersionId(), version.artifactId(), skillKey,
         metadata.name(), metadata.description(), version.version(), version.state().name(),
-        version.contentHash(), null);
+        version.contentHash(), null, null);
   }
 
   /** Estimates context locally; admission remains the gateway's responsibility.
@@ -328,10 +328,9 @@ public class VersionedSkillsController {
   }
 
   /**
-   * Imports a new reusable skill from a Markdown file with constrained front
-   * matter. With {@code course_cohort_id} the skill is also attached to that
-   * course as an active attachment; without it the skill stays in the catalog.
-   * The import is atomic: a rejected attachment (422) leaves no skill behind.
+   * Imports a reusable skill from a Markdown file with constrained front
+   * matter. With {@code course_cohort_id} it is also attached to that
+   * course; without it the skill stays in the catalog. Atomic on 422.
    * @param file uploaded Markdown file
    * @param courseId optional course scope that receives the attachment
    * @return imported immutable first version

@@ -45,7 +45,7 @@ public class CalibrationBudgetService {
   private final Clock clock;
   /** Skill content lookup used to enforce aggregate upload limits. */
   private final SkillManagementUseCase skills;
-  /** Topes de contexto de las skills del borrador: la sección total no puede pasar el tope. */
+  /** Topes de contexto de las skills del borrador (sección total). */
   private final SkillContextLimits skillLimits;
 
   /** @param draftsParam drafts
@@ -96,13 +96,10 @@ public class CalibrationBudgetService {
         SkillContextLimits.DEFAULTS);
   }
 
-  /** @param draftsParam drafts
-   * @param limitsParam policies
-   * @param capabilitiesParam metadata
-   * @param gatewayBudgetParam quota
-   * @param skillsParam skill content lookup; may be null in tests
-   * @param clockParam clock
-   * @param skillLimitsParam topes de contexto de las skills */
+  // @param draftsParam drafts @param limitsParam policies
+  // @param capabilitiesParam metadata @param gatewayBudgetParam quota
+  // @param skillsParam skill lookup; may be null in tests
+  // @param clockParam clock @param skillLimitsParam topes de skills
   private CalibrationBudgetService(
       CalibrationDraftPort draftsParam,
       CalibrationLimitPolicyPort limitsParam,
@@ -136,7 +133,7 @@ public class CalibrationBudgetService {
   public long effectiveContextLimit(UUID draftId, UUID deploymentId) {
     CalibrationDraft draft = requireDraft(draftId);
     ProviderCapabilityPort.CapabilitySnapshot provider = capabilities.findByDeployment(deploymentId)
-        .orElseThrow(CalibrationBudgetService::providerLimitsUnavailable);
+        .orElseThrow(() -> providerLimitsUnavailable());
     long providerLimit = provider.contextWindowTokens();
     long institutionalLimit = limits.findEffective(draft.courseId(), Instant.now(clock))
         .map(CalibrationLimitPolicyPort.LimitPolicy::maxContextTokens)
@@ -196,8 +193,8 @@ public class CalibrationBudgetService {
     requireSelectionSectionFits(selectedSkillVersionIds, markdown);
   }
 
-  /** Mide la sección de skills que tendría el borrador y la rechaza si supera el tope total.
-   * Se llama al subir una skill y al cambiar la selección del borrador.
+  /** Mide la sección de skills del borrador y la rechaza si supera el tope.
+   * Se llama al subir una skill y al cambiar la selección.
    * @param skillVersionIds skills seleccionadas, sin la subida
    * @param uploadedMarkdown Markdown recién subido, o null si no hay subida */
   private void requireSelectionSectionFits(List<UUID> skillVersionIds, String uploadedMarkdown) {

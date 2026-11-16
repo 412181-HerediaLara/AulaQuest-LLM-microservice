@@ -107,7 +107,7 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
               result.inputTokens() != null ? result.inputTokens() : estimatedIn,
               result.outputTokens() != null ? result.outputTokens() : GatewayUsageLog.estimateTokens(result.text())
             },
-            GatewayEvaluatorAuthoringModel::requireText)),
+            result -> requireText(result))),
         new GatewayExecutor.FailurePolicy(
             "El modelo del asistente superó el timeout de " + TIMEOUT.toMillis() + "ms",
             "Fallo al invocar el modelo del asistente del evaluador",

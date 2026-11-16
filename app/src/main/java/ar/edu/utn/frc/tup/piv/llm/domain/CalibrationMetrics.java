@@ -23,8 +23,7 @@ public final class CalibrationMetrics {
    * @param cases casos con score humano y del modelo
    * @param weights peso de cada dimensión fija, deben sumar 100
    * @param limits umbrales con los que se decide si aprueba
-   * @return MAE final ponderado, error individual máximo, mayor desvío de la
-   *     nota final de un caso y si aprueba
+   * @return MAE final ponderado, errores máximos y si aprueba
    * @throws IllegalArgumentException si no hay casos */
   public static Result assess(List<CaseScores> cases,
       Map<Dimension, Integer> weights, Thresholds limits) {
@@ -116,15 +115,12 @@ public final class CalibrationMetrics {
     }
   }
 
-  /** Veredicto D con dimensiones libres: mismas tres condiciones que {@link
-   * #assess}.
-   * @param humanScoresList scores humanos por caso, por clave de dimensión
-   * @param modelScoresList scores del modelo por caso, por dimensión
-   * @param weights peso de cada dimensión, por clave
-   * @param limits umbrales con los que se decide si aprueba
-   * @return MAE final ponderado, error individual máximo, mayor desvío de la
-   *     nota final de un caso y si aprueba
-   * @throws IllegalArgumentException si no hay casos */
+  /** Veredicto D con dimensiones libres.
+   * @param humanScoresList scores humanos por caso
+   * @param modelScoresList scores del modelo por caso
+   * @param weights peso de cada dimensión
+   * @param limits umbrales de aprobación
+   * @return MAE ponderado, errores máximos y veredicto */
   public static Result assessDynamic(
       List<Map<String, Integer>> humanScoresList,
       List<Map<String, Integer>> modelScoresList,
@@ -164,15 +160,12 @@ public final class CalibrationMetrics {
     return verdict(accumulatedFinalError, size, maxIndividualError, maxCaseFinalError, limits);
   }
 
-  /** Aplica las tres condiciones del veredicto D: MAE, nota final por caso y
-   * error por dimensión. Función pura: no depende de dónde vienen los datos.
-   * @param accumulatedFinalError suma de los desvíos de nota final de todos los
-   *     casos
-   * @param size cantidad de casos
-   * @param maxIndividualError mayor error de una dimensión
-   * @param maxCaseFinalError mayor desvío de la nota final de un caso
-   * @param limits umbrales de la corrida
-   * @return el resultado con su veredicto */
+  // Aplica las tres condiciones del veredicto D: MAE, nota final por caso
+  // y error por dimensión. Función pura: no depende del origen de los datos.
+  // accumulatedFinalError es la suma de los desvíos de nota final de todos
+  // los casos; size, la cantidad de casos; maxIndividualError, el mayor
+  // error de una dimensión; maxCaseFinalError, el mayor desvío de la nota
+  // final de un caso.
   private static Result verdict(BigDecimal accumulatedFinalError, int size, int maxIndividualError,
       BigDecimal maxCaseFinalError, Thresholds limits) {
     BigDecimal maeFinal =

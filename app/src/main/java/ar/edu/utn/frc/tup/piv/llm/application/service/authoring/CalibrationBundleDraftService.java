@@ -45,9 +45,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Valida un bundle (v1 o v2) y crea, en una sola transacción y como borrador, la versión de rúbrica, el golden set,
- * las skills y el borrador de calibración. No publica nada ni lanza corridas: eso queda para
- * {@code POST /{draftId}/runs}. Reutiliza los mismos servicios que la confirmación de rúbricas.
+ * Valida un bundle (v1 o v2) y crea, en una sola transacción y como
+ * borrador, la rúbrica, el golden set, las skills y la calibración.
+ * No publica ni lanza corridas: eso queda para
+ * {@code POST /{draftId}/runs}. Reutiliza los servicios de la
+ * confirmación de rúbricas.
  */
 @Service
 public class CalibrationBundleDraftService {
@@ -57,6 +59,8 @@ public class CalibrationBundleDraftService {
   private static final int MAX_NAME = 160;
   /** Límite de nombre y descripción de skill. */
   private static final int MAX_SKILL_KEY = 60;
+  /** Largo del sufijo aleatorio de la clave de una skill en línea. */
+  private static final int SUFFIX_LENGTH = 8;
   /** Clave de contexto que nombra la rúbrica. */
   static final String RUBRIC_NAME_CONTEXT = "rubric_name";
   /** Origen con el que se guardan los bundles v1 y v2 que llegan por esta vía. */
@@ -79,26 +83,22 @@ public class CalibrationBundleDraftService {
   /** Versiones de skills del catálogo. */
   private final SkillVersionPort skillVersions;
 
-  /**
-   * @param packsParam packs del curso
-   * @param goldenSetsParam golden sets del curso
-   * @param promptsParam aprobación del prompt del docente
+  /** @param packsParam packs de rúbrica
+   * @param goldenSetsParam golden sets
+   * @param promptsParam aprobación de prompts
    * @param calibrationsParam borradores de calibración
-   * @param confirmationsParam bloqueo por clave
-   * @param skillsParam alta de skills en línea
-   * @param skillVersionsParam versiones del catálogo
-   */
+   * @param confirmationsParam bloqueo por idempotencia
+   * @param skillSupport altas y versiones de skills */
   public CalibrationBundleDraftService(CourseRubricPackService packsParam, CourseGoldenSetService goldenSetsParam,
       BundlePromptApprover promptsParam, CalibrationDraftService calibrationsParam,
-      RubricConfirmationLookupPort confirmationsParam, SkillManagementUseCase skillsParam,
-      SkillVersionPort skillVersionsParam) {
+      RubricConfirmationLookupPort confirmationsParam, BundleSkillSupport skillSupport) {
     this.packs = packsParam;
     this.goldenSets = goldenSetsParam;
     this.prompts = promptsParam;
     this.calibrations = calibrationsParam;
     this.confirmations = confirmationsParam;
-    this.skills = skillsParam;
-    this.skillVersions = skillVersionsParam;
+    this.skills = skillSupport.skills();
+    this.skillVersions = skillSupport.versions();
   }
 
   /**
@@ -113,7 +113,6 @@ public class CalibrationBundleDraftService {
 
   /**
    * Crea el borrador completo. La misma clave devuelve lo ya creado.
-   *
    * @param courseId curso
    * @param idempotencyKey clave del pedido
    * @param bundle bundle en JSON, v1 o v2
@@ -127,13 +126,14 @@ public class CalibrationBundleDraftService {
     Optional<UUID> previous = calibrations.findIdByCreationKey(courseId, idempotencyKey, actor);
     if (previous.isPresent()) {
       requireSameRequest(courseId, idempotencyKey, actor, requestHash);
-      return replay(courseId, previous.get(), actor);
+      return replay(previous.get(), actor);
     }
     BundleValidation validation = validate(bundle);
     if (!validation.valid()) {
       throw new InvalidRubricBundleException(InvalidRubricBundleException.INVALID, validation.errors());
     }
-    // Las skills van antes de guardar nada: una skill de catálogo sin versión publicada corta el pedido sin efectos.
+    // Las skills van antes de guardar nada: una de catálogo sin versión
+    // publicada corta el pedido sin efectos.
     List<UUID> skillIds = skillIds(validation, courseId, actor);
     RubricBundle rubric = rubricBundle(validation);
     var saved = BundlePacks.save(new BundlePacks.Stores(packs, goldenSets), courseId,
@@ -155,7 +155,8 @@ public class CalibrationBundleDraftService {
     return new Created(draft.draftId(), pack.id(), goldenSet.id(), skillIds, validation.warnings());
   }
 
-  /** La misma clave con otro cuerpo no repite ni reemplaza lo creado: es un conflicto. */
+  // La misma clave con otro cuerpo no repite ni reemplaza lo creado:
+  // es un conflicto.
   private void requireSameRequest(UUID courseId, UUID idempotencyKey, CallerIdentity actor, String requestHash) {
     calibrations.findCreationRequestHash(courseId, idempotencyKey, actor)
         .filter(stored -> !stored.equals(requestHash))
@@ -165,7 +166,8 @@ public class CalibrationBundleDraftService {
         });
   }
 
-  /** Huella SHA-256 del cuerpo tal como llegó, para detectar una clave reutilizada con otro contenido. */
+  // Huella SHA-256 del cuerpo tal como llegó, para detectar una clave
+  // reutilizada con otro contenido.
   static String requestHash(JsonNode bundle) {
     try {
       byte[] digest = MessageDigest.getInstance("SHA-256")
@@ -176,7 +178,7 @@ public class CalibrationBundleDraftService {
     }
   }
 
-  private Created replay(UUID courseId, UUID draftId, CallerIdentity actor) {
+  private Created replay(UUID draftId, CallerIdentity actor) {
     ResourceSelection selection = calibrations.getResourceSelection(draftId, actor);
     return new Created(draftId, selection.rubricVersionId(), selection.goldenSetVersionId(),
         selection.skillVersionIds(), List.of());
@@ -240,7 +242,8 @@ public class CalibrationBundleDraftService {
     return new GoldenSetCaseInput(transcript, challenge, metadata, null, scores, reasons, sources);
   }
 
-  /** Caso v1: el esquema 1 no trae procedencia, así que todas sus notas son del docente. */
+  // Caso v1: el esquema 1 no trae procedencia, así que todas sus notas
+  // son del docente.
   private static GoldenSetCaseInput withSources(GoldenSetCaseInput input, List<String> keys) {
     ObjectNode sources = NODES.objectNode();
     keys.forEach(key -> sources.put(key, ReferenceScoreSource.TEACHER.name()));
@@ -279,12 +282,13 @@ public class CalibrationBundleDraftService {
     return created.skillVersionId();
   }
 
-  /** Clave estable y legible a partir del nombre, con sufijo aleatorio para no chocar. */
+  // Clave estable y legible a partir del nombre, con sufijo aleatorio
+  // para no chocar.
   static String inlineKey(String name) {
     String slug = name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-+)|(-+$)", "");
-    int room = MAX_SKILL_KEY - "-".length() - 8;
+    int room = MAX_SKILL_KEY - "-".length() - SUFFIX_LENGTH;
     String base = slug.length() > room ? slug.substring(0, room) : slug;
-    String suffix = UUID.randomUUID().toString().substring(0, 8);
+    String suffix = UUID.randomUUID().toString().substring(0, SUFFIX_LENGTH);
     return (base.isEmpty() ? "skill" : base) + "-" + suffix;
   }
 
@@ -294,7 +298,6 @@ public class CalibrationBundleDraftService {
 
   /**
    * Lo creado por el pedido.
-   *
    * @param draftId borrador de calibración
    * @param rubricVersionId versión de rúbrica en borrador
    * @param goldenSetVersionId golden set en borrador

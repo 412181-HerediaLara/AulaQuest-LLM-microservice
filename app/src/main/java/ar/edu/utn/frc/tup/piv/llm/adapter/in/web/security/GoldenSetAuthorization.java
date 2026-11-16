@@ -177,10 +177,9 @@ public class GoldenSetAuthorization {
     return isHumanCaller() ? HumanPrincipalSupport.requireUser() : requireTemplateManager();
   }
 
-  /** Read access to the institutional calibration: a human caller was already
-   * authorized by {@code llm.calibrations.read}, which the PROFESSOR and GESTOR
-   * packs also hold, so any gateway user passes; services keep the ADMIN and
-   * institutional scope rule.
+  /** Read access to the institutional calibration: any human gateway user
+   * passes ({@code llm.calibrations.read} already authorized it); services
+   * keep the ADMIN and institutional scope rule.
    * @return the human actor or the delegated service identity.
    * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
    *     401/403 */

@@ -75,7 +75,8 @@ public final class GoldenSetProposalTask implements AuthoringTask {
         cases, new GoldenSetProposalResult.Provenance(GENERATOR_VERSION, modelId), request.rubricVersionId()));
   }
 
-  // La referencia es el objetivo; las notas que pudiera devolver el modelo no se leen.
+  // La referencia es el objetivo; las notas que devuelva el modelo no se
+  // leen.
   private static ProposedGoldenCase parse(Map<String, Integer> target, JsonNode node) {
     return new ProposedGoldenCase(TargetScorePlan.levelOf(target), turns(node.get("transcript")), target,
         justifications(node.get("score_justifications")), Map.of(), ProposedGoldenCase.TARGET_SOURCE);

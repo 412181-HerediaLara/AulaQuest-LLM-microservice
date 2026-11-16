@@ -71,7 +71,7 @@ class CalibrationAiCallLogIT extends AbstractIntegrationIT {
     var recorder = new CalibrationCallRecorder(AiCallLogWriter.synchronous(callLog), usageLog);
 
     AiCallScope.with(new AiCallAttribution(AiCallDomain.PLATFORM, COURSE, USER), () -> {
-      recorder.record("acme", "m1", 675, 85, 120L, "OK", 2);
+      recorder.record("acme", "m1", new CalibrationCallRecorder.Result(675, 85, 120L, "OK", 2));
       return null;
     });
 

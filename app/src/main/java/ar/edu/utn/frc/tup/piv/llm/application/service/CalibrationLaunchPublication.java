@@ -6,9 +6,9 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Publica en el lanzamiento lo que el borrador todavía tiene en borrador. El golden set va primero, porque la
- * rúbrica exige un golden set publicado para publicarse. Ninguna de las dos publicaciones expira la calibración
- * vigente del curso. */
+/** Publica en el lanzamiento lo que el borrador todavía tiene en borrador.
+ * El golden set va primero, porque la rúbrica exige un golden set publicado.
+ * Ninguna de las dos publicaciones expira la calibración vigente. */
 @Service
 public class CalibrationLaunchPublication implements CalibrationLaunchPort {
   /** Estado de una versión en borrador. */

@@ -105,7 +105,8 @@ public class SyntheticGoldenSetController {
   /** Validación manual del cuerpo, después de la guarda de identidad y permisos: sin
    * {@code @Valid} previo, un principal sin permiso recibe 401/403 y no un 400.
    * @param request cuerpo ya deserializado
-   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 400 si falta {@code dimensions} */
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException
+   *     400 si falta {@code dimensions} */
   private static void requireDimensions(ProposeRequest request) {
     if (request == null || request.dimensions() == null) {
       throw ProblemDetailsFactory.requiredField("dimensions es obligatorio", "dimensions");

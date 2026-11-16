@@ -56,7 +56,7 @@ public class SkillManagementService implements SkillManagementUseCase {
   /** @param versionsParam version persistence port
    * @param sanitizerParam policy-bound Markdown sanitizer
    * @param limitsParam topes de contexto de las skills
-   * @param directivesParam skills activas por curso para medir la sección al adjuntar */
+   * @param directivesParam skills activas por curso, para medir la sección */
   @Autowired
   public SkillManagementService(SkillVersionPort versionsParam,
       SkillMarkdownSanitizer sanitizerParam, SkillContextLimits limitsParam,
@@ -159,7 +159,8 @@ public class SkillManagementService implements SkillManagementUseCase {
     }
     return new Result(current.result().skillVersionId(), current.result().artifactId(),
         current.result().skillKey(), current.name(), current.description(), current.result().version(),
-        current.result().contentMarkdown(), current.result().contentHash(), next, current.result().courseId());
+        current.result().contentMarkdown(), current.result().contentHash(), next, current.result().courseId(),
+        false);
   }
 
   /** {@inheritDoc} */

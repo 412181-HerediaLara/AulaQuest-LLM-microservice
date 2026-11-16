@@ -26,7 +26,7 @@ final class BundleResources {
    * @return el borrador del pack con sus dimensiones y anclas */
   static CourseRubricPackService.PackInput pack(String name, RubricBundle bundle) {
     return new CourseRubricPackService.PackInput(name, bundle.dimensions().stream()
-        .map(BundleResources::dimension).toList());
+        .map(spec -> dimension(spec)).toList());
   }
 
   /** @param bundle bundle validado

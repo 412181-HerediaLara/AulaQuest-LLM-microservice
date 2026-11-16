@@ -100,19 +100,23 @@ public class CalibrationMetricsRepository implements CalibrationMetricsPort {
 
   private static List<Map<String, Integer>> readRepetitions(String value) {
     if (value == null) {
-      return null;
+      return List.of();
     }
     try {
       List<Map<String, Integer>> repetitions = new ArrayList<>();
       for (JsonNode node : JSON.readTree(value)) {
-        Map<String, Integer> scores = new LinkedHashMap<>();
-        node.fields().forEachRemaining(field -> scores.put(field.getKey(), field.getValue().asInt()));
-        repetitions.add(scores);
+        repetitions.add(readScores(node));
       }
       return repetitions;
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("repetition_scores inválido", e);
     }
+  }
+
+  private static Map<String, Integer> readScores(JsonNode node) {
+    Map<String, Integer> scores = new LinkedHashMap<>();
+    node.fields().forEachRemaining(field -> scores.put(field.getKey(), field.getValue().asInt()));
+    return scores;
   }
 
   /** @param runId calibration run @return whether it is an institutional run */

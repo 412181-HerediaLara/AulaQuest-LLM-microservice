@@ -79,8 +79,7 @@ public class KafkaEventProducer {
    * @param messageKey clave de partición
    * @param eventType hecho del dominio
    * @param payload datos del evento
-   * @param organizationId organización dueña, o {@code null} si es de
-   *     plataforma
+   * @param organizationId organización dueña, o null si es de plataforma
    * @return el id generado y si la fila se insertó */
   private Enqueued enqueueEnvelope(
       String topic, String messageKey, String eventType, Object payload, UUID organizationId) {

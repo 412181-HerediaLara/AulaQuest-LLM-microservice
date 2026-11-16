@@ -120,8 +120,7 @@ public class AttemptEvaluationService {
     SKIPPED_NO_AI
   }
 
-  /** Lo que necesitamos de `ATTEMPT_CLOSED`; la transcripción viaja sin
-   * truncar.
+  /** Lo que necesitamos de `ATTEMPT_CLOSED`, con la transcripción íntegra.
    * @param attemptId id del intento cerrado a evaluar
    * @param courseCohortId curso/cohorte al que pertenece el intento
    * @param learnerId id del alumno que hizo el intento
@@ -304,12 +303,11 @@ public class AttemptEvaluationService {
   }
 
   /** Evalúa un intento cerrado y publica `SCORE_CALCULATED`, `SCORE_DEFERRED`
-   * o, sin evidencia, `SCORE_NOT_EVALUATED`. Reclama y finaliza en
-   * transacciones cortas con fencing; la invocación al proveedor no hereda una
-   * transacción.
+   * o `SCORE_NOT_EVALUATED`. Reclama y finaliza en transacciones cortas;
+   * la llamada al proveedor no hereda transacción.
    * @param attempt intento cerrado a evaluar
-   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o, sin
-   *     IA, {@code SKIPPED_NO_AI} */
+   * @return {@code COMPLETED}, {@code DEFERRED}, {@code NOT_EVALUATED} o
+   *     {@code SKIPPED_NO_AI} */
   public EvaluationOutcome evaluate(ClosedAttempt attempt) {
     return execution == null ? evaluateClaimed(attempt)
         : execution.initial(attempt, () -> evaluateClaimed(attempt),

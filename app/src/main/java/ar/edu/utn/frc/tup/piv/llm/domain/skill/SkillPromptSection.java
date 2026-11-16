@@ -21,6 +21,13 @@ public final class SkillPromptSection {
   /** Rótulo previo al Markdown de la skill. */
   private static final String BODY_LABEL = "Instrucciones:\n";
 
+  /** Separador NEL (U+0085). */
+  private static final int NEL = 0x85;
+  /** Separador de línea Unicode (U+2028). */
+  private static final int LINE_SEPARATOR = 0x2028;
+  /** Separador de párrafo Unicode (U+2029). */
+  private static final int PARAGRAPH_SEPARATOR = 0x2029;
+
   private SkillPromptSection() { }
 
   /** Una skill tal como entra al prompt.
@@ -42,7 +49,8 @@ public final class SkillPromptSection {
     text.codePoints().forEach(codePoint -> {
       if (codePoint == '\n' || codePoint == '\t') {
         out.appendCodePoint(codePoint);
-      } else if (codePoint == 0x85 || codePoint == 0x2028 || codePoint == 0x2029) {
+      } else if (codePoint == NEL || codePoint == LINE_SEPARATOR
+          || codePoint == PARAGRAPH_SEPARATOR) {
         out.append('\n');
       } else if (!isControlOrFormat(codePoint)) {
         out.appendCodePoint(codePoint);
@@ -61,8 +69,8 @@ public final class SkillPromptSection {
     }
     StringBuilder out = new StringBuilder(text.length());
     text.codePoints().forEach(codePoint -> {
-      if (isControlOrFormat(codePoint) || codePoint == 0x85 || codePoint == 0x2028
-          || codePoint == 0x2029 || codePoint == '\n' || codePoint == '\r' || codePoint == '\t') {
+      if (isControlOrFormat(codePoint) || codePoint == NEL || codePoint == LINE_SEPARATOR
+          || codePoint == PARAGRAPH_SEPARATOR || codePoint == '\n' || codePoint == '\r' || codePoint == '\t') {
         out.append(' ');
       } else {
         out.appendCodePoint(codePoint);

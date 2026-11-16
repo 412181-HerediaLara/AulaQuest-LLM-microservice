@@ -4,14 +4,11 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-/** Tiempos de una corrida de calibración (`llm.calibration`): el timeout de
- * cada llamada al proveedor y el tope de tiempo de toda la corrida. El tope es
- * una red contra corridas colgadas; al superarlo no se invocan más casos y la
- * corrida falla.
- * @param callTimeoutMs timeout de cada llamada al proveedor, en milisegundos,
- *     entre 1000 y 120000
- * @param timeBudgetMs tope de tiempo de la corrida desde la primera llamada, en
- *     milisegundos, entre 60000 y 3600000 */
+/** Tiempos de una corrida (`llm.calibration`). El tope de la corrida es una
+ * red contra corridas colgadas: al superarlo no se invocan más casos.
+ * @param callTimeoutMs timeout por llamada al proveedor, en ms (1000-120000)
+ * @param timeBudgetMs tope de la corrida desde la primera llamada, en ms
+ *     (60000-3600000) */
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationTimingProperties(
     @DefaultValue("30000") int callTimeoutMs,

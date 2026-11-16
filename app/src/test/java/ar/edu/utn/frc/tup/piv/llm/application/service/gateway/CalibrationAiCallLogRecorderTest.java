@@ -45,7 +45,7 @@ class CalibrationAiCallLogRecorderTest {
     MDC.put(TraceContext.TRACEPARENT_MDC_KEY, "00-trace-01");
 
     AiCallScope.with(new AiCallAttribution(AiCallDomain.PLATFORM, COURSE, USER), () -> {
-      recorder.record("openai-compatible", "openai/gpt-oss-120b", 3, 2, 40L, "OK", 2);
+      recorder.record("openai-compatible", "openai/gpt-oss-120b", new CalibrationCallRecorder.Result(3, 2, 40L, "OK", 2));
       return null;
     });
 
@@ -67,7 +67,8 @@ class CalibrationAiCallLogRecorderTest {
   void aFailingWriterNeverBreaksTheCalibrationCall() {
     doThrow(new IllegalStateException("base caída")).when(writer).writeCalibration(any());
 
-    recorder.record("openai-compatible", "openai/gpt-oss-120b", 0, 0, 5L, "TIMEOUT", 1);
+    recorder.record("openai-compatible", "openai/gpt-oss-120b",
+        new CalibrationCallRecorder.Result(0, 0, 5L, "TIMEOUT", 1));
 
     verify(writer).writeCalibration(any());
   }

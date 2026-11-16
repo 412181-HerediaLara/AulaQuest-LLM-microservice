@@ -119,8 +119,8 @@ public class AdminRubricAuthoringController {
     return ValidationResponse.from(bundles.validate(bundle));
   }
 
-  /** Crea la plantilla institucional y el golden set de plataforma, ambos en borrador. No crea borrador de
-   * calibración ni lanza corridas.
+  /** Crea la plantilla institucional y el golden set de plataforma, en
+   * borrador. No crea borrador de calibración ni lanza corridas.
    * @param requestId correlación del pedido
    * @param traceparent traza W3C
    * @param bundle bundle en JSON, v1 o v2

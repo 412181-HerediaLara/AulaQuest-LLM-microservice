@@ -68,7 +68,8 @@ final class BundleCasesReader {
     var turns = transcript(reader, item.get("transcript"), path + ".transcript");
     var scores = scores(reader, item.get("reference_scores"), path + ".reference_scores", keys);
     var reasons = justifications(reader, item.get("score_justifications"), path + ".score_justifications", keys);
-    // El ensayo del evaluador es solo comparación: se acepta para no rechazar un reenvío y no se guarda.
+    // El ensayo del evaluador es solo comparación: se acepta (para no
+    // rechazar un reenvío) y no se guarda.
     if (turns.isEmpty() || scores.isEmpty() || reasons.isEmpty()) {
       return null;
     }

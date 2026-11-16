@@ -549,6 +549,6 @@ class VersionedSkillsControllerEndpointsTest {
 
   private static SkillManagementUseCase.Result result() {
     return new SkillManagementUseCase.Result(UUID.randomUUID(), UUID.randomUUID(), KEY,
-        "Review", "", 1, "# Safe", HASH, SkillState.AVAILABLE, null);
+        "Review", "", 1, "# Safe", HASH, SkillState.AVAILABLE, null, false);
   }
 }

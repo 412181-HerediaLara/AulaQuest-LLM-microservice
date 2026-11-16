@@ -35,13 +35,11 @@ public interface CalibrationMetricsPort {
    */
   boolean isPlatformRun(UUID runId);
 
-  /** @param runId corrida de calibración
-   * @param caseId caso del golden set
-   * @param dimension clave de la dimensión
-   * @param humanScore score docente
-   * @param modelScore score del modelo
-   * @param absoluteError diferencia absoluta entre ambos
-   * @param repetitions notas por dimensión de las repeticiones válidas del caso; nulo si no se guardaron */
+  // Error de una dimensión de un caso.
+  // @param runId corrida @param caseId caso @param dimension dimensión
+  // @param humanScore score docente @param modelScore score del modelo
+  // @param absoluteError diferencia absoluta entre ambos
+  // @param repetitions notas por dimensión de las repeticiones; nulo si no
   record DimensionError(
       UUID runId,
       UUID caseId,

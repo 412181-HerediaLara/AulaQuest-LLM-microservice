@@ -42,7 +42,7 @@ class CalibrationBundleDraftServiceTest {
   private final SkillManagementUseCase skills = mock(SkillManagementUseCase.class);
   private final SkillVersionPort skillVersions = mock(SkillVersionPort.class);
   private final CalibrationBundleDraftService service = new CalibrationBundleDraftService(packs, goldenSets, prompts,
-      calibrations, confirmations, skills, skillVersions);
+      calibrations, confirmations, new BundleSkillSupport(skills, skillVersions));
 
   @Test
   void theSameKeyReturnsTheDraftCreatedBeforeWithoutCreatingAnything() {

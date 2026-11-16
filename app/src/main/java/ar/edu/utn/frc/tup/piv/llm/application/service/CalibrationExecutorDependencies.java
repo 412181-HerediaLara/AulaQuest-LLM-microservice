@@ -12,18 +12,12 @@ import java.util.Objects;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
-/** Colaboradores no-port del ejecutor de calibración.
- * @param json serializador de settings y respuestas del evaluador
- * @param policy política de settings de inferencia
- * @param skills skills activas del curso
- * @param budget cuota del gateway para reservar el costo de la corrida
- * @param limits umbrales de calibración (`llm.calibration.verdict`) con los que
- *     aprueba una corrida
- * @param repetitions repeticiones por caso (`llm.calibration.repetitions`)
- * @param timing timeout por llamada y tope de tiempo de la corrida
- *     (`llm.calibration`)
- * @param clock reloj que mide el tope de tiempo de la corrida; en los tests,
- *     uno controlable */
+// Colaboradores no-port del ejecutor de calibración.
+// @param json serializador @param policy política de inferencia
+// @param skills skills activas del curso @param budget cuota del gateway
+// @param limits umbrales de calibración con los que aprueba una corrida
+// @param repetitions repeticiones por caso @param timing timeouts y tope
+// @param clock reloj que mide el tope de tiempo de la corrida
 @Component
 public record CalibrationExecutorDependencies(
     ObjectMapper json,

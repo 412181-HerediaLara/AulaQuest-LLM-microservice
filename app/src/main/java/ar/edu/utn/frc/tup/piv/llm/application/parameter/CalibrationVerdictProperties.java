@@ -5,14 +5,11 @@ import java.math.BigDecimal;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
-/** Umbrales propios de llm-service con los que una corrida de calibración
- * aprueba (veredicto D, `llm.calibration.verdict`). Reemplazan al PAR-14 de
- * Backoffice.
- * @param maxMeanError MAE máximo de la nota final por caso, en puntos 0-100
- * @param maxCaseFinalError mayor desvío permitido de la nota final de un caso,
- *     en puntos 0-100
- * @param maxDimensionError mayor error permitido en una dimensión, en puntos
- *     0-100 */
+/** Umbrales con los que una corrida aprueba (veredicto D,
+ * `llm.calibration.verdict`); reemplazan al PAR-14 de Backoffice.
+ * @param maxMeanError MAE máximo de la nota final por caso, puntos 0-100
+ * @param maxCaseFinalError mayor desvío de la nota final de un caso, 0-100
+ * @param maxDimensionError mayor error permitido en una dimensión, 0-100 */
 @ConfigurationProperties(prefix = "llm.calibration.verdict")
 public record CalibrationVerdictProperties(
     @DefaultValue("5") BigDecimal maxMeanError,

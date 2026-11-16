@@ -197,13 +197,11 @@ public class GoldenCasesAuthoringService {
    * @param caseCount casos pedidos */
   public record Preview(String userPrompt, String templateVersion, int caseCount) { }
 
-  /** @param courseId curso
-   * @param versionId rúbrica publicada
-   * @param userPrompt user prompt aceptado
-   * @param challengeStatement enunciado del desafío, optativo (sin él, el
-   *     prompt)
-   * @param caseCount casos a proponer, o {@code null} para el configurado
-   * @param idempotencyKey clave del pedido, o {@code null} */
+  // @param courseId curso @param versionId rúbrica publicada
+  // @param userPrompt user prompt aceptado
+  // @param challengeStatement enunciado del desafío, optativo
+  // @param caseCount casos a proponer, o {@code null} para el configurado
+  // @param idempotencyKey clave del pedido, o {@code null}
   public record ProposalRequest(UUID courseId, UUID versionId, String userPrompt, String challengeStatement,
       Integer caseCount, UUID idempotencyKey) { }
 
