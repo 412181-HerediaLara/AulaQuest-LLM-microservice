@@ -228,7 +228,7 @@ demás hosts no se les manda. Gemini no está admitido por defecto (`llm.student
 todos menos `gemini`; con valores es una lista permitida).
 
 **Destino de la llamada.** Solo https (http únicamente con `llm.student-keys.allow-insecure-http=true`, solo
-desarrollo y tests); se rechazan los nombres internos, las IP literales no p?blicas y los hosts que resuelven a loopback, redes
+desarrollo y tests); se rechazan los nombres internos, las IP literales no públicas y los hosts que resuelven a loopback, redes
 privadas, link-local o metadatos (se revisa en cada llamada, sobre las direcciones que resuelve el host); las
 redirecciones no se siguen. Si se configura `llm.student-keys.allowed-hosts`, además el host tiene que estar en la lista.
 

@@ -17,7 +17,7 @@ final class StudentKeyProbe {
   /** Prueba de conexión con el proveedor, la misma de "Mis keys". */
   private final ProviderCredentialAdminService connection;
 
-  /** Pol?tica del destino de la key. */
+  /** Política del destino de la key. */
   private final StudentEndpointCheckPort endpoints;
 
   /** @param endpointsParam destination policy
