@@ -63,9 +63,7 @@ public class CourseFunctionPolicyBulkAdminService {
     List<CourseFunctionPolicyException> result = new ArrayList<>();
     for (UUID courseId : request.courseIds()) {
       try {
-        int version = versions.containsKey(courseId) ? versions.get(courseId)
-            : policies.findAny(request.organizationId(), courseId, request.function())
-                .map(exception -> exception.policy().version()).orElse(0);
+        int version = versions.getOrDefault(courseId, 0);
         result.add(singles.change(new CourseFunctionPolicyAdminService.CourseChange(request.organizationId(),
             courseId, request.function(), request.change(), request.actor(), version)));
       } catch (CodedException invalid) {
@@ -87,9 +85,7 @@ public class CourseFunctionPolicyBulkAdminService {
     List<CourseFunctionPolicyException> result = new ArrayList<>();
     for (UUID courseId : request.courseIds()) {
       try {
-        int version = versions.containsKey(courseId) ? versions.get(courseId)
-            : policies.find(request.organizationId(), courseId, request.function())
-                .orElseThrow(() -> notFound(List.of(courseId))).policy().version();
+        int version = versions.get(courseId);
         result.add(singles.remove(request.organizationId(), courseId, request.function(),
             new CourseFunctionPolicyAdminService.Removal(request.reason(), request.effectiveAt(), version,
                 request.acknowledgeDependents(), request.actor())));
@@ -139,6 +135,11 @@ public class CourseFunctionPolicyBulkAdminService {
 
   private void requireVersions(UUID organizationId, ModelFunction function, List<UUID> courseIds,
       Map<UUID, Integer> versions, boolean requireActive) {
+    if (requireActive && courseIds.stream().anyMatch(id -> versions.get(id) == null)) {
+      throw new CodedException(CatalogCodes.LLM_FUNCTION_POLICY_INVALID,
+          "versions debe contener una versión para cada curso", Map.of("field", "versions"))
+          .withHttpStatus(BAD_REQUEST);
+    }
     List<UUID> conflicts = new ArrayList<>();
     for (UUID courseId : courseIds) {
       var found = requireActive ? policies.find(organizationId, courseId, function)
@@ -147,8 +148,8 @@ public class CourseFunctionPolicyBulkAdminService {
         throw notFound(List.of(courseId));
       }
       int actual = found.map(exception -> exception.policy().version()).orElse(0);
-      Integer expected = versions.get(courseId);
-      if (expected != null && expected != actual) {
+      Integer expected = versions.getOrDefault(courseId, 0);
+      if (expected == null || expected != actual) {
         conflicts.add(courseId);
       }
     }

@@ -163,6 +163,14 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
     staleBody.put("versions", Map.of(first.toString(), 0, second.toString(), 1));
     send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsString(staleBody))).andExpect(status().isConflict());
+    staleBody.remove("versions");
+    send(orgA, put(BASE + "/tutor/courses").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(staleBody))).andExpect(status().isConflict());
+    send(orgA, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(
+        BASE + "/tutor/courses/removals").contentType(MediaType.APPLICATION_JSON)
+        .content(json.writeValueAsString(Map.of("course_ids", java.util.List.of(first, second),
+            "reason", "retiro", "versions", Map.of(first.toString(), 1)))))
+        .andExpect(status().isBadRequest());
     assertThat(jdbc.queryForObject("select count(*) from llm.course_function_policy"
         + " where organization_id=? and function='tutor' and course_cohort_id in (?,?) and version=1",
         Integer.class, orgA, first, second)).isEqualTo(2);
