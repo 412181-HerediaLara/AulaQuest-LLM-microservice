@@ -33,4 +33,11 @@ public interface NotebookReindexPort {
    * @param model modelo que los generó
    * @return {@code false} si la fuente cambió o el reclamo ya no es suyo */
   boolean replaceVectors(UUID sourceId, UUID token, List<float[]> vectors, String model);
+
+  /** Corre el reclamo vigente para no reintentar antes de la espera.
+   * @param sourceId fuente
+   * @param token marca del reclamo
+   * @param wait cuánto esperar antes de volver a tomarla
+   * @return {@code false} si el reclamo ya no es suyo */
+  boolean postpone(UUID sourceId, UUID token, Duration wait);
 }

@@ -69,4 +69,11 @@ public class JdbcNotebookReindex implements NotebookReindexPort {
         + " claimed_until = null, updated_at = now() where id = ?", model, sourceId);
     return true;
   }
+
+  /** {@inheritDoc} */
+  @Override
+  public boolean postpone(UUID sourceId, UUID token, Duration wait) {
+    return jdbc.update("update llm.notebook_sources set claimed_until = now() + make_interval(secs => ?)"
+        + " where id = ? and claim_token = ?", wait.toSeconds(), sourceId, token) > 0;
+  }
 }

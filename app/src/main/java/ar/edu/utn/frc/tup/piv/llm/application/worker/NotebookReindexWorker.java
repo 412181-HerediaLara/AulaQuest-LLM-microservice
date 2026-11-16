@@ -9,6 +9,9 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.EmbeddingResult;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -18,7 +21,7 @@ import org.springframework.stereotype.Component;
 /** Vuelve a vectorizar las fuentes propias que quedaron con el vector de otro
  * modelo de embeddings que el activo en su cohorte: mientras tanto la búsqueda las
  * excluye. Es institucional (no cobra al alumno) y reutiliza el texto ya guardado.
- * Si falla, el reclamo vence solo y se reintenta más tarde. */
+ * Si falla, posterga la fuente con una espera que crece hasta un tope. */
 @Component
 @ConditionalOnProperty(prefix = "llm.agent.notebook", name = "enabled", havingValue = "true")
 public class NotebookReindexWorker {
@@ -28,6 +31,13 @@ public class NotebookReindexWorker {
   private static final Duration LEASE = Duration.ofMinutes(5);
   /** Plazo de vectorizar todos los fragmentos de una fuente. */
   private static final Duration EMBEDDING_TIMEOUT = Duration.ofMinutes(2);
+  /** Fallos seguidos tras los que la fuente espera {@link #EXHAUSTED_WAIT}. */
+  static final int MAX_ATTEMPTS = 5;
+  /** Espera de una fuente que agotó sus intentos. */
+  static final Duration EXHAUSTED_WAIT = Duration.ofHours(24);
+
+  /** Fallos seguidos por fuente en esta instancia; se olvida al reindexarla. */
+  private final Map<UUID, Integer> failures = new ConcurrentHashMap<>();
 
   /** Cola de fuentes por reindexar. */
   private final NotebookReindexPort queue;
@@ -68,14 +78,28 @@ public class NotebookReindexWorker {
       List<EmbeddingResult> vectors = AiCallScope.with(attribution,
           () -> embeddings.embedBatch(stale.contents(), EMBEDDING_TIMEOUT, attribution));
       String model = vectors.isEmpty() ? null : vectors.get(0).model();
-      if (!queue.replaceVectors(stale.sourceId(), stale.token(),
+      if (queue.replaceVectors(stale.sourceId(), stale.token(),
           vectors.stream().map(EmbeddingResult::vector).toList(), model)) {
+        failures.remove(stale.sourceId());
+      } else {
         LOG.info("Cuaderno: la fuente {} cambió mientras se reindexaba", stale.sourceId());
       }
     } catch (RuntimeException failure) {
-      LOG.warn("Cuaderno: no se pudo reindexar una fuente [sourceId={}, motivo={}]", stale.sourceId(),
-          failure.getClass().getSimpleName());
+      int attempt = failures.merge(stale.sourceId(), 1, Integer::sum);
+      Duration wait = waitAfter(attempt);
+      queue.postpone(stale.sourceId(), stale.token(), wait);
+      LOG.warn("Cuaderno: no se pudo reindexar una fuente [sourceId={}, intento={}, espera={}, motivo={}]",
+          stale.sourceId(), attempt, wait, failure.getClass().getSimpleName());
     }
     return true;
+  }
+
+  /** @param attempt fallos seguidos de la fuente, desde 1
+   * @return el lease duplicado por cada fallo, o un día al agotar los intentos */
+  static Duration waitAfter(int attempt) {
+    if (attempt >= MAX_ATTEMPTS) {
+      return EXHAUSTED_WAIT;
+    }
+    return LEASE.multipliedBy(1L << (attempt - 1));
   }
 }

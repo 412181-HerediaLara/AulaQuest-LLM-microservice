@@ -71,13 +71,41 @@ class NotebookReindexWorkerTest {
   }
 
   @Test
-  void anEmbeddingFailureLeavesTheClaimToExpireInsteadOfReleasingIt() {
+  void anEmbeddingFailurePostponesTheSourceWithAGrowingWait() {
     stale();
     when(embeddings.embedBatch(anyList(), any(Duration.class), any())).thenThrow(new IllegalStateException("caído"));
 
     assertThat(worker.processNext()).isTrue();
+    assertThat(worker.processNext()).isTrue();
 
     verify(queue, never()).replaceVectors(any(), any(), anyList(), any());
+    verify(queue).postpone(SOURCE, TOKEN, Duration.ofMinutes(5));
+    verify(queue).postpone(SOURCE, TOKEN, Duration.ofMinutes(10));
+  }
+
+  @Test
+  void theWaitDoublesUntilTheAttemptsRunOut() {
+    assertThat(NotebookReindexWorker.waitAfter(1)).isEqualTo(Duration.ofMinutes(5));
+    assertThat(NotebookReindexWorker.waitAfter(4)).isEqualTo(Duration.ofMinutes(40));
+    assertThat(NotebookReindexWorker.waitAfter(NotebookReindexWorker.MAX_ATTEMPTS))
+        .isEqualTo(NotebookReindexWorker.EXHAUSTED_WAIT);
+  }
+
+  @Test
+  void aSuccessAfterAFailureStartsTheWaitOverAgain() {
+    stale();
+    var vector = new float[] {1f};
+    when(embeddings.embedBatch(anyList(), any(Duration.class), any()))
+        .thenThrow(new IllegalStateException("caído"))
+        .thenReturn(List.of(new EmbeddingResult(vector, "p", "modelo-2", 1)))
+        .thenThrow(new IllegalStateException("caído"));
+    when(queue.replaceVectors(any(), any(), anyList(), anyString())).thenReturn(true);
+
+    worker.processNext();
+    worker.processNext();
+    worker.processNext();
+
+    verify(queue, org.mockito.Mockito.times(2)).postpone(SOURCE, TOKEN, Duration.ofMinutes(5));
   }
 
   @Test

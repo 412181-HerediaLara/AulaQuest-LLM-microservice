@@ -123,4 +123,18 @@ class NotebookReindexIT extends AbstractIntegrationIT {
     assertThat(reindex.replaceVectors(stale, claimed.token(), List.of(new float[768]), ACTIVE)).isFalse();
     assertThat(modelOf(stale)).isEqualTo("onnx-local:otro-modelo");
   }
+
+  @Test
+  void postponingKeepsTheSourceOutOfTheQueueUntilTheWaitEnds() {
+    UUID stale = source("READY", "onnx-local:otro-modelo", "texto");
+    var claimed = claimMine(stale);
+
+    assertThat(reindex.postpone(stale, UUID.randomUUID(), Duration.ofHours(1))).isFalse();
+    assertThat(reindex.postpone(stale, claimed.token(), Duration.ofHours(1))).isTrue();
+    jdbc.update("update llm.notebook_sources set claimed_until = claimed_until - interval '10 minutes'"
+        + " where id = ?", stale);
+    assertThat(claimMine(stale)).isNull();
+    jdbc.update("update llm.notebook_sources set claimed_until = now() - interval '1 minute' where id = ?", stale);
+    assertThat(claimMine(stale)).isNotNull();
+  }
 }
