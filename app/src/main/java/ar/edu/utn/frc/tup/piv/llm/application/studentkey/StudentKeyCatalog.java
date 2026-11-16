@@ -26,6 +26,7 @@ import org.springframework.stereotype.Component;
  * permitida de identificadores. También guarda la versión del consentimiento. */
 @Component
 public class StudentKeyCatalog {
+  /** Avisos de configuraciones ambiguas, sin datos de las keys. */
   private static final Logger LOG = LoggerFactory.getLogger(StudentKeyCatalog.class);
   /** URL de OpenAI que fija el servidor; el alumno no la elige. */
   public static final String OPENAI_BASE_URL = "https://api.openai.com/v1";
