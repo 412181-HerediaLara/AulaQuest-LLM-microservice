@@ -27,6 +27,7 @@ import java.util.function.Function;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Las fuentes propias del alumno en el cuaderno de un curso: las suma, las
  * lista, las renombra, las reintenta y las borra. Son privadas de cada alumno
@@ -81,6 +82,7 @@ public class NotebookSourceService {
    * @param fileName nombre del archivo
    * @param bytes contenido
    * @return la fuente, en cola para leerse */
+  @Transactional
   public NotebookSource addFile(UUID courseCohortId, CallerIdentity student, String fileName,
       byte[] bytes) {
     String mediaType = NotebookUploads.mediaTypeOf(fileName).orElseThrow(() -> unsupported(
@@ -101,6 +103,7 @@ public class NotebookSourceService {
    * @param student alumno autenticado
    * @param url dirección pública
    * @return la fuente, en cola para leerse */
+  @Transactional
   public NotebookSource addLink(UUID courseCohortId, CallerIdentity student, String url) {
     URI uri = publicUri(url);
     NotebookSourceKind kind = YouTubeUrl.isSupported(uri.toString())
@@ -173,6 +176,8 @@ public class NotebookSourceService {
   private NotebookSource add(UUID courseCohortId, CallerIdentity student, NotebookSourceKind kind,
       String name, String url, Content content) {
     UUID learner = student.delegatedUserId();
+    // Con el lock, dos altas a la vez no pasan juntas el tope ni el duplicado.
+    sources.lockOwner(courseCohortId, learner);
     var existing = sources.findByHash(courseCohortId, learner, content.hash());
     if (existing.isPresent()) {
       return existing.get();

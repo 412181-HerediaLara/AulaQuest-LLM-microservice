@@ -23,6 +23,8 @@ public class JdbcNotebookSources implements NotebookSourcePort {
   /** Filtro del dueño: organización, curso y alumno. */
   private static final String OWNER = " where organization_id = ? and course_cohort_id = ?"
       + " and learner_id = ?";
+  /** Filtro por organización solo cuando hay una en el scope. */
+  private static final String ORGANIZATION_IF_BOUND = " and (?::uuid is null or organization_id = ?)";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -90,6 +92,13 @@ public class JdbcNotebookSources implements NotebookSourcePort {
 
   /** {@inheritDoc} */
   @Override
+  public void lockOwner(UUID courseCohortId, UUID learnerId) {
+    jdbc.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 0))",
+        "notebook:" + courseCohortId + ":" + learnerId);
+  }
+
+  /** {@inheritDoc} */
+  @Override
   public boolean rename(UUID id, UUID courseCohortId, UUID learnerId, String name) {
     return jdbc.update("update llm.notebook_sources set name = ?, updated_at = now()" + OWNER
         + " and id = ?", name, organizations.organizationFilter(), courseCohortId, learnerId, id)
@@ -116,9 +125,12 @@ public class JdbcNotebookSources implements NotebookSourcePort {
   @Override
   @Transactional
   public int deleteByCohort(UUID courseCohortId) {
-    jdbc.update("delete from llm.notebook_labels where course_cohort_id = ?", courseCohortId);
-    return jdbc.update("delete from llm.notebook_sources where course_cohort_id = ?",
-        courseCohortId);
+    // Sin organización en el scope (evento de plataforma) se borra solo por cohorte.
+    UUID organization = organizations.optionalOrganizationFilter().orElse(null);
+    jdbc.update("delete from llm.notebook_labels where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
+    return jdbc.update("delete from llm.notebook_sources where course_cohort_id = ?" + ORGANIZATION_IF_BOUND,
+        courseCohortId, organization, organization);
   }
 
   static NotebookSource map(ResultSet rs) throws SQLException {

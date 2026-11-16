@@ -184,4 +184,15 @@ class NotebookSourceServiceTest {
     assertThat(service.list(COURSE, ACTOR)).hasSize(1);
     assertThat(service.deleteCohort(COURSE)).isEqualTo(7);
   }
+
+  @Test
+  void theOwnerIsLockedBeforeCheckingTheLimitAndTheDuplicate() {
+    service.addLink(COURSE, ACTOR, "https://example.com/apunte");
+
+    var order = org.mockito.Mockito.inOrder(port);
+    order.verify(port).lockOwner(COURSE, STUDENT);
+    order.verify(port).findByHash(any(), any(), anyString());
+    order.verify(port).count(COURSE, STUDENT);
+    order.verify(port).insert(any());
+  }
 }
