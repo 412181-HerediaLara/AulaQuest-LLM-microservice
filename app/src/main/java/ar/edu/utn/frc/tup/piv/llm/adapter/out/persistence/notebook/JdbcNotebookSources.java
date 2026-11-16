@@ -92,6 +92,7 @@ public class JdbcNotebookSources implements NotebookSourcePort {
 
   /** {@inheritDoc} */
   @Override
+  @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
   public void lockOwner(UUID courseCohortId, UUID learnerId) {
     jdbc.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 0))",
         "notebook:" + courseCohortId + ":" + learnerId);

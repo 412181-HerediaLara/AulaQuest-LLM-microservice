@@ -50,7 +50,8 @@ public interface NotebookSourcePort {
    * @return la fuente guardada, en cola */
   NotebookSource insert(NewSource source);
 
-  /** Serializa las altas del alumno en el curso hasta el fin de la transacción.
+  /** Serializa las altas del alumno en el curso hasta el fin de la transacción;
+   * requiere una transacción activa: sin ella el lock se suelta al instante.
    * @param courseCohortId curso
    * @param learnerId alumno */
   void lockOwner(UUID courseCohortId, UUID learnerId);
