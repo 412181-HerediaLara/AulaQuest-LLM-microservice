@@ -85,6 +85,18 @@ class ProviderRetryWindowTest {
   }
 
   @Test
+  void withTheLeverOffTheFirstFailureIsNeverRecorded() {
+    start();
+    providerFails("HTTP 502 (PROVIDER_FAILURE)");
+
+    run(ACCEPTED.plusSeconds(1));
+    model.ready = false;
+    run(ACCEPTED.plusSeconds(2));
+
+    assertThat(operations.providerWaitStartedAt).isNull();
+  }
+
+  @Test
   void anExpiredRetryNeverCallsARecoveredProviderOrReservesAgain() {
     start();
     providerFails("HTTP 503 (PROVIDER_FAILURE)");
