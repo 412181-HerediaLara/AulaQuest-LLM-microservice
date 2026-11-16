@@ -24,6 +24,8 @@ final class OpenAiCompatibleRequestFactory {
   private static final String OPENROUTER_HOST = "openrouter.ai";
   /** Familia de modelos que acepta el esfuerzo de razonamiento. */
   private static final String GPT_OSS = "gpt-oss";
+  /** Familia de modelos que acepta el esfuerzo de razonamiento, incluido "none". */
+  private static final String DEEPSEEK = "deepseek";
   /** Type and key of a function tool. */
   private static final String FUNCTION = "function";
   /** Key of the role of a message. */
@@ -92,9 +94,9 @@ final class OpenAiCompatibleRequestFactory {
     if (openRouter) {
       payload.putObject("provider").put("sort", "latency");
     }
-    // Solo gpt-oss acepta low/medium/high: Groq rechaza el pedido entero si otro
-    // modelo (por ejemplo qwen) recibe ese parámetro.
-    if (settings.reasoningEffort() != null && invocation.modelId().contains(GPT_OSS)) {
+    // Solo gpt-oss y deepseek aceptan el parámetro: Groq rechaza el pedido
+    // entero si otro modelo (por ejemplo qwen) lo recibe.
+    if (settings.reasoningEffort() != null && acceptsReasoningEffort(invocation.modelId())) {
       if (openRouter) {
         payload.putObject("reasoning").put("effort", settings.reasoningEffort());
       } else {
@@ -117,6 +119,10 @@ final class OpenAiCompatibleRequestFactory {
         .header("Content-Type", "application/json")
         .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload)))
         .build();
+  }
+
+  private static boolean acceptsReasoningEffort(String modelId) {
+    return modelId.contains(GPT_OSS) || modelId.contains(DEEPSEEK);
   }
 
   // Key de alumno: sin guardar. Stream: pide el uso.

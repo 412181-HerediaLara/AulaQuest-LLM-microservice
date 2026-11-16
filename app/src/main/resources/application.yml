@@ -279,6 +279,9 @@ llm:
   # se ajusta con la medición de K0. Sin asignación de modelo por defecto.
   calibration-copilot:
     max-output-tokens: ${LLM_CALIBRATION_COPILOT_MAX_OUTPUT_TOKENS:2000}
+    # Esfuerzo de razonamiento: none, low, medium, high o vacío (no se manda nada). Con none, K0 midió 0
+    # tokens de razonamiento y 6,7 s en vez de ~750 tokens y 11,5 s (p50).
+    reasoning-effort: ${LLM_CALIBRATION_COPILOT_REASONING_EFFORT:none}
   # Copiloto de calibración: topes del prompt y del contexto de cada turno (diseno-copiloto-k1.md §7 y §8).
   copilot:
     history-turns: ${LLM_COPILOT_HISTORY_TURNS:12}

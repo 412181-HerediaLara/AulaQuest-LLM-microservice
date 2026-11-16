@@ -100,6 +100,26 @@ class OpenAiCompatibleRequestFactoryTest {
   }
 
   @Test
+  void deepseekGetsTheReasoningEffortNoneAndOtherModelsNothing() throws Exception {
+    var factory = new OpenAiCompatibleRequestFactory(json);
+    var settings = new InferenceSettings("runtime-v2", null, null, null, null, false, 256, "none");
+    var deepseek = new ProviderInvocation("deepseek-v4.1-flash", "prompt", settings, Duration.ofSeconds(1));
+    var qwen = new ProviderInvocation("qwen/qwen3.8-27b", "prompt", settings, Duration.ofSeconds(1));
+
+    var opencode = json.readTree(body(factory.create("https://opencode.ai/zen/go/v1",
+        "synthetic-test-key", deepseek)));
+    var groqQwen = json.readTree(body(factory.create("https://api.groq.com/openai/v1",
+        "synthetic-test-key", qwen)));
+    var openCodeQwen = json.readTree(body(factory.create("https://opencode.ai/zen/go/v1",
+        "synthetic-test-key", qwen)));
+
+    assertThat(opencode.get("reasoning_effort").asText()).isEqualTo("none");
+    assertThat(groqQwen.has("reasoning_effort")).isFalse();
+    assertThat(openCodeQwen.has("reasoning_effort")).isFalse();
+    assertThat(openCodeQwen.has("reasoning")).isFalse();
+  }
+
+  @Test
   void withoutAResponseFormatTheBodyHasNoResponseFormat() throws Exception {
     var withNull = new OpenAiCompatibleRequestFactory(json)
         .create("https://provider.invalid/v1", "synthetic-test-key", invocation(), null);

@@ -1,7 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.provider.spi;
 
-// reasoningEffort: "low", "medium" o "high" para modelos que razonan, o null
-// para el valor del proveedor; el adapter que no lo soporta lo ignora.
+// reasoningEffort: "none", "low", "medium" o "high" si el modelo razona,
+// o null para el valor del proveedor; el adapter que no lo soporta lo ignora.
 public record InferenceSettings(
     String policyVersion,
     Double temperature,
