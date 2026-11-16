@@ -20,7 +20,6 @@ import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Optional;
@@ -95,10 +94,21 @@ public class SyntheticGoldenSetController {
   public ResponseEntity<SyntheticProposalResponse> propose(
       @PathVariable UUID courseId,
       @RequestHeader(value = "Idempotency-Key", required = false) UUID idempotencyKey,
-      @Valid @RequestBody ProposeRequest request) {
+      @RequestBody ProposeRequest request) {
     var actor = authorization.requirePermittedUserOrService();
     courseAuthorization.requireCourseMutation(courseId, actor);
+    requireDimensions(request);
     return ResponseEntity.accepted().body(assisted(courseId, idempotencyKey, request, actor));
+  }
+
+  /** Validación manual del cuerpo, después de la guarda de identidad y permisos: sin
+   * {@code @Valid} previo, un principal sin permiso recibe 401/403 y no un 400.
+   * @param request cuerpo ya deserializado
+   * @throws ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException 400 si falta {@code dimensions} */
+  private static void requireDimensions(ProposeRequest request) {
+    if (request == null || request.dimensions() == null) {
+      throw ProblemDetailsFactory.requiredField("dimensions es obligatorio", "dimensions");
+    }
   }
 
   /** @param courseId curso
