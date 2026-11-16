@@ -229,7 +229,7 @@ public class CalibrationDraftService {
     return consumed;
   }
 
-  /** Starts a stability group of three runs from a complete draft.
+  /** Starts the run of a complete draft.
    * @param courseId course scope
    * @param draftId private draft identifier
    * @param idempotencyKey mutation key
@@ -281,11 +281,7 @@ public class CalibrationDraftService {
         new RunTarget(
             selection.rubricVersionId(), selection.goldenSetVersionId(), deployment.id()),
         idempotencyKey, actor.delegatedUserId());
-    // Un grupo de estabilidad: cada corrida lleva su perfil y su snapshot.
-    List<UUID> runIds = runDispatcher.runIds(courseId, draftId);
-    for (UUID runId : runIds.isEmpty() ? List.of(run.id()) : runIds) {
-      prepare(runId, courseId, draft, deployment.id(), selection, actor);
-    }
+    prepare(run.id(), courseId, draft, deployment.id(), selection, actor);
     var consumed = drafts.consume(draftId, draft.revision());
     appendMutation(consumed, actor, "DRAFT_CONSUMED", "RUN_QUEUED");
     runDispatcher.recordQueued(run.id(), courseId, draftId, actor);

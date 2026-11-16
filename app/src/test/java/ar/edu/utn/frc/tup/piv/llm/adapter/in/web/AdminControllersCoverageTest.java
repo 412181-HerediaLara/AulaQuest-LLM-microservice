@@ -27,7 +27,6 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunReposito
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAuditPort;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.CalibrationRunRepository.Profile;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunView;
-import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationStabilityGroup;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.Deployment;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ProviderCredentialRepository.DeploymentIdentity;
@@ -671,30 +670,18 @@ class AdminControllersCoverageTest {
   // ---------------------------------------------------------------------------
 
   @Test
-  void calibrationRunsListGroupsAndGet() {
+  void calibrationRunsListAndGet() {
     var service = mock(CalibrationRunService.class);
     var controller =
         new CalibrationRunController(
             service, auth(), courseAuth(), mock(ProviderCredentialRepository.class));
     when(service.list(any(UUID.class))).thenReturn(List.of(runView()));
-    when(service.stabilityGroups(any(UUID.class)))
-        .thenReturn(
-            List.of(
-                new CalibrationStabilityGroup(
-                    UUID.randomUUID(),
-                    "STABLE",
-                    BigDecimal.ONE,
-                    Instant.now(),
-                    Instant.now(),
-                    List.of(runView()))));
     when(service.get(any(UUID.class), any(UUID.class))).thenReturn(runView());
 
     var page = controller.list(UUID.randomUUID());
-    var groups = controller.groups(UUID.randomUUID());
     var fetched = controller.get(UUID.randomUUID(), UUID.randomUUID());
 
     assertThat(page.items()).hasSize(1);
-    assertThat(groups.items()).hasSize(1);
     assertThat(fetched).isNotNull();
   }
 

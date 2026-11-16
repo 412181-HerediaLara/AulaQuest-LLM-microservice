@@ -13,6 +13,7 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -303,8 +304,8 @@ class CalibrationRunControllerTest {
     when(goldenSets.countCases(goldenId)).thenReturn(3);
     when(goldenSets.hasCompleteReferenceScores(eq(goldenId), anyList())).thenReturn(true);
     when(rubrics.effectiveDimensions(rubricId)).thenReturn(List.of());
-    when(runs.createStability(eq(courseId), any(), eq(idempotencyKey), any(), anyList()))
-        .thenReturn(List.of(existing));
+    when(runs.createCourseRun(eq(courseId), any(), eq(idempotencyKey), any(), anyLong()))
+        .thenReturn(existing);
     // El constructor no es público: se instancia el servicio real sin tocar main.
     var service = (CalibrationRunService) org.springframework.beans.BeanUtils
         .instantiateClass(CalibrationRunService.class.getDeclaredConstructors()[0],

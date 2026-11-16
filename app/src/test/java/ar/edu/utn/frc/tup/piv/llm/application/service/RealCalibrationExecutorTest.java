@@ -33,6 +33,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationEvaluatorSkill;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationRunExecution;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationEvaluatorSkillsPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationAutoActivationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunExecutionPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationResultEventPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseOrganizationQueryPort;
@@ -309,8 +310,6 @@ class RealCalibrationExecutorTest {
         return repository.fail(runId, code, detail);
       }
       @Override
-      public void refreshStability(UUID runId) { repository.refreshStability(runId); }
-      @Override
       public void expire(UUID runId, String reason) { repository.expire(runId, reason); }
       @Override
       public void recordVerdict(UUID runId, String code, String detail) {
@@ -352,7 +351,6 @@ class RealCalibrationExecutorTest {
 
     verify(provider, never()).invoke(any(), any(), any());
     verify(runs).fail(eq(runId), eq(expectedCode), anyString());
-    verify(runs).refreshStability(runId);
   }
 
   @Test
@@ -642,7 +640,6 @@ class RealCalibrationExecutorTest {
     verify(gateway, never()).invoke(any(UUID.class),
         any(CalibrationCredential.class), any(CalibrationProviderInvocation.class));
     verify(runs).fail(eq(runId), eq("QUOTA_EXCEEDED"), anyString());
-    verify(runs).refreshStability(runId);
   }
 
   @Test
@@ -830,7 +827,6 @@ class RealCalibrationExecutorTest {
     verify(runs).recordInference(eq(runId), anyString(), eq("fp-xyz"));
     verify(runs).finish(eq(runId), eq(true), any(), anyInt());
     verify(runs, never()).recordVerdict(any(), any(), any());
-    verify(runs).refreshStability(runId);
   }
 
   /** Deja lista una corrida de curso: ejecución, credencial activa y reserva de cuota.
@@ -932,7 +928,6 @@ class RealCalibrationExecutorTest {
     verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"),
         org.mockito.ArgumentMatchers.contains("caso 1 de 2"));
     verify(runs, never()).saveCase(any(), any(CalibrationRunRepository.Case.class), any(), any());
-    verify(runs).refreshStability(runId);
   }
 
   /** Responde en orden: un texto es una respuesta del proveedor y una excepción se lanza tal cual.
@@ -1072,7 +1067,6 @@ class RealCalibrationExecutorTest {
     verify(events, never()).publish(any(), any());
     // La corrida falla con el mismo código que hoy da esa falla del proveedor.
     verify(runs).fail(eq(runId), eq("PROVIDER_RATE_LIMIT"), anyString());
-    verify(runs).refreshStability(runId);
   }
 
   @Test
@@ -1099,7 +1093,6 @@ class RealCalibrationExecutorTest {
     // Falla con el código de respuesta mal formada de hoy, citando el primer caso fallido.
     verify(runs).fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"),
         org.mockito.ArgumentMatchers.contains("caso 2 de 3"));
-    verify(runs).refreshStability(runId);
   }
 
   @Test
@@ -1335,7 +1328,6 @@ class RealCalibrationExecutorTest {
 
     verify(runs)
         .fail(eq(runId), eq("MALFORMED_MODEL_RESPONSE"), org.mockito.ArgumentMatchers.contains("caso 1 de"));
-    verify(runs).refreshStability(runId);
   }
 
   @Test
@@ -1461,7 +1453,6 @@ class RealCalibrationExecutorTest {
         .execute(runId);
 
     verify(runs).fail(eq(runId), eq("CALIBRATION_EXECUTION_FAILED"), anyString());
-    verify(runs).refreshStability(runId);
   }
 
   @Test
@@ -1580,7 +1571,6 @@ class RealCalibrationExecutorTest {
             eq(Map.of("code_quality", 85, "test_runner", 90)),
             eq(dynamicWeights));
     verify(runs).finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt());
-    verify(runs).refreshStability(runId);
     verify(runs, org.mockito.Mockito.never()).expire(eq(runId), anyString());
   }
 
@@ -1747,7 +1737,6 @@ class RealCalibrationExecutorTest {
 
     verify(runs).finish(eq(runId), eq(true), any(java.math.BigDecimal.class), anyInt());
     verify(runs).expire(runId, "SKILLS_CHANGED");
-    verify(runs).refreshStability(runId);
     // Expirada al terminar: no se anuncia un resultado que no se puede activar.
     verify(events, never()).publish(any(), any());
   }
@@ -1778,5 +1767,84 @@ class RealCalibrationExecutorTest {
     assertThatThrownBy(
             () -> executor.parseScoresModular("{\"dim1\": \"not-a-number\", \"dim2\": 50}", keys))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  /** Ejecutor con el puerto de activación automática, para probar el disparo tras el cierre. */
+  private RealCalibrationExecutor executorWithActivation(
+      CalibrationRunRepository runs,
+      ProviderCredentialRepository usage,
+      CalibrationProviderPort gateway,
+      GatewayBudgetPort budget,
+      CalibrationAutoActivationPort activation) {
+    CalibrationRunExecutionPort port = runPort(runs);
+    return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+            mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
+            new CalibrationRepetitionProperties(1)),
+        new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion,
+        null, activation);
+  }
+
+  @Test
+  void aPassedCourseRunIsActivatedAutomaticallyOnce() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var activation = mock(CalibrationAutoActivationPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"));
+
+    executorWithActivation(runs, usage, gateway, budgetFor(execution.courseId()), activation)
+        .execute(runId);
+
+    verify(activation, times(1)).activateIfCurrent(execution.courseId(), runId);
+  }
+
+  @Test
+  void aFailedCourseRunIsNeverActivated() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var activation = mock(CalibrationAutoActivationPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L);
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(5), 10, 5, "fp"));
+
+    executorWithActivation(runs, usage, gateway, budgetFor(execution.courseId()), activation)
+        .execute(runId);
+
+    verify(activation, never()).activateIfCurrent(any(), any());
+  }
+
+  @Test
+  void aPassedPlatformRunIsNotActivatedAsACourseCalibration() {
+    var runs = mock(CalibrationRunRepository.class);
+    var usage = mock(ProviderCredentialRepository.class);
+    var gateway = provider();
+    var activation = mock(CalibrationAutoActivationPort.class);
+    UUID runId = UUID.randomUUID();
+    var execution = execution(runId, 42L, "PLATFORM", UUID.randomUUID());
+    when(runs.execution(runId)).thenReturn(execution);
+    when(usage.get(execution.deployment().credentialId()))
+        .thenReturn(Optional.of(activeCredential(execution.deployment().credentialId())));
+    when(gateway.invoke(any(UUID.class), any(CalibrationCredential.class),
+        any(CalibrationProviderInvocation.class)))
+        .thenReturn(new CalibrationProviderReply(scoresJson(85), 10, 5, "fp"));
+
+    executorWithActivation(runs, usage, gateway, budgetFor(execution.courseId()), activation)
+        .execute(runId);
+
+    verify(activation, never()).activateIfCurrent(any(), any());
   }
 }

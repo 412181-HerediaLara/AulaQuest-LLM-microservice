@@ -616,7 +616,7 @@ info:
 
     Golden Set del curso: `GET /courses/{courseId}/golden-sets/base-versions` lista las versiones publicadas del Golden Set base que se pueden copiar con `copy-from-base`; `DELETE /courses/{courseId}/golden-sets/{goldenSetVersionId}/cases/{caseId}` quita un caso de un borrador; y el detalle de una versión devuelve por caso `challengeContext`, `metadata`, `author`, `review_state` y `score_justifications`, como ya declaraba `GoldenSetCase`, para que editar un caso no pierda datos.
 
-    Lectura de Cursos (issue #158): `GET /courses/{courseId}/active-calibration`, `GET /courses/{courseId}/calibrations`, `GET /courses/{courseId}/calibrations/{runId}`, `GET /courses/{courseId}/calibrations/stability-groups` y `GET /courses/{courseId}/challenge-calibration-assignments` aceptan a `course-service` como servicio con el scope `llm.calibration.read`, sin docente delegado ni membresía. Ese scope solo lee: crear, activar o reactivar una calibración sigue exigiendo al docente con permiso de escritura.
+    Lectura de Cursos (issue #158): `GET /courses/{courseId}/active-calibration`, `GET /courses/{courseId}/calibrations`, `GET /courses/{courseId}/calibrations/{runId}` y `GET /courses/{courseId}/challenge-calibration-assignments` aceptan a `course-service` como servicio con el scope `llm.calibration.read`, sin docente delegado ni membresía. Ese scope solo lee: crear, activar o reactivar una calibración sigue exigiendo al docente con permiso de escritura.
 
     ## Cambios de la 3.20.0 (aditivo)
 
@@ -1566,13 +1566,6 @@ paths:
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/RunId'}]
       responses: {'200': {$ref: '#/components/responses/CalibrationRun'}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
-  /courses/{courseId}/calibrations/stability-groups:
-    get:
-      summary: List stability groups for a course
-      operationId: listCalibrationStabilityGroups
-      security: [{gatewayUser: []}, {gatewayService: []}]
-      parameters: [{$ref: '#/components/parameters/CourseId'}]
-      responses: {'200': {description: Grupos de estabilidad, content: {application/json: {schema: {$ref: '#/components/schemas/StabilityPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/calibrations/{runId}/activate-preview:
     post:
       summary: Preview Calibration Activation
@@ -9104,8 +9097,6 @@ components:
     InstitutionalProfile: {type: object, required: [golden_set_version_id, rubric_version_id, configured_at], properties: {golden_set_version_id: {type: string, format: uuid}, rubric_version_id: {type: string, format: uuid}, configured_at: {type: string, format: date-time}}}
     InstitutionalRunDetail: {type: object, required: [run, dimension_errors, evaluator_promotion], properties: {run: {$ref: '#/components/schemas/CalibrationRun'}, dimension_errors: {type: object, additionalProperties: {type: number}}, evaluator_promotion: {oneOf: [{$ref: '#/components/schemas/EvaluatorPromotion'}, {type: 'null'}], description: 'Qué pasó con el evaluador al aprobar (4.20.0); se conserva si la corrida aprobada después venció. null si la corrida no aprobó ni dejó rastro'}}}
     EvaluatorPromotion: {type: object, required: [state, reason_code, at], properties: {state: {type: string, enum: [PROMOTED, ACTIVATED, FAILED, NONE], description: 'PROMOTED: el modelo quedó activo y asignado a EVALUATOR. ACTIVATED: quedó activo y verificado, sin reasignar EVALUATOR (llm.calibrations.promote-evaluator.enabled apagado). FAILED: no se pudo activar o asignar; reason_code dice por qué. NONE: aprobó pero no dejó rastro (anterior a este registro).'}, reason_code: {type: [string, 'null']}, at: {type: [string, 'null'], format: date-time}}}
-    StabilityGroup: {type: object, required: [id, state, mae_spread, runs], properties: {id: {type: string, format: uuid}, state: {type: string}, mae_spread: {type: number}, created_at: {type: string, format: date-time}, finished_at: {type: string, format: date-time}, runs: {type: array, items: {$ref: '#/components/schemas/CalibrationRun'}}}}
-    StabilityPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/StabilityGroup'}}}}
     ModelDeploymentPage: {type: object, required: [items], properties: {items: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}
     ModelAdapter: {type: object, required: [provider_key, display_name, adapter_version, capabilities, deployments], properties: {id: {type: string, format: uuid}, provider: {type: string}, provider_key: {type: string}, display_name: {type: string}, adapter_version: {type: string}, capabilities: {$ref: '#/components/schemas/ProviderCapabilities'}, deployments: {type: array, items: {$ref: '#/components/schemas/ModelDeployment'}}}}
     PendingEvaluation:

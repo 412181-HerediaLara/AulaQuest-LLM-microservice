@@ -78,19 +78,16 @@ public class JdbcCalibrationWorkflowStore
             id));
   }
 
-  /** Verifica si una corrida de calibración del curso pasó, incluyendo la
-   * validación de su grupo de estabilidad si pertenece a uno.
+  /** Verifica si una corrida de calibración del curso pasó.
    * @param course curso propietario de la corrida.
    * @param id corrida a verificar.
-   * @return {@code true} si la corrida pasó y, de pertenecer a un grupo */
+   * @return {@code true} si la corrida del curso está en estado PASSED. */
   @Override
   public boolean isPassed(UUID course, UUID id) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
-            "select exists(select 1 from llm.calibration_runs r left join"
-                + " llm.calibration_stability_groups g on g.id=r.stability_group_id where r.id=?"
-                + " and r.course_id=? and r.state='PASSED' and (r.stability_group_id is null or"
-                + " g.state='STABLE_PASSED'))",
+            "select exists(select 1 from llm.calibration_runs r where r.id=?"
+                + " and r.course_id=? and r.state='PASSED')",
             Boolean.class,
             id,
             course));

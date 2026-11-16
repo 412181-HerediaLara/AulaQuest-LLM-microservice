@@ -64,11 +64,6 @@ public interface CalibrationRunExecutionPort extends CalibrationRunFailurePort {
    */
   @Override
   boolean fail(UUID runId, String code, String detail);
-  /** Refreshes stability for a run.
-   * @param runId run identifier
-   */
-  @Override
-  void refreshStability(UUID runId);
   /** Expires a run.
    * @param runId run identifier
    * @param reason expiration reason

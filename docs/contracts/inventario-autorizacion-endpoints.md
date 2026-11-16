@@ -28,7 +28,6 @@
 | POST | `/courses/{courseId}/golden-sets/{versionId}/next-version` | `CourseGoldenSetController.createNextVersion` | Humano → servicio delegado aceptado | Tema 12: versionado de Golden Sets. Dual. |
 | DELETE | `/courses/{courseId}/golden-sets/{versionId}` | `CourseGoldenSetController.deleteUnusedDraft` | Humano → servicio delegado aceptado | Tema 12: gestión de borradores. Dual. |
 | GET | `/courses/{courseId}/calibrations` | `CalibrationRunController.list` | Humano → servicio delegado aceptado | Tema 02 §2.1 y Tema 12: historial de corridas. Dual. |
-| GET | `/courses/{courseId}/calibrations/stability-groups` | `CalibrationRunController.groups` | Humano → servicio delegado aceptado | Workbench usa la ruta; el backoffice puede consultar calibración bajo el scope de calibración de Tema 12. Dual. |
 | POST | `/courses/{courseId}/calibrations` | `CalibrationRunController.create` | Humano → servicio delegado aceptado | Tema 12: inicio de calibración. Dual. |
 | GET | `/courses/{courseId}/calibrations/{runId}` | `CalibrationRunController.get` | Humano → servicio delegado aceptado | Tema 02 §2.2 y Tema 12: detalle de corrida. Dual. |
 | POST | `/courses/{courseId}/calibrations/{runId}/activate-preview` | `CalibrationActivationController.preview` | Humano → servicio delegado aceptado | Tema 12: previsualización de activación. Dual. |
