@@ -22,7 +22,7 @@ final class OpenAiCompatibleRequestFactory {
   private static final String OPENAI_HOST = "api.openai.com";
   /** Host de OpenRouter, que acepta preferencias de ruteo entre proveedores. */
   private static final String OPENROUTER_HOST = "openrouter.ai";
-  /** Host de OpenCode: su gateway acepta el esfuerzo de razonamiento (verificado el 17/11). */
+  /** Host de OpenCode (acepta esfuerzo de razonamiento). */
   private static final String OPENCODE_HOST = "opencode.ai";
   /** Identificación del cliente ante el proveedor. */
   private static final String USER_AGENT = "tpi-llm/1.0";
