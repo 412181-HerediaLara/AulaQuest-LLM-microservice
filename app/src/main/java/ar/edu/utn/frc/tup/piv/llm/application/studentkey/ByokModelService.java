@@ -142,8 +142,9 @@ public class ByokModelService {
       String protocol = model.origin().providerKey();
       String url = model.origin().baseUrl();
       String host = ByokProviderId.destinationHost(protocol, url);
-      if (mark.retentionClass() == RetentionClass.FORCED_NO_STORE && !RetentionClass.OPENAI_HOST.equals(host)) {
-        throw CatalogCodes.unprocessable("FORCED_NO_STORE solo se admite para OpenAI.", "retention_class",
+      boolean noStoreHost = RetentionClass.OPENAI_HOST.equals(host) || CODEX.equals(protocol);
+      if (mark.retentionClass() == RetentionClass.FORCED_NO_STORE && !noStoreHost) {
+        throw CatalogCodes.unprocessable("FORCED_NO_STORE solo se admite para OpenAI y la cuenta de ChatGPT.", "retention_class",
             CatalogCodes.VALIDATION_INVALID_VALUE, Map.of("deployment_id", mark.deploymentId()));
       }
       if (mark.tutorEnabled() || mark.codeAgentEnabled()) {

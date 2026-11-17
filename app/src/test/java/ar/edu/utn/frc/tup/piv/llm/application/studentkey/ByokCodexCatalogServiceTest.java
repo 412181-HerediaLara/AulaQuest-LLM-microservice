@@ -101,6 +101,18 @@ class ByokCodexCatalogServiceTest {
     verify(models).removeCatalogModel(ORGANIZATION, DEPLOYMENT);
   }
 
+  @Test
+  void aCodexModelMayBeMarkedAsForcedNoStore() {
+    ByokModel luna = luna();
+    UUID actor = UUID.randomUUID();
+    when(catalog.allowed(CODEX)).thenReturn(true);
+    when(models.list(ORGANIZATION)).thenReturn(java.util.List.of(luna));
+    var mark = new ByokModelPort.Mark(DEPLOYMENT, true, true, RetentionClass.FORCED_NO_STORE, true, "MODELS");
+
+    assertThat(service.replace(java.util.List.of(mark), actor)).containsExactly(luna);
+    verify(models).replace(any(), any(), any(), any());
+  }
+
   private static ByokModel luna() {
     return new ByokModel(DEPLOYMENT, CODEX, "gpt-5.6-luna", "gpt-5.6-luna", false, false,
         new ByokModelPort.Origin(CODEX, null, "ChatGPT (Codex)"),
