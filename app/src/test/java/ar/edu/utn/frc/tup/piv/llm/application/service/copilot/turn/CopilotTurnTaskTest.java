@@ -36,6 +36,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotSkillRules;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -46,6 +47,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -90,8 +92,10 @@ class CopilotTurnTaskTest {
     when(store.markFailed(any(), any())).thenReturn(true);
     when(store.recentTurns(any(), any(), any(), anyInt())).thenReturn(List.of(turn));
     when(store.applyTurnResult(any())).thenAnswer(inv -> applied(inv.getArgument(0)));
-    when(assembler.assemble(any(), any(), any(), any())).thenReturn(
-        new CopilotContext(COURSE, List.of(), false, false, List.of(), List.of(), null));
+    when(assembler.skillRules(any())).thenReturn(CopilotSkillRules.NONE);
+    when(assembler.assemble(any(), any(), any(), any(), any())).thenReturn(
+        new CopilotContext(COURSE, List.of(), false, false, List.of(), List.of(), null, List.of(),
+            false));
     when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(VALID_REPLY));
   }
 
@@ -159,6 +163,44 @@ class CopilotTurnTaskTest {
     verify(model, times(2)).ask(anyString(), anyString(), anyInt());
     verify(store).markFailed(TURN, "COPILOT_INVALID_RESPONSE");
     verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void aSkillKeyOutsideTheCatalogIsRejectedAndTheRetryCarriesTheSkillError() {
+    when(assembler.skillRules(any())).thenReturn(new CopilotSkillRules(Set.of("tdd"), null));
+    String unknown = "{\"message\":\"Sumé una skill.\",\"patch\":[{\"op\":\"select_skill\",\"key\":\"inventada\"}]}";
+    String known = "{\"message\":\"Sumé tdd.\",\"patch\":[{\"op\":\"select_skill\",\"key\":\"tdd\"}]}";
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(unknown), reply(known));
+
+    assertThat(run()).contains("\"SUCCEEDED\"");
+
+    ArgumentCaptor<String> prompts = ArgumentCaptor.forClass(String.class);
+    verify(model, times(2)).ask(anyString(), prompts.capture(), anyInt());
+    assertThat(prompts.getAllValues().get(1)).contains("error_validacion").contains("SKILL_UNKNOWN");
+    ArgumentCaptor<ApplyTurnResult> command = ArgumentCaptor.forClass(ApplyTurnResult.class);
+    verify(store).applyTurnResult(command.capture());
+    assertThat(command.getValue().bundleDraft().path("skills")).hasSize(1);
+  }
+
+  @Test
+  void anInlineSkillRejectedByTheSanitizerNeverReachesTheDraft() {
+    when(assembler.skillRules(any())).thenReturn(new CopilotSkillRules(Set.of(),
+        (name, markdown) -> Optional.of("regla")));
+    String inline = "{\"message\":\"Escribí una skill.\",\"patch\":[{\"op\":\"attach_skill_markdown\","
+        + "\"name\":\"Pauta\",\"markdown\":\"Usá curl\"}]}";
+    when(model.ask(anyString(), anyString(), anyInt())).thenReturn(reply(inline));
+
+    assertThat(run()).contains("COPILOT_INVALID_RESPONSE");
+
+    verify(store, never()).applyTurnResult(any());
+  }
+
+  @Test
+  void theTurnReadsTheCatalogForTheSessionOwner() {
+    run();
+
+    verify(assembler).assemble(eq(COURSE), any(), eq(session.ownerUserId()), any(), any());
+    verify(assembler).skillRules(session.ownerUserId());
   }
 
   @Test

@@ -7,7 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CopilotSessionStore;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EffectiveRubricConfigurationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.RagActiveDocumentQueryPort;
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillVersionPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorSkillDirectivePort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.SkillCatalogPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagMetrics;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RagRetrievalService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
@@ -20,6 +21,9 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnRu
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextAssembler;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotContextLimits;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotSkillCatalog;
+import ar.edu.utn.frc.tup.piv.llm.application.skill.SkillContextLimits;
+import ar.edu.utn.frc.tup.piv.llm.domain.skill.SkillMarkdownSanitizer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptBuilder;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.prompt.CopilotPromptLimits;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.turn.CopilotTurnTask;
@@ -101,16 +105,27 @@ public class CopilotTurnConfig {
     return new RagRetrievalService(vectorStore, lexicalSearch, supportPolicies, metrics);
   }
 
-  // Ensamblador del contexto de cada turno: materiales, rúbrica y skills.
+  // Catálogo de skills del docente y reglas con que se validan sus skills.
+  @Bean
+  static CopilotSkillCatalog copilotSkillCatalog(
+      SkillCatalogPort catalog,
+      EvaluatorSkillDirectivePort directives,
+      SkillMarkdownSanitizer sanitizer,
+      SkillContextLimits skillLimits) {
+    return new CopilotSkillCatalog(catalog, directives, sanitizer, skillLimits);
+  }
+
+  // Ensamblador del contexto de cada turno: materiales, rúbrica, skills que
+  // rigen y catálogo de skills.
   @Bean
   static CopilotContextAssembler copilotContextAssembler(
       MaterialRetrievalPort retrieval,
       RagActiveDocumentQueryPort documents,
       CalibratedRubricPort calibrations,
       EffectiveRubricConfigurationPort rubrics,
-      SkillVersionPort skills,
+      CopilotSkillCatalog skillCatalog,
       CopilotContextLimits limits) {
-    return new CopilotContextAssembler(retrieval, documents, calibrations, rubrics, skills, limits);
+    return new CopilotContextAssembler(retrieval, documents, calibrations, rubrics, skillCatalog, limits);
   }
 
   // Tarea COPILOT_TURN de la cola; el modelo es la función CALIBRATION_COPILOT.

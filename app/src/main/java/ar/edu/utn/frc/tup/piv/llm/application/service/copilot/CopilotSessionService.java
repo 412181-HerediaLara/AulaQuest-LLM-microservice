@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotStageRules;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.context.CopilotSkillCatalog;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotFocus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
@@ -80,6 +81,8 @@ public class CopilotSessionService {
   /** Motivo por campo: el pedido de casos solo lo hace el chat o la operación
    * de casos. */
   static final String NOT_ALLOWED_FOR_AUTHOR = "NOT_ALLOWED_FOR_AUTHOR";
+  /** Motivo por campo: la clave de skill no tiene versión disponible para el docente. */
+  static final String SKILL_KEY_UNAVAILABLE = "SKILL_KEY_UNAVAILABLE";
   /** Largo máximo del texto del docente, en caracteres. */
   static final int MAX_TEXT = CopilotPolicy.MAX_MESSAGE_CHARS;
 
@@ -93,6 +96,8 @@ public class CopilotSessionService {
   private final ObjectMapper mapper;
   /** Reloj del sistema. */
   private final Clock clock;
+  /** Catálogo de skills del docente y control de skills en línea. */
+  private final CopilotSkillCatalog skillCatalog;
 
   /**
    * @param storeParam sesiones y turnos
@@ -100,14 +105,17 @@ public class CopilotSessionService {
    * @param guardParam guard de IA del curso
    * @param mapperParam serializador JSON
    * @param clockParam reloj del sistema
+   * @param skillCatalogParam catálogo y control de skills
    */
   public CopilotSessionService(CopilotSessionStore storeParam, EvaluatorAuthoringService queueParam,
-      CourseAiGuard guardParam, ObjectMapper mapperParam, Clock clockParam) {
+      CourseAiGuard guardParam, ObjectMapper mapperParam, Clock clockParam,
+      CopilotSkillCatalog skillCatalogParam) {
     this.store = storeParam;
     this.queue = queueParam;
     this.guard = guardParam;
     this.mapper = mapperParam;
     this.clock = clockParam;
+    this.skillCatalog = skillCatalogParam;
   }
 
   // Sesión del docente sobre la que se opera: curso, sesión y quien pide.
@@ -155,7 +163,7 @@ public Resumed createOrResume(UUID courseId, UUID challengeId, CallerIdentity ac
     guard.requireAi(courseId, AiCallDomain.CALIBRATION_COPILOT);
     Instant now = clock.instant();
     CopilotSession fresh = new CopilotSession(UUID.randomUUID(), organization, courseId, challengeId, owner,
-        CopilotStage.SCOPE, bundleDraft(challengeId), CopilotDraftJson.toJson(CopilotDraftMeta.empty(), null,
+        CopilotStage.SCOPE, bundleDraft(challengeId), CopilotDraftJson.toJson(initialMeta(challengeId), null,
         List.of()), 0, 0, now, now, CopilotPolicy.expiresAfter(now));
     var creation = store.createOrGetActive(fresh);
     if (creation.session().isExpired(now)) {
@@ -273,7 +281,8 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
           List.of(new Violation("/patch", NOT_ALLOWED_FOR_AUTHOR)));
     }
     var applied = CopilotPatchApplier.apply(session.bundleDraft(), CopilotDraftJson.metaOf(session.draftMeta()),
-        parsed.ops(), new CopilotPatchApplier.Turn(CopilotPatchAuthor.TEACHER, null, nextTurnNo(session)));
+        parsed.ops(), new CopilotPatchApplier.Turn(CopilotPatchAuthor.TEACHER, null, nextTurnNo(session),
+            skillCatalog.rulesFor(owner(actor))));
     if (!applied.valid()) {
       throw new Validation("El parche no se puede aplicar", violations(applied.violations()));
     }
@@ -478,9 +487,16 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
   private static List<Violation> violations(List<CopilotPatchViolation> found) {
     List<Violation> out = new ArrayList<>();
     for (CopilotPatchViolation violation : found) {
-      out.add(new Violation(violation.path(), violation.code()));
+      out.add(new Violation(violation.path(), codeOf(violation)));
     }
     return out;
+  }
+
+  // Hacia el docente, una clave de skill fuera del catálogo se informa como
+  // SKILL_KEY_UNAVAILABLE, el mismo motivo con que la entrega rechaza una clave
+  // sin versión disponible.
+  private static String codeOf(CopilotPatchViolation violation) {
+    return CopilotPatchViolation.SKILL_UNKNOWN.equals(violation.code()) ? SKILL_KEY_UNAVAILABLE : violation.code();
   }
 
   private static Set<String> dimensionKeysOf(CopilotSession session) {
@@ -488,6 +504,14 @@ public TurnSnapshot turn(UUID courseId, UUID sessionId, UUID turnId, CallerIdent
     JsonNode dimensions = session.bundleDraft().path("dimensions");
     dimensions.forEach(dimension -> keys.add(dimension.path("key").asText()));
     return keys;
+  }
+
+  // Un desafío empieza heredando las skills del curso; el docente puede elegir
+  // otras (reemplazan) o ninguna.
+  private static CopilotDraftMeta initialMeta(UUID challengeId) {
+    CopilotDraftMeta empty = CopilotDraftMeta.empty();
+    return challengeId == null ? empty : new CopilotDraftMeta(empty.caseStatus(),
+        CopilotDraftMeta.SkillsDecision.INHERIT, empty.summaryApproved(), empty.ownRubric(), empty.edits());
   }
 
   private ObjectNode bundleDraft(UUID challengeId) {

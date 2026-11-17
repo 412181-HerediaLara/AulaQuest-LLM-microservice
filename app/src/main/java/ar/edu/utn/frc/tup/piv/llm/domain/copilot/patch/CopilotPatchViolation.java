@@ -36,4 +36,10 @@ public record CopilotPatchViolation(String path, String code, String message) {
   public static final String NOT_ARRAY = "NOT_ARRAY";
   /** Foco mal formado. */
   public static final String FOCUS_INVALID = "FOCUS_INVALID";
+  /** Clave de skill que no está en el catálogo visible para el docente. */
+  public static final String SKILL_UNKNOWN = "SKILL_UNKNOWN";
+  /** Skill que se quiere quitar y no está en el borrador. */
+  public static final String SKILL_NOT_SELECTED = "SKILL_NOT_SELECTED";
+  /** Skill en línea que el sanitizador o el tope de largo rechazan. */
+  public static final String SKILL_CONTENT_REJECTED = "SKILL_CONTENT_REJECTED";
 }

@@ -56,7 +56,10 @@ public record CopilotDraftMeta(
     /** Usar skills. */
     USE,
     /** Seguir sin skills. */
-    SKIP
+    SKIP,
+    /** Desafío: rigen las skills del curso, con las versiones exactas. Es el
+     * valor inicial de una sesión de desafío; elegir otras skills lo reemplaza. */
+    INHERIT
   }
 
   /** Revisión de las notas de un caso. */

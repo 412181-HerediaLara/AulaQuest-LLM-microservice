@@ -36,6 +36,7 @@ class CopilotPatchParserTest {
           {"op":"set_teacher_prompt","text":"Premia que intenten antes."},
           {"op":"select_skill","key":"evaluacion-de-codigo"},
           {"op":"attach_skill_markdown","name":"Pauta","markdown":"Pedir ayuda con contexto."},
+          {"op":"remove_skill","key":"evaluacion-de-codigo"},
           {"op":"request_cases","cases":[{"targets":{"claridad":80,"autonomia":30}}]},
           {"op":"set_case_note","case":0,"key":"claridad","score":70},
           {"op":"confirm_case_notes","case":0},
@@ -46,10 +47,10 @@ class CopilotPatchParserTest {
         """);
 
     assertThat(parsed.valid()).isTrue();
-    assertThat(parsed.ops()).hasSize(12);
+    assertThat(parsed.ops()).hasSize(13);
     assertThat(parsed.ops().stream().map(CopilotPatchOp::op)).containsExactly(
         "set_scope", "upsert_dimension", "remove_dimension", "set_teacher_prompt", "select_skill",
-        "attach_skill_markdown", "request_cases", "set_case_note", "confirm_case_notes", "skip_rehearsal",
+        "attach_skill_markdown", "remove_skill", "request_cases", "set_case_note", "confirm_case_notes", "skip_rehearsal",
         "approve_summary", "set_skills_decision");
   }
 
@@ -384,5 +385,57 @@ class CopilotPatchParserTest {
 
     assertThat(parsed.valid()).isTrue();
     assertThat(parsed.ops()).singleElement().isInstanceOf(CopilotPatchOp.SetLevels.class);
+  }
+
+  // ----- skills: remove_skill y heredar -----
+
+  @Test
+  void removeSkillTakesExactlyOneOfKeyOrName() {
+    var byKey = parse("[{\"op\":\"remove_skill\",\"key\":\"tdd\"}]");
+    var byName = parse("[{\"op\":\"remove_skill\",\"name\":\"Pauta propia\"}]");
+
+    assertThat(byKey.ops()).containsExactly(new CopilotPatchOp.RemoveSkill("tdd", null));
+    assertThat(byName.ops()).containsExactly(new CopilotPatchOp.RemoveSkill(null, "Pauta propia"));
+  }
+
+  @Test
+  void removeSkillWithNeitherOrBothIsRejectedWithItsPath() {
+    var neither = parse("[{\"op\":\"remove_skill\"}]");
+    var both = parse("[{\"op\":\"remove_skill\",\"key\":\"tdd\",\"name\":\"Pauta\"}]");
+
+    assertThat(codesWithPaths(neither)).containsExactly("/patch/0/key|REQUIRED");
+    assertThat(codesWithPaths(both)).containsExactly("/patch/0/key|REQUIRED");
+    assertThat(neither.ops()).isEmpty();
+  }
+
+  @Test
+  void removeSkillRejectsABadTypeAndATooLongKey() {
+    var badType = parse("[{\"op\":\"remove_skill\",\"key\":7}]");
+    var tooLong = parse("[{\"op\":\"remove_skill\",\"key\":\"" + "k".repeat(121) + "\"}]");
+
+    assertThat(codesWithPaths(badType)).containsExactly("/patch/0/key|INVALID_TYPE");
+    assertThat(codesWithPaths(tooLong)).containsExactly("/patch/0/key|TOO_LONG");
+  }
+
+  @Test
+  void setSkillsDecisionAcceptsInheritAloneAndRejectsMixesAndFalse() {
+    var inherit = parse("[{\"op\":\"set_skills_decision\",\"inherit\":true}]");
+    var mixed = parse("[{\"op\":\"set_skills_decision\",\"inherit\":true,\"use_skills\":true}]");
+    var notTrue = parse("[{\"op\":\"set_skills_decision\",\"inherit\":false}]");
+    var notBoolean = parse("[{\"op\":\"set_skills_decision\",\"inherit\":\"si\"}]");
+
+    assertThat(inherit.ops()).containsExactly(
+        new CopilotPatchOp.SetSkillsDecision(CopilotDraftMeta.SkillsDecision.INHERIT));
+    assertThat(codesWithPaths(mixed)).containsExactly("/patch/0/inherit|INVALID_VALUE");
+    assertThat(codesWithPaths(notTrue)).containsExactly("/patch/0/inherit|INVALID_VALUE");
+    assertThat(codesWithPaths(notBoolean)).containsExactly("/patch/0/inherit|INVALID_VALUE");
+  }
+
+  @Test
+  void setSkillsDecisionWithoutAnyValueStillRequiresUseSkills() {
+    assertThat(codesWithPaths(parse("[{\"op\":\"set_skills_decision\"}]")))
+        .containsExactly("/patch/0/use_skills|INVALID_TYPE");
+    assertThat(parse("[{\"op\":\"set_skills_decision\",\"inherit\":null,\"use_skills\":true}]").ops())
+        .containsExactly(new CopilotPatchOp.SetSkillsDecision(true));
   }
 }

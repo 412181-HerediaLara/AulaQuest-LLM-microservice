@@ -31,6 +31,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurnStatus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotDraftMeta;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotSkillRules;
 import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -79,8 +80,10 @@ class CopilotTurnTaskCasesTest {
     when(store.markRunning(any(), any(), any())).thenReturn(true);
     when(store.recentTurns(any(), any(), any(), anyInt())).thenReturn(List.of());
     when(store.applyTurnResult(any())).thenAnswer(inv -> new ApplyOutcome.Applied(null, null));
-    when(assembler.assemble(any(), any(), any(), any())).thenReturn(
-        new CopilotContext(COURSE, List.of(), false, false, List.of(), List.of(), null));
+    when(assembler.skillRules(any())).thenReturn(CopilotSkillRules.NONE);
+    when(assembler.assemble(any(), any(), any(), any(), any())).thenReturn(
+        new CopilotContext(COURSE, List.of(), false, false, List.of(), List.of(), null, List.of(),
+            false));
     when(model.ask(anyString(), anyString(), anyInt())).thenReturn(
         new ModelInvocationResult(REQUEST_CASES, "fake", "fake-calibration-copilot", 10, 5));
   }

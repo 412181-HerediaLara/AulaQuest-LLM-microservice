@@ -34,6 +34,8 @@ public final class CopilotPatchApplier {
   private static final String GOLDEN_CASES = "golden_cases";
   /** Clave de las skills. */
   private static final String SKILLS = "skills";
+  /** Clave del contenido Markdown de una skill en línea. */
+  private static final String MARKDOWN = "markdown";
   /** Clave de las instrucciones del docente. */
   private static final String TEACHER_PROMPT = "teacher_prompt";
   /** Clave de la procedencia de las notas. */
@@ -87,8 +89,25 @@ public final class CopilotPatchApplier {
    * @param author quién propone el parche
    * @param focus foco del turno, o null
    * @param turnNo número del turno
+   * @param skillRules catálogo y control de skills en línea; sin reglas no se
+   * validan
    */
-  public record Turn(CopilotPatchAuthor author, CopilotFocus focus, int turnNo) {
+  public record Turn(CopilotPatchAuthor author, CopilotFocus focus, int turnNo, CopilotSkillRules skillRules) {
+
+    /** Las reglas de skills son obligatorias (sin reglas: {@code NONE}). */
+    public Turn {
+      Objects.requireNonNull(skillRules, "skillRules es obligatorio");
+    }
+
+    /**
+     * Turno sin catálogo ni control de skills en línea.
+     * @param authorParam quién propone el parche
+     * @param focusParam foco del turno, o null
+     * @param turnNoParam número del turno
+     */
+    public Turn(CopilotPatchAuthor authorParam, CopilotFocus focusParam, int turnNoParam) {
+      this(authorParam, focusParam, turnNoParam, CopilotSkillRules.NONE);
+    }
   }
 
   /**
@@ -105,7 +124,7 @@ public final class CopilotPatchApplier {
     Objects.requireNonNull(draftMeta, "draftMeta es obligatorio");
     Objects.requireNonNull(ops, "ops es obligatorio");
     Objects.requireNonNull(turn, "turn es obligatorio");
-    var state = new DraftState(bundleDraft, draftMeta, turn.author(), turn.focus(), turn.turnNo());
+    var state = new DraftState(bundleDraft, draftMeta, turn);
     var dims = new DimensionOps(state);
     var cases = new CaseOps(state);
     for (int i = 0; i < ops.size(); i++) {
@@ -145,6 +164,7 @@ public final class CopilotPatchApplier {
       case CopilotPatchOp.SetTeacherPrompt o -> dims.setTeacherPrompt(index, o);
       case CopilotPatchOp.SelectSkill o -> dims.selectSkill(index, o);
       case CopilotPatchOp.AttachSkillMarkdown o -> dims.attachSkillMarkdown(index, o);
+      case CopilotPatchOp.RemoveSkill o -> dims.removeSkill(index, o);
       case CopilotPatchOp.RequestCases o -> cases.requestCases(index, o);
       case CopilotPatchOp.SetCaseNote o -> cases.setCaseNote(index, o);
       case CopilotPatchOp.ConfirmCaseNotes o -> cases.confirmCaseNotes(index, o);
@@ -182,27 +202,45 @@ public final class CopilotPatchApplier {
     private boolean summaryApproved;
     /** Si el desafío usa rúbrica propia. */
     private boolean ownRubric;
+    /** Catálogo y control de skills en línea. */
+    private final CopilotSkillRules skillRules;
 
 
     /**
      * @param source bundle parcial de partida
      * @param meta metadatos de partida
-     * @param writer quién propone el parche
-     * @param focusOfTurn foco del turno, o null
-     * @param turn número del turno
+     * @param turnOf autor, foco, número y reglas de skills del turno
      */
-    DraftState(JsonNode source, CopilotDraftMeta meta, CopilotPatchAuthor writer, CopilotFocus focusOfTurn, int turn) {
+    DraftState(JsonNode source, CopilotDraftMeta meta, Turn turnOf) {
       this.root = source.isObject() ? ((ObjectNode) source).deepCopy() : JsonNodeFactory.instance.objectNode();
       this.dimensions = arrayOf(DIMENSIONS);
       this.cases = arrayOf(GOLDEN_CASES);
-      this.author = writer;
-      this.focus = focusOfTurn;
-      this.turnNo = turn;
+      this.author = turnOf.author();
+      this.focus = turnOf.focus();
+      this.turnNo = turnOf.turnNo();
+      this.skillRules = turnOf.skillRules();
       meta.caseStatus().forEach(status -> caseStatus.put(status.index(), status));
       meta.edits().forEach(edit -> edits.put(edit.path(), edit));
       this.skillsDecision = meta.skillsDecision();
       this.summaryApproved = meta.summaryApproved();
       this.ownRubric = meta.ownRubric();
+    }
+
+    private boolean isChallenge() {
+      return "CHALLENGE".equals(root.path("kind").asText(null));
+    }
+
+    private boolean hasSkills() {
+      return !arrayOf(SKILLS).isEmpty();
+    }
+
+    // Elegir skills en un desafío que heredaba las del curso las reemplaza: no
+    // se combinan (decisión 4 del plan §7.4b).
+    private void replaceInheritedSkills() {
+      if (skillsDecision == SkillsDecision.INHERIT) {
+        skillsDecision = SkillsDecision.USE;
+        touch("skills_decision");
+      }
     }
 
     private ArrayNode arrayOf(String field) {
@@ -215,6 +253,12 @@ public final class CopilotPatchApplier {
 
     private void reject(int index, String code, String message) {
       violations.add(new CopilotPatchViolation("/patch/" + index + "/op", code, message));
+    }
+
+    // Una skill rechazada se señala por su posición en skills[] (la que
+    // tendría si se aceptara), para que el docente vea cuál es.
+    private void rejectSkill(int position, String code, String message) {
+      violations.add(new CopilotPatchViolation("skills[" + position + "]", code, message));
     }
 
     private void rejectField(int index, String field, String code, String message) {
@@ -571,7 +615,13 @@ public final class CopilotPatchApplier {
           return;
         }
       }
+      if (!s.skillRules.allows(op.key())) {
+        s.rejectSkill(skills.size(), CopilotPatchViolation.SKILL_UNKNOWN,
+            "La skill de la operación " + index + " no está en el catálogo disponible para el docente");
+        return;
+      }
       skills.addObject().put(KEY, op.key());
+      s.replaceInheritedSkills();
       s.touch(SKILLS);
       s.markRehearsalsStale();
     }
@@ -581,22 +631,54 @@ public final class CopilotPatchApplier {
         return;
       }
       ArrayNode skills = s.arrayOf(SKILLS);
-      for (JsonNode skill : skills) {
+      for (int i = 0; i < skills.size(); i++) {
+        JsonNode skill = skills.get(i);
         if (op.name().equals(skill.path(NAME).asText(null)) && !skill.has(KEY)) {
-          if (op.markdown().equals(skill.path("markdown").asText(null))) {
-            return;
+          if (!op.markdown().equals(skill.path(MARKDOWN).asText(null)) && !inlineRejected(i, op)) {
+            ((ObjectNode) skill).put(MARKDOWN, op.markdown());
+            s.touch(SKILLS);
+            s.markRehearsalsStale();
           }
-          ((ObjectNode) skill).put("markdown", op.markdown());
+          return;
+        }
+      }
+      if (inlineRejected(skills.size(), op)) {
+        return;
+      }
+      ObjectNode inline = skills.addObject();
+      inline.put(NAME, op.name());
+      inline.put(MARKDOWN, op.markdown());
+      s.replaceInheritedSkills();
+      s.touch(SKILLS);
+      s.markRehearsalsStale();
+    }
+
+    private boolean inlineRejected(int position, CopilotPatchOp.AttachSkillMarkdown op) {
+      var rejection = s.skillRules.inlineRejection(op.name(), op.markdown());
+      rejection.ifPresent(reason -> s.rejectSkill(position, CopilotPatchViolation.SKILL_CONTENT_REJECTED, reason));
+      return rejection.isPresent();
+    }
+
+    // Quita una skill por clave (catálogo) o por nombre (en línea). Si no está
+    // en el borrador es una violación, como quitar una dimensión inexistente.
+    void removeSkill(int index, CopilotPatchOp.RemoveSkill op) {
+      if (s.outOfFocus(index)) {
+        return;
+      }
+      ArrayNode skills = s.arrayOf(SKILLS);
+      for (int i = 0; i < skills.size(); i++) {
+        JsonNode skill = skills.get(i);
+        boolean byKey = op.key() != null && op.key().equals(skill.path(KEY).asText(null));
+        boolean byName = op.name() != null && !skill.has(KEY) && op.name().equals(skill.path(NAME).asText(null));
+        if (byKey || byName) {
+          skills.remove(i);
           s.touch(SKILLS);
           s.markRehearsalsStale();
           return;
         }
       }
-      ObjectNode inline = skills.addObject();
-      inline.put(NAME, op.name());
-      inline.put("markdown", op.markdown());
-      s.touch(SKILLS);
-      s.markRehearsalsStale();
+      s.rejectField(index, op.key() != null ? KEY : NAME, CopilotPatchViolation.SKILL_NOT_SELECTED,
+          "Esa skill no está elegida en el borrador");
     }
 
   }
@@ -695,15 +777,27 @@ public final class CopilotPatchApplier {
       s.edits.put("summary", new CopilotDraftMeta.Edit("summary", s.author, s.turnNo));
     }
 
+    // USE y SKIP: SKIP vacía las skills elegidas (sin skills no entrega
+    // ninguna). INHERIT, solo en un desafío: vuelve a las skills del curso.
     void setSkillsDecision(int index, CopilotPatchOp.SetSkillsDecision op) {
       if (s.outOfFocus(index)) {
         return;
       }
-      SkillsDecision next = op.useSkills() ? SkillsDecision.USE : SkillsDecision.SKIP;
-      if (next == s.skillsDecision) {
+      SkillsDecision next = op.decision();
+      if (next == SkillsDecision.INHERIT && !s.isChallenge()) {
+        s.rejectField(index, "inherit", CopilotPatchViolation.INVALID_VALUE,
+            "Solo un desafío puede heredar las skills del curso");
+        return;
+      }
+      boolean clears = next != SkillsDecision.USE && s.hasSkills();
+      if (next == s.skillsDecision && !clears) {
         return;
       }
       s.skillsDecision = next;
+      if (clears) {
+        s.root.putArray(SKILLS);
+        s.touch(SKILLS);
+      }
       s.touch("skills_decision");
       s.markRehearsalsStale();
     }

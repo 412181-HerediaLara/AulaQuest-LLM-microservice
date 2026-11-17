@@ -17,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotFocus;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchApplier;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchAuthor;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotPatchViolation;
+import ar.edu.utn.frc.tup.piv.llm.domain.copilot.patch.CopilotSkillRules;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.HashSet;
 import java.util.List;
@@ -76,8 +77,10 @@ final class CopilotChatDrafter {
    *     intentos
    */
   Optional<CopilotProposal> draft(UUID organization, UUID course, CopilotSession session, CopilotTurn turn) {
-    CopilotContext context = assembler.assemble(course, session.challengeId(), turn.text(), session.bundleDraft());
-    Attempt attempt = new Attempt(session, turn, context, history(organization, course, session, turn));
+    CopilotContext context = assembler.assemble(course, session.challengeId(), session.ownerUserId(), turn.text(),
+        session.bundleDraft());
+    CopilotSkillRules skillRules = assembler.skillRules(session.ownerUserId());
+    Attempt attempt = new Attempt(session, turn, context, skillRules, history(organization, course, session, turn));
     List<CopilotPatchViolation> previousErrors = List.of();
     for (int number = 1; number <= MAX_ATTEMPTS; number++) {
       Step step = attempt.run(number, previousErrors);
@@ -105,6 +108,8 @@ final class CopilotChatDrafter {
     private final CopilotTurn turn;
     /** Contexto del curso. */
     private final CopilotContext context;
+    /** Reglas con que se validan las skills del parche. */
+    private final CopilotSkillRules skillRules;
     /** Turnos previos para el prompt. */
     private final List<HistoryTurn> history;
     /** Metadatos del borrador. */
@@ -115,10 +120,11 @@ final class CopilotChatDrafter {
     private final Set<String> dimensionKeys;
 
     Attempt(CopilotSession sessionParam, CopilotTurn turnParam, CopilotContext contextParam,
-        List<HistoryTurn> historyParam) {
+        CopilotSkillRules skillRulesParam, List<HistoryTurn> historyParam) {
       this.session = sessionParam;
       this.turn = turnParam;
       this.context = contextParam;
+      this.skillRules = skillRulesParam;
       this.history = historyParam;
       this.meta = CopilotDraftJson.metaOf(sessionParam.draftMeta());
       this.focus = focusOf(turnParam);
@@ -141,13 +147,13 @@ final class CopilotChatDrafter {
         return new Step(null, parsed.violations());
       }
       var applied = CopilotPatchApplier.apply(session.bundleDraft(), meta, parsed.reply().ops(),
-          new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1));
+          new CopilotPatchApplier.Turn(CopilotPatchAuthor.COPILOT, focus, turn.turnNo() + 1, skillRules));
       if (!applied.valid()) {
         LOG.info("Turno {} del copiloto: el parche no se aplica en el intento {} ({} errores)", turn.id(), number,
             applied.violations().size());
         return new Step(null, applied.violations());
       }
-      return new Step(new CopilotProposal(parsed.reply(), applied, focus), List.of());
+      return new Step(new CopilotProposal(parsed.reply(), applied, focus, skillRules), List.of());
     }
   }
 

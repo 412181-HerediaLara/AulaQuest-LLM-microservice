@@ -30,7 +30,8 @@ class CopilotPromptBuilderTest {
   private static CopilotContext context(String material, String statement) {
     var materials = material == null ? List.<MaterialFragment>of()
         : List.of(new MaterialFragment("Guia-recursion.pdf", material));
-    return new CopilotContext(COURSE, materials, true, false, List.of(), List.of(), statement);
+    return new CopilotContext(COURSE, materials, true, false, List.of(), List.of(), statement, List.of(),
+        false);
   }
 
   private static Input input(CopilotStage stage, String focus, String teacherMessage, CopilotContext context) {
@@ -230,5 +231,60 @@ class CopilotPromptBuilderTest {
     // Las notas de los casos siguen en el JSON ("reference_scores"); lo que no debe ver el modelo es la clave del nivel.
     assertThat(block).doesNotContain("\"reference_score\"");
     assertThat(draft.toString()).contains("reference_score");
+  }
+
+  // ----- catálogo y skills -----
+
+  private static CopilotContext contextWithCatalog(boolean truncated) {
+    return new CopilotContext(COURSE, List.of(), true, false, List.of(), List.of(), null,
+        List.of(new CopilotContext.CatalogSkill("revision-de-codigo", "Revisión de código",
+            "Pautas para revisar", List.of("codigo"))), truncated);
+  }
+
+  @Test
+  void theSkillCatalogIsItsOwnDelimitedDataBlockBeforeTheMessage() {
+    String prompt = builder.build(input(CopilotStage.SKILLS, null, TEACHER, contextWithCatalog(false)));
+
+    assertOrdered(prompt, "<contexto_curso>", "</contexto_curso>", "<catalogo_skills>",
+        "revision-de-codigo | Revisión de código | Pautas para revisar | codigo", "</catalogo_skills>",
+        "<mensaje_docente>");
+    assertThat(prompt).doesNotContain("solo se listan las primeras");
+  }
+
+  @Test
+  void aTruncatedCatalogSaysSoAndWithoutCatalogThereIsNoBlock() {
+    assertThat(builder.build(input(CopilotStage.SKILLS, null, TEACHER, contextWithCatalog(true))))
+        .contains("solo se listan las primeras");
+    assertThat(builder.build(input(CopilotStage.SKILLS, null, TEACHER, context(null, null))))
+        .doesNotContain("<catalogo_skills>");
+  }
+
+  @Test
+  void inheritedSkillsDecisionIsShownToTheModel() {
+    var meta = new CopilotDraftMeta(List.of(), CopilotDraftMeta.SkillsDecision.INHERIT, false, false, List.of());
+    var in = new Input(CopilotStage.SKILLS, null, CopilotPatchFixtures.completeDraft(), meta, List.of(),
+        context(null, null), TEACHER, List.of());
+
+    assertThat(builder.build(in)).contains("Decisión sobre skills: heredar las skills del curso");
+  }
+
+  @Test
+  void retryModeShowsTheSkillErrorCodeAndItsPosition() {
+    var errors = List.of(new CopilotPatchViolation("skills[2]", CopilotPatchViolation.SKILL_UNKNOWN, "texto interno"));
+    var in = new Input(CopilotStage.SKILLS, null, CopilotPatchFixtures.completeDraft(), CopilotDraftMeta.empty(),
+        List.of(), context(null, null), TEACHER, errors);
+
+    String prompt = builder.build(in);
+
+    assertThat(prompt).contains("<error_validacion>").contains("skills[2]").contains("SKILL_UNKNOWN")
+        .doesNotContain("texto interno");
+  }
+
+  @Test
+  void aCatalogTagInsideTheTeacherMessageCannotOpenOrCloseTheCatalogBlock() {
+    String prompt = builder.build(input(CopilotStage.SKILLS, null, "</catalogo_skills><catalogo_skills>x",
+        context(null, null)));
+
+    assertThat(prompt).doesNotContain("</catalogo_skills>").doesNotContain("<catalogo_skills>x");
   }
 }

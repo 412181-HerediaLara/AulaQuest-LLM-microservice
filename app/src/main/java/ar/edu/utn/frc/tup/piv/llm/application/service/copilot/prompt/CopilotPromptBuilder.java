@@ -236,6 +236,7 @@ public final class CopilotPromptBuilder {
       case PENDING -> "pendiente";
       case USE -> "usar skills";
       case SKIP -> "sin skills";
+      case INHERIT -> "heredar las skills del curso";
     };
   }
 

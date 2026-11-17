@@ -124,6 +124,19 @@ public sealed interface CopilotPatchOp {
   }
 
   /**
+   * Quita una skill del borrador, por clave (catálogo) o por nombre (en línea).
+   * Exactamente uno de los dos viene informado.
+   * @param key clave de la skill del catálogo, o null
+   * @param name nombre de la skill en línea, o null
+   */
+  record RemoveSkill(String key, String name) implements CopilotPatchOp {
+    @Override
+    public String op() {
+      return "remove_skill";
+    }
+  }
+
+  /**
    * Pedido de generación de casos. No toca el borrador: la tarea de generación
    * lo encola.
    * @param cases de 1 a 5 casos, cada uno con su puntaje objetivo por dimensión
@@ -183,9 +196,23 @@ public sealed interface CopilotPatchOp {
 
   /**
    * Decisión sobre usar skills.
-   * @param useSkills true para usar skills, false para seguir sin ellas
+   * @param decision {@code USE}, {@code SKIP} o {@code INHERIT} (solo desafío);
+   * nunca {@code PENDING}
    */
-  record SetSkillsDecision(boolean useSkills) implements CopilotPatchOp {
+  record SetSkillsDecision(CopilotDraftMeta.SkillsDecision decision) implements CopilotPatchOp {
+
+    /**
+     * @param useSkills true para usar skills, false para seguir sin ellas
+     */
+    public SetSkillsDecision(boolean useSkills) {
+      this(useSkills ? CopilotDraftMeta.SkillsDecision.USE : CopilotDraftMeta.SkillsDecision.SKIP);
+    }
+
+    /** @return true si la decisión es usar skills elegidas */
+    public boolean useSkills() {
+      return decision == CopilotDraftMeta.SkillsDecision.USE;
+    }
+
     @Override
     public String op() {
       return "set_skills_decision";
