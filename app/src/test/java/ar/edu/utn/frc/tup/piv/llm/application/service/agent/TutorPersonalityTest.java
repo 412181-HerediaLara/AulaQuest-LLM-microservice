@@ -103,4 +103,12 @@ class TutorPersonalityTest {
         .contains("Indicaciones sobre la forma de explicar: despacio").doesNotContain("Nombre");
   }
 
+  @Test
+  void theNotebookTakesPracticeQuestionsInTheSameChatWithoutGrades() {
+    assertThat(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT)
+        .contains("en el mismo mensaje de una a cinco preguntas numeradas")
+        .contains("sin las respuestas")
+        .contains("dale una pista y dejalo intentar de nuevo")
+        .contains("no pongas notas ni puntajes");
+  }
 }
