@@ -514,6 +514,12 @@ llm:
       # Practical: 4 MiB de archivos y 512 KiB de fuente por pedido; se suma margen por el JSON.
       max-request-bytes: ${LLM_INFERENCE_PRACTICAL_MAX_REQUEST_BYTES:4718592}
       max-timeout: ${LLM_INFERENCE_PRACTICAL_MAX_TIMEOUT:PT60S}
+      # Tope de salida propio del corrector de prácticos (el razonamiento del modelo se descuenta de acá).
+      max-output-tokens: ${LLM_INFERENCE_PRACTICAL_MAX_OUTPUT_TOKENS:16384}
+      # Muestreo del corrector. Un valor vacío significa "no mandar". Verificado contra OpenCode Go (17/11).
+      temperature: ${LLM_INFERENCE_PRACTICAL_TEMPERATURE:0.1}
+      seed: ${LLM_INFERENCE_PRACTICAL_SEED:7}
+      reasoning-effort: ${LLM_INFERENCE_PRACTICAL_REASONING_EFFORT:medium}
       dispatch-lease: ${LLM_INFERENCE_PRACTICAL_DISPATCH_LEASE:PT5M}
       poll-delay-ms: ${LLM_INFERENCE_PRACTICAL_POLL_DELAY_MS:1000}
       reconcile-delay-ms: ${LLM_INFERENCE_PRACTICAL_RECONCILE_DELAY_MS:30000}

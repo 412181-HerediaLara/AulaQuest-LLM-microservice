@@ -351,9 +351,7 @@ class GatewayPracticalGraderModelTest {
     assertThat(limits.timeout(null)).isEqualTo(Duration.ofSeconds(5));
     assertThat(limits.timeout(1000L)).isEqualTo(Duration.ofSeconds(1));
     assertThat(limits.outputTokens(11)).isEqualTo(10);
-    assertThat(limits.admitsTimeout(6000L)).isFalse();
-    assertThat(limits.admitsTimeout(5000L)).isTrue();
-    assertThat(limits.admitsTimeout(null)).isTrue();
+    assertThat(limits.timeout(6000L)).isEqualTo(Duration.ofSeconds(5));
     assertThatThrownBy(() -> new PracticalInferenceLimits(0, Duration.ofSeconds(1)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new PracticalInferenceLimits(1, Duration.ZERO))
