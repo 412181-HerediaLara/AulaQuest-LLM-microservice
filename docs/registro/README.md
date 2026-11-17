@@ -10,6 +10,7 @@ Product Owner.
 
 | Fecha | Registro | Qué decidió |
 |---|---|---|
+| 2026-11-17 | [cuaderno-profesor-y-seguridad](2026-11-17-cuaderno-profesor-y-seguridad.md) | El cuaderno del alumno suma las capas de seguridad del tutor (entrada completa, clasificador de intención, salida sin fuga del prompt ni programas enteros, métricas), preguntas de práctica y resúmenes guardables con el alfiler en el chat y el perfil del profesor: catálogo de estilo, nombre e indicaciones breves, por conversación y con predeterminado, sin cambiar las reglas del agente (V275 y V276, OpenAPI 4.90.0 y 4.91.0) |
 | 2026-11-16 | [cuaderno-del-alumno](2026-11-16-cuaderno-del-alumno.md) | El chat 1 a 1 del agente suma el cuaderno del alumno: fuentes elegidas con tono pedagógico, material propio privado (archivos, links y videos; gratis para el alumno y borrado al archivar la cohorte), recuperación combinada con citas `origin`, etiquetas y varias conversaciones. Misma cuota, cobro e historial que el chat; apagado por defecto (`llm.agent.notebook.enabled`). Migraciones V266 y V267, OpenAPI 4.85.0 a 4.88.0 aditivo |
 | 2026-11-13 | [excepciones-por-curso-modos-funcion](2026-11-13-excepciones-por-curso-modos-funcion.md) | Adenda propuesta a ADR-032: el ADMIN puede definir una política completa por función y curso; la política organizacional sigue como default, y el impacto/aviso de cambios organizacionales excluye cursos con excepción activa. |
 | 2026-11-13 | [Aprobación de Créditos B8](2026-11-13-aprobacion-creditos-b8.md) | Alcance de la PR #497 y orden de Flyway para V244. |
