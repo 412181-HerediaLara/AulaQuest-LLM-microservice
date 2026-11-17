@@ -62,6 +62,11 @@ El precio en monedas **nunca** viaja a LLM ni modifica `CREDITS_V1` (USD 1 = 100
 - **Capacidades separadas (nombres candidatos acordados con Mercado):**
   `llm.credit-purchase.manage` (reservar, consultar orden, acreditar, cancelar) y
   `llm.credit-pool.manage` (vincular, consultar y cerrar cupo). La una no habilita la otra.
+- **Capacidad de reposición (2026-11-16, PENDIENTE DE ACUERDO):** la operación 8 compromete
+  capacidad de la cohorte, así que no entra en `llm.credit-pool.manage`. Usa su propia autoridad,
+  `llm.credits.market.replenish-authority`, **vacía por defecto** (toda llamada 403). Nombre
+  candidato: `llm.credit-pool.replenish`. Para habilitarla hace falta acordarla con Mercado,
+  publicarla en `tpi-system-compose` (LLM la ofrece, `market-service` la necesita) y configurarla.
 - **Registro (Identity/Gateway):** `tpi-system-compose` ya publica que `llm-service` ofrece ambos
   scopes y que `market-service` los necesita (con `organization_assert` hacia `llm-service`). LLM a
   su vez necesita `accounting.account.read` hacia `accounting-service` para el verificador (§4.5).
@@ -79,6 +84,7 @@ llamada responde 403.
 | `LLM_CREDITS_MARKET_ALLOWED_SERVICES` | `llm.credits.market.allowed-services` | `market-service` |
 | `LLM_CREDITS_MARKET_PURCHASE_AUTHORITY` | `llm.credits.market.purchase-authority` | `llm.credit-purchase.manage` |
 | `LLM_CREDITS_MARKET_POOL_AUTHORITY` | `llm.credits.market.pool-authority` | `llm.credit-pool.manage` |
+| `LLM_CREDITS_MARKET_REPLENISH_AUTHORITY` | `llm.credits.market.replenish-authority` | *(vacío: deniega)* |
 | `LLM_CREDITS_MARKET_ACCOUNTING_BASE_URL` | `llm.credits.market.accounting.base-url` | `${app.gateway-url}` |
 | `LLM_CREDITS_MARKET_ACCOUNTING_AUDIENCE` | `llm.credits.market.accounting.audience` | `accounting-service` |
 | `LLM_CREDITS_MARKET_ACCOUNTING_SCOPE` | `llm.credits.market.accounting.scope` | `accounting.account.read` |
@@ -95,6 +101,7 @@ Mapeo ruta → autoridad exigida:
 | `GET /orders/{order_id}` | `llm.credit-purchase.manage` |
 | `POST /orders/{order_id}/delivery` | `llm.credit-purchase.manage` |
 | `POST /orders/{order_id}/cancellation` | `llm.credit-purchase.manage` |
+| `POST /pools/{capacity_pool_id}/replenishments` | `llm.credits.market.replenish-authority` (candidato `llm.credit-pool.replenish`) + docente verificado |
 
 ## 4. Operaciones
 
@@ -107,6 +114,7 @@ Mapeo ruta → autoridad exigida:
 | 5 | Acreditar | `POST /orders/{order_id}/delivery` | compra |
 | 6 | Cancelar reserva | `POST /orders/{order_id}/cancellation` | compra |
 | 7 | Solicitar cierre | `POST /pools/{capacity_pool_id}/closure-requests` | cupos |
+| 8 | Reponer cupo (2026-11-16) | `POST /pools/{capacity_pool_id}/replenishments` | reposición |
 
 Todas las respuestas llevan `contract_version: "b8-candidate-2"` y cantidades en **créditos
 enteros** (`credits_policy: "CREDITS_V1"`), redondeadas hacia abajo para no sobrestimar capacidad.
@@ -274,10 +282,144 @@ Respuesta: forma de §4.2 + `released_credits` (liberado por esta solicitud) y
 `commitments_pending`. Mercado repite la solicitud tras resolver cada orden pendiente hasta ver
 `CLOSED`. Capacidad congelada del cupo no se libera hasta reactivarse o sustituirse.
 
-Liberar el remanente libre **al cerrar** es lo único que B8 hace sobre la capacidad de un cupo. Lo
-que sigue cerrado hasta un acuerdo comercial es **reducir un cupo abierto** sin detener las ventas
-(el núcleo rechaza hoy esa reducción en `requireCapRelease`). Son operaciones distintas, no una
-contradicción.
+Sobre la capacidad de un cupo, B8 hace dos cosas: liberar el remanente libre **al cerrar** y
+**reponer** un cupo abierto con paquetes nuevos (operación 8, §4.8). Lo que sigue cerrado hasta un
+acuerdo comercial es **reducir un cupo abierto** sin detener las ventas (el núcleo rechaza hoy esa
+reducción en `requireCapRelease`, y la reposición no pasa por ahí). Son operaciones distintas, no
+una contradicción.
+
+### 4.8 Reponer cupo (operación 8, 2026-11-16)
+
+**Problema que resuelve.** Mercado puede subir `total_stock` de una oferta con
+`PATCH …/catalog/manage/{offerId}`, pero eso no compromete Créditos en LLM: las unidades nuevas no
+tienen respaldo y cada compra termina `REJECTED`. La reposición agrega capacidad respaldada al
+**mismo** cupo de la **misma** oferta. No crea otro cupo ni otra oferta, así que Mercado conserva
+su único `capacity_pool_id` por oferta y las órdenes históricas no cambian de cupo.
+
+**Quién decide.** Comprometer capacidad de la cohorte es una decisión del docente. Hay dos
+entradas al mismo caso de uso:
+
+- **Docente directo:** `POST /api/llm/v2/credits/courses/{course}/market/pools/{capacity_pool_id}/replenishments`
+  (`credit-economy.openapi.json` 0.9.0): sesión docente, `llm.budget.write` y membresía con
+  escritura. El frontend puede llamarla y después pedirle a Mercado que suba el stock.
+- **Mercado reenvía al docente (esta operación):** Mercado ya autenticó al docente en su propio
+  flujo. Llama con su identidad de servicio y declara en `requested_by` quién lo pidió. LLM **no**
+  confía en esa declaración: verifica en Identity que ese usuario tenga `llm.budget.write` en la
+  organización firmada y en Cursos que tenga membresía con escritura en la cohorte. Si no, 403
+  `requester_not_authorized` sin efectos. No se usa `X-Delegated-User` ni se suplanta una sesión.
+
+**Request.**
+
+```http
+POST /api/llm/internal/v1/credit-market/pools/{capacity_pool_id}/replenishments
+X-Request-Id: …   traceparent: …   (inyectados como en el resto del canal)
+{ "organization_id": "c577a9d8-…", "cohort_id": "8d1c2a7e-…",
+  "offer_id": "1234", "package_credits": 20000,
+  "additional_packages": 10, "expected_version": 3,
+  "replenishment_id": "5b0e…", "requested_by": "7f3a…",
+  "evidence": "Reposición de stock" }
+```
+
+| Campo | Regla |
+|---|---|
+| `capacity_pool_id` (ruta) | El cupo que la oferta ya tiene vinculado. |
+| `organization_id` | Igual a la organización firmada; si no, 403 `context_mismatch`. |
+| `cohort_id` | Cohorte del cupo; debe estar `MANAGED`. |
+| `offer_id` | La oferta del cupo. Otra oferta de la misma cohorte: 409 `offer_mismatch`. |
+| `package_credits` | El paquete que vende la oferta; debe ser el del cupo (inmutable). Distinto: 409 `package_mismatch`. |
+| `additional_packages` | **Delta positivo** (1..100000), nunca un total. 0, negativo, decimal o ausente: 400. |
+| `expected_version` | `version` leída en `GET /pools/{id}`. Solo la cambian reposiciones, cierres y la definición del paquete; **las compras y entregas no**. |
+| `replenishment_id` | Identidad estable de ese aumento de stock en Mercado (UUID). Es la clave idempotente. |
+| `requested_by` | UUID del docente que lo pidió en Mercado. |
+| `evidence` | Opcional (≤200). Por defecto `market-replenishment:{replenishment_id}`. Forma parte de la identidad: en un reintento, mandarla igual. |
+
+**Qué hace LLM**, en una sola transacción bajo el lock de la cohorte (el mismo que toman reservas,
+entregas, cierres y cambios de respaldo):
+
+1. Verifica servicio, autoridad de reposición, organización y docente.
+2. Exige cohorte `MANAGED`, cupo `DIRECT` de esa organización y cohorte, misma oferta, paquete
+   igual, estado `OPEN` y versión igual a `expected_version`.
+3. Compromete exactamente `additional_packages × package_credits` Créditos **libres y usables**
+   de la cohorte: solo respaldo `ACTIVE` y `APPROVED`. Nunca usa respaldo congelado o en revisión,
+   aportes docentes `PENDING` ni capacidad ya comprometida en alumnos, otros cupos o reservas. Es
+   la misma regla que el aprovisionamiento inicial.
+4. Registra un único comando `market.cap.replenish` (auditoría: servicio, docente, request id,
+   traceparent) y sube la versión del cupo en uno.
+
+Si algo falla, no queda nada: ni comando, ni lotes, ni cambio de versión ni reserva parcial.
+
+**Response 200.**
+
+```json
+{ "contract_version": "b8-candidate-2", "replenishment_id": "5b0e…", "command_id": "9c1d…",
+  "capacity_pool_id": "3f0b…", "offer_id": "1234",
+  "added_packages": 10, "added_credits": 200000, "package_credits": 20000,
+  "resulting_version": 4,
+  "pool": { "contract_version": "b8-candidate-2", "capacity_pool_id": "3f0b…", "state": "OPEN",
+            "version": 4, "credits_policy": "CREDITS_V1", "allocated_credits": 200000,
+            "available_credits": 200000, "reserved_credits": 0, "restricted_credits": 0,
+            "delivered_credits": 200000, "package_credits": 20000, "packages_available": 10 } }
+```
+
+`replenishment_id` repite el del pedido. `command_id` es el comando durable de LLM (auditoría) y es el
+mismo en cada replay. `resulting_version` es la versión que produjo esta
+reposición. `pool` es el cupo actual: en un replay puede reflejar cambios posteriores.
+
+**Ejemplo (el de la consigna).** Cohorte con 1.000.000 de Créditos. Oferta `1234` con 10 paquetes
+de 20.000: el cupo compromete 200.000. Después de 10 entregas: `available_credits=0`,
+`packages_available=0`, `state=OPEN`, `delivered_credits=200.000`. Reponer 10 compromete 200.000
+más (la cohorte baja de 800.000 a 600.000 libres) y deja `packages_available=10` en el mismo cupo.
+Reponer 20 compromete 400.000. Con 100.000 libres, pedir 10 (200.000) da 409
+`insufficient_cohort_capacity` y no cambia nada.
+
+**Errores.**
+
+| HTTP | `code` | `retryable` | Qué hacer |
+|---|---|---|---|
+| 400 | `invalid_request` | no | Corregir el cuerpo. |
+| 403 | `caller_not_authorized`, `context_mismatch` | no | Configuración o identidad técnica. |
+| 403 | `requester_not_authorized` | no | El docente no tiene `llm.budget.write` en la organización o no es docente con escritura de la cohorte; no subir stock. |
+| 503 | `requester_unverifiable` | sí | Identity o Cursos no respondieron al verificar al docente; nada se escribió: reintentar el mismo cuerpo. |
+| 404 | `capacity_pool_not_found` | no | Cupo inexistente, de otra cohorte/organización o de subasta. |
+| 404 | `context_not_found` | no | Cohorte inexistente, de otra organización o no `MANAGED`. |
+| 409 | `capacity_pool_closed` | no | `CLOSING`/`CLOSED`: no se repone; hace falta oferta nueva. |
+| 409 | `capacity_pool_version_conflict` | no | Releer `GET /pools/{id}` y decidir de nuevo con un `replenishment_id` nuevo. |
+| 409 | `offer_mismatch`, `package_not_configured`, `package_mismatch` | no | Vínculo o paquete equivocado. |
+| 409 | `idempotency_conflict` | no | Mismo `replenishment_id` con otro cuerpo. |
+| 409 | `insufficient_cohort_capacity` | sí | La cohorte no tiene capacidad libre; reintentar después de que G03 sume fondos. |
+| 409 | `cohort_capacity_restricted` | sí | Solo alcanzaría con respaldo congelado o en revisión; esperar a G03. |
+| 500 / 503 | `credit_market_internal_error` / `credit_market_unavailable` | — | Resultado desconocido: reintentar **el mismo cuerpo**. |
+
+**Idempotencia y resultado incierto.** La identidad es `replenishment_id` + servicio, dentro de la
+organización. El mismo cuerpo devuelve la misma reposición aunque el cupo haya cambiado después: no
+compromete dos veces. El mismo `replenishment_id` con otro cuerpo **o con otro `requested_by`** es
+409 `idempotency_conflict`, sin efectos. Ante timeout o 5xx, Mercado **no** sube el
+stock: repite exactamente el mismo pedido hasta obtener 200 o un 4xx. Un `replenishment_id` nuevo
+para el mismo intento podría reponer dos veces.
+
+**Concurrencia.** Dos reposiciones con la misma `expected_version` tienen un solo ganador; la otra
+recibe `capacity_pool_version_conflict`. Una reposición compite sin conflicto con reservas y
+entregas del mismo cupo: las órdenes conservan su cupo, su monto y su reserva, y la capacidad nueva
+se suma a la que queda. Contra un cierre gana el primero: si cierra antes, la reposición recibe
+`capacity_pool_closed`; si repone antes, el cierre libera también lo agregado. Nunca se reabre un
+cupo.
+
+**Qué hace Mercado después.**
+
+1. Persistir la respuesta (`command_id`, `resulting_version`, `added_packages`) junto a su `replenishment_id`.
+2. Subir `total_stock` de la oferta exactamente en `added_packages`, una sola vez por
+   `replenishment_id` de Mercado (si el PATCH se reintenta, que sea idempotente del lado de
+   Mercado).
+3. No subir stock ante un 4xx ni con resultado incierto.
+
+**Qué no debe hacer Mercado.** No crear otro cupo ni otra oferta para reponer. No cambiar
+`capacity_pool_id` de la oferta ni de órdenes históricas. No reenviar reservas ni entregas viejas.
+No mandar un total en `additional_packages`. No reponer para "recuperar" stock tras retirar
+derechos (§12 y runbook).
+
+**Orden recomendado.** Primero la reposición en LLM y después el PATCH de stock en Mercado. Si el
+PATCH falla, el cupo queda con capacidad de sobra, no faltante: es seguro y se corrige reintentando
+el PATCH (o cerrando la oferta). El orden inverso deja stock sin respaldo y compras `REJECTED`.
 
 ## 5. Idempotencia, reintentos y recuperación
 
@@ -344,9 +486,12 @@ internos, SQL ni stack traces.
 | HTTP | `code` | `retryable` |
 |---|---|---|
 | 400 | `invalid_request` | no |
-| 403 | `caller_not_authorized`, `context_mismatch` | no |
+| 403 | `caller_not_authorized`, `context_mismatch`, `requester_not_authorized` (operación 8) | no |
+| 503 | `requester_unverifiable` (operación 8) | sí |
 | 404 | `context_not_found`, `capacity_pool_not_found`, `order_not_found` | no |
 | 409 | `capacity_pool_closed`, `package_not_configured`, `package_mismatch`, `idempotency_conflict`, `order_state_conflict`, `already_delivered`, `payment_committed` | no |
+| 409 | `capacity_pool_version_conflict`, `offer_mismatch` (operación 8) | no |
+| 409 | `insufficient_cohort_capacity`, `cohort_capacity_restricted` (operación 8) | sí |
 | 409 | `delivery_blocked` | sí |
 | 422 | `payment_held` (sí), `payment_released`, `payment_evidence_mismatch` (no) | — |
 | 503 | `payment_unverifiable` | sí |
@@ -368,13 +513,15 @@ repetir el mismo `PUT` (idempotente) es la forma segura de resolverlo.
 | 5 | Identidad M2M | Identity/Gateway | **Publicado** en el registro de `tpi-system-compose`: `market-service` necesita `llm.credit-purchase.manage` y `llm.credit-pool.manage`; son los defaults de LLM. |
 | 6 | `course_id` vs `cohort_id` | Cursos + Mercado | Semántica de cohorte confirmada por Mercado; falta garantía de UUID por Cursos. |
 | 7 | Estabilidad de `offer_id` | Mercado | Formato decimal positivo aceptado; ¿reactivar/republicar conserva el ID? Un ID nuevo nunca hereda cupo automáticamente. |
+| 8 | Reposición relayada | Mercado + Identity/Gateway | **Abierto (2026-11-16).** (a) ¿Mercado acepta reenviar al docente (`requested_by`) en lugar de que el frontend llame la ruta docente? (b) Nombre del scope (candidato `llm.credit-pool.replenish`) y su alta en `tpi-system-compose`. (c) Que el PATCH de `total_stock` sea idempotente por `replenishment_id` del lado de Mercado. Sin (b), la operación 8 responde 403 y solo funciona la ruta docente. |
 
 ## 10. Estado
 
 | Estado | Contenido |
 |---|---|
-| **Implementado en LLM** (rama local, apagado) | Puertos, adaptadores, siete operaciones, autorización fail-closed, errores tipados, pruebas PostgreSQL. |
+| **Implementado en LLM** (rama local, apagado) | Puertos, adaptadores, ocho operaciones (la 8, reposición, desde 2026-11-16), autorización fail-closed, errores tipados, pruebas PostgreSQL. |
 | **Decisión G03 implementada en este incremento** | Paquete inmutable en `credit_market_caps.package_credits`, binding interno G03 y reserva de exactamente una unidad. V211 aditiva autorizada, sin alterar V201–V210. |
+| **Reposición (2026-11-16)** | Operación 8 y ruta docente, sobre las tablas existentes (`credit_market_caps`, `credit_lots`, `credit_postings`, `credit_commands`), sin migración. Probado con PostgreSQL en `CreditMarketReplenishmentIT`. Reemplaza la regla del piloto "un stock distinto requiere oferta nueva": ahora solo otro paquete o un cupo cerrado la requieren. |
 | **Procedimiento G03** | Recuperar con reactivación o sustitución B7 autorizada y reintentar entrega/cierre. Sin respaldo recuperable ni compensación ratificada, queda CLOSING o RESERVED sin efectos destructivos. Ver runbook. |
 | **Rendimiento aislado** | Script `scripts/benchmark-b8-order.cjs`: SQL exacto del adaptador, PostgreSQL 16 efímero y datos sintéticos. Planes y límites en el informe de rendimiento B8. No acredita SLA productivo. |
 | **Contrato acordado** | Ninguno. Este documento es candidato. |

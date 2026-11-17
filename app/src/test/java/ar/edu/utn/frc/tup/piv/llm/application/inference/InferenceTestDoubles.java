@@ -42,6 +42,22 @@ final class InferenceTestDoubles {
     Instant createdAt = Instant.now();
     /** Primer despacho, como en el repositorio persistente. */
     Instant dispatchedAt;
+    /** Primera espera al proveedor, como la columna provider_wait_started_at. */
+    Instant providerWaitStartedAt;
+    /** Reloj con el que se anota esa espera. */
+    java.util.function.Supplier<Instant> waitClock = Instant::now;
+
+    @Override
+    public void markProviderWait(InferenceKey key) {
+      if (providerWaitStartedAt == null) {
+        providerWaitStartedAt = waitClock.get();
+      }
+    }
+
+    @Override
+    public Optional<Instant> providerWaitStartedAt(InferenceKey key) {
+      return Optional.ofNullable(providerWaitStartedAt);
+    }
 
     @Override
     public Optional<InferenceOperation> find(InferenceKey key) {
@@ -79,6 +95,12 @@ final class InferenceTestDoubles {
     @Override
     public List<InferenceKey> claimUnresolved(int limit, Duration backoff) {
       return keysIn(limit, InferenceStatus.OUTCOME_UNKNOWN, InferenceStatus.DISPATCHED);
+    }
+
+    @Override
+    public List<InferenceKey> claimExpiredHolds(int limit, Duration backoff) {
+      return rows.values().stream().filter(op -> op.status() == InferenceStatus.WAITING
+          && op.detail().aiHoldUntil() != null).map(InferenceOperation::key).limit(limit).toList();
     }
 
     @Override
@@ -144,6 +166,8 @@ final class InferenceTestDoubles {
   static final class Model implements InferenceModelPort {
     boolean available = true;
     boolean ready = true;
+    /** Por dónde sale la función según la política. */
+    Route route = Route.ORGANIZATION;
     BigDecimal estimate = BigDecimal.ZERO;
     Supplier<Reply> next = () -> reply("{\"score\":80}");
     Optional<Reply> recorded = Optional.empty();
@@ -167,6 +191,11 @@ final class InferenceTestDoubles {
     @Override
     public boolean ready(UUID courseCohortId) {
       return ready;
+    }
+
+    @Override
+    public Route route(UUID courseCohortId) {
+      return route;
     }
 
     @Override

@@ -27,6 +27,8 @@ class CourseOwnershipUnavailableContractTest {
   private static final String OPENAPI = "docs/contracts/llm-service.openapi.yaml";
   private static final String CORRECTIONS = "/v1/courses/{courseCohortId}/open-answer-corrections";
   private static final String UNAVAILABLE_REF = "#/components/responses/CourseOwnershipUnavailable";
+  /** Estas APIs resuelven la pertenencia desde llm.course_organizations, no mediante la guarda de Cursos. */
+  private static final String COURSE_POLICY_PATH = "/function-policies/";
   /** Cohorte en el path, como la reconoce {@code CourseOrganizationGateFilter}. */
   private static final Pattern COURSE_IN_PATH = Pattern.compile("/(?:course-cohorts|courses)/\\{");
   private static final Set<String> HTTP_METHODS =
@@ -54,7 +56,8 @@ class CourseOwnershipUnavailableContractTest {
   void everyOperationWithACohortInThePathDeclaresA503() {
     List<String> missing = new ArrayList<>();
     map(document, "paths").forEach((path, item) -> {
-      if (!COURSE_IN_PATH.matcher(path).find() || path.startsWith("/public")) {
+      if (!COURSE_IN_PATH.matcher(path).find() || path.startsWith("/public")
+          || path.startsWith(COURSE_POLICY_PATH)) {
         return;
       }
       asMap(item).forEach((method, operation) -> {

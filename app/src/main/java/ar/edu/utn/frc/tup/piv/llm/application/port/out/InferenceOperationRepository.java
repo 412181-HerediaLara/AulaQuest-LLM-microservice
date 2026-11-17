@@ -20,6 +20,18 @@ public interface InferenceOperationRepository {
    * @return las fechas de la operación, si existe */
   Optional<InferenceTimeline> timeline(InferenceKey key);
 
+  /** Anota que la operación empezó a esperar al proveedor; no pisa la primera.
+   * @param key identidad */
+  default void markProviderWait(InferenceKey key) {
+    // Sin registro de la espera: la ventana solo se puede medir desde la aceptación.
+  }
+
+  /** @param key identidad
+   * @return cuándo empezó a esperar al proveedor, si alguna vez esperó */
+  default Optional<Instant> providerWaitStartedAt(InferenceKey key) {
+    return Optional.empty();
+  }
+
   /** @param key identidad
    * @return la correlación guardada, si la operación existe */
   Optional<InferenceCorrelation> correlation(InferenceKey key);
@@ -47,6 +59,14 @@ public interface InferenceOperationRepository {
    * @param backoff espera hasta el próximo turno de cada una
    * @return las operaciones tomadas */
   List<InferenceKey> claimUnresolved(int limit, Duration backoff);
+
+  /** Toma operaciones en WAITING cuya retención de política
+   * ({@code ai_hold_until}) venció, con {@code FOR UPDATE SKIP LOCKED}, para
+   * pasarlas a FAILED; las más vencidas primero.
+   * @param limit máximo a tomar
+   * @param backoff espera hasta que otro worker las vuelva a tomar
+   * @return las operaciones tomadas */
+  List<InferenceKey> claimExpiredHolds(int limit, Duration backoff);
 
   /** Adelanta el turno de una operación en espera (el llamador reintentó).
    * @param key identidad */

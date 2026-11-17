@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.L
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretHandle;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
@@ -13,7 +14,9 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -239,6 +242,32 @@ public class StudentAssistantKeyRepository implements StudentAssistantKeyPort {
         + " or (c.id is not null and c.state='ACTIVE'))",
         UUID.class, java.util.stream.Stream.concat(args.stream(), java.util.stream.Stream.of(organizationId))
             .toArray()));
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public Map<UUID, ModelRetention> retentionOf(UUID organizationId, Collection<UUID> deploymentIds) {
+    if (deploymentIds.isEmpty()) {
+      return Map.of();
+    }
+    List<Object> args = new ArrayList<>(List.of(organizationId));
+    args.addAll(deploymentIds);
+    Map<UUID, ModelRetention> found = new HashMap<>();
+    jdbc.query("select b.deployment_id,b.retention_class,b.accepted_for_assisted_levels,"
+        + "coalesce(c.provider_key,d.provider_key) provider_key,"
+        + "c.public_configuration->>'baseUrl' base_url from llm.byok_enabled_model b"
+        + " join llm.model_deployments d on d.id=b.deployment_id"
+        + " left join llm.provider_credentials c on c.id=d.credential_id"
+        + " where b.organization_id=? and b.deployment_id in (" + placeholders(deploymentIds.size()) + ")",
+        rs -> {
+          // Sin retención declarada vale la derivada del host.
+          RetentionClass declared = RetentionClass.parse(rs.getString("retention_class"));
+          RetentionClass retention = declared != null ? declared
+              : RetentionClass.defaultFor(rs.getString("provider_key"), rs.getString("base_url"));
+          found.put(rs.getObject("deployment_id", UUID.class),
+              new ModelRetention(retention, rs.getBoolean("accepted_for_assisted_levels")));
+        }, args.toArray());
+    return found;
   }
 
   /** {@inheritDoc} */

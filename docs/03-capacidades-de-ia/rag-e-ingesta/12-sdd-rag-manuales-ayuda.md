@@ -318,6 +318,22 @@ propagan `traceparent` y `X-Request-Id`.
 | `DELETE /help/manuals/{id}` | `llm.help-manual.write` | Borra un manual `FAILED`. El activo **no se puede retirar** (409) ni uno en `INDEXING` (409). |
 | `POST /help/chat` (`sessionId?`, `message`) | cualquiera de `llm.help-{student,professor,gestor,admin}.read` | Envía un mensaje. Sin `sessionId` abre una sesión. Responde `sessionId` y el texto. |
 | `DELETE /help/chat/{sessionId}` | cualquiera de `llm.help-*.read` | Cierra la sesión y borra el historial (el frontend lo llama al cerrar sesión). |
+| `GET /help/features` | cualquiera de `llm.help-*.read` | Índice de guías del manual activo de la audiencia, agrupado por capítulo (lectura estructurada, sin RAG). |
+| `GET /help/features/{featureNumber}` | cualquiera de `llm.help-*.read` | Detalle de una guía: ubicación, apartados en ítems, guías relacionadas y `route` (ruta de pantalla o `null`). `400` por formato, `404` si no existe. |
+| `GET /help/routes?audience=` | `llm.help-manual.read` | Guías del manual activo con su ruta y las rutas huérfanas. Ver [16-sdd-rutas-de-pantalla-centro-de-ayuda.md](16-sdd-rutas-de-pantalla-centro-de-ayuda.md). |
+| `PUT /help/routes/{audience}` | `llm.help-manual.write` | Upsert por lote, todo o nada; una entrada sin `route` borra la de esa guía. `422` por ruta inválida o guía inexistente. |
+| `DELETE /help/routes/{audience}/{featureNumber}` | `llm.help-manual.write` | Borra la ruta de una guía. |
+
+**Portada y audiencia (implementado).** `POST /help/manuals` lee la primera página del PDF: debe decir
+«MANUAL DE AYUDA PARA ESTUDIANTES / DOCENTES / GESTORES / ADMINISTRADORES» y coincidir con la
+`audience` elegida. Si no coincide, o no hay título reconocible, responde `400` antes de registrar
+nada. Es una segunda barrera: la primera es el combobox del front, que no debe permitir cambiar la
+audiencia al actualizar un manual.
+
+**Chat (implementado).** Sin palabra clave la respuesta es la ruta en una línea más los pasos (el
+propósito solo con «qué es»). Al ofrecer opciones se recuerda el apartado de la pregunta original, de
+modo que elegir «2» responde solo eso; viaja en `help_chat_sessions.pending_options` como
+`12.1,12.2|PROCEDIMIENTO`, sin migración.
 
 Errores esperables: 400 (mensaje vacío o demasiado largo, PDF inválido, audiencia desconocida),
 403 (sin permiso o rol no reconocido), 404 (sesión inexistente, ajena o de otra organización),

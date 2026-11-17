@@ -63,6 +63,17 @@ public interface RagReindexStore {
     }
   }
 
+  /** Tamaño del índice de un curso, para estimar su reindexado.
+   * @param courseCohortId curso
+   * @return fragmentos de sus documentos activos y el modelo vigente */
+  default IndexSize indexSize(UUID courseCohortId) {
+    throw new UnsupportedOperationException("Este store no estima el tamaño del índice");
+  }
+
+  /** @param chunks fragmentos de texto de los documentos activos del curso
+   * @param currentModel modelo vigente, o {@code null} si el curso no tiene */
+  record IndexSize(long chunks, String currentModel) { }
+
   /** @param id fragmento
    * @param vector vector nuevo
    * @param embeddingModel modelo que lo generó, {@code "proveedor:modelo"}

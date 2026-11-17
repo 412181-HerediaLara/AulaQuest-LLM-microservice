@@ -39,7 +39,7 @@ public record GradingCriteria(List<GradingCriterion> items) {
   private static final BigDecimal TOTAL_WEIGHT = BigDecimal.valueOf(100);
 
   /** Tope de decimales para evitar sumas de costo excesivo. */
-  private static final int MAX_WEIGHT_DECIMALS = 100;
+  public static final int MAX_WEIGHT_DECIMALS = 100;
 
   /** Decimales del total con los que se decide si es correcta. */
   private static final int DECISION_SCALE = 1;

@@ -32,6 +32,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CriterionScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriterion;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalty;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PenaltyScore;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceKind;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReferenceMaterial;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
@@ -212,6 +214,66 @@ class OpenAnswerCorrectionControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.corrector_version").value("open-answer-ai-v2"))
         .andExpect(jsonPath("$.criteria_scores").doesNotExist());
+  }
+
+  // 4.80.0: las penalizaciones llegan al camino con IA y vuelven el neto,
+  // la rúbrica antes de descontar y cada descuento en snake_case.
+  @Test
+  void penaltiesReachTheAiPathAndTheDiscountComesBack() throws Exception {
+    var evaluation = new RubricEvaluation(false, 0.5, "Bien.", "model-x", "open-answer-rubric-v1-p1", List.of(),
+        0.8, List.of(new PenaltyScore("ortografia", "Ortografía", new BigDecimal("30"), 1, 0.3, "Faltas.")));
+    var verdict = new CorrectionVerdict(false, true, ReviewReason.RUBRIC_NOT_MET, 1.0, List.of(), List.of());
+    when(refiner.refine(any(), any())).thenReturn(
+        new AiCorrectionRefiner.AiRefinement(AiOutcome.APPLIED, verdict, evaluation));
+
+    mvc.perform(asTheoreticalService(post(path)).content("""
+            {"question_statement":"Explicá el aislamiento.","student_answer":"Una no ve a la otra.",
+             "penalties":[{"key":"ortografia","name":"Ortografía","description":"Sin faltas","weight":30}]}"""))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.score").value(0.5))
+        .andExpect(jsonPath("$.rubric_score").value(0.8))
+        .andExpect(jsonPath("$.correct").value(false))
+        .andExpect(jsonPath("$.prompt_version").value("open-answer-rubric-v1-p1"))
+        .andExpect(jsonPath("$.penalty_scores[0].key").value("ortografia"))
+        .andExpect(jsonPath("$.penalty_scores[0].name").value("Ortografía"))
+        .andExpect(jsonPath("$.penalty_scores[0].weight").value(30))
+        .andExpect(jsonPath("$.penalty_scores[0].breach").value(1.0))
+        .andExpect(jsonPath("$.penalty_scores[0].deduction").value(0.3))
+        .andExpect(jsonPath("$.penalty_scores[0].justification").value("Faltas."));
+
+    var question = ArgumentCaptor.forClass(AiCorrectionRefiner.AiQuestion.class);
+    verify(refiner).refine(question.capture(), any());
+    assertThat(question.getValue().penalties().items()).extracting(GradingPenalty::key)
+        .containsExactly("ortografia");
+  }
+
+  @Test
+  void withoutPenaltiesTheDiscountDoesNotTravel() throws Exception {
+    var evaluation = new RubricEvaluation(true, 1.0, "Bien.", "model-x", "open-answer-rubric-v1");
+    var verdict = new CorrectionVerdict(true, true, ReviewReason.RUBRIC_MET, 1.0, List.of(), List.of());
+    when(refiner.refine(any(), any())).thenReturn(
+        new AiCorrectionRefiner.AiRefinement(AiOutcome.APPLIED, verdict, evaluation));
+
+    mvc.perform(asTheoreticalService(post(path)).content(BODY))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rubric_score").doesNotExist())
+        .andExpect(jsonPath("$.penalty_scores").doesNotExist());
+  }
+
+  @Test
+  void invalidPenaltiesAreABadRequestWithTheirPathAndDoNotReserveTheKey() throws Exception {
+    mvc.perform(asTheoreticalService(post(path)).content("""
+            {"question_statement":"Explicá.","student_answer":"Respuesta.",
+             "penalties":[{"key":"a","name":"A","description":"D","weight":60},
+                          null,
+                          {"key":"b","name":"B","description":"D","weight":0}]}"""))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error").value("validation_error"))
+        .andExpect(jsonPath("$.violations", contains(
+            "penalties[1] es obligatorio",
+            "penalties[2].weight tiene que ser mayor que 0 y hasta 100")));
+
+    verify(idempotency, never()).replay(anyString(), any(), any(), anyString());
   }
 
   // 4.71.0: teacher_context llega al camino con IA y nunca vuelve en la respuesta.

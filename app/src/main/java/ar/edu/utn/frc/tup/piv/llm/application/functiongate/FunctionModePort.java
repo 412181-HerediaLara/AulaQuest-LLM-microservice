@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Persistence of organization function modes. */
+/** Read of the function modes kept by the policy (ADR-032). */
 public interface FunctionModePort {
 
   /**
@@ -28,12 +28,4 @@ public interface FunctionModePort {
    * @return the stored entry, empty when none was saved
    */
   Optional<Entry> find(UUID organization, ModelFunction function);
-
-  /** Saves (inserts or replaces) the mode of a function in an organization.
-   * @param organization organization identifier
-   * @param function function to configure
-   * @param mode policy to store
-   * @param actor user making the change
-   * @return the stored entry */
-  Entry save(UUID organization, ModelFunction function, FunctionMode mode, UUID actor);
 }

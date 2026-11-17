@@ -80,8 +80,8 @@ public class AgentMentionService {
   private final Retrieval retrieval;
   /** Invocación al modelo, pasando siempre por el AI Gateway (M1). */
   private final ModelInvocationService modelInvocationService;
-  /** Resolución de la función del agente; por defecto hereda del Tutor. */
-  private AgentModelSelection agentModelSelection = course -> ModelFunction.TUTOR;
+  /** Función con la que se invoca al modelo: la propia del agente. */
+  private AgentModelSelection agentModelSelection = course -> ModelFunction.AGENT;
   /** Moderación previa síncrona de la respuesta generada. */
   private final ModerationDecisionUseCase moderationDecisionUseCase;
   /** Control de cuotas diarias por alumno y función. */
@@ -244,7 +244,7 @@ public class AgentMentionService {
     this.modelTimeout = Duration.ofMillis(modelTimeoutMs);
   }
 
-  /** Inyecta la resolución real; los fixtures sin ella heredan del Tutor.
+  /** Inyecta la resolución real; los fixtures sin ella usan AGENT.
    * @param selectionParam resolución del modelo del agente */
   @Autowired(required = false)
   public void setAgentModelSelection(AgentModelSelection selectionParam) {

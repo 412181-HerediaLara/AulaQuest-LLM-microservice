@@ -104,8 +104,8 @@ class ChangeSetJsonReaderTest {
     assertThat(reader.read(fencedContent, stored).operations().get(0).afterContent())
         .contains("```java");
 
-    assertThatThrownBy(() -> reader.read("```json\n" + payload("[]") + "\n```", stored))
-        .isInstanceOf(InvalidAuthoringChangeSetException.class);
+    assertThat(reader.read("```json\n" + payload(validOps()) + "\n```", stored).operations())
+        .hasSize(1);
   }
 
   @Test
@@ -143,11 +143,38 @@ class ChangeSetJsonReaderTest {
   }
 
   @Test
-  void rejectsMarkdownFencesAndTrailingText() {
-    assertThatThrownBy(() -> reader.read("```json\n" + payload("[]") + "\n```", stored))
+  void toleratesFencesAndProseAroundTheObjectButStaysStrictInside() {
+    String json = payload(validOps());
+    assertThat(reader.read("Here you go:\n```json\n" + json + "\n```\nDone.", stored)
+        .operations()).hasSize(1);
+    assertThat(reader.read(json + " texto", stored).operations()).hasSize(1);
+    String unknown = json.replace("\"summary\"", "\"extra\":1,\"summary\"");
+    assertThatThrownBy(() -> reader.read("```json\n" + unknown + "\n```", stored))
         .isInstanceOf(InvalidAuthoringChangeSetException.class);
-    assertThatThrownBy(() -> reader.read(payload("[]") + " texto", stored))
+  }
+
+  @Test
+  void bracesInsideStringsDoNotBreakTheExtraction() {
+    String json = payload(
+        """
+        [{"operation":"MODIFY","path":"README.md","before_sha256":"%s",
+          "after_content":"if (x) { \\"}\\" }"}]
+        """.formatted(before));
+    assertThat(reader.read("```\n" + json + "\n``` {tail", stored)
+        .operations().get(0).afterContent()).contains("}");
+  }
+
+  @Test
+  void aTruncatedObjectIsRejected() {
+    String json = payload(validOps());
+    assertThatThrownBy(() -> reader.read("```json\n" + json.substring(0, json.length() - 5), stored))
         .isInstanceOf(InvalidAuthoringChangeSetException.class);
+  }
+
+  private String validOps() {
+    return """
+        [{"operation":"MODIFY","path":"README.md","before_sha256":"%s","after_content":"# Hola 2\\n"}]
+        """.formatted(before);
   }
 
   @Test

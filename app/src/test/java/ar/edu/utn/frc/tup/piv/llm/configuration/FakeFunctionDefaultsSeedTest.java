@@ -32,13 +32,15 @@ class FakeFunctionDefaultsSeedTest {
 
 
   @Test
-  void doesNothingWhenBothFunctionsAlreadyHaveAnAssignment() {
+  void doesNothingWhenEveryFunctionAlreadyHasAnAssignment() {
     var jdbc = mock(JdbcTemplate.class);
     var configs = mock(FunctionModelConfigRepository.class);
     var crypto = mock(EncryptedSecretService.class);
     when(configs.find(ModelFunction.TUTOR))
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(UUID.randomUUID(), true)));
     when(configs.find(ModelFunction.EVALUATOR))
+        .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(UUID.randomUUID(), true)));
+    when(configs.find(ModelFunction.AGENT))
         .thenReturn(Optional.of(new FunctionModelConfigRepository.Config(UUID.randomUUID(), true)));
     var seed = new FakeFunctionDefaultsSeed(jdbc, configs, crypto, new OrganizationScopeContext(), ORGANIZATION);
 
@@ -50,7 +52,7 @@ class FakeFunctionDefaultsSeedTest {
   }
 
   @Test
-  void createsCredentialDeploymentAndAssignsBothFunctionsWhenNothingExists() {
+  void createsCredentialDeploymentAndAssignsEveryFunctionWhenNothingExists() {
     var jdbc = mock(JdbcTemplate.class);
     var configs = mock(FunctionModelConfigRepository.class);
     var crypto = mock(EncryptedSecretService.class);
@@ -66,9 +68,10 @@ class FakeFunctionDefaultsSeedTest {
 
     seed.run(null);
 
-    // El stub reporta "no existe" en las dos búsquedas de credencial (una por función), así que
+    // El stub reporta "no existe" en las tres búsquedas de credencial (una por función), así que
     // cada una crea la suya; la reutilización entre llamadas la cubre el tercer test de esta clase.
-    verify(jdbc, times(2))
+    // El agente se siembra con el mismo modelo fake del tutor (desde V276 no lo hereda).
+    verify(jdbc, times(3))
         .update(
             contains("insert into llm.provider_credentials"),
             any(UUID.class),
@@ -80,7 +83,7 @@ class FakeFunctionDefaultsSeedTest {
             anyString(),
             any(UUID.class),
             eq(ORGANIZATION));
-    verify(jdbc, times(1))
+    verify(jdbc, times(2))
         .update(
             contains("insert into llm.model_deployments"),
             any(UUID.class),
@@ -103,9 +106,10 @@ class FakeFunctionDefaultsSeedTest {
     ArgumentCaptor<UUID> deploymentIds = ArgumentCaptor.forClass(UUID.class);
     ArgumentCaptor<ModelFunction> functions = ArgumentCaptor.forClass(ModelFunction.class);
     ArgumentCaptor<CallerIdentity> actors = ArgumentCaptor.forClass(CallerIdentity.class);
-    verify(configs, times(2))
+    verify(configs, times(3))
         .upsert(functions.capture(), deploymentIds.capture(), actors.capture());
-    assertThat(functions.getAllValues()).containsExactly(ModelFunction.TUTOR, ModelFunction.EVALUATOR);
+    assertThat(functions.getAllValues())
+        .containsExactly(ModelFunction.TUTOR, ModelFunction.EVALUATOR, ModelFunction.AGENT);
     assertThat(deploymentIds.getAllValues()).doesNotContainNull();
     assertThat(actors.getAllValues())
         .allSatisfy(

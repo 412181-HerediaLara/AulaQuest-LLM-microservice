@@ -11,6 +11,8 @@ import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyS
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PinnedView;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.PolicyView;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService.StudentKeyStatus;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderId;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentAssistantKeyService.Overview;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCourseViewService.CourseView;
@@ -40,6 +42,10 @@ public final class StudentKeyDtos {
   static final String COURSE_ID = "course_id";
   /** Campo de la versión del consentimiento. */
   static final String CONSENT_VERSION = "consent_version";
+  /** Nombre JSON del nombre del proveedor para mostrar. */
+  static final String PROVIDER_LABEL = "provider_label";
+  /** Nombre JSON de la clase de retención. */
+  static final String RETENTION_CLASS = "retention_class";
 
   private StudentKeyDtos() { }
 
@@ -133,23 +139,39 @@ public final class StudentKeyDtos {
     }
   }
 
-  /** @param provider nombre público
-   * @param label nombre para mostrar */
-  public record AdmittedProvider(String provider, String label) {
+  // Proveedor que el alumno puede cargar.
+  // - provider: identificador público y estable
+  // - label: nombre para mostrar
+  // - providerLabel: igual que label, con el nombre de los demás objetos
+  // - retentionClass: retención del proveedor (la menos favorable)
+  // - keyPrefix: prefijo de la key si su formato se valida; si no, ausente
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record AdmittedProvider(String provider, String label, @JsonProperty(PROVIDER_LABEL) String providerLabel,
+      @JsonProperty(RETENTION_CLASS) String retentionClass, @JsonProperty("key_prefix") String keyPrefix) {
     static AdmittedProvider from(StudentKeyProvider source) {
-      return new AdmittedProvider(source.id(), source.label());
+      return new AdmittedProvider(source.id(), source.label(), source.label(), source.retention().name(),
+          source.keyPrefix().isEmpty() ? null : source.keyPrefix());
     }
   }
 
   // Una key del alumno: lleva la máscara, nunca la key.
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record KeyItem(String provider, @JsonProperty("masked_key") String maskedKey, String status, int priority,
+  public record KeyItem(String provider, @JsonProperty(PROVIDER_LABEL) String providerLabel, boolean offered,
+      @JsonProperty("masked_key") String maskedKey, String status, int priority,
       @JsonProperty("last_failure_reason") String lastFailureReason,
       @JsonProperty("last_failure_at") Instant lastFailureAt,
       @JsonProperty(CONSENT_VERSION) String consentVersion, @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("rotated_at") Instant rotatedAt, @JsonProperty("last_used_at") Instant lastUsedAt) {
+    /** Key recién guardada: el nombre del proveedor es su identificador.
+     * @param key key guardada
+     * @return la key, con su proveedor ofrecido */
     static KeyItem from(StoredKey key) {
-      return new KeyItem(key.provider(), key.mask(), key.status(), key.priority(), key.lastFailureReason(),
+      return from(key, Map.of(key.provider(), key.provider()));
+    }
+
+    static KeyItem from(StoredKey key, Map<String, String> offered) {
+      return new KeyItem(key.provider(), offered.getOrDefault(key.provider(), key.provider()),
+          offered.containsKey(key.provider()), key.mask(), key.status(), key.priority(), key.lastFailureReason(),
           key.lastFailureAt(),
           key.consentVersion(), key.createdAt(), key.rotatedAt(), key.lastUsedAt());
     }
@@ -161,8 +183,10 @@ public final class StudentKeyDtos {
   public record KeyOverview(@JsonProperty("admitted_providers") List<AdmittedProvider> admittedProviders,
       @JsonProperty(CONSENT_VERSION) String consentVersion, List<KeyItem> keys) {
     static KeyOverview from(Overview overview) {
+      Map<String, String> offered = new java.util.HashMap<>();
+      overview.admitted().forEach(provider -> offered.put(provider.id(), provider.label()));
       return new KeyOverview(overview.admitted().stream().map(AdmittedProvider::from).toList(),
-          overview.consentVersion(), overview.keys().stream().map(KeyItem::from).toList());
+          overview.consentVersion(), overview.keys().stream().map(key -> KeyItem.from(key, offered)).toList());
     }
   }
 
@@ -170,24 +194,35 @@ public final class StudentKeyDtos {
    * @param latencyMs latencia del proveedor */
   public record TestResult(boolean ok, @JsonProperty("latency_ms") long latencyMs) { }
 
-  /** @param provider nombre público
-   * @param function {@code tutor} o {@code code_agent}
-   * @param deploymentId despliegue del sistema
-   * @param modelId modelo
-   * @param displayName nombre para mostrar, solo en los disponibles
-   * @param valid solo en los fijados: si el modelo sigue habilitado para esa función */
+  // Un modelo fijado o disponible.
+  // - provider: identificador público del proveedor
+  // - function: tutor o code_agent
+  // - deploymentId: despliegue del sistema
+  // - modelId: modelo
+  // - displayName: nombre para mostrar, solo en los disponibles
+  // - valid: solo en los fijados, si el modelo sigue habilitado
+  // - providerLabel: nombre del proveedor, solo en los disponibles
+  // - retentionClass: retención declarada por el ADMIN (disponibles)
+  // - acceptedForAssistedLevels: aceptación del ADMIN (disponibles)
+  // - assistedAllowed: si atiende ASISTIDO y AGENTE con la key del alumno
+  //   (disponibles)
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record ModelItem(String provider, String function, @JsonProperty(DEPLOYMENT_ID) UUID deploymentId,
       @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName,
-      Boolean valid) {
+      Boolean valid, @JsonProperty(PROVIDER_LABEL) String providerLabel,
+      @JsonProperty(RETENTION_CLASS) String retentionClass,
+      @JsonProperty("accepted_for_assisted_levels") Boolean acceptedForAssistedLevels,
+      @JsonProperty("assisted_allowed") Boolean assistedAllowed) {
     static ModelItem from(PinnedView view) {
       var pin = view.pin();
-      return new ModelItem(pin.provider(), pin.function(), pin.deploymentId(), pin.modelId(), null, view.valid());
+      return new ModelItem(pin.provider(), pin.function(), pin.deploymentId(), pin.modelId(), null, view.valid(),
+          null, null, null, null);
     }
 
     static ModelItem from(FunctionModel model) {
       return new ModelItem(model.provider(), model.function(), model.deploymentId(), model.modelId(),
-          model.displayName(), null);
+          model.displayName(), null, model.providerLabel(), model.retentionClass().name(),
+          model.acceptedForAssistedLevels(), model.assistedAllowed());
     }
   }
 
@@ -202,15 +237,32 @@ public final class StudentKeyDtos {
     }
   }
 
-  /** Marca BYOK de un modelo, tal como la manda el ADMIN.
-   * @param deploymentId despliegue del sistema
-   * @param tutorEnabled habilitado para el tutor
-   * @param codeAgentEnabled habilitado para Ask y Agent */
+  // Marca BYOK de un modelo, tal como la manda el ADMIN. Lo que no viene
+  // conserva el valor actual.
+  // - deploymentId: despliegue del sistema
+  // - tutorEnabled: habilitado para el tutor
+  // - codeAgentEnabled: habilitado para Ask y Agent
+  // - retentionClass: retención del proveedor (o la derivada del host)
+  // - acceptedForAssistedLevels: aceptación del ADMIN para ASISTIDO y AGENTE
+  // - probeMode: MODELS o CHAT_1_TOKEN
   public record ByokMarkRequest(@JsonProperty(DEPLOYMENT_ID) UUID deploymentId,
       @JsonProperty("tutor_enabled") boolean tutorEnabled,
-      @JsonProperty("code_agent_enabled") boolean codeAgentEnabled) {
+      @JsonProperty("code_agent_enabled") boolean codeAgentEnabled,
+      @JsonProperty(RETENTION_CLASS) String retentionClass,
+      @JsonProperty("accepted_for_assisted_levels") Boolean acceptedForAssistedLevels,
+      @JsonProperty("probe_mode") String probeMode) {
     Mark toMark() {
-      return new Mark(deploymentId, tutorEnabled, codeAgentEnabled);
+      return new Mark(deploymentId, tutorEnabled, codeAgentEnabled, retention(), acceptedForAssistedLevels,
+          probeMode);
+    }
+
+    private RetentionClass retention() {
+      if (retentionClass == null || retentionClass.isBlank()) {
+        return null;
+      }
+      return RetentionClass.find(retentionClass).orElseThrow(() -> CatalogCodes.unprocessable(
+          "retention_class no es una clase conocida.", RETENTION_CLASS, CatalogCodes.VALIDATION_INVALID_VALUE,
+          Map.of()));
     }
   }
 
@@ -222,19 +274,45 @@ public final class StudentKeyDtos {
    * @param modelId identificador del modelo en el proveedor */
   public record CatalogModelRequest(String provider, @JsonProperty("model_id") String modelId) { }
 
-  /** @param deploymentId despliegue del sistema
-   * @param provider proveedor del catálogo
-   * @param modelId modelo
-   * @param displayName nombre para mostrar
-   * @param tutorEnabled habilitado para el tutor
-   * @param codeAgentEnabled habilitado para Ask y Agent */
+  // Un modelo del sistema con sus marcas BYOK.
+  // - deploymentId: despliegue del sistema
+  // - provider: identificador público del proveedor
+  // - modelId: modelo
+  // - displayName: nombre para mostrar
+  // - tutorEnabled: habilitado para el tutor
+  // - codeAgentEnabled: habilitado para Ask y Agent
+  // - providerLabel: nombre del proveedor para mostrar
+  // - host: host al que sale la key del alumno
+  // - retentionClass: cómo retiene el proveedor lo que recibe
+  // - acceptedForAssistedLevels: el ADMIN lo aceptó para ASISTIDO y AGENTE
+  // - acceptedBy: ADMIN que lo aceptó
+  // - acceptedAt: cuándo lo aceptó
+  // - probeMode: cómo se prueba la key del alumno
   public record ByokModelItem(@JsonProperty(DEPLOYMENT_ID) UUID deploymentId, String provider,
       @JsonProperty("model_id") String modelId, @JsonProperty("display_name") String displayName,
       @JsonProperty("tutor_enabled") boolean tutorEnabled,
-      @JsonProperty("code_agent_enabled") boolean codeAgentEnabled) {
+      @JsonProperty("code_agent_enabled") boolean codeAgentEnabled,
+      @JsonProperty(PROVIDER_LABEL) String providerLabel, String host,
+      @JsonProperty(RETENTION_CLASS) String retentionClass,
+      @JsonProperty("accepted_for_assisted_levels") boolean acceptedForAssistedLevels,
+      @JsonProperty("accepted_by") UUID acceptedBy, @JsonProperty("accepted_at") Instant acceptedAt,
+      @JsonProperty("probe_mode") String probeMode) {
     static ByokModelItem from(ByokModel model) {
+      var policy = model.policy();
       return new ByokModelItem(model.deploymentId(), model.provider(), model.modelId(), model.displayName(),
-          model.tutorEnabled(), model.codeAgentEnabled());
+          model.tutorEnabled(), model.codeAgentEnabled(), model.origin().providerLabel(), hostOf(model),
+          policy.retentionClass().name(), policy.acceptedForAssistedLevels(), policy.acceptedBy(),
+          policy.acceptedAt(), policy.probeMode());
+    }
+
+    private static String hostOf(ByokModel model) {
+      String fromUrl = ByokProviderId.host(model.origin().baseUrl());
+      return fromUrl != null ? fromUrl : switch (model.origin().providerKey()) {
+        case ByokProviderId.GEMINI -> "generativelanguage.googleapis.com";
+        case ByokProviderId.ANTHROPIC -> "api.anthropic.com";
+        case ByokProviderId.CHATGPT_CODEX -> "chatgpt.com";
+        default -> null;
+      };
     }
   }
 
@@ -272,11 +350,15 @@ public final class StudentKeyDtos {
   /** @param assistance nivel de asistencia
    * @param function función que lo sirve
    * @param available si responde
-   * @param reason por qué no responde; {@code null} si responde */
+   * @param reason por qué no responde; {@code null} si responde
+   * @param byokApplicable si la función admite la key del alumno (falso
+   *     con la función apagada, sin moderador o en TEACHER_KEY_ONLY) */
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  public record EffectiveItem(String assistance, String function, boolean available, String reason) {
+  public record EffectiveItem(String assistance, String function, boolean available, String reason,
+      @JsonProperty("byok_applicable") boolean byokApplicable) {
     static EffectiveItem from(LevelState level) {
-      return new EffectiveItem(level.assistance(), level.function(), level.available(), level.reason());
+      return new EffectiveItem(level.assistance(), level.function(), level.available(), level.reason(),
+          level.byokApplicable());
     }
   }
 
@@ -312,10 +394,25 @@ public final class StudentKeyDtos {
     }
   }
 
-  /** @param courseId curso
-   * @param practiceMode modo de práctica */
+  // Modo de práctica de un curso para Practical.
+  // - courseId: curso
+  // - practiceMode: modo que rige hoy (SYSTEM_ONLY si ningún nivel admite
+  //   la key del alumno); es el que Practical congela en el intento
+  // - configuredPracticeMode: modo que fijó el docente
+  // - levels: si cada nivel admite la key del alumno y, si no, por qué
   public record ModeResponse(@JsonProperty(COURSE_ID) UUID courseId,
-      @JsonProperty(PRACTICE_MODE) String practiceMode) { }
+      @JsonProperty(PRACTICE_MODE) String practiceMode,
+      @JsonProperty("configured_practice_mode") String configuredPracticeMode, List<ModeLevelItem> levels) {
+  }
+
+  // - assistance: nivel de asistencia
+  // - function: función que lo sirve
+  // - byokApplicable: si la función admite la key del alumno
+  // - reason: FUNCTION_DISABLED, FUNCTION_TEACHER_KEY_ONLY o
+  //   MODERATOR_UNAVAILABLE si no la admite; null si la admite
+  @JsonInclude(JsonInclude.Include.ALWAYS)
+  public record ModeLevelItem(String assistance, String function,
+      @JsonProperty("byok_applicable") boolean byokApplicable, String reason) { }
 
   /** @param offeredProviders proveedores que admite al menos uno de los cursos
    * @param courses cursos del alumno en la organización */
@@ -326,14 +423,22 @@ public final class StudentKeyDtos {
     }
   }
 
-  /** @param courseId curso
-   * @param practiceMode modo de práctica
-   * @param admittedProviders proveedores que el curso admite
-   * @param levels los tres niveles */
+  // Un curso del alumno.
+  // - courseId: curso
+  // - practiceMode: modo que rige; SYSTEM_ONLY si ningún nivel admite la
+  //   key del alumno
+  // - configuredPracticeMode: modo que fijó el docente
+  // - byokAvailable: si algún nivel admite la key del alumno
+  // - admittedProviders: proveedores que el curso admite (vacío si no
+  //   hay key propia posible)
+  // - levels: los tres niveles
   public record CourseItem(@JsonProperty(COURSE_ID) UUID courseId, @JsonProperty(PRACTICE_MODE) String practiceMode,
+      @JsonProperty("configured_practice_mode") String configuredPracticeMode,
+      @JsonProperty("byok_available") boolean byokAvailable,
       @JsonProperty("admitted_providers") List<String> admittedProviders, List<CourseLevelItem> levels) {
     static CourseItem from(CourseView course) {
-      return new CourseItem(course.courseId(), course.practiceMode(), course.admittedProviders(),
+      return new CourseItem(course.courseId(), course.practiceMode(), course.configuredPracticeMode(),
+          course.byokAvailable(), course.admittedProviders(),
           course.levels().stream().map(CourseLevelItem::from).toList());
     }
   }
@@ -342,14 +447,17 @@ public final class StudentKeyDtos {
    * @param source fuente del próximo turno
    * @param provider proveedor de la key que se usaría, o null
    * @param skippedKeys keys saltadas y por qué
-   * @param unavailableReason por qué la función no responde, o null */
+   * @param unavailableReason por qué la función no responde, o null
+   * @param byokApplicable si la función admite la key del alumno */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   public record CourseLevelItem(String assistance, String source, String provider,
       @JsonProperty("skipped_keys") List<SkippedKeyItem> skippedKeys,
-      @JsonProperty("unavailable_reason") String unavailableReason) {
+      @JsonProperty("unavailable_reason") String unavailableReason,
+      @JsonProperty("byok_applicable") boolean byokApplicable) {
     static CourseLevelItem from(LevelView level) {
       return new CourseLevelItem(level.assistance(), level.source().name(), level.provider(),
-          level.skippedKeys().stream().map(SkippedKeyItem::from).toList(), level.unavailableReason());
+          level.skippedKeys().stream().map(SkippedKeyItem::from).toList(), level.unavailableReason(),
+          level.byokApplicable());
     }
   }
 

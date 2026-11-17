@@ -40,6 +40,7 @@ class AssistantTurnCredentialIT extends AbstractIntegrationIT {
   @Autowired private StudentKeyRouting routing;
   @Autowired private PlatformTransactionManager transactions;
 
+  private UUID catalogOpenAi;
   private final UUID student = UUID.randomUUID();
   private final UUID course = UUID.randomUUID();
   private final UUID attempt = UUID.randomUUID();
@@ -74,11 +75,14 @@ class AssistantTurnCredentialIT extends AbstractIntegrationIT {
         + "deployment_id,position) values (?,?,'openai','pinned-model',?,0)", TestOrganization.ID, course,
         deployment);
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,false,true,?,now())", TestOrganization.ID, deployment, TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,false,true,?,now(),true,?,now())", TestOrganization.ID, deployment, TEACHER, TEACHER);
+    catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
   }
 
   @AfterEach
   void cleanUp() {
+    ByokCatalogSeed.withdraw(jdbc, catalogOpenAi);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
     jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course);
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);

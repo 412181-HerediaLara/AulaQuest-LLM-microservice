@@ -1,6 +1,7 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -11,6 +12,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelCandidateChainPort.R
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelDeploymentPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.RoutingObservability;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.TutorRoutingDependencies;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.List;
@@ -43,7 +45,10 @@ class ByokCodexSystemPickTest {
         List.of(codex, system)));
     when(eligibility.isEligible(system)).thenReturn(true);
 
-    var picked = picker.pick(ModelFunction.TUTOR);
+    var availability = mock(FunctionAvailabilityResolver.class);
+    when(availability.organization(any())).thenReturn(mock(FunctionAvailabilityResolver.Decision.class));
+
+    var picked = picker.pick(ModelFunction.TUTOR, availability);
 
     assertThat(picked).map(ModelInvocationService.SystemPick::deploymentId).contains(SYSTEM_DEPLOYMENT);
   }

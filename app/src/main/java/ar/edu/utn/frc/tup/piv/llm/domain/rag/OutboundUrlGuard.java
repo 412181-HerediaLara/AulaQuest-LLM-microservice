@@ -144,6 +144,12 @@ public final class OutboundUrlGuard {
     }
   }
 
+  /** @param address dirección ya resuelta
+   * @return si no es pública (loopback, privada, link-local, metadatos...) */
+  public static boolean isNonPublic(InetAddress address) {
+    return NonPublicAddress.matches(address);
+  }
+
   static URI parse(String candidate) {
     try {
       return new URI(candidate);

@@ -11,6 +11,8 @@ class PersonalKeyUseTest {
   void onlyTheSupportedFunctionsAdmitAPersonalKey() {
     assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR, ModelFunction.GENERATOR)).contains(PersonalKeyUse.GENERATOR);
     assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.TUTOR)).contains(PersonalKeyUse.TUTOR);
+    assertThat(PersonalKeyUse.of(AiCallDomain.ASSISTANT, ModelFunction.CODE_AGENT)).contains(PersonalKeyUse.CODE_AGENT);
+    assertThat(PersonalKeyUse.CODE_AGENT.visibleToStudents()).isTrue();
     assertThat(PersonalKeyUse.of(AiCallDomain.AUTHORING, ModelFunction.AUTHORING)).contains(PersonalKeyUse.AUTHORING);
     assertThat(PersonalKeyUse.of(AiCallDomain.PRACTICAL_GRADER, ModelFunction.PRACTICAL_GRADER))
         .contains(PersonalKeyUse.PRACTICAL_GRADER);
@@ -26,15 +28,23 @@ class PersonalKeyUseTest {
   @Test
   void theTutorClassifierSharesTheTutorDomainButHasItsOwnUse() {
     assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.MODERATOR)).contains(PersonalKeyUse.MODERATOR);
-    // Dominio y función juntos: un embedding no es una llamada con key personal.
-    assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, ModelFunction.EMBEDDING)).isEmpty();
     assertThat(PersonalKeyUse.of(AiCallDomain.TUTOR, null)).isEmpty();
     assertThat(PersonalKeyUse.of(AiCallDomain.GENERATOR, ModelFunction.MODERATOR)).isEmpty();
   }
 
   @Test
-  void theFunctionMustMatchTheUseSoAnEmbeddingNeverUsesAPersonalKey() {
-    assertThat(PersonalKeyUse.of(AiCallDomain.AGENT, ModelFunction.EMBEDDING)).isEmpty();
+  void theEmbeddingIsResolvedByFunctionWhateverTheDomainOfTheCall() {
+    for (AiCallDomain domain : AiCallDomain.values()) {
+      boolean platform = domain == AiCallDomain.PLATFORM || domain == AiCallDomain.UNATTRIBUTED;
+      assertThat(PersonalKeyUse.of(domain, ModelFunction.EMBEDDING)).as(domain.name())
+          .isEqualTo(platform ? java.util.Optional.empty() : java.util.Optional.of(PersonalKeyUse.EMBEDDING));
+    }
+    assertThat(PersonalKeyUse.EMBEDDING.visibleToStudents()).isFalse();
+    assertThat(PersonalKeyUse.EMBEDDING.sharedByCourse()).isTrue();
+  }
+
+  @Test
+  void theFunctionMustMatchTheUseForTheOtherUses() {
     assertThat(PersonalKeyUse.of(null, ModelFunction.TUTOR)).isEmpty();
     for (PersonalKeyUse use : PersonalKeyUse.values()) {
       assertThat(PersonalKeyUse.of(use.domain(), use.function())).as(use.name()).contains(use);
@@ -73,7 +83,8 @@ class PersonalKeyUseTest {
   void parsesTheRouteValueAndRejectsSystemFunctions() {
     assertThat(PersonalKeyUse.parse(" Tutor ")).isEqualTo(PersonalKeyUse.TUTOR);
     assertThat(PersonalKeyUse.parse("generator").wire()).isEqualTo("generator");
-    for (String system : new String[] {"embedding", "social_moderation", "", null}) {
+    assertThat(PersonalKeyUse.parse("embedding")).isEqualTo(PersonalKeyUse.EMBEDDING);
+    for (String system : new String[] {"social_moderation", "", null}) {
       assertThatThrownBy(() -> PersonalKeyUse.parse(system)).isInstanceOf(IllegalArgumentException.class)
           .hasMessageContaining("no se usa para esta función");
     }

@@ -14,6 +14,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableExcep
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiOutcome;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.CorrectionVerdict;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalties;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.ReviewReason;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import java.util.List;
@@ -128,7 +129,7 @@ public class AiCorrectionRefiner {
     } catch (AiCorrectionUnavailableException unavailable) {
       LOG.warn("Corrección con IA no disponible, queda la sugerencia sin IA: {}",
           unavailable.getMessage());
-      return AiRefinement.unavailable();
+      return AiRefinement.unavailable(unavailable.unavailableReason());
     } catch (RuntimeException unexpected) {
       // Una falla que un adaptador no envolvió tampoco llega como 500; de
       // ella solo se registra el tipo.
@@ -161,10 +162,14 @@ public class AiCorrectionRefiner {
             question.studentAnswer(), deadline);
   }
 
-  // Sin aclaración del docente, el mismo juez de siempre: el prompt no cambia.
+  // Sin aclaración del docente ni penalizaciones, el mismo juez de siempre:
+  // el prompt no cambia.
   private OpenAnswerJudgePort judgeFor(AiQuestion question) {
     OpenAnswerJudgePort model = judge.getObject();
-    return question.teacherContext() == null ? model : model.withTeacherContext(question.teacherContext());
+    if (question.teacherContext() != null) {
+      model = model.withTeacherContext(question.teacherContext());
+    }
+    return question.penalties() == null ? model : model.withPenalties(question.penalties());
   }
 
   // El docente confirma siempre (D3); la cobertura sin IA queda para él.
@@ -184,6 +189,7 @@ public class AiCorrectionRefiner {
   //   instrucciones a un modelo.
   // - criteria: criterios con peso, o null si la rúbrica es un solo texto.
   // - teacherContext: aclaración del docente, o null; es dato, como la rúbrica.
+  // - penalties: penalizaciones, o null si la pregunta no las tiene (2026-11-12).
   public record AiQuestion(
       UUID courseCohortId,
       String statement,
@@ -192,7 +198,8 @@ public class AiCorrectionRefiner {
       String studentAnswer,
       boolean suspectAnswer,
       GradingCriteria criteria,
-      String teacherContext) {
+      String teacherContext,
+      GradingPenalties penalties) {
 
     /** Copia el material. */
     public AiQuestion {
@@ -203,8 +210,18 @@ public class AiCorrectionRefiner {
   // Resultado del camino con IA. verdict y evaluation solo vienen con APPLIED.
   /** @param outcome qué pasó con la IA
    * @param verdict la sugerencia con la rúbrica, o null
-   * @param evaluation la evaluación del modelo, o null */
-  public record AiRefinement(AiOutcome outcome, CorrectionVerdict verdict, RubricEvaluation evaluation) {
+   * @param evaluation la evaluación del modelo, o null
+   * @param unavailableReason motivo de política con UNAVAILABLE, o null */
+  public record AiRefinement(AiOutcome outcome, CorrectionVerdict verdict, RubricEvaluation evaluation,
+      String unavailableReason) {
+
+    /** Sin motivo de política.
+     * @param outcomeParam qué pasó con la IA
+     * @param verdictParam la sugerencia con la rúbrica, o null
+     * @param evaluationParam la evaluación del modelo, o null */
+    public AiRefinement(AiOutcome outcomeParam, CorrectionVerdict verdictParam, RubricEvaluation evaluationParam) {
+      this(outcomeParam, verdictParam, evaluationParam, null);
+    }
 
     /** Exige la sugerencia y la evaluación solo cuando la IA corrigió.
      * @throws IllegalArgumentException si no coinciden con el resultado */
@@ -213,6 +230,9 @@ public class AiCorrectionRefiner {
       boolean applied = outcome == AiOutcome.APPLIED;
       if (applied != (verdict != null) || applied != (evaluation != null)) {
         throw new IllegalArgumentException("Solo una corrección con IA trae sugerencia y evaluación");
+      }
+      if (unavailableReason != null && outcome != AiOutcome.UNAVAILABLE) {
+        throw new IllegalArgumentException("Solo una IA no disponible trae su motivo");
       }
     }
 
@@ -223,7 +243,13 @@ public class AiCorrectionRefiner {
 
     /** @return la IA debía corregir y no pudo */
     static AiRefinement unavailable() {
-      return new AiRefinement(AiOutcome.UNAVAILABLE, null, null);
+      return unavailable(null);
+    }
+
+    /** @param reason motivo de política que cortó la IA, o null
+     * @return la IA debía corregir y no pudo */
+    static AiRefinement unavailable(String reason) {
+      return new AiRefinement(AiOutcome.UNAVAILABLE, null, null, reason);
     }
 
     /** @param verdict la sugerencia con la rúbrica

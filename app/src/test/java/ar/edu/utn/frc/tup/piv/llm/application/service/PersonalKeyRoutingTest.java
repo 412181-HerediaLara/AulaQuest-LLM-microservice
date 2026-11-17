@@ -29,7 +29,7 @@ class PersonalKeyRoutingTest {
   private static final UUID CREDENTIAL = UUID.randomUUID();
 
   private final PersonalKeyActivationPort activations = mock(PersonalKeyActivationPort.class);
-  private final PersonalKeyRouting routing = new PersonalKeyRouting(activations);
+  private final PersonalKeyRouting routing = new PersonalKeyRouting(activations, sameOrganization());
 
   @Test
   void theGeneratorUsesTheKeyOfTheTeacherWhoAskedOnlyInTheirCourse() {
@@ -72,6 +72,19 @@ class PersonalKeyRoutingTest {
 
     when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(new BigDecimal("1.00"));
     assertThat(routing.tutor(tutor)).isEmpty();
+  }
+
+  @Test
+  void codeAgentUsesTheCourseTeacherKeyAndRespectsStudentCap() {
+    when(activations.find(eq(COURSE), eq(PersonalKeyUse.CODE_AGENT), any()))
+        .thenReturn(Optional.of(activation(PersonalKeyUse.CODE_AGENT, "ENABLED")));
+    var attribution = new AiCallAttribution(AiCallDomain.ASSISTANT, COURSE, STUDENT);
+    when(activations.studentAllocation(COURSE, STUDENT)).thenReturn(Optional.of(new BigDecimal("1.00")));
+    when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(new BigDecimal("0.40"));
+    assertThat(routing.resolve(PersonalKeyUse.CODE_AGENT, attribution)).isPresent();
+    assertThat(routing.admits(attribution, ModelFunction.CODE_AGENT, CREDENTIAL, TEACHER)).isTrue();
+    when(activations.personalKeySpend(COURSE, STUDENT)).thenReturn(new BigDecimal("1.00"));
+    assertThat(routing.resolve(PersonalKeyUse.CODE_AGENT, attribution)).isEmpty();
   }
 
   @Test
@@ -273,5 +286,12 @@ class PersonalKeyRoutingTest {
   private static Model model(String deploymentState) {
     return new Model(new ModelDeploymentSummary(UUID.randomUUID(), "fake", "teacher-model", "1", deploymentState),
         false, CREDENTIAL, "Mi Groq", "ACTIVE", TEACHER);
+  }
+
+  private static PersonalKeyOrganization sameOrganization() {
+    var organization = mock(PersonalKeyOrganization.class);
+    when(organization.credentialInCourseOrganization(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any()))
+        .thenReturn(true);
+    return organization;
   }
 }

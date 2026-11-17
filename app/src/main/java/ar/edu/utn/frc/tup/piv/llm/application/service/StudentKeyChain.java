@@ -5,6 +5,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionPin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.ModelRetention;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
@@ -17,6 +18,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -33,6 +35,9 @@ class StudentKeyChain {
   static final String PROVIDER_NOT_ADMITTED = "provider_not_admitted";
   /** Motivo de salto: sin modelo fijado y habilitado para la función del nivel. */
   static final String NO_MODEL_FOR_FUNCTION = "no_model_for_function";
+  /** Motivo de salto: el modelo fijado no tiene una retención conocida y el ADMIN
+   * no lo aceptó para ASISTIDO y AGENTE (solo atiende al tutor socrático). */
+  static final String RETENTION_NOT_ALLOWED = "retention_not_allowed";
   /** Motivo de salto: la key está suspendida. */
   static final String SUSPENDED = "suspended";
   /** Motivo de salto: la key falló y no se vuelve a probar sola. */
@@ -103,6 +108,9 @@ class StudentKeyChain {
         }
         if (FAILING.equals(skip.reason()) || QUOTA_COOLDOWN.equals(skip.reason())) {
           return failureOf(skip.key().lastFailureReason());
+        }
+        if (RETENTION_NOT_ALLOWED.equals(skip.reason())) {
+          return StudentKeyFailure.STUDENT_KEY_RETENTION_NOT_ALLOWED;
         }
       }
       return StudentKeyFailure.STUDENT_KEY_REQUIRED;
@@ -187,20 +195,24 @@ class StudentKeyChain {
     String function = functionOf(request);
     // Un proveedor quitado de la lista admitida deja sin uso las keys guardadas
     // aunque el curso lo tenga fijado.
-    Set<String> operative = Set.copyOf(catalog.admittedIds());
+    Set<String> operative = Set.copyOf(catalog.admittedIds(request.organizationId()));
     List<FunctionPin> functionPins = policy.pins().stream()
         .filter(candidate -> candidate.function().equals(function)).toList();
     Set<String> admitted = policy.pins().stream().map(FunctionPin::provider).filter(operative::contains)
         .collect(Collectors.toSet());
     Set<UUID> enabled = stored.isEmpty() ? Set.of() : keys.enabledDeployments(request.organizationId(), function,
         functionPins.stream().map(FunctionPin::deploymentId).toList());
+    Map<UUID, ModelRetention> retention = stored.isEmpty() || !CourseStudentKeyPolicyPort.CODE_AGENT.equals(function)
+        ? Map.of() : keys.retentionOf(request.organizationId(),
+            functionPins.stream().map(FunctionPin::deploymentId).toList());
     Instant retryBefore = clock.instant().minus(quotaCooldown);
     List<Skip> skips = new ArrayList<>();
     Evaluation avoided = null;
     for (StoredKey key : stored) {
       Optional<FunctionPin> pin = StudentKeyModelPicker.pickModel(functionPins, key.provider(), function,
           enabled, null);
-      String reason = skipReason(key, admitted, pin, enabled, retryBefore);
+      String reason = skipReason(key, admitted, pin, enabled, retryBefore)
+          .orElseGet(() -> retentionReason(function, pin.get(), retention));
       if (reason != null) {
         skips.add(skipOf(key, reason));
       } else if (isAvoided(key, avoid)) {
@@ -230,25 +242,36 @@ class StudentKeyChain {
 
   // Los tres filtros del curso (proveedor admitido, modelo fijado, modelo
   // habilitado) y después el estado de la key. Devuelve null si la key entra.
-  private static String skipReason(StoredKey key, Set<String> admitted, Optional<FunctionPin> pin,
+  private static Optional<String> skipReason(StoredKey key, Set<String> admitted, Optional<FunctionPin> pin,
       Set<UUID> enabled, Instant retryBefore) {
     if (!admitted.contains(key.provider())) {
-      return PROVIDER_NOT_ADMITTED;
+      return Optional.of(PROVIDER_NOT_ADMITTED);
     }
     if (pin.isEmpty() || !enabled.contains(pin.get().deploymentId())) {
-      return NO_MODEL_FOR_FUNCTION;
+      return Optional.of(NO_MODEL_FOR_FUNCTION);
     }
     if (StudentAssistantKeyPort.SUSPENDED.equals(key.status())) {
-      return SUSPENDED;
+      return Optional.of(SUSPENDED);
     }
     if (StudentAssistantKeyPort.ACTIVE.equals(key.status())) {
-      return null;
+      return Optional.empty();
     }
     if (!QUOTA_REASON.equals(key.lastFailureReason())) {
-      return FAILING;
+      return Optional.of(FAILING);
     }
     boolean waited = key.lastFailureAt() != null && !key.lastFailureAt().isAfter(retryBefore);
-    return waited ? null : QUOTA_COOLDOWN;
+    return waited ? Optional.empty() : Optional.of(QUOTA_COOLDOWN);
+  }
+
+  // Un modelo cuya retención no se conoce (o el dueño de la key podría ver) solo
+  // atiende al tutor socrático, salvo que el ADMIN lo haya aceptado para ASISTIDO
+  // y AGENTE. Sin dato de retención se trata como desconocida.
+  private static String retentionReason(String function, FunctionPin pin, Map<UUID, ModelRetention> retention) {
+    if (!CourseStudentKeyPolicyPort.CODE_AGENT.equals(function)) {
+      return null;
+    }
+    ModelRetention found = retention.get(pin.deploymentId());
+    return found != null && found.assistedAllowed() ? null : RETENTION_NOT_ALLOWED;
   }
 
   private static StudentKeyFailure failureOf(String reason) {

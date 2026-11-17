@@ -70,7 +70,10 @@ class PersonRoutePermissionsTest {
       "ModerationDemoConsoleController", "GatewayDiagnosticsController", "JwksStatusController",
       // B8 candidate: technical callers only; MarketChannelAuthorization denies every person,
       // proven per route by MarketCreditChannelControllerTest.everyRouteRejectsPeopleAndDelegatedUsersBeforeTheService.
-      "MarketCreditChannelController");
+      "MarketCreditChannelController",
+      // B8 operation 8: same MarketChannelAuthorization, proven by
+      // MarketReplenishmentChannelControllerTest.thePoolAuthorityAnEmptyAuthorityOrAHumanCallerNeverReplenish.
+      "MarketReplenishmentChannelController");
 
   /** Single handlers that only a trusted service reaches: the starter skips
    * {@code @RequirePermission} for service principals, so they carry none. */
@@ -83,7 +86,9 @@ class PersonRoutePermissionsTest {
    * {@code @RequirePermission} (one code per handler) cannot express: the help chat accepts any of
    * llm.help-{student,professor,gestor,admin}.read and HelpAudienceResolver denies with 403 otherwise. */
   private static final Set<String> SELF_AUTHORIZED_ROUTES = Set.of(
-      "HelpChatController.chat", "HelpChatController.closeSession");
+      "HelpChatController.chat", "HelpChatController.closeSession",
+      "HelpFeatureController.index", "HelpFeatureController.detail",
+      "HelpStepImageController.content");
 
   /** Route -> code and the roles develop admitted on it. */
   private static final Map<String, Expected> EXPECTED = new HashMap<>();

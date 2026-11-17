@@ -45,6 +45,8 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
   private static final String USER_PRINCIPAL = "user";
   /** Principal type for service calls. */
   private static final String SERVICE_PRINCIPAL = "service";
+  /** Prefix whose course ownership follows function-policy exception rules. */
+  private static final String FUNCTION_POLICY_PATH = "/function-policies/";
 
   /** UUID fragment shared by the path and parameter patterns. */
   private static final String UUID_PATTERN =
@@ -112,7 +114,7 @@ public class CourseOrganizationGateFilter extends OncePerRequestFilter {
       @NonNull HttpServletResponse response,
       @NonNull FilterChain chain)
       throws ServletException, IOException {
-    if (!isPrivate(request) || !hasIdentity(request)) {
+    if (!isPrivate(request) || request.getRequestURI().contains(FUNCTION_POLICY_PATH) || !hasIdentity(request)) {
       chain.doFilter(request, response);
       return;
     }

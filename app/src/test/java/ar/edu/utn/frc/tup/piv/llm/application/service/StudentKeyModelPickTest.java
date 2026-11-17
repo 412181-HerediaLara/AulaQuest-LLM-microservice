@@ -9,8 +9,11 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionPin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.ModelRetention;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRequest;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.FakeByokModels;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.AiCallDomain;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
@@ -19,6 +22,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -38,7 +42,7 @@ class StudentKeyModelPickTest {
   private final StudentAssistantKeyPort keys = mock(StudentAssistantKeyPort.class);
   private final CourseStudentKeyPolicyPort policies = mock(CourseStudentKeyPolicyPort.class);
   private final AssistantTurnCredentialPort turns = mock(AssistantTurnCredentialPort.class);
-  private final StudentKeyCatalog catalog = new StudentKeyCatalog(OPENAI, "byok-v1");
+  private final StudentKeyCatalog catalog = new StudentKeyCatalog("", "byok-v1", FakeByokModels.openAiAndGemini(), false);
   private final UUID first = UUID.randomUUID();
   private final UUID second = UUID.randomUUID();
 
@@ -72,6 +76,8 @@ class StudentKeyModelPickTest {
     when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.of(new Policy(ORGANIZATION, COURSE,
         "STUDENT_ONLY", "SYSTEM_ONLY", List.of(), UUID.randomUUID(), NOW, pins())));
     when(keys.enabledDeployments(ORGANIZATION, CODE_AGENT, List.of(first, second))).thenReturn(Set.of(second));
+    when(keys.retentionOf(ORGANIZATION, List.of(first, second))).thenReturn(Map.of(second,
+        new ModelRetention(RetentionClass.FORCED_NO_STORE, false)));
     StudentKeyChain chain = new StudentKeyChain(keys, policies, turns, catalog,
         Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofMinutes(30));
 

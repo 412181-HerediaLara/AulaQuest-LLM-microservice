@@ -53,6 +53,21 @@ class OpenAiCompatibleRequestFactoryTest {
   }
 
   @Test
+  void storeFalseIsOnlySentToTheHostWhereItIsDocumented() throws Exception {
+    var factory = new OpenAiCompatibleRequestFactory(json);
+    var student = invocation().withoutProviderStorage();
+
+    for (String host : new String[] {"https://api.groq.com/openai/v1", "https://openrouter.ai/api/v1",
+        "https://api.deepseek.com/v1", "https://api.mistral.ai/v1", "https://api.together.xyz/v1"}) {
+      var plain = json.readTree(body(factory.create(host, "synthetic-test-key", student)));
+      var streamed = json.readTree(body(factory.create(host, "synthetic-test-key", student, null, true)));
+
+      assertThat(plain.has("store")).as(host).isFalse();
+      assertThat(streamed.has("store")).as(host).isFalse();
+    }
+  }
+
+  @Test
   void anyOtherCallKeepsTheBodyWithoutAStoreField() throws Exception {
     var factory = new OpenAiCompatibleRequestFactory(json);
 

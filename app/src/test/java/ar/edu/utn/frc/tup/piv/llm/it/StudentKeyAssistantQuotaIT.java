@@ -53,7 +53,14 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
   static final String SOLUTION = "int total = values.stream().mapToInt(Integer::intValue).sum();";
   static final String CHAT = "/v1/chat/completions";
   static final String TRACE = "00-12345678901234567890123456789012-1234567890123456-01";
-  static final UUID COURSE = UUID.fromString("21000000-0000-4000-8000-000000000001");
+  protected static final UUID COURSE = UUID.fromString("21000000-0000-4000-8000-000000000001");
+
+  /** Curso del fixture. Las subclases que activan economía usan uno propio para no compartir
+   * el presupuesto del curso con las demás clases del mismo JVM.
+   * @return el curso de la clase de test */
+  protected UUID course() {
+    return COURSE;
+  }
   static final UUID SYSTEM_CREDENTIAL = UUID.fromString("21000000-0000-4000-8000-000000000002");
   static final UUID SYSTEM_DEPLOYMENT = UUID.fromString("21000000-0000-4000-8000-000000000003");
   static final UUID SYSTEM_PRICE = UUID.fromString("21000000-0000-4000-8000-000000000004");
@@ -63,6 +70,7 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
       WireMockConfiguration.wireMockConfig().bindAddress("127.0.0.1").dynamicPort());
 
   final UUID student = UUID.randomUUID();
+  UUID catalogOpenAi;
   final UUID studentCredential = UUID.randomUUID();
   final UUID attempt = UUID.randomUUID();
   @Value("${llm.assistant.daily-steps.assisted:150}")
@@ -94,13 +102,17 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
     when(memberships.membership(any(), any(), any())).thenReturn(
         new CourseMembershipPort.Membership("STUDENT", "ACTIVE", true, true));
     jdbc.update("insert into llm.course_organizations (course_id, organization_id) values (?, ?)"
-        + " on conflict (course_id) do nothing", COURSE, TestOrganization.ID);
+        + " on conflict (course_id) do nothing", course(), TestOrganization.ID);
     var system = crypto.encrypt("{\"apiKey\":\"" + SYSTEM_SECRET + "\"}");
+    // El WireMock se detiene al terminar cada clase y vuelve con otro puerto: la credencial del sistema
+    // se refresca en cada clase para que su configuración pública siga apuntando al puerto vigente.
     jdbc.update("insert into llm.provider_credentials(organization_id,id,provider_key,display_name,"
         + "public_configuration,encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state)"
         + " values (?,?,'openai-compatible','Sistema cuota',?::jsonb,?,?,'sk-s...3210',?,'ACTIVE')"
-        + " on conflict (id) do nothing", TestOrganization.ID, SYSTEM_CREDENTIAL,
-        json.writeValueAsString(systemConfiguration()), system.value(), system.nonce(), TEACHER);
+        + " on conflict (id) do update set public_configuration = excluded.public_configuration,"
+        + " encrypted_secrets = excluded.encrypted_secrets, secret_nonce = excluded.secret_nonce",
+        TestOrganization.ID, SYSTEM_CREDENTIAL, json.writeValueAsString(systemConfiguration()),
+        system.value(), system.nonce(), TEACHER);
     deployment(SYSTEM_DEPLOYMENT, "sys-model-quota");
     deployment(PINNED_DEPLOYMENT, "pinned-model-quota");
     jdbc.update("insert into llm.ai_model_price(id,provider,model,usd_per_1k_input,usd_per_1k_output,"
@@ -112,10 +124,11 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
     for (String function : List.of("tutor", "code_agent")) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?) on conflict (course_cohort_id,function) do update set"
-          + " model_deployment_id = excluded.model_deployment_id", COURSE, function, SYSTEM_DEPLOYMENT);
+          + " model_deployment_id = excluded.model_deployment_id", course(), function, SYSTEM_DEPLOYMENT);
     }
     jdbc.update("insert into llm.course_ai_budget(course_cohort_id,version,total_usd,created_by)"
-        + " values (?,1,10,?) on conflict (course_cohort_id,version) do nothing", COURSE, TEACHER);
+        + " values (?,1,10,?) on conflict (course_cohort_id,version) do nothing", course(), TEACHER);
+    catalogOpenAi = ByokCatalogSeed.openAi(jdbc, TEACHER);
     studentKeyAndPolicy();
     chat(SYSTEM_SECRET);
     chat(STUDENT_SECRET);
@@ -123,10 +136,11 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
 
   @AfterEach
   void cleanUp() {
+    ByokCatalogSeed.withdraw(jdbc, catalogOpenAi);
     jdbc.update("delete from llm.assistant_turn_credential where student_id = ?", student);
     jdbc.update("delete from llm.assistant_usage_daily where learner_id = ?", student);
-    jdbc.update("delete from llm.course_student_key_model where course_cohort_id = ?", COURSE);
-    jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", COURSE);
+    jdbc.update("delete from llm.course_student_key_model where course_cohort_id = ?", course());
+    jdbc.update("delete from llm.course_student_key_policy where course_cohort_id = ?", course());
     jdbc.update("delete from llm.student_assistant_key where student_id = ?", student);
     jdbc.update("delete from llm.byok_enabled_model where deployment_id = ?", PINNED_DEPLOYMENT);
     jdbc.update("delete from llm.provider_credentials where id = ?", studentCredential);
@@ -154,13 +168,14 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
         student, studentCredential);
     jdbc.update("insert into llm.course_student_key_policy(organization_id,course_cohort_id,practice_mode,"
         + "assessment_mode,updated_by,updated_at) values (?,?,'STUDENT_THEN_SYSTEM','SYSTEM_ONLY',?,now())"
-        , TestOrganization.ID, COURSE, TEACHER);
+        , TestOrganization.ID, course(), TEACHER);
     jdbc.update("insert into llm.course_student_key_model(organization_id,course_cohort_id,provider,function,"
         + "model_id,deployment_id,position) values (?,?,'openai','code_agent','pinned-model-quota',?,0)",
-        TestOrganization.ID, COURSE, PINNED_DEPLOYMENT);
+        TestOrganization.ID, course(), PINNED_DEPLOYMENT);
     jdbc.update("insert into llm.byok_enabled_model(organization_id,deployment_id,tutor_enabled,code_agent_enabled,"
-        + "updated_by,updated_at) values (?,?,false,true,?,now()) on conflict do nothing",
-        TestOrganization.ID, PINNED_DEPLOYMENT, TEACHER);
+        + "updated_by,updated_at,accepted_for_assisted_levels,accepted_by,accepted_at)"
+        + " values (?,?,false,true,?,now(),true,?,now()) on conflict do nothing",
+        TestOrganization.ID, PINNED_DEPLOYMENT, TEACHER, TEACHER);
   }
 
   void chat(String secret) throws Exception {
@@ -179,7 +194,7 @@ abstract class StudentKeyAssistantQuotaFixture extends AbstractIntegrationIT {
     Map<String, Object> context = new java.util.LinkedHashMap<>();
     context.put("attempt_id", attempt);
     context.put("student_id", student);
-    context.put("course_id", COURSE);
+    context.put("course_id", course());
     context.put("attempt_mode", "PRACTICE");
     context.put("language", "java");
     context.put("turn_id", turnId);
@@ -329,6 +344,14 @@ class StudentKeyAssistantQuotaIT extends StudentKeyAssistantQuotaFixture {
  * sistema y no cambian con un paso de la key del alumno.
  */
 class StudentKeyAssistantCreditsEnforceIT extends StudentKeyAssistantQuotaFixture {
+  /** Curso propio: si compartiera el del fixture de cuota, consumiría el mismo presupuesto. */
+  private static final UUID ENFORCE_COURSE = UUID.fromString("21000000-0000-4000-8000-000000000007");
+
+  @Override
+  protected UUID course() {
+    return ENFORCE_COURSE;
+  }
+
   /** El presupuesto individual en ENFORCE para el curso de la prueba, con el precio de su modelo. */
   @DynamicPropertySource
   static void economicProperties(DynamicPropertyRegistry registry) {
@@ -343,7 +366,7 @@ class StudentKeyAssistantCreditsEnforceIT extends StudentKeyAssistantQuotaFixtur
     registry.add(prefix + "individual.initial-allocation-usd", () -> "1.0000");
     registry.add(prefix + "individual.activation.cutoff", () -> "2026-01-01T00:00:00Z");
     registry.add(prefix + "individual.activation.reference", () -> "synthetic-prospective-cutover");
-    registry.add(prefix + "individual.activation.cohorts[0]", COURSE::toString);
+    registry.add(prefix + "individual.activation.cohorts[0]", ENFORCE_COURSE::toString);
     registry.add(prefix + "individual.prices[0].deployment-id", SYSTEM_DEPLOYMENT::toString);
     registry.add(prefix + "individual.prices[0].credential-id", SYSTEM_CREDENTIAL::toString);
     registry.add(prefix + "individual.prices[0].configuration-sha256", () ->
@@ -371,7 +394,7 @@ class StudentKeyAssistantCreditsEnforceIT extends StudentKeyAssistantQuotaFixtur
         + " from llm.gateway_economic_account_usage u where u.course_cohort_id = ? and u.student_id = ?",
         (rows, number) -> new Account(rows.getBigDecimal("allocated"), rows.getBigDecimal("settled_usd"),
             rows.getBigDecimal("reserved_usd"), rows.getBigDecimal("committed_usd"), rows.getLong("entries"),
-            rows.getLong("requests"), rows.getLong("operations")), COURSE, student);
+            rows.getLong("requests"), rows.getLong("operations")), course(), student);
   }
 
   /**

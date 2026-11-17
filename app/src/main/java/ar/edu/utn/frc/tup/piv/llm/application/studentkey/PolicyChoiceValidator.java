@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** Valida los modelos que un curso pide fijar: proveedor, función y que cada
  * despliegue aparezca una sola vez. Se admiten varios modelos del mismo
@@ -26,11 +27,12 @@ final class PolicyChoiceValidator {
     this.catalog = catalogParam;
   }
 
-  /** @param choices modelos pedidos, en orden */
-  void require(List<ModelChoice> choices) {
+  /** @param organization organización del curso
+   * @param choices modelos pedidos, en orden */
+  void require(UUID organization, List<ModelChoice> choices) {
     Set<String> deployments = new HashSet<>();
     for (ModelChoice choice : choices) {
-      if (catalog.find(choice.provider()).isEmpty()) {
+      if (catalog.find(organization, choice.provider()).isEmpty()) {
         throw invalid("El proveedor no está admitido.");
       }
       if (!FUNCTIONS.contains(choice.functionOrDefault())) {

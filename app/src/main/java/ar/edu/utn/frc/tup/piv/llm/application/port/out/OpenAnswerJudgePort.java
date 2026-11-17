@@ -2,6 +2,7 @@ package ar.edu.utn.frc.tup.piv.llm.application.port.out;
 
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalties;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import java.util.List;
 import java.util.Objects;
@@ -68,6 +69,16 @@ public interface OpenAnswerJudgePort {
    * @return un juez que evalúa con esa aclaración */
   default OpenAnswerJudgePort withTeacherContext(String teacherContext) {
     throw new AiCorrectionUnavailableException("Este modelo no recibe la aclaración del docente", null);
+  }
+
+  // Registro 2026-11-12: el mismo juez con las penalizaciones de la pregunta,
+  // en la rúbrica de texto o en la de criterios. El modelo dice cuánto no se
+  // cumplió cada una sin ver los pesos; el descuento y el neto los calcula
+  // GradingPenalties. Un modelo que no las sabe evaluar no corrige: UNAVAILABLE.
+  /** @param penalties penalizaciones ya validadas
+   * @return un juez que también evalúa las penalizaciones */
+  default OpenAnswerJudgePort withPenalties(GradingPenalties penalties) {
+    throw new AiCorrectionUnavailableException("Este modelo no evalúa penalizaciones", null);
   }
 
   // Rúbrica con criterios tal como la ve el modelo.

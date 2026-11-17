@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.S
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.SecretSlot;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort.VaultSecret;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentEndpointCheckPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewCredential;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.NewKey;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
@@ -46,8 +47,6 @@ public class StudentAssistantKeyService {
   private static final Logger LOG = LoggerFactory.getLogger(StudentAssistantKeyService.class);
   /** Prefijo del nombre de la credencial del alumno. */
   private static final String NAME_PREFIX = "Asistente · ";
-  /** Campo del cuerpo con la key. */
-  private static final String API_KEY_FIELD = "api_key";
   /** Campo del cuerpo con el orden de las keys. */
   private static final String PROVIDERS_FIELD = "providers";
   /** Código de campo: la key no empieza con el prefijo del proveedor. */
@@ -64,7 +63,7 @@ public class StudentAssistantKeyService {
   /** Escritura de la rotación. */
   private final ProviderCredentialAdminPort credentialAdmin;
   /** Prueba de conexión con el proveedor, la misma de "Mis keys". */
-  private final ProviderCredentialAdminService connection;
+  private final StudentKeyProbe probe;
   /** Dónde se guardan las API keys. */
   private final ProviderSecretStorePort secrets;
   /** Protocolos instalados, para la máscara. */
@@ -96,7 +95,7 @@ public class StudentAssistantKeyService {
     this.keys = dependencies.keys();
     this.credentials = dependencies.credentials();
     this.credentialAdmin = dependencies.credentialAdmin();
-    this.connection = dependencies.connection();
+    this.probe = new StudentKeyProbe(dependencies.connection(), dependencies.endpoints());
     this.secrets = dependencies.secrets();
     this.registry = dependencies.registry();
     this.organizations = dependencies.organizations();
@@ -108,10 +107,10 @@ public class StudentAssistantKeyService {
    * @return proveedores admitidos, consentimiento vigente y sus keys (solo máscara) */
   public Overview overview(UUID student) {
     UUID organization = organizations.requireOrganizationId();
-    List<String> admitted = catalog.admittedIds();
-    List<StoredKey> own = keys.list(organization, student).stream()
-        .filter(key -> admitted.contains(key.provider())).toList();
-    return new Overview(catalog.admitted(), catalog.consentVersion(), own);
+    // Todas las keys del alumno, también las de un proveedor que ya no se ofrece:
+    // así puede verlas y borrarlas.
+    return new Overview(catalog.admitted(organization), catalog.consentVersion(),
+        keys.list(organization, student));
   }
 
   /** Prueba la key y, si el proveedor la acepta, la guarda o la rota. Si la
@@ -121,13 +120,13 @@ public class StudentAssistantKeyService {
    * @return la key guardada, con su máscara */
   public StoredKey save(UUID student, SaveCommand request) {
     UUID organization = organizations.requireOrganizationId();
-    StudentKeyProvider provider = catalog.require(request.provider());
+    StudentKeyProvider provider = catalog.require(organization, request.provider());
     rejectApiKeyProvider(provider);
     requireConsent(request);
     String apiKey = requireKey(request.apiKey());
-    requireFormat(provider, apiKey);
+    StudentKeyProbe.requireFormat(provider, apiKey);
     consume(organization, student, StudentAssistantKeyPort.ACTION_SAVE, savesPerHour);
-    probe(provider, apiKey);
+    probe.run(provider, apiKey);
     Optional<StoredKey> existing = keys.find(organization, student, provider.id());
     if (existing.isPresent()) {
       rotate(student, organization, existing.get(), request.consentVersion(), provider.secrets(apiKey),
@@ -146,7 +145,7 @@ public class StudentAssistantKeyService {
    * @return la key guardada, con su máscara */
   public StoredKey saveConnected(UUID student, ConnectedKey request) {
     UUID organization = organizations.requireOrganizationId();
-    StudentKeyProvider provider = catalog.require(request.provider());
+    StudentKeyProvider provider = catalog.require(organization, request.provider());
     if (!StudentKeyCatalog.CHATGPT_CODEX.equals(provider.id())) {
       throw CatalogCodes.unprocessable("Ese proveedor no se conecta con una cuenta de ChatGPT.", "provider",
           CatalogCodes.VALIDATION_INVALID_VALUE, Map.of());
@@ -171,8 +170,8 @@ public class StudentAssistantKeyService {
    * @throws ResourceNotFoundException si no cargó una key de ese proveedor (404) */
   public void remove(UUID student, String providerId) {
     UUID organization = organizations.requireOrganizationId();
-    StudentKeyProvider provider = catalog.require(providerId);
-    StoredKey stored = keys.find(organization, student, provider.id()).orElseThrow(this::notFound);
+    // Se puede borrar la key de un proveedor que ya no se ofrece.
+    StoredKey stored = keys.find(organization, student, normalizedId(providerId)).orElseThrow(this::notFound);
     Optional<Credential> credential = credentials.get(stored.credentialId());
     keys.delete(stored.id());
     credential.map(Credential::secretHandle).filter(VaultSecret.class::isInstance).ifPresent(this::destroyQuietly);
@@ -185,12 +184,12 @@ public class StudentAssistantKeyService {
    * @return latencia del proveedor en milisegundos */
   public long testNew(UUID student, String providerId, String apiKey) {
     UUID organization = organizations.requireOrganizationId();
-    StudentKeyProvider provider = catalog.require(providerId);
+    StudentKeyProvider provider = catalog.require(organization, providerId);
     rejectApiKeyProvider(provider);
     String candidate = requireKey(apiKey);
-    requireFormat(provider, candidate);
+    StudentKeyProbe.requireFormat(provider, candidate);
     consume(organization, student, StudentAssistantKeyPort.ACTION_CONNECTION_TEST, connectionTestsPerHour);
-    return probe(provider, candidate);
+    return probe.run(provider, candidate);
   }
 
   /** Prueba la key guardada. Si sirve queda activa y sin falla; si no, queda
@@ -201,7 +200,7 @@ public class StudentAssistantKeyService {
    * @throws ResourceNotFoundException si no cargó una key de ese proveedor (404) */
   public long testStored(UUID student, String providerId) {
     UUID organization = organizations.requireOrganizationId();
-    StudentKeyProvider provider = catalog.require(providerId);
+    StudentKeyProvider provider = catalog.require(organization, providerId);
     StoredKey stored = keys.find(organization, student, provider.id()).orElseThrow(this::notFound);
     Credential credential = credentials.get(stored.credentialId()).orElseThrow(this::notFound);
     consume(organization, student, StudentAssistantKeyPort.ACTION_CONNECTION_TEST, connectionTestsPerHour);
@@ -209,7 +208,8 @@ public class StudentAssistantKeyService {
       return testConnected(credential);
     }
     try {
-      long latency = probe(provider, secrets.resolve(credential.secretHandle()).get(StudentKeyProvider.SECRET_FIELD));
+      long latency = probe.run(provider,
+          secrets.resolve(credential.secretHandle()).get(StudentKeyProvider.SECRET_FIELD));
       keys.markActive(stored.credentialId());
       return latency;
     } catch (StudentKeyException rejected) {
@@ -262,27 +262,11 @@ public class StudentAssistantKeyService {
   }
 
   private List<StoredKey> ownKeys(UUID organization, UUID student) {
-    List<String> admitted = catalog.admittedIds();
-    return keys.list(organization, student).stream().filter(key -> admitted.contains(key.provider())).toList();
+    return keys.list(organization, student);
   }
 
-  /** El largo y el prefijo se validan antes de llamar al proveedor; el mensaje
-   * no repite la key.
-   * @param provider proveedor cuyas reglas de formato se aplican
-   * @param apiKey key a validar */
-  private static void requireFormat(StudentKeyProvider provider, String apiKey) {
-    List<Map<String, Object>> errors = new ArrayList<>();
-    if (!apiKey.startsWith(provider.keyPrefix())) {
-      errors.add(CatalogCodes.fieldError(API_KEY_FIELD, KEY_FORMAT, Map.of("prefix", provider.keyPrefix())));
-    }
-    boolean spaces = apiKey.chars().anyMatch(Character::isWhitespace);
-    if (spaces || apiKey.length() < provider.minKeyLength() || apiKey.length() > provider.maxKeyLength()) {
-      errors.add(CatalogCodes.fieldError(API_KEY_FIELD, KEY_LENGTH,
-          Map.of("min", provider.minKeyLength(), "max", provider.maxKeyLength())));
-    }
-    if (!errors.isEmpty()) {
-      throw CatalogCodes.unprocessable("La key no tiene el formato que usa el proveedor.", errors);
-    }
+  private static String normalizedId(String providerId) {
+    return providerId == null ? "" : providerId.trim().toLowerCase(Locale.ROOT);
   }
 
   /** Cuenta la acción en la hora en curso o falla con 429 y el tiempo que
@@ -297,15 +281,6 @@ public class StudentAssistantKeyService {
     if (!keys.consumeAction(organization, student, action, window, limit)) {
       long seconds = Duration.between(now, window.plus(1, ChronoUnit.HOURS)).toSeconds();
       throw new StudentKeyRateLimitException(action, Math.max(1, seconds));
-    }
-  }
-
-  private long probe(StudentKeyProvider provider, String apiKey) {
-    try {
-      return connection.testConnection(provider.providerKey(), provider.configuration(),
-          provider.secrets(apiKey)).latencyMs();
-    } catch (ProviderException failure) {
-      throw StudentKeyException.rejected(StudentKeyFailure.of(failure));
     }
   }
 
@@ -378,7 +353,8 @@ public class StudentAssistantKeyService {
   public record Dependencies(StudentKeyCatalog catalog, StudentAssistantKeyPort keys,
       ProviderCredentialPort credentials, ProviderCredentialAdminPort credentialAdmin,
       ProviderCredentialAdminService connection, ProviderSecretStorePort secrets, ProviderCatalogPort registry,
-      OrganizationScopeContext organizations, ChatGptCodexTokenRefresher tokenRefresher, Clock clock) { }
+      OrganizationScopeContext organizations, ChatGptCodexTokenRefresher tokenRefresher, Clock clock,
+      StudentEndpointCheckPort endpoints) { }
 
   /** Key de una cuenta conectada por login: ya trae los secretos y la máscara.
    * @param provider proveedor

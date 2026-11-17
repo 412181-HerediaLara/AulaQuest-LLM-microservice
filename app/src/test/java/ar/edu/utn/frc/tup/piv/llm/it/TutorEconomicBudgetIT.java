@@ -61,6 +61,9 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   @MockitoBean private CourseMembershipPort memberships;
   @Autowired private RagDocumentRepository documents;
   @Autowired private AgentMentionService agent;
+  @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.agent.AgentChatService agentChat;
+  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+  private ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort assignments;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.application.service.RagChatService ragChat;
   @Autowired private ar.edu.utn.frc.tup.piv.llm.domain.rag.VectorStorePort vectors;
 
@@ -72,7 +75,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
   @DynamicPropertySource
   static void economicProperties(DynamicPropertyRegistry registry) {
     String prefix = "llm.gateway.economy.";
-    registry.add(prefix + "multidomain.flows", () -> "RAG_CHAT,AGENT_MENTION");
+    registry.add(prefix + "multidomain.flows", () -> "RAG_CHAT,AGENT_MENTION,AGENT_CHAT");
     registry.add(prefix + "observation-enabled", () -> true);
     registry.add(prefix + "charging-enabled", () -> true);
     registry.add(prefix + "balance-protection-enabled", () -> true);
@@ -140,7 +143,7 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
         insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)
         values (?, ?, 'openai-compatible', '1', 'gpt-4o-mini', '1', '{}'::jsonb, 'CANDIDATE') on conflict (id) do nothing
         """, DEPLOYMENT, CREDENTIAL);
-    for (String function : new String[] {"tutor", "moderator"}) {
+    for (String function : new String[] {"tutor", "moderator", "agent"}) {
       jdbc.update("insert into llm.course_function_model_config(course_cohort_id,function,model_deployment_id)"
           + " values (?,?,?) on conflict (course_cohort_id,function) do update set model_deployment_id = excluded.model_deployment_id",
           COURSE, function, DEPLOYMENT);
@@ -612,15 +615,60 @@ class TutorEconomicBudgetIT extends AbstractIntegrationIT {
     UUID deployment = UUID.randomUUID();
     var encrypted = crypto.encrypt("{\"apiKey\":\"synthetic-personal-only\"}");
     jdbc.update("""
-        insert into llm.provider_credentials(id,provider_key,display_name,public_configuration,encrypted_secrets,
-          secret_nonce,secret_mask,created_by_user_id,state,scope,owner_user_id)
-        values (?,'openai-compatible','synthetic personal',?::jsonb,?,?,'synthetic',?,'ACTIVE','USER',?)
+        insert into llm.provider_credentials(organization_id,id,provider_key,display_name,public_configuration,
+          encrypted_secrets,secret_nonce,secret_mask,created_by_user_id,state,scope,owner_user_id)
+        values ('a0000000-0000-4000-8000-000000000001'::uuid,?,'openai-compatible','synthetic personal',?::jsonb,?,?,'synthetic',?,'ACTIVE','USER',?)
         """, credential, json.writeValueAsString(configuration()), encrypted.value(), encrypted.nonce(), TEACHER, TEACHER);
     jdbc.update("insert into llm.model_deployments(id,credential_id,provider_key,adapter_version,model_id,model_version,capabilities,evaluator_state)"
         + " values (?,?,'openai-compatible','1','personal-synthetic','1','{}'::jsonb,'CANDIDATE')", deployment, credential);
     jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,model_deployment_id)"
         + " values (?,?,'tutor',?)", TEACHER, COURSE, deployment);
     return credential;
+  }
+
+  @Test
+  void agentChatUsesTheActiveTeacherKey() throws Exception {
+    UUID personal = activatePersonalTutor();
+    jdbc.update("update llm.personal_key_course_activation set function = 'agent'"
+        + " where course_cohort_id = ? and owner_user_id = ? and function = 'tutor'", COURSE, TEACHER);
+    UUID student = UUID.randomUUID();
+    allocateAgentChat(student);
+    var actor = ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity.ofUser(student, "req-agent-personal",
+        "00-12345678901234567890123456789012-1234567890123456-01");
+
+    var turn = agentChat.ask(COURSE, actor, "Hola", null, UUID.randomUUID());
+
+    assertThat(turn.reply().content()).isNotBlank();
+    PROVIDER.verify(1, WireMock.postRequestedFor(WireMock.urlEqualTo("/v1/chat/completions"))
+        .withRequestBody(WireMock.containing("personal-synthetic")));
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where user_id=? and credential_id=?"
+        + " and credential_scope='USER' and function_key='AGENT'", Long.class, student, personal)).isEqualTo(1);
+  }
+
+  @Test
+  void agentChatQuotesItsOwnModelWhenTutorHasNoModel() {
+    var tutor = ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR;
+    var agentFunction = ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT;
+    org.mockito.Mockito.doReturn(java.util.Optional.empty()).when(assignments).findConfiguration(tutor, COURSE);
+    org.mockito.Mockito.doReturn(java.util.Optional.empty()).when(assignments).findConfiguration(tutor);
+    UUID student = UUID.randomUUID();
+    allocateAgentChat(student);
+    var actor = ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity.ofUser(student, "req-agent-quote",
+        "00-12345678901234567890123456789012-1234567890123456-01");
+
+    var turn = agentChat.ask(COURSE, actor, "Hola", null, UUID.randomUUID());
+
+    assertThat(turn.reply().content()).isNotBlank();
+    org.mockito.Mockito.verify(assignments, org.mockito.Mockito.atLeastOnce()).findConfiguration(agentFunction, COURSE);
+    assertThat(jdbc.queryForObject("select count(*) from llm.ai_call_log where user_id=? and deployment_id=?"
+        + " and function_key='AGENT'", Long.class, student, DEPLOYMENT)).isEqualTo(1);
+    assertThat(settled(student)).isPositive();
+  }
+
+  private void allocateAgentChat(UUID student) {
+    jdbc.update("insert into llm.student_ai_allocation(course_cohort_id,student_id,allocated_usd,source,"
+        + "idempotency_key,created_by,reason) values (?,?,0.05,'PROFESSOR_ASSIGNMENT',?,?,'agent chat test')",
+        COURSE, student, UUID.randomUUID(), TEACHER);
   }
 
   @Test

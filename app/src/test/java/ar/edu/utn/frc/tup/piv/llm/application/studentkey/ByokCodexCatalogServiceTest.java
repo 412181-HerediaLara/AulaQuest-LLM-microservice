@@ -18,7 +18,6 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,12 +39,11 @@ class ByokCodexCatalogServiceTest {
   @BeforeEach
   void wire() {
     when(organizations.requireOrganizationId()).thenReturn(ORGANIZATION);
-    when(catalog.admittedIds()).thenReturn(List.of("openai", "gemini", CODEX));
   }
 
   @Test
   void addsAValidCodexModelWithoutASystemCredential() {
-    ByokModel created = new ByokModel(DEPLOYMENT, CODEX, "gpt-5.6-luna", "gpt-5.6-luna", false, false);
+    ByokModel created = luna();
     when(models.catalogModelExists(ORGANIZATION, "gpt-5.6-luna")).thenReturn(false);
     when(models.addCatalogModel(ORGANIZATION, "gpt-5.6-luna")).thenReturn(created);
 
@@ -95,12 +93,18 @@ class ByokCodexCatalogServiceTest {
   @Test
   void removingACatalogModelDeletesIt() {
     when(models.catalogModel(ORGANIZATION, DEPLOYMENT))
-        .thenReturn(Optional.of(new ByokModel(DEPLOYMENT, CODEX, "gpt-5.6-luna", "gpt-5.6-luna", false, false)));
+        .thenReturn(Optional.of(luna()));
     when(models.removeCatalogModel(ORGANIZATION, DEPLOYMENT)).thenReturn(true);
 
     service.removeCatalogModel(DEPLOYMENT);
 
     verify(models).removeCatalogModel(ORGANIZATION, DEPLOYMENT);
+  }
+
+  private static ByokModel luna() {
+    return new ByokModel(DEPLOYMENT, CODEX, "gpt-5.6-luna", "gpt-5.6-luna", false, false,
+        new ByokModelPort.Origin(CODEX, null, "ChatGPT (Codex)"),
+        ByokModelPort.Policy.defaults(RetentionClass.FORCED_NO_STORE));
   }
 
   private void assertUnprocessable(String modelId) {

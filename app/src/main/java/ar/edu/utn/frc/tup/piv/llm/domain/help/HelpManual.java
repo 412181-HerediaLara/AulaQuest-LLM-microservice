@@ -22,7 +22,9 @@ public record HelpManual(
     String failureReason,
     UUID uploadedBy,
     Instant createdAt,
-    Instant activatedAt) {
+    Instant activatedAt,
+    HelpSourceFormat sourceFormat,
+    HelpPublishReport report) {
 
   /** Versión mínima válida. */
   private static final int MIN_VERSION = 1;
@@ -74,6 +76,6 @@ public record HelpManual(
         reason,
         uploadedBy,
         createdAt,
-        activationTime);
+        activationTime, sourceFormat, report);
   }
 }

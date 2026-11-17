@@ -12,6 +12,10 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.PersonalOpenAnswerAttempt;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayExecutor;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayUsageLog;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyContext;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.PolicyRouting;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.PersonalKeyUse;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.JsonObjectExtractor;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelDeploymentSummary;
@@ -20,8 +24,8 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationRequest;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelInvocationResult;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelTimeoutException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.UntrustedText;
-import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.AiCorrectionUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingCriteria;
+import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.GradingPenalties;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.PredefinedRubrics;
 import ar.edu.utn.frc.tup.piv.llm.domain.openanswer.RubricEvaluation;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -35,7 +39,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 
 // Plazo: espera a lo sumo lo que queda del camino con IA; el Gateway acota cada
@@ -109,8 +112,16 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   /** Aclaración del docente para esta corrección, o null (re-análisis, 2026-11-09). */
   private final String teacherContext;
 
+  /** Penalizaciones de la pregunta, o null (registro 2026-11-12). */
+  private final GradingPenalties penalties;
+
   /** Key personal que un docente activó para el corrector de abiertas del curso. */
   private PersonalOpenAnswerAttempt personalKeys = PersonalOpenAnswerAttempt.NONE;
+
+  /** Qué key personal y modelo de la organización rigen. */
+  private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
+  /** Qué hace la llamada con la política: cortar, respaldar, reservar. */
+  private PolicyRouting policyRouting = PolicyRouting.NONE;
 
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
@@ -150,10 +161,13 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     this.timeout = callsParam.timeout();
     this.criteriaThreshold = callsParam.criteriaThreshold();
     this.teacherContext = null;
+    this.penalties = null;
   }
 
-  // Copia con la aclaración del docente: mismo modelo, keys y plazos.
-  private GatewayOpenAnswerJudge(GatewayOpenAnswerJudge source, String teacherContextParam) {
+  // Copia con la aclaración del docente y las penalizaciones: mismo modelo,
+  // keys y plazos.
+  private GatewayOpenAnswerJudge(GatewayOpenAnswerJudge source, String teacherContextParam,
+      GradingPenalties penaltiesParam) {
     this.configs = source.configs;
     this.deployments = source.deployments;
     this.adapter = source.adapter;
@@ -162,26 +176,37 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     this.timeout = source.timeout;
     this.criteriaThreshold = source.criteriaThreshold;
     this.personalKeys = source.personalKeys;
+    this.availability = source.availability;
+    this.policyRouting = source.policyRouting;
     this.teacherContext = teacherContextParam;
+    this.penalties = penaltiesParam;
   }
 
   /** @param personalKeysParam activaciones de la key personal por curso */
   @Autowired(required = false)
   void setPersonalKeys(PersonalKeyRouting personalKeysParam) {
     this.personalKeys = new PersonalOpenAnswerAttempt(new PersonalKeyAttempt(personalKeysParam));
+    this.availability = new FunctionAvailabilityResolver(personalKeysParam);
+    this.policyRouting = new PolicyRouting(availability);
   }
 
   /** {@inheritDoc} */
   @Override
   public OpenAnswerJudgePort withTeacherContext(String teacherContextParam) {
-    return new GatewayOpenAnswerJudge(this, teacherContextParam);
+    return new GatewayOpenAnswerJudge(this, teacherContextParam, penalties);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  public OpenAnswerJudgePort withPenalties(GradingPenalties penaltiesParam) {
+    return new GatewayOpenAnswerJudge(this, teacherContext, penaltiesParam);
   }
 
   /** {@inheritDoc} */
   @Override
   public RubricEvaluation evaluate(String statement, String gradingInstructions,
       List<String> references, String studentAnswer, OperationDeadline deadline) {
-    return unavailableOnFailure(() -> ask(textAsk(statement, gradingInstructions, references, studentAnswer),
+    return JudgeSafeguards.unavailableOnFailure(() -> ask(textAsk(statement, gradingInstructions, references, studentAnswer),
         deadline));
   }
 
@@ -189,7 +214,7 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   @Override
   public Optional<RubricEvaluation> evaluateWithPersonalKey(String statement, String gradingInstructions,
       List<String> references, String studentAnswer, OperationDeadline deadline) {
-    return unavailableOnFailure(() -> personalEvaluation(
+    return JudgeSafeguards.unavailableOnFailure(() -> personalEvaluation(
         textAsk(statement, gradingInstructions, references, studentAnswer), deadline));
   }
 
@@ -197,39 +222,35 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   @Override
   public RubricEvaluation evaluateCriteria(String statement, CriteriaRubric rubric, List<String> references,
       String studentAnswer, OperationDeadline deadline) {
-    return unavailableOnFailure(() -> ask(criteriaAsk(statement, rubric, references, studentAnswer), deadline));
+    return JudgeSafeguards.unavailableOnFailure(() -> ask(criteriaAsk(statement, rubric, references, studentAnswer), deadline));
   }
 
   /** {@inheritDoc} */
   @Override
   public Optional<RubricEvaluation> evaluateCriteriaWithPersonalKey(String statement, CriteriaRubric rubric,
       List<String> references, String studentAnswer, OperationDeadline deadline) {
-    return unavailableOnFailure(() -> personalEvaluation(
+    return JudgeSafeguards.unavailableOnFailure(() -> personalEvaluation(
         criteriaAsk(statement, rubric, references, studentAnswer), deadline));
-  }
-
-  // Cualquier falla del camino con IA sale como no disponible, sin su detalle.
-  private static <T> T unavailableOnFailure(Supplier<T> evaluation) {
-    try {
-      return evaluation.get();
-    } catch (RuntimeException failure) {
-      throw new AiCorrectionUnavailableException(
-          "Evaluación con rúbrica no disponible (" + failure.getClass().getSimpleName() + ")", failure);
-    }
   }
 
   private Ask textAsk(String statement, String gradingInstructions, List<String> references,
       String studentAnswer) {
     String rubric = gradingInstructions == null || gradingInstructions.isBlank()
         ? DEFAULT_RUBRIC : gradingInstructions;
-    return new Ask(JudgePromptText.systemPrompt(SYSTEM_PROMPT, teacherContext),
-        JudgePromptText.textUserPrompt(statement, rubric, teacherContext, references, studentAnswer), this::parse);
+    return PenaltyJudgePrompt.wrap(new Ask(JudgePromptText.systemPrompt(SYSTEM_PROMPT, teacherContext),
+        JudgePromptText.textUserPrompt(statement, rubric, PenaltyJudgePrompt.userPart(penalties), teacherContext,
+            references, studentAnswer), this::parse), penaltyContext());
   }
 
   private Ask criteriaAsk(String statement, CriteriaRubric rubric, List<String> references,
       String studentAnswer) {
-    return CriteriaJudgePrompt.ask(mapper, criteriaThreshold, statement, rubric, teacherContext,
-        new CriteriaJudgePrompt.Material(references, studentAnswer));
+    return PenaltyJudgePrompt.wrap(CriteriaJudgePrompt.ask(mapper, criteriaThreshold, statement, rubric,
+        teacherContext, new CriteriaJudgePrompt.Material(references, studentAnswer,
+            PenaltyJudgePrompt.userPart(penalties))), penaltyContext());
+  }
+
+  private PenaltyJudgePrompt.Context penaltyContext() {
+    return new PenaltyJudgePrompt.Context(mapper, penalties, criteriaThreshold);
   }
 
   // Decisión del 2026-10-24: la key que un docente activó para el corrector se
@@ -241,6 +262,8 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
     boolean ownGraderModel = configs.find(ModelFunction.OPEN_ANSWER_GRADER,
         AiCallScope.current().courseCohortId()).isPresent();
     return personalKeys.attempt(ownGraderModel,
+        use -> availability.personal(FunctionAvailabilityResolver.query(ModelFunction.OPEN_ANSWER_GRADER, use,
+            Optional::empty)),
         candidate -> run(ModelFunction.OPEN_ANSWER_GRADER, candidate.deployment(), candidate.credentialId(),
             question, deadline),
         candidate -> run(ModelFunction.EVALUATOR, candidate.deployment(), candidate.credentialId(), question,
@@ -248,18 +271,34 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
   }
 
   private RubricEvaluation ask(Ask question, OperationDeadline deadline) {
-    var personal = personalEvaluation(question, deadline);
+    var course = AiCallScope.current().courseCohortId();
+    // Sin modelo propio el corrector usa la key y el respaldo del evaluador.
+    boolean own = configs.find(ModelFunction.OPEN_ANSWER_GRADER, course).isPresent();
+    var decision = policyRouting.decideIfActive(FunctionAvailabilityResolver.query(
+        ModelFunction.OPEN_ANSWER_GRADER,
+        own ? PersonalKeyUse.OPEN_ANSWER_GRADER : PersonalKeyUse.EVALUATOR,
+        () -> Optional.of(modelFor(course).toConfiguration())));
+    var personal = decision == null
+        || decision.primary() == FunctionAvailabilityResolver.Source.PERSONAL
+        ? FunctionPolicyContext.underPersonal(() -> personalEvaluation(question, deadline))
+        : Optional.<RubricEvaluation>empty();
     if (personal.isPresent()) {
       return personal.get();
     }
-    var config = modelFor(AiCallScope.current().courseCohortId());
-    if (!config.enabled()) {
+    policyRouting.requireFallback(decision);
+    var organization = availability.organization(FunctionAvailabilityResolver.query(
+        ModelFunction.OPEN_ANSWER_GRADER, null,
+        () -> Optional.of(modelFor(course).toConfiguration())));
+    if (organization.unavailable()) {
       throw new IllegalStateException("El modelo del corrector está deshabilitado");
     }
+    var config = organization.organizationConfig().orElseThrow();
     var deployment = deployments.byId(config.modelDeploymentId()).orElseThrow(
         () -> new IllegalStateException("El despliegue asignado al corrector ya no existe"));
-    return run(ModelFunction.OPEN_ANSWER_GRADER, deployment,
-        deployments.credentialOf(deployment.id()).orElse(null), question, deadline);
+    return policyRouting.organization(decision,
+        () -> run(ModelFunction.OPEN_ANSWER_GRADER, deployment,
+            deployments.credentialOf(deployment.id()).orElse(null), question, deadline),
+        evaluation -> BigDecimal.ZERO);
   }
 
   // credentialId es la key con la que sale la llamada (la del docente o la del
@@ -343,20 +382,10 @@ public final class GatewayOpenAnswerJudge implements OpenAnswerJudgePort {
         throw new InvalidModelResponseException("La evaluación con rúbrica no tiene el formato pedido");
       }
       return new RubricEvaluation(correct.booleanValue(), score.doubleValue(),
-          capped(justification.asText().strip()), modelId, PROMPT_VERSION);
+          JudgeSafeguards.capped(justification.asText().strip()), modelId, PROMPT_VERSION);
     } catch (IllegalArgumentException | IOException invalid) {
       throw new InvalidModelResponseException("La evaluación con rúbrica no es válida", invalid);
     }
-  }
-
-  // Una justificación larga no invalida una evaluación ya pagada: se acorta
-  // al máximo del dominio, porque un UNAVAILABLE haría pagar cada reintento.
-  // Se cuenta en code points, como el dominio: no parte un emoji a la mitad.
-  private static String capped(String justification) {
-    int max = RubricEvaluation.JUSTIFICATION_MAX_CHARS;
-    return justification.codePointCount(0, justification.length()) <= max
-        ? justification
-        : justification.substring(0, justification.offsetByCodePoints(0, max)).strip();
   }
 
   // Espera por llamada y umbral de los criterios, juntos para no pasar el

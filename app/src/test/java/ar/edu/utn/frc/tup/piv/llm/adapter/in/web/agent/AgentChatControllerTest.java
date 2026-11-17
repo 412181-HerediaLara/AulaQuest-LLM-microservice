@@ -78,7 +78,7 @@ class AgentChatControllerTest {
   void theStudentReadsTheChatWithAvailabilityRemainingQuestionsAndHistory() {
     signIn();
     when(chat.remainingQuestions(STUDENT)).thenReturn(29);
-    when(chat.history(eq(COURSE), any())).thenReturn(List.of(
+    when(chat.history(eq(COURSE), any(), isNull())).thenReturn(List.of(
         message(AgentChatPort.STUDENT, "¿Qué es una pila?", null),
         message(AgentChatPort.AGENT, "Es LIFO.", "material")));
 
@@ -165,7 +165,7 @@ class AgentChatControllerTest {
     var question = new AgentChatController.Question("hola", null);
     assertThatThrownBy(() -> controller.get(COURSE)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.ask(COURSE, null, question)).isInstanceOf(CodedException.class);
-    verify(chat, never()).history(any(), any());
+    verify(chat, never()).history(any(), any(), any());
   }
 
   @Test
@@ -176,7 +176,7 @@ class AgentChatControllerTest {
 
     assertThatThrownBy(() -> controller.get(COURSE)).isInstanceOf(CodedException.class);
     assertThatThrownBy(() -> controller.materials(COURSE)).isInstanceOf(CodedException.class);
-    verify(chat, never()).history(any(), any());
+    verify(chat, never()).history(any(), any(), any());
     verify(chat, never()).sources(any(), any());
   }
 }

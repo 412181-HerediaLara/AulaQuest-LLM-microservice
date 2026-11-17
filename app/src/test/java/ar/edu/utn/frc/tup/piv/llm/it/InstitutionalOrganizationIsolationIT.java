@@ -152,17 +152,35 @@ class InstitutionalOrganizationIsolationIT extends AbstractIntegrationIT {
   @Test
   void aSkillKeyOfAnotherOrganizationIsNeitherRevealedNorOverwritten() {
     String key = "ajena-" + other.toString().substring(0, 8);
+    String cloneKey = null;
     jdbc.update("insert into llm.evaluator_skills (skill_key, name, description, tool_type, system_instruction,"
         + " organization_id) values (?, 'Ajena', 'd', 'STATIC_ANALYSIS', 'i', ?)", key, other);
     try {
       var cloned = skills.cloneSkill("code_quality", key, "Copia", TEACHER);
+      cloneKey = cloned.skillKey();
 
       assertThat(cloned.skillKey()).isNotEqualTo(key).startsWith(key);
       assertThat(jdbc.queryForObject("select name from llm.evaluator_skills where skill_key = ?", String.class, key))
           .isEqualTo("Ajena");
       assertThat(skills.findByKey(cloned.skillKey())).isPresent();
     } finally {
+      // La copia es PRIVATE y su autora es TEACHER, así que aparece en su catálogo: si queda
+      // viva, el siguiente IT que lista skills ve una quinta entrada.
       jdbc.update("delete from llm.evaluator_skill_clone_audits where actor_user_id = ?", TEACHER);
+      if (cloneKey != null) {
+        String versions = "select v.skill_version_id from llm.evaluator_skill_versions v"
+            + " join llm.evaluator_skill_artifacts a on a.artifact_id = v.artifact_id"
+            + " where a.skill_key = '" + cloneKey + "'";
+        jdbc.update("delete from llm.evaluator_skill_catalog_courses where skill_version_id in (" + versions + ")");
+        jdbc.update("delete from llm.evaluator_skill_version_tags where skill_version_id in (" + versions + ")");
+        jdbc.update("delete from llm.evaluator_skill_version_favorites where skill_version_id in (" + versions + ")");
+        jdbc.update("update llm.evaluator_skill_versions set source_skill_version_id = null"
+            + " where skill_version_id in (" + versions + ")");
+        jdbc.update("delete from llm.evaluator_skill_versions where skill_version_id in (" + versions + ")");
+        jdbc.update("delete from llm.evaluator_skill_artifacts where skill_key = ?", cloneKey);
+        jdbc.update("delete from llm.evaluator_skills where skill_key = ?", cloneKey);
+      }
+      jdbc.update("delete from llm.evaluator_skills where skill_key = ?", key);
     }
   }
 

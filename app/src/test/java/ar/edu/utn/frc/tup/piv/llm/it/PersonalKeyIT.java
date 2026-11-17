@@ -149,8 +149,10 @@ class PersonalKeyIT extends AbstractIntegrationIT {
     activate(teacher, course, "generator", broken);
     assertThatThrownBy(() -> generate(course, teacher)).isInstanceOf(PersonalKeyFailureException.class);
 
-    // Otro docente con escritura saca el tutor; quitar la key borra sus activaciones.
-    call(other, "PROFESSOR", delete(keys + "/tutor"), 204);
+    // Otro docente que no es GESTOR ya no saca el tutor del dueño (403); lo saca el dueño. Quitar la key
+    // desactiva sus activaciones (baja lógica).
+    call(other, "PROFESSOR", delete(keys + "/tutor"), 403);
+    call(teacher, "PROFESSOR", delete(keys + "/tutor"), 204);
     assertThat(tutor(course, AiCallDomain.TUTOR)).isEqualTo("fake-tutor");
     call(teacher, "PROFESSOR", delete("/api/llm/me/provider-credentials/" + key), 200);
     assertThat(call(teacher, "PROFESSOR", get(keys), 200).path("items")).isEmpty();
@@ -225,7 +227,7 @@ class PersonalKeyIT extends AbstractIntegrationIT {
   }
 
   private static String model(String deployment) {
-    return "{\"model_deployment_id\":\"" + deployment + "\"}";
+    return "{\"model_deployment_id\":\"" + deployment + "\",\"accept_terms_version\":\"v2\"}";
   }
 
   private JsonNode call(UUID user, String role, MockHttpServletRequestBuilder request, int status) throws Exception {

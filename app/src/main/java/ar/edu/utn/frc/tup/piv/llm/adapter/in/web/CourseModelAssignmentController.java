@@ -178,7 +178,7 @@ public class CourseModelAssignmentController {
   // function: función en mayúscula. source: COURSE (personalizada) o GLOBAL
   // (hereda). principal: modelo principal, o nulo si la global no tiene.
   // backups: respaldos. activationState: ACTIVE o PENDING_CALIBRATION.
-  // inheritedFrom: función de la que hereda el modelo, o nulo.
+  // inheritedFrom: siempre nulo desde la 4.95.0 (se conserva en el contrato).
   // assigned: quién la asignó y cuándo (en el JSON, al mismo nivel).
   public record AssignmentView(
       String function, String source, @JsonProperty("principal_model_deployment_id") UUID principal,

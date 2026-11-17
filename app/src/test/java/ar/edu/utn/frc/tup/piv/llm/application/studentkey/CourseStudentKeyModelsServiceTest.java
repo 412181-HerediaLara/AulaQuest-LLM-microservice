@@ -55,18 +55,18 @@ class CourseStudentKeyModelsServiceTest {
   @BeforeEach
   void wire() {
     when(organizations.requireOrganizationId()).thenReturn(ORGANIZATION);
-    when(catalog.admittedIds()).thenReturn(List.of(OPENAI));
-    when(catalog.find(OPENAI)).thenReturn(Optional.of(provider()));
+    when(catalog.admittedIds(ORGANIZATION)).thenReturn(List.of(OPENAI));
+    when(catalog.find(ORGANIZATION, OPENAI)).thenReturn(Optional.of(provider()));
     when(policies.find(ORGANIZATION, COURSE)).thenReturn(Optional.empty());
     when(gate.inspect(any())).thenReturn(new FunctionGate.Decision(FunctionGate.Reason.ALLOWED));
     when(policies.availableModels(ORGANIZATION, COURSE, List.of(OPENAI))).thenReturn(List.of(
-        new AvailableModel(OPENAI, first, "model-a", "model-a"),
-        new AvailableModel(OPENAI, second, "model-b", "model-b"),
-        new AvailableModel(OPENAI, tutor, "model-t", "model-t")));
+        new AvailableModel(OPENAI, first, "model-a", "model-a", "OpenAI"),
+        new AvailableModel(OPENAI, second, "model-b", "model-b", "OpenAI"),
+        new AvailableModel(OPENAI, tutor, "model-t", "model-t", "OpenAI")));
     when(policies.availableByFunction(ORGANIZATION, COURSE, List.of(OPENAI))).thenReturn(List.of(
-        new FunctionModel(OPENAI, CODE_AGENT, first, "model-a", "model-a"),
-        new FunctionModel(OPENAI, CODE_AGENT, second, "model-b", "model-b"),
-        new FunctionModel(OPENAI, TUTOR, tutor, "model-t", "model-t")));
+        new FunctionModel(OPENAI, CODE_AGENT, first, "model-a", "model-a", "OpenAI", RetentionClass.FORCED_NO_STORE, false),
+        new FunctionModel(OPENAI, CODE_AGENT, second, "model-b", "model-b", "OpenAI", RetentionClass.FORCED_NO_STORE, false),
+        new FunctionModel(OPENAI, TUTOR, tutor, "model-t", "model-t", "OpenAI", RetentionClass.FORCED_NO_STORE, false)));
   }
 
   @Test
@@ -95,7 +95,7 @@ class CourseStudentKeyModelsServiceTest {
   @Test
   void aModelThatTheAdminDidNotEnableForTheFunctionIsRejected() {
     when(policies.availableByFunction(ORGANIZATION, COURSE, List.of(OPENAI))).thenReturn(List.of(
-        new FunctionModel(OPENAI, CODE_AGENT, first, "model-a", "model-a")));
+        new FunctionModel(OPENAI, CODE_AGENT, first, "model-a", "model-a", "OpenAI", RetentionClass.FORCED_NO_STORE, false)));
 
     assertThatThrownBy(() -> service.replace(COURSE, new Change("STUDENT_ONLY", null, List.of(
         new ModelChoice(OPENAI, CODE_AGENT, second))), ACTOR))
@@ -106,6 +106,6 @@ class CourseStudentKeyModelsServiceTest {
 
   private static StudentKeyProvider provider() {
     return new StudentKeyProvider(OPENAI, "OpenAI", "openai-compatible", Map.of(), "sk-", 20, 256,
-        List.of("api.openai.com"));
+        List.of("api.openai.com"), RetentionClass.FORCED_NO_STORE, "MODELS", null);
   }
 }

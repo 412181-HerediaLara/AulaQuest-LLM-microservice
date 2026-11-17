@@ -68,7 +68,7 @@ public class ChatGptCodexLoginService {
    * @return el código del dispositivo y el handle sellado del login */
   public StartResult start(UUID student, Consent consent) {
     UUID organization = organizations.requireOrganizationId();
-    catalog.require(StudentKeyCatalog.CHATGPT_CODEX);
+    catalog.require(organization, StudentKeyCatalog.CHATGPT_CODEX);
     if (consent == null || !consent.accepted() || !catalog.consentVersion().equals(consent.version())) {
       throw StudentKeyException.consentRequired();
     }
@@ -87,7 +87,7 @@ public class ChatGptCodexLoginService {
    * @return {@code PENDING} o {@code CONNECTED} con la key guardada */
   public PollResult poll(UUID student, String handle) {
     UUID organization = organizations.requireOrganizationId();
-    catalog.require(StudentKeyCatalog.CHATGPT_CODEX);
+    catalog.require(organization, StudentKeyCatalog.CHATGPT_CODEX);
     LoginState state = open(handle);
     if (!student.equals(state.studentId()) || !organization.equals(state.organizationId())
         || !state.expiresAt().isAfter(clock.instant())) {

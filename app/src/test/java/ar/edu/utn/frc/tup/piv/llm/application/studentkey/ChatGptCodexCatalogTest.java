@@ -11,6 +11,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialAdminPo
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderCredentialPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ProviderSecretStorePort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentEndpointCheckPort;
 import ar.edu.utn.frc.tup.piv.llm.application.service.ProviderCredentialAdminService;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import java.time.Clock;
@@ -30,6 +31,12 @@ class ChatGptCodexCatalogTest {
   private static final UUID STUDENT = UUID.randomUUID();
   private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-14T12:00:00Z"), ZoneOffset.UTC);
 
+  private static StudentKeyCatalog catalog(String admitted) {
+    return new StudentKeyCatalog(admitted, "byok-v1", FakeByokModels.openAiAndGemini()
+        .with("chatgpt-codex", "chatgpt-codex", null, RetentionClass.FORCED_NO_STORE), false, CODEX_BASE_URL,
+        ORIGINATOR);
+  }
+
   private StudentAssistantKeyService service(StudentKeyCatalog catalog) {
     OrganizationScopeContext organizations = mock(OrganizationScopeContext.class);
     when(organizations.requireOrganizationId()).thenReturn(ORGANIZATION);
@@ -38,24 +45,25 @@ class ChatGptCodexCatalogTest {
         mock(StudentAssistantKeyPort.class), mock(ProviderCredentialPort.class),
         mock(ProviderCredentialAdminPort.class), mock(ProviderCredentialAdminService.class),
         mock(ProviderSecretStorePort.class), mock(ProviderCatalogPort.class), organizations,
-        mock(ChatGptCodexTokenRefresher.class), CLOCK), mock(PlatformTransactionManager.class), 10, 5);
+        mock(ChatGptCodexTokenRefresher.class), CLOCK, mock(StudentEndpointCheckPort.class)), mock(PlatformTransactionManager.class), 10, 5);
   }
 
   @Test
   void theCatalogAdmitsChatGptOnlyWhenTheDeploymentEnablesIt() {
-    var disabled = new StudentKeyCatalog("openai,gemini,chatgpt-codex", "byok-v1", CODEX_BASE_URL, ORIGINATOR);
-    assertThat(disabled.find("chatgpt-codex")).isPresent();
-    assertThat(disabled.require("chatgpt-codex").label()).isEqualTo("ChatGPT (Codex)");
-    assertThat(disabled.require("chatgpt-codex").providerKey()).isEqualTo("chatgpt-codex");
-    assertThat(disabled.require("chatgpt-codex").configuration())
+    var disabled = catalog("openai,gemini,chatgpt-codex");
+    assertThat(disabled.find(ORGANIZATION, "chatgpt-codex")).isPresent();
+    assertThat(disabled.require(ORGANIZATION, "chatgpt-codex").label()).isEqualTo("ChatGPT (Codex)");
+    assertThat(disabled.require(ORGANIZATION, "chatgpt-codex").providerKey()).isEqualTo("chatgpt-codex");
+    assertThat(disabled.require(ORGANIZATION, "chatgpt-codex").configuration())
         .containsEntry("baseUrl", CODEX_BASE_URL)
         .containsEntry("originator", ORIGINATOR);
-    assertThat(new StudentKeyCatalog("openai,gemini", "byok-v1").find("chatgpt-codex")).isEmpty();
+    assertThat(catalog("openai,gemini").find(ORGANIZATION, "chatgpt-codex")).isEmpty();
+    assertThat(catalog("").find(ORGANIZATION, "chatgpt-codex")).isEmpty();
   }
 
   @Test
   void savingAnApiKeyForChatGptIsRejectedWith422() {
-    var catalog = new StudentKeyCatalog("openai,gemini,chatgpt-codex", "byok-v1", CODEX_BASE_URL, ORIGINATOR);
+    var catalog = catalog("openai,gemini,chatgpt-codex");
 
     assertThatThrownBy(() -> service(catalog).save(STUDENT,
         new StudentAssistantKeyService.SaveCommand("chatgpt-codex", "sk-anything-1234567890", "byok-v1", true)))
@@ -64,7 +72,7 @@ class ChatGptCodexCatalogTest {
 
   @Test
   void testingAVisibleApiKeyForChatGptIsRejectedWith422() {
-    var catalog = new StudentKeyCatalog("openai,gemini,chatgpt-codex", "byok-v1", CODEX_BASE_URL, ORIGINATOR);
+    var catalog = catalog("openai,gemini,chatgpt-codex");
 
     assertThatThrownBy(() -> service(catalog).testNew(STUDENT, "chatgpt-codex", "sk-anything-1234567890"))
         .isInstanceOfSatisfying(CodedException.class, failure -> assertThat(failure.httpStatus()).isEqualTo(422));

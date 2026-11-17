@@ -56,7 +56,10 @@ import ar.edu.utn.frc.tup.piv.llm.domain.rag.RagDocumentNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpAudienceForbiddenException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpChatSessionNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpFeatureNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidRouteException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualNotFoundException;
+import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpStepImageNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpPdfExtractionException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpInvalidParameterException;
 import ar.edu.utn.frc.tup.piv.llm.domain.help.HelpManualConflictException;
@@ -69,6 +72,7 @@ import ar.edu.utn.frc.tup.piv.llm.moderation.domain.CorpusRuleViolation;
 import ar.edu.utn.frc.tup.piv.llm.moderation.domain.PolicyRuleViolation;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ProviderException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -135,6 +139,8 @@ public final class ApiExceptionHandler {
 
   /** Nombre de la propiedad RFC 9457 con el código corto histórico. */
   private static final String PROP_ERROR = "error";
+  /** Espera por defecto del 503 de la key del docente (propuesto). */
+  private static final long TEACHER_KEY_RETRY_AFTER_SECONDS = 60L;
   /** Nombre de la propiedad RFC 7807 con la lista de violaciones. */
   private static final String PROP_VIOLATIONS = "violations";
 
@@ -183,7 +189,7 @@ public final class ApiExceptionHandler {
   }
 
   /**
-   * Manual o sesión de ayuda inexistente, ajena o de otra organización.
+   * Manual, sesión o guía de ayuda inexistente, ajena o de otra organización.
    *
    * @param exception excepción capturada
    * @param request petición HTTP
@@ -191,11 +197,28 @@ public final class ApiExceptionHandler {
    */
   @ExceptionHandler({
       HelpManualNotFoundException.class,
-      HelpChatSessionNotFoundException.class
+      HelpStepImageNotFoundException.class,
+      HelpChatSessionNotFoundException.class,
+      HelpFeatureNotFoundException.class
   })
   ProblemDetail helpResourceNotFound(RuntimeException exception, HttpServletRequest request) {
     ProblemDetail p = problem(HttpStatus.NOT_FOUND, exception.getMessage(), LlmErrorCode.NOT_FOUND, request);
     p.setProperty(PROP_ERROR, ERROR_NOT_FOUND);
+    return p;
+  }
+
+  /**
+   * Ruta de pantalla inválida o guías inexistentes en el lote: 422.
+   *
+   * @param exception ruta o lote inválido
+   * @param request petición HTTP
+   * @return problema RFC 7807 con estado 422
+   */
+  @ExceptionHandler(HelpInvalidRouteException.class)
+  ProblemDetail helpInvalidRoute(HelpInvalidRouteException exception, HttpServletRequest request) {
+    ProblemDetail p = problem(
+        HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage(), LlmErrorCode.LLM_HELP_ROUTE_INVALID, request);
+    p.setProperty(PROP_ERROR, "invalid_route");
     return p;
   }
 
@@ -1102,8 +1125,30 @@ public final class ApiExceptionHandler {
    * Un código desconocido nunca expone su mensaje y responde 500.
    * @param exception falla codificada.
    * @param request petición HTTP en curso, usada para propagar el request id.
+   * @param response respuesta HTTP en curso.
    * @return problema RFC 9457 con el código, params y errors de la falla. */
   @ExceptionHandler(CodedException.class)
+  ProblemDetail codedException(
+      CodedException exception, HttpServletRequest request, HttpServletResponse response) {
+    ProblemDetail problem = codedException(exception, request);
+    if (LlmErrorCode.LLM_TEACHER_KEY_UNAVAILABLE.code().equals(exception.code())) {
+      response.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(teacherKeyRetryAfter(exception)));
+    }
+    return problem;
+  }
+
+  /** Segundos de espera de la key del docente: los que trae la falla o un
+   * valor por defecto si faltan o no son válidos.
+   * @param exception falla {@code LLM_TEACHER_KEY_UNAVAILABLE}
+   * @return segundos para el {@code Retry-After}, siempre positivos */
+  private static long teacherKeyRetryAfter(CodedException exception) {
+    Object declared = exception.params().get("retryAfterSeconds");
+    if (declared instanceof Number seconds && seconds.longValue() > 0) {
+      return seconds.longValue();
+    }
+    return TEACHER_KEY_RETRY_AFTER_SECONDS;
+  }
+
   ProblemDetail codedException(CodedException exception, HttpServletRequest request) {
     ProblemDetail problem = ProblemDetailsFactory.coded(exception, request);
     if (LlmErrorCode.LLM_MODEL_NOT_ASSIGNED.code().equals(exception.code())) {
