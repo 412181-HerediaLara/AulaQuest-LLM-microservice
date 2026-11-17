@@ -29,11 +29,8 @@ public interface MaterialSectionPort {
    * @return si cambió lo guardado; {@code false} si el evento llegó viejo */
   boolean saveAvailability(SectionAvailabilityWindow window);
 
-  /** Siembra la ventana que trae un material publicado (SDD 18): solo se
-   * guarda si la sección no tiene ninguna, y queda más vieja que cualquier
-   * cambio, para que el próximo {@code COURSE_SECTION_AVAILABILITY_CHANGED}
-   * la reemplace. {@code window.changedAt()} se ignora: {@code published_at}
-   * no es el reloj de los cambios de ventana.
+  /** Siembra la ventana de un material publicado (SDD 18) solo si la sección
+   * no tiene ninguna, más vieja que cualquier cambio; ignora {@code changedAt}.
    * @param window ventana que trajo el material
    * @return si se guardó; {@code false} si la sección ya tenía ventana */
   boolean seedAvailability(SectionAvailabilityWindow window);

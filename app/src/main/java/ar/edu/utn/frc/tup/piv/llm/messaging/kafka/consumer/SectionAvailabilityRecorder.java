@@ -61,12 +61,9 @@ final class SectionAvailabilityRecorder {
     return null;
   }
 
-  /** Siembra la ventana de un material publicado: solo si la sección no tiene
-   * ninguna, porque {@code published_at} no es el reloj de los cambios de
-   * ventana y un publish reprocesado no puede pisar un
-   * {@code COURSE_SECTION_AVAILABILITY_CHANGED}. Sin sección o sin extremos no
-   * guarda nada. Una ventana inválida no frena la ingesta del material, pero
-   * queda contada en una métrica; un fallo al guardarla frena el mensaje entero.
+  /** Siembra la ventana de un material publicado si la sección no tiene
+   * ninguna ({@code published_at} no es el reloj de los cambios). Una ventana
+   * inválida se cuenta en una métrica; un fallo al guardar frena el mensaje.
    * @param payload nodo `payload` de un {@code COURSE_MATERIAL_PUBLISHED}
    * @param courseCohortId cohorte ya validada
    * @throws org.springframework.dao.DataAccessException si no se pudo guardar */
