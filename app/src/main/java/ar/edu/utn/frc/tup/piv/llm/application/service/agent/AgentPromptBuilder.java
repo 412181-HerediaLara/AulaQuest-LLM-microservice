@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
+import ar.edu.utn.frc.tup.piv.llm.domain.notebook.TutorProfile;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.DocumentChunk;
 import ar.edu.utn.frc.tup.piv.llm.domain.rag.StudentSections;
 import java.util.List;
@@ -133,7 +134,7 @@ final class AgentPromptBuilder {
   private static final Pattern PROMPT_TAGS =
       Pattern.compile(
           "<\\s*/?\\s*(material_no_confiable|contexto_no_confiable|pregunta_alumno|"
-              + "respuesta_larga|unidades_del_alumno|fuentes_elegidas)[^>]*>",
+              + "respuesta_larga|unidades_del_alumno|fuentes_elegidas|preferencias_del_alumno)[^>]*>",
           Pattern.CASE_INSENSITIVE);
   /** Tope de caracteres de cada texto de fondo. */
   private static final int BACKGROUND_MAX_CHARS = AgentMentionLimits.BACKGROUND_MAX_CHARS;
@@ -155,6 +156,15 @@ final class AgentPromptBuilder {
   private static final int CHOSEN_MAX_LISTED = 20;
 
   private AgentPromptBuilder() { }
+
+  // Con el perfil del sistema devuelve las instrucciones del cuaderno tal
+  // cual; con otro, les suma la personalidad sin tocar ninguna regla.
+  /** @param profile perfil del profesor que se aplica en el turno
+   * @return las instrucciones del cuaderno para ese perfil */
+  static String notebookSystemPrompt(TutorProfile profile) {
+    String addendum = TutorPersonality.systemAddendum(profile);
+    return addendum.isEmpty() ? NOTEBOOK_SYSTEM_PROMPT : NOTEBOOK_SYSTEM_PROMPT + " " + addendum;
+  }
 
   // Si la respuesta queda larga, se le pide al modelo que la condense antes
   // de publicarla, en vez de cortarla en la mitad de una idea.
@@ -207,6 +217,7 @@ final class AgentPromptBuilder {
       ChatTurn chat) {
     StudentSections.Units units = sources.units();
     StringBuilder prompt = new StringBuilder(INITIAL_CAPACITY)
+        .append(chat.preferences())
         .append("<unidades_del_alumno>\nDisponibles: ").append(titles(units.available()))
         .append("\nTodavía no disponibles: ").append(titles(units.locked()))
         .append("\n</unidades_del_alumno>\n\n");
@@ -244,8 +255,15 @@ final class AgentPromptBuilder {
   }
 
   /** @param background mensajes previos del chat
-   * @param question pregunta del alumno */
-  record ChatTurn(MentionContext.Background background, String question) { }
+   * @param question pregunta del alumno
+   * @param preferences bloque con el texto del perfil del alumno, o vacío */
+  record ChatTurn(MentionContext.Background background, String question, String preferences) {
+    /** @param backgroundParam mensajes previos del chat
+     * @param questionParam pregunta del alumno */
+    ChatTurn(MentionContext.Background backgroundParam, String questionParam) {
+      this(backgroundParam, questionParam, "");
+    }
+  }
 
   private static String titles(List<StudentSections.Unit> units) {
     List<String> titles = units.stream()

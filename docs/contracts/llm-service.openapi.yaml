@@ -1,10 +1,14 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.89.0
+  version: 4.90.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.90.0 (cuaderno del alumno, SDD 19 F8 y F9: seguridad y perfil del profesor)
+
+    Aditiva. El alumno personaliza cómo le explica el agente de su cuaderno sin cambiarle las reglas: elige opciones de un catálogo (`tone`, `teaching_style`, `depth`, `answer_length`), un nombre (`display_name`) y unas indicaciones breves (`instructions`). Nuevas rutas bajo `/courses/{courseId}/agent/notebook`: `GET`/`PUT`/`DELETE /profile` (su predeterminado en el curso) y `GET`/`PUT`/`DELETE /conversations/{conversationId}/profile` (el de una conversación). El perfil que se aplica es el de la conversación; si no tiene, el predeterminado; si tampoco, el del sistema: `source` dice cuál (`conversation`, `default`, `system`). En el `PUT` de una conversación, `save_as_default: true` lo fija además como predeterminado. `DELETE` responde 204 y vuelve a heredar. La respuesta trae `options` (el catálogo) y `limits` para armar el formulario. Un campo ausente toma la opción por defecto. El agente sigue respondiendo solo con las fuentes y sin dar soluciones ni programas completos, cualquiera sea el perfil. Errores: 400 de validación (opción fuera del catálogo, nombre con signos, textos largos), 400 `LLM_AGENT_GUARDRAIL_BLOCKED` si el nombre o las indicaciones intentan cambiar las reglas (el mensaje no repite el texto) y 404 `LLM_NOTEBOOK_SOURCE_NOT_FOUND` para una conversación ajena o inexistente. Al borrar una conversación o archivarse la cohorte se borran sus perfiles. Migración V275. Además, sin cambios de esquema, `POST .../agent/notebook/messages` endurece sus guardarraíles: responde 400 `LLM_AGENT_GUARDRAIL_BLOCKED` también ante delimitadores de rol falsos o contenido codificado legible en la pregunta, una respuesta con más código que unos fragmentos llega con el código oculto, y un mensaje que intenta cambiar las reglas, agrede o no tiene que ver con la materia (sin nada en las fuentes) recibe un aviso fijo con `reply_kind: off_topic`, sin gastar la pregunta. La burbuja (`/agent/chat`) no cambia.
 
     ## Cambios de la 4.89.0 (cuaderno del alumno, F7: notas propias)
 
@@ -2094,6 +2098,52 @@ paths:
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
       responses: {'204': {description: Deleted}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/profile:
+    get:
+      summary: 'Default tutor profile of the student in the notebook of the course'
+      description: 'How the student wants the notebook agent to explain. Without a saved default it returns the system profile (source: system). Only the active student of the course. 409 LLM_AGENT_CHAT_UNAVAILABLE where the notebook does not answer.'
+      operationId: getNotebookTutorProfile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'200': {description: Profile in force, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookTutorProfile'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Save the default tutor profile of the student'
+      description: 'Replaces the default. A missing option takes its default value. 400 LLM_AGENT_GUARDRAIL_BLOCKED when display_name or instructions try to change the rules of the agent; the message never repeats the text.'
+      operationId: saveNotebookTutorProfile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookTutorProfileInput'}}}}
+      responses: {'200': {description: Saved profile, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookTutorProfile'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Go back to the system tutor profile'
+      description: 'Deletes the default of the student. Idempotent: 204 even when there was none.'
+      operationId: resetNotebookTutorProfile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}]
+      responses: {'204': {description: Reset}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+  /courses/{courseId}/agent/notebook/conversations/{conversationId}/profile:
+    get:
+      summary: 'Tutor profile in force in a conversation of the notebook'
+      description: 'The profile of the conversation; without one, the default of the student; without one, the system profile. source says which. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: getNotebookConversationTutorProfile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'200': {description: Profile in force, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookTutorProfile'}}}}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: 'Save the tutor profile of a conversation'
+      description: 'Replaces the profile of the conversation; with save_as_default true it also becomes the default of the student. Same validation and guardrail as the default profile. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: saveNotebookConversationTutorProfile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookTutorProfileInput'}}}}
+      responses: {'200': {description: Saved profile, content: {application/json: {schema: {$ref: '#/components/schemas/NotebookTutorProfile'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: 'Make a conversation inherit the default tutor profile again'
+      description: 'Deletes the profile of the conversation. Idempotent: 204 even when it had none. 404 LLM_NOTEBOOK_SOURCE_NOT_FOUND for a conversation of another student or that does not exist.'
+      operationId: resetNotebookConversationTutorProfile
+      security: [{gatewayUser: []}]
+      parameters: [{$ref: '#/components/parameters/CourseId'}, {name: conversationId, in: path, required: true, schema: {type: string, format: uuid}}]
+      responses: {'204': {description: Reset}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/Problem'}}
   /admin/consumption/credentials:
     get:
       tags: [AI consumption]
@@ -11420,6 +11470,43 @@ components:
       properties:
         message: {type: string, description: 'What happened, in plain language for the student'}
         retryable: {type: boolean}
+    NotebookTutorProfileInput:
+      type: object
+      description: 'Tutor profile the student chooses for the notebook agent. Every field is optional: a missing option takes its default.'
+      properties:
+        display_name: {type: string, maxLength: 40, pattern: "^[\\p{L}\\p{N} .'-]*$", description: 'Name the agent introduces itself with. Letters, numbers, spaces and . '' - only.'}
+        tone: {type: string, enum: [friendly, formal, encouraging, direct], default: friendly}
+        teaching_style: {type: string, enum: [step_by_step, examples, analogies, socratic], default: step_by_step}
+        depth: {type: string, enum: [basic, intermediate, advanced], default: intermediate}
+        answer_length: {type: string, enum: [brief, normal], default: normal}
+        instructions: {type: string, maxLength: 300, description: 'Free preferences about how to explain. They never change the rules of the agent.'}
+        save_as_default: {type: boolean, default: false, description: 'Only for the profile of a conversation: also save it as the default of the student.'}
+    NotebookTutorProfile:
+      type: object
+      required: [tone, teaching_style, depth, answer_length, source, options, limits]
+      properties:
+        display_name: {type: string, nullable: true}
+        tone: {type: string, enum: [friendly, formal, encouraging, direct]}
+        teaching_style: {type: string, enum: [step_by_step, examples, analogies, socratic]}
+        depth: {type: string, enum: [basic, intermediate, advanced]}
+        answer_length: {type: string, enum: [brief, normal]}
+        instructions: {type: string, nullable: true}
+        source: {type: string, enum: [conversation, default, system], description: 'Where the profile in force comes from.'}
+        options:
+          type: object
+          description: 'Catalog of options, to build the form.'
+          required: [tone, teaching_style, depth, answer_length]
+          properties:
+            tone: {type: array, items: {type: string}}
+            teaching_style: {type: array, items: {type: string}}
+            depth: {type: array, items: {type: string}}
+            answer_length: {type: array, items: {type: string}}
+        limits:
+          type: object
+          required: [max_name_chars, max_instructions_chars]
+          properties:
+            max_name_chars: {type: integer}
+            max_instructions_chars: {type: integer}
     NotebookConversationRequest:
       type: object
       required: [title]

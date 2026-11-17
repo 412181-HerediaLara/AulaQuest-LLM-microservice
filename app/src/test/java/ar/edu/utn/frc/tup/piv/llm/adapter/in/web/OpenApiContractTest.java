@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -113,7 +114,7 @@ class OpenApiContractTest {
         .contains("## Cambios de la 4.82.0");
   }
 
-  // Tras la 4.84.0 de develop, el cuaderno publica la 4.85.0 (F1), 4.86.0 (F2), 4.87.0 (F3), 4.88.0 (F5) y 4.89.0 (F7), la vigente.
+  // Tras la 4.84.0 de develop, el cuaderno publica la 4.85.0 (F1), 4.86.0 (F2), 4.87.0 (F3), 4.88.0 (F5) y 4.89.0 (F7).
   @Test
   @SuppressWarnings("unchecked")
   void notebookContractPublished489WithItsChangeEntriesAndRoutes() throws IOException {
@@ -121,7 +122,6 @@ class OpenApiContractTest {
     Map<String, Object> info = (Map<String, Object>) doc.get("info");
     Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
 
-    assertThat(info.get("version")).isEqualTo("4.89.0");
     assertThat(info.get("description").toString())
         .contains("## Cambios de la 4.85.0")
         .contains("## Cambios de la 4.86.0")
@@ -141,6 +141,38 @@ class OpenApiContractTest {
         "/courses/{courseId}/agent/notebook",
         "/courses/{courseId}/agent/notebook/sources",
         "/courses/{courseId}/agent/notebook/messages");
+  }
+
+  // El SDD 19 del cuaderno publica la 4.90.0 (F8 y F9: seguridad y perfil del profesor), la vigente.
+  @Test
+  @SuppressWarnings("unchecked")
+  void notebookTutorProfileContractPublished490WithItsChangeEntryRoutesAndCatalog() throws IOException {
+    Map<String, Object> doc = loadContract();
+    Map<String, Object> info = (Map<String, Object>) doc.get("info");
+    Map<String, Object> paths = (Map<String, Object>) doc.get("paths");
+
+    assertThat(info.get("version")).isEqualTo("4.90.0");
+    assertThat(info.get("description").toString()).contains("## Cambios de la 4.90.0");
+    for (String path : List.of("/courses/{courseId}/agent/notebook/profile",
+        "/courses/{courseId}/agent/notebook/conversations/{conversationId}/profile")) {
+      assertThat((Map<String, Object>) paths.get(path)).containsOnlyKeys("get", "put", "delete");
+    }
+    Map<String, Object> schemas = schemas();
+    Map<String, Object> input =
+        (Map<String, Object>) ((Map<String, Object>) schemas.get("NotebookTutorProfileInput")).get("properties");
+    assertThat(input).containsOnlyKeys("display_name", "tone", "teaching_style", "depth", "answer_length",
+        "instructions", "save_as_default");
+    assertThat(((Map<String, Object>) input.get("tone")).get("enum"))
+        .isEqualTo(List.of("friendly", "formal", "encouraging", "direct"));
+    assertThat(((Map<String, Object>) input.get("teaching_style")).get("enum"))
+        .isEqualTo(List.of("step_by_step", "examples", "analogies", "socratic"));
+    assertThat(((Map<String, Object>) input.get("depth")).get("enum"))
+        .isEqualTo(List.of("basic", "intermediate", "advanced"));
+    assertThat(((Map<String, Object>) input.get("answer_length")).get("enum")).isEqualTo(List.of("brief", "normal"));
+    assertThat(((Map<String, Object>) input.get("instructions")).get("maxLength")).isEqualTo(300);
+    assertThat(((Map<String, Object>) input.get("display_name")).get("maxLength")).isEqualTo(40);
+    assertThat(((Map<String, Object>) schemas.get("NotebookTutorProfile")).get("required").toString())
+        .contains("source", "options", "limits");
   }
 
   // BYOK con cualquier proveedor publica la 4.84.0 (después de la 4.83.x de excepciones por curso y antes del cuaderno).
