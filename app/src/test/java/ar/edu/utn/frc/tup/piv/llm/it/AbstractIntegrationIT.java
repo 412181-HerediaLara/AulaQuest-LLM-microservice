@@ -300,6 +300,13 @@ public abstract class AbstractIntegrationIT {
           function,
           deployment);
     }
+    // Desde V276 el agente no hereda del tutor: usa su propia fila, con el mismo modelo fake.
+    jdbc.update(
+        "insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled,"
+            + " updated_at) values (?, 'agent', ?, true, now()) on conflict (organization_id, function) do update"
+            + " set model_deployment_id=excluded.model_deployment_id, enabled=true, updated_at=now()",
+        TestOrganization.ID,
+        fakeDeployment("tutor"));
   }
 
   /** Despliegue fake estable por función, para reasignarlo desde un IT sin inventar un FK. */

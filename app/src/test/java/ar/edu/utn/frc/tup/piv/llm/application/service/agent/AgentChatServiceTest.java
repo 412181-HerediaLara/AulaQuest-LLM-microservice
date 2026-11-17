@@ -56,6 +56,7 @@ class AgentChatServiceTest {
   private final RagActiveDocumentQueryPort documents = mock(RagActiveDocumentQueryPort.class);
   private final TutorRagContextPort ragContext = mock(TutorRagContextPort.class);
   private final ModelInvocationService models = mock(ModelInvocationService.class);
+  private final AgentChatPolicy policy = mock(AgentChatPolicy.class);
   private final RagQueryGuardrail guardrail = mock(RagQueryGuardrail.class);
   private final AgentChatPort chats = mock(AgentChatPort.class);
   private final QuotaRegistry quota = new QuotaRegistry();
@@ -71,7 +72,7 @@ class AgentChatServiceTest {
     when(chats.save(any(), any(), any())).thenAnswer(call -> saved(call.getArgument(2)));
     when(chats.save(any(), any(), any(), any())).thenAnswer(call -> saved(call.getArgument(3)));
     service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, null), 1000L);
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, policy), 1000L);
   }
 
   private static AgentChatPort.Turn saved(AgentChatPort.NewTurn turn) {
@@ -94,7 +95,7 @@ class AgentChatServiceTest {
   }
 
   private void modelSays(String reply) {
-    when(models.invokeWithSystemKey(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult(reply, "tok", "model-v1"));
   }
 
@@ -124,14 +125,14 @@ class AgentChatServiceTest {
     assertThat(stored.requestId()).isEqualTo("req-1");
     ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), eq(ACTOR));
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), system.capture(), user.capture(), any(), eq(ACTOR));
     assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.CHAT_SYSTEM_PROMPT);
     assertThat(user.getValue())
         .contains("Disponibles: Unidad 1: Estructuras")
         .contains("Todavía no disponibles: Unidad 2: Recursividad")
         .contains("Unidad: \"Unidad 1: Estructuras\"")
         .contains("Una pila es LIFO.");
-    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
     assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT - 1);
   }
 
@@ -166,7 +167,7 @@ class AgentChatServiceTest {
 
     assertThat(turn.reply().kind()).isEqualTo("material");
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(any(), anyString(), user.capture(), any(), any());
+    verify(models).invokeWithActor(any(), anyString(), user.capture(), any(), any());
     assertThat(user.getValue()).contains("Una cola es FIFO.").contains("Alumno: ¿Qué es una pila?")
         .contains("Agente: Es LIFO.");
   }
@@ -182,7 +183,7 @@ class AgentChatServiceTest {
     // La clave identifica el turno: con otras fuentes también es el turno guardado.
     assertThat(service.ask(COURSE, ACTOR, "hola", List.of(DOC), key)).isSameAs(stored);
 
-    verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
     verify(chats, never()).save(any(), any(), any());
   }
 
@@ -196,13 +197,13 @@ class AgentChatServiceTest {
     assertThatThrownBy(() -> service.ask(COURSE, ACTOR, "chau", null, key))
         .isInstanceOfSatisfying(CodedException.class,
             error -> assertThat(error.code()).isEqualTo("LLM_IDEMPOTENCY_KEY_REUSED"));
-    verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
   }
 
   @Test
   void modelFailureRefundsTheQuestion() {
     scope(Set.of());
-    when(models.invokeWithSystemKey(any(), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(any(), anyString(), anyString(), any(), any()))
         .thenThrow(new IllegalStateException("model unavailable"));
     assertThatThrownBy(() -> service.ask(COURSE, ACTOR, "hola", null, null))
         .isInstanceOf(IllegalStateException.class);
@@ -249,9 +250,9 @@ class AgentChatServiceTest {
   void theConfiguredAgentModelIsUsedAndANullResultCountsAsEmpty() {
     scope(Set.of());
     service = new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, course -> ModelFunction.AGENT),
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, policy),
         1000L);
-    when(models.invokeWithSystemKey(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(null);
 
     assertThat(service.ask(COURSE, ACTOR, "hola", null, null).reply().content()).isEqualTo(AgentChatService.EMPTY_REPLY);
@@ -278,7 +279,7 @@ class AgentChatServiceTest {
     modelSays("[SMALL_TALK] Hola");
     service.ask(COURSE, ACTOR, "hola", null, null);
     ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(any(), anyString(), prompt.capture(), any(), any());
+    verify(models).invokeWithActor(any(), anyString(), prompt.capture(), any(), any());
     assertThat(prompt.getValue()).doesNotContain("secret question", "secret answer");
   }
 
@@ -320,7 +321,7 @@ class AgentChatServiceTest {
     assertThat(turn.reply().kind()).isEqualTo("material");
     assertThat(turn.reply().citations()).extracting(AgentChatPort.Citation::documentId).containsExactly(DOC);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(any(), anyString(), user.capture(), any(), any());
+    verify(models).invokeWithActor(any(), anyString(), user.capture(), any(), any());
     assertThat(user.getValue()).contains("<fuentes_elegidas>\napunte.pdf\n</fuentes_elegidas>")
         .contains("Agente: Una cola es FIFO.");
   }
@@ -351,7 +352,7 @@ class AgentChatServiceTest {
     }
 
     verify(ragContext, never()).contextFor(any(), anyString(), any());
-    verify(models, never()).invokeWithSystemKey(any(), anyString(), anyString(), any(), any());
+    verify(models, never()).invokeWithActor(any(), anyString(), anyString(), any(), any());
     verify(chats, never()).save(any(), any(), any());
     assertThat(service.remainingQuestions(STUDENT)).isEqualTo(QuotaRegistry.DEFAULT_AGENT_CHAT_DAILY_LIMIT);
   }
@@ -400,7 +401,7 @@ class AgentChatServiceTest {
     assertThat(turn.reply().kind()).isEqualTo("material");
     ArgumentCaptor<String> system = ArgumentCaptor.forClass(String.class);
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), system.capture(), user.capture(), any(), eq(ACTOR));
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), system.capture(), user.capture(), any(), eq(ACTOR));
     assertThat(system.getValue()).isEqualTo(AgentPromptBuilder.NOTEBOOK_SYSTEM_PROMPT)
         .isNotEqualTo(AgentPromptBuilder.CHAT_SYSTEM_PROMPT);
     assertThat(user.getValue()).contains("Una pila es LIFO.");
@@ -422,7 +423,7 @@ class AgentChatServiceTest {
         .doesNotContain(AgentReply.OUTSIDE_MATERIAL_NOTICE);
     assertThat(turn.reply().citations()).isEmpty();
     ArgumentCaptor<String> user = ArgumentCaptor.forClass(String.class);
-    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), anyString(), user.capture(), any(), eq(ACTOR));
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), anyString(), user.capture(), any(), eq(ACTOR));
     assertThat(user.getValue()).contains("las fuentes elegidas no lo cubren");
   }
 
@@ -436,7 +437,7 @@ class AgentChatServiceTest {
     var turn = service.ask(COURSE, ACTOR, "¿Qué es un grafo?", null, UUID.randomUUID());
 
     assertThat(turn.reply().content()).endsWith(AgentReply.OUTSIDE_MATERIAL_NOTICE);
-    verify(models).invokeWithSystemKey(eq(ModelFunction.TUTOR), eq(AgentPromptBuilder.CHAT_SYSTEM_PROMPT),
+    verify(models).invokeWithActor(eq(ModelFunction.AGENT), eq(AgentPromptBuilder.CHAT_SYSTEM_PROMPT),
         anyString(), any(), eq(ACTOR));
   }
 
@@ -445,7 +446,7 @@ class AgentChatServiceTest {
     ObjectProvider<NotebookRuntime> provider = mock(ObjectProvider.class);
     when(provider.getIfAvailable()).thenReturn(runtime);
     return new AgentChatService(new AgentChatSources(materials, documents), ragContext, models, chats,
-        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, null), 1000L,
+        new AgentChatService.Limits(quota, budget, guardrail, new AgentMentionMetrics(), CLOCK, policy), 1000L,
         provider);
   }
 

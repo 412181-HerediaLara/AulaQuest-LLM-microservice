@@ -1,30 +1,25 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.agent;
 
-import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionModelAssignmentPort;
-import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionAvailabilityResolver;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** El agente usa su propia función cuando tiene una fila de configuración
- * habilitada (del curso o global); si no, hereda la función del Tutor. */
+/** El agente invoca siempre con su propia función. Sin modelo asignado (del
+ * curso o global), o con la fila deshabilitada, queda apagado: el AI Gateway
+ * corta la llamada y nunca usa los modelos del Tutor. */
 @Service
 public class AgentModelResolution implements AgentModelSelection {
-  /** Asignaciones por función y por curso. */
-  private final FunctionModelAssignmentPort assignments;
+  /** Función con la que sale toda llamada del agente, en cualquier curso. */
+  private final ModelFunction function;
 
-  /** @param assignmentsParam asignaciones por función y por curso */
-  public AgentModelResolution(FunctionModelAssignmentPort assignmentsParam) {
-    this.assignments = assignmentsParam;
+  /** La función ya no depende de la configuración: no hay herencia del Tutor. */
+  public AgentModelResolution() {
+    this.function = ModelFunction.AGENT;
   }
 
   /** {@inheritDoc} */
   @Override
   public ModelFunction functionFor(UUID courseCohortId) {
-    // Una fila deshabilitada no es un modelo propio: el agente sigue con
-    // el Tutor.
-    return FunctionAvailabilityResolver.ORGANIZATION_ONLY.organization(FunctionAvailabilityResolver.query(
-        ModelFunction.AGENT, null, () -> assignments.findConfiguration(ModelFunction.AGENT, courseCohortId)))
-        .unavailable() ? ModelFunction.TUTOR : ModelFunction.AGENT;
+    return function;
   }
 }

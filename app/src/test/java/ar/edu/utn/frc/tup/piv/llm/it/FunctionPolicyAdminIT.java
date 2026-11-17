@@ -46,22 +46,25 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         evaluatorOwner, course, "evaluator", fakeDeployment("evaluator"), orgA);
     try (var ignored = organizationScope.bindOrganization(orgA)) {
       var tutor = ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.TUTOR;
+      var agent = ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT;
       var grader = ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.OPEN_ANSWER_GRADER;
-      assertThat(policyImpacts.activeKeys(orgA, tutor)).isEqualTo(1);
+      assertThat(policyImpacts.activeKeys(orgA, agent)).isEqualTo(1);
+      assertThat(policyImpacts.activeKeys(orgA, tutor)).as("la política del tutor ya no gobierna al agente").isZero();
+      assertThat(recipients.ownersOfPolicy(orgA, course, tutor)).isEmpty();
       assertThat(policyImpacts.activeKeys(orgA, grader)).isEqualTo(1);
-      assertThat(recipients.ownersOfPolicy(orgA, course, tutor)).containsExactly(agentOwner);
+      assertThat(recipients.ownersOfPolicy(orgA, course, agent)).containsExactly(agentOwner);
       assertThat(recipients.ownersOfPolicy(orgA, course, grader)).containsExactly(evaluatorOwner);
       policyNotices.courseModeChanged(new ar.edu.utn.frc.tup.piv.llm.application.port.out.TeacherNoticePort
-          .CourseModeChange(orgA, course, tutor,
+          .CourseModeChange(orgA, course, agent,
               ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode.OFF, 1, null));
       assertThat(jdbc.queryForObject("select count(*) from llm.event_outbox where organization_id=?"
           + " and message_key=? and event_type='AI_FUNCTION_MODE_CHANGED'", Integer.class,
           orgA, agentOwner.toString())).isEqualTo(1);
       jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode)"
-          + " values (?,?,'tutor','OFF'),(?,?,'open_answer_grader','OFF')", orgA, course, orgA, course);
-      assertThat(policyImpacts.activeKeys(orgA, tutor)).isZero();
+          + " values (?,?,'agent','OFF'),(?,?,'open_answer_grader','OFF')", orgA, course, orgA, course);
+      assertThat(policyImpacts.activeKeys(orgA, agent)).isZero();
       assertThat(policyImpacts.activeKeys(orgA, grader)).isZero();
-      assertThat(recipients.ofFunction(orgA, "tutor", false)).isEmpty();
+      assertThat(recipients.ofFunction(orgA, "agent", false)).isEmpty();
       assertThat(recipients.ofFunction(orgA, "open_answer_grader", false)).isEmpty();
     }
   }
@@ -386,7 +389,7 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].version").value(0))
         .andExpect(jsonPath("$.items[?(@.function=='TUTOR')].ai_hold_hours").value(72))
         .andExpect(jsonPath("$.items[?(@.function=='GENERATOR')].fallback_to_organization").value(false))
-        .andExpect(jsonPath("$.items[?(@.function=='AGENT')].mode").value((Object) null))
+        .andExpect(jsonPath("$.items[?(@.function=='AGENT')].mode").value("ORGANIZATION"))
         .andExpect(jsonPath("$.items[?(@.function=='SOCIAL_MODERATION')]").isEmpty());
 
     putPolicy(orgA, "tutor", policyBody("ORGANIZATION", "ai_hold_hours", 48)).andExpect(status().isOk());
@@ -463,7 +466,7 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
   @Test
   void invalidPoliciesAnswer422WithTheirCode() throws Exception {
     for (Object[] invalid : new Object[][] {
-        {"agent", policyBody("OFF")},
+        {"agent", policyBody(null)},
         {"social_moderation", policyBody("OFF")},
         {"tutor", policyBody("APAGADA")},
         {"tutor", policyBody(null)},
@@ -605,7 +608,9 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.dependent_functions").isEmpty());
     send(orgA, get(BASE + "/moderator/impact").param("mode", "APAGADA")).andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_INVALID"));
-    send(orgA, get(BASE + "/agent/impact").param("mode", "OFF")).andExpect(status().isUnprocessableEntity());
+    send(orgA, get(BASE + "/agent/impact").param("mode", "OFF")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.function").value("AGENT"))
+        .andExpect(jsonPath("$.dependent_functions").isEmpty());
     send(orgA, get(BASE + "/tutor/impact")).andExpect(status().isBadRequest());
   }
 

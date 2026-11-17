@@ -79,7 +79,7 @@ class FunctionPolicyAdminServiceTest {
     assertThat(generator.defaulted()).as("GENERATOR sin fila").isTrue();
     assertThat(generator.policy().fallbackToOrganization()).as("el generator no cae").isFalse();
     assertThat(views.stream().filter(v -> v.policy().function() == ModelFunction.AGENT).findFirst().orElseThrow()
-        .policy().mode()).as("AGENT hereda").isNull();
+        .policy().mode()).as("AGENT con modo propio por defecto").isEqualTo(FunctionMode.ORGANIZATION);
   }
 
   @Test
@@ -166,7 +166,7 @@ class FunctionPolicyAdminServiceTest {
   @Test
   void invalidRequestsAreRejectedWithTheirOwnCode() {
     List<Map.Entry<ModelFunction, Change>> invalid = List.of(
-        Map.entry(ModelFunction.AGENT, change(FunctionMode.OFF, null)),
+        Map.entry(ModelFunction.AGENT, change(null, null)),
         Map.entry(ModelFunction.SOCIAL_MODERATION, change(FunctionMode.OFF, null)),
         Map.entry(ModelFunction.SOCIAL_MODERATION_BATCH, change(FunctionMode.ORGANIZATION, null)),
         Map.entry(ModelFunction.TUTOR, change(null, null)),
@@ -370,11 +370,42 @@ class FunctionPolicyAdminServiceTest {
   }
 
   @Test
-  void impactRefusesAgentAndSocialModeration() {
-    assertThatThrownBy(() -> service.impact(ORG, ModelFunction.AGENT, FunctionMode.OFF))
-        .satisfies(t -> assertCode(t, "LLM_FUNCTION_POLICY_INVALID"));
+  void impactAcceptsTheAgentAndRefusesSocialModeration() {
+    impacts.courses = 6;
+    impacts.coursesWithKey = 2;
+    impacts.keys = 3;
+
+    var off = service.impact(ORG, ModelFunction.AGENT, FunctionMode.OFF);
+    assertThat(off.coursesAffected()).as("OFF apaga al agente en todos sus cursos").isEqualTo(6);
+    assertThat(off.teacherKeysAffected()).isEqualTo(3);
+    assertThat(off.coursesWithoutTutor()).as("apagar al agente no deja a nadie sin tutor").isNull();
+    assertThat(off.dependents()).as("nadie depende del agente").isEmpty();
+    assertThat(service.impact(ORG, ModelFunction.AGENT, FunctionMode.TEACHER_KEY_ONLY).coursesAffected())
+        .as("la key del docente para agent existe: el modo es válido").isEqualTo(4);
     assertThatThrownBy(() -> service.impact(ORG, ModelFunction.SOCIAL_MODERATION, FunctionMode.OFF))
         .satisfies(t -> assertCode(t, "LLM_FUNCTION_POLICY_INVALID"));
+  }
+
+  @Test
+  void theAgentHasItsOwnModeAndChangingTheTutorNoLongerChangesIt() {
+    var agent = service.change(ORG, ModelFunction.AGENT,
+        new Change(FunctionMode.TEACHER_KEY_ONLY, NOW, false, null, null, null, false, "motivo"), ADMIN, null);
+    assertThat(agent.policy().mode()).as("antes se rechazaba: AGENT heredaba del TUTOR")
+        .isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+
+    service.change(ORG, ModelFunction.TUTOR, change(FunctionMode.OFF, NOW), ADMIN, null);
+
+    assertThat(policies.rows.get(ModelFunction.TUTOR).mode()).isEqualTo(FunctionMode.OFF);
+    assertThat(policies.rows.get(ModelFunction.AGENT).mode()).as("el modo del agente no sigue al del tutor")
+        .isEqualTo(FunctionMode.TEACHER_KEY_ONLY);
+
+    service.change(ORG, ModelFunction.AGENT, change(FunctionMode.OFF, NOW), ADMIN, null);
+    service.change(ORG, ModelFunction.TUTOR, change(FunctionMode.ORGANIZATION, null), ADMIN, null);
+
+    assertThat(policies.rows.get(ModelFunction.AGENT).mode()).as("apagar al agente no apaga al tutor, ni al revés")
+        .isEqualTo(FunctionMode.OFF);
+    assertThat(policies.rows.get(ModelFunction.TUTOR).mode()).isEqualTo(FunctionMode.ORGANIZATION);
+    assertThat(service.history(ORG, ModelFunction.AGENT)).as("historial propio").hasSize(2);
   }
 
   private static FunctionAvailabilityPolicy withPending(ModelFunction function, Instant effectiveAt) {

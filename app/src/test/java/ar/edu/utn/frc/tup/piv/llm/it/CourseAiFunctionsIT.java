@@ -114,6 +114,34 @@ class CourseAiFunctionsIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void theAgentHasItsOwnModelAndPolicyAndNeverBorrowsTheTutorOnes() throws Exception {
+    UUID course = course();
+    jdbc.update("delete from llm.function_model_config where function = 'agent'");
+    policies.save(policy(ModelFunction.TUTOR, FunctionMode.ORGANIZATION, new BigDecimal("5.0000")));
+
+    var withoutModel = panel(UUID.randomUUID(), course);
+
+    assertThat(item(withoutModel, "TUTOR").get("effective_status").asText()).isEqualTo("AVAILABLE");
+    assertThat(item(withoutModel, "AGENT").get("effective_status").asText())
+        .as("sin modelo propio el agente queda apagado aunque el tutor tenga").isEqualTo("UNAVAILABLE");
+    assertThat(item(withoutModel, "AGENT").get("fallback").has("cap_usd"))
+        .as("el tope de respaldo del tutor ya no es el del agente").isFalse();
+
+    jdbc.update("insert into llm.function_model_config (organization_id, function, model_deployment_id, enabled)"
+        + " select organization_id, 'agent', model_deployment_id, true from llm.function_model_config"
+        + " where function = 'tutor' and organization_id = ?", TestOrganization.ID);
+    policies.save(policy(ModelFunction.AGENT, FunctionMode.TEACHER_KEY_ONLY, null));
+
+    var withModel = panel(UUID.randomUUID(), course);
+
+    assertThat(item(withModel, "AGENT").get("effective_mode").asText()).isEqualTo("TEACHER_KEY_ONLY");
+    assertThat(item(withModel, "AGENT").get("effective_status").asText()).isEqualTo("UNAVAILABLE");
+    assertThat(item(withModel, "TUTOR").get("effective_mode").asText())
+        .as("el modo del agente no cambia el del tutor").isEqualTo("ORGANIZATION");
+    assertThat(item(withModel, "TUTOR").get("effective_status").asText()).isEqualTo("AVAILABLE");
+  }
+
+  @Test
   void teacherKeyOnlyWithoutAnActivationIsUnavailableAndTheFallbackShowsItsBalance() throws Exception {
     UUID course = course();
     policies.save(policy(ModelFunction.EVALUATOR, FunctionMode.TEACHER_KEY_ONLY, new BigDecimal("5.0000")));

@@ -1,10 +1,22 @@
 openapi: 3.1.0
 info:
   title: LLM Service HTTP API
-  version: 4.89.0
+  version: 4.90.0
   license: {name: UNLICENSED, identifier: UNLICENSED}
   description: |-
     Contrato HTTP canónico de la implementación actual. Evalúa uso de IA y sugiere a Tema 04 la corrección de preguntas abiertas, siempre con revisión docente; no expone soluciones esperadas.
+
+    ## Cambios de la 4.90.0 (CAMBIA)
+
+    El Agente del curso (`@agente`, función `AGENT`) deja de heredar del Tutor y pasa a ser una función más, como `CODE_AGENT`: política y modelo propios.
+
+    - **Política propia.** `PUT /function-policies/agent`, `GET /function-policies/agent/impact` y las excepciones por curso de `agent` (`/function-policies/agent/courses/**`, de a una y masivas, con su impacto) aceptan modo propio (`ORGANIZATION`, `TEACHER_KEY_ONLY` u `OFF`). Antes respondían 422 `LLM_FUNCTION_POLICY_INVALID`, porque el modo, el respaldo, el tope, la espera, el cambio programado y las excepciones del agente eran siempre los del Tutor. `mode` pasa a ser obligatorio también en `agent` y `FunctionPolicy.mode` ya no viaja nulo. Cambiar o apagar el Tutor ya no cambia ni apaga al Agente, ni al revés. Se mantiene que Tutor y Agente se bloquean si el clasificador (`MODERATOR`) no puede servir. `GET`/`PUT /admin/function-modes` no cambia: sigue con `tutor`, `code_agent` y `moderator`.
+    - **Chat 1 a 1.** La pregunta respeta la política de `AGENT` y usa la key del docente activada para esa función cuando corresponde. Los cortes `LLM_FUNCTION_OFF`, `LLM_FUNCTION_REQUIRES_TEACHER_KEY` y `LLM_FUNCTION_DEPENDENCY_UNAVAILABLE` responden 409 antes de consumir cuota o créditos; el chat cotiza con el modelo de `AGENT` y conserva la idempotencia del turno.
+    - **Sin modelo, apagado.** `AGENT` sin modelo asignado (ni en el curso ni global) o con la fila deshabilitada queda apagado y nunca usa los modelos del Tutor (antes usaba el del Tutor). El chat 1 a 1 y las menciones responden por el camino que ya existía cuando el modelo no puede atender: 503 `SERVICE_UNAVAILABLE` con `error = provider_unavailable`. No hay códigos de error nuevos.
+    - **`DELETE /model-assignments/agent`** deja al agente sin modelo global (apagado en los cursos que no lo personalizan) en lugar de volver a heredar: responde `model_deployment_id: null`.
+    - **`inherited_from`** se conserva por compatibilidad en `/model-assignments/{function}` y en las asignaciones por curso, pero viaja siempre `null`. `GET /model-assignments/agent` y `GET /courses/{courseId}/model-assignments` ya no muestran el modelo del Tutor para un `AGENT` sin fila propia: responden 200 (nunca 404 ni 409) con el modelo en `null` (`model_deployment_id: null` e `inherited_from: null`; en la vista por curso, `source: GLOBAL`, `principal_model_deployment_id: null` y sin `inherited_from`), que es como se ve el agente apagado. `GET /courses/{courseId}/ai-functions` muestra para `AGENT` su estado, su modo y su respaldo propios.
+    - **Impacto y avisos.** El impacto y los avisos de la política del Tutor ya no cuentan las activaciones de key personal de `agent`: las cuenta la política de `AGENT`.
+    - **Migración V276** (solo agrega). Para que el despliegue no cambie lo que ya funciona, copia al agente la política del Tutor (la de la organización y las excepciones activas por curso) y, donde el agente heredaba, el modelo principal del Tutor (global y por curso; el agente no admite respaldos). Donde el agente ya tenía modelo propio y no había políticas, no cambia nada. Una organización que se cree después arranca con el agente apagado hasta que un ADMIN le asigne modelo. Sin cambios de eventos.
 
     ## Cambios de la 4.89.0 (cuaderno del alumno, F7: notas propias)
 
@@ -2219,7 +2231,7 @@ paths:
       responses: {'204': {description: Model removed}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/model-assignments:
     get:
-      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT, CODE_AGENT): source COURSE when customized, GLOBAL when inherited; AGENT also reports inherited_from=TUTOR when it has no row; CODE_AGENT never inherits (no row = the code agent is disabled)'
+      summary: 'Model of each function for the course (TUTOR, MODERATOR, EVALUATOR, EMBEDDING, PRACTICAL_GRADER, AUTHORING, OPEN_ANSWER_GRADER, GENERATOR, AGENT, CODE_AGENT): source COURSE when customized, GLOBAL when inherited from the global assignment; AGENT and CODE_AGENT never inherit from TUTOR (no row of their own = no model, the function is off); inherited_from is always null since 4.90.0'
       operationId: listCourseModelAssignments
       parameters: [{$ref: '#/components/parameters/CourseId'}]
       responses: {'200': {description: Every course function, content: {application/json: {schema: {$ref: '#/components/schemas/CourseModelAssignmentPage'}}}}, '403': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
@@ -2683,7 +2695,7 @@ paths:
   /function-policies/{function}:
     put:
       summary: Cambia el modo y el respaldo de una función (ADMIN)
-      description: ORGANIZATION rige en el acto. TEACHER_KEY_ONLY y OFF quedan pendientes hasta `effective_at` (+7 días si se omite; una fecha pasada rige en el acto). El respaldo y la retención se guardan en el acto. Cambiar el MODERATOR a TEACHER_KEY_ONLY u OFF exige `acknowledge_dependents`. AGENT no tiene modo propio.
+      description: ORGANIZATION rige en el acto. TEACHER_KEY_ONLY y OFF quedan pendientes hasta `effective_at` (+7 días si se omite; una fecha pasada rige en el acto). El respaldo y la retención se guardan en el acto. Cambiar el MODERATOR a TEACHER_KEY_ONLY u OFF exige `acknowledge_dependents`. AGENT tiene modo propio desde la 4.90.0 (antes heredaba el del TUTOR y un modo respondía 422).
       operationId: putFunctionPolicy
       security: [{gatewayUser: []}, {gatewayService: []}]
       parameters:
@@ -2805,8 +2817,8 @@ paths:
       parameters: [{name: function, in: path, required: true, schema: {type: string}}]
       responses:
         '200':
-          description: 'Deployment efectivo. `model_deployment_id` es null si la función no tiene asignación; para AGENT sin fila propia es el modelo del TUTOR e `inherited_from` vale TUTOR.'
-          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
+          description: 'Deployment asignado. Una función sin asignación responde 200 con `model_deployment_id: null` (nunca 404 ni 409); desde la 4.90.0 también AGENT, que ya no muestra el modelo del TUTOR: el 200 con `model_deployment_id: null` e `inherited_from: null` es el agente apagado. `inherited_from` se conserva por compatibilidad y viaja siempre null.'
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Kept for compatibility: always null since 4.90.0'}}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
         '503': {$ref: '#/components/responses/Problem'}
@@ -2819,14 +2831,14 @@ paths:
       responses: {'200': {$ref: '#/components/responses/ApiObject'}, '403': {$ref: '#/components/responses/Problem'}}
   /model-assignments/agent:
     delete:
-      summary: Remove the global AGENT model and inherit from TUTOR again
-      description: 'Only AGENT supports going back to inheritance: it is the only DELETE route under /model-assignments, so any other function answers 405 (method not allowed).'
+      summary: Remove the global AGENT model (the agent is left without a global model)
+      description: 'Since 4.90.0 the agent no longer inherits from TUTOR: without a global model it is off in every course that does not customize it. It is the only DELETE route under /model-assignments, so any other function answers 405 (method not allowed).'
       operationId: deleteAgentModelAssignment
       security: [{gatewayUser: []}, {gatewayService: []}]
       responses:
         '200':
-          description: Effective assignment after removing the override (the TUTOR model while it inherits)
-          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true}}}}}
+          description: 'Assignment after removing the global model: `model_deployment_id` and `inherited_from` are null'
+          content: {application/json: {schema: {type: object, required: [model_deployment_id], properties: {model_deployment_id: {type: string, format: uuid, nullable: true}, inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Kept for compatibility: always null since 4.90.0'}}}}}
         '401': {$ref: '#/components/responses/Problem'}
         '403': {$ref: '#/components/responses/Problem'}
   /model-assignments/{function}/candidates:
@@ -7560,7 +7572,7 @@ components:
       required: [function, fallback_to_organization, ai_hold_hours, version, updated_at, is_default, course_exceptions]
       properties:
         function: {type: string}
-        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: Nulo solo en AGENT, que hereda del TUTOR}
+        mode: {allOf: [{$ref: '#/components/schemas/FunctionPolicyMode'}], nullable: true, description: 'Siempre presente desde la 4.90.0 (antes nulo en AGENT, que heredaba del TUTOR)'}
         fallback_to_organization: {type: boolean}
         fallback_cap_usd: {type: number, nullable: true}
         fallback_cap_period: {allOf: [{$ref: '#/components/schemas/FunctionPolicyCapPeriod'}], nullable: true}
@@ -10157,7 +10169,7 @@ components:
         principal_model_deployment_id: {type: string, format: uuid, nullable: true}
         backups: {type: array, items: {$ref: '#/components/schemas/CourseModelBackup'}}
         activation_state: {type: string, enum: [ACTIVE, PENDING_CALIBRATION]}
-        inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Only AGENT: the model comes from TUTOR because the function has no row'}
+        inherited_from: {type: string, enum: [TUTOR], nullable: true, description: 'Kept for compatibility: always null since 4.90.0 (AGENT no longer takes the TUTOR model)'}
         assigned_by_user_id: {type: string, format: uuid, nullable: true, description: 'Who changed it last in the course; the last assignment wins (null when GLOBAL)'}
         assigned_at: {type: string, format: date-time, nullable: true}
     CourseModelDeployment:

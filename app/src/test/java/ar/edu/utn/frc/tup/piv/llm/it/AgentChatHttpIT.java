@@ -22,6 +22,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.service.agent.QuotaRegistry;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.GatewayBudget;
 import ar.edu.utn.frc.tup.piv.llm.configuration.GatewayCallerDetails;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseAiMode;
+import ar.edu.utn.frc.tup.piv.llm.support.TestOrganization;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -89,6 +90,30 @@ class AgentChatHttpIT extends AbstractIntegrationIT {
       request.header("Idempotency-Key", key.toString());
     }
     return mvc.perform(request);
+  }
+
+  @Test
+  void agentPolicyCutsBeforeQuotaAndModel() throws Exception {
+    jdbc.update("insert into llm.course_function_policy (organization_id, course_cohort_id, function, mode)"
+        + " values (?, ?, 'agent', 'OFF')", TestOrganization.ID, course);
+    int remaining = chat.remainingQuestions(student);
+    int calls = budget.snapshot(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT).calls();
+    ask("Hola", UUID.randomUUID()).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_OFF"));
+    assertThat(chat.remainingQuestions(student)).isEqualTo(remaining);
+    assertThat(budget.snapshot(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT).calls()).isEqualTo(calls);
+  }
+
+  @Test
+  void teacherKeyOnlyWithoutKeyStopsBeforeQuotaAndModel() throws Exception {
+    jdbc.update("insert into llm.course_function_policy (organization_id, course_cohort_id, function, mode)"
+        + " values (?, ?, 'agent', 'TEACHER_KEY_ONLY')", TestOrganization.ID, course);
+    int remaining = chat.remainingQuestions(student);
+    int calls = budget.snapshot(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT).calls();
+    ask("Hola", UUID.randomUUID()).andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_REQUIRES_TEACHER_KEY"));
+    assertThat(chat.remainingQuestions(student)).isEqualTo(remaining);
+    assertThat(budget.snapshot(ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction.AGENT).calls()).isEqualTo(calls);
   }
 
   @Test

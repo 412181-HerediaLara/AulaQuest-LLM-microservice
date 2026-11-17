@@ -88,7 +88,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
   }
 
   private void modelAnswers() {
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenReturn(new ModelInvocationResult("Una pila es LIFO.", "fake", "fake-tutor"));
   }
 
@@ -172,7 +172,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
     int quotaBefore = quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student);
     // El modelo del primer pedido no responde hasta que el segundo choca con la reserva.
     AtomicBoolean secondHitTheClaim = new AtomicBoolean();
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenAnswer(
             invocation -> {
               long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
@@ -204,7 +204,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
         .isEqualTo(json.readTree(first.getContentAsString()));
     assertThat(json.readTree(first.getContentAsString()).path("status").asText()).isEqualTo("OK");
     verify(ragContext, times(1)).contextFor(eq(cohort), anyString(), any());
-    verify(models, times(1)).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
+    verify(models, times(1)).invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any());
     assertThat(quotaBefore - quotas.getRemaining(QuotaRegistry.FUNCTION_AGENT, student))
         .isEqualTo(1);
     assertThat(row(messageId).get("outcome")).isEqualTo("answered");
@@ -216,7 +216,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
     int poolSize = ((HikariDataSource) dataSource).getMaximumPoolSize();
     int mentions = poolSize + 5;
     UUID cohort = cohortWithMaterial();
-    when(models.invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any()))
+    when(models.invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any()))
         .thenAnswer(
             invocation -> {
               Thread.sleep(300);
@@ -236,7 +236,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
     } finally {
       pool.shutdownNow();
     }
-    verify(models, times(mentions)).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
+    verify(models, times(mentions)).invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any());
   }
 
   @Test
@@ -253,7 +253,7 @@ class AgentMentionIdempotencyIT extends AbstractIntegrationIT {
       assertThat(retry.getStatus()).isEqualTo(200);
       assertThat(json.readTree(retry.getContentAsString())).isEqualTo(json.readTree(first));
     }
-    verify(models, times(1)).invokeWithActor(eq(ModelFunction.TUTOR), anyString(), anyString(), any(), any());
+    verify(models, times(1)).invokeWithActor(eq(ModelFunction.AGENT), anyString(), anyString(), any(), any());
   }
 
   @Test
