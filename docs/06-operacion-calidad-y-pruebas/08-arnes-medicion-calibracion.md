@@ -66,7 +66,9 @@ Screening real con OpenCode Go, skills=si, 20 corridas medidas por modelo y 0 fa
 - `qwen3.8-max` quedó descartado: tarda de 7 a 8 min por corrida, muy por encima del tope de 3 min.
 - **Tope de salida:** con 2048 tokens, 13 de 800 llamadas de `deepseek-v4.1-flash` llegaron cortadas por longitud (`finish_reason=LENGTH`, JSON incompleto o vacío). La calibración tiene su propio tope, `llm.calibration.max-output-tokens` (default 4096, rango 512 a 16384, `LLM_CALIBRATION_MAX_OUTPUT_TOKENS`); el evaluador de intentos sigue con `llm.evaluation.max-output-tokens`.
 - **Elección:** `deepseek-v4.1-flash` con 5 repeticiones en paralelo. Pasa a ser el default de producción (`llm.calibration.repetitions` y `llm.calibration.parallel-repetitions` en 5). El cupo se sigue reservando por casos × repeticiones, así que cada corrida pasa de 15 a 25 llamadas.
-- **Casos en paralelo (`llm.calibration.parallel-cases`, `LLM_CALIBRATION_PARALLEL_CASES`):** con las repeticiones ya en paralelo, los casos de una corrida seguían uno detrás de otro, unos 40 s cada uno con la latencia del proveedor (5 casos × 5 repeticiones: p50 199 s, p95 323 s, por encima del objetivo de 3 min). La propiedad evalúa también los casos a la vez, en hilos virtuales. Default 5, rango 1 a 10; con 1 la corrida es en serie, igual que antes. Las llamadas simultáneas máximas son `parallel-cases` × `parallel-repetitions` (25 con los defaults): si el límite de tasa del proveedor es bajo, conviene bajar alguno de los dos. El cupo se sigue reservando por casos × repeticiones, los reintentos por 429 (`llm.calibrations.rate-limit.*`) valen para cada llamada por separado y el tope de tiempo (`llm.calibration.time-budget-ms`) corta los casos que todavía no llamaron al proveedor. Los resultados, los eventos, la persistencia y el progreso siguen el orden de los casos, no el de terminación. La medición con esta propiedad está pendiente: se corre con el arnés y se anota acá.
+- **Casos en paralelo (`llm.calibration.parallel-cases`, `LLM_CALIBRATION_PARALLEL_CASES`):** con las repeticiones ya en paralelo, los casos de una corrida seguían uno detrás de otro, unos 40 s cada uno con la latencia del proveedor (5 casos × 5 repeticiones: p50 199 s, p95 323 s, por encima del objetivo de 3 min). La propiedad evalúa también los casos a la vez, en hilos virtuales. Default 5, rango 1 a 10; con 1 la corrida es en serie, igual que antes. Las llamadas simultáneas máximas son `parallel-cases` × `parallel-repetitions` (25 con los defaults): si el límite de tasa del proveedor es bajo, conviene bajar alguno de los dos. El cupo se sigue reservando por casos × repeticiones, los reintentos por 429 (`llm.calibrations.rate-limit.*`) valen para cada llamada por separado y el tope de tiempo (`llm.calibration.time-budget-ms`) corta los casos que todavía no llamaron al proveedor. Los resultados, los eventos, la persistencia y el progreso siguen el orden de los casos, no el de terminación. Medición con esta propiedad: hoy hay 20 de 20 corridas aprobadas, con p50 de 94,5 s y p95 de 134,3 s.
+
+   [RESULTADO DE 100 CORRIDAS: se completa al terminar la tanda]
 - **Cambio del set:** casi todos los falsos negativos de los tres modelos cayeron en la dimensión `estilo` de `set-challenge-busqueda-binaria`. Juzgaba código que el evaluador no ve en la conversación alumno–tutor, así que el modelo adivinaba y la nota variaba entre corridas. Se reescribió para que se observe en la conversación: el alumno explica o pregunta por los nombres que elige y por qué su función no modifica la lista de entrada. Se conservan la clave, el peso (25) y los tres niveles (notas 25, 60, 90). Los casos del set se ajustaron para mostrar esa conducta. Los otros sets no cambiaron.
 - **Final:** 100 corridas, con meta del 3 % de fallas (decisión del usuario del 2026-11-17). Su resultado está en la sección siguiente.
 
@@ -151,6 +153,27 @@ Decisión: la referencia del modo generated sigue siendo el objetivo (TARGET) y 
 2. El ensayo filtra: un caso cuyo ensayo queda fuera de la tolerancia del veredicto D se regenera hasta `llm.golden-set-proposal.max-regenerations` veces (default 2; 0 reproduce el comportamiento anterior) y se queda el intento de menor desvío; cada caso guarda `generation.attempts` y `generation.outsideTolerance`.
 
 Para medir su efecto se repite la corrida de casos generados (comando de arriba). Cada regeneración suma una llamada de generación y un ensayo por caso: con 6 sets × 5 casos, de 60 a 180 llamadas de generación en el peor caso (`max-regenerations=2`) en vez de 60. Subir `-Dharness.maxCalls` en consecuencia. Para comparar contra la v4 medida, correr con `llm.golden-set-proposal.max-regenerations=0` y con el default.
+
+## Resultado de casos generados con v5 (2026-11-17)
+
+Misma corrida que la anterior (`deepseek-v4.1-flash` como generador y evaluador, `skills=no`, 6 sets × 5 casos, referencia TARGET) pero con la plantilla `golden-case-v5`, la regeneración por ensayo (hasta 2 veces), el tope del generador en 8192 tokens y el timeout del generador de 2 min.
+
+- **Llamadas:** 100 de generación (unos 20 de los 30 casos se regeneraron) y 150 de calibración.
+- **Veredicto:** 2 de 6 sets aprobados (con v4, 0 de 6).
+- **Sesgo medio evaluador − objetivo:** +3,5 (con v4, +6,0). MAE 9,7.
+- **Casos con error final > 10:** 8 de 30. Error máximo por dimensión: 58.
+
+| Objetivo | Sesgo | MAE |
+|---|---|---|
+| < 40 | +7,5 | 12,1 |
+| 40 a 70 | +3,1 | 8,6 |
+| > 70 | −3,8 | 6,9 |
+
+- **Sesgo ensayo − objetivo:** +2,8.
+
+**Conclusión.** Hay mejora, pero un set generado y aceptado sin tocar no garantiza aprobar la calibración. El docente revisa las notas en las tarjetas (aviso de duda de 15 puntos) o las corrige con G.
+
+**Ideas futuras:** usar en el filtro del ensayo la mediana de varias llamadas, y fijar objetivos por rango.
 
 ## Presupuesto de llamadas
 
