@@ -11,7 +11,6 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.core.GrantedAuthority;
@@ -36,19 +35,10 @@ public class MarketChannelAuthorization {
   /** Authority to relay a teacher's replenishment; blank denies all. */
   private final String replenishAuthority;
 
-  /** Channel without the replenishment capability, as before it existed.
-   * @param servicesParam comma-separated approved service identities
-   * @param purchaseParam agreed purchase authority
-   * @param poolParam agreed pool administration authority */
-  public MarketChannelAuthorization(String servicesParam, String purchaseParam, String poolParam) {
-    this(servicesParam, purchaseParam, poolParam, "");
-  }
-
   /** @param servicesParam comma-separated approved service identities
    * @param purchaseParam agreed purchase authority
    * @param poolParam agreed pool administration authority
    * @param replenishParam authority to relay a replenishment, no default */
-  @Autowired
   public MarketChannelAuthorization(@Value("${llm.credits.market.allowed-services:}") String servicesParam,
       @Value("${llm.credits.market.purchase-authority:}") String purchaseParam,
       @Value("${llm.credits.market.pool-authority:}") String poolParam,
