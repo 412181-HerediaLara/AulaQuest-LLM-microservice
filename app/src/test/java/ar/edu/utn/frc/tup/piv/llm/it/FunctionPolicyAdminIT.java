@@ -140,9 +140,9 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         + " values (?,?,'tutor','ORGANIZATION')", orgA, course);
 
     send(orgA, put(BASE + "/code_agent/courses/" + course).contentType(MediaType.APPLICATION_JSON)
-        .content(json.writeValueAsString(policyBody("TEACHER_KEY_ONLY"))))
-        .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_MODE_UNSUPPORTED"));
+        .content(json.writeValueAsString(policyBody("TEACHER_KEY_ONLY", "fallback_to_organization", false))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pending_mode").value("TEACHER_KEY_ONLY"));
     send(orgA, put(BASE + "/generator/courses/" + course).contentType(MediaType.APPLICATION_JSON)
         .content(json.writeValueAsString(policyBody("TEACHER_KEY_ONLY", "fallback_to_organization", true))))
         .andExpect(status().isUnprocessableEntity())
@@ -585,6 +585,9 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
           + "model_deployment_id,enabled) values (?,?,?,?,true)", UUID.randomUUID(), course, "moderator",
           fakeDeployment("tutor"));
     }
+    jdbc.update("insert into llm.personal_key_course_activation(owner_user_id,course_cohort_id,function,"
+        + "model_deployment_id,enabled) values (?,?,?,?,true)", UUID.randomUUID(), withKey, "code_agent",
+        fakeDeployment("tutor"));
     jdbc.update("insert into llm.course_function_policy(organization_id,course_cohort_id,function,mode,"
         + "fallback_to_org,ai_hold_hours,version,active,updated_at) values (?,?,?, 'ORGANIZATION',true,72,1,true,now())",
         orgA, withoutKey, "moderator");
@@ -602,6 +605,8 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
         .andExpect(jsonPath("$.courses_affected").value(0))
         .andExpect(jsonPath("$.courses_without_tutor").value(0))
         .andExpect(jsonPath("$.teacher_keys_affected").value(0));
+    send(orgA, get(BASE + "/code_agent/impact").param("mode", "OFF")).andExpect(status().isOk())
+        .andExpect(jsonPath("$.teacher_keys_affected").value(1));
     send(orgA, get(BASE + "/evaluator/impact").param("mode", "OFF")).andExpect(status().isOk())
         .andExpect(jsonPath("$.courses_affected").value(2))
         .andExpect(jsonPath("$.courses_without_tutor").doesNotExist())
@@ -629,18 +634,13 @@ class FunctionPolicyAdminIT extends AbstractIntegrationIT {
   }
 
   @Test
-  void codeAgentRejectsTeacherKeyOnlyMode() throws Exception {
-    putPolicy(orgA, "code_agent", policyBody("TEACHER_KEY_ONLY"))
-        .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_MODE_UNSUPPORTED"))
-        .andExpect(jsonPath("$.detail").value(
-            "Esta función no admite key del docente: elegí La organización o Apagada."));
-
+  void codeAgentAcceptsTeacherKeyOnlyMode() throws Exception {
+    putPolicy(orgA, "code_agent", policyBody("TEACHER_KEY_ONLY", "fallback_to_organization", false))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.pending_mode").value("TEACHER_KEY_ONLY"));
     send(orgA, get(BASE + "/code_agent/impact").param("mode", "TEACHER_KEY_ONLY"))
-        .andExpect(status().isUnprocessableEntity())
-        .andExpect(jsonPath("$.code").value("LLM_FUNCTION_POLICY_MODE_UNSUPPORTED"))
-        .andExpect(jsonPath("$.detail").value(
-            "Esta función no admite key del docente: elegí La organización o Apagada."));
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.mode").value("TEACHER_KEY_ONLY"));
   }
 
   @Test

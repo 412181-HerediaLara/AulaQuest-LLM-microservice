@@ -16,6 +16,8 @@ public enum PersonalKeyUse {
    * activación reemplaza a la anterior. Si la key falla, sigue el tutor del
    * sistema. */
   TUTOR("tutor", ModelFunction.TUTOR, AiCallDomain.TUTOR),
+  /** El agente de codigo, compartido por curso. */
+  CODE_AGENT("code_agent", ModelFunction.CODE_AGENT, AiCallDomain.ASSISTANT),
   /** El clasificador de intención del tutor: corre en el dominio del tutor
    * pero con su propia función. Uno por curso; si la key falla, sigue la
    * cadena del sistema. */

@@ -185,6 +185,8 @@ class CourseAiFunctionsIT extends AbstractIntegrationIT {
         .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 200);
     call(ana, put("/api/llm/courses/" + course + "/personal-keys/tutor")
         .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 200);
+    call(ana, put("/api/llm/courses/" + course + "/personal-keys/code_agent")
+        .content("{\"model_deployment_id\":\"" + model + "\",\"accept_terms_version\":\"v2\"}"), 200);
     jdbc.update("update llm.personal_key_course_activation set student_cap_usd=1.5, student_cap_period='WEEK',"
         + " terms_version='2026-11', terms_accepted_at=now() where owner_user_id=? and function='generator'", ana);
 
@@ -197,6 +199,7 @@ class CourseAiFunctionsIT extends AbstractIntegrationIT {
     assertThat(generator.get("terms_version").asText()).isEqualTo("2026-11");
     assertThat(generator.has("accepted_at")).isTrue();
     assertThat(item(mine, "TUTOR").get("activation").get("status").asText()).isEqualTo("ACTIVE");
+    assertThat(item(mine, "CODE_AGENT").get("activation").get("status").asText()).isEqualTo("ACTIVE");
     assertThat(item(mine, "GENERATOR").get("effective_status").asText()).isEqualTo("AVAILABLE");
 
     // Otro docente del curso no ve la activación ajena, ni la propia del curso (el tutor) que no es suya.

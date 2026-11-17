@@ -112,15 +112,15 @@ public class CourseAiFunctionsService {
 
   // El tutor decide por su cadena; las demás, por su modelo asignado.
   private FunctionAvailabilityResolver.Query query(ModelFunction function, PersonalKeyUse use, UUID course) {
-    if (function == ModelFunction.TUTOR) {
-      return FunctionAvailabilityResolver.chainQuery(function, use, () -> tutorChain(course));
+    if (function.tutorProfile()) {
+      return FunctionAvailabilityResolver.chainQuery(function, use, () -> tutorChain(function, course));
     }
     return FunctionAvailabilityResolver.query(function, use, () -> configFor(function, course));
   }
 
-  private ModelCandidateChainPort.RuntimeChain tutorChain(UUID course) {
-    var courseChain = chains.loadRuntime(ModelFunction.TUTOR, course);
-    return courseChain != null ? courseChain : chains.loadRuntime(ModelFunction.TUTOR);
+  private ModelCandidateChainPort.RuntimeChain tutorChain(ModelFunction function, UUID course) {
+    var courseChain = chains.loadRuntime(function, course);
+    return courseChain != null ? courseChain : chains.loadRuntime(function);
   }
 
   private Optional<FunctionModelConfiguration> configFor(ModelFunction function, UUID course) {

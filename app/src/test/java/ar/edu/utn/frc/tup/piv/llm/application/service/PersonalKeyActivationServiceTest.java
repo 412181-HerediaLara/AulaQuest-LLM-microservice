@@ -125,7 +125,7 @@ class PersonalKeyActivationServiceTest {
     assertThat(service.view(COURSE, TEACHER)).extracting(PersonalKeyActivationService.Entry::use)
         .containsExactly(PersonalKeyUse.values());
     assertThat(service.view(COURSE, OTHER)).extracting(PersonalKeyActivationService.Entry::use)
-        .containsExactly(PersonalKeyUse.TUTOR, PersonalKeyUse.MODERATOR, PersonalKeyUse.AUTHORING,
+        .containsExactly(PersonalKeyUse.TUTOR, PersonalKeyUse.CODE_AGENT, PersonalKeyUse.MODERATOR, PersonalKeyUse.AUTHORING,
             PersonalKeyUse.PRACTICAL_GRADER, PersonalKeyUse.OPEN_ANSWER_GRADER, PersonalKeyUse.AGENT,
             PersonalKeyUse.EVALUATOR, PersonalKeyUse.EMBEDDING);
   }
