@@ -1,6 +1,6 @@
 # Arnés de medición de calibración (WS-J)
 
-Estado: **arnés listo para las tandas reales y verificado con el proveedor falso** (variante skills real, anclas obligatorias, referencias de ruido automáticas, 4 sets, checkpoint con referencias). Están el IT `CalibrationHarnessRunner` (cola real, `CalibrationRunWorker`, `RealCalibrationExecutor`), el checkpoint reanudable y el reporte. **Pendiente:** ninguna corrida real hecha todavía.
+Estado: **arnés listo para las tandas reales y verificado con el proveedor falso** (variante skills real, anclas obligatorias, referencias de ruido automáticas, 4 sets, checkpoint con referencias). Están el IT `CalibrationHarnessRunner` (cola real, `CalibrationRunWorker`, `RealCalibrationExecutor`), el checkpoint reanudable y el reporte. El screening real ya se corrió (ver «Resultados del screening»); falta la final de 100 corridas.
 
 ## Qué mide
 
@@ -51,9 +51,24 @@ Estado: **arnés listo para las tandas reales y verificado con el proveedor fals
 
 **Sin verificar contra el servicio vivo:** la URL y el header `x-opencode-session` de `provider=real` vienen de la documentación del contrato.
 
+## Resultados del screening
+
+Screening real con OpenCode Go, skills=si, 20 corridas medidas por modelo y 0 fallas técnicas en los tres. `deepseek-v4.1-flash` se midió con 3 repeticiones en serie y con 5 en paralelo.
+
+| Modelo y configuración | Aciertos | p50 | p95 | Fallas técnicas |
+|---|---|---|---|---|
+| deepseek-v4.1-flash, 5 repeticiones en paralelo | **19 de 20** | **181 s** | **306 s** | 0 |
+| deepseek-v4.1-flash, 3 repeticiones en serie | 18 de 20 | 301 s | n/d | 0 |
+| qwen3.8-flash | n/d | n/d | n/d | 0 |
+
+- `qwen3.8-max` quedó descartado: tarda de 7 a 8 min por corrida, muy por encima del tope de 3 min.
+- **Elección:** `deepseek-v4.1-flash` con 5 repeticiones en paralelo. Pasa a ser el default de producción (`llm.calibration.repetitions` y `llm.calibration.parallel-repetitions` en 5). El cupo se sigue reservando por casos × repeticiones, así que cada corrida pasa de 15 a 25 llamadas.
+- **Cambio del set:** casi todos los falsos negativos de los tres modelos cayeron en la dimensión `estilo` de `set-challenge-busqueda-binaria`. Juzgaba código que el evaluador no ve en la conversación alumno–tutor, así que el modelo adivinaba y la nota variaba entre corridas. Se reescribió para que se observe en la conversación: el alumno explica o pregunta por los nombres que elige y por qué su función no modifica la lista de entrada. Se conservan la clave, el peso (25) y los tres niveles (notas 25, 60, 90). Los casos del set se ajustaron para mostrar esa conducta. Los otros sets no cambiaron.
+- **Final:** 100 corridas, con meta del 3 % de fallas (decisión del usuario del 2026-11-17). Reemplaza la meta del 1 % con 299 corridas descrita arriba y el plan de 300 o 475 del presupuesto, que quedan como referencia histórica.
+
 ## Presupuesto de llamadas
 
-- Llamadas por corrida = 5 casos × 3 repeticiones = **15** (los reintentos por 429 u otras fallas suman).
+- Llamadas por corrida = 5 casos × 3 repeticiones = **15** en las tandas del screening con 3 repeticiones (con el default nuevo de 5 son **25**) (los reintentos por 429 u otras fallas suman).
 - Cada (modelo, variante) cuesta 12 corridas de referencia (4 sets × K=3) = **180 llamadas** antes de medir.
 - Un solo checkpoint (`~/wt/ws-j/.harness/checkpoint.json`, el de por defecto) para todas las tandas: el tope `-Dharness.maxCalls=9000` es **global** y cuenta las llamadas de referencia. La clave de cada tanda es proveedor, modelo, golden y variante, así que la final reanuda sobre las corridas del screening.
 - Cuota de OpenCode Go compartida con qa-kit.

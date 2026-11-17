@@ -10,8 +10,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param parallelRepetitions repeticiones simultáneas por caso, 1 a 5 */
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationRepetitionProperties(
-    @DefaultValue("3") int repetitions, @DefaultValue("15") int unstableSpread,
-    @DefaultValue("3") int parallelRepetitions) {
+    @DefaultValue("5") int repetitions, @DefaultValue("15") int unstableSpread,
+    @DefaultValue("5") int parallelRepetitions) {
 
   /** Cantidad mínima de repeticiones por caso. */
   private static final int MIN_REPETITIONS = 1;
@@ -26,7 +26,7 @@ public record CalibrationRepetitionProperties(
   private static final int DEFAULT_SPREAD = 15;
 
   /** Paralelismo por defecto de las repeticiones de un caso. */
-  private static final int DEFAULT_PARALLEL = 3;
+  private static final int DEFAULT_PARALLEL = 5;
 
   /** Con la dispersión y el paralelismo por defecto.
    * @param repetitionCount cantidad de evaluaciones por caso, entre 1 y 5 */

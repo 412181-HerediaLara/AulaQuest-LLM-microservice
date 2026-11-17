@@ -107,11 +107,14 @@ llm:
       max-dimension-error: ${LLM_CALIBRATION_VERDICT_MAX_DIMENSION_ERROR:20}
     # Cada caso se evalúa N veces con semillas distintas y el veredicto usa la mediana por dimensión.
     # Cuesta N llamadas por caso (cupo y costo se multiplican). Rango permitido: 1 a 5.
-    repetitions: ${LLM_CALIBRATION_REPETITIONS:3}
+    # Default 5: el arnés (deepseek-v4.1-flash, 20 corridas) acertó 19 de 20 con 5 en paralelo
+    # (p50 181 s, p95 306 s) contra 18 de 20 con 3 en serie (p50 301 s).
+    repetitions: ${LLM_CALIBRATION_REPETITIONS:5}
     # Repeticiones de un mismo caso que se evalúan a la vez (los casos siguen uno tras otro). Baja el tiempo
     # de la corrida a ~1 llamada por caso, pero consume hasta N llamadas simultáneas del proveedor: con un
     # límite de tasa bajo conviene reducirlo. 1 = en serie. Rango permitido: 1 a 5.
-    parallel-repetitions: ${LLM_CALIBRATION_PARALLEL_REPETITIONS:3}
+    # Default 5: con las 5 repeticiones a la vez la mediana de la corrida bajó de 301 s a 181 s (arnés).
+    parallel-repetitions: ${LLM_CALIBRATION_PARALLEL_REPETITIONS:5}
     # Un caso es inestable si en alguna dimensión la diferencia entre la mayor y la menor nota de sus
     # repeticiones válidas supera este valor, en puntos. Rango permitido: 1 a 100.
     unstable-spread: ${LLM_CALIBRATION_UNSTABLE_SPREAD:15}

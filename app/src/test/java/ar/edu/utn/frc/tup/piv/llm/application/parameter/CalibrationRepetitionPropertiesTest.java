@@ -29,14 +29,23 @@ class CalibrationRepetitionPropertiesTest {
   }
 
   @Test
-  void parallelRepetitionsDefaultToThreeAndAcceptOneToFive() {
-    assertThat(new CalibrationRepetitionProperties(3).parallelRepetitions()).isEqualTo(3);
-    assertThat(new CalibrationRepetitionProperties(3, 15).parallelRepetitions()).isEqualTo(3);
+  void parallelRepetitionsDefaultToFiveAndAcceptOneToFive() {
+    assertThat(new CalibrationRepetitionProperties(3).parallelRepetitions()).isEqualTo(5);
+    assertThat(new CalibrationRepetitionProperties(3, 15).parallelRepetitions()).isEqualTo(5);
     assertThat(new CalibrationRepetitionProperties(3, 15, 1).parallelRepetitions()).isEqualTo(1);
     assertThat(new CalibrationRepetitionProperties(5, 15, 5).parallelRepetitions()).isEqualTo(5);
     assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 0))
         .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("parallel-repetitions");
     assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 6))
         .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("parallel-repetitions");
+  }
+
+  @Test
+  void theBinderDefaultsAreFiveRepetitionsInParallel() {
+    var defaults = new org.springframework.boot.context.properties.bind.Binder(
+        new org.springframework.boot.context.properties.source.MapConfigurationPropertySource())
+        .bindOrCreate("llm.calibration", CalibrationRepetitionProperties.class);
+    assertThat(defaults.repetitions()).isEqualTo(5);
+    assertThat(defaults.parallelRepetitions()).isEqualTo(5);
   }
 }
