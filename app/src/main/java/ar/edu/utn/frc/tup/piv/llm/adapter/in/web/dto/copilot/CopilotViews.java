@@ -51,6 +51,14 @@ public final class CopilotViews {
   }
 
   /**
+   * Resultado de la entrega.
+   *
+   * @param calibrationDraftId borrador de calibración creado por B3
+   */
+  public record HandoffView(@JsonProperty("calibration_draft_id") UUID calibrationDraftId) {
+  }
+
+  /**
    * Checklist de una etapa.
    *
    * @param stage etapa

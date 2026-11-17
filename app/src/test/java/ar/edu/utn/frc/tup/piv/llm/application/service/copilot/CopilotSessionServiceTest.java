@@ -451,11 +451,19 @@ class CopilotSessionServiceTest {
   }
 
   @Test
-  void laEntregaSiempreNoEstaDisponibleYNoDejaEntregar() {
-    stubSession(session(CopilotStage.SUMMARY, 0, 0, bundle(true), meta(true)));
+  void unaSesionEntregadaNoAdmiteMasEscrituras() {
+    stubSession(session(CopilotStage.DONE, 9, 0, bundle(true), meta(true)));
 
-    assertThatThrownBy(() -> service.handoff(COURSE, SESSION, ACTOR))
-        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.code()).isEqualTo("COPILOT_HANDOFF_UNAVAILABLE"));
+    assertThatThrownBy(() -> service.submitTurn(ref(), turn(9L, "Hola", null, KEY)))
+        .isInstanceOfSatisfying(Conflict.class, e -> {
+          assertThat(e.code()).isEqualTo("COPILOT_REVISION_CONFLICT");
+          assertThat(e.currentRevision()).isEqualTo(9L);
+        });
+    assertThatThrownBy(() -> service.patchDraft(ref(), draft(9L, upsertClaridad(), KEY)))
+        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.code()).isEqualTo("COPILOT_REVISION_CONFLICT"));
+    assertThatThrownBy(() -> service.changeStage(ref(), "SUMMARY", 9L))
+        .isInstanceOfSatisfying(Conflict.class, e -> assertThat(e.code()).isEqualTo("COPILOT_REVISION_CONFLICT"));
+    verify(store, never()).applyTurnResult(any());
   }
 
   @Test

@@ -193,6 +193,9 @@ public class CopilotCaseService {
 
   private void requireOpen(CopilotSession session, CallerIdentity actor) {
     requireOwner(session, actor);
+    if (session.stage().isTerminal()) {
+      throw new CopilotCaseException(REVISION_CONFLICT, "La sesión ya terminó", session.revision());
+    }
     if (session.isExpired(clock.instant())) {
       throw new CopilotCaseException(SESSION_EXPIRED, "La sesión venció");
     }

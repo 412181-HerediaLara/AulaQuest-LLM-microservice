@@ -231,10 +231,20 @@ class CopilotSmokeIT extends AbstractIntegrationIT {
     assertThat(approved.path("summary_approved").asBoolean()).isTrue();
     assertThat(checklistItem(approved, "SUMMARY", "SUMMARY_APPROVED").path("done").asBoolean()).isTrue();
 
-    // 11. Entrega todavía no disponible (409) y abandono (204).
-    var handoff = call(post(base(course) + "/sessions/" + sid + "/handoff")
-        .content("{\"revision\":" + revision + "}"), course, 409);
-    assertProblem(handoff, "COPILOT_HANDOFF_UNAVAILABLE");
+    // 11. Entrega: 200 con el borrador creado por B3; repetirla devuelve el mismo; la sesión queda en DONE.
+    String handoffBody = "{\"revision\":" + revision + "}";
+    var handoff = call(post(base(course) + "/sessions/" + sid + "/handoff").content(handoffBody), course, 200);
+    String draftId = handoff.path("calibration_draft_id").asText();
+    assertThat(java.util.UUID.fromString(draftId)).isNotNull();
+    assertThat(call(post(base(course) + "/sessions/" + sid + "/handoff").content(handoffBody), course, 200)
+        .path("calibration_draft_id").asText()).isEqualTo(draftId);
+    var done = call(get(base(course) + "/sessions/" + sid), course, 200);
+    assertThat(done.path("stage").asText()).isEqualTo("DONE");
+    assertThat(done.path("revision").asLong()).isEqualTo(revision + 1);
+    // Una sesión entregada ya no admite escrituras (409) y se abandona (204).
+    assertProblem(call(post(base(course) + "/sessions/" + sid + "/stage")
+        .content("{\"stage\":\"REHEARSAL\",\"revision\":" + (revision + 1) + "}"), course, 409),
+        "COPILOT_REVISION_CONFLICT");
     mvc.perform(withIdentity(delete(base(course) + "/sessions/" + sid), course))
         .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isNoContent());
     assertProblem(call(get(base(course) + "/sessions/" + sid), course, 404), "COPILOT_SESSION_NOT_FOUND");

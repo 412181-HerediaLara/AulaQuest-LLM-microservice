@@ -9,6 +9,8 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.TEA
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.copilot.CopilotRequests;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.copilot.CopilotViews;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.authoring.RubricAuthoringDtos;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.copilot.CopilotViews.HandoffView;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.copilot.CopilotViews.SessionView;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.copilot.CopilotViews.TurnStatusView;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.dto.copilot.CopilotViews.TurnView;
@@ -16,8 +18,10 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.GoldenSetAuthorization;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotException;
+import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotHandoffService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.CopilotSessionService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.copilot.cases.CopilotCaseService;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidRubricBundleException;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotSession;
 import ar.edu.utn.frc.tup.piv.llm.domain.copilot.CopilotTurn;
 import java.util.List;
@@ -61,6 +65,8 @@ public class CalibrationCopilotController {
   private final CopilotSessionService sessions;
   /** Casos y ensayo (operaciones 8 y 9). */
   private final CopilotCaseService cases;
+  /** Entrega al servicio de calibración (operación 10). */
+  private final CopilotHandoffService handoffs;
   /** Identidad del llamador. */
   private final GoldenSetAuthorization authorization;
   /** Docente del curso con escritura. */
@@ -69,13 +75,15 @@ public class CalibrationCopilotController {
   /**
    * @param sessionsParam sesiones, turnos, etapas y edición manual
    * @param casesParam casos y ensayo
+   * @param handoffsParam entrega al servicio de calibración
    * @param authorizationParam identidad del llamador
    * @param courseAuthorizationParam docente del curso
    */
   public CalibrationCopilotController(CopilotSessionService sessionsParam, CopilotCaseService casesParam,
-      GoldenSetAuthorization authorizationParam, CourseAuthorization courseAuthorizationParam) {
+      CopilotHandoffService handoffsParam, GoldenSetAuthorization authorizationParam, CourseAuthorization courseAuthorizationParam) {
     this.sessions = sessionsParam;
     this.cases = casesParam;
+    this.handoffs = handoffsParam;
     this.authorization = authorizationParam;
     this.courseAuthorization = courseAuthorizationParam;
   }
@@ -247,19 +255,23 @@ public class CalibrationCopilotController {
     return rehearse(courseId, sessionId, null, idempotencyKey, body);
   }
 
-  /**
+  /** Entrega la sesión a calibración; B3 crea el borrador.
    * @param courseId curso
    * @param sessionId sesión
-   * @return 200 si la entrega estuviera disponible; hoy siempre 409
-   */
+   * @param body revisión que vio el docente
+   * @return 200 con el id del borrador; 422 con las rutas si B3 rechaza */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = CALIBRATION_WRITE,
       legacyRoles = {ADMIN_ROLE, GESTOR_ROLE, PROFESSOR_ROLE, PROFESSOR_READ_ONLY_ROLE, TEACHER_ROLE, DOCENTE_ROLE})
   @PostMapping("/sessions/{sessionId}/handoff")
-  public ResponseEntity<Void> handoff(@PathVariable UUID courseId, @PathVariable UUID sessionId) {
+  public ResponseEntity<HandoffView> handoff(@PathVariable UUID courseId, @PathVariable UUID sessionId,
+      @RequestBody CopilotRequests.Handoff body) {
     var actor = teacher(courseId);
-    sessions.handoff(courseId, sessionId, actor);
-    return ResponseEntity.ok().build();
+    try {
+      return ResponseEntity.ok(new HandoffView(handoffs.handoff(courseId, sessionId, body.revision(), actor)));
+    } catch (InvalidRubricBundleException invalid) {
+      throw RubricAuthoringDtos.coded(invalid);
+    }
   }
 
   /**

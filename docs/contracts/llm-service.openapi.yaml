@@ -1680,11 +1680,23 @@ paths:
   /courses/{courseId}/calibration-copilot/sessions/{sessionId}/handoff:
     post:
       summary: Copiloto de calibración - entrega el borrador al servicio de calibración
-      description: Hasta KB2 siempre responde 409 COPILOT_HANDOFF_UNAVAILABLE.
+      description: >
+        Con la sesión de un curso en la etapa SUMMARY, con el resumen aprobado y el checklist completo, arma el
+        bundle v2 del borrador y lo entrega al servicio de calibración: se crean, en una sola transacción, la
+        rúbrica, el golden set (con la procedencia de cada nota y el ensayo de cada caso) y el borrador de
+        calibración. La sesión pasa a DONE y guarda el id en `calibration_draft_id`. Repetir la entrega de una
+        sesión DONE devuelve el mismo id sin crear nada. Es idempotente por sesión y revisión. Si el servicio de
+        calibración rechaza el bundle, 422 con un error por ruta en `errors` (`RUBRIC_BUNDLE_INVALID`). 409
+        `COPILOT_REVISION_CONFLICT` si `revision` no es la vigente; 409 `COPILOT_STAGE_INCOMPLETE` si la sesión
+        no está lista, con `errors[]` (`path` es la etapa y `code` el requisito que falta); 409
+        `COPILOT_TURN_IN_PROGRESS` con un turno en curso. Las demás operaciones de escritura sobre una sesión DONE
+        responden 409 `COPILOT_REVISION_CONFLICT`. `COPILOT_HANDOFF_UNAVAILABLE` (409) queda solo para las
+        sesiones de desafío (`kind` CHALLENGE), cuya entrega todavía no está disponible; la sesión no cambia.
       operationId: handoffCalibrationCopilotSession
       security: [{gatewayUser: []}]
       parameters: [{$ref: '#/components/parameters/CourseId'}, {$ref: '#/components/parameters/CopilotSessionId'}]
-      responses: {'200': {description: Entregado (no disponible todavía)}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotHandoffInput'}}}}
+      responses: {'200': {description: Entregado; borrador de calibración creado por el servicio de calibración, content: {application/json: {schema: {$ref: '#/components/schemas/CopilotHandoffResponse'}}}}, '400': {$ref: '#/components/responses/Problem'}, '401': {$ref: '#/components/responses/Problem'}, '403': {$ref: '#/components/responses/Problem'}, '404': {$ref: '#/components/responses/Problem'}, '409': {$ref: '#/components/responses/Problem'}, '410': {$ref: '#/components/responses/Problem'}, '422': {$ref: '#/components/responses/Problem'}, '503': {$ref: '#/components/responses/CourseOwnershipUnavailable'}}
   /courses/{courseId}/rubric-authoring/lock:
     get:
       summary: Modo A - si la persona está bloqueada en el curso, hasta cuándo e intentos usados
@@ -9511,6 +9523,8 @@ components:
     CopilotStageInput: {type: object, required: [stage, revision], properties: {stage: {type: string, enum: [SCOPE, FOCUS, CRITERIA, SKILLS, CASES, REHEARSAL, SUMMARY, DONE, ABANDONED]}, revision: {type: integer, minimum: 0}}}
     CopilotCasesInput: {type: object, required: [revision, cases], properties: {revision: {type: integer, minimum: 0}, cases: {type: array, minItems: 1, maxItems: 5, items: {type: object, required: [targets], properties: {targets: {type: object, description: 'Puntaje objetivo por clave de dimensión del borrador, de 0 a 100.', additionalProperties: {type: integer, minimum: 0, maximum: 100}}}}}}}
     CopilotRehearseInput: {type: object, required: [revision], properties: {revision: {type: integer, minimum: 0}}}
+    CopilotHandoffInput: {type: object, required: [revision], properties: {revision: {type: integer, minimum: 0}}}
+    CopilotHandoffResponse: {type: object, required: [calibration_draft_id], properties: {calibration_draft_id: {type: string, format: uuid, description: 'Borrador de calibración creado por la entrega.'}}}
     CopilotChecklistItem: {type: object, required: [code, done], description: 'Código cerrado del requisito; el front lo traduce.', properties: {code: {type: string, enum: [SCOPE_SET, DIMENSIONS_COUNT, WEIGHTS_SUM_100, CRITERIA_ALL, SKILLS_DECIDED, CASES_COUNT, CASE_NOTES_CONFIRMED, REHEARSAL_DONE, SUMMARY_APPROVED]}, done: {type: boolean}, detail: {type: [object, 'null']}}}
     CopilotChecklistStage: {type: object, required: [stage, items, complete], properties: {stage: {type: string}, items: {type: array, items: {$ref: '#/components/schemas/CopilotChecklistItem'}}, complete: {type: boolean}}}
     CopilotCaseStatus: {type: object, required: [index, status, rehearsal], properties: {index: {type: integer, minimum: 0, description: 'Posición en golden_cases, desde 0.'}, status: {type: string, enum: [TO_REVIEW, CONFIRMED]}, rehearsal: {type: string, enum: [NONE, DONE, STALE, SKIPPED]}, rehearsal_scores: {type: [object, 'null'], additionalProperties: {type: integer}}, generation: {type: [object, 'null'], description: 'Cómo se generó el caso: intentos y si el elegido quedó fuera de la tolerancia del ensayo. Informativo: la referencia sigue siendo el objetivo. Nulo si se generó sin ensayo.', required: [attempts, outside_tolerance], properties: {attempts: {type: integer, minimum: 1}, outside_tolerance: {type: boolean}}}}}
