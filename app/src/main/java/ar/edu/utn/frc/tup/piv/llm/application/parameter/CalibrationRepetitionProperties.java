@@ -7,11 +7,12 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /** Repeticiones por caso de calibración (`llm.calibration`).
  * @param repetitions evaluaciones por caso, entre 1 y 5
  * @param unstableSpread dispersión máxima en puntos antes de marcar inestable
- * @param parallelRepetitions repeticiones simultáneas por caso, 1 a 5 */
+ * @param parallelRepetitions repeticiones simultáneas por caso, 1 a 5
+ * @param maxOutputTokens tope de tokens de salida por llamada, 512 a 16384 */
 @ConfigurationProperties(prefix = "llm.calibration")
 public record CalibrationRepetitionProperties(
     @DefaultValue("5") int repetitions, @DefaultValue("15") int unstableSpread,
-    @DefaultValue("5") int parallelRepetitions) {
+    @DefaultValue("5") int parallelRepetitions, @DefaultValue("4096") int maxOutputTokens) {
 
   /** Cantidad mínima de repeticiones por caso. */
   private static final int MIN_REPETITIONS = 1;
@@ -28,24 +29,40 @@ public record CalibrationRepetitionProperties(
   /** Paralelismo por defecto de las repeticiones de un caso. */
   private static final int DEFAULT_PARALLEL = 5;
 
+  /** Tope de tokens de salida mínimo permitido. */
+  private static final int MIN_OUTPUT_TOKENS = 512;
+  /** Tope de tokens de salida máximo permitido. */
+  private static final int MAX_OUTPUT_TOKENS = 16_384;
+  /** Tope de tokens de salida por defecto. */
+  private static final int DEFAULT_OUTPUT_TOKENS = 4096;
+
   /** Con la dispersión y el paralelismo por defecto.
    * @param repetitionCount cantidad de evaluaciones por caso, entre 1 y 5 */
   public CalibrationRepetitionProperties(int repetitionCount) {
-    this(repetitionCount, DEFAULT_SPREAD, DEFAULT_PARALLEL);
+    this(repetitionCount, DEFAULT_SPREAD, DEFAULT_PARALLEL, DEFAULT_OUTPUT_TOKENS);
   }
 
   /** Con el paralelismo por defecto.
    * @param repetitionCount cantidad de evaluaciones por caso, entre 1 y 5
    * @param spread dispersión máxima tolerada, entre 1 y 100 */
   public CalibrationRepetitionProperties(int repetitionCount, int spread) {
-    this(repetitionCount, spread, DEFAULT_PARALLEL);
+    this(repetitionCount, spread, DEFAULT_PARALLEL, DEFAULT_OUTPUT_TOKENS);
+  }
+
+  /** Con el tope de tokens de salida por defecto.
+   * @param repetitionCount cantidad de evaluaciones por caso, entre 1 y 5
+   * @param spread dispersión máxima tolerada, entre 1 y 100
+   * @param parallel repeticiones simultáneas por caso, entre 1 y 5 */
+  public CalibrationRepetitionProperties(int repetitionCount, int spread, int parallel) {
+    this(repetitionCount, spread, parallel, DEFAULT_OUTPUT_TOKENS);
   }
 
   /** Rechaza repeticiones o paralelismo fuera de 1-5 o una dispersión fuera de
    * 1-100.
    * @param repetitions cantidad de evaluaciones por caso
    * @param unstableSpread dispersión máxima tolerada
-   * @param parallelRepetitions repeticiones simultáneas por caso */
+   * @param parallelRepetitions repeticiones simultáneas por caso
+   * @param maxOutputTokens tope de tokens de salida, entre 512 y 16384 */
   @ConstructorBinding
   public CalibrationRepetitionProperties {
     if (repetitions < MIN_REPETITIONS || repetitions > MAX_REPETITIONS) {
@@ -56,6 +73,9 @@ public record CalibrationRepetitionProperties(
     }
     if (parallelRepetitions < MIN_REPETITIONS || parallelRepetitions > MAX_REPETITIONS) {
       throw new IllegalArgumentException("llm.calibration.parallel-repetitions debe estar entre 1 y 5");
+    }
+    if (maxOutputTokens < MIN_OUTPUT_TOKENS || maxOutputTokens > MAX_OUTPUT_TOKENS) {
+      throw new IllegalArgumentException("llm.calibration.max-output-tokens debe estar entre 512 y 16384");
     }
   }
 }

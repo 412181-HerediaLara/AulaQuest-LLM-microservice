@@ -9,15 +9,28 @@ import java.lang.reflect.Parameter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 
-/** La calibración y el evaluador de intentos tienen que cortar el JSON en el
- * mismo tope: si difieren, un modelo de razonamiento puede reprobar la
- * calibración y responder bien en uso real (o al revés). */
+/** La calibración tiene su propio tope de salida (`llm.calibration.max-output-tokens`,
+ * porque con el del evaluador se cortaron por longitud 13 de 800 llamadas); el evaluador
+ * de intentos conserva `llm.evaluation.max-output-tokens`. Este test fija que no se
+ * vuelvan a mezclar. */
 class EvaluationOutputCapConsistencyTest {
 
   @Test
-  void calibrationAndEvaluatorBindTheSameOutputTokenProperty() {
-    assertThat(outputTokensExpression(CalibrationInferencePolicy.class))
-        .isEqualTo(outputTokensExpression(LangChain4jModelAdapter.class));
+  void evaluatorKeepsItsOwnOutputTokenProperty() {
+    assertThat(outputTokensExpression(LangChain4jModelAdapter.class))
+        .contains("llm.evaluation.max-output-tokens");
+  }
+
+  @Test
+  void calibrationPolicyDoesNotBindTheEvaluatorProperty() {
+    for (Constructor<?> constructor : CalibrationInferencePolicy.class.getDeclaredConstructors()) {
+      for (Parameter parameter : constructor.getParameters()) {
+        Value value = parameter.getAnnotation(Value.class);
+        if (value != null) {
+          assertThat(value.value()).doesNotContain("llm.evaluation");
+        }
+      }
+    }
   }
 
   private static String outputTokensExpression(Class<?> type) {

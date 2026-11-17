@@ -1,5 +1,6 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import static ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringFixtures.dimension;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -56,7 +57,7 @@ class ProposedCaseScorerTest {
   private final CalibrationDraftRunPort targets = mock(CalibrationDraftRunPort.class);
   private final CalibrationCredential active = credential("ACTIVE");
   private final ProposedCaseScorer scorer = new ProposedCaseScorer(provider, credentials, deployments,
-      new CalibrationInferencePolicy(2048), targets, new ObjectMapper());
+      new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)), targets, new ObjectMapper());
 
   @BeforeEach
   void platformModel() {

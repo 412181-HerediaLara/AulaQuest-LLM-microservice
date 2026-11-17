@@ -57,11 +57,12 @@ Screening real con OpenCode Go, skills=si, 20 corridas medidas por modelo y 0 fa
 
 | Modelo y configuración | Aciertos | p50 | p95 | Fallas técnicas |
 |---|---|---|---|---|
-| deepseek-v4.1-flash, 5 repeticiones en paralelo | **19 de 20** | **181 s** | **306 s** | 0 |
-| deepseek-v4.1-flash, 3 repeticiones en serie | 18 de 20 | 301 s | n/d | 0 |
-| qwen3.8-flash | n/d | n/d | n/d | 0 |
+| deepseek-v4.1-flash, 5 repeticiones en paralelo | **19 de 20** (1 falso negativo) | **181 s** (178 s en el reporte de la tanda) | **306 s** (248 s en ese reporte) | 0 |
+| deepseek-v4.1-flash, 3 repeticiones en serie | 18 de 20 (2 falsos negativos) | 301 s | 415 s | 0 |
+| qwen3.8-flash, 3 repeticiones en paralelo | 19 de 20 (1 falso negativo, dimensión `estilo` de `set-challenge-busqueda-binaria`) | 199 s | 357 s | 0 |
 
 - `qwen3.8-max` quedó descartado: tarda de 7 a 8 min por corrida, muy por encima del tope de 3 min.
+- **Tope de salida:** con 2048 tokens, 13 de 800 llamadas de `deepseek-v4.1-flash` llegaron cortadas por longitud (`finish_reason=LENGTH`, JSON incompleto o vacío). La calibración tiene su propio tope, `llm.calibration.max-output-tokens` (default 4096, rango 512 a 16384, `LLM_CALIBRATION_MAX_OUTPUT_TOKENS`); el evaluador de intentos sigue con `llm.evaluation.max-output-tokens`.
 - **Elección:** `deepseek-v4.1-flash` con 5 repeticiones en paralelo. Pasa a ser el default de producción (`llm.calibration.repetitions` y `llm.calibration.parallel-repetitions` en 5). El cupo se sigue reservando por casos × repeticiones, así que cada corrida pasa de 15 a 25 llamadas.
 - **Cambio del set:** casi todos los falsos negativos de los tres modelos cayeron en la dimensión `estilo` de `set-challenge-busqueda-binaria`. Juzgaba código que el evaluador no ve en la conversación alumno–tutor, así que el modelo adivinaba y la nota variaba entre corridas. Se reescribió para que se observe en la conversación: el alumno explica o pregunta por los nombres que elige y por qué su función no modifica la lista de entrada. Se conservan la clave, el peso (25) y los tres niveles (notas 25, 60, 90). Los casos del set se ajustaron para mostrar esa conducta. Los otros sets no cambiaron.
 - **Final:** 100 corridas, con meta del 3 % de fallas (decisión del usuario del 2026-11-17). Reemplaza la meta del 1 % con 299 corridas descrita arriba y el plan de 300 o 475 del presupuesto, que quedan como referencia histórica.

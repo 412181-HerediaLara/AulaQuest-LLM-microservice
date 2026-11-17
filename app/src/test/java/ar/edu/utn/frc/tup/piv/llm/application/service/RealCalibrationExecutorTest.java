@@ -178,7 +178,7 @@ class RealCalibrationExecutorTest {
       CourseAiGuard guard) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)),
             mock(CalibrationEvaluatorSkillsPort.class), budgetFor(UUID.randomUUID()), configuredThresholds(), new CalibrationRepetitionProperties(1)),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion, guard);
   }
@@ -220,7 +220,7 @@ class RealCalibrationExecutorTest {
       int repetitions) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048), skills, budget,
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)), skills, budget,
             configuredThresholds(), new CalibrationRepetitionProperties(repetitions)),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
   }
@@ -363,13 +363,13 @@ class RealCalibrationExecutorTest {
         new CorrelationFactory());
 
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), null,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)),
             mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), configuredThresholds(), new CalibrationRepetitionProperties(1)), publisher,
         promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("provider es obligatorio");
     assertThatThrownBy(() -> new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)),
             mock(CalibrationEvaluatorSkillsPort.class), null, configuredThresholds(), new CalibrationRepetitionProperties(1)), publisher, promotion))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("budget es obligatorio");
@@ -382,7 +382,7 @@ class RealCalibrationExecutorTest {
 
     assertThatThrownBy(() -> new RealCalibrationExecutor(port,
         credentialPort(mock(ProviderCredentialRepository.class)), provider(),
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)),
             mock(CalibrationEvaluatorSkillsPort.class), mock(GatewayBudgetPort.class), configuredThresholds(), new CalibrationRepetitionProperties(1)), publisher, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("promotion es obligatorio");
@@ -983,7 +983,7 @@ class RealCalibrationExecutorTest {
       Clock clock) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)),
             mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
             new CalibrationRepetitionProperties(repetitions), timing, clock),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
@@ -1159,7 +1159,7 @@ class RealCalibrationExecutorTest {
       Clock clock) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)),
             mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
             new CalibrationRepetitionProperties(3, 15, parallel), timing, clock),
         new CalibrationResultPublisher(port, events, new CorrelationFactory()), promotion);
@@ -2041,7 +2041,7 @@ class RealCalibrationExecutorTest {
       CalibrationAutoActivationPort activation) {
     CalibrationRunExecutionPort port = runPort(runs);
     return new RealCalibrationExecutor(port, credentialPort(usage), gateway,
-        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(2048),
+        new CalibrationExecutorDependencies(json, new CalibrationInferencePolicy(new CalibrationRepetitionProperties(3)),
             mock(CalibrationEvaluatorSkillsPort.class), budget, configuredThresholds(),
             new CalibrationRepetitionProperties(1)),
         new CalibrationOutcomeHandlers(new CalibrationResultPublisher(port, events, new CorrelationFactory()),

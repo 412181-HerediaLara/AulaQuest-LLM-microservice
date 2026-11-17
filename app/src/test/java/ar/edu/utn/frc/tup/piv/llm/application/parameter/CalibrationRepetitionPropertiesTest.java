@@ -47,5 +47,18 @@ class CalibrationRepetitionPropertiesTest {
         .bindOrCreate("llm.calibration", CalibrationRepetitionProperties.class);
     assertThat(defaults.repetitions()).isEqualTo(5);
     assertThat(defaults.parallelRepetitions()).isEqualTo(5);
+    assertThat(defaults.maxOutputTokens()).isEqualTo(4096);
+  }
+
+  @Test
+  void maxOutputTokensAcceptsTheRangeEdgesAndRejectsOutsideIt() {
+    assertThat(new CalibrationRepetitionProperties(3).maxOutputTokens()).isEqualTo(4096);
+    assertThat(new CalibrationRepetitionProperties(3, 15, 5).maxOutputTokens()).isEqualTo(4096);
+    assertThat(new CalibrationRepetitionProperties(3, 15, 5, 512).maxOutputTokens()).isEqualTo(512);
+    assertThat(new CalibrationRepetitionProperties(3, 15, 5, 16_384).maxOutputTokens()).isEqualTo(16_384);
+    assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 5, 511))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-output-tokens");
+    assertThatThrownBy(() -> new CalibrationRepetitionProperties(3, 15, 5, 16_385))
+        .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("max-output-tokens");
   }
 }

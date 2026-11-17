@@ -1,10 +1,10 @@
 package ar.edu.utn.frc.tup.piv.llm.application;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.InferenceSettings;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CalibrationModelCapabilities;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Policy is capability-driven; it never branches on a provider name. */
@@ -13,13 +13,13 @@ public class CalibrationInferencePolicy {
   /** Tope de salida aplicado por esta política. */
   private final int maxOutputTokens;
 
-  /** Crea la política con el tope de salida del evaluador: la calibración y el
-   * uso real tienen que cortar el JSON en el mismo punto, o un modelo de
-   * razonamiento puede reprobar la calibración y responder bien en producción.
-   * @param maxOutputTokensParam tope de tokens de salida del evaluador */
-  public CalibrationInferencePolicy(
-      @Value("${llm.evaluation.max-output-tokens:2048}") int maxOutputTokensParam) {
-    this.maxOutputTokens = maxOutputTokensParam;
+  /** Crea la política con el tope de salida propio de la calibración
+   * ({@code llm.calibration.max-output-tokens}), separado del del evaluador de
+   * intentos: los modelos de razonamiento gastan parte del tope pensando y con
+   * 2048 se cortaron por longitud 13 de 800 llamadas.
+   * @param repetitionProperties propiedades de calibración con el tope de salida */
+  public CalibrationInferencePolicy(CalibrationRepetitionProperties repetitionProperties) {
+    this.maxOutputTokens = repetitionProperties.maxOutputTokens();
   }
 
   /** Arma settings de inferencia activando cada parámetro solo si el
