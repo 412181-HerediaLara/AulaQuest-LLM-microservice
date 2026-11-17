@@ -1,7 +1,7 @@
 asyncapi: 3.0.0
 info:
   title: LLM Service Kafka Events
-  version: 9.24.0
+  version: 9.25.0
   description: >
     Eventos asíncronos de llm-service. Sigue el contrato de plataforma del grupo de Notificaciones (Tema 11),
     skill `contratos-kafka` v8 del Skill Hub: un dominio = un tópico `<dominio>.events`, el hecho se distingue por
@@ -2002,7 +2002,7 @@ components:
 
 # Historial de versiones
 
-# - **v9.24.0 (2026-11-15):** disponibilidad del material del RAG por eventos (SDD 18). `courses.events` suma el
+# - **v9.25.0 (2026-11-15):** disponibilidad del material del RAG por eventos (SDD 18). `courses.events` suma el
 #   consumo de `COURSE_SECTION_AVAILABILITY_CHANGED` (`CourseSectionAvailabilityChangedEvent`, operación
 #   `consumeCourseSectionAvailabilityChanged`), que Cursos ya publicaba, y `CourseMaterialPublishedEvent` declara
 #   los opcionales `available_from` y `available_until`. Cambio aditivo y compatible hacia atrás: no se pide nada
@@ -2012,8 +2012,6 @@ components:
 #   consultar su estado por HTTP. Mensaje `InferenceStatusChanged`, esquema `InferenceStatusEvent` y operación
 #   `publishInferenceStatus` son nuevos y aditivos: no cambia ningún evento ni endpoint existente. El evento no
 #   lleva la salida (se lee con el GET). Detrás de `llm.inference.practical.events.enabled`, apagado por defecto.
-# - **v9.25.0 (2026-11-17):** actualización del contrato después de merge con develop, que ocupaba v9.24.0.
-
 # - **v9.23.0 (2026-11-05):** se espeja el contrato bilateral v1.9.0 de ingesta de materiales.
 #   `CourseMaterialPublishedEvent` suma `source_type = SECTION` con `section_content` inline (`format`: HTML o
 #   MARKDOWN, `text` hasta 100.000 caracteres) sin requerir `object`, `url`, `content_hash`, `size_bytes` ni

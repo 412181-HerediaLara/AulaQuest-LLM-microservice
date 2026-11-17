@@ -177,7 +177,7 @@ que está fuera de la ventana que Cursos informó por `courses.events`. Detalle 
 
 | Aspecto | Comportamiento |
 |---|---|
-| Fuente | `COURSE_SECTION_AVAILABILITY_CHANGED` y `available_from`/`available_until` de `COURSE_MATERIAL_PUBLISHED`, guardados en `llm.rag_section_availability` (V266). La ventana se guarda siempre, con el flag encendido o apagado. |
+| Fuente | `COURSE_SECTION_AVAILABILITY_CHANGED` y `available_from`/`available_until` de `COURSE_MATERIAL_PUBLISHED`, guardados en `llm.rag_section_availability` (V279). La ventana se guarda siempre, con el flag encendido o apagado. |
 | Regla | Cerrado antes de `available_from` y desde `available_until`; un extremo nulo no limita. Vale igual para el alumno y para el generador del docente. |
 | Dónde corta | `SectionAvailabilityFilter`: búsqueda vectorial y léxica, documentos activos (tutor, bienvenida, agente, listado de materiales), alcances por sección, generador y páginas. |
 | Cursos no responde | No afecta: se compara contra `now()` en cada consulta, sin HTTP ni caché. |
