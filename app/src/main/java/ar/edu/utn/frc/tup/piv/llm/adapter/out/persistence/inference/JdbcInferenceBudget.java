@@ -86,11 +86,14 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
   }
 
   // An admin can set the cap and the window of one course; without a row
-  // the defaults rule.
+  // the defaults rule. The row is read within the organization that owns the
+  // course: an override stored under another organization is not this course's.
   private Rule ruleOf(UUID course) {
     return jdbc.query("select cap_usd, window_days from llm.course_practical_grader_budget"
-        + " where course_cohort_id = ?",
-        (rs, row) -> new Rule(rs.getBigDecimal("cap_usd"), Duration.ofDays(rs.getInt("window_days"))), course)
+        + " where course_cohort_id = ? and organization_id ="
+        + " (select o.organization_id from llm.course_organizations o where o.course_id = ?)",
+        (rs, row) -> new Rule(rs.getBigDecimal("cap_usd"), Duration.ofDays(rs.getInt("window_days"))), course,
+        course)
         .stream().findFirst().orElseGet(() -> new Rule(courseCapUsd, window));
   }
 
@@ -107,9 +110,6 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
 
   /** {@inheritDoc}. */
   @Override
-  public void settle(InferenceKey key, BigDecimal actualUsd) {
-  /** {@inheritDoc}. */
-  @Override
   public void record(InferenceKey key, BigDecimal actualUsd) {
     // Without the cap check and without the course lock: the spend already
     // happened, so it only has to be counted. Replaying it keeps one row.
@@ -120,6 +120,9 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
         key.callerService(), key.courseCohortId(), key.inferenceId(), actualUsd, actualUsd);
   }
 
+  /** {@inheritDoc}. */
+  @Override
+  public void settle(InferenceKey key, BigDecimal actualUsd) {
     jdbc.update("update " + TABLE + " set state = 'SETTLED', settled_usd = ?, updated_at = now()" + BY_KEY
         + " and state = 'RESERVED'", actualUsd, key.callerService(), key.courseCohortId(), key.inferenceId());
   }

@@ -117,6 +117,23 @@ class CoursePracticalGraderBudgetIT extends AbstractIntegrationIT {
   }
 
   @Test
+  void anOverrideOfAnotherOrganizationIsIgnored() {
+    UUID course = UUID.randomUUID();
+    ownCourse(course);
+    jdbc.update("insert into llm.course_practical_grader_budget (course_cohort_id, organization_id, cap_usd,"
+        + " window_days, updated_at) values (?, ?, 1000, 30, now())", course, UUID.randomUUID());
+
+    assertThat(budget("5").reserve(new InferenceKey(SERVICE, course, UUID.randomUUID()), new BigDecimal("20")))
+        .isFalse();
+
+    jdbc.update("insert into llm.course_practical_grader_budget (course_cohort_id, organization_id, cap_usd,"
+        + " window_days, updated_at) values (?, ?, 1000, 30, now())", course, TestOrganization.ID);
+
+    assertThat(budget("5").reserve(new InferenceKey(SERVICE, course, UUID.randomUUID()), new BigDecimal("20")))
+        .isTrue();
+  }
+
+  @Test
   void aRecordedFallbackCountsAgainstTheCourseCapEvenWhenItGoesOverIt() {
     UUID course = UUID.randomUUID();
     ownCourse(course);
