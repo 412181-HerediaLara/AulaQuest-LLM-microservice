@@ -1,6 +1,9 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.authoring;
 
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AuthoringJobStore;
+import ar.edu.utn.frc.tup.piv.llm.application.service.ProposedCaseScorer;
 import ar.edu.utn.frc.tup.piv.llm.application.service.RowOrganizationScope;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext.OrganizationScopeUnavailableException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.gateway.AiCallScope;
@@ -12,6 +15,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.CourseCohortNotFoundException;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InvalidModelResponseException;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJob;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.AuthoringJobKind;
+import ar.edu.utn.frc.tup.piv.llm.domain.authoring.GoldenSetProposalInput;
 import ar.edu.utn.frc.tup.piv.llm.domain.authoring.InvalidAuthoringOutputException;
 import java.time.Duration;
 import java.util.EnumMap;
@@ -20,6 +24,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -39,10 +44,13 @@ public class AuthoringJobRunner {
   public static final String AUTHORING_FAILED = "AUTHORING_FAILED";
   /** Intentos máximos por trabajo. */
   static final int MAX_ATTEMPTS = 3;
-  /** Reserva de un intento: el golden set puede tomar 30 min (5 casos con
-   * generación y evaluación de hasta 60 s, con 3 intentos del Gateway por
-   * llamada), más margen para las esperas. */
-  static final Duration LEASE = Duration.ofMinutes(35);
+  /** Intentos del Gateway por llamada: cada una puede agotar su timeout. */
+  static final int GATEWAY_ATTEMPTS = 3;
+  /** Margen sobre el peor caso, por las esperas de 429 y de reintento. */
+  static final Duration LEASE_MARGIN = Duration.ofMinutes(5);
+  /** Reserva de un intento con la configuración por defecto (ver
+   * {@link #leaseFor}). */
+  static final Duration LEASE = leaseFor(GoldenSetProposalProperties.defaults(), GeneratorCallProperties.defaults());
   /** Espera base entre intentos; crece con cada uno. */
   static final Duration RETRY_DELAY = Duration.ofSeconds(30);
   /** Logger del worker. */
@@ -50,24 +58,52 @@ public class AuthoringJobRunner {
 
   /** Cola de trabajos. */
   private final AuthoringJobStore store;
+  /** Reserva de cada intento, derivada de la configuración. */
+  private final Duration lease;
   /** Organización de cada trabajo mientras corre. */
   private final RowOrganizationScope rows;
   /** Tarea por tipo de trabajo. */
   private final Map<AuthoringJobKind, AuthoringTask> tasks = new EnumMap<>(AuthoringJobKind.class);
 
-  /** @param storeParam cola de trabajos
+  /** Con la configuración por defecto.
+   * @param storeParam cola de trabajos
    * @param tasksParam tareas disponibles
    * @param rowsParam organización de cada trabajo */
+  AuthoringJobRunner(AuthoringJobStore storeParam, List<AuthoringTask> tasksParam, RowOrganizationScope rowsParam) {
+    this(storeParam, tasksParam, rowsParam, GoldenSetProposalProperties.defaults(),
+        GeneratorCallProperties.defaults());
+  }
+
+  /** @param storeParam cola de trabajos
+   * @param tasksParam tareas disponibles
+   * @param rowsParam organización de cada trabajo
+   * @param proposalParam regeneraciones por caso
+   * @param generatorParam espera por llamada del generador */
+  @Autowired
   public AuthoringJobRunner(AuthoringJobStore storeParam, List<AuthoringTask> tasksParam,
-      RowOrganizationScope rowsParam) {
+      RowOrganizationScope rowsParam, GoldenSetProposalProperties proposalParam,
+      GeneratorCallProperties generatorParam) {
+    this.lease = leaseFor(proposalParam, generatorParam);
     this.store = storeParam;
     this.rows = rowsParam;
     tasksParam.forEach(task -> tasks.put(task.kind(), task));
   }
 
+  /** Peor caso de la propuesta de golden set: casos × (1 + regeneraciones) ×
+   * intentos del Gateway × (generación + ensayo), más un margen. Con los
+   * valores por defecto: 5 × 3 × 3 × (120 s + 60 s) = 135 min, más el 5 min
+   * de margen. Un intento que sigue trabajando no se da por muerto.
+   * @param proposal regeneraciones por caso
+   * @param generator espera por llamada del generador
+   * @return reserva de un intento */
+  static Duration leaseFor(GoldenSetProposalProperties proposal, GeneratorCallProperties generator) {
+    long calls = (long) GoldenSetProposalInput.MAX_CASES * (1 + proposal.maxRegenerations()) * GATEWAY_ATTEMPTS;
+    return generator.callTimeout().plus(ProposedCaseScorer.TIMEOUT).multipliedBy(calls).plus(LEASE_MARGIN);
+  }
+
   /** @return si había un trabajo para correr */
   public boolean runNext() {
-    var claimed = store.claimNext(LEASE, MAX_ATTEMPTS);
+    var claimed = store.claimNext(lease, MAX_ATTEMPTS);
     claimed.ifPresent(item -> processInItsOrganization(item));
     return claimed.isPresent();
   }

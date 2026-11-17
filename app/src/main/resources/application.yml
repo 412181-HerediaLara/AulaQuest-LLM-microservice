@@ -264,6 +264,12 @@ llm:
     # todas (respuesta vacía, JSON inválido, transcript cortado por longitud); con 8192 salieron los 5 casos de
     # cada set. El tope solo limita: las llamadas cortas no cuestan más.
     max-output-tokens: ${LLM_GENERATOR_MAX_OUTPUT_TOKENS:8192}
+    # Espera máxima de cada llamada del generador del asistente del evaluador (rango 10 s a 10 min).
+    # Medido con deepseek-v4.1-flash por OpenCode Go (golden=generated, plantilla v5): cada llamada que
+    # escribe un caso tarda de 20 a 80 s (2.200 a 5.000 tokens de salida). Con 60 s fijos, 2 de 18
+    # llamadas agotaron los 3 intentos del Gateway y la propuesta entera se rehacía desde cero. El lease
+    # del trabajo se deriva de este valor (AuthoringJobRunner.leaseFor).
+    call-timeout: ${LLM_GENERATOR_CALL_TIMEOUT:PT2M}
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
     require-membership: ${LLM_GENERATOR_REQUIRE_MEMBERSHIP:true}
     max-questions: ${LLM_GENERATOR_MAX_QUESTIONS:30}

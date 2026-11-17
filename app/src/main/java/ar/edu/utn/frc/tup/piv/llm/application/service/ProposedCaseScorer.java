@@ -31,7 +31,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class ProposedCaseScorer {
   /** Espera máxima por caso. */
-  private static final Duration TIMEOUT = Duration.ofSeconds(60);
+  public static final Duration TIMEOUT = Duration.ofSeconds(60);
   /** Capacidad inicial del texto de la rúbrica. */
   private static final int RUBRIC_INITIAL_CAPACITY = 700;
   /** Estado de una credencial usable. */

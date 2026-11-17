@@ -389,7 +389,8 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
       attempts++;
       try {
         prepareGenerator(ctx);
-        JsonNode proposal = propose(HarnessGenerated.proposalBody(set));
+        JsonNode proposal = propose(HarnessGenerated.proposalBody(set),
+            Duration.ofMinutes(settings.proposalTimeoutMinutes()));
         proposalId = proposal.path("id").asText();
         if ("COMPLETED".equals(proposal.path("state").asText())
             && proposal.path("items").size() == HarnessGenerated.CASES_PER_SET) {
@@ -428,8 +429,12 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
         TestOrganization.ID, deployment);
   }
 
-  /** Pide la propuesta por la API del servicio y espera su resultado, procesando la cola de autoría. */
-  private JsonNode propose(ObjectNode requestBody) throws Exception {
+  /**
+   * Pide la propuesta por la API del servicio y espera su estado terminal, procesando la cola de autoría.
+   * Un reintento interno del trabajo (vuelve a QUEUED) no la abandona: la espera propia es mayor que
+   * {@code RUN_TIMEOUT}, que sigue rigiendo las corridas de calibración.
+   */
+  private JsonNode propose(ObjectNode requestBody, Duration timeout) throws Exception {
     UUID course = UUID.randomUUID();
     ownCourse(course);
     String base = "/api/llm/courses/" + course + "/synthetic-golden-set-cases";
@@ -439,7 +444,7 @@ class CalibrationHarnessRunner extends AbstractIntegrationIT {
             .content(json.writeValueAsString(requestBody)))
         .andExpect(status().isAccepted()));
     String proposalId = proposal.path("id").asText();
-    long deadline = System.nanoTime() + RUN_TIMEOUT.toNanos();
+    long deadline = System.nanoTime() + timeout.toNanos();
     while (!isAuthoringTerminal(proposal.path("state").asText()) && System.nanoTime() < deadline) {
       boolean ran = authoringRunner.runNext();
       proposal = body(mvc.perform(asHumanTeacher(get(base + "/" + proposalId), course))

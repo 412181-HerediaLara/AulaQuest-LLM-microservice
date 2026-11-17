@@ -65,7 +65,9 @@ class AuthoringJobRunnerTest {
 
     runner.runNext();
 
-    verify(store).claimNext(Duration.ofMinutes(35), 3);
+    verify(store).claimNext(AuthoringJobRunner.LEASE, 3);
+    // 5 casos x 3 intentos x 3 del Gateway x (120 s + 60 s) = 135 min, más 5 min de margen.
+    assertThat(AuthoringJobRunner.LEASE).isEqualTo(Duration.ofMinutes(140));
   }
 
   @Test
@@ -176,5 +178,30 @@ class AuthoringJobRunnerTest {
 
     assertThat(marked.get()).isTrue();
     assertThat(AiCallScope.isCalibrationAuthoring()).isFalse();
+  }
+
+  @Test
+  void theLeaseGrowsWithTheConfiguration() {
+    var proposal = new ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties(5);
+    var generator = new ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties(
+        Duration.ofMinutes(10));
+
+    // 5 x 6 x 3 x (10 min + 60 s) = 990 min, más 5 min de margen.
+    assertThat(AuthoringJobRunner.leaseFor(proposal, generator)).isEqualTo(Duration.ofMinutes(995));
+  }
+
+  @Test
+  void theConfiguredRunnerClaimsItsDerivedLease() {
+    var proposal = new ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties(0);
+    var generator = new ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties(
+        Duration.ofSeconds(60));
+    when(store.claimNext(any(), anyInt())).thenReturn(Optional.empty());
+    var custom = new AuthoringJobRunner(store, List.of(task),
+        ar.edu.utn.frc.tup.piv.llm.support.TestOrganization.rows(), proposal, generator);
+
+    custom.runNext();
+
+    // 5 x 1 x 3 x 120 s = 30 min, más 5 min de margen.
+    verify(store).claimNext(Duration.ofMinutes(35), 3);
   }
 }

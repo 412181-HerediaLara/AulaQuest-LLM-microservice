@@ -3,6 +3,7 @@ package ar.edu.utn.frc.tup.piv.llm.adapter.out.generator;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.ai.ProviderRateLimits;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.FunctionModelConfigRepository;
 import ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence.ModelDeploymentRepository;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.EvaluatorAuthoringModelPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ModelInvocationPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.ResolvedModelInvocation;
@@ -35,8 +36,6 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPort {
-  /** Espera máxima por llamada. */
-  static final Duration TIMEOUT = Duration.ofSeconds(60);
   /** Reintentos por llamada cuando el proveedor limita (429). */
   static final int RATE_LIMIT_RETRIES = 3;
   /** Primera espera ante un límite; después se duplica. */
@@ -56,20 +55,38 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
   private final GatewayExecutor executor;
   /** Espera entre reintentos por límite. */
   private final Pause pause;
+  /** Espera máxima por llamada (`llm.generator.call-timeout`). */
+  private final Duration timeout;
 
   /** @param configsParam modelo asignado por función
    * @param deploymentsParam despliegues de modelo
    * @param adapterParam puerto runtime del proveedor
-   * @param executorParam decorador del AI Gateway */
+   * @param executorParam decorador del AI Gateway
+   * @param callParam espera máxima por llamada */
   @Autowired
   public GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
+      GeneratorCallProperties callParam) {
+    this(configsParam, deploymentsParam, adapterParam, executorParam, Thread::sleep, callParam.callTimeout());
+  }
+
+  GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam) {
-    this(configsParam, deploymentsParam, adapterParam, executorParam, Thread::sleep);
+    this(configsParam, deploymentsParam, adapterParam, executorParam, Thread::sleep,
+        GeneratorCallProperties.DEFAULT_TIMEOUT);
   }
 
   GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
       ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
       Pause pauseParam) {
+    this(configsParam, deploymentsParam, adapterParam, executorParam, pauseParam,
+        GeneratorCallProperties.DEFAULT_TIMEOUT);
+  }
+
+  GatewayEvaluatorAuthoringModel(FunctionModelConfigRepository configsParam,
+      ModelDeploymentRepository deploymentsParam, ModelInvocationPort adapterParam, GatewayExecutor executorParam,
+      Pause pauseParam, Duration timeoutParam) {
+    this.timeout = timeoutParam;
     this.configs = configsParam;
     this.deployments = deploymentsParam;
     this.adapter = adapterParam;
@@ -95,14 +112,14 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
     var scope = AiCallScope.current();
     var deployment = deploymentOf(scope.courseCohortId());
     var invocation = new ResolvedModelInvocation(new ModelInvocationRequest(
-        ModelFunction.GENERATOR, systemPrompt, userPrompt, TIMEOUT, deployment.modelId()), deployment, null,
+        ModelFunction.GENERATOR, systemPrompt, userPrompt, timeout, deployment.modelId()), deployment, null,
         maxOutputTokens);
     int estimatedIn = GatewayUsageLog.estimateTokens(systemPrompt) + GatewayUsageLog.estimateTokens(userPrompt);
     var spec = new GatewayExecutor.Spec<>(
         new GatewayExecutor.Target(ModelFunction.GENERATOR,
             deployment.provider() == null ? "" : deployment.provider().toLowerCase(Locale.ROOT), deployment.modelId(),
             deployments.credentialOf(deployment.id()).orElse(null)),
-        new GatewayExecutor.Execution<>(estimatedIn, TIMEOUT, new GatewayExecutor.Callbacks<>(
+        new GatewayExecutor.Execution<>(estimatedIn, timeout, new GatewayExecutor.Callbacks<>(
             () -> adapter.invoke(invocation),
             result -> new int[] {
               result.inputTokens() != null ? result.inputTokens() : estimatedIn,
@@ -110,7 +127,7 @@ public class GatewayEvaluatorAuthoringModel implements EvaluatorAuthoringModelPo
             },
             result -> requireText(result))),
         new GatewayExecutor.FailurePolicy(
-            "El modelo del asistente superó el timeout de " + TIMEOUT.toMillis() + "ms",
+            "El modelo del asistente superó el timeout de " + timeout.toMillis() + "ms",
             "Fallo al invocar el modelo del asistente del evaluador",
             ModelTimeoutException::new,
             true),

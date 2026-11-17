@@ -4,6 +4,7 @@ import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRateLimitProp
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationRepetitionProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationTimingProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.CalibrationVerdictProperties;
+import ar.edu.utn.frc.tup.piv.llm.application.parameter.GeneratorCallProperties;
 import ar.edu.utn.frc.tup.piv.llm.application.parameter.GoldenSetProposalProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
@@ -17,6 +18,6 @@ import org.springframework.context.annotation.Configuration;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({CalibrationVerdictProperties.class, CalibrationRepetitionProperties.class,
     CalibrationTimingProperties.class, CalibrationRateLimitProperties.class,
-    GoldenSetProposalProperties.class})
+    GoldenSetProposalProperties.class, GeneratorCallProperties.class})
 public class CalibrationVerdictConfiguration {
 }

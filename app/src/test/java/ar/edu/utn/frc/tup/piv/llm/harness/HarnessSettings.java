@@ -13,7 +13,8 @@ import java.util.List;
  * {@code harness.golden} ({@code noise|teacher|generated}), {@code harness.checkpoint}, {@code harness.sets} (lista de sets
  * separada por {@code ,}; por defecto los cuatro), {@code harness.referenceRuns} (K corridas de
  * referencia del set de ruido, 3 por defecto), {@code harness.generatedSets} (sets a generar con
- * {@code golden=generated}, 6 por defecto), {@code harness.reportDir} y {@code harness.seed}.
+ * {@code golden=generated}, 6 por defecto), {@code harness.proposalTimeoutMinutes} (espera de cada propuesta
+ * hasta su estado terminal, con sus reintentos internos; 40 por defecto), {@code harness.reportDir} y {@code harness.seed}.
  */
 record HarnessSettings(
     String model,
@@ -28,7 +29,8 @@ record HarnessSettings(
     Path reportDir,
     long seed,
     FakeBehavior fake,
-    int generatedSets) {
+    int generatedSets,
+    int proposalTimeoutMinutes) {
 
   /** Proveedor usado por la tanda. */
   enum Provider { FAKE, REAL }
@@ -69,6 +71,8 @@ record HarnessSettings(
 
   /** Sets a generar por defecto con {@code golden=generated}. */
   static final int DEFAULT_GENERATED_SETS = 6;
+  /** Minutos que se espera una propuesta: cubre el lease del trabajo y sus reintentos internos. */
+  static final int DEFAULT_PROPOSAL_TIMEOUT_MINUTES = 40;
   private static final String DEFAULT_CHECKPOINT = "/home/rcoleman/wt/ws-j/.harness/checkpoint.json";
   /** Sets de golden disponibles (recursos {@code harness/set-<nombre>.json}). */
   static final List<String> ALL_SETS = List.of("course-recursion", "course-normalizacion",
@@ -109,7 +113,8 @@ record HarnessSettings(
             nonNegativeInt("harness.fake.rateLimit", 5),
             nonNegativeInt("harness.fake.empty", 3),
             nonNegativeInt("harness.fake.length", 3)),
-        positiveInt("harness.generatedSets", DEFAULT_GENERATED_SETS));
+        positiveInt("harness.generatedSets", DEFAULT_GENERATED_SETS),
+        positiveInt("harness.proposalTimeoutMinutes", DEFAULT_PROPOSAL_TIMEOUT_MINUTES));
   }
 
   /**

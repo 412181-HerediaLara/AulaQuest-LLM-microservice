@@ -18,4 +18,9 @@ class GoldenSetProposalPropertiesTest {
     assertThatThrownBy(() -> new GoldenSetProposalProperties(-1)).isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new GoldenSetProposalProperties(6)).isInstanceOf(IllegalArgumentException.class);
   }
+
+  @Test
+  void defaultsToTwoRegenerations() {
+    assertThat(GoldenSetProposalProperties.defaults().maxRegenerations()).isEqualTo(2);
+  }
 }
