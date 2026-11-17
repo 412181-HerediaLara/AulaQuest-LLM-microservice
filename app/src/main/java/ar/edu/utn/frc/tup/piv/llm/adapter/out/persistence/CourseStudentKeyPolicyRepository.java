@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.adapter.out.persistence;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.ByokProviderId;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -17,34 +19,35 @@ import org.springframework.transaction.annotation.Transactional;
 public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyPort {
   /** Columna del modelo. */
   private static final String MODEL_ID = "model_id";
-  /** Despliegues activos de chat de keys globales de la organización o del curso. Un
-   * {@code openai-compatible} solo cuenta si apunta a OpenAI: otro servicio con
-   * ese protocolo no puede recibir la key de OpenAI del alumno. */
+  /** Despliegues activos de chat de keys globales de la organización o del
+   * curso, de cualquier adaptador que el servicio sabe invocar. El proveedor
+   * público se deriva en Java ({@code ByokProviderId}) del adaptador y de la
+   * URL del despliegue. */
   private static final String AVAILABLE_SQL =
-      "select case when c.provider_key='gemini' then 'gemini' else 'openai' end provider,"
-          + "d.id deployment_id,d.model_id from llm.model_deployments d"
+      "select c.provider_key,c.public_configuration->>'baseUrl' base_url,d.id deployment_id,d.model_id"
+          + " from llm.model_deployments d"
           + " join llm.provider_credentials c on c.id=d.credential_id"
           + " where d.state='ENABLED' and c.state='ACTIVE' and d.candidate_archived_at is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
           + " and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
           + " and c.organization_id=?))"
-          + " and (c.provider_key='gemini' or (c.provider_key='openai-compatible'"
-          + " and c.public_configuration->>'baseUrl' like 'https://api.openai.com%'))"
-          + " order by 1,d.model_id";
+          + " and c.provider_key in ('openai-compatible','gemini','anthropic')"
+          + " order by c.provider_key,base_url,d.model_id,d.id";
 
-  /** Lo mismo, pero solo los habilitados por el ADMIN para BYOK, con sus dos marcas. */
+  /** Lo mismo, pero solo los habilitados por el ADMIN para BYOK, con sus dos
+   * marcas, su retención y su aceptación. */
   private static final String AVAILABLE_BY_FUNCTION_SQL =
-      "select case when c.provider_key='gemini' then 'gemini' else 'openai' end provider,"
-          + "d.id deployment_id,d.model_id,b.tutor_enabled,b.code_agent_enabled from llm.model_deployments d"
+      "select c.provider_key,c.public_configuration->>'baseUrl' base_url,d.id deployment_id,d.model_id,"
+          + "b.tutor_enabled,b.code_agent_enabled,b.retention_class,b.accepted_for_assisted_levels"
+          + " from llm.model_deployments d"
           + " join llm.provider_credentials c on c.id=d.credential_id"
           + " join llm.byok_enabled_model b on b.deployment_id=d.id and b.organization_id=?"
           + " where d.state='ENABLED' and c.state='ACTIVE' and d.candidate_archived_at is null"
           + " and coalesce(d.capabilities->>'kind','chat')='chat'"
           + " and ((c.scope='GLOBAL' and c.organization_id=?) or (c.scope='COURSE' and c.course_cohort_id=?"
           + " and c.organization_id=?))"
-          + " and (c.provider_key='gemini' or (c.provider_key='openai-compatible'"
-          + " and c.public_configuration->>'baseUrl' like 'https://api.openai.com%'))"
-          + " order by 1,d.model_id,d.id";
+          + " and c.provider_key in ('openai-compatible','gemini','anthropic')"
+          + " order by c.provider_key,base_url,d.model_id,d.id";
 
   /** Acceso JDBC a la base propia del servicio. */
   private final JdbcTemplate jdbc;
@@ -104,11 +107,9 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
   /** {@inheritDoc} */
   @Override
   public List<AvailableModel> availableModels(UUID organizationId, UUID courseId, List<String> admittedProviders) {
-    return jdbc.query(AVAILABLE_SQL,
-        (rs, row) -> new AvailableModel(rs.getString("provider"), rs.getObject("deployment_id", UUID.class),
-            rs.getString(MODEL_ID), rs.getString(MODEL_ID)),
+    return jdbc.query(AVAILABLE_SQL, (rs, row) -> available(rs),
         organizationId, courseId, organizationId).stream()
-        .filter(model -> admittedProviders.contains(model.provider())).toList();
+        .filter(model -> model != null && admittedProviders.contains(model.provider())).toList();
   }
 
   /** {@inheritDoc} */
@@ -117,19 +118,45 @@ public class CourseStudentKeyPolicyRepository implements CourseStudentKeyPolicyP
       List<String> admittedProviders) {
     List<FunctionModel> models = new ArrayList<>();
     jdbc.query(AVAILABLE_BY_FUNCTION_SQL, rs -> {
-      String provider = rs.getString("provider");
-      if (admittedProviders.contains(provider)) {
+      String providerKey = rs.getString("provider_key");
+      String baseUrl = baseUrlOf(providerKey, rs.getString("base_url"));
+      String provider = ByokProviderId.of(providerKey, baseUrl);
+      if (provider != null && admittedProviders.contains(provider)) {
         UUID deployment = rs.getObject("deployment_id", UUID.class);
         String model = rs.getString(MODEL_ID);
+        String label = ByokProviderId.label(providerKey, baseUrl);
+        RetentionClass declared = RetentionClass.parse(rs.getString("retention_class"));
+        RetentionClass retention = declared != null ? declared : RetentionClass.defaultFor(providerKey, baseUrl);
+        boolean accepted = rs.getBoolean("accepted_for_assisted_levels");
         if (rs.getBoolean("tutor_enabled")) {
-          models.add(new FunctionModel(provider, TUTOR, deployment, model, model));
+          models.add(new FunctionModel(provider, TUTOR, deployment, model, model, label, retention, accepted));
         }
         if (rs.getBoolean("code_agent_enabled")) {
-          models.add(new FunctionModel(provider, CODE_AGENT, deployment, model, model));
+          models.add(new FunctionModel(provider, CODE_AGENT, deployment, model, model, label, retention, accepted));
         }
       }
     }, organizationId, organizationId, courseId, organizationId);
     return models;
+  }
+
+  private static AvailableModel available(ResultSet rs) throws SQLException {
+    String providerKey = rs.getString("provider_key");
+    String baseUrl = baseUrlOf(providerKey, rs.getString("base_url"));
+    String provider = ByokProviderId.of(providerKey, baseUrl);
+    if (provider == null) {
+      return null;
+    }
+    String model = rs.getString(MODEL_ID);
+    return new AvailableModel(provider, rs.getObject("deployment_id", UUID.class), model, model,
+        ByokProviderId.label(providerKey, baseUrl));
+  }
+
+  // Misma URL que ve el alumno al guardar su key (véase ByokModelRepository).
+  private static String baseUrlOf(String providerKey, String configured) {
+    if (!ByokProviderId.OPENAI_COMPATIBLE.equals(providerKey) || configured == null || configured.isBlank()) {
+      return null;
+    }
+    return configured.trim().replaceFirst("/+$", "");
   }
 
   private static Policy policy(ResultSet rs, UUID organizationId, UUID courseId, List<PinnedModel> models,

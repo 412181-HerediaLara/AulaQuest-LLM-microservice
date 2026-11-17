@@ -5,6 +5,7 @@ import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.PRO
 import static ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.LegacyRoles.STUDENT_ROLE;
 
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.CourseOrganizationAuthorization;
+import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ModeLevelItem;
 import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.studentkey.StudentKeyDtos.ModeResponse;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.CourseStudentKeyPolicyService;
 import java.util.UUID;
@@ -38,7 +39,8 @@ public class StudentKeyModeController {
   }
 
   /** @param courseId curso consultado; de otra organización responde 404
-   * @return el modo de práctica; {@code SYSTEM_ONLY} si el curso no tiene política */
+   * @return el modo que rige (SYSTEM_ONLY sin política o si ningún nivel
+   *     admite la key del alumno), el configurado y los niveles */
   @ar.edu.utn.frc.tup.p4.authz.RequirePermission(
       value = PERMISSION,
       legacyRoles = {ADMIN_ROLE, PROFESSOR_ROLE, STUDENT_ROLE},
@@ -47,6 +49,8 @@ public class StudentKeyModeController {
   @GetMapping
   public ModeResponse mode(@RequestParam("course_id") UUID courseId) {
     organizations.requireOrganization(courseId);
-    return new ModeResponse(courseId, service.practiceMode(courseId));
+    var levels = service.levels(courseId).stream().map(level -> new ModeLevelItem(level.assistance(),
+        level.function(), level.byokApplicable(), level.byokApplicable() ? null : level.reason())).toList();
+    return new ModeResponse(courseId, service.effectivePracticeMode(courseId), service.practiceMode(courseId), levels);
   }
 }

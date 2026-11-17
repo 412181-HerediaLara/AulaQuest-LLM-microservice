@@ -1,6 +1,6 @@
 # Cuaderno del alumno: fuentes propias, etiquetas y varias conversaciones
 
-Fecha: 2026-11-16. Aditivo. Migraciones V271 (fuentes propias y etiquetas), V272 (conversaciones) y V273 (notas). OpenAPI 4.83.0 a 4.87.0.
+Fecha: 2026-11-16. Aditivo. Migraciones V271 (fuentes propias y etiquetas), V272 (conversaciones) y V273 (notas). OpenAPI 4.85.0 a 4.89.0.
 Diseño por fases en [`18-sdd-cuaderno-del-alumno.md`](../03-capacidades-de-ia/rag-e-ingesta/18-sdd-cuaderno-del-alumno.md).
 
 ## Qué cambia

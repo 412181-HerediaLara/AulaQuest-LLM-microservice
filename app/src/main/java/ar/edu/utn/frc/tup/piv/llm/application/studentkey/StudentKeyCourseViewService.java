@@ -74,20 +74,25 @@ public class StudentKeyCourseViewService {
   // - courses: cursos de la organización donde el alumno está inscripto
   public record View(List<String> offeredProviders, List<CourseView> courses) { }
 
-  /** @param courseId curso
-   * @param practiceMode modo de práctica vigente
-   * @param admittedProviders proveedores con modelo fijado en el curso
-   * @param levels los tres niveles */
-  public record CourseView(UUID courseId, String practiceMode, List<String> admittedProviders,
-      List<LevelView> levels) { }
+  // - courseId: curso
+  // - practiceMode: modo que rige; SYSTEM_ONLY si ningún nivel admite la
+  //   key del alumno
+  // - configuredPracticeMode: modo que fijó el docente
+  // - byokAvailable: si algún nivel admite la key del alumno
+  // - admittedProviders: proveedores con modelo fijado en el curso (vacío
+  //   si no hay key propia posible)
+  // - levels: los tres niveles
+  public record CourseView(UUID courseId, String practiceMode, String configuredPracticeMode, boolean byokAvailable,
+      List<String> admittedProviders, List<LevelView> levels) { }
 
   /** @param assistance nivel
    * @param source fuente del próximo turno
    * @param provider proveedor de la key que se usaría, o {@code null}
    * @param skippedKeys keys que se saltearían y por qué
-   * @param unavailableReason por qué la función no responde, o {@code null} */
+   * @param unavailableReason por qué la función no responde, o {@code null}
+   * @param byokApplicable si la función admite la key del alumno */
   public record LevelView(String assistance, NextTurnSource source, String provider, List<SkippedKey> skippedKeys,
-      String unavailableReason) { }
+      String unavailableReason, boolean byokApplicable) { }
 
   /** @param student alumno que consulta
    * @param courseIds cursos que el front dice que son suyos, hasta {@link
@@ -116,22 +121,31 @@ public class StudentKeyCourseViewService {
 
   private CourseView courseOf(UUID organization, UUID student, UUID course) {
     Optional<Policy> policy = policies.find(organization, course);
-    String mode = policy.map(Policy::practiceMode).orElse(SYSTEM_ONLY);
-    Set<String> admitted = new TreeSet<>();
-    policy.ifPresent(found -> found.pins().stream().map(FunctionPin::provider)
-        .filter(provider -> catalog.find(provider).isPresent()).forEach(admitted::add));
+    String configured = policy.map(Policy::practiceMode).orElse(SYSTEM_ONLY);
     List<LevelState> effective = policyService.view(course).effective();
+    boolean byok = effective.stream().anyMatch(LevelState::byokApplicable);
+    // Con todos los niveles sin key propia (función apagada o solo docentes) la
+    // key del alumno no se ofrece: el modo que rige es el del sistema.
+    String mode = byok ? configured : SYSTEM_ONLY;
+    Set<String> admitted = new TreeSet<>();
+    if (byok) {
+      Set<String> operative = Set.copyOf(catalog.admittedIds(organization));
+      policy.ifPresent(found -> found.pins().stream().map(FunctionPin::provider)
+          .filter(operative::contains).forEach(admitted::add));
+    }
     List<LevelView> levels = new ArrayList<>();
     for (Assistance level : Assistance.values()) {
-      String gate = effective.stream().filter(state -> state.assistance().equals(level.name()))
-          .findFirst().map(LevelState::reason).orElse(null);
-      levels.add(levelOf(organization, student, course, mode, level, gate));
+      LevelState state = effective.stream().filter(candidate -> candidate.assistance().equals(level.name()))
+          .findFirst().orElse(null);
+      levels.add(levelOf(organization, student, course, mode, level, state));
     }
-    return new CourseView(course, mode, List.copyOf(admitted), levels);
+    return new CourseView(course, mode, configured, byok, List.copyOf(admitted), levels);
   }
 
   private LevelView levelOf(UUID organization, UUID student, UUID course, String mode, Assistance level,
-      String gate) {
+      LevelState state) {
+    String gate = state == null ? null : state.reason();
+    boolean applicable = state == null || state.byokApplicable();
     Resolution resolution = routing.resolve(new ChoiceRequest(organization, AiCallDomain.ASSISTANT, level,
         level.modelFunction(), student, null, course, StudentKeyRouting.PRACTICE, mode, null));
     boolean byStudent = resolution.source() == NextTurnSource.STUDENT_PRIMARY
@@ -140,8 +154,9 @@ public class StudentKeyCourseViewService {
     // del alumno responde igual.
     String reason = NO_MODEL_ASSIGNED.equals(gate) && byStudent ? null : gate;
     if (reason != null) {
-      return new LevelView(level.name(), NextTurnSource.NONE, null, resolution.skipped(), reason);
+      return new LevelView(level.name(), NextTurnSource.NONE, null, resolution.skipped(), reason, applicable);
     }
-    return new LevelView(level.name(), resolution.source(), resolution.provider(), resolution.skipped(), null);
+    return new LevelView(level.name(), resolution.source(), resolution.provider(), resolution.skipped(), null,
+        applicable);
   }
 }

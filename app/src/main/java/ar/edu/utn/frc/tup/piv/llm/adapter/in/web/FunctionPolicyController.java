@@ -7,6 +7,8 @@ import ar.edu.utn.frc.tup.piv.llm.adapter.in.web.security.HumanPrincipalSupport;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.exception.CodedException;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyAdminService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.CourseFunctionPolicyAdminService;
+import ar.edu.utn.frc.tup.piv.llm.application.service.policy.CourseFunctionPolicyBulkAdminService;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyAdminService.Change;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyAdminService.Dependent;
 import ar.edu.utn.frc.tup.piv.llm.application.service.policy.FunctionPolicyAdminService.Impact;
@@ -15,6 +17,7 @@ import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FallbackCapPeriod;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionAvailabilityPolicy;
+import ar.edu.utn.frc.tup.piv.llm.domain.policy.CourseFunctionPolicyException;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionMode;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.FunctionPolicyHistoryEntry;
 import ar.edu.utn.frc.tup.piv.llm.domain.policy.PendingModeChange;
@@ -31,6 +34,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -50,6 +54,14 @@ public class FunctionPolicyController {
   private static final String FALLBACK_TO_ORGANIZATION = "fallback_to_organization";
   /** Nombre JSON del período del tope de respaldo. */
   private static final String FALLBACK_CAP_PERIOD = "fallback_cap_period";
+  /** Nombre JSON del tope de respaldo. */
+  private static final String FALLBACK_CAP_USD = "fallback_cap_usd";
+  /** Nombre JSON del plazo de retención. */
+  private static final String AI_HOLD_HOURS = "ai_hold_hours";
+  /** JSON field for requested effective time. */
+  private static final String EFFECTIVE_AT = "effective_at";
+  /** JSON field for acknowledging dependent functions. */
+  private static final String ACKNOWLEDGE_DEPENDENTS = "acknowledge_dependents";
   /** Scope de servicio que acepta el contrato de estas rutas. */
   private static final String SERVICE_SCOPE = "llm.model-assignment.manage";
   /** Permiso de lectura del catálogo. */
@@ -59,6 +71,10 @@ public class FunctionPolicyController {
 
   /** Casos de uso de la política. */
   private final FunctionPolicyAdminService service;
+  /** Casos de uso de excepciones por curso. */
+  private final CourseFunctionPolicyAdminService courseService;
+  /** Bulk course exception operations. */
+  private final CourseFunctionPolicyBulkAdminService bulkCourseService;
   /** Organización del request. */
   private final OrganizationScopeContext organizations;
   /** Identificador del servicio administrativo confiable. */
@@ -68,20 +84,18 @@ public class FunctionPolicyController {
   /** Servicios que pueden delegar el rol ADMIN. */
   private final Set<String> adminDelegatingServices;
 
-  /**
-   * @param serviceParam casos de uso de la política
-   * @param organizationsParam organización del request
-   * @param trustedServiceParam id del servicio confiable
-   * @param requiredScopeParam scope requerido
-   * @param adminDelegatingServicesParam servicios que delegan ADMIN (coma)
-   */
-  public FunctionPolicyController(FunctionPolicyAdminService serviceParam,
-      OrganizationScopeContext organizationsParam,
+  /** @param dependenciesParam policy services and organization scope
+   * @param trustedServiceParam trusted service
+   * @param requiredScopeParam required scope
+   * @param adminDelegatingServicesParam delegated admin services */
+  public FunctionPolicyController(FunctionPolicyControllerDependencies dependenciesParam,
       @Value("${llm.gateway.trusted-service}") String trustedServiceParam,
       @Value("${llm.gateway.model-assignment-required-scope}") String requiredScopeParam,
       @Value("${llm.gateway.admin-delegating-services:}") String adminDelegatingServicesParam) {
-    this.service = serviceParam;
-    this.organizations = organizationsParam;
+    this.service = dependenciesParam.policies();
+    this.courseService = dependenciesParam.coursePolicies();
+    this.bulkCourseService = dependenciesParam.bulkCoursePolicies();
+    this.organizations = dependenciesParam.organizations();
     this.trustedService = trustedServiceParam;
     this.requiredScope = requiredScopeParam;
     this.adminDelegatingServices = GatewayIdentitySupport.parseServices(adminDelegatingServicesParam);
@@ -155,6 +169,124 @@ public class FunctionPolicyController {
         .map(FunctionPolicyController::toResponse).toList());
   }
 
+  /** @param function función (admite minúsculas)
+   * @return excepciones activas de la organización */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = READ, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @GetMapping("/{function}/courses")
+  public CoursePolicyList coursePolicies(@PathVariable String function) {
+    authorize();
+    UUID organizationId = organizations.organizationFilter();
+    return new CoursePolicyList(courseService.list(organizationId, parse(function)).stream()
+        .map(FunctionPolicyController::toCourseResponse).toList());
+  }
+
+  /** Aplica una política común a todos los cursos del lote.
+   * @param function función
+   * @param body lote
+   * @return excepciones resultantes */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = WRITE, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @PutMapping("/{function}/courses")
+  public CoursePolicyList changeCourses(@PathVariable String function, @RequestBody BulkChangeRequest body) {
+    CallerIdentity actor = authorize();
+    bulkCourseService.validateIds(body.courseIds());
+    return new CoursePolicyList(bulkCourseService.change(new CourseFunctionPolicyAdminService.BulkChange(
+        organizations.organizationFilter(), body.courseIds(), parse(function), body.toCommand(), body.versions(),
+        actor.delegatedUserId())).stream().map(FunctionPolicyController::toCourseResponse).toList());
+  }
+
+  /** Programa o aplica bajas lógicas a todas las excepciones del lote.
+   * @param function función
+   * @param body lote de bajas
+   * @return excepciones resultantes */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = WRITE, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @PostMapping("/{function}/courses/removals")
+  public CoursePolicyList removeCourses(@PathVariable String function, @RequestBody BulkRemovalRequest body) {
+    CallerIdentity actor = authorize();
+    bulkCourseService.validateIds(body.courseIds());
+    return new CoursePolicyList(bulkCourseService.remove(new CourseFunctionPolicyAdminService.BulkRemoval(
+        organizations.organizationFilter(), body.courseIds(), parse(function), body.reason(), body.effectiveAt(),
+        body.versions(), Boolean.TRUE.equals(body.acknowledgeDependents()), actor.delegatedUserId())).stream()
+        .map(FunctionPolicyController::toCourseResponse).toList());
+  }
+
+  /** Calcula impacto agregado con desglose por curso.
+   * @param function función
+   * @param body lote y modo
+   * @return impacto */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = READ, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @PostMapping("/{function}/courses/impact")
+  public BulkImpactResponse bulkCourseImpact(@PathVariable String function, @RequestBody BulkImpactRequest body) {
+    authorize();
+    bulkCourseService.validateIds(body.courseIds());
+    var impact = bulkCourseService.impact(organizations.organizationFilter(), body.courseIds(), parse(function),
+        parseMode(body.mode()));
+    return new BulkImpactResponse(toResponse(impact.total()), impact.perCourse().stream()
+        .map(item -> new CourseImpactResponse(item.courseId(), toResponse(item.impact()))).toList());
+  }
+
+  /** @param function función (admite minúsculas)
+   * @param courseId cohorte
+   * @return excepción activa */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = READ, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @GetMapping("/{function}/courses/{courseId}")
+  public CoursePolicyResponse coursePolicy(@PathVariable String function, @PathVariable UUID courseId) {
+    authorize();
+    return toCourseResponse(courseService.get(organizations.organizationFilter(), courseId, parse(function)));
+  }
+
+  /** @param function función (admite minúsculas)
+   * @param courseId cohorte
+   * @param body cambio solicitado
+   * @param ifMatch versión esperada
+   * @return excepción resultante */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = WRITE, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @PutMapping("/{function}/courses/{courseId}")
+  public CoursePolicyResponse changeCourse(@PathVariable String function, @PathVariable UUID courseId,
+      @RequestBody ChangeRequest body, @RequestHeader(value = "If-Match", required = false) Integer ifMatch) {
+    CallerIdentity actor = authorize();
+    return toCourseResponse(courseService.change(new CourseFunctionPolicyAdminService.CourseChange(
+        organizations.organizationFilter(), courseId, parse(function), body.toCommand(), actor.delegatedUserId(),
+        ifMatch)));
+  }
+
+  /** @param function función (admite minúsculas)
+   * @param courseId cohorte
+   * @param mode modo simulado
+   * @return impacto estimado */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = READ, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @GetMapping("/{function}/courses/{courseId}/impact")
+  public ImpactResponse courseImpact(@PathVariable String function, @PathVariable UUID courseId,
+      @RequestParam String mode) {
+    authorize();
+    return toResponse(courseService.impact(organizations.organizationFilter(), courseId, parse(function),
+        parseMode(mode)));
+  }
+
+  /** @param function función (admite minúsculas)
+   * @param courseId cohorte
+   * @param body baja solicitada
+   * @return excepción removida o baja programada */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = WRITE, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @DeleteMapping("/{function}/courses/{courseId}")
+  public CoursePolicyResponse removeCourse(@PathVariable String function, @PathVariable UUID courseId,
+      @RequestBody RemoveCourseRequest body) {
+    CallerIdentity actor = authorize();
+    return toCourseResponse(courseService.remove(organizations.organizationFilter(), courseId, parse(function),
+        new CourseFunctionPolicyAdminService.Removal(body.reason(), body.effectiveAt(), body.version(),
+            Boolean.TRUE.equals(body.acknowledgeDependents()), actor.delegatedUserId())));
+  }
+
+  /** @param function función (admite minúsculas)
+   * @param courseId cohorte
+   * @return historial del curso */
+  @ar.edu.utn.frc.tup.p4.authz.RequirePermission(value = READ, legacyRoles = {ADMIN_ROLE}, serviceScopes = {SERVICE_SCOPE})
+  @GetMapping("/{function}/courses/{courseId}/history")
+  public HistoryList courseHistory(@PathVariable String function, @PathVariable UUID courseId) {
+    authorize();
+    return new HistoryList(courseService.history(organizations.organizationFilter(), courseId, parse(function))
+        .stream().map(FunctionPolicyController::toResponse).toList());
+  }
+
   private CallerIdentity authorize() {
     if (HumanPrincipalSupport.isHumanCaller()) {
       return HumanPrincipalSupport.requireUser();
@@ -187,11 +319,11 @@ public class FunctionPolicyController {
 
   private static FunctionMode parseMode(String raw) {
     try {
-      return FunctionMode.valueOf(raw.toUpperCase(Locale.ROOT));
+      return FunctionMode.valueOf(raw == null ? "" : raw.toUpperCase(Locale.ROOT));
     } catch (IllegalArgumentException invalid) {
       throw invalidValue("Modo desconocido: " + raw,
           Map.of("field", "mode", "allowed", List.of(FunctionMode.values()).stream().map(Enum::name).toList()),
-          invalid);
+          invalid).withHttpStatus(org.springframework.http.HttpStatus.BAD_REQUEST.value());
     }
   }
 
@@ -206,7 +338,7 @@ public class FunctionPolicyController {
         pending == null ? null : pending.effectiveAt(),
         pending == null ? null : pending.requestedBy(),
         pending == null ? null : pending.requestedAt(),
-        policy.version(), policy.updatedBy(), policy.updatedAt(), view.defaulted());
+        policy.version(), policy.updatedBy(), policy.updatedAt(), view.defaulted(), view.courseExceptions());
   }
 
   private static ImpactResponse toResponse(Impact impact) {
@@ -224,7 +356,17 @@ public class FunctionPolicyController {
     return new HistoryResponse(entry.action().name(), entry.newMode() == null ? null : entry.newMode().name(),
         entry.effectiveAt(), entry.fallbackToOrganization(), entry.fallbackCapUsd(),
         entry.fallbackCapPeriod() == null ? null : entry.fallbackCapPeriod().name(), entry.aiHoldHours(),
-        entry.reason(), entry.actor(), entry.at());
+        entry.reason(), entry.actor(), entry.at(), entry.courseCohortId());
+  }
+
+  private static CoursePolicyResponse toCourseResponse(CourseFunctionPolicyException exception) {
+    FunctionAvailabilityPolicy policy = exception.policy();
+    PendingModeChange pending = policy.pending();
+    return new CoursePolicyResponse(exception.courseCohortId(), null, policy.function().name(),
+        policy.mode() == null ? null : policy.mode().name(), policy.fallbackToOrganization(), policy.fallbackCapUsd(),
+        policy.fallbackCapPeriod() == null ? null : policy.fallbackCapPeriod().name(), policy.aiHoldHours(),
+        pending == null ? null : pending.mode().name(), pending == null ? null : pending.effectiveAt(),
+        exception.pendingRemoval(), policy.version(), exception.active(), policy.updatedBy(), policy.updatedAt());
   }
 
   // Cuerpo del PUT (adenda §1.2). Los enums viajan como texto para que un
@@ -232,12 +374,12 @@ public class FunctionPolicyController {
   // campos son los de Change.
   public record ChangeRequest(
       String mode,
-      @JsonProperty("effective_at") Instant effectiveAt,
+      @JsonProperty(EFFECTIVE_AT) Instant effectiveAt,
       @JsonProperty(FALLBACK_TO_ORGANIZATION) Boolean fallbackToOrganization,
-      @JsonProperty("fallback_cap_usd") BigDecimal fallbackCapUsd,
+      @JsonProperty(FALLBACK_CAP_USD) BigDecimal fallbackCapUsd,
       @JsonProperty(FALLBACK_CAP_PERIOD) String fallbackCapPeriod,
-      @JsonProperty("ai_hold_hours") Integer aiHoldHours,
-      @JsonProperty("acknowledge_dependents") Boolean acknowledgeDependents,
+      @JsonProperty(AI_HOLD_HOURS) Integer aiHoldHours,
+      @JsonProperty(ACKNOWLEDGE_DEPENDENTS) Boolean acknowledgeDependents,
       String reason) {
 
     Change toCommand() {
@@ -265,6 +407,62 @@ public class FunctionPolicyController {
   /** @param items una política por función */
   public record PolicyList(List<PolicyResponse> items) { }
 
+  /** @param items excepciones activas */
+  public record CoursePolicyList(List<CoursePolicyResponse> items) { }
+
+  /** Body de baja de excepción.
+   * @param reason motivo requerido
+   * @param effectiveAt fecha efectiva opcional
+   * @param version versión esperada
+   * @param acknowledgeDependents confirmación de dependientes */
+  public record RemoveCourseRequest(String reason, @JsonProperty(EFFECTIVE_AT) Instant effectiveAt, int version,
+      @JsonProperty(ACKNOWLEDGE_DEPENDENTS) Boolean acknowledgeDependents) { }
+
+  /* JSON body for a shared course policy change. */
+  public record BulkChangeRequest(@JsonProperty("course_ids") List<UUID> courseIds, String mode,
+      @JsonProperty(EFFECTIVE_AT) Instant effectiveAt,
+      @JsonProperty(FALLBACK_TO_ORGANIZATION) Boolean fallbackToOrganization,
+      @JsonProperty(FALLBACK_CAP_USD) BigDecimal fallbackCapUsd,
+      @JsonProperty(FALLBACK_CAP_PERIOD) String fallbackCapPeriod,
+      @JsonProperty(AI_HOLD_HOURS) Integer aiHoldHours, String reason,
+      @JsonProperty("versions") Map<UUID, Integer> versions,
+      @JsonProperty(ACKNOWLEDGE_DEPENDENTS) Boolean acknowledgeDependents) {
+    FunctionPolicyAdminService.Change toCommand() {
+      ChangeRequest request = new ChangeRequest(mode, effectiveAt, fallbackToOrganization, fallbackCapUsd,
+          fallbackCapPeriod, aiHoldHours, acknowledgeDependents, reason);
+      return request.toCommand();
+    }
+  }
+
+  /* JSON body for bulk course removal. */
+  public record BulkRemovalRequest(@JsonProperty("course_ids") List<UUID> courseIds, String reason,
+      @JsonProperty(EFFECTIVE_AT) Instant effectiveAt, Map<UUID, Integer> versions,
+      @JsonProperty(ACKNOWLEDGE_DEPENDENTS) Boolean acknowledgeDependents) { }
+
+  /* JSON body for bulk impact lookup. */
+  public record BulkImpactRequest(@JsonProperty("course_ids") List<UUID> courseIds, String mode) { }
+
+  /* Aggregate impact and per-course breakdown. */
+  public record BulkImpactResponse(ImpactResponse total,
+      @JsonProperty("per_course") List<CourseImpactResponse> perCourse) { }
+
+  /* Impact for one course. */
+  public record CourseImpactResponse(@JsonProperty("course_id") UUID courseId, ImpactResponse impact) { }
+
+  // Exception state and policy values for a single course.
+  // Course id and name identify it; function, mode and fallback define policy.
+  // Hold and pending fields describe execution; pendingRemoval marks deletion.
+  // Version and active support concurrency; actor and time provide audit data.
+  public record CoursePolicyResponse(@JsonProperty("course_id") UUID courseId,
+      @JsonProperty("course_name") String courseName, String function, String mode,
+      @JsonProperty(FALLBACK_TO_ORGANIZATION) boolean fallbackToOrganization,
+      @JsonProperty(FALLBACK_CAP_USD) BigDecimal fallbackCapUsd,
+      @JsonProperty(FALLBACK_CAP_PERIOD) String fallbackCapPeriod,
+      @JsonProperty(AI_HOLD_HOURS) int aiHoldHours, @JsonProperty("pending_mode") String pendingMode,
+      @JsonProperty("pending_effective_at") Instant pendingEffectiveAt,
+      @JsonProperty("pending_removal") boolean pendingRemoval, int version, boolean active,
+      @JsonProperty("updated_by") UUID updatedBy, @JsonProperty("updated_at") Instant updatedAt) { }
+
   // Política de una función (adenda §1.1): modo, respaldo, retención, el
   // cambio programado (pending_*), versión, quién y cuándo, e is_default
   // (propuesto): true si la función no tiene fila guardada.
@@ -273,9 +471,9 @@ public class FunctionPolicyController {
       String function,
       String mode,
       @JsonProperty(FALLBACK_TO_ORGANIZATION) boolean fallbackToOrganization,
-      @JsonProperty("fallback_cap_usd") BigDecimal fallbackCapUsd,
+      @JsonProperty(FALLBACK_CAP_USD) BigDecimal fallbackCapUsd,
       @JsonProperty(FALLBACK_CAP_PERIOD) String fallbackCapPeriod,
-      @JsonProperty("ai_hold_hours") int aiHoldHours,
+      @JsonProperty(AI_HOLD_HOURS) int aiHoldHours,
       @JsonProperty("pending_mode") String pendingMode,
       @JsonProperty("pending_effective_at") Instant pendingEffectiveAt,
       @JsonProperty("pending_requested_by") UUID pendingRequestedBy,
@@ -283,7 +481,8 @@ public class FunctionPolicyController {
       int version,
       @JsonProperty("updated_by") UUID updatedBy,
       @JsonProperty("updated_at") Instant updatedAt,
-      @JsonProperty("is_default") boolean defaulted) { }
+      @JsonProperty("is_default") boolean defaulted,
+      @JsonProperty("course_exceptions") int courseExceptions) { }
 
   /** @param function función consultada
    * @param mode modo simulado
@@ -312,12 +511,13 @@ public class FunctionPolicyController {
   public record HistoryResponse(
       String action,
       String mode,
-      @JsonProperty("effective_at") Instant effectiveAt,
+      @JsonProperty(EFFECTIVE_AT) Instant effectiveAt,
       @JsonProperty(FALLBACK_TO_ORGANIZATION) boolean fallbackToOrganization,
-      @JsonProperty("fallback_cap_usd") BigDecimal fallbackCapUsd,
+      @JsonProperty(FALLBACK_CAP_USD) BigDecimal fallbackCapUsd,
       @JsonProperty(FALLBACK_CAP_PERIOD) String fallbackCapPeriod,
-      @JsonProperty("ai_hold_hours") int aiHoldHours,
+      @JsonProperty(AI_HOLD_HOURS) int aiHoldHours,
       String reason,
       @JsonProperty("changed_by") UUID changedBy,
-      @JsonProperty("changed_at") Instant changedAt) { }
+      @JsonProperty("changed_at") Instant changedAt,
+      @JsonProperty("course_cohort_id") UUID courseCohortId) { }
 }

@@ -22,11 +22,14 @@ import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPor
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.FunctionPin;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseStudentKeyPolicyPort.Policy;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.ModelRetention;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.StudentAssistantKeyPort.StoredKey;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.ChoiceRequest;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.CredentialChoice;
 import ar.edu.utn.frc.tup.piv.llm.application.service.StudentKeyRouting.Scope;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.FakeByokModels;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.NextTurnSource;
+import ar.edu.utn.frc.tup.piv.llm.application.studentkey.RetentionClass;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.SkippedKey;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyCatalog;
 import ar.edu.utn.frc.tup.piv.llm.application.studentkey.StudentKeyException;
@@ -78,8 +81,9 @@ class StudentKeyRoutingTest {
   private final List<Key> store = new ArrayList<>();
   private final Map<String, UUID> deployments = new HashMap<>();
   private final List<FunctionModel> enabled = new ArrayList<>();
+  private final Map<UUID, ModelRetention> retention = new HashMap<>();
   private StudentKeyRouting routing;
-  private StudentKeyCatalog catalog = new StudentKeyCatalog("openai,gemini", "byok-v1");
+  private StudentKeyCatalog catalog = new StudentKeyCatalog("openai,gemini", "byok-v1", FakeByokModels.openAiAndGemini(), false);
 
   @BeforeEach
   void wire() {
@@ -92,6 +96,12 @@ class StudentKeyRoutingTest {
       java.util.Collection<UUID> asked = call.getArgument(2);
       return enabled.stream().filter(model -> model.function().equals(call.getArgument(1)))
           .map(FunctionModel::deploymentId).filter(asked::contains).collect(java.util.stream.Collectors.toSet());
+    });
+    when(keys.retentionOf(eq(ORGANIZATION), any())).thenAnswer(call -> {
+      Map<UUID, ModelRetention> found = new HashMap<>();
+      java.util.Collection<UUID> asked = call.getArgument(1);
+      asked.forEach(id -> found.put(id, retention.getOrDefault(id, new ModelRetention(RetentionClass.FORCED_NO_STORE, false))));
+      return found;
     });
     when(models.pickSystem(any())).thenReturn(Optional.of(new ModelInvocationService.SystemPick(SYSTEM_CREDENTIAL,
         SYSTEM_DEPLOYMENT, "openai", "sys-model")));
@@ -173,7 +183,8 @@ class StudentKeyRoutingTest {
         "SYSTEM_ONLY", List.of(), UUID.randomUUID(), NOW, List.of(pins))));
     enabled.clear();
     for (FunctionPin pin : pins) {
-      enabled.add(new FunctionModel(pin.provider(), pin.function(), pin.deploymentId(), pin.modelId(), pin.modelId()));
+      enabled.add(new FunctionModel(pin.provider(), pin.function(), pin.deploymentId(), pin.modelId(), pin.modelId(),
+          pin.provider(), RetentionClass.FORCED_NO_STORE, false));
     }
   }
 
@@ -184,6 +195,10 @@ class StudentKeyRoutingTest {
 
   private static ChoiceRequest practice(String mode, String turn) {
     return request(Assistance.ASSISTED, "PRACTICE", mode, turn);
+  }
+
+  private static ChoiceRequest tutorPractice(String mode, String turn) {
+    return request(Assistance.SOCRATIC_TUTOR, "PRACTICE", mode, turn);
   }
 
   // What the next turn really uses, as the source the error of the previous one promised.
@@ -207,6 +222,11 @@ class StudentKeyRoutingTest {
 
   private static ProviderException denied() {
     return provider(ProviderFailureCategory.ACCESS_DENIED, 401);
+  }
+
+  // A provider outage: it counts against the key, unlike an internal failure.
+  private static ProviderException outage() {
+    return provider(ProviderFailureCategory.TIMEOUT, 504);
   }
 
   // Tests: when the student key does not apply
@@ -362,7 +382,8 @@ class StudentKeyRoutingTest {
     FunctionPin pinned = pin("openai", CODE_AGENT);
     policy(THEN, pinned);
     enabled.clear();
-    enabled.add(new FunctionModel("openai", TUTOR, pinned.deploymentId(), pinned.modelId(), pinned.modelId()));
+    enabled.add(new FunctionModel("openai", TUTOR, pinned.deploymentId(), pinned.modelId(), pinned.modelId(),
+        "openai", RetentionClass.FORCED_NO_STORE, false));
     key("openai", 1);
 
     assertThat(routing.choose(practice(THEN, "turn-1")).skipped())
@@ -538,7 +559,7 @@ class StudentKeyRoutingTest {
     Key backup = key("gemini", 2);
 
     StudentKeyException failure = routing.failed(routing.choose(practice(THEN, "turn-1")),
-        new IllegalStateException("timeout"));
+        outage());
 
     assertThat(failure.reason()).isEqualTo("STUDENT_KEY_FAILED");
     assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
@@ -553,7 +574,7 @@ class StudentKeyRoutingTest {
     policy(THEN, pin("openai", CODE_AGENT));
     key("openai", 1);
     StudentKeyException mixed = routing.failed(routing.choose(practice(THEN, "turn-1")),
-        new IllegalStateException("timeout"));
+        outage());
     assertThat(mixed.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
     assertThat(usedBy(practice(THEN, "turn-2"))).isEqualTo(NextTurnSource.SYSTEM);
 
@@ -561,7 +582,7 @@ class StudentKeyRoutingTest {
     turns.rows.clear();
     key("openai", 1);
     StudentKeyException strict = routing.failed(routing.choose(practice(ONLY, "turn-1")),
-        new IllegalStateException("timeout"));
+        outage());
     // The key is still active: cutting the assistant for an outage would have no way out.
     assertThat(strict.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_PRIMARY);
     assertThat(usedBy(practice(ONLY, "turn-2"))).isEqualTo(NextTurnSource.STUDENT_PRIMARY);
@@ -573,7 +594,7 @@ class StudentKeyRoutingTest {
     Key primary = key("openai", 1);
     key("gemini", 2);
     StudentKeyException failure = routing.failed(routing.choose(practice(THEN, "turn-1")),
-        new IllegalStateException("timeout"));
+        outage());
     assertThat(failure.nextTurnSource()).isEqualTo(NextTurnSource.STUDENT_BACKUP);
 
     // A successful connection test or a rotation resets the key.
@@ -587,7 +608,7 @@ class StudentKeyRoutingTest {
   void aRotatedKeyIsNotAvoidedEvenIfItsFailureCounterIsNotZero() {
     policy(THEN, pin("openai", CODE_AGENT));
     Key only = key("openai", 1);
-    routing.failed(routing.choose(practice(THEN, "turn-1")), new IllegalStateException("timeout"));
+    routing.failed(routing.choose(practice(THEN, "turn-1")), outage());
 
     only.version = 2;
 
@@ -662,8 +683,8 @@ class StudentKeyRoutingTest {
     CredentialChoice stepA = routing.choose(practice(THEN, "turn-1"));
     CredentialChoice stepB = routing.choose(practice(THEN, "turn-1"));
 
-    StudentKeyException first = routing.failed(stepA, new IllegalStateException("timeout"));
-    StudentKeyException second = routing.failed(stepB, new IllegalStateException("timeout"));
+    StudentKeyException first = routing.failed(stepA, outage());
+    StudentKeyException second = routing.failed(stepB, outage());
 
     assertThat(first.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
     assertThat(second.nextTurnSource()).isEqualTo(NextTurnSource.SYSTEM);
@@ -847,11 +868,84 @@ class StudentKeyRoutingTest {
     assertThat(routing.resolve(practice(THEN, null)).source()).isEqualTo(NextTurnSource.SYSTEM);
   }
 
+  // Tests: only a provider failure counts against the key of the student
+
+  @Test
+  void onlyAFailureOfTheProviderCountsAgainstTheKey() {
+    assertThat(StudentKeyRouting.providerFault(outage())).isTrue();
+    assertThat(StudentKeyRouting.providerFault(new RuntimeException("wrapped", denied()))).isTrue();
+    assertThat(StudentKeyRouting.providerFault(new IllegalStateException("internal"))).isFalse();
+    assertThat(StudentKeyRouting.providerFault(new RuntimeException("no cause"))).isFalse();
+  }
+
+  @Test
+  void anInternalFailureNeitherMarksTheKeyNorAddsToItsStreak() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    Key primary = key("openai", 1);
+    CredentialChoice choice = routing.choose(practice(THEN, "turn-1"));
+
+    assertThatThrownBy(() -> routing.failed(choice, new IllegalStateException("internal")))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    assertThat(primary.failures).isZero();
+    assertThat(primary.status).isEqualTo(StudentAssistantKeyPort.ACTIVE);
+    verify(keys, never()).recordFailure(any(), anyString(), any());
+    verify(keys, never()).markFailing(any(), anyString(), any());
+    assertThat(turns.rows.values().stream().allMatch(row -> row.nextTurnSource() == null)).isTrue();
+  }
+
+  // Tests: retention of the pinned model (any provider)
+
+  @Test
+  void aModelWithUnknownRetentionOnlyServesTheTutorUnlessTheAdminAcceptedIt() {
+    policy(THEN, pin("openai", CODE_AGENT), pin("openai", TUTOR));
+    Key primary = key("openai", 1);
+    UUID codeAgentModel = deployment("openai", CODE_AGENT);
+    retention.put(codeAgentModel, new ModelRetention(RetentionClass.UNKNOWN, false));
+
+    CredentialChoice assisted = routing.choose(practice(THEN, "turn-1"));
+    CredentialChoice tutor = routing.choose(tutorPractice(THEN, "turn-2"));
+
+    assertThat(assisted.student()).isFalse();
+    assertThat(assisted.skipped()).containsExactly(new SkippedKey("openai", "retention_not_allowed"));
+    assertThat(tutor.student()).isTrue();
+    assertThat(tutor.credentialId()).isEqualTo(primary.credential);
+  }
+
+  @Test
+  void anAdminAcceptanceOrAKnownRetentionLetsTheModelServeAssistedAndAgent() {
+    policy(THEN, pin("openai", CODE_AGENT));
+    key("openai", 1);
+    UUID model = deployment("openai", CODE_AGENT);
+
+    retention.put(model, new ModelRetention(RetentionClass.UNKNOWN, true));
+    assertThat(routing.choose(practice(THEN, "turn-1")).student()).isTrue();
+
+    retention.put(model, new ModelRetention(RetentionClass.OWNER_VISIBLE_POSSIBLE, false));
+    assertThat(routing.choose(practice(THEN, "turn-2")).student()).isFalse();
+
+    retention.put(model, new ModelRetention(RetentionClass.NOT_VISIBLE_TO_OWNER, false));
+    assertThat(routing.choose(practice(THEN, "turn-3")).student()).isTrue();
+  }
+
+  @Test
+  void theStrictModeAnswersWithAClearReasonWhenRetentionRulesTheOnlyKeyOut() {
+    policy(ONLY, pin("openai", CODE_AGENT));
+    key("openai", 1);
+    retention.put(deployment("openai", CODE_AGENT), new ModelRetention(RetentionClass.UNKNOWN, false));
+
+    assertThatThrownBy(() -> routing.choose(practice(ONLY, "turn-1")))
+        .isInstanceOfSatisfying(StudentKeyException.class, failure -> {
+          assertThat(failure.reason()).isEqualTo("STUDENT_KEY_RETENTION_NOT_ALLOWED");
+          assertThat(failure.skippedKeys()).containsExactly(new SkippedKey("openai", "retention_not_allowed"));
+        });
+  }
+
   // Tests: provider switched off in the configuration (RL10B A1)
 
   @Test
   void aProviderRemovedFromTheAdmittedListIsSkippedInTheTurnEvenWithItsKeyAndPinSaved() {
-    catalog = new StudentKeyCatalog("openai", "byok-v1");
+    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false);
     wireRouting();
     policy(THEN, pin("gemini", CODE_AGENT));
     key("gemini", 1);
@@ -864,7 +958,7 @@ class StudentKeyRoutingTest {
 
   @Test
   void theViewResolutionAgreesWithTheTurnWhenTheProviderIsSwitchedOff() {
-    catalog = new StudentKeyCatalog("openai", "byok-v1");
+    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false);
     wireRouting();
     policy(THEN, pin("gemini", CODE_AGENT), pin("openai", CODE_AGENT));
     key("gemini", 1);
@@ -881,7 +975,7 @@ class StudentKeyRoutingTest {
 
   @Test
   void theStrictModeIsCutWhenTheOnlyKeyBelongsToAProviderSwitchedOff() {
-    catalog = new StudentKeyCatalog("openai", "byok-v1");
+    catalog = new StudentKeyCatalog("openai", "byok-v1", FakeByokModels.openAiAndGemini(), false);
     wireRouting();
     policy(ONLY, pin("gemini", CODE_AGENT));
     key("gemini", 1);
@@ -960,7 +1054,7 @@ class StudentKeyRoutingTest {
     primary.status = StudentAssistantKeyPort.ACTIVE;
     primary.failures = 0;
     StudentKeyException outage = routing.failed(routing.choose(practice(THEN, "turn-3")),
-        new IllegalStateException("timeout"));
+        outage());
 
     assertThat(denied.reason()).isEqualTo("STUDENT_KEY_INVALID");
     assertThat(limited.reason()).isEqualTo("STUDENT_KEY_QUOTA");

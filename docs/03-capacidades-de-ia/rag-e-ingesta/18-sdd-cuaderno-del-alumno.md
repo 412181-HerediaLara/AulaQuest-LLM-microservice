@@ -13,8 +13,8 @@
   de punta a punta. Las migraciones de §7.2 y F5 y el contrato de §6 fueron **aprobados por la dueña del
   servicio el 2026-11-16** (AGENTS.md §3). Cualquier tabla, columna o ruta fuera de lo descripto acá vuelve a
   requerir aprobación.
-- **Contrato base:** OpenAPI 4.82.0 (F1 lo lleva a 4.83.0; F7 a 4.87.0). Última migración en `develop`: V265.
-- **F7 (notas propias):** migración V273 y contrato 4.87.0 aprobados por la dueña del servicio el 2026-11-16.
+- **Contrato base:** OpenAPI 4.82.0 (F1 lo lleva a 4.85.0; F7 a 4.89.0). Última migración en `develop`: V265.
+- **F7 (notas propias):** migración V273 y contrato 4.89.0 aprobados por la dueña del servicio el 2026-11-16.
 
 ## 2. Decisiones tomadas (2026-11-16)
 
@@ -114,7 +114,7 @@ Reglas del cuaderno:
 Supuesto de D5: la cohorte vectoriza con el modelo local. Si una cohorte usa embeddings externos,
 indexar tiene un costo físico que paga la institución, no el alumno; lo acotan los topes de D9.
 
-## 6. Contrato (aditivo, OpenAPI 4.83.0 en F1)
+## 6. Contrato (aditivo, OpenAPI 4.85.0 en F1)
 
 Todas bajo `/api/llm/courses/{courseId}/agent/notebook`, solo para el alumno activo del curso, con
 los permisos existentes `llm.conversation.read` / `llm.conversation.write` (no se piden permisos
@@ -140,9 +140,9 @@ Cambios aditivos en lo existente:
   apaga por separado. F3 le suma `own_source_ids` (hasta 10).
 - El historial del cuaderno se lee con `GET .../agent/notebook/messages` (comparte mensajes, cuota y cobro con el chat; `GET .../agent/chat` sigue devolviendo la conversación por defecto).
 - Las citas suman `origin` (`course` | `own`).
-- F5 suma `conversation_id` y las rutas `/conversations` (OpenAPI 4.86.0).
+- F5 suma `conversation_id` y las rutas `/conversations` (OpenAPI 4.88.0).
 - F7 suma `POST /sources/notes`, `GET` y `PUT /sources/notes/{sourceId}`, `kind: note` y `limits.max_note_chars`
-  (OpenAPI 4.87.0). Borrar una nota usa el `DELETE /sources/{sourceId}` existente.
+  (OpenAPI 4.89.0). Borrar una nota usa el `DELETE /sources/{sourceId}` existente.
 
 Códigos nuevos: `LLM_NOTEBOOK_SOURCE_LIMIT_REACHED` (409), `LLM_NOTEBOOK_SOURCE_NOT_FOUND` (404,
 también para fuentes de otro alumno), `LLM_NOTEBOOK_SOURCE_NOT_RETRYABLE` (409),
@@ -374,7 +374,7 @@ avisos) y diccionarios `es`/`en`/`pt`. Mock server con el contrato de §6 para t
 
 **Orden de implementación FE:** 1) modelos, servicio y estado con pruebas; 2) página, ruta y panel con
 las fuentes del curso (necesita F1); 3) chat con citas; 4) subida, estados y etiquetas (necesita F2);
-5) conversaciones (necesita F5; contrato en OpenAPI 4.86.0).
+5) conversaciones (necesita F5; contrato en OpenAPI 4.88.0).
 
 ## 9. Fases
 
@@ -438,7 +438,7 @@ Notas de implementación (2026-11-16):
   mensajes existentes quedan en la conversación por defecto (la implícita, sin `conversation_id`, que
   no figura en el listado). Rutas `GET`/`POST /conversations`, `PATCH`/`DELETE /conversations/{id}`,
   `conversation_id` en `POST /messages` y `GET /messages?conversation_id=`. Contrato publicado en
-  OpenAPI 4.86.0. Una conversación ajena o inexistente responde 404.
+  OpenAPI 4.88.0. Una conversación ajena o inexistente responde 404.
 - FE: selector de conversaciones y «Nueva conversación».
 
 Notas de implementación BE (2026-11-16):
@@ -473,7 +473,7 @@ de F7 ya podía subir `.txt`, `.md` y `.html` como archivo, pero no escribirlos 
 (`source_id` PK/FK con `ON DELETE CASCADE`, `format`, `body`, `updated_at`). La tabla hereda organización, curso y
 alumno de su fuente (`TableOrganizationCoverageIT`): toda lectura pasa por el filtro de dueño de `notebook_sources`.
 
-**Contrato (4.87.0).** `POST /sources/notes` responde 202; `GET /sources/notes/{sourceId}` devuelve `title`,
+**Contrato (4.89.0).** `POST /sources/notes` responde 202; `GET /sources/notes/{sourceId}` devuelve `title`,
 `content`, `format`, `state`, `labels` y `failure`; `PUT /sources/notes/{sourceId}` responde 202 si vuelve a la cola
 o 200 si solo cambió el título. Sin códigos nuevos: 422 `LLM_NOTEBOOK_UNSUPPORTED_SOURCE` (formato desconocido, menos
 de 100 caracteres o una edición igual a otra fuente del alumno), 413 `LLM_NOTEBOOK_FILE_TOO_LARGE` (más de

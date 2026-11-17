@@ -13,6 +13,10 @@ import java.util.UUID;
 // Todos devuelven cuántos avisos nuevos entraron al outbox.
 /** Avisos in-app a docentes y admins (ADR-032, adenda §6). */
 public interface TeacherNoticePort {
+  // Course notification facts with tenant, course, function, mode and schedule.
+  record CourseModeChange(UUID organizationId, UUID courseId, ModelFunction function,
+      FunctionMode mode, int policyVersion, Instant effectiveAt) { }
+
   /** Por qué se dio de baja sola una activación (§6.4). */
   enum AutoDeactivation {
     /** El docente dejó el curso. */
@@ -97,6 +101,13 @@ public interface TeacherNoticePort {
    * @return avisos nuevos escritos */
   int returnedToOrganization(UUID organizationId, ModelFunction function,
       int policyVersion);
+
+  /** Avisa a dueños del curso.
+   * @param change datos de aviso
+   * @return avisos creados */
+  default int courseModeChanged(CourseModeChange change) {
+    return 0;
+  }
 
   // §6.10: correcciones que pasan a manual por vencer la retención; al dueño
   // de la activación o, si no hay, al de la última desactivada.

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyHistoryPort;
+import ar.edu.utn.frc.tup.piv.llm.application.port.out.CourseFunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.FunctionPolicyPort;
 import ar.edu.utn.frc.tup.piv.llm.configuration.OrganizationScopeContext;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
@@ -32,6 +33,7 @@ class FunctionPolicyRepositoryIT extends AbstractIntegrationIT {
 
   @Autowired private FunctionPolicyPort policies;
   @Autowired private FunctionPolicyHistoryPort history;
+  @Autowired private CourseFunctionPolicyPort coursePolicies;
 
   private UUID org;
   private OrganizationScopeContext.Binding binding;
@@ -52,6 +54,15 @@ class FunctionPolicyRepositoryIT extends AbstractIntegrationIT {
     return new FunctionAvailabilityPolicy(base.organizationId(), base.function(), mode, base.fallbackToOrganization(),
         base.fallbackCapUsd(), base.fallbackCapPeriod(), base.aiHoldHours(), base.pending(), base.version(), ADMIN,
         null);
+  }
+
+  @Test
+  void duplicateScheduledCourseInsertIsAConflict() {
+    var policy = changed(FunctionAvailabilityPolicy.defaultFor(org, ModelFunction.TUTOR), FunctionMode.ORGANIZATION);
+    var pending = new PendingModeChange(FunctionMode.OFF, NOW.plus(1, ChronoUnit.DAYS), ADMIN, NOW);
+    var command = new CourseFunctionPolicyPort.Schedule(UUID.randomUUID(), policy, pending, false, 0);
+    coursePolicies.schedule(command);
+    assertThatThrownBy(() -> coursePolicies.schedule(command)).isInstanceOf(FunctionPolicyConflictException.class);
   }
 
   @Test
@@ -188,6 +199,6 @@ class FunctionPolicyRepositoryIT extends AbstractIntegrationIT {
   private static FunctionPolicyHistoryEntry entry(UUID organization, ModelFunction function, PolicyHistoryAction action,
       String reason, Instant at) {
     return new FunctionPolicyHistoryEntry(organization, function, action, FunctionMode.ORGANIZATION, FunctionMode.OFF, true,
-        new BigDecimal("3"), FallbackCapPeriod.COURSE, 72, NOW, ADMIN, reason, at);
+        new BigDecimal("3"), FallbackCapPeriod.COURSE, 72, NOW, ADMIN, reason, at, null);
   }
 }

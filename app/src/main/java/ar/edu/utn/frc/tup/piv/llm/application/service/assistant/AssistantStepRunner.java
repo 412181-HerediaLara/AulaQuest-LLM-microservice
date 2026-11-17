@@ -256,11 +256,14 @@ final class AssistantStepRunner {
     return result.withCredentialScope(StudentKeyRouting.Scope.STUDENT.name());
   }
 
-  // A rejection of the gate or a cancel is not a failure of the key: it stays
-  // untouched. Any other failure is reported against the key.
+  // Only a failure of the provider is reported against the key. A rejection of
+  // the gate, a cancel, a budget or deadline limit, the output guardrail or an
+  // internal error is not the key's fault: the key and its failure streak stay
+  // untouched and the step fails as it would without a key of the student.
   private RuntimeException keyFailure(Admission admission, StudentKeyRouting.CredentialChoice choice,
       RuntimeException failure) {
-    if (gates.inFlight().isCancelled(admission.stepUuid()) || failure instanceof FunctionGateException) {
+    if (gates.inFlight().isCancelled(admission.stepUuid()) || failure instanceof FunctionGateException
+        || !StudentKeyRouting.providerFault(failure)) {
       return failure;
     }
     return gates.studentKeys().failed(choice, failure);
