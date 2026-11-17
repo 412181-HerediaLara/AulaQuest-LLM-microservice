@@ -50,8 +50,7 @@ public class FunctionGateService implements FunctionGate {
       if (mode == FunctionMode.OFF) {
         return new Decision(Reason.FUNCTION_DISABLED);
       }
-      if (mode == FunctionMode.TEACHER_KEY_ONLY
-          && (request.domain() == AiCallDomain.ASSISTANT || request.source() != Source.TEACHER)) {
+      if (mode == FunctionMode.TEACHER_KEY_ONLY && !teacherKeyOnlyAdmits(request)) {
         return new Decision(Reason.FUNCTION_TEACHER_KEY_ONLY);
       }
       if (request.function().tutorProfile()
@@ -77,6 +76,17 @@ public class FunctionGateService implements FunctionGate {
   private FunctionMode mode(Request request, ModelFunction function) {
     return modes.find(request.organizationId(), function).map(FunctionModePort.Entry::mode)
         .orElse(FunctionMode.ORGANIZATION);
+  }
+
+  // TEACHER_KEY_ONLY: el Agente de código en el asistente sale con la key del
+  // alumno (si la política del curso la admite) o con la del docente; la
+  // organización entra solo por el respaldo de la política, nunca por acá.
+  // Fuera del asistente, solo la key del docente.
+  private static boolean teacherKeyOnlyAdmits(Request request) {
+    if (request.function() == ModelFunction.CODE_AGENT && request.domain() == AiCallDomain.ASSISTANT) {
+      return request.source() != Source.SYSTEM;
+    }
+    return request.domain() != AiCallDomain.ASSISTANT && request.source() == Source.TEACHER;
   }
 
   private boolean configurable(ModelFunction function) {

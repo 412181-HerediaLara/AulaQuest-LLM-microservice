@@ -34,6 +34,7 @@ class CourseStudentKeyPolicyServiceModeTest {
   private final CourseStudentKeyPolicyPort policies = mock(CourseStudentKeyPolicyPort.class);
   private final FunctionGate gate = mock(FunctionGate.class);
   private final Map<ModelFunction, Reason> studentReason = new EnumMap<>(ModelFunction.class);
+  private final Map<ModelFunction, Reason> systemReason = new EnumMap<>(ModelFunction.class);
   private CourseStudentKeyPolicyService service;
 
   @BeforeEach
@@ -42,8 +43,11 @@ class CourseStudentKeyPolicyServiceModeTest {
     when(organizations.requireOrganizationId()).thenReturn(ORG);
     when(gate.inspect(any())).thenAnswer(call -> {
       FunctionGate.Request request = call.getArgument(0);
-      Reason reason = request.source() == FunctionGate.Source.STUDENT
-          ? studentReason.getOrDefault(request.function(), Reason.ALLOWED) : Reason.ALLOWED;
+      Reason reason = switch (request.source()) {
+        case STUDENT -> studentReason.getOrDefault(request.function(), Reason.ALLOWED);
+        case SYSTEM -> systemReason.getOrDefault(request.function(), Reason.ALLOWED);
+        case TEACHER -> Reason.ALLOWED;
+      };
       return new FunctionGate.Decision(reason);
     });
     service = new CourseStudentKeyPolicyService(policies, mock(StudentAssistantKeyPort.class),
@@ -86,6 +90,28 @@ class CourseStudentKeyPolicyServiceModeTest {
     assertThat(service.levels(COURSE)).extracting(LevelState::assistance, LevelState::byokApplicable)
         .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", true),
             org.assertj.core.groups.Tuple.tuple("ASSISTED", false), org.assertj.core.groups.Tuple.tuple("AGENT", false));
+  }
+
+  @Test
+  void underTeacherKeyOnlyTheCodeAgentLevelsAreServedAndTakeTheStudentKey() {
+    configured("STUDENT_THEN_SYSTEM");
+    systemReason.put(ModelFunction.CODE_AGENT, Reason.FUNCTION_TEACHER_KEY_ONLY);
+
+    assertThat(service.levels(COURSE)).extracting(LevelState::assistance, LevelState::byokApplicable)
+        .containsExactly(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", true),
+            org.assertj.core.groups.Tuple.tuple("ASSISTED", true), org.assertj.core.groups.Tuple.tuple("AGENT", true));
+    assertThat(service.view(COURSE).effective()).extracting(LevelState::available, LevelState::reason)
+        .containsOnly(org.assertj.core.groups.Tuple.tuple(true, null));
+    assertThat(service.effectivePracticeMode(COURSE)).isEqualTo("STUDENT_THEN_SYSTEM");
+  }
+
+  @Test
+  void underTeacherKeyOnlyTheSocraticLevelIsNotAskedAsTheTeacher() {
+    configured("STUDENT_THEN_SYSTEM");
+    systemReason.put(ModelFunction.TUTOR, Reason.FUNCTION_TEACHER_KEY_ONLY);
+
+    assertThat(service.view(COURSE).effective()).extracting(LevelState::assistance, LevelState::reason)
+        .contains(org.assertj.core.groups.Tuple.tuple("SOCRATIC_TUTOR", "FUNCTION_TEACHER_KEY_ONLY"));
   }
 
   @Test

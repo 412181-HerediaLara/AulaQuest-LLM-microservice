@@ -1,6 +1,8 @@
 package ar.edu.utn.frc.tup.piv.llm.application.service.assistant;
 
+import ar.edu.utn.frc.tup.piv.llm.application.exception.CatalogCodes;
 import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGate;
+import ar.edu.utn.frc.tup.piv.llm.application.functiongate.FunctionGateException;
 import ar.edu.utn.frc.tup.piv.llm.application.model.CallerIdentity;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.AssistantRegistryPort;
 import ar.edu.utn.frc.tup.piv.llm.application.port.out.VerificationIdempotencyPort;
@@ -17,6 +19,7 @@ import ar.edu.utn.frc.tup.piv.llm.domain.ai.Assistance;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.CodeFragments;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.GuardAction;
 import ar.edu.utn.frc.tup.piv.llm.domain.ai.InputGuard;
+import ar.edu.utn.frc.tup.piv.llm.domain.ai.ModelFunction;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ChatMessage;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolCall;
 import ar.edu.utn.frc.tup.piv.llm.provider.spi.ToolDefinition;
@@ -357,12 +360,26 @@ public class AssistantStepService {
     }
   }
 
-  // The function must answer for this level; the key is not known yet, so the
-  // check is the one of the platform key, which also closes TEACHER_KEY_ONLY.
+  // The function must answer for this level. The key is not known yet, so the
+  // check is the one of the platform key. Under TEACHER_KEY_ONLY the code agent
+  // may still answer with the student's or the teacher's key, so that rejection
+  // is asked again as the teacher: OFF and a missing moderator keep cutting here.
   private void requireFunction(Command command, UUID organization) {
-    if (functionGate != null) {
-      functionGate.require(new FunctionGate.Request(command.assistance().modelFunction(), organization,
-          command.context().courseId(), AiCallDomain.ASSISTANT, FunctionGate.Source.SYSTEM));
+    if (functionGate == null) {
+      return;
+    }
+    ModelFunction function = command.assistance().modelFunction();
+    UUID course = command.context().courseId();
+    try {
+      functionGate.require(new FunctionGate.Request(function, organization, course,
+          AiCallDomain.ASSISTANT, FunctionGate.Source.SYSTEM));
+    } catch (FunctionGateException failure) {
+      if (function != ModelFunction.CODE_AGENT
+          || !CatalogCodes.LLM_FUNCTION_TEACHER_KEY_ONLY.equals(failure.code())) {
+        throw failure;
+      }
+      functionGate.require(new FunctionGate.Request(function, organization, course,
+          AiCallDomain.ASSISTANT, FunctionGate.Source.TEACHER));
     }
   }
 
