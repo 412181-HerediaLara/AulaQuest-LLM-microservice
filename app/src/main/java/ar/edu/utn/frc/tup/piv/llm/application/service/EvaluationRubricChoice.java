@@ -18,50 +18,53 @@ final class EvaluationRubricChoice {
   }
 
   /** @param attempt intento a evaluar
-   * @param calibrated rúbrica de la calibración vigente
+   * @param calibrated calibración vigente
    * @param institutional rúbrica institucional configurada
-   * @return la rúbrica elegida y si sale de la calibración vigente */
+   * @return la rúbrica elegida, si sale de la calibración vigente y de qué corrida */
   Choice choose(AttemptEvaluationService.ClosedAttempt attempt, CalibratedRubricPort calibrated,
       UUID institutional) {
-    var found = calibrated.rubricVersionOf(attempt.challengeId(), attempt.courseCohortId());
+    var found = calibrated.governingOf(attempt.challengeId(), attempt.courseCohortId());
     if (found.isEmpty()) {
       log.info("Intento {} sin calibración vigente: rúbrica institucional {} [curso={}]",
           attempt.attemptId(), institutional, attempt.courseCohortId());
-      return new Choice(institutional, false);
+      return new Choice(institutional, null, false);
     }
-    UUID version = found.get();
-    log.info("Intento {} con la rúbrica calibrada {} [curso={}]",
-        attempt.attemptId(), version, attempt.courseCohortId());
-    return new Choice(version, true);
+    var governing = found.get();
+    log.info("Intento {} con la rúbrica calibrada {} de la corrida {} [curso={}]",
+        attempt.attemptId(), governing.rubricVersionId(), governing.calibrationRunId(),
+        attempt.courseCohortId());
+    return new Choice(governing.rubricVersionId(), governing.calibrationRunId(),
+        governing.teacherPrompt());
   }
 
   /** Las instrucciones docentes solo entran si la rúbrica es la calibrada y
-   * esa corrida se calibró con ellas; si no, se corrige como antes.
-   * @param attempt intento a evaluar
-   * @param calibrated calibración vigente
+   * esa corrida se calibró con ellas; si no, se corrige como antes. Sale de la
+   * misma corrida que la rúbrica, sin otra consulta.
    * @param choice rúbrica elegida para el intento
    * @return si el prompt del docente va en la corrección */
-  boolean usesTeacherPrompt(AttemptEvaluationService.ClosedAttempt attempt,
-      CalibratedRubricPort calibrated, Choice choice) {
-    return choice.calibrated()
-        && calibrated.usesTeacherPrompt(attempt.challengeId(), attempt.courseCohortId());
+  boolean usesTeacherPrompt(Choice choice) {
+    return choice.calibrated() && choice.teacherPrompt();
   }
 
   /** Las instrucciones docentes de la rúbrica elegida, o vacío.
-   * @param attempt intento a evaluar
-   * @param calibrated calibración vigente
    * @param choice rúbrica elegida para el intento
    * @param prompts lector de las instrucciones docentes
    * @return las instrucciones docentes, o cadena vacía */
-  String teacherPrompt(AttemptEvaluationService.ClosedAttempt attempt,
-      CalibratedRubricPort calibrated, Choice choice, EvaluatorTeacherPrompt prompts) {
-    return usesTeacherPrompt(attempt, calibrated, choice) ? prompts.of(choice.version()) : "";
+  String teacherPrompt(Choice choice, EvaluatorTeacherPrompt prompts) {
+    return usesTeacherPrompt(choice) ? prompts.of(choice.version()) : "";
   }
 
   /** @param version versión de rúbrica con la que evaluar
-   * @param calibrated si sale de la calibración vigente (no es la
-   *     institucional) */
-  record Choice(UUID version, boolean calibrated) { }
+   * @param runId corrida de calibración de la que sale; null si es la
+   *     institucional
+   * @param teacherPrompt si esa corrida se calibró con las instrucciones
+   *     docentes */
+  record Choice(UUID version, UUID runId, boolean teacherPrompt) {
+    /** @return si sale de la calibración vigente (no es la institucional) */
+    boolean calibrated() {
+      return runId != null;
+    }
+  }
 
   /** @param values explicaciones por clave
    * @param rubric rúbrica publicada

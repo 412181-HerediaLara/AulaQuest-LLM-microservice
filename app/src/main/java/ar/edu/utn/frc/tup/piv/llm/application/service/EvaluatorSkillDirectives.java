@@ -48,8 +48,9 @@ public class EvaluatorSkillDirectives {
     return resolve(courseCohortId, null);
   }
 
-  /** Skills de la calibración vigente (la del desafío si tiene una activa, si
-   * no la del curso); sin foto vigente, los adjuntos actuales del curso.
+  /** Skills de la misma calibración que rige la rúbrica (la del desafío si está
+   * aprobada o congelada, si no la del curso); sin foto vigente, los adjuntos
+   * actuales del curso.
    * @param courseCohortId curso/cohorte del intento evaluado
    * @param challengeId desafío del intento; null si es de curso
    * @return las directivas que entran, por orden de ejecución; vacías si no hay */

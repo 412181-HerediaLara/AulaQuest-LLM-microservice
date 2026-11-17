@@ -251,27 +251,15 @@ public class EvaluatorSkillCatalogRepository implements EvaluatorSkillDirectiveP
         runId));
   }
 
-  /** Corrida vigente con foto: la del desafío si hay, o la del curso.
+  /** Corrida que rige la evaluación si tiene foto de skills: la misma de la
+   * rúbrica, sin buscar otra.
    * @param courseId curso del intento
    * @param challengeId desafío del intento, o null
-   * @return la corrida, o vacío si no hay calibración vigente con foto */
+   * @return la corrida, o vacío si no tiene foto de skills */
   private Optional<UUID> governingRunWithProfile(UUID courseId, UUID challengeId) {
-    if (challengeId != null) {
-      Optional<UUID> challengeRun = jdbc.query("""
-          select a.calibration_run_id from llm.challenge_calibration_assignments a
-          join llm.calibration_runs r on r.id = a.calibration_run_id
-          where a.course_id = ? and a.challenge_id = ? and r.profile_snapshot_id is not null
-          """, (rs, row) -> rs.getObject(1, UUID.class), courseId, challengeId)
-          .stream().findFirst();
-      if (challengeRun.isPresent()) {
-        return challengeRun;
-      }
-    }
-    return jdbc.query("""
-        select a.calibration_run_id from llm.active_calibrations a
-        join llm.calibration_runs r on r.id = a.calibration_run_id
-        where a.course_id = ? and r.state = 'PASSED' and r.profile_snapshot_id is not null
-        """, (rs, row) -> rs.getObject(1, UUID.class), courseId).stream().findFirst();
+    return GoverningCalibrationQuery.find(jdbc, challengeId, courseId)
+        .filter(GoverningCalibrationQuery.Governing::hasProfile)
+        .map(GoverningCalibrationQuery.Governing::runId);
   }
 
   /** {@inheritDoc} */

@@ -23,29 +23,35 @@ class CalibratedRubricAdapterIT extends AbstractIntegrationIT {
     activate(course, courseRun.id());
     assign(challenge, course, challengeRun.id());
 
-    assertThat(adapter.rubricVersionOf(challenge, course)).contains(challengeRun.rubric());
-    assertThat(adapter.rubricVersionOf(UUID.randomUUID(), course)).contains(courseRun.rubric());
-    assertThat(adapter.rubricVersionOf(null, course)).contains(courseRun.rubric());
+    assertThat(rubricOf(challenge, course)).contains(challengeRun.rubric());
+    assertThat(rubricOf(UUID.randomUUID(), course)).contains(courseRun.rubric());
+    assertThat(rubricOf(null, course)).contains(courseRun.rubric());
   }
 
   @Test
   void aCourseWithoutAnyCalibrationHasNoRubric() {
-    assertThat(adapter.rubricVersionOf(UUID.randomUUID(), UUID.randomUUID())).isEmpty();
-    assertThat(adapter.rubricVersionOf(null, UUID.randomUUID())).isEmpty();
+    assertThat(rubricOf(UUID.randomUUID(), UUID.randomUUID())).isEmpty();
+    assertThat(rubricOf(null, UUID.randomUUID())).isEmpty();
   }
 
   @Test
-  void aCalibrationThatIsNotPassedIsNotUsedAndTheCourseOneDoesNotReplaceIt() {
+  void anAssignmentThatIsNotPassedAndNotFrozenFallsBackToTheCourseCalibration() {
     UUID course = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
-    activate(course, calibrationRun(course, "PASSED").id());
+    Run courseRun = calibrationRun(course, "PASSED");
+    activate(course, courseRun.id());
     assign(challenge, course, calibrationRun(course, "FAILED").id());
 
-    assertThat(adapter.rubricVersionOf(challenge, course)).isEmpty();
+    assertThat(rubricOf(challenge, course)).contains(courseRun.rubric());
 
     UUID otherCourse = UUID.randomUUID();
     activate(otherCourse, calibrationRun(otherCourse, "RUNNING").id());
-    assertThat(adapter.rubricVersionOf(null, otherCourse)).isEmpty();
+    assertThat(rubricOf(null, otherCourse)).isEmpty();
+  }
+
+  private java.util.Optional<UUID> rubricOf(UUID challenge, UUID course) {
+    return adapter.governingOf(challenge, course)
+        .map(ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibratedRubricPort.GoverningCalibration::rubricVersionId);
   }
 
   private void activate(UUID course, UUID run) {

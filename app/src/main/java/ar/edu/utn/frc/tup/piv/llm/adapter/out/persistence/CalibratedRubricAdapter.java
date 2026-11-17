@@ -5,70 +5,70 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-/** Lee la rúbrica de la calibración vigente: la asignada al desafío y, si no
- * hay, la activa del curso. */
+/** Lee la calibración vigente de un intento (la asignada al desafío si está
+ * aprobada o congelada y, si no, la activa del curso) y congela la que rigió
+ * en su primer intento calificado. */
 @Repository
 public class CalibratedRubricAdapter implements CalibratedRubricPort {
-  /** Estado de una calibración aprobada. */
-  private static final String PASSED = "PASSED";
-  /** Marca de la corrida calibrada con las instrucciones docentes. */
-  private static final String TEACHER_PROMPT_COLUMN = "teacher_prompt_calibrated";
   /** Acceso al esquema propio del servicio. */
   private final JdbcTemplate jdbc;
+  /** Asignaciones de desafíos, donde se congela. */
+  private final ChallengeCalibrationAssignmentRepository assignments;
 
-  /** @param jdbcParam base de datos del servicio */
-  public CalibratedRubricAdapter(JdbcTemplate jdbcParam) {
+  /** @param jdbcParam base de datos del servicio
+   * @param assignmentsParam asignaciones de desafíos */
+  public CalibratedRubricAdapter(JdbcTemplate jdbcParam,
+      ChallengeCalibrationAssignmentRepository assignmentsParam) {
     this.jdbc = jdbcParam;
+    this.assignments = assignmentsParam;
   }
 
   /** {@inheritDoc} */
   @Override
-  public Optional<UUID> rubricVersionOf(UUID challengeId, UUID courseCohortId) {
-    return current(challengeId, courseCohortId).map(Run::rubricVersionId);
+  public Optional<GoverningCalibration> governingOf(UUID challengeId, UUID courseCohortId) {
+    return GoverningCalibrationQuery.find(jdbc, challengeId, courseCohortId)
+        .map(run -> new GoverningCalibration(run.rubricVersionId(), run.runId(), run.teacherPrompt()));
   }
 
   /** {@inheritDoc} */
   @Override
-  public boolean usesTeacherPrompt(UUID challengeId, UUID courseCohortId) {
-    return current(challengeId, courseCohortId).map(Run::teacherPrompt).orElse(false);
-  }
-
-  private Optional<Run> current(UUID challengeId, UUID courseCohortId) {
-    if (challengeId != null) {
-      // Una asignación manda sobre la del curso: si no está aprobada no se cae
-      // a la del curso, que cambiaría la rúbrica con la que se calificó al
-      // resto.
-      var assigned =
-          jdbc.query(
-              "select r.state::text, r.rubric_version_id, r.teacher_prompt_calibrated"
-                  + " from llm.challenge_calibration_assignments a"
-                  + " join llm.calibration_runs r on r.id = a.calibration_run_id"
-                  + " where a.challenge_id = ? and a.course_id = ?",
-              (rs, row) ->
-                  PASSED.equals(rs.getString(1))
-                      ? Optional.of(new Run(rs.getObject(2, UUID.class), rs.getBoolean(TEACHER_PROMPT_COLUMN)))
-                      : Optional.<Run>empty(),
-              challengeId,
-              courseCohortId);
-      if (!assigned.isEmpty()) {
-        return assigned.get(0);
-      }
+  public boolean freezeOnFirstGradedAttempt(
+      UUID courseCohortId, UUID challengeId, UUID attemptId, UUID calibrationRunId) {
+    try {
+      return inSavepoint(() -> assignments.freezeOnFirstGradedAttempt(
+          courseCohortId, challengeId, attemptId, calibrationRunId));
+    } catch (DuplicateKeyException race) {
+      // Dos primeros intentos a la vez: el INSERT del segundo choca con la
+      // fila del primero (por el índice (curso, desafío), que ON CONFLICT no
+      // cubre). Al repetir ya la ve y no cambia nada.
+      return inSavepoint(() -> assignments.freezeOnFirstGradedAttempt(
+          courseCohortId, challengeId, attemptId, calibrationRunId));
     }
-    return jdbc
-        .query(
-            "select r.rubric_version_id, r.teacher_prompt_calibrated"
-                + " from llm.active_calibrations a"
-                + " join llm.calibration_runs r on r.id = a.calibration_run_id"
-                + " where a.course_id = ? and r.state::text = ?",
-            (rs, row) -> new Run(rs.getObject(1, UUID.class), rs.getBoolean(TEACHER_PROMPT_COLUMN)),
-            courseCohortId,
-            PASSED)
-        .stream()
-        .findFirst();
   }
 
-  /** @param rubricVersionId rúbrica de la corrida vigente
-   * @param teacherPrompt si se calibró con las instrucciones docentes */
-  private record Run(UUID rubricVersionId, boolean teacherPrompt) { }
+  /** Corre la escritura en un savepoint: si falla, Postgres aborta la
+   * transacción entera y se perdería la nota que se está publicando. Sin
+   * transacción en curso, corre directo.
+   * @param write escritura a proteger
+   * @return lo que devuelve la escritura */
+  private boolean inSavepoint(java.util.function.BooleanSupplier write) {
+    if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+      return write.getAsBoolean();
+    }
+    return Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) connection -> {
+      var savepoint = connection.setSavepoint();
+      try {
+        boolean result = write.getAsBoolean();
+        connection.releaseSavepoint(savepoint);
+        return result;
+      } catch (RuntimeException failure) {
+        connection.rollback(savepoint);
+        throw failure;
+      }
+    }));
+  }
 }

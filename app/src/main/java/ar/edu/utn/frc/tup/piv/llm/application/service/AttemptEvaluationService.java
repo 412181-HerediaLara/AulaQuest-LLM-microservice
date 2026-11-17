@@ -375,7 +375,7 @@ public class AttemptEvaluationService {
       String teacherPrompt;
       try {
         effectiveRubric = resolveEffectiveRubric(versionId);
-        teacherPrompt = rubricChoice.teacherPrompt(attempt, calibratedRubrics, choice, teacherPrompts);
+        teacherPrompt = rubricChoice.teacherPrompt(choice, teacherPrompts);
       } catch (RuntimeException e) {
         throw new Deferral(RUBRIC_UNAVAILABLE, "la rúbrica " + versionId + " no define dimensiones válidas: " + e.getMessage(), e);
       }
@@ -393,7 +393,13 @@ public class AttemptEvaluationService {
               rubric,
               effectiveRubric,
               EvaluatorTeacherPrompt.sensitive(teacherPrompt, directives.instructions()));
-      write(() -> publishScore(attempt, evaluation, effectiveRubric, start));
+      // El congelado va en la misma escritura que la nota: el primer intento
+      // calificado es el que llegó a publicarla.
+      write(() -> {
+        if (publishScore(attempt, evaluation, effectiveRubric, start)) {
+          CalibrationFreeze.of(calibratedRubrics).onFirstGradedAttempt(attempt, choice);
+        }
+      });
       return EvaluationOutcome.COMPLETED;
     } catch (Deferral deferral) {
       LOG.warn("Intento {} diferido [reason={}]{}", attempt.attemptId(), deferral.reason,
@@ -506,7 +512,13 @@ public class AttemptEvaluationService {
     }
   }
 
-  private void publishScore(
+  /** Publica la nota y la encola.
+   * @param attempt intento evaluado
+   * @param evaluation respuesta validada
+   * @param rubric rúbrica usada
+   * @param start inicio de la evaluación
+   * @return {@code false} si otro consumidor ya la había publicado */
+  private boolean publishScore(
       ClosedAttempt attempt, ModelEvaluation evaluation, EffectiveRubric rubric, Instant start) {
     ModelInvocationResult result = evaluation.result();
     AttemptScore score = evaluation.score();
@@ -518,7 +530,7 @@ public class AttemptEvaluationService {
       // insert.
       LOG.warn("Intento {} ya fue evaluado en paralelo, suprimiendo evento duplicado", attempt.attemptId());
       outcomes.recordAlreadyScored(attempt.attemptId());
-      return;
+      return false;
     }
     Map<String, Integer> dimensions = new LinkedHashMap<>();
     for (Map.Entry<String, Integer> entry : score.dimensions().entrySet()) {
@@ -541,6 +553,7 @@ public class AttemptEvaluationService {
         score.overall(),
         result.provider(),
         rubric.rubricKind());
+    return true;
   }
 
   private boolean persistPublishedEvaluation(

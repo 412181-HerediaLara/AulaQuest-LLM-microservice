@@ -101,17 +101,21 @@ class ChallengeCalibrationAssignmentRepositoryTest {
   }
 
   @Test
-  void lockOnFirstAttemptReportsTheOutcome() {
+  void freezeOnFirstGradedAttemptReportsTheOutcome() {
     var jdbc = mock(JdbcTemplate.class);
     var repository = new ChallengeCalibrationAssignmentRepository(jdbc);
+    UUID course = UUID.randomUUID();
     UUID challenge = UUID.randomUUID();
     UUID attempt = UUID.randomUUID();
+    UUID run = UUID.randomUUID();
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
 
-    assertThat(repository.lockOnFirstAttempt(challenge, attempt)).isTrue();
+    assertThat(repository.freezeOnFirstGradedAttempt(course, challenge, attempt, run)).isTrue();
+    verify(jdbc).update(contains("on conflict (challenge_id) do update"), eq(challenge), eq(course),
+        eq(run), eq(attempt));
 
     when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
-    assertThat(repository.lockOnFirstAttempt(challenge, attempt)).isFalse();
+    assertThat(repository.freezeOnFirstGradedAttempt(course, challenge, attempt, run)).isFalse();
   }
 
   @Test

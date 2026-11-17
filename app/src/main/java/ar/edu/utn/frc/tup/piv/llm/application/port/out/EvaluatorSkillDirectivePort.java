@@ -11,9 +11,9 @@ public interface EvaluatorSkillDirectivePort {
    * @return active directives in configured order */
   List<EvaluatorSkillDirective> findActiveDirectives(UUID courseId);
 
-  /** Directivas con las versiones exactas de la calibración vigente: la foto de
-   * la corrida activa del desafío (si tiene una) o del curso. Vacío si no hay
-   * calibración vigente con foto, y entonces se usan los adjuntos del curso.
+  /** Directivas de la foto de la misma corrida que rige la rúbrica del
+   * intento. Vacío si esa corrida no tiene foto: se usan los adjuntos del
+   * curso.
    * @param courseId curso del intento
    * @param challengeId desafío del intento; null si es de curso
    * @return las directivas de la foto, en orden de ejecución, o vacío */
