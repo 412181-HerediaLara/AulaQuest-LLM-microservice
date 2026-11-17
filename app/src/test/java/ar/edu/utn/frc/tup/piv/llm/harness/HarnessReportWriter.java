@@ -57,7 +57,7 @@ public final class HarnessReportWriter {
     List<String> lines = new ArrayList<>();
     lines.add("# " + title);
     lines.add("");
-    lines.add("Meta: como mucho 1 % de calibraciones fallidas, con cota superior de Clopper-Pearson"
+    lines.add("Meta: como mucho 3 % de calibraciones fallidas, con cota superior de Clopper-Pearson"
         + " al 95 %. Falla técnica y falso negativo por ruido cuentan; el rechazo legítimo no.");
     lines.add("");
     lines.add("| Variante | Corridas | Fallas técnicas | Cota sup. falla técnica | Falsos negativos"

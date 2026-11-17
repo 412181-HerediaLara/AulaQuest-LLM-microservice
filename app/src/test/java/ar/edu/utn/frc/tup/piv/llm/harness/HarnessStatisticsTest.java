@@ -9,27 +9,33 @@ import org.junit.jupiter.api.Test;
 class HarnessStatisticsTest {
 
   @Test
-  void zeroFailuresIn300RunsStaysBelowOnePercent() {
-    double upper = HarnessStatistics.upperBound95(0, 300);
+  void zeroFailuresIn100RunsMeetsThreePercentTarget() {
+    double upper = HarnessStatistics.upperBound95(0, 100);
 
-    assertTrue(upper < HarnessStatistics.TARGET_RATE, "cota " + upper);
-    assertEquals(1 - Math.pow(0.05, 1.0 / 300), upper, 1e-6);
+    assertTrue(upper <= HarnessStatistics.TARGET_RATE, "cota " + upper);
+    assertEquals(0.0295, upper, 5e-5);
+    assertEquals(1 - Math.pow(0.05, 1.0 / 100), upper, 1e-6);
   }
 
   @Test
   void minimumRunsWithoutFailureIsTheSmallestCountUnderTheTarget() {
     int minimum = HarnessStatistics.minimumRunsWithoutFailure();
 
-    assertEquals(299, minimum);
+    assertEquals(99, minimum);
     assertTrue(HarnessStatistics.upperBound95(0, minimum) < HarnessStatistics.TARGET_RATE);
     assertTrue(HarnessStatistics.upperBound95(0, minimum - 1) >= HarnessStatistics.TARGET_RATE);
   }
 
   @Test
-  void oneFailureIn475RunsIsAroundOnePercent() {
-    double upper = HarnessStatistics.upperBound95(1, 475);
+  void oneFailureIn160RunsMeetsThreePercentTarget() {
+    double upper = HarnessStatistics.upperBound95(1, 160);
 
-    assertTrue(upper > 0.0095 && upper < 0.0101, "cota " + upper);
+    assertTrue(upper <= HarnessStatistics.TARGET_RATE, "cota " + upper);
+  }
+
+  @Test
+  void oneFailureIn100RunsExceedsThreePercentTarget() {
+    assertTrue(HarnessStatistics.upperBound95(1, 100) > HarnessStatistics.TARGET_RATE);
   }
 
   @Test

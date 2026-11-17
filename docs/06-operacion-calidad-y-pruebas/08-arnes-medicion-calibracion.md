@@ -1,10 +1,10 @@
 # Arnés de medición de calibración (WS-J)
 
-Estado: **arnés listo para las tandas reales y verificado con el proveedor falso** (variante skills real, anclas obligatorias, referencias de ruido automáticas, 4 sets, checkpoint con referencias). Están el IT `CalibrationHarnessRunner` (cola real, `CalibrationRunWorker`, `RealCalibrationExecutor`), el checkpoint reanudable y el reporte. El screening real ya se corrió (ver «Resultados del screening»); falta la final de 100 corridas.
+Estado: **arnés listo para las tandas reales y verificado con el proveedor falso** (variante skills real, anclas obligatorias, referencias de ruido automáticas, 4 sets, checkpoint con referencias). Están el IT `CalibrationHarnessRunner` (cola real, `CalibrationRunWorker`, `RealCalibrationExecutor`), el checkpoint reanudable y el reporte. El screening real ya se corrió (ver «Resultados del screening»); la final de 100 corridas también se corrió (ver «Resultado de la final (2026-11-17)»).
 
 ## Qué mide
 
-- Meta: como mucho 1 % de calibraciones fallidas. Se demuestra con **≥ 299 corridas sin falla** (cota superior de Clopper-Pearson al 95 %). Ver `HarnessStatistics`.
+- Meta: como mucho 3 % de calibraciones fallidas (decisión del usuario del 2026-11-17). Se demuestra con **100 corridas sin falla** o **160 con a lo sumo una** (cota superior de Clopper-Pearson al 95 % menor o igual a 3 %). Ver `HarnessStatistics`.
 - Cuenta como falla: falla técnica (timeout, 429, JSON inválido, `finish_reason`, tope de tiempo) y falso negativo por ruido (un set de ruido puro que termina rechazado).
 - No cuenta: el rechazo legítimo, cuando el modelo discrepa del docente en sets TEACHER.
 
@@ -65,7 +65,27 @@ Screening real con OpenCode Go, skills=si, 20 corridas medidas por modelo y 0 fa
 - **Tope de salida:** con 2048 tokens, 13 de 800 llamadas de `deepseek-v4.1-flash` llegaron cortadas por longitud (`finish_reason=LENGTH`, JSON incompleto o vacío). La calibración tiene su propio tope, `llm.calibration.max-output-tokens` (default 4096, rango 512 a 16384, `LLM_CALIBRATION_MAX_OUTPUT_TOKENS`); el evaluador de intentos sigue con `llm.evaluation.max-output-tokens`.
 - **Elección:** `deepseek-v4.1-flash` con 5 repeticiones en paralelo. Pasa a ser el default de producción (`llm.calibration.repetitions` y `llm.calibration.parallel-repetitions` en 5). El cupo se sigue reservando por casos × repeticiones, así que cada corrida pasa de 15 a 25 llamadas.
 - **Cambio del set:** casi todos los falsos negativos de los tres modelos cayeron en la dimensión `estilo` de `set-challenge-busqueda-binaria`. Juzgaba código que el evaluador no ve en la conversación alumno–tutor, así que el modelo adivinaba y la nota variaba entre corridas. Se reescribió para que se observe en la conversación: el alumno explica o pregunta por los nombres que elige y por qué su función no modifica la lista de entrada. Se conservan la clave, el peso (25) y los tres niveles (notas 25, 60, 90). Los casos del set se ajustaron para mostrar esa conducta. Los otros sets no cambiaron.
-- **Final:** 100 corridas, con meta del 3 % de fallas (decisión del usuario del 2026-11-17). Reemplaza la meta del 1 % con 299 corridas descrita arriba y el plan de 300 o 475 del presupuesto, que quedan como referencia histórica.
+- **Final:** 100 corridas, con meta del 3 % de fallas (decisión del usuario del 2026-11-17). Su resultado está en la sección siguiente.
+
+## Resultado de la final (2026-11-17)
+
+Configuración: `deepseek-v4.1-flash` por OpenCode Go, sets de ruido (`course-recursion`, `course-normalizacion`, `challenge-busqueda-binaria`, `challenge-pila`), skills=si, 5 repeticiones por caso en paralelo, 4096 tokens de salida y espera de producción entre reintentos.
+
+| Medida | Resultado |
+|---|---|
+| Corridas medidas | 100 |
+| Aprobadas | 100 |
+| Falsos negativos | 0 |
+| Fallas técnicas | 0 |
+| Cota superior al 95 % | 2,95 % → **meta del 3 % cumplida** |
+| Duración p50 / p95 | 199 s / 323 s |
+| Llamadas | 2.500 medidas (25 por corrida) más 300 de referencia |
+| Respuestas cortadas por longitud | 0 |
+| Repeticiones descartadas por timeout del proveedor | 18, en 16 corridas que igual aprobaron |
+| Reintentos pasajeros recuperados | 506 |
+
+- **Salvedad de tiempo:** el objetivo de 3 min por calibración se cumple cerca de la mediana (≈ 3,3 min), no en el p95 (≈ 5,4 min). Depende de la latencia del proveedor; el tope duro es `llm.calibration.time-budget-ms` (10 min).
+- **Alcance:** esto mide la estabilidad de la calibración (que no falle por azar), no la concordancia con el docente. Esa la valida cada calibración real con su golden set.
 
 ## Presupuesto de llamadas
 
@@ -78,11 +98,10 @@ Screening real con OpenCode Go, skills=si, 20 corridas medidas por modelo y 0 fa
 |---|---|---|
 | 1. Screening (3 modelos, skills=si) | 3 × (180 + 20 × 15) | 1.440 |
 | 2. Ganadora sin skills | 180 + 20 × 15 | 480 |
-| 3. Final de 300 (280 nuevas) | 280 × 15 | 4.200 |
-| Total con final de 300 | | 6.120 |
-| Total con final de 475 (455 nuevas) | 455 × 15 | 8.745 |
+| 3. Final de 100 (80 nuevas, 25 llamadas por corrida) | 80 × 25 | 2.000 |
+| Total con final de 100 | | 3.920 |
 
-Con 475 el total llega a 8.745 de 9.000 y deja unos 250 de margen (17 corridas) para reintentos. Si el tope se alcanza, la tanda corta, deja el checkpoint y lo dice en el reporte.
+El total deja margen holgado bajo el tope de 9.000 para reintentos. Si el tope se alcanza, la tanda corta, deja el checkpoint y lo dice en el reporte.
 
 ## Plan de tandas (comandos exactos)
 
@@ -103,13 +122,13 @@ cd /home/rcoleman/wt/ws-j
 ~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=<ganadora> -Dharness.variant='skills=no' -Dharness.runs=20 -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
 ```
 
-**3. Final de 300** con la variante que quedó mejor entre skills=si y skills=no (`<variante>` = `skills=si` o `skills=no`). Reanuda sobre las 20 del screening de esa clave y completa hasta 300:
+**3. Final de 100** con la variante que quedó mejor entre skills=si y skills=no (`<variante>` = `skills=si` o `skills=no`). Reanuda sobre las 20 del screening de esa clave y completa hasta 100:
 
 ```
-~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=<ganadora> -Dharness.variant='<variante>' -Dharness.runs=300 -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
+~/.local/bin/tpi-limited ./mvnw -o -pl app -am test-compile failsafe:integration-test -Dit.test='CalibrationHarness*' -Dharness=true -Dharness.provider=real -Dharness.golden=noise -Dharness.maxCalls=9000 -Dharness.model=<ganadora> -Dharness.variant='<variante>' -Dharness.runs=100 -Dfailsafe.failIfNoSpecifiedTests=false -Djacoco.skip=true
 ```
 
-Si aparece una falla externa (un corte del proveedor que no es del sistema), se extiende a 475 relanzando el mismo comando con `-Dharness.runs=475`.
+Si aparece una única falla, se extiende a 160 corridas relanzando el mismo comando con `-Dharness.runs=160`: con a lo sumo una falla en 160 la meta también se cumple.
 
 **Cómo se elige el modelo (paso 1 y paso 2):** menor tasa de falla (fallas técnicas más falsos negativos; columna "Cota sup. total" y conteo del reporte). Si empatan, menor p95 de duración, que además debe quedar por debajo del tope de 3 minutos; un p50 sobre el tope descarta al modelo aunque tenga 0 fallas.
 

@@ -14,7 +14,7 @@ class HarnessReportWriterTest {
   void rendersOneRowPerVariantWithUpperBoundsAndCauses() {
     var variant = new HarnessReportWriter.VariantResult(
         "qwen3.8-flash | skills=no",
-        300,
+        100,
         Map.of("timeout", 0),
         0,
         List.of(Duration.ofSeconds(20), Duration.ofSeconds(24), Duration.ofSeconds(30)),
@@ -24,7 +24,7 @@ class HarnessReportWriterTest {
     String report = HarnessReportWriter.render("Medición WS-J", List.of(variant));
 
     assertTrue(report.startsWith("# Medición WS-J"));
-    assertTrue(report.contains("| qwen3.8-flash | skills=no | 300 | 0 | 0.99 % | 0 | 0.99 %"),
+    assertTrue(report.contains("| qwen3.8-flash | skills=no | 100 | 0 | 2.95 % | 0 | 2.95 %"),
         report);
     assertTrue(report.contains("- qwen3.8-flash | skills=no: {timeout=0}"), report);
   }

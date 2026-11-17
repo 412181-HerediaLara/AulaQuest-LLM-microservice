@@ -3,14 +3,15 @@ package ar.edu.utn.frc.tup.piv.llm.harness;
 /**
  * Estadística del arnés de medición de calibración (WS-J). Solo cálculo puro, sin I/O.
  *
- * <p>La meta es "como mucho 1 % de calibraciones fallidas". Con {@code failures} fallas en
+ * <p>La meta es "como mucho 3 % de calibraciones fallidas". Con {@code failures} fallas en
  * {@code runs} corridas, se reporta la cota superior de Clopper-Pearson al 95 %: si la cota es
- * menor o igual a 1 %, la meta queda demostrada con esa muestra.
+ * menor o igual a 3 %, la meta queda demostrada con esa muestra (100 corridas sin fallas, o 160
+ * con a lo sumo una).
  */
 public final class HarnessStatistics {
 
   /** Meta del proyecto: fracción máxima de calibraciones fallidas. */
-  public static final double TARGET_RATE = 0.01;
+  public static final double TARGET_RATE = 0.03;
 
   /** Nivel de confianza de la cota superior (una cola, 95 %). */
   private static final double ALPHA = 0.05;
