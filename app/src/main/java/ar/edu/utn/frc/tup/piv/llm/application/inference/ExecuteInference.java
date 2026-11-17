@@ -111,8 +111,9 @@ public class ExecuteInference {
       return held.get();
     }
     if (!route.personal() && !budget.reserve(current.key(), current.payload().estimatedUsd())) {
-      // The practical grader never waits without a deadline for budget: the caller gets the failure
-      // and decides (the provisional grade), instead of the operation sitting in WAITING.
+      // The practical grader never waits without a deadline for budget: the
+      // caller gets the failure and decides (the provisional grade), instead
+      // of the operation sitting in WAITING.
       return save(current, budgetExhausted(current));
     }
     var dispatched = current.dispatched();

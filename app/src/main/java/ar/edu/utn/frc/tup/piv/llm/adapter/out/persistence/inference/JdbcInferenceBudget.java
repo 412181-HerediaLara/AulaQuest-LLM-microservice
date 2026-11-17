@@ -85,7 +85,8 @@ public class JdbcInferenceBudget implements InferenceBudgetPort {
     return true;
   }
 
-  // An admin can set the cap and the window of one course; without a row the defaults rule.
+  // An admin can set the cap and the window of one course; without a row
+  // the defaults rule.
   private Rule ruleOf(UUID course) {
     return jdbc.query("select cap_usd, window_days from llm.course_practical_grader_budget"
         + " where course_cohort_id = ?",

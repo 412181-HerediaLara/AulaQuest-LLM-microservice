@@ -5,7 +5,8 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Override of the practical grading budget of one course; without one the platform default applies. */
+/** Override of the practical grading budget of one course; without one the
+ * platform default applies. */
 public interface CoursePracticalGraderBudgetPort {
   /** @param organizationId organization of the course
    * @param courseId course

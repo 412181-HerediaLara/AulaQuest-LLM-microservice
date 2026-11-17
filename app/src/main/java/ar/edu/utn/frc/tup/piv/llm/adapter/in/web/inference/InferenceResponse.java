@@ -50,21 +50,23 @@ public record InferenceResponse(@JsonUnwrapped Identity identity,
    * @param usage tokens, o {@code null}
    * @param cost gasto
    * @param finishReason fin de la generación, o {@code null}
-   * @param credential con qué key se corrigió, o {@code null} si no se sabe (recibos viejos) */
+   * @param credential con qué key se corrigió, o {@code null} si no se sabe
+   *     (recibos viejos) */
   public record Run(Model model, Usage usage, Cost cost, @JsonProperty("finish_reason") String finishReason,
       @JsonProperty("credential") @JsonInclude(JsonInclude.Include.NON_NULL) CredentialUse credential) {
     /** Run without credential information.
-     * @param model model, or {@code null}
-     * @param usage tokens, or {@code null}
-     * @param cost spend
-     * @param finishReason end of the generation, or {@code null} */
-    public Run(Model model, Usage usage, Cost cost, String finishReason) {
-      this(model, usage, cost, finishReason, null);
+     * @param modelParam model, or {@code null}
+     * @param usageParam tokens, or {@code null}
+     * @param costParam spend
+     * @param finishReasonParam end of the generation, or {@code null} */
+    public Run(Model modelParam, Usage usageParam, Cost costParam, String finishReasonParam) {
+      this(modelParam, usageParam, costParam, finishReasonParam, null);
     }
   }
 
   /** @param scope PERSONAL (the teacher key) or ORGANIZATION (the organization key)
-   * @param fallbackReason why the organization graded instead of the teacher key, only with ORGANIZATION */
+   * @param fallbackReason why the organization graded instead of the teacher
+   *     key, only with ORGANIZATION */
   public record CredentialUse(@JsonProperty("scope") String scope,
       @JsonProperty("fallback_reason") @JsonInclude(JsonInclude.Include.NON_NULL) String fallbackReason) { }
 

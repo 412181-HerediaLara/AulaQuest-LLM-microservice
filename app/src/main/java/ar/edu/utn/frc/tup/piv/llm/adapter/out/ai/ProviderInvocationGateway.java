@@ -150,7 +150,8 @@ public class ProviderInvocationGateway {
 
   /** @param providerKey clave del proveedor
    * @param modelId modelo
-   * @return lo que ese modelo admite, o {@code null} si el proveedor no está instalado */
+   * @return lo que ese modelo admite, o {@code null} si el proveedor no está
+   *     instalado */
   public ProviderCapabilities capabilitiesFor(String providerKey, String modelId) {
     return registry.isInstalled(providerKey) ? registry.required(providerKey).capabilitiesFor(modelId) : null;
   }

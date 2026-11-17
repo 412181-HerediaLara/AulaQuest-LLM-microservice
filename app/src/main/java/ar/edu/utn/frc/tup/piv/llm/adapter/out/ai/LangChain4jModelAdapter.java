@@ -25,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 /** Implementación del puerto runtime delegada al registro Strategy de proveedores. */
@@ -77,46 +76,38 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
 
   /** @param deploymentsParam deployed models and credentials.
    * @param gatewayParam provider invocation gateway.
-   * @param evaluatorTokensParam EVALUATOR output-token cap.
-   * @param generatorTokensParam GENERATOR output-token cap.
-   * @param authoringTokensParam AUTHORING output-token cap.
-   * @param agentTokensParam AGENT output-token cap.
-   * @param practicalTokensParam PRACTICAL_GRADER output-token cap.
+   * @param capsParam output-token cap of every function.
    * @param runtimePropertiesParam runtime properties.
    * @param samplingParam sampling of the practical grader. */
   @org.springframework.beans.factory.annotation.Autowired
   public LangChain4jModelAdapter(
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
-      @Value("${llm.evaluation.max-output-tokens:2048}") int evaluatorTokensParam,
-      @Value("${llm.generator.max-output-tokens:2048}") int generatorTokensParam,
-      @Value("${llm.authoring.max-output-tokens:8192}") int authoringTokensParam,
-      @Value("${llm.agent.max-output-tokens:1024}") int agentTokensParam,
-      @Value("${llm.inference.practical.max-output-tokens:16384}") int practicalTokensParam,
+      OutputTokenCaps capsParam,
       ProviderRuntimeProperties runtimePropertiesParam,
       PracticalGraderSampling samplingParam) {
-    if (evaluatorTokensParam < MIN_OUTPUT_TOKENS) {
+    if (capsParam.evaluator() < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.evaluation.max-output-tokens debe ser positivo");
     }
-    if (generatorTokensParam < MIN_OUTPUT_TOKENS) {
+    if (capsParam.generator() < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.generator.max-output-tokens debe ser positivo");
     }
-    if (authoringTokensParam < MIN_OUTPUT_TOKENS) {
+    if (capsParam.authoring() < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.authoring.max-output-tokens must be positive");
     }
-    if (agentTokensParam < MIN_OUTPUT_TOKENS) {
+    if (capsParam.agent() < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.agent.max-output-tokens debe ser positivo");
     }
-    if (practicalTokensParam < MIN_OUTPUT_TOKENS) {
+    if (capsParam.practical() < MIN_OUTPUT_TOKENS) {
       throw new IllegalArgumentException("llm.inference.practical.max-output-tokens must be positive");
     }
     this.deployments = deploymentsParam;
     this.gateway = gatewayParam;
-    this.evaluatorMaxOutputTokens = evaluatorTokensParam;
-    this.generatorMaxOutputTokens = generatorTokensParam;
-    this.authoringMaxOutputTokens = authoringTokensParam;
-    this.agentMaxOutputTokens = agentTokensParam;
-    this.practicalMaxOutputTokens = practicalTokensParam;
+    this.evaluatorMaxOutputTokens = capsParam.evaluator();
+    this.generatorMaxOutputTokens = capsParam.generator();
+    this.authoringMaxOutputTokens = capsParam.authoring();
+    this.agentMaxOutputTokens = capsParam.agent();
+    this.practicalMaxOutputTokens = capsParam.practical();
     this.practicalSampling = samplingParam;
     this.runtimeProperties = runtimePropertiesParam;
   }
@@ -133,8 +124,8 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       int evaluatorTokensParam,
       int generatorTokensParam,
       int authoringTokensParam) {
-    this(deploymentsParam, gatewayParam, evaluatorTokensParam, generatorTokensParam,
-        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS, DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS,
+    this(deploymentsParam, gatewayParam, new OutputTokenCaps(evaluatorTokensParam, generatorTokensParam,
+        authoringTokensParam, DEFAULT_AGENT_MAX_OUTPUT_TOKENS, DEFAULT_PRACTICAL_MAX_OUTPUT_TOKENS),
         new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS),
         PracticalGraderSampling.DEFAULTS);
   }
@@ -149,8 +140,9 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       ProviderInvocationGateway gatewayParam,
       int practicalTokensParam,
       PracticalGraderSampling samplingParam) {
-    this(deploymentsParam, gatewayParam, DEFAULT_EVALUATOR_MAX_OUTPUT_TOKENS, DEFAULT_GENERATOR_MAX_OUTPUT_TOKENS,
-        DEFAULT_AUTHORING_MAX_OUTPUT_TOKENS, DEFAULT_AGENT_MAX_OUTPUT_TOKENS, practicalTokensParam,
+    this(deploymentsParam, gatewayParam, new OutputTokenCaps(DEFAULT_EVALUATOR_MAX_OUTPUT_TOKENS,
+        DEFAULT_GENERATOR_MAX_OUTPUT_TOKENS, DEFAULT_AUTHORING_MAX_OUTPUT_TOKENS,
+        DEFAULT_AGENT_MAX_OUTPUT_TOKENS, practicalTokensParam),
         new ProviderRuntimeProperties(ProviderRuntimeProperties.FALLBACK_DEFAULT_MAX_OUTPUT_TOKENS),
         samplingParam);
   }

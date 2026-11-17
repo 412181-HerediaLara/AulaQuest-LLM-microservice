@@ -8,11 +8,11 @@ package ar.edu.utn.frc.tup.piv.llm.domain.inference;
 public record ModelRun(Model model, Usage usage, FinishReason finish, Credential credential) {
 
   /** Run without credential information.
-   * @param model model that answered, or {@code null}
-   * @param usage tokens, or {@code null}
-   * @param finish why the generation ended, or {@code null} */
-  public ModelRun(Model model, Usage usage, FinishReason finish) {
-    this(model, usage, finish, null);
+   * @param modelParam model that answered, or {@code null}
+   * @param usageParam tokens, or {@code null}
+   * @param finishParam why the generation ended, or {@code null} */
+  public ModelRun(Model modelParam, Usage usageParam, FinishReason finishParam) {
+    this(modelParam, usageParam, finishParam, null);
   }
 
   /** @param credentialParam which key generated
@@ -21,9 +21,12 @@ public record ModelRun(Model model, Usage usage, FinishReason finish, Credential
     return new ModelRun(model, usage, finish, credentialParam);
   }
 
-  /** Which key generated and, when the organization did because the teacher key could not, why.
-   * @param scope the teacher key (PERSONAL) or the organization key (ORGANIZATION)
-   * @param fallbackReason why the organization graded instead of the teacher key; only with ORGANIZATION */
+  /** Which key generated and, when the organization did because the teacher
+   * key could not, why.
+   * @param scope the teacher key (PERSONAL) or the organization key
+   *     (ORGANIZATION)
+   * @param fallbackReason why the organization graded instead of the teacher
+   *     key; only with ORGANIZATION */
   public record Credential(Scope scope, FallbackReason fallbackReason) {
     /** Validates that a fallback reason only comes with the organization key. */
     public Credential {
@@ -40,7 +43,8 @@ public record ModelRun(Model model, Usage usage, FinishReason finish, Credential
       return new Credential(Scope.PERSONAL, null);
     }
 
-    /** @param reason why the teacher key did not grade, or {@code null} if it is not a fallback
+    /** @param reason why the teacher key did not grade, or {@code null} if it
+     *     is not a fallback
      * @return the organization key graded */
     public static Credential organization(FallbackReason reason) {
       return new Credential(Scope.ORGANIZATION, reason);
@@ -57,7 +61,8 @@ public record ModelRun(Model model, Usage usage, FinishReason finish, Credential
 
   /** Why the organization key graded instead of the teacher key. */
   public enum FallbackReason {
-    /** The provider rejected the teacher key call (invalid key, access denied, rejected request). */
+    /** The provider rejected the teacher key call (invalid key, access
+     * denied, rejected request). */
     TEACHER_KEY_REJECTED,
     /** The teacher key call could not be served (provider down, rate limited, budget). */
     TEACHER_KEY_UNAVAILABLE,

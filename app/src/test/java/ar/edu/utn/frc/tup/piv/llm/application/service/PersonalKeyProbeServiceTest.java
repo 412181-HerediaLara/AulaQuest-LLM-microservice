@@ -35,7 +35,7 @@ class PersonalKeyProbeServiceTest {
   @Test
   void probesTheOwnersKeyAndReturnsTheActivationAsItStays() {
     var entry = new PersonalKeyActivationService.Entry(PersonalKeyUse.TUTOR, TEACHER, true, "ACTIVE", null, null,
-        Instant.EPOCH, null, null);
+        Instant.EPOCH, null, null, null);
     when(activations.probeTarget(COURSE, PersonalKeyUse.TUTOR, TEACHER))
         .thenReturn(new PersonalKeyActivationService.ProbeTarget(CREDENTIAL, "m"));
     when(activations.entryOf(COURSE, PersonalKeyUse.TUTOR, TEACHER)).thenReturn(Optional.of(entry));
@@ -49,7 +49,7 @@ class PersonalKeyProbeServiceTest {
     var wakeup = mock(ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup.class);
     service.setHoldWakeup(wakeup);
     var entry = new PersonalKeyActivationService.Entry(PersonalKeyUse.TUTOR, TEACHER, true, "ACTIVE", null, null,
-        Instant.EPOCH, null, null);
+        Instant.EPOCH, null, null, null);
     when(activations.probeTarget(COURSE, PersonalKeyUse.TUTOR, TEACHER))
         .thenReturn(new PersonalKeyActivationService.ProbeTarget(CREDENTIAL, "m"));
     when(activations.entryOf(COURSE, PersonalKeyUse.TUTOR, TEACHER)).thenReturn(Optional.of(entry));

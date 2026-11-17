@@ -36,8 +36,6 @@ public class PersonalKeyActivationService {
   private static final String FUNCTION = "function";
   /** Param con el modelo que originó la falla. */
   private static final String DEPLOYMENT_ID = "deploymentId";
-  /** Reason of the error of a model outside the list admitted for grading. */
-  private static final String REASON_MODEL_NOT_ALLOWED = "model_not_allowed_for_grading";
   /** Tipo de modelo que no responde texto. */
   private static final String EMBEDDING = "embedding";
   /** Clasificador de moderación: tampoco responde texto. */
@@ -76,8 +74,8 @@ public class PersonalKeyActivationService {
   /** Despierta lo que la política retenía en el curso, o {@code null}. */
   private ar.edu.utn.frc.tup.piv.llm.application.worker.AiHoldWakeup holdWakeup;
 
-  /** Models the organization admits for practical grading, or {@code null}. */
-  private PracticalGraderAllowedModels graderModels;
+  /** Models the organization admits for practical grading. */
+  private final GradingModelAdmission admission;
 
   /** Vectorización con la que se prueban las dimensiones, o {@code null}. */
   private EmbeddingInvocationService embeddings;
@@ -95,6 +93,7 @@ public class PersonalKeyActivationService {
     this.models = modelsParam;
     this.providers = providersParam;
     this.organizations = organizationsParam;
+    this.admission = new GradingModelAdmission(organizationsParam);
     this.terms = termsParam;
     this.clock = clockParam;
   }
@@ -102,7 +101,7 @@ public class PersonalKeyActivationService {
   /** @param graderModelsParam models the organization admits for practical grading */
   @org.springframework.beans.factory.annotation.Autowired(required = false)
   void setGraderModels(PracticalGraderAllowedModels graderModelsParam) {
-    this.graderModels = graderModelsParam;
+    admission.use(graderModelsParam);
   }
 
   /** @param embeddingsParam vectorización, para probar las dimensiones del modelo */
@@ -223,26 +222,9 @@ public class PersonalKeyActivationService {
             Map.of(FUNCTION, use.name(), "recommended", RecommendedModels.recommendedFor(use.function())));
       }
       if (use == PersonalKeyUse.PRACTICAL_GRADER) {
-        requireAllowedForGrading(course, candidate);
+        admission.require(course, candidate);
       }
     }
-  }
-
-  // The organization may list the models it admits for practical grading; without a list any chat model goes.
-  private void requireAllowedForGrading(UUID course, CourseModelAssignmentPort.Candidate candidate) {
-    if (!gradingAllowed(course, candidate.providerKey(), candidate.modelId())) {
-      throw new CodedException(CatalogCodes.LLM_MODEL_NOT_ALLOWED_FOR_GRADING,
-          "Este modelo no está habilitado para corregir prácticos en tu organización",
-          Map.of("reason", REASON_MODEL_NOT_ALLOWED, DEPLOYMENT_ID, candidate.id()));
-    }
-  }
-
-  private boolean gradingAllowed(UUID course, String providerKey, String modelId) {
-    if (graderModels == null) {
-      return true;
-    }
-    return organizations.organizationOfCourse(course)
-        .map(organization -> graderModels.admits(organization, providerKey, modelId)).orElse(true);
   }
 
   // Embeddings: solo modelos de embedding y con las dimensiones del índice
@@ -392,16 +374,7 @@ public class PersonalKeyActivationService {
         mine ? new KeyModel(model.deployment().id(), model.deployment().modelId(), model.credentialId(),
             model.credentialName()) : null,
         mine ? lastFailure : null, activation.updatedAt(), mine && suspension != null ? suspension : null,
-        mine ? activation.settings() : null, allowedFor(activation, mine));
-  }
-
-  // Only the practical grader has a list of admitted models; null elsewhere.
-  private Boolean allowedFor(Activation activation, boolean mine) {
-    if (!mine || activation.use() != PersonalKeyUse.PRACTICAL_GRADER) {
-      return null;
-    }
-    var deployment = activation.model().deployment();
-    return gradingAllowed(activation.course(), deployment.provider(), deployment.modelId());
+        mine ? activation.settings() : null, admission.allowedFor(activation, mine));
   }
 
   /** La key y el modelo con los que "Probar" reabre una key. Solo el dueño.
@@ -463,23 +436,7 @@ public class PersonalKeyActivationService {
   // de la suspensión, los términos y el tope por alumno, solo para su dueño.
   public record Entry(PersonalKeyUse use, UUID owner, boolean mine, String status, KeyModel model,
       Instant lastFailureAt, Instant updatedAt,
-      CredentialEconomicAvailabilityPort.Suspension suspension, Settings settings, Boolean allowed) {
-    /** Entry without the list of admitted models ({@code allowed} is not applicable).
-     * @param use function of the personal key
-     * @param owner teacher who activated it
-     * @param mine whether the viewer owns it
-     * @param status ACTIVE, SUSPENDED or UNAVAILABLE
-     * @param model model and key, owner only
-     * @param lastFailureAt last failure, owner only
-     * @param updatedAt when it was activated
-     * @param suspension reason of the suspension, owner only
-     * @param settings terms and student cap, owner only */
-    public Entry(PersonalKeyUse use, UUID owner, boolean mine, String status, KeyModel model,
-        Instant lastFailureAt, Instant updatedAt, CredentialEconomicAvailabilityPort.Suspension suspension,
-        Settings settings) {
-      this(use, owner, mine, status, model, lastFailureAt, updatedAt, suspension, settings, null);
-    }
-  }
+      CredentialEconomicAvailabilityPort.Suspension suspension, Settings settings, Boolean allowed) { }
 
   /** @param deploymentId modelo
    * @param modelId id del modelo en el proveedor

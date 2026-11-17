@@ -16,7 +16,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** The ADMIN lists the models the organization admits for practical grading. An empty list admits any chat model. */
+/** The ADMIN lists the models the organization admits for practical grading.
+ * An empty list admits any chat model. */
 @RestController
 @RequestMapping("${app.api.private-path}/admin/practical-grader-models")
 public class PracticalGraderModelsController {

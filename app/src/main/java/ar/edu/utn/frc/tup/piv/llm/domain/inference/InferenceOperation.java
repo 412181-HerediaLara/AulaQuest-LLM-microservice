@@ -232,7 +232,8 @@ public record InferenceOperation(InferenceKey key, String requestHash, Inference
     INTERNAL_ERROR,
     /** Venció la retención de política sin que la función volviera a servir. */
     AI_UNAVAILABLE_MANUAL,
-    /** Ninguna key puede corregir ahora (la del docente falló y no hay respaldo, o la política corta). */
+    /** Ninguna key puede corregir ahora (la del docente falló y no hay
+     * respaldo, o la política corta). */
     AI_UNAVAILABLE,
     /** Se agotó el presupuesto del corrector al ejecutar; no se espera. */
     BUDGET_EXHAUSTED;

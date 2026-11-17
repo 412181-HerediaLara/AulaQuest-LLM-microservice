@@ -12,9 +12,10 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
-/** The admin of an organization lists the models admitted for practical grading. An empty list admits any chat
- * model; with a list, a teacher key activation outside it cannot be activated and, if it was already there, is not
- * used (the organization grades instead). */
+/** The admin of an organization lists the models admitted for practical
+ * grading. An empty list admits any chat model; with a list, a teacher key
+ * activation outside it cannot be activated and, if it was already there, is
+ * not used (the organization grades instead). */
 @Service
 public class PracticalGraderModelsService {
   /** Field of the list in validation errors. */

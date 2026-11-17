@@ -157,7 +157,8 @@ public class PersonalKeyRouting {
     return new KeyCheck(KeyState.USABLE, candidate, null);
   }
 
-  // With a list of admitted models, an activation outside it is not used; no list admits any model.
+  // With a list of admitted models, an activation outside it is not used;
+  // no list admits any model.
   private boolean gradingAllowed(Activation activation, UUID course) {
     if (graderModels == null) {
       return true;
@@ -187,7 +188,8 @@ public class PersonalKeyRouting {
     NO_BALANCE,
     /** Usable, pero el alumno llegó a su tope con ella. */
     STUDENT_CAP,
-    /** Active, but its model is outside the list the organization admits for practical grading. */
+    /** Active, but its model is outside the list the organization admits for
+     * practical grading. */
     NOT_ALLOWED,
     /** Sin activación utilizable en el curso. */
     ABSENT

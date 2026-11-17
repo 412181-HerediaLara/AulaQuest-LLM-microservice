@@ -12,8 +12,8 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/** An admin raises or lowers the practical grading budget of one course. Without an override the platform default
- * (cap and window) applies. */
+/** An admin raises or lowers the practical grading budget of one course.
+ * Without an override the platform default (cap and window) applies. */
 @Service
 public class CoursePracticalGraderBudgetService {
   /** NUMERIC(12,4) holds less than 10^8. */
@@ -48,7 +48,8 @@ public class CoursePracticalGraderBudgetService {
     this.defaultWindow = defaultWindowParam;
   }
 
-  /** @param course course already checked to belong to the organization of the request
+  /** @param course course already checked to belong to the organization
+   *     of the request
    * @return the budget that rules in the course */
   public View view(UUID course) {
     var saved = overrides.find(organizations.requireOrganizationId(), course);
@@ -57,8 +58,8 @@ public class CoursePracticalGraderBudgetService {
         (int) defaultWindow.toDays());
   }
 
-  /** @param course course already checked to belong to the organization of the request
-   * @param capUsd new cap in USD; zero closes the course to grading with the organization key
+  /** @param course course already checked to belong to the organization
+   * @param capUsd new cap in USD; zero closes the course to the org key
    * @param windowDays days the spend is summed over
    * @param actor admin who changes it
    * @return the budget as it stays */
@@ -76,7 +77,8 @@ public class CoursePracticalGraderBudgetService {
     return view(course);
   }
 
-  /** @param course course already checked to belong to the organization of the request
+  /** @param course course already checked to belong to the organization
+   *     of the request
    * @return the budget that rules after dropping the override (the default) */
   public View reset(UUID course) {
     overrides.delete(organizations.requireOrganizationId(), course);

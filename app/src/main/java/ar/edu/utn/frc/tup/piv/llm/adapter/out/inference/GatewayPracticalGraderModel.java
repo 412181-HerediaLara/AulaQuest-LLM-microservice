@@ -67,7 +67,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
   private final PracticalInferenceLimits limits;
   /** Key personal que un docente activó para el evaluador de prácticos del curso. */
   private PersonalKeyAttempt personalKeys = PersonalKeyAttempt.NONE;
-  /** Activations of the teacher key, to tell why the organization graded; {@code null} without them. */
+  /** Activations of the teacher key, to tell why the organization graded;
+   * {@code null} without them. */
   private PersonalKeyRouting routing;
   /** Qué key personal y modelo de la organización rigen. */
   private FunctionAvailabilityResolver availability = FunctionAvailabilityResolver.ORGANIZATION_ONLY;
@@ -165,7 +166,7 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     try {
       var graded = policyRouting.organization(decision, () -> call(deployment, null, payload, attribution),
           reply -> reply.costUsd() == null ? BigDecimal.ZERO : reply.costUsd());
-      return withFallback(graded, fallbackReason(decision, teacherFailure.get(), attribution));
+      return withFallback(graded, TeacherKeyFallback.reason(routing, decision, teacherFailure.get(), attribution));
     } catch (ModelTimeoutException e) {
       throw new InferenceOutcomeUnknownException("provider timeout", e);
     } catch (RuntimeException e) {
@@ -173,7 +174,8 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     }
   }
 
-  // The call of the teacher key and where its failure is kept, to tell why the organization graded instead.
+  // The call of the teacher key and where its failure is kept, to tell why
+  // the organization graded instead.
   private record PersonalCall(InferenceOperation.Payload payload, AiCallAttribution attribution,
       AtomicReference<RuntimeException> failure) { }
 
@@ -196,27 +198,6 @@ public class GatewayPracticalGraderModel implements InferenceModelPort {
     } catch (ModelTimeoutException e) {
       throw new InferenceOutcomeUnknownException("provider timeout", e);
     }
-  }
-
-  // Why the organization key graded: the teacher key was tried and failed (rejected by the provider, or could
-  // not be served), or it was not tried because it is suspended, outside the admitted models, or missing.
-  private ModelRun.FallbackReason fallbackReason(FunctionAvailabilityResolver.Decision decision,
-      RuntimeException teacherFailure, AiCallAttribution attribution) {
-    if (decision.primary() == FunctionAvailabilityResolver.Source.PERSONAL) {
-      return teacherFailure instanceof InferenceProviderRejectedException
-          || teacherFailure instanceof InferenceRequestTooLargeException
-          ? ModelRun.FallbackReason.TEACHER_KEY_REJECTED : ModelRun.FallbackReason.TEACHER_KEY_UNAVAILABLE;
-    }
-    var check = routing == null ? null : routing.inspect(PersonalKeyUse.PRACTICAL_GRADER, attribution);
-    if (check == null) {
-      return ModelRun.FallbackReason.NO_TEACHER_KEY;
-    }
-    return switch (check.state()) {
-      case SUSPENDED, NO_BALANCE -> ModelRun.FallbackReason.TEACHER_KEY_SUSPENDED;
-      case NOT_ALLOWED -> ModelRun.FallbackReason.TEACHER_KEY_NOT_ALLOWED;
-      case USABLE, STUDENT_CAP -> ModelRun.FallbackReason.TEACHER_KEY_UNAVAILABLE;
-      case ABSENT -> ModelRun.FallbackReason.NO_TEACHER_KEY;
-    };
   }
 
   private static Reply withFallback(Reply reply, ModelRun.FallbackReason reason) {
