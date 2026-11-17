@@ -154,7 +154,7 @@ public class CalibrationRunService {
       return run;
     }
     if (funding != null) {
-      teacherKeys.mark(created.stream().map(CalibrationRunView::id).toList(), funding.owner(), funding.termsVersion());
+      teacherKeys.mark(List.of(run.id()), funding.owner(), funding.termsVersion());
     }
     var reproducibilitySnapshot = java.util.Map.of("policyVersion", "v1", "seed", "stored");
     artifacts.snapshot(run.id(), json.valueToTree(reproducibilitySnapshot), "");

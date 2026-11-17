@@ -30,7 +30,6 @@ public class CalibrationRunRepository implements ar.edu.utn.frc.tup.piv.llm.appl
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunTargetsPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunDeploymentPort,
     CalibrationRunQueuePort, CalibrationRunExecutionPort,
-    ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunProgressPort,
     ar.edu.utn.frc.tup.piv.llm.application.port.out.CalibrationRunFundingPort {
   /** Expected affected row count for a single-run update. */
   private static final int EXPECTED_SINGLE_ROW_UPDATE = 1;
@@ -958,7 +957,7 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
         repetitionsJson(repetitions));
   }
 
-  /** Guarda un caso sin repeticiones (corridas anteriores a V271).
+  /** Guarda un caso sin repeticiones (corridas anteriores a V284).
    * @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por dimensión.
@@ -968,7 +967,7 @@ where d.id = ? and (d.rerun_case_orders is null or not (gd.case_order = any(d.re
     saveCase(run, c, model, weights, null);
   }
 
-  /** Guarda un caso modular sin repeticiones (corridas previas a V271).
+  /** Guarda un caso modular sin repeticiones (corridas previas a V284).
    * @param run corrida a la que pertenece el resultado.
    * @param c caso evaluado.
    * @param model puntajes asignados por el modelo, por clave de dimensión.

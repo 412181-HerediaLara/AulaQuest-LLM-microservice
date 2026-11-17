@@ -1,4 +1,4 @@
--- V260: un solo sistema de skills. El versionado (artefactos, versiones y adjuntos) pasa a
+-- V282: un solo sistema de skills. El versionado (artefactos, versiones y adjuntos) pasa a
 -- ser la única fuente. Se migran los metadatos del catálogo legacy y las filas
 -- course_evaluator_skills a adjuntos versionados, y después se eliminan las tablas legacy.
 --
@@ -8,7 +8,7 @@
 --                            artefacto (se conserva el versionado ya fijado).
 --   * fila legacy inactiva -> los adjuntos activos del artefacto en ese curso se desactivan.
 --   * sin fila legacy: no se toca nada (ya era versionado nativo).
--- enabled_by_default no se migra: V259 dejó de usarlo y solo rigen las filas explícitas.
+-- enabled_by_default no se migra: V279 dejó de usarlo y solo rigen las filas explícitas.
 
 -- 1. Metadatos del catálogo sobre el artefacto (antes vivían en llm.evaluator_skills).
 ALTER TABLE llm.evaluator_skill_artifacts
