@@ -22,6 +22,11 @@ class EvaluationOutputCapConsistencyTest {
   }
 
   @Test
+  void generatorDefaultCapFitsAWholeCaseProposal() {
+    assertThat(generatorTokensExpression()).contains("llm.generator.max-output-tokens:8192");
+  }
+
+  @Test
   void calibrationPolicyDoesNotBindTheEvaluatorProperty() {
     for (Constructor<?> constructor : CalibrationInferencePolicy.class.getDeclaredConstructors()) {
       for (Parameter parameter : constructor.getParameters()) {
@@ -31,6 +36,18 @@ class EvaluationOutputCapConsistencyTest {
         }
       }
     }
+  }
+
+  private static String generatorTokensExpression() {
+    for (Constructor<?> constructor : LangChain4jModelAdapter.class.getDeclaredConstructors()) {
+      for (Parameter parameter : constructor.getParameters()) {
+        Value value = parameter.getAnnotation(Value.class);
+        if (value != null && value.value().contains("llm.generator.max-output-tokens")) {
+          return value.value();
+        }
+      }
+    }
+    return fail("No hay un @Value de llm.generator.max-output-tokens");
   }
 
   private static String outputTokensExpression(Class<?> type) {

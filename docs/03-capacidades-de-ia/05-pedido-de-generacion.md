@@ -91,7 +91,7 @@ Probado en local con `openai/gpt-oss-120b` en Groq y el material de la demo
 
 - **Tope de tokens.** Los modelos que razonan gastan parte de la salida en el razonamiento. Con el tope de
   512 la pregunta llegaba vacía; el generador tiene su propio tope, `llm.generator.max-output-tokens`
-  (`LLM_GENERATOR_MAX_OUTPUT_TOKENS`, 2048), y con él no hubo respuestas vacías
+  (`LLM_GENERATOR_MAX_OUTPUT_TOKENS`, 2048 en esa prueba; hoy 8192 por la propuesta asistida de casos), y con él no hubo respuestas vacías
   ([registro del tope](../registro/2026-10-20-generador-tope-tokens.md)).
 - **Una falla aislada del proveedor tumbaba el pedido entero:** se reintentaba todo y se perdían las
   preguntas ya generadas. Corregido el 2026-10-21: esa pregunta queda marcada como `generation_failed` y el

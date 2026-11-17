@@ -73,7 +73,7 @@ public class LangChain4jModelAdapter implements ModelInvocationPort {
       ProviderCredentialRepository deploymentsParam,
       ProviderInvocationGateway gatewayParam,
       @Value("${llm.evaluation.max-output-tokens:2048}") int evaluatorTokensParam,
-      @Value("${llm.generator.max-output-tokens:2048}") int generatorTokensParam,
+      @Value("${llm.generator.max-output-tokens:8192}") int generatorTokensParam,
       @Value("${llm.authoring.max-output-tokens:8192}") int authoringTokensParam,
       @Value("${llm.agent.max-output-tokens:1024}") int agentTokensParam,
       ProviderRuntimeProperties runtimePropertiesParam) {

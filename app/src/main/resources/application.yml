@@ -245,7 +245,11 @@ llm:
   generator:
     # Tope de tokens de salida por pregunta. Los modelos que razonan (gpt-oss) gastan parte en el
     # razonamiento: con 512 la respuesta llegaba vacía. El tutor conserva 512 por su plazo de 2,5 s.
-    max-output-tokens: ${LLM_GENERATOR_MAX_OUTPUT_TOKENS:2048}
+    # 8192: la propuesta asistida de casos pide cada caso entero (conversación, notas y justificaciones en
+    # JSON). Medido con el arnés (golden=generated) y deepseek-v4.1-flash por OpenCode Go: con 2048 fallaron
+    # todas (respuesta vacía, JSON inválido, transcript cortado por longitud); con 8192 salieron los 5 casos de
+    # cada set. El tope solo limita: las llamadas cortas no cuestan más.
+    max-output-tokens: ${LLM_GENERATOR_MAX_OUTPUT_TOKENS:8192}
     # true: el docente que llega como usuario debe serlo de la cohorte (courses). Apagarlo es transitorio.
     require-membership: ${LLM_GENERATOR_REQUIRE_MEMBERSHIP:true}
     max-questions: ${LLM_GENERATOR_MAX_QUESTIONS:30}
