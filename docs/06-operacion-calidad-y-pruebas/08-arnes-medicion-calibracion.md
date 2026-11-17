@@ -123,6 +123,25 @@ rm -rf app/target/classes/db/migration
 
 Costo estimado de la tanda real: 6 × (10 + 25) = unas 210 llamadas, más los reintentos.
 
+## Resultado de casos generados (2026-11-17)
+
+Corrida con `harness.golden=generated`: `deepseek-v4.1-flash` como generador y evaluador, `skills=no`, 6 sets de 5 casos (30 casos, 80 pares caso–dimensión), 5 repeticiones, y como referencia el vector objetivo (TARGET). Total: 60 llamadas de generación y 150 de calibración.
+
+1. **Tope de tokens del GENERATOR.** Con el tope en 2048 todas las propuestas fallaron (respuesta vacía o JSON cortado). Con 8192 las 6 salieron con sus 5 casos. Por eso el default pasa a 8192.
+2. **Veredicto.** Los 6 sets dieron `FAILED_VERDICT`.
+   - Sesgo medio evaluador − objetivo: +6,0; MAE 9,6.
+   - 9 de 30 casos con error final > 10; error máximo por dimensión de hasta 41.
+   - Sesgo del ensayo − objetivo: +7,6.
+   - Duración: p50 316 s y p95 534 s.
+
+   | Objetivo | Sesgo | MAE |
+   |---|---|---|
+   | < 40 | +9,4 | 11,1 |
+   | 40 a 70 | +5,6 | 8,8 |
+   | > 70 | 0,0 | 8,0 |
+
+3. **Interpretación.** Al generador le cuesta escribir conversaciones tan flojas como pide el objetivo, y una calibración con casos generados aceptados sin tocar sale fuera de tolerancia. El docente tiene que revisar las notas en las tarjetas (el ensayo anticipa el desvío) o usar las correcciones de G.
+
 ## Presupuesto de llamadas
 
 - Llamadas por corrida = 5 casos × 3 repeticiones = **15** en las tandas del screening con 3 repeticiones (con el default nuevo de 5 son **25**) (los reintentos por 429 u otras fallas suman).
